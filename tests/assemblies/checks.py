@@ -41,11 +41,16 @@ the golden gate's relative tolerance times the largest magnitude of the series, 
 comparable with the rest, and the floor absorbs the float noise a sum over a day of steps leaves on
 a KPI that is zero everywhere. ``increasing`` and ``decreasing`` accept a step that stays equal;
 ``constant`` nothing else.
+
+**A flat declaration.** An ``increasing`` or ``decreasing`` entry whose KPI has one value at every point says nothing
+about the assembly: it would pass with the sign of the physics reversed. From a single base that is allowed, as a KPI
+may be at its limit there; when it is so from every base, :func:`evaluate_declaration` fails.
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
@@ -277,19 +282,23 @@ def offending_pair(values: Sequence[float], direction: MonotoneDirection) -> Opt
     return None
 
 
-def check_monotone(label: str, declaration: MonotoneDeclaration, points: Sequence[Tuple[Any, float]]) -> None:
-    """One sweep: the KPI over the parameter's rising values ``(parameter value, KPI)`` moves the declared way."""
-    subject = (
+def statement(declaration: MonotoneDeclaration) -> str:
+    """What a ``monotone`` entry claims: ``area_in_m2 rises: Total thermal energy delivered of Collector increasing``."""
+    return (
         f"{declaration.parameter} rises: {declaration.kpi} of {declaration.member or 'the system'} "
         f"{declaration.direction.value}"
     )
+
+
+def check_monotone(label: str, declaration: MonotoneDeclaration, points: Sequence[Tuple[Any, float]]) -> None:
+    """One sweep: the KPI over the parameter's rising values ``(parameter value, KPI)`` moves the declared way."""
     pair = offending_pair([value for _, value in points], declaration.direction)
     if pair is not None:
         (low, first), (high, second) = points[pair[0]], points[pair[1]]
         raise failure(
             label,
             "monotone",
-            subject,
+            statement(declaration),
             f"{declaration.parameter} {low!r} → {high!r} moves {declaration.kpi} {first:.6g} → {second:.6g}, which is "
             f"not {declaration.direction.value}",
         )
@@ -299,9 +308,28 @@ def check_monotone(label: str, declaration: MonotoneDeclaration, points: Sequenc
 RunFactory = Callable[[int, Mapping[str, Any], str], IsolationRun]
 
 
+@dataclass(frozen=True)
+class SweptSeries:
+    """What one sweep measured.
+
+    Attributes:
+        points: The parameter's values, rising, each with the KPI there.
+        dropped: The parameter's values at the points a member refused, rising.
+    """
+
+    points: Tuple[Tuple[Any, float], ...]
+    dropped: Tuple[Any, ...] = ()
+
+    @property
+    def is_flat(self) -> bool:
+        """Whether the KPI has the same value at every point, within the tolerance of :func:`equal`."""
+        values = [value for _, value in self.points]
+        return equal(min(values), max(values), max(abs(value) for value in values))
+
+
 def evaluate_monotone(
     run_factory: RunFactory, space: ParameterSpace, base: Sample, declaration: MonotoneDeclaration
-) -> List[Any]:
+) -> SweptSeries:
     """One ``monotone`` entry from one base: runs each sweep point, reads its KPI, releases the run, compares.
 
     A point a member refuses at construction (:attr:`IsolationRun.refusal`) is dropped, and the
@@ -310,7 +338,7 @@ def evaluate_monotone(
     ``applies_when`` runs no point.
 
     Returns:
-        The swept parameter's values at the dropped points, rising; empty when none was refused.
+        The KPI at the points that ran, and the points a member refused.
 
     Raises:
         SamplerError: When the base admits no sweep of the parameter (the caller chose the base).
@@ -344,7 +372,53 @@ def evaluate_monotone(
             f"{', '.join(repr(value) for value in dropped)}), which leaves fewer than two to compare"
         )
     check_monotone(label, declaration, series)
-    return dropped
+    return SweptSeries(tuple(series), tuple(dropped))
+
+
+def evaluate_declaration(
+    run_factory: RunFactory, space: ParameterSpace, bases: Sequence[Sample], declaration: MonotoneDeclaration
+) -> None:
+    """One ``monotone`` entry over all its bases: it holds, and from one of them its KPI moves.
+
+    The bases are swept in order until one moves the KPI, so an entry whose first base moves it costs one sweep. An
+    entry declared ``constant`` ends after the first base that can be swept. Example: the heat a solar collector delivers
+    on 1 January is 0 kWh at every area from each of its five bases, and the entry fails.
+
+    Args:
+        run_factory: Makes the run of one point.
+        space: The assembly's parameters.
+        bases: The samples to sweep from.
+        declaration: The entry.
+
+    Raises:
+        SampleRefused: When refusals leave fewer than two points from every base.
+        AssemblyCheckFailure: When a sweep fails (:func:`evaluate_monotone`), or an ``increasing`` or ``decreasing``
+            KPI is flat from every base that could be swept.
+    """
+    flat: List[str] = []
+    refusal: Optional[SampleRefused] = None
+    for base in bases:
+        try:
+            series = evaluate_monotone(run_factory, space, base, declaration)
+        except SampleRefused as reason:
+            refusal = reason
+            continue
+        if declaration.direction == MonotoneDirection.CONSTANT or not series.is_flat:
+            return
+        values = ", ".join(f"{value:.6g} at {point:.6g}" for point, value in series.points)
+        flat.append(f"{base.sample_id} ({values})")
+    if flat:
+        day = space.model.tests.day if space.model.tests else TestContract.DEFAULT_DAY
+        raise failure(
+            space.model.name,
+            "monotone",
+            statement(declaration),
+            f"the KPI is the same at every point of the sweep on {day.isoformat()} from every base, so the entry tests "
+            f"nothing: {'; '.join(flat)}. Name a day under tests.day, or partners under tests.partners, with which "
+            f"{declaration.parameter} moves the KPI, or declare another KPI",
+        )
+    if refusal is not None:
+        raise refusal
 
 
 class MemberContract:

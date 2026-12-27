@@ -5,7 +5,7 @@ components, how each is configured, where each takes its inputs from and, where 
 ambiguous, where each takes its sizing facts from — without a line of Python. This package
 owns that format: the in-memory model of a file, the reader that produces it, the writer
 that puts it back on disk in one canonical style, and the loading that runs the structural
-rules (``hisim/setup_rules/document.py``) deciding whether a file makes sense. Later stages of the same package turn a valid file into a running
+rules (``hisim/energy_system/rules/document.py``) deciding whether a file makes sense. Later stages of the same package turn a valid file into a running
 simulation and record what that run actually realized.
 
 The modules, in dependency order:
@@ -46,7 +46,7 @@ The stages that need the component classes live in their own modules and are del
       sizing of the whole system.
     - :mod:`hisim.energy_system.wiring` — constructing the components, planning every
       connection the file's ``inputs`` items describe and applying the plan once the wiring
-      rules of the setup rules (``hisim/setup_rules/wiring.py``) found nothing in it.
+      rules of the setup rules (``hisim/energy_system/rules/wiring.py``) found nothing in it.
     - :mod:`hisim.energy_system.feed_resolution` — turning an aggregator's feeds into the ports
       it grows and the wires that fill them.
     - :mod:`hisim.energy_system.aggregator_ports` — the uniqueness, freedom and existence rules

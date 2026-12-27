@@ -1,8 +1,7 @@
-# Stratified bivalent DHW cylinder (roadmap/stratified_water_storage_spec.md, D5, D8, D12): N = 10 explicit layers
-# sub-stepped inside each simulation step by the combined rule. Charged through its upper coil by the space-heating
-# generator over the `dhw` circuit, through its lower solar coil by the optional solar collector over `solar_dhw`,
-# and drained from the top layer by the occupancy. Interchangeable with `dhw/indirect_cylinder` on the same ports
-# and parameters so solar houses switch by assembly name alone.
+# Bivalent DHW cylinder whose water is simulated in ten layers (roadmap/stratified_water_storage_spec.md). The space-heating
+# generator charges it through its upper coil over the `dhw` circuit, the optional solar collector through its lower coil
+# over `solar_dhw`, and the occupancy draws from the top layer. It has the ports and parameters of `dhw/indirect_cylinder`,
+# so a house changes its cylinder by the assembly's name alone.
 
 schema_version: 6
 kind: assembly

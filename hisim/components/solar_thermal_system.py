@@ -143,16 +143,15 @@ class SolarThermalSystemConfig(ConfigBase):
     #: https://www.crses.sun.ac.za/files/services/events/workshops/05_Lay-out_High_and%20low%20flow.pdf).
     PUMP_TARGET_LIFT_IN_KELVIN: ClassVar[float] = 20.0
 
-    #: The smallest flow of the speed-controlled solar pump per m² of collector, in kg/(m² h): the low end of the
-    #: 5 to 20 kg/(m² h) an r.p.m.-controlled low-flow pump runs (the AEE INTEC source above; the Austrian Federal
-    #: Ministry of Science and Transport's Forschungsforum 2/97, "Solar systems with layer storage in low-flow
-    #: operation", gives 8 to 18 kg/(m² h) for low flow,
-    #: https://nachhaltigwirtschaften.at/resources/nw_pdf/fofo/fofo2_97_en.pdf). At 5 kg/(m² h) the preset collector
-    #: whose stagnation temperature stood 7 K above the tank lifts the water by 3.3 to 4.3 K (tanks of 20 to 60 °C,
-    #: air of -5 to 25 °C), more than the controller's 3 K switch-off difference, so a pump the controller switches on
-    #: is not switched off in the next step by the cooler sensor its own flow gives. At 10 kg/(m² h) the lift there is
-    #: about 2 K, less than that difference, so only the collector's heat capacity keeps the pump running for a while.
-    PUMP_MINIMUM_MASS_FLOW_IN_KG_PER_HOUR_PER_M2: ClassVar[float] = 5.0
+    #: The smallest flow of the speed-controlled solar pump per m² of collector, in kg/(m² h): 10, a quarter of the
+    #: largest flow below, because one pump has to cover both; a common solar controller runs its pump at 30 % of full
+    #: speed at least (Resol DeltaSol CS/2, manual, as delivered). It lies within the 5 to 20 kg/(m² h) of low-flow
+    #: circuits (the AEE INTEC source above) and the 8 to 18 kg/(m² h) of the Austrian Forschungsforum 2/97, "Solar
+    #: systems with layer storage in low-flow operation",
+    #: https://nachhaltigwirtschaften.at/resources/nw_pdf/fofo/fofo2_97_en.pdf. At this flow the preset collector whose
+    #: stagnation temperature stood 7 K above the tank lifts the water by about 2 K, less than the controller's 3 K
+    #: switch-off difference, so in weak sun the collector's heat capacity decides how long the pump keeps running.
+    PUMP_MINIMUM_MASS_FLOW_IN_KG_PER_HOUR_PER_M2: ClassVar[float] = 10.0
 
     #: The largest flow of the speed-controlled solar pump per m² of collector, in kg/(m² h): 40 kg/(m² h), the low
     #: end of the 40 to 70 kg/(m² h) typical of high-flow circuits (the AEE INTEC source above), the full speed of a
@@ -183,7 +182,7 @@ class SolarThermalSystemConfig(ConfigBase):
         The pump's flow is the collector heat over its target lift, clamped to its two specific flows: a target lift of
         0 K divides by zero, a minimum flow of 0 gives an infinite lift, and a maximum below the minimum is no range.
         The collector's thermal capacity per m² must be finite and above 0 J/(m² K) because the collector temperature
-        ODE divides by it. For example, the preset's 20 K, 5 to 40 kg/(m² h) and 7000 J/(m² K) are accepted;
+        ODE divides by it. For example, the preset's 20 K, 10 to 40 kg/(m² h) and 7000 J/(m² K) are accepted;
         ``pump_target_lift_in_kelvin=-5``, a maximum flow of 5 below a minimum of 10 kg/(m² h), and
         ``heat_capacity_per_area_in_joule_per_m2_kelvin=0`` are refused.
 
@@ -793,8 +792,8 @@ class SolarThermalSystem(PhysicsComponent):
         (:meth:`FlatPlateCollectorCurve.lift_at_mass_flow_in_kelvin`): below the target lift at the smallest flow,
         above it at the largest. Without heat even at the bound the pump stands: no flow, the water at the inlet.
         The heat is what the water carries, ``c m (T_sup - T_in)``. For example, 4 m² of the flat-plate preset at a
-        45 °C inlet in 20 °C air with a 20 K target lift and 5 to 40 kg/(m² h) run 0.0236 kg/s to 65 °C (1975 W) at
-        800 W/m², and the smallest flow, 0.0056 kg/s, with an 8.5 K lift (198 W) at 200 W/m².
+        45 °C inlet in 20 °C air with a 20 K target lift and 10 to 40 kg/(m² h) run 0.0236 kg/s to 65 °C (1975 W) at
+        800 W/m², and the smallest flow, 0.0111 kg/s, with a 4.9 K lift (227 W) at 200 W/m².
 
         Args:
             pump: The collector's pump, a temperature-sensor pump whose bounds are for the whole field.
@@ -1026,6 +1025,7 @@ class SolarThermalSystemController(L1ControllerComponent):
     :class:`hisim.part_load.PartLoadRule` from the actual ratio the collector reports its pump ran
     (``ActualPartLoadRatio``) and the storage's end temperatures with and without the collector, so that the storage
     ends the step at its maximum storage temperature, the temperature above which it stops the pump (``TargetTemperatureInCelsius``, 80 °C).
+    Those end temperatures are the upper sensor's, like the full-storage stop's below.
     Nothing ranks it against a backup charging the same storage: each controller aims at its own target, and the
     backups' 60 °C warm-water aim lies below the solar maximum, so the sun may heat the storage above the temperature
     the backups stop at.
@@ -1042,9 +1042,14 @@ class SolarThermalSystemController(L1ControllerComponent):
     * the temperature difference: a pump that stood in the previous step switches on when the collector's sensor
       reads more than :attr:`SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN` (7 K) above the storage, a pump that ran
       keeps running while it reads more than :attr:`SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN` (3 K) above it;
-    * the full storage: the pump stops once the storage starts a step above its maximum storage temperature,
-      :attr:`MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS` (80 °C), and stays stopped until the storage starts a step at
+    * the full storage: the pump stops once the storage's upper sensor starts a step above the maximum storage
+      temperature, :attr:`MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS` (80 °C), and stays stopped until it starts a step at
       least :attr:`FULL_STORAGE_RESTART_BELOW_MAXIMUM_IN_KELVIN` (3 K) below the maximum.
+
+    The temperature difference reads the storage's lower sensor, where the collector draws its water, so the sun warms a
+    cold bottom under a hot top. The full-storage stop reads the upper sensor: the collector heats the layers above its
+    own outlet first, so in a layered storage they are up to 10 K warmer than the bottom, and a stop on the lower sensor
+    lets them pass the maximum. In a mixed storage both sensors read the same water.
 
     Whether the pump ran and whether the full-storage stop holds are the controller's saved state
     (:class:`SolarThermalSystemControllerState`): set from the step's last pass in :meth:`i_save_state`, restored
@@ -1054,11 +1059,13 @@ class SolarThermalSystemController(L1ControllerComponent):
     cost_relevance = CostRelevance.FREE_OF_COST
 
     # Inputs
-    #: The storage's start-of-step temperature, on which the pump stops once the storage is full.
+    #: The lower sensor's temperature at the start of the step, which the collector's sensor is compared with.
     StorageTemperatureAtStartOfStepInCelsius: ClassVar[str] = "StorageTemperatureAtStartOfStepInCelsius"
-    #: The storage's temperature at the end of the step, which the requested part-load ratio is set against.
+    #: The upper sensor's temperature at the start of the step, on which the pump stops once the storage is full.
+    UpperStorageTemperatureAtStartOfStepInCelsius: ClassVar[str] = "UpperStorageTemperatureAtStartOfStepInCelsius"
+    #: The upper sensor's temperature at the end of the step, which the requested part-load ratio is set against.
     StorageTemperatureAtEndOfStepInCelsius: ClassVar[str] = "StorageTemperatureAtEndOfStepInCelsius"
-    #: The temperature the storage would have at the end of the step without the collector's circuit.
+    #: The temperature the upper sensor would have at the end of the step without the collector's circuit.
     StorageTemperatureAtEndOfStepWithoutCollectorInCelsius: ClassVar[str] = "StorageTemperatureAtEndOfStepWithoutCollectorInCelsius"
     #: The actual part-load ratio: the fraction of the step the pump ran, as the collector reports it.
     ActualPartLoadRatio: ClassVar[str] = "ActualPartLoadRatio"
@@ -1125,19 +1132,15 @@ class SolarThermalSystemController(L1ControllerComponent):
 
         # Configure Input Channels
         self.storage_temperature_at_start_deg_c_input_channel: ComponentInput = self.add_input(
-            self.component_name,
-            self.StorageTemperatureAtStartOfStepInCelsius,
-            loadtypes.LoadTypes.TEMPERATURE,
-            loadtypes.Units.CELSIUS,
-            True,
+            self.component_name, self.StorageTemperatureAtStartOfStepInCelsius, loadtypes.LoadTypes.TEMPERATURE, loadtypes.Units.CELSIUS, True
+        )
+
+        self.upper_storage_temperature_at_start_channel: ComponentInput = self.add_input(
+            self.component_name, self.UpperStorageTemperatureAtStartOfStepInCelsius, loadtypes.LoadTypes.TEMPERATURE, loadtypes.Units.CELSIUS, True
         )
 
         self.collector_sensor_temperature_input_channel: ComponentInput = self.add_input(
-            self.component_name,
-            self.CollectorSensorTemperatureAtStartOfStepInCelsius,
-            loadtypes.LoadTypes.TEMPERATURE,
-            loadtypes.Units.CELSIUS,
-            True,
+            self.component_name, self.CollectorSensorTemperatureAtStartOfStepInCelsius, loadtypes.LoadTypes.TEMPERATURE, loadtypes.Units.CELSIUS, True
         )
 
         self.part_load = PartLoadControl(
@@ -1178,7 +1181,10 @@ class SolarThermalSystemController(L1ControllerComponent):
                 SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtStartOfStepInCelsius"
             ),
             ComponentConnection(
-                SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtEndOfStepInCelsius"
+                SolarThermalSystemController.UpperStorageTemperatureAtStartOfStepInCelsius, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"
+            ),
+            ComponentConnection(
+                SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"
             ),
             ComponentConnection(
                 SolarThermalSystemController.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius,
@@ -1244,9 +1250,9 @@ class SolarThermalSystemController(L1ControllerComponent):
     ) -> None:
         """Decide whether the pump runs and, above the part-load threshold, the fraction of the step it runs.
 
-        The full-storage stop follows :meth:`full_storage_stop_holds` from the storage's start-of-step temperature and
-        whether the stop held in the previous step. In an unforced pass the pump's on/off decision follows
-        :meth:`pump_runs` from the collector's sensor and the storage's start-of-step temperature, the full-storage
+        The full-storage stop follows :meth:`full_storage_stop_holds` from the upper sensor's start-of-step temperature
+        and whether the stop held in the previous step. In an unforced pass the pump's on/off decision follows
+        :meth:`pump_runs` from the collector's sensor and the lower sensor's start-of-step temperature, the full-storage
         stop and whether the pump ran in the previous step; the state saves the pump as running only with a requested
         ratio above 0. Under ``force_convergence`` the controller keeps the pump as the collector reports it ran (an
         actual ratio above 0) and its requested-ratio port carries the actual ratio
@@ -1258,8 +1264,9 @@ class SolarThermalSystemController(L1ControllerComponent):
         storage_temperature_at_start_in_celsius = stsv.get_input_value(
             self.storage_temperature_at_start_deg_c_input_channel
         )
+        upper_storage_temperature_at_start_in_celsius = stsv.get_input_value(self.upper_storage_temperature_at_start_channel)
         full_storage_stop_holds = self.full_storage_stop_holds(
-            storage_temperature_at_start_in_celsius=storage_temperature_at_start_in_celsius,
+            storage_temperature_at_start_in_celsius=upper_storage_temperature_at_start_in_celsius,
             stop_held_in_previous_step=self.previous_state.full_storage_stop_holds,
         )
         if force_convergence:
@@ -1280,7 +1287,7 @@ class SolarThermalSystemController(L1ControllerComponent):
             requested_ratio = self.part_load.publish(
                 stsv,
                 device_runs=pump_runs,
-                start_temperature_in_celsius=storage_temperature_at_start_in_celsius,
+                start_temperature_in_celsius=upper_storage_temperature_at_start_in_celsius,
                 target_temperature_in_celsius=self.MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS,
             )
             pump_ran = pump_runs and requested_ratio > 0.0
@@ -1302,7 +1309,7 @@ class SolarThermalSystemController(L1ControllerComponent):
         free otherwise; one that started at 77 °C is free; one that started at 80.02 °C is held.
 
         Args:
-            storage_temperature_at_start_in_celsius: The storage's start-of-step temperature, in °C.
+            storage_temperature_at_start_in_celsius: The upper sensor's start-of-step temperature, in °C.
             stop_held_in_previous_step: Whether the stop held in the previous step, the controller's saved state.
 
         Returns:

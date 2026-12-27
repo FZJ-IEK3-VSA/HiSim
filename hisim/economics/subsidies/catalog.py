@@ -780,6 +780,10 @@ class SubsidyScheme:
     #: Whether everything one stage buys of the scheme's asset class shares one amount by size: the Irish solar grant is
     #: for the dwelling, so two arrays of 2 kW get what one of 4 kW gets.
     aggregate_over_subjects_in_stage: bool = False
+    #: Whether the scheme pays at most once per dwelling, even when a plan carries several measures that qualify for
+    #: it (for example external wall insulation and internal dry lining under the Dutch ISDE facade grant, or several
+    #: floor layers under the Irish SEAI floor grant).
+    once_per_dwelling: bool = False
 
     @property
     def label(self) -> str:
@@ -796,12 +800,16 @@ class SubsidyScheme:
         return self.short_name or self.label
 
     def __post_init__(self) -> None:
-        """Check that `benefit_kind` matches the typed payload class."""
+        """Check that `benefit_kind` matches the typed payload class and stage-wide flags do not conflict."""
         expected = BenefitTypes.BY_KIND[self.benefit_kind]
         if not isinstance(self.benefit, expected):
             raise SubsidyDataError(
                 f"Scheme {self.id}: benefit kind {self.benefit_kind.value} needs a "
                 f"{expected.__name__}, got {type(self.benefit).__name__}."
+            )
+        if self.once_per_dwelling and self.aggregate_over_subjects_in_stage:
+            raise SubsidyDataError(
+                f"Scheme {self.id}: once_per_dwelling and aggregate_over_subjects_in_stage cannot both be set."
             )
 
     def applies_to(self, asset_class: ComponentType, measure_kind: str) -> bool:
@@ -986,6 +994,7 @@ class SubsidyCatalog:
                     short_name=item.get("short_name") or None,
                     evidence=evidence.statement,
                     aggregate_over_subjects_in_stage=bool(item.get("aggregate_over_subjects_in_stage", False)),
+                    once_per_dwelling=bool(item.get("once_per_dwelling", False)),
                 )
             )
         questions = {}

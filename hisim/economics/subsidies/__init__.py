@@ -53,7 +53,7 @@ from hisim.economics.subsidies.catalog import (
     referenced_fields,
     scheme_context_fields,
 )
-from hisim.economics.subsidies.context import (
+from hisim.economics.subsidies.context import (  # noqa: F401 # _enumerate_context_fields unit-tested directly
     ApplicantActor,
     ApplicantProfile,
     DwellingType,
@@ -62,7 +62,7 @@ from hisim.economics.subsidies.context import (
     SubsidyContextFields,
     SubsidyDataError,
     SubsidyPackageContext,
-    _enumerate_context_fields,  # noqa: F401 # unit-tested directly
+    _enumerate_context_fields,
     question_targets,
 )
 from hisim.economics.subsidies.solver import (  # noqa: F401 # used by tests
@@ -73,8 +73,11 @@ from hisim.economics.subsidies.solver import (  # noqa: F401 # used by tests
     UnpricedMeasures,
     _combination_awards,
     _eligible_cost_basis,
+    claimed_once_per_dwelling,
+    once_per_dwelling_conflicts,
     scheme_maximum,
     solve_cumulation,
+    solve_dwelling_cumulation,
 )
 
 __all__ = [
@@ -120,10 +123,12 @@ __all__ = [
     "TieredPerUnitBenefit",
     "UnpricedMeasures",
     "assess_schemes",
+    "claimed_once_per_dwelling",
     "describe_condition",
     "evaluate_condition",
     "failed_condition_descriptions",
     "ineligibility_reason",
+    "once_per_dwelling_conflicts",
     "parse_benefit",
     "parse_condition",
     "question_targets",
@@ -132,4 +137,5 @@ __all__ = [
     "scheme_context_fields",
     "scheme_maximum",
     "solve_cumulation",
+    "solve_dwelling_cumulation",
 ]

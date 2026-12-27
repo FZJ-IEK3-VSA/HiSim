@@ -34,7 +34,14 @@ from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.calculators.investment import build_investment_schedule
 from hisim.economics.calculators.maintenance import build_maintenance_entries
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
-from hisim.economics.calculators.subsidy_application import build_subsidy_flows, nominal_support_from_entries, stage_purchases_of
+from hisim.economics.calculators.subsidy_application import (
+    DwellingPresolveInput,
+    SubsidyRunContext,
+    build_subsidy_flows,
+    nominal_support_from_entries,
+    presolve_dwelling_subsidies,
+    stage_purchases_of,
+)
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
@@ -584,6 +591,7 @@ class EconomicEvaluator:
         quoted_purchases: Sequence[QuotedPurchase] = (),
         booked_price_levels: Mapping[str, float] = MappingProxyType({}),
         replacement_year: int = 0,
+        already_awarded_schemes: Optional[Mapping[str, str]] = None,
     ) -> TimelineBuildResult:
         """Build the canonical timeline for one perspective, plus its non-cash outputs.
 
@@ -661,8 +669,39 @@ class EconomicEvaluator:
             price_basis_year=price_basis_year,
             ledger=ledger,
         )
+        # Pre-solve once-per-dwelling schemes across all measures on a scratch ledger so each
+        # subject still books its subsidies in its original ledger and timeline position.
+        dwelling_decisions: Dict[int, SubsidyDecision] = (
+            presolve_dwelling_subsidies(
+                DwellingPresolveInput(
+                    cost_facts=inputs.cost_facts,
+                    installation_context=context,
+                    existing_assets=inputs.existing_assets,
+                    database=self.database,
+                    ageing_reference_year=ageing_reference_year,
+                    booked_price_levels=booked_price_levels,
+                    level=level,
+                    run=SubsidyRunContext(
+                        subsidy_catalog=self.subsidy_catalog,
+                        subsidy_context=subsidy_context,
+                        subsidy_mode=perspective.subsidy_mode,
+                        billing=inputs.billing,
+                        simulated_period_fraction=inputs.simulated_period_fraction,
+                        ledger=ledger,
+                        parameters=params,
+                        price_basis_year=price_basis_year,
+                        financed_share=financed_share,
+                        financing=perspective.financing,
+                        stage_purchases=purchases,
+                        already_awarded=already_awarded_schemes,
+                    ),
+                )
+            )
+            if include_investment and not macro and perspective.subsidy_mode.kind != SubsidyModeKind.NONE
+            else {}
+        )
 
-        for subject_facts in inputs.cost_facts:
+        for subject_index, subject_facts in enumerate(inputs.cost_facts):
             costing = resolve_device(
                 subject=subject_facts.subject,
                 facts=subject_facts.facts,
@@ -814,6 +853,7 @@ class EconomicEvaluator:
                     financed_share=financed_share,
                     financing=perspective.financing,
                     stage_purchases=purchases,
+                    precomputed_decision=dwelling_decisions.get(subject_index),
                 )
                 if subsidy_result.decision is not None:
                     decisions.append(subsidy_result.decision)
@@ -958,6 +998,7 @@ class EconomicEvaluator:
         quoted_purchases: Sequence[QuotedPurchase] = (),
         booked_price_levels: Mapping[str, float] = MappingProxyType({}),
         replacement_year: int = 0,
+        already_awarded_schemes: Optional[Mapping[str, str]] = None,
     ) -> LifecycleCostResult:
         """Evaluate one perspective: build the timeline, allocate payers, discount and aggregate into a result.
 
@@ -984,7 +1025,9 @@ class EconomicEvaluator:
         # `is None`, not `or`: `ProvenanceLedger` defines `__len__`, so a caller-supplied but
         # still-empty ledger is falsy and must not be replaced by a fresh one.
         ledger = ledger if ledger is not None else ProvenanceLedger()
-        build = self.build_timeline(inputs, perspective, ledger, quoted_purchases, booked_price_levels, replacement_year)
+        build = self.build_timeline(
+            inputs, perspective, ledger, quoted_purchases, booked_price_levels, replacement_year, already_awarded_schemes
+        )
         timeline = build.timeline
         co2_result = build.co2_result
 

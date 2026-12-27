@@ -47,14 +47,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import (
-    AnywayCredit,
-    LifecycleCostResult,
-    ModernizationLevySummary,
-    ReferenceAreas,
-    ResolvedRate,
-    TariffAssumption,
-    VariantComparison,
-    compare,
+    AnywayCredit, LifecycleCostResult, ModernizationLevySummary, ReferenceAreas, ResolvedRate, TariffAssumption, VariantComparison, compare,
 )
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged_charges import StageCharges
@@ -66,7 +59,7 @@ from hisim.economics.staged_register import StagedRegister
 from hisim.economics.staged_shared_purchases import SharedPurchases
 from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.staged_years import StageYears
-from hisim.economics.subsidies import SubsidyCatalog
+from hisim.economics.subsidies import SubsidyCatalog, claimed_once_per_dwelling
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CategorySpecs, CostCategory, StagedSpliceSource
 from hisim.loadtypes import ComponentType
 
@@ -729,6 +722,8 @@ class StagedEvaluator:
         quoted_by_stage = SharedPurchases.quoted_by_stage(overrides, len(ordered))
         bought = [[IncrementSubjects.base_of(name) or name for name in self._charged_subjects(ordered, index)] for index in range(len(ordered))]
         ordered = SharedPurchases.by_year(ordered, bought, [{IncrementSubjects.base_of(name) or name for name in quoted} for quoted in quoted_by_stage])
+        claimed_grants: Dict[str, str] = {}
+        installed_stages = frozenset(years.installed)
         for index, stage in enumerate(ordered):
             quotes = [override for override in overrides if override.stage == index]
             charged = self._charged_subjects(ordered, index)
@@ -742,10 +737,15 @@ class StagedEvaluator:
             booked = charges.booked_price_levels(inputs.cost_facts, stage.from_year)
             # A value read from the request points into this stage's request (`ParameterProvenance.request_stage`).
             with ledger.recording_stage(index):
-                per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, booked, stage.from_year))
+                stage_result = evaluator.evaluate(
+                    inputs, perspective, ledger, purchases, booked, stage.from_year, claimed_grants if index in installed_stages else None
+                )
+                per_stage.append(stage_result)
                 lives_by_stage.append(
                     self._subject_lives(inputs, stage.from_year, index, charged, perspective, parameters, price_basis_year, year_zero, ledger)
                 )
+            if index in installed_stages and catalog is not None:
+                claimed_grants.update(claimed_once_per_dwelling(stage_result.subsidy_decisions, catalog, index))
             charged_by_stage.append(charged)
 
         spliced = self._splice(

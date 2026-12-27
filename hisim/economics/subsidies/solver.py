@@ -9,7 +9,7 @@ admissible combination worth most to the applicant (`solve_cumulation`). It also
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple, Union
+from typing import Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.uncertainty import PerSlot, UncertainValue
@@ -629,6 +629,95 @@ def _check_cumulation_size(count: int, what: str) -> None:
         )
 
 
+def once_per_dwelling_conflicts(catalog: SubsidyCatalog, scheme_id: str) -> FrozenSet[str]:
+    """Return the once-per-dwelling scheme ids blocked on other measures once `scheme_id` is awarded.
+
+    Includes `scheme_id` itself and any other ``once_per_dwelling`` scheme in `catalog` that excludes or is excluded
+    by it (such as Ireland's enhanced and standard attic grants), so a second measure cannot fall back to an excluded
+    variant of the same grant. Returns an empty set when `scheme_id` is not a ``once_per_dwelling`` scheme.
+
+    Args:
+        catalog: The country catalog holding the schemes and their exclusion lists.
+        scheme_id: The scheme that was awarded to one measure.
+
+    Returns:
+        The conflicting ``once_per_dwelling`` scheme ids.
+    """
+    by_id = {scheme.id: scheme for scheme in catalog.schemes if scheme.once_per_dwelling}
+    awarded = by_id.get(scheme_id)
+    if awarded is None:
+        return frozenset()
+    return frozenset(
+        other_id
+        for other_id, other in by_id.items()
+        if other_id == scheme_id or other_id in awarded.excludes or scheme_id in other.excludes
+    )
+
+
+def claimed_once_per_dwelling(
+    decisions: Sequence[SubsidyDecision],
+    catalog: SubsidyCatalog,
+    stage_index: Optional[int] = None,
+) -> Dict[str, str]:
+    """Return the once-per-dwelling schemes awarded in `decisions`, mapped to the measure that claimed each.
+
+    Used by staged plans to carry claimed once-per-dwelling grants from an earlier stage into later stages so a second
+    measure on the same element in a later stage does not collect the grant again.
+
+    Args:
+        decisions: The completed decisions of one evaluation.
+        catalog: The catalog defining which schemes are ``once_per_dwelling``.
+        stage_index: Optional stage number appended to the holder label when recording cross-stage claims.
+
+    Returns:
+        Mapping of awarded ``once_per_dwelling`` scheme id to its claiming holder description.
+    """
+    once_ids = {scheme.id for scheme in catalog.schemes if scheme.once_per_dwelling}
+    claimed: Dict[str, str] = {}
+    for decision in decisions:
+        holder = (
+            f"{decision.measure_subject} (stage {stage_index})"
+            if stage_index is not None
+            else decision.measure_subject
+        )
+        for award in decision.applied:
+            if award.scheme_id in once_ids:
+                claimed.setdefault(award.scheme_id, holder)
+    return claimed
+
+
+def _expand_already_awarded(
+    catalog: SubsidyCatalog, already_awarded: Optional[Mapping[str, str]]
+) -> Dict[str, str]:
+    """Expand already-awarded once-per-dwelling schemes to include mutually exclusive once-per-dwelling variants."""
+    if not already_awarded:
+        return {}
+    expanded: Dict[str, str] = {}
+    for scheme_id, holder in already_awarded.items():
+        for blocked_id in once_per_dwelling_conflicts(catalog, scheme_id):
+            expanded.setdefault(blocked_id, holder)
+    return expanded
+
+
+def _hold_back_already_awarded(
+    assessment: SchemeAssessment, already_awarded: Mapping[str, str]
+) -> SchemeAssessment:
+    """Turn an eligible or undetermined once-per-dwelling assessment already claimed elsewhere into INELIGIBLE.
+
+    An assessment that already failed its own eligibility conditions stays INELIGIBLE with that condition reason.
+    """
+    if assessment.status == EligibilityStatus.INELIGIBLE or not assessment.scheme.once_per_dwelling:
+        return assessment
+    holder = already_awarded.get(assessment.scheme.id)
+    if holder is None:
+        return assessment
+    return SchemeAssessment(
+        scheme=assessment.scheme,
+        status=EligibilityStatus.INELIGIBLE,
+        rejected_reason=f"already awarded once per dwelling to {holder}",
+    )
+
+
 def solve_cumulation(
     catalog: SubsidyCatalog,
     measure: MeasureForSubsidy,
@@ -638,6 +727,7 @@ def solve_cumulation(
     admits: Optional[Callable[[str], bool]] = None,
     financed_share: float = 1.0,
     stage_purchases: Optional[StagePurchases] = None,
+    already_awarded: Optional[Mapping[str, str]] = None,
 ) -> SubsidyDecision:
     """Pick the best admissible combination of ELIGIBLE schemes for one measure and report everything.
 
@@ -664,6 +754,8 @@ def solve_cumulation(
             grant is valued on that principal. A solve without a financing plan uses 1.0, so the grant is valued on
             the whole net measure cost.
         stage_purchases: What the stage buys, for a scheme shared by all of it; None values the measure alone.
+        already_awarded: Optional mapping of ``once_per_dwelling`` scheme id to the holder that already claimed it on
+            another measure or earlier stage; matching eligible or undetermined schemes are held back as rejected.
 
     Returns:
         The :class:`SubsidyDecision` with the chosen awards, rejected and undetermined schemes, the optimistic bound,
@@ -672,9 +764,11 @@ def solve_cumulation(
     Raises:
         SubsidyDataError: If the eligible set, or eligible plus undetermined, exceeds MAX_CUMULATION_SCHEMES.
     """
-    # An amount bounded by an unknown price is not decided.
+    # An amount bounded by an unknown price is not decided, and a once-per-dwelling grant claimed
+    # by another measure or earlier stage is held back.
+    blocked = _expand_already_awarded(catalog, already_awarded)
     assessments = [
-        UnpricedMeasures.assessed(assessment, measure)
+        _hold_back_already_awarded(UnpricedMeasures.assessed(assessment, measure), blocked)
         for assessment in assess_schemes(catalog, measure, context, year, admits)
     ]
     eligible = [assessment.scheme for assessment in assessments if assessment.status == EligibilityStatus.ELIGIBLE]
@@ -775,3 +869,149 @@ def solve_cumulation(
             )
         decision.undetermined_upper_bound_in_euro = max(0.0, best_optimistic - best_value)
     return decision
+
+
+def _pick_once_per_dwelling_winner(
+    competitors: Sequence[int],
+    conflict_ids: FrozenSet[str],
+    decisions: Sequence[SubsidyDecision],
+    measures: Sequence[MeasureForSubsidy],
+    discount: Callable[[int], float],
+    financed_share: float,
+) -> int:
+    """Return the index of the competing measure that yields the highest best-estimate support for `conflict_ids`.
+
+    Compares the discounted best-estimate value of each measure's awarded scheme(s) in `conflict_ids` with a 1e-9 EUR
+    tolerance; ties break by the measure's total discounted support (so paired once-per-dwelling grants such as a heat
+    pump's fixed and per-kW schemes stay on the same measure), then by earliest position in `measures`.
+    """
+    best_index = competitors[0]
+    best_scheme_value = float("-inf")
+    best_total_value = float("-inf")
+    for index in competitors:
+        matching = [award for award in decisions[index].applied if award.scheme_id in conflict_ids]
+        scheme_value = _support_value(
+            matching, measures[index], discount, lambda value: value.best_estimate, financed_share
+        )
+        total_value = decisions[index].discounted_support_in_euro
+        if (
+            scheme_value > best_scheme_value + 1e-9
+            or (abs(scheme_value - best_scheme_value) <= 1e-9 and total_value > best_total_value + 1e-9)
+        ):
+            best_index = index
+            best_scheme_value = scheme_value
+            best_total_value = total_value
+    return best_index
+
+
+def solve_dwelling_cumulation(
+    catalog: SubsidyCatalog,
+    measures: Sequence[MeasureForSubsidy],
+    context: SubsidyContext,
+    year: int,
+    discount: Callable[[int], float],
+    admits: Optional[Callable[[str], bool]] = None,
+    financed_share: float = 1.0,
+    stage_purchases: Optional[StagePurchases] = None,
+    already_awarded: Optional[Mapping[str, str]] = None,
+) -> List[SubsidyDecision]:
+    """Solve subsidy cumulation across all measures of one dwelling, awarding each once-per-dwelling scheme at most once.
+
+    Each measure is first solved on its own (respecting `already_awarded` from earlier stages). When two or more
+    measures win the same ``once_per_dwelling`` scheme (or mutually exclusive ``once_per_dwelling`` variants), the
+    measure whose award has the highest discounted best-estimate value keeps it and the others are re-solved with that
+    scheme held back. Once every ``once_per_dwelling`` scheme has at most one winner, any other measure where that
+    scheme stayed undetermined is also re-solved with it held back so its optimistic upper bound does not promise a
+    second grant. Plans with one measure per element finish after the first pass with unchanged decisions.
+
+    Args:
+        catalog: The country catalog.
+        measures: All measures newly installed in this evaluation, in order.
+        context: The applicant, building and package answers.
+        year: The year scheme validity is tested against.
+        discount: Year to discount factor, for comparing payout timings.
+        admits: The perspective's subsidy-mode filter on scheme ids; ``None`` admits everything.
+        financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1].
+        stage_purchases: What the stage buys, for a scheme shared by all of it; None values each measure alone.
+        already_awarded: Optional mapping of ``once_per_dwelling`` scheme id to the holder that already claimed it in
+            an earlier stage.
+
+    Returns:
+        One :class:`SubsidyDecision` per measure in `measures`, in the same order.
+    """
+    initial_blocked = _expand_already_awarded(catalog, already_awarded)
+    blocked_by_measure: List[Dict[str, str]] = [dict(initial_blocked) for _ in measures]
+    decisions = [
+        solve_cumulation(
+            catalog,
+            measure,
+            context,
+            year,
+            discount,
+            admits=admits,
+            financed_share=financed_share,
+            stage_purchases=stage_purchases,
+            already_awarded=blocked_by_measure[index] or None,
+        )
+        for index, measure in enumerate(measures)
+    ]
+    once_schemes = [scheme for scheme in catalog.schemes if scheme.once_per_dwelling]
+    if len(measures) <= 1 or not once_schemes:
+        return decisions
+    conflicts = {scheme.id: once_per_dwelling_conflicts(catalog, scheme.id) for scheme in once_schemes}
+    while True:
+        dirty: Set[int] = set()
+        for scheme in once_schemes:
+            conflict_ids = conflicts[scheme.id]
+            competitors = [
+                index
+                for index, decision in enumerate(decisions)
+                if any(award.scheme_id in conflict_ids for award in decision.applied)
+            ]
+            if len(competitors) <= 1:
+                continue
+            winner = _pick_once_per_dwelling_winner(
+                competitors, conflict_ids, decisions, measures, discount, financed_share
+            )
+            holder = measures[winner].subject
+            winner_blocks = {
+                blocked_id
+                for award in decisions[winner].applied
+                if award.scheme_id in conflict_ids
+                for blocked_id in conflicts[award.scheme_id]
+            }
+            for other in range(len(measures)):
+                if other == winner:
+                    continue
+                for blocked_id in winner_blocks:
+                    if blocked_id not in blocked_by_measure[other]:
+                        blocked_by_measure[other][blocked_id] = holder
+                        dirty.add(other)
+        if not dirty:
+            for winner, decision in enumerate(decisions):
+                holder = measures[winner].subject
+                for award in decision.applied:
+                    if award.scheme_id not in conflicts:
+                        continue
+                    for blocked_id in conflicts[award.scheme_id]:
+                        for other, other_decision in enumerate(decisions):
+                            if other == winner or blocked_id in blocked_by_measure[other]:
+                                continue
+                            if any(item["scheme_id"] == blocked_id for item in other_decision.undetermined):
+                                blocked_by_measure[other][blocked_id] = holder
+                                dirty.add(other)
+        if not dirty:
+            break
+        for index in sorted(dirty):
+            decisions[index] = solve_cumulation(
+                catalog,
+                measures[index],
+                context,
+                year,
+                discount,
+                admits=admits,
+                financed_share=financed_share,
+                stage_purchases=stage_purchases,
+                already_awarded=blocked_by_measure[index],
+            )
+    return decisions

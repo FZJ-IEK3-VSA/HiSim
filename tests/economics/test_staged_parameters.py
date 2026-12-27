@@ -832,10 +832,18 @@ class TestBandModel:
         """Every slot is checked against exclusive/inclusive lower and inclusive upper bounds."""
         band = Band(min=0.1, best=0.2, max=0.5)
         assert band.check_bounds(above=0.0, at_most=2.0) == band
-        with pytest.raises(ValueError, match="greater than 0.0"):
+        with pytest.raises(ValueError, match="min: 0.0 is not above 0.0"):
             Band(min=0.0, best=0.2, max=0.5).check_bounds(above=0.0, at_most=2.0)
-        with pytest.raises(ValueError, match="less than or equal to 0.4"):
+        with pytest.raises(ValueError, match="max: 0.5 is above the largest accepted value 0.4"):
             band.check_bounds(at_least=0.0, at_most=0.4)
+        with pytest.raises(ValueError, match="^3.0 is above the largest accepted value 2.0"):
+            Band.model_validate(3).check_bounds(at_most=2.0)
+
+    @pytest.mark.parametrize("number", [float("nan"), float("inf"), 10**400])
+    def test_a_number_no_price_can_have_is_refused(self, number):
+        """A whole number too large for a float is a wrong value of the file and not a crash."""
+        with pytest.raises(ValidationError, match="is not a finite number"):
+            Band.model_validate(number)
 
 
 class TestPydanticStrictEdgeCases:

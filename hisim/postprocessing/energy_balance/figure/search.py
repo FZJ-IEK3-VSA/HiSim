@@ -406,10 +406,18 @@ class Repair:
         if link_id not in drawing.blind:
             return False
         connector = next(c for c in parameters.connectors if c.link_id == link_id)
-        first, *further = TreePlacement.members(parameters)
-        ends = [flow_id.split("|", 1)[0] for flow_id in (connector.source_flow, connector.target_flow)]
-        slid_root = next((tree[0] for end in ends if end not in first for tree in further if end in tree), None)
-        return slid_root is None or slid_root in adjustments.tree_shift
+        root = Repair.sliding_root(TreePlacement.members(parameters), connector)
+        return root is None or root in adjustments.tree_shift
+
+    @staticmethod
+    def sliding_root(trees: Sequence[Sequence[str]], connector: ConnectorParams) -> Optional[str]:
+        """Return the root of the tree that slides for a connector: the source's, or the target's if the source is in the first tree.
+
+        The first tree (the chain's) never slides, so a connector with both ends in it has none. Example: for the household's
+        heat to the building the electricity meter's tree slides, in which the household hangs.
+        """
+        names = [flow_id.split("|", 1)[0] for flow_id in (connector.source_flow, connector.target_flow)]
+        return next((tree[0] for name in names for tree in trees[1:] if name in tree), None)
 
     @staticmethod
     def facing(axis: Direction, orientation: int, is_input: bool) -> Direction:
@@ -511,11 +519,8 @@ class Repair:
         Returns:
             ``True`` when the connector's next move is a turn.
         """
-        flow_ids = (connector.source_flow, connector.target_flow)
-        roots = {tree[0] for tree in trees[1:] if any(flow_id.split("|", 1)[0] in tree for flow_id in flow_ids)}
-        if not roots:
-            return True
-        return Repair.has_turn_left(connector, adjustments) and any(root in adjustments.tree_shift for root in roots)
+        root = Repair.sliding_root(trees, connector)
+        return root is None or (root in adjustments.tree_shift and Repair.has_turn_left(connector, adjustments))
 
     @staticmethod
     def has_turn_left(connector: ConnectorParams, adjustments: Adjustments) -> bool:

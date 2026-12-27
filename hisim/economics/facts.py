@@ -12,22 +12,13 @@ from __future__ import annotations
 import enum
 import math
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional
 
 from hisim.contracts.carriers import EnergyCarrier
-from hisim.contracts.cost_facts import EnergyFlowFacts
+from hisim.contracts.cost_facts import EnergyFlowFacts, coerce_uncertain
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-
-
-def _coerce_uncertain(
-    value: Optional[Union[float, int, UncertainValue]],
-) -> Optional[UncertainValue]:
-    """Turn a plain number into an exact band; None stays None."""
-    if value is None or isinstance(value, UncertainValue):
-        return value
-    return UncertainValue.exact(float(value))
 
 
 @dataclass(frozen=True)
@@ -194,8 +185,8 @@ class ExistingAsset:
                 `InstallationYearOrigin`, or `installation_year_request_pointer` is no JSON Pointer or stands beside
                 another origin than REQUEST.
         """
-        self.replacement_cost_override_in_euro = _coerce_uncertain(self.replacement_cost_override_in_euro)
-        self.removal_cost_in_euro = _coerce_uncertain(self.removal_cost_in_euro)
+        self.replacement_cost_override_in_euro = coerce_uncertain(self.replacement_cost_override_in_euro)
+        self.removal_cost_in_euro = coerce_uncertain(self.removal_cost_in_euro)
         if self.removal_cost_in_euro is not None and self.removal_cost_in_euro.minimum < 0:
             raise ValueError(
                 f"ExistingAsset.removal_cost_in_euro must be >= 0, got {self.removal_cost_in_euro!r} for "

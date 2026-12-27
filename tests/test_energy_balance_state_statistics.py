@@ -181,7 +181,8 @@ def test_state_statistics_pure_functions_on_hand_built_arrays() -> None:
 
     in_stats = StateStatistics.indoor_air_temperature(np.array([19.5, 21.0, 23.2]))
     assert (in_stats["min_in_celsius"], in_stats["max_in_celsius"]) == (pytest.approx(19.5), pytest.approx(23.2))
-    assert StateStatistics.occupants(np.array([2.0, 4.0, 3.0]))["mean_occupants"] == pytest.approx(3.0)
+    people = StateStatistics.occupants(np.array([2.0, 4.0, 3.0]))
+    assert (people["mean_occupants"], people["maximum_occupants"]) == (pytest.approx(3.0), pytest.approx(4.0))
 
 
 @pytest.mark.base
@@ -292,7 +293,7 @@ def test_the_report_states_every_role_and_adds_up_the_circuits_of_one_generator(
     assert states["Battery"]["Charge"]["capacity_in_kilowatt_hour"] == pytest.approx(9.0)
     assert states["Battery"]["Charge"]["equivalent_full_cycles"] == pytest.approx(0.5)
     assert states["Building"]["Indoor"] == {"role": "indoor_air_temperature", "min_in_celsius": 19.0, "max_in_celsius": 21.0}
-    assert states["Household"]["People"] == {"role": "occupants", "mean_occupants": pytest.approx(1.0)}
+    assert states["Household"]["People"] == {"role": "occupants", "mean_occupants": pytest.approx(1.0), "maximum_occupants": pytest.approx(2.0)}
     assert states["Turbine"]["Power"]["specific_yield_in_kilowatt_hour_per_kilowatt"] == pytest.approx(2.0)
     assert "performance_ratio" not in states["Turbine"]["Power"]
     assert {entry["role"] for component in states.values() for entry in component.values()} == {member.value for member in role}

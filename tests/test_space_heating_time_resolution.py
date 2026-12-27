@@ -1,10 +1,11 @@
-"""The space-heating chain behind a buffer delivers the same heat to the building at 900 s as the blessed 60 s golden.
+"""The space-heating chain delivers the same heat to the building at 900 s as the blessed 60 s golden.
 
 The space-heating buffer is a two-mode buffer (``roadmap/two_mode_buffer_spec.md``, decision 23 of
-``roadmap/hydronic_part_load_spec.md``): at and below the part-load threshold (600 s) an iterated mixed node, above it
-a start-of-step node. This module compares the blessed full-year 60 s and 900 s goldens (fast ``base`` check); the
-live week-convergence runs live in per-twin ``tests/test_space_heating_time_resolution_*.py`` modules so Pants runs
-them in parallel and caches each twin against only its own YAML and components.
+``roadmap/hydronic_part_load_spec.md``): at and below the part-load threshold (600 s) an iterated mixed node, above
+it a start-of-step node. Without a buffer the pipe water is solved exactly at every step length. This module
+compares the blessed full-year 60 s and 900 s goldens (fast ``base`` check); the live week-convergence runs live in
+per-twin ``tests/test_space_heating_time_resolution_*.py`` modules so Pants runs them in parallel and caches each
+twin against only its own YAML and components.
 """
 
 from pathlib import Path
@@ -25,12 +26,14 @@ class SpaceHeatingGoldenRuns:
     #: The repository's root.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-    #: The twins with a space-heating buffer whose delivered heat the owner holds stage D to.
+    #: The twins whose delivered heat may not depend on the step length: four with a space-heating buffer, two without.
     TWINS: ClassVar[Tuple[str, ...]] = (
         "household_gas_building_sizer",
         "household_pellets_building_sizer",
         "household_heatpump_building_sizer",
         "household_heatpump_solar_thermal_building_sizer",
+        "gas_boiler_household",
+        "household_district_heating_building_sizer",
     )
 
     #: The compared resolution's golden parameter set, s: RenoVisor's.

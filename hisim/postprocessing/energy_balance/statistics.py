@@ -516,7 +516,10 @@ class StateStatistics:
 
     @staticmethod
     def occupants(people_at_home: np.ndarray) -> Dict[str, Any]:
-        """Return the mean number of people at home over the run, which is lower than the size of the household.
+        """Return the mean number of people at home over the run, and the most at home at once.
+
+        The mean is lower than the size of the household, because people go out; the most at once is its size in every run in which
+        all of them are at home together once, such as a night. Example: two people who both go to work have a mean of 1.3 and a maximum of 2.
 
         Args:
             people_at_home: The number of people at home per step.
@@ -528,4 +531,5 @@ class StateStatistics:
         return {
             "role": lt.StatisticRole.OCCUPANTS.value,
             "mean_occupants": float(np.mean(values)) if values.size > 0 else None,
+            "maximum_occupants": float(np.max(values)) if values.size > 0 else None,
         }

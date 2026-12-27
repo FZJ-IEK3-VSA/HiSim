@@ -15,9 +15,12 @@ During the run this component turns the resolved contract (and, for dynamic supp
 spot series) into a per-timestep price signal that controllers can optimize against; after the
 run the postprocessing billing engine (``tariffs.apply_tariff``, fed by the meters'
 ``BillingDeterminants``) turns the resulting load profile into a bill from the very same
-contract object. Neither side owns price data of its own, and the price *selection* rule — which
-of FLAT / ToU band / spot value applies at a given moment — exists exactly once, in
-:func:`hisim.contracts.tariffs.marginal_purchase_price_in_euro_per_kwh`, which both sides call.
+contract object. Neither side owns price data of its own, and the rules both price with — the band
+of a moment and the per-kWh components added to every kWh — exist exactly once, in
+:mod:`hisim.contracts.tariffs`. This component prices single moments with
+:func:`~hisim.contracts.tariffs.marginal_purchase_price_in_euro_per_kwh`; the bill calls the same
+function for FLAT supply and its parts for energy already summed per band or integrated over the
+spot prices.
 
 What this module therefore does NOT own: the tariff schema and its data files, the catalog
 loaders, the billing arithmetic, the horizon projection of a bill (§8.5), and any notion of who
@@ -25,10 +28,12 @@ pays. It also does not implement a control strategy — it only publishes the si
 needs.
 """
 
+import calendar
 import datetime
 from dataclasses import dataclass
-from typing import Any, ClassVar, List, Optional, Sequence, Tuple
+from typing import Any, List, Optional
 
+import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp, loadtypes as lt
@@ -36,18 +41,17 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.tariffs import (
-    SYNTHETIC_SPOT_SERIES_ID,
     SYNTHETIC_TEST_CONTRACT_ID,
     CapacityChargeKind,
     ResolvedTariff,
     SupplyKind,
     TariffContract,
     marginal_purchase_price_in_euro_per_kwh,
-    synthetic_reference_spot_series,
-    synthetic_test_tariff_contract,
+    synthetic_test_resolved_tariff,
     validate_billing_interval,
 )
 from hisim.simulationparameters import SimulationParameters
+from hisim.window_offset import WindowOffset
 
 __authors__ = "HiSim Team"
 __license__ = "MIT"
@@ -123,11 +127,6 @@ class TariffProvider(cp.DataSourceComponent):
     #: (:attr:`hisim.component.Component.ENERGY_PORTS_EXEMPT_BECAUSE`).
     ENERGY_PORTS_EXEMPT_BECAUSE = "it publishes prices, no energy"
 
-    #: Marker read by :class:`hisim.energy_system.wiring.ComponentBuilder` so it resolves
-    #: ``config.tariff_contract_id`` via its injected :class:`~hisim.contracts.tariffs.TariffResolver`
-    #: and passes ``resolved_tariff`` to this constructor.
-    REQUIRES_TARIFF_RESOLUTION: ClassVar[bool] = True
-
     # Outputs
     PricePurchase = "PricePurchase"
     PriceInjection = "PriceInjection"
@@ -155,12 +154,14 @@ class TariffProvider(cp.DataSourceComponent):
         whose billing interval is not an integer multiple of ``seconds_per_timestep`` cannot be
         metered correctly (§8.4), and that is a pre-check, not a runtime error.
 
+        `CapacityChargeMarginal` carries `Units.ANY` because it is in EUR/kW, a unit the enum does not offer.
+
         Args:
             my_simulation_parameters: Simulation clock; supplies `seconds_per_timestep`,
                 `timesteps` and `start_date`, all three of which this component reads.
             config: The tariff configuration, above all the contract id.
             my_display_config: the name under which the results show this component.
-            resolved_tariff: Pre-resolved contract and (for dynamic supply) hourly spot series,
+            resolved_tariff: Pre-resolved contract and (for DYNAMIC supply) hourly spot prices,
                 passed as plain contract data by Python setups or ``ComponentBuilder``.
         """
         self.config = config
@@ -171,9 +172,9 @@ class TariffProvider(cp.DataSourceComponent):
             my_display_config=my_display_config,
         )
         self.tariff_config = config
-        self.contract, self._hourly_spot_series = self._resolve_initial_tariff(
-            config.tariff_contract_id, resolved_tariff
-        )
+        tariff = self._resolve_initial_tariff(config.tariff_contract_id, resolved_tariff)
+        self.contract: TariffContract = tariff.contract
+        self._hourly_spot_prices_in_euro_per_kwh = tariff.hourly_spot_prices_in_euro_per_kwh
         validate_billing_interval(my_simulation_parameters.seconds_per_timestep, self.contract)
         self._price_series: Optional[List[float]] = None
         # Public (no leading underscore) so StateSnapshot records them for trace replay.
@@ -223,8 +224,8 @@ class TariffProvider(cp.DataSourceComponent):
     @staticmethod
     def _resolve_initial_tariff(
         contract_id: str, resolved_tariff: Optional[ResolvedTariff]
-    ) -> Tuple[TariffContract, Optional[Tuple[float, ...]]]:
-        """Return the active contract and optional hourly spot series from constructor arguments.
+    ) -> ResolvedTariff:
+        """Return the active contract and any hourly spot prices from the constructor arguments.
 
         Accepts a pre-resolved :class:`ResolvedTariff` (verifying its contract id matches
         ``contract_id``) or builds the deterministic in-memory ``SYNTHETIC_TEST`` contract when
@@ -241,9 +242,9 @@ class TariffProvider(cp.DataSourceComponent):
                     f"TariffProvider config names contract {contract_id!r}, but resolved_tariff "
                     f"carries contract {resolved_tariff.contract.id!r}."
                 )
-            return resolved_tariff.contract, resolved_tariff.hourly_spot_series
+            return resolved_tariff
         if contract_id == SYNTHETIC_TEST_CONTRACT_ID:
-            return synthetic_test_tariff_contract(), None
+            return synthetic_test_resolved_tariff()
         raise CostDataError(
             f"TariffProvider cannot resolve catalog contract {contract_id!r} without a resolved_tariff: "
             "resolve it via hisim.economics.tariffs.DatabaseTariffResolver().resolve(...) in Python "
@@ -252,50 +253,41 @@ class TariffProvider(cp.DataSourceComponent):
         )
 
     def i_prepare_simulation(self) -> None:
-        """Resamples the resolved price series onto the simulation timestep grid.
+        """Lays the hourly spot prices of the run's days onto the simulation timestep grid.
 
         Called once before the timestep loop, so that `i_simulate` — which runs once per
-        convergence iteration of every timestep — is a pure lookup. For a DYNAMIC contract the
-        hourly spot series (supplied on ``resolved_tariff`` or, for ``"__synthetic__"``, computed
-        from :func:`synthetic_reference_spot_series`) is expanded to one raw value per timestep by
-        holding the hourly value; the last hour is clamped, so a series shorter than the simulated
-        year degrades to a constant tail instead of raising.
+        convergence iteration of every timestep — is a pure lookup. The prices of a DYNAMIC
+        contract cover one calendar year from 1 January 00:00 in standard time; the run's start is
+        looked up in that year (`WindowOffset`), and each hourly value is held for the timesteps of
+        its hour. Example: a run from 1 July 2021 starts with hour 4344 of the series.
 
         For a contract with a capacity charge it additionally derives how many timesteps make up
         one billing interval, which is well defined precisely because the constructor validated
         that the interval is a multiple of the timestep length.
 
         Raises:
-            CostDataError: If a DYNAMIC contract names no spot series at all (§8.2), carries an
-                empty hourly spot series, or names a non-synthetic spot series without one supplied
-                on ``resolved_tariff``.
+            CostDataError: If the prices are those of a leap year and the run's year is none.
+            WindowOffsetError: If the prices do not cover the run, as 8760 hours do not cover
+                31 December of a leap year.
         """
-        if self.contract.supply.kind == SupplyKind.DYNAMIC:
-            series_id = self.contract.supply.spot_series
-            hourly: Sequence[float]
-            if self._hourly_spot_series is not None:
-                if not self._hourly_spot_series:
-                    raise CostDataError(f"Tariff {self.contract.id}: hourly_spot_series is empty.")
-                hourly = self._hourly_spot_series
-            elif series_id == SYNTHETIC_SPOT_SERIES_ID:
-                hourly = synthetic_reference_spot_series()
-            elif series_id is None:
-                raise CostDataError(
-                    f"Tariff {self.contract.id}: a DYNAMIC contract needs a spot_series (§8.2)."
-                )
-            else:
-                raise CostDataError(
-                    f"Tariff {self.contract.id}: DYNAMIC supply with spot_series {series_id!r} "
-                    "requires hourly_spot_series on resolved_tariff."
-                )
+        hourly = self._hourly_spot_prices_in_euro_per_kwh
+        if hourly is not None:
+            start = self.my_simulation_parameters.start_date
             seconds = self.my_simulation_parameters.seconds_per_timestep
             steps = self.my_simulation_parameters.timesteps
+            if len(hourly) == max(ResolvedTariff.HOURS_OF_A_YEAR) and not calendar.isleap(start.year):
+                raise CostDataError(f"Tariff {self.contract.id}: its spot prices are those of a leap year, which {start.year} is not.")
+            first_hour = WindowOffset.resolve(
+                labels=pd.date_range(datetime.datetime(start.year, 1, 1), periods=len(hourly), freq="h"),
+                window_start=start,
+                timesteps=int(steps * seconds // 3600),
+                seconds_per_timestep=3600,
+                source=f"the hourly spot prices of tariff {self.contract.id}",
+            )
             # Raw spot values per timestep; `spot_factor` is applied by the shared price
             # selection (`energy_price_in_euro_per_kwh`), not here, so the factor cannot
             # be applied twice or forgotten on one of the two sides.
-            self._price_series = [
-                hourly[min(int(step * seconds // 3600), len(hourly) - 1)] for step in range(steps)
-            ]
+            self._price_series = [hourly[first_hour + int(step * seconds // 3600)] for step in range(steps)]
         if self.contract.capacity_charge.kind != CapacityChargeKind.NONE:
             interval_seconds = self.contract.capacity_charge.billing_interval_in_minutes * 60
             self._timesteps_per_billing_period = max(
@@ -305,24 +297,23 @@ class TariffProvider(cp.DataSourceComponent):
     def _purchase_price(self, timestep: int) -> float:
         """The marginal purchase price of this timestep, on the BEST_ESTIMATE slot (§8.4).
 
-        Price *selection* — which of FLAT / ToU band / spot value applies — is not decided here:
-        it is :func:`hisim.contracts.tariffs.marginal_purchase_price_in_euro_per_kwh`, the same
-        function the billing engine prices its aggregates with, so the price a controller reacts to
-        and the price the bill charges cannot drift apart. This component only supplies the moment
-        (weekday/hour) and the spot value of the timestep.
+        Price *selection* — which of FLAT / ToU band / spot value applies — is not decided here
+        but in :func:`hisim.contracts.tariffs.marginal_purchase_price_in_euro_per_kwh`, whose parts
+        the billing engine prices its aggregates with. This component only supplies the moment
+        (weekday/hour) and the spot value of the timestep. The moment is read on the run's own
+        clock, `start_date` plus the elapsed time, which knows no daylight saving.
         """
         supply = self.contract.supply
         weekday: Optional[int] = None
         hour: Optional[int] = None
         spot: Optional[float] = None
         if supply.kind == SupplyKind.TIME_OF_USE:
-            seconds = timestep * self.my_simulation_parameters.seconds_per_timestep
-            moment = self.my_simulation_parameters.start_date.timestamp() + seconds
-            when = datetime.datetime.fromtimestamp(moment)
+            elapsed = datetime.timedelta(seconds=timestep * self.my_simulation_parameters.seconds_per_timestep)
+            when = self.my_simulation_parameters.start_date + elapsed
             weekday, hour = when.weekday(), when.hour
         elif supply.kind == SupplyKind.DYNAMIC:
             assert self._price_series is not None
-            spot = self._price_series[min(timestep, len(self._price_series) - 1)]
+            spot = self._price_series[timestep]
         return marginal_purchase_price_in_euro_per_kwh(self.contract, weekday, hour, spot).best_estimate
 
     def _injection_price(self) -> float:

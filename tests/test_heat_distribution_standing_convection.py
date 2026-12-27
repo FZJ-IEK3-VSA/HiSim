@@ -170,7 +170,7 @@ def test_non_pumping_bufferless_hds_decays_when_generator_flow_stops() -> None:
 @pytest.mark.parametrize("cooling_enabled", [True, False])
 def test_cold_standing_pipe_water_takes_heat_from_the_room_only_where_cooling_is_enabled(cooling_enabled: bool) -> None:
     """Catches a circuit that ignores its cooling setting while its pump stands: the pipe water of 21 °C stands in a room of 24 °C."""
-    rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX, cooling_enabled=cooling_enabled)
+    rig = HdsRig(is_behind_buffer=False, cooling_enabled=cooling_enabled)
     stand = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=24.0).outputs
     drawn_w = stand[HeatDistribution.HeatDrawnForCoolingInWatt]
     assert stand[HeatDistribution.WaterMassFlowHDS] == stand[HeatDistribution.HeatDeliveredInWatt] == 0.0

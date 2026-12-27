@@ -2,8 +2,7 @@
 
 ``RunResults`` is the result table and the outputs after the run, with the energy balance read from them when a rule
 first asks for it (stage ``AFTER_RUN``). The build-stage system records ``AddedSystem`` and ``BuiltSystem`` live in
-:mod:`hisim.component_system` (re-exported here temporarily while callers migrate); the declarative document subjects
-live in :mod:`hisim.energy_system.rules.subjects`.
+:mod:`hisim.component_system`; the declarative document subjects live in :mod:`hisim.energy_system.rules.subjects`.
 """
 
 from __future__ import annotations
@@ -12,7 +11,6 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Callable, ClassVar, Tuple
 
-from hisim.component_system import AddedSystem, BuiltSystem
 from hisim.setup_rules.rule import RuleStage, RuleSubject
 
 if TYPE_CHECKING:
@@ -20,8 +18,6 @@ if TYPE_CHECKING:
 
     from hisim.component import Component, ComponentOutput
     from hisim.postprocessing.energy_balance import EnergyBalanceReport
-
-__all__ = ["AddedSystem", "BuiltSystem", "RunResults"]
 
 
 @dataclass(frozen=True)

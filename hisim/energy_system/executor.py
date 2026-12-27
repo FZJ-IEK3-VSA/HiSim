@@ -67,6 +67,7 @@ from hisim.energy_system.source_lines import LineIndex
 from hisim.energy_system.wiring import WiredSystem, wire_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions, RemovedPostProcessingOptions
 from hisim.preparation.store import PreparedSeriesStore
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.simulationparameters import (
@@ -587,6 +588,7 @@ class EnergySystemExecutor:
             setup_function=model.name,
             my_simulation_parameters=self.simulation_parameters,
             prepared_series=self.prepared_series,
+            hooks=RuleHooks.for_catalogue(ALL_RULES),
         )
         simulator.scenario_name = self.scenario_name_of(model, expansion)
         simulator.description = model.description or ""

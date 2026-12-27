@@ -15,6 +15,7 @@ import hisim.component as cp
 import hisim.dynamic_component as dcp
 from hisim import log, postprocessingoptions, utils
 from hisim.calculation_progress import ProgressCallback, ProgressEvent, SimulationProgress
+from hisim.component_system import AddedSystem, BuiltSystem, SimulationHooks
 from hisim.component_wrapper import ComponentWrapper
 from hisim.contracts.setup_kind import SetupKind
 from hisim.evaluation_order import evaluation_order_of
@@ -23,9 +24,6 @@ from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataT
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.result_path_provider import ResultPathProvider
-from hisim.setup_rules.registry import SetupRuleRegistry
-from hisim.setup_rules.rule import RuleStage
-from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.write_guard import CalculationDirectories
 
@@ -65,6 +63,7 @@ class Simulator:
         setup_function: str = "setup_function",
         force_log_connections: bool = False,
         prepared_series: Optional[PreparedSeriesStore] = None,
+        hooks: Optional[SimulationHooks] = None,
     ) -> None:
         """Initializes the simulator with module path, parameters, and setup config.
 
@@ -78,6 +77,8 @@ class Simulator:
             prepared_series: The calculation's prepared series, which every added component shares
                 (:meth:`add_component`). An energy-system run prepares them before it sizes and hands the store in;
                 ``None`` creates an empty one, which :meth:`prepare_series` and :meth:`prepare_calculation` fill.
+            hooks: The checks before and after the run, which its driver installs, such as the setup rules
+                (:meth:`hisim.setup_rules.hooks.RuleHooks.for_catalogue`). With ``None`` a run is refused.
         """
 
         # When set, the simulation parameters used for this run always log component
@@ -134,6 +135,18 @@ class Simulator:
         self._progress_callbacks: List[ProgressCallback] = []
         #: The wrapped components in the order a pass evaluates them (:meth:`evaluation_plan`).
         self._evaluation_plan: Optional[List[ComponentWrapper]] = None
+        #: The lifecycle hooks the driver handed over; ``None`` takes :meth:`default_hooks`, which has none, so the run is refused.
+        self._hooks: Optional[SimulationHooks] = hooks
+
+    @staticmethod
+    def default_hooks() -> Optional[SimulationHooks]:
+        """Return fallback lifecycle hooks when none were passed to ``Simulator``; ``None`` by default.
+
+        Drivers install hooks explicitly via ``hooks=``; ``tests/conftest.py`` overrides
+        this method for direct-``Simulator`` unit tests so they remain checked without importing
+        ``hisim.setup_rules`` from ``hisim.simulator``.
+        """
+        return None
 
     def declare_setup_kind(self, setup_kind: SetupKind) -> None:
         """Declare what the simulated system is; every setup does this once, as the first line of its setup function.
@@ -584,6 +597,7 @@ class Simulator:
 
         Raises:
             ValueError: If simulation parameters are not initialized, or post-processing data transfer is None.
+            RuntimeError: If no driver installed lifecycle hooks, first thing.
             UndeclaredSetupKindError: If the setup declared no kind (:meth:`declare_setup_kind`), first thing.
             SetupRuleViolation: Listing every fault of the rules of the components as added, first thing: no
                 component or no output, a class without one kind, a name added twice, and, when lifecycle costs were
@@ -598,12 +612,16 @@ class Simulator:
         if self._simulation_parameters is None:
             raise ValueError("Simulation Parameters were not initialized")
 
-        # The setup rules of the components as added refuse now, before anything is prepared: an empty run, a class
-        # without a kind, a name added twice, and a lifecycle-cost run with a class no cost model describes, which
-        # would otherwise fail after hours of simulation (roadmap/cost_spec.md §9.2); a setup that declares no kind
-        # is refused here
-        registry = SetupRuleRegistry.collect()
-        registry.run(RuleStage.BUILD, self.added_system(), self.setup_kind)
+        # The lifecycle hooks check the components as added before anything is prepared; a run without hooks
+        # fails loudly so setup rules are never silently bypassed.
+        hooks = self._hooks if self._hooks is not None else self.default_hooks()
+        if hooks is None:
+            raise RuntimeError(
+                "Simulator.run_all_timesteps() requires SimulationHooks installed by a driver "
+                "(such as build_energy_system / run_energy_system) or passed explicitly "
+                "(pass hooks=SimulationHooks.unchecked() to opt out of setup rules)."
+            )
+        hooks.on_system_added(self.added_system(), self.setup_kind)
 
         # prepare logging and simulation directory
         self.prepare_simulation_directory()
@@ -619,10 +637,8 @@ class Simulator:
         self.prepare_calculation()
         # Connects all components
         self.connect_all_components()
-        # The setup rules of the built system, in both modes: a connection between ports that do not fit, a mandatory
-        # input left unconnected, a wiring that is no fluid loop or breaks a rule of the energy ports fail now, not
-        # after the run
-        registry.run(RuleStage.BUILD, self.built_system(), self.setup_kind)
+        # The lifecycle hooks check the built system before the first step.
+        hooks.on_system_built(self.built_system(), self.setup_kind)
         log.information(
             f"finished connecting all components. A total of {len(self.wrapped_components)} "
             f"components were defined. They have a total of {len(self.all_outputs)} outputs."
@@ -652,14 +668,17 @@ class Simulator:
         # The loop is done; what follows, up to the finished flag, is postprocessing.
         self._notify_progress(ProgressEvent.LOOP_END, self._simulation_parameters.timesteps, 0.0)
         postprocessing_datatransfer = self.prepare_post_processing(all_result_lines, start_counter)
-        log.information("Starting postprocessing")
         if postprocessing_datatransfer is None:
             raise ValueError("postprocessing_datatransfer was none")
+        # AFTER_RUN hooks judge the results before post-processing writes any files, even when no post-processing
+        # option is enabled.
+        energy_balance = hooks.on_results_ready(postprocessing_datatransfer)
+        log.information("Starting postprocessing")
 
         from hisim.postprocessing import postprocessing_main as pp  # pylint: disable=import-outside-toplevel
 
         my_post_processor = pp.PostProcessor()
-        my_post_processor.run(ppdt=postprocessing_datatransfer)
+        my_post_processor.run(ppdt=postprocessing_datatransfer, energy_balance=energy_balance)
         for wrapped_component in self.wrapped_components:
             wrapped_component.clear()
         del all_result_lines
@@ -765,7 +784,7 @@ class Simulator:
         """
         log.information("Preparing post processing")
         # Prepares the results from the simulation for the post processing. A table without one row per step is
-        # refused by the setup rule AR-02 (hisim/setup_rules/results.py), first thing in the post-processing.
+        # refused by the setup rule AR-02 (hisim/setup_rules/results.py), before the post-processing starts.
         colum_names = []
         if self.setup_function is None:
             raise ValueError("No setup function was set")

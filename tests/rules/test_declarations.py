@@ -19,7 +19,7 @@ from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.loader import load_energy_system
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
-from hisim.postprocessing.postprocessing_main import PostProcessor
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.setup_rules.rule import UndeclaredSetupKindError
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
@@ -113,7 +113,7 @@ class TestTheSimulator:
             simulator.declare_setup_kind("demo")  # type: ignore[arg-type]
 
 
-def test_the_post_processing_refuses_results_without_a_kind(tmp_path: Path) -> None:
+def test_the_rules_after_the_run_refuse_results_without_a_kind(tmp_path: Path) -> None:
     """Catches a result table judged by no rule because its run carried no kind."""
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
     parameters.result_directory = str(tmp_path)
@@ -124,4 +124,4 @@ def test_the_post_processing_refuses_results_without_a_kind(tmp_path: Path) -> N
     )
 
     with pytest.raises(UndeclaredSetupKindError):
-        PostProcessor().run(ppdt)
+        RuleHooks.judge_results(ppdt)

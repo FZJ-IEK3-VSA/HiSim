@@ -22,7 +22,7 @@ from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import LoopColumns
-from hisim.postprocessing.postprocessing_main import PostProcessor
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.results import (
     AllRows,
@@ -420,8 +420,8 @@ class TestComponentDeclared:
         subject = fft.AfterRunRules.subject(self.balance_with_undeclared())
 
         with pytest.raises(EnergyBalanceError, match=r"AR-10 component-declared: Weather"):
-            PostProcessor.judge_the_results(fft.AfterRunRules.post_processing(str(tmp_path), export=False, kind=SetupKind.PLANT), subject)
-        judged = PostProcessor.judge_the_results(fft.AfterRunRules.post_processing(str(tmp_path), export=False, kind=SetupKind.DEMO), subject)
+            RuleHooks.judge_results(fft.AfterRunRules.post_processing(str(tmp_path), export=False, kind=SetupKind.PLANT), subject)
+        judged = RuleHooks.judge_results(fft.AfterRunRules.post_processing(str(tmp_path), export=False, kind=SetupKind.DEMO), subject)
 
         assert judged is subject.energy_balance
 

@@ -28,17 +28,9 @@ imports:
 - {importer: "hisim.postprocessing.postprocessing_datatransfer", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.postprocessing_datatransfer", imported: "hisim.component_wrapper", name: "ComponentWrapper", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.components.weather", name: "Weather", count: 1, bead: "hisim-seam-run-record-8c2e"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.setup_rules.registry", name: "SetupRuleRegistry", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.setup_rules.results", name: "EnergyBalanceError", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.setup_rules.rule", name: "RuleStage", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
-- {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.setup_rules.subjects", name: "RunResults", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
 - {importer: "hisim.postprocessing.system_chart", imported: "hisim.component", name: "ComponentInput", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.system_chart", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.setup_rules.components", imported: "hisim.economics.adapter", name: "FactsExtractors", count: 1, bead: "hisim-seam-economics-input-5d07"}
-- {importer: "hisim.simulator", imported: "hisim.setup_rules.registry", name: "SetupRuleRegistry", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
-- {importer: "hisim.simulator", imported: "hisim.setup_rules.rule", name: "RuleStage", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
-- {importer: "hisim.simulator", imported: "hisim.setup_rules.subjects", name: "AddedSystem", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
-- {importer: "hisim.simulator", imported: "hisim.setup_rules.subjects", name: "BuiltSystem", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
 type_checking_imports:
 - {importer: "hisim.config.context", imported: "hisim.components.building.config", name: "BuildingConfig", count: 1, bead: "hisim-repo-cleanup-o6a.4"}
 string_imports:

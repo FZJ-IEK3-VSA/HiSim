@@ -302,7 +302,10 @@ def test_an_untraced_run_never_imports_the_recorder() -> None:
     script = (
         "import sys, tempfile\n"
         "from pathlib import Path\n"
+        "from hisim.setup_rules.hooks import RuleHooks\n"
+        "from hisim.simulator import Simulator\n"
         "from tests.test_simulator_pass_limit import slow_loop_simulator\n"
+        "Simulator.default_hooks = staticmethod(RuleHooks.default)\n"
         "with tempfile.TemporaryDirectory() as directory:\n"
         "    simulator, _ = slow_loop_simulator(Path(directory), seconds_per_timestep=3600)\n"
         "    assert simulator.simulation_parameters.component_trace is None\n"

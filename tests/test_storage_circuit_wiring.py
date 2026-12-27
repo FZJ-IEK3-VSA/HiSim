@@ -19,6 +19,7 @@ from typing import List, Sequence, Union
 import pytest
 
 from hisim import component as cp, loadtypes as lt
+from hisim.component_system import BuiltSystem
 from hisim.component_wrapper import ComponentWrapper
 from hisim.components.generic_district_heating import DistrictHeating, DistrictHeatingConfig
 from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
@@ -27,7 +28,6 @@ from hisim.config import ComponentID
 from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.components import MandatoryInputConnected
 from hisim.setup_rules.rule import RuleStage
-from hisim.setup_rules.subjects import BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.part_load_rigs import AllInputsRig

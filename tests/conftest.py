@@ -21,7 +21,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional, Set
+from typing import TYPE_CHECKING, Optional, Set
 
 import pytest
 
@@ -30,6 +30,9 @@ from hisim.result_path_provider import ResultPathProvider
 from tests import ci_split
 from tests.job_markers import JobMarkerCheck
 from tests.lpg_session import LpgSession
+
+if TYPE_CHECKING:
+    from hisim.component_system import SimulationHooks
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 
@@ -349,6 +352,13 @@ def _record_result_dir(request: pytest.FixtureRequest) -> Iterator[None]:
     window.last_test = request.node.nodeid
 
 
+def _default_simulator_hooks() -> "SimulationHooks":
+    """Return the default setup-rule hooks for direct-``Simulator`` tests without importing rules at startup."""
+    from hisim.setup_rules.hooks import RuleHooks  # pylint: disable=import-outside-toplevel
+
+    return RuleHooks.default()
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Registers the hooks of the CI split, of the job-marker check and of the LoadProfileGenerator's rules.
 
@@ -356,10 +366,15 @@ def pytest_configure(config: pytest.Config) -> None:
     job-marker check (``tests/job_markers.py``) fails the collection when a test carries no job marker of
     ``system_docs/testing.md`` §2, or more than one. The LPG's rules (``tests/lpg_session.py``) make the backend's pylpg
     service the source of the session's households and refuse a local computation outside the one smoke test.
+    Direct ``Simulator(...)`` unit tests receive setup-rule hooks via :meth:`Simulator.default_hooks` so
+    that no test silently runs unchecked.
     """
+    from hisim.simulator import Simulator  # pylint: disable=import-outside-toplevel
+
     lpg_session = LpgSession(config)
     patcher = pytest.MonkeyPatch()
     lpg_session.install(patcher)
+    patcher.setattr(Simulator, "default_hooks", staticmethod(_default_simulator_hooks))
     config.add_cleanup(patcher.undo)
     config.pluginmanager.register(lpg_session, LpgSession.PLUGIN_NAME)
     config.pluginmanager.register(ci_split.CiSplitPlugin(config), "hisim_ci_split")

@@ -19,6 +19,7 @@ from hisim.postprocessing import postprocessing_main
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider, RunMode
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 
@@ -101,7 +102,7 @@ class PostProcessingOptionTestFramework:
         post_processor = postprocessing_main.PostProcessor()
         if option == PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER:
             post_processor.open_dir_in_file_explorer = lambda ppdt: None  # type: ignore[method-assign]
-        post_processor.run(ppdt=ppdt)
+        post_processor.run(ppdt=ppdt, energy_balance=RuleHooks.judge_results(ppdt))
         files_after_postprocessing = _file_signatures_below(run_directory)
         files_changed_by_postprocessing = _changed_files(
             before=files_before_postprocessing,

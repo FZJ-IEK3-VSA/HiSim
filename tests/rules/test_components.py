@@ -15,6 +15,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.component import ComponentConnection, ComponentKinds, MeterComponent, PhysicsComponent
+from hisim.component_system import AddedSystem, BuiltSystem
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.generic_pv_system import PVSystem
 from hisim.config import ComponentID, DisplayConfig
@@ -45,7 +46,6 @@ from hisim.setup_rules.components import (
 )
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests import functions_for_testing as fft

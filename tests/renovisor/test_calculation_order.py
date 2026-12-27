@@ -10,9 +10,9 @@ system and the simulation log (normalized only for cold/warm cache lines, paths 
 times) have to be identical in every order.
 
 The log is compared because a warn-once flag that survives a calculation changes what the next
-calculation logs: price-basis-year warnings (such as "No device cost data valid at simulation year
-2019 for IE") are deduplicated on the active calculation's ``WriteGuard`` instance so each
-calculation emits its own warnings once. The four contract files alone carry no warn-once line, so
+calculation logs: such a warning (``WriteGuard.warn_once_in_calculation``, e.g. of an unusable
+preinstalled LoadProfileGenerator) is deduplicated on the active calculation's ``WriteGuard`` instance
+so each calculation emits it once. The four contract files alone carry no warn-once line, so
 they cannot detect a cross-calculation warning leak.
 """
 

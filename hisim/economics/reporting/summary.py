@@ -327,7 +327,7 @@ def _degenerate_note(matrix: EvaluationMatrix) -> str:
     by the markdown and HTML headers.
     """
     reference = _reference_result(matrix)
-    basis = reference.parameters.price_basis_year or reference.simulation_year
+    basis = reference.parameters.price_basis_year
     return (
         f"All cost inputs resolved to exact values, so every min/best_estimate/max band is degenerate and "
         f"no uncertainty whiskers appear. Price basis year {basis} uses the 1:1-migrated legacy "

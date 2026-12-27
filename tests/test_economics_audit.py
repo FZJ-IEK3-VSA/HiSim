@@ -29,23 +29,21 @@ pytestmark = pytest.mark.base
 PARAMETERS = EconomicParameters(country="DE", price_basis_year=2024)
 
 
-def _inputs(*facts: SubjectCostFacts, simulation_year: int = 2024) -> EvaluationInputs:
-    """The minimal `EvaluationInputs` the audit needs: declared facts and a year.
+def _inputs(*facts: SubjectCostFacts) -> EvaluationInputs:
+    """The minimal `EvaluationInputs` the audit needs: declared facts.
 
     Deliberately not the golden oracle's rich brownfield fixture. The audit reads only the declared
-    cost facts, the simulation year and the simulated-period fraction, so a fixture carrying
-    tenancy, billing and a subsidy context would make these tests depend on data none of them
-    exercises — and every change to that fixture would land here.
+    cost facts, so a fixture carrying tenancy, billing and a subsidy context would make these tests
+    depend on data none of them exercises — and every change to that fixture would land here.
 
     Args:
         facts: The declared subjects, in the order the audit will report them.
-        simulation_year: The year the price basis is derived from.
 
     Returns:
         Inputs covering a full simulated year.
     """
     return EvaluationInputs(
-        simulation_year=simulation_year,
+        simulation_year=2024,
         simulated_period_fraction=1.0,
         cost_facts=list(facts),
     )

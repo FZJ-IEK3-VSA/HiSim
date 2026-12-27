@@ -217,8 +217,8 @@ stage directory holding only the extract and the mapping report, which is what a
 ships, still states both. The two files of one stage must agree, and so must all the stages
 (`stage.country.mismatch`, `stage.price_basis_year.mismatch`). A value in the parameters file is
 only checked against theirs, and a plan whose stages state neither anywhere and whose file states
-neither is refused — never priced as German, and never at a basis year re-derived from the
-simulation year. Naming `price_basis_year` in the file is how a plan over extracts written before
+neither is refused — never priced as German, and never at a basis year the stages were not
+priced at. Naming `price_basis_year` in the file is how a plan over extracts written before
 the key existed is priced.
 
 `investment_overrides` states the reader's quoted prices (renovisorissues #53, schema version 6):
@@ -978,10 +978,12 @@ All on `EconomicParameters` (settable per run, per RenoVisor request, or per sce
 `observation_period_in_years` (20), `interest_rate` (0.03), `general_price_escalation_rate`
 (0.02), `investment_price_escalation_rate` (0.02), `co2_price_scenario` ("central"),
 `co2_damage_cost_in_euro_per_ton` (250), `anyway_threshold_years` (2),
-`price_basis_year` (defaults to the simulation year; when the database has no data for the
-simulated year the engine falls back to the earliest covered year with a warning — the same
-policy for every entry point, see `evaluator.effective_price_basis_year`, and the resolved year
-is recorded on the result's `parameters`),
+`price_basis_year` (unset, prices are read at `EconomicParameters.DEFAULT_PRICE_BASIS_YEAR`, 2026,
+the year of the reviewed cost rows, in every country and whatever year was simulated; a staged plan
+that states its `plan_start_year` takes that year instead — the same policy for every entry point,
+see `evaluator.effective_price_basis_year`, and the resolved year is recorded on the result's
+`parameters`; the emission factors stand in the energy price rows and follow the same year. A
+country or class without a row of that year is priced at its latest earlier row),
 `apply_subsidies` (True), `allow_counterfactual_billing` (False — rebilling a load profile
 under a tariff it was not simulated with must be opted into, §4.6).
 

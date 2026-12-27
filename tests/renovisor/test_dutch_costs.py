@@ -18,7 +18,7 @@ def test_a_dutch_request_dates_its_boiler_by_the_dutch_row() -> None:
 
     register = _translated(document).economic_context.existing_assets
 
-    basis_year = UnknownAge.price_basis_year("NL")
+    basis_year = UnknownAge.price_basis_year()
     row = CostDatabase().get_device_entry(ComponentType.GAS_HEATER, basis_year, "NL")
     boiler = register.find(ComponentType.GAS_HEATER)
     assert row is not None and boiler is not None

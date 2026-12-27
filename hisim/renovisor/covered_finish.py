@@ -117,7 +117,7 @@ class CoveredFinish:
             CostDataError: If the country has no row for one of the classes compared.
         """
         included = cls.INCLUDED[measure_id]
-        year = UnknownAge.price_basis_year(country)
+        year = UnknownAge.price_basis_year()
         bought, standard = (cls._price(database.get_device_entry(item, year, country)) for item in (asset_class, included.standard))
         extra = bought - standard
         if included.same_job_with_new_finish is not None and included.same_job_with_old_finish is not None:
@@ -203,7 +203,7 @@ class CoveredFinish:
             included.insulation_measure_id: subject
             for finish, included in cls.INCLUDED.items() for subject in (finish, f"{CostPart.EXISTING_PREFIX}{finish}") if subject in with_upkeep
         }
-        year = UnknownAge.price_basis_year(country)
+        year = UnknownAge.price_basis_year()
         result: List[SubjectCostFacts] = []
         for item in insulation:
             finish = finish_on.get(item.subject)
@@ -234,7 +234,7 @@ class CoveredFinish:
         share = cls.share_of(item.subject, item.facts.asset_class, country, database)
         stated = item.facts.investment_cost_override_in_euro
         whole_in_euro_per_m2 = (
-            cls._price(database.get_device_entry(item.facts.asset_class, UnknownAge.price_basis_year(country), country))
+            cls._price(database.get_device_entry(item.facts.asset_class, UnknownAge.price_basis_year(), country))
             if stated is None else stated.best_estimate / item.facts.size
         )
         note = cls.SHARE_NOTE.format(extra=round(share * whole_in_euro_per_m2, 2), whole=round(whole_in_euro_per_m2, 2), **names)

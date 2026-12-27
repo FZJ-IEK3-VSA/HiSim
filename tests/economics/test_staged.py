@@ -22,6 +22,7 @@ from hisim import log
 from hisim.contracts.provenance import ParameterOrigin
 from hisim.contracts.tariffs import SupplyKind, TariffContract, TariffSupply
 from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.audit import build_input_audit
 from hisim.economics.calculators.energy import StatedPriceError, StatedPrices
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase
@@ -34,7 +35,6 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_parameters import EchoOrigin, ParameterKeys, PlanYearBounds, StagedParameters
 from hisim.economics.timeline import Actor, CostCategory
 from hisim.loadtypes import ComponentType, Units
-from hisim.write_guard import CalculationDirectories, WriteGuard
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     baseline_stage,
@@ -1297,17 +1297,29 @@ class TestThePlanStartYear:
         assert result.plan_start_year is None
 
     def test_the_policy_itself(self, database):
-        """Stated basis year, else the plan start year, else the simulation year; clamped to the data."""
+        """Stated basis year, else the plan start year, else the engine's default year."""
         unstated = EconomicParameters(country=SyntheticPlan.COUNTRY)
         later = SyntheticPlan.YEAR + 6
-        assert effective_price_basis_year(unstated, database, later) == later
-        assert effective_price_basis_year(unstated, database, later, plan_start_year=later + 1) == later + 1
-        assert effective_price_basis_year(unstated, database, 1990, plan_start_year=later) == later
+        assert effective_price_basis_year(unstated, database) == EconomicParameters.DEFAULT_PRICE_BASIS_YEAR
+        assert effective_price_basis_year(unstated, database, plan_start_year=later) == later
         stated = replace(unstated, price_basis_year=SyntheticPlan.YEAR)
-        assert effective_price_basis_year(stated, database, later, plan_start_year=later + 1) == SyntheticPlan.YEAR
+        assert effective_price_basis_year(stated, database) == SyntheticPlan.YEAR
+        assert effective_price_basis_year(stated, database, plan_start_year=later) == SyntheticPlan.YEAR
+
+    @pytest.mark.parametrize("country", ["DE", "AT", "IE"])
+    @pytest.mark.parametrize("simulation_year", [2019, 2021, 2030])
+    def test_an_unstated_year_is_2026_whatever_was_simulated(self, country, simulation_year):
+        """The shipped data is read at 2026 in every country, and a stated year still wins."""
+        inputs = replace(baseline_stage().inputs, simulation_year=simulation_year)
+        shipped = CostDatabase()
+        assert build_input_audit(inputs, shipped, EconomicParameters(country=country)).price_basis_year == 2026
+        assert EconomicEvaluator(shipped, EconomicParameters(country=country)).effective_parameters().price_basis_year == 2026
+        stated = EconomicParameters(country=country, price_basis_year=2027)
+        assert build_input_audit(inputs, shipped, stated).price_basis_year == 2027
+        assert EconomicEvaluator(shipped, stated).effective_parameters().price_basis_year == 2027
 
     def test_a_start_year_before_the_data_moves_to_the_earliest_covered_year(self):
-        """The clamp the simulation year always had applies to the start year the same way."""
+        """The database refuses a year before its first device row, so an earlier start year moves up to it."""
 
         class _DataFrom2024(CostDatabase):
             """A database whose device data begins in 2024; nothing else of it is read."""
@@ -1320,30 +1332,8 @@ class TestThePlanStartYear:
                 return 2024
 
         unstated = EconomicParameters(country=SyntheticPlan.COUNTRY)
-        assert effective_price_basis_year(unstated, _DataFrom2024(), 2030, plan_start_year=2000) == 2024
-        assert effective_price_basis_year(unstated, _DataFrom2024(), 2030, plan_start_year=2026) == 2026
-
-    def test_the_warn_once_key_tells_the_two_anchors_apart(self, warnings):
-        """A clamped start year and a clamped simulation year of the same value each warn once."""
-
-        class _DataFrom2024(CostDatabase):
-            """A database whose device data begins in 2024; nothing else of it is read."""
-
-            def __init__(self) -> None:  # pylint: disable=super-init-not-called
-                """Skip loading any file: only :meth:`earliest_device_year` is asked."""
-
-            def earliest_device_year(self, country: str) -> Optional[int]:
-                """The first year the stub prices devices at."""
-                return 2024
-
-        unstated = EconomicParameters(country=SyntheticPlan.COUNTRY)
-        with WriteGuard.calculation("test-warn-once", CalculationDirectories()):
-            for _repeat in range(2):
-                effective_price_basis_year(unstated, _DataFrom2024(), 2000)
-                effective_price_basis_year(unstated, _DataFrom2024(), 2030, plan_start_year=2000)
-        assert len(warnings) == 2
-        assert "simulation year 2000" in warnings[0]
-        assert "plan start year 2000" in warnings[1]
+        assert effective_price_basis_year(unstated, _DataFrom2024(), plan_start_year=2000) == 2024
+        assert effective_price_basis_year(unstated, _DataFrom2024(), plan_start_year=2026) == 2026
 
     def test_one_clamp_for_the_cli_and_the_python_api(self, database, parameters, warnings, monkeypatch):
         """A start year before the data prices at the earliest covered year, whichever way it came in.
@@ -1372,7 +1362,7 @@ class TestThePlanStartYear:
             assert result.plan.parameters.price_basis_year == earliest
             assert result.price_basis_year_origin is EchoOrigin.PLAN_START_YEAR
             assert result.plan_start_year == start
-        assert any(f"plan start year {start}" in message for message in warnings)
+        assert any(f"priced at {earliest}, taken from plan_start_year {start} or, if later," in message for message in warnings)
 
     def test_a_basis_year_from_the_start_year_is_recorded_and_warned(self, database, parameters, warnings):
         """The result says the start year supplied the basis year, and the log says so once per plan."""
@@ -1384,7 +1374,8 @@ class TestThePlanStartYear:
         assert result.price_basis_year_origin is EchoOrigin.PLAN_START_YEAR
         assert [message for message in warnings if "taken from plan_start_year" in message] == [
             f"No price basis year stated by the stages or the parameters; the plan is priced at "
-            f"{SyntheticPlan.YEAR}, taken from plan_start_year {SyntheticPlan.YEAR}."
+            f"{SyntheticPlan.YEAR}, taken from plan_start_year {SyntheticPlan.YEAR} or, if later, the "
+            f"first year with device prices for {SyntheticPlan.COUNTRY}."
         ]
 
     def test_a_stated_basis_year_has_no_origin_and_no_warning(self, database, parameters, warnings):

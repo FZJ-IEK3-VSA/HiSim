@@ -9,4 +9,5 @@ HiSim Package Structure
    components
    modules/inputs
    postprocessing
+   contracts
    simulator

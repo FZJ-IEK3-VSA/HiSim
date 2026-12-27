@@ -167,6 +167,16 @@ Until then the building reads the thermostat's band and the heating curve's `Hea
 `component_design_principles.md`; bead hisim-building-band-exception-b896 closes the exception when D8 is revisited for
 PR 3 and uws3 has landed.
 
+*Decided and built at PR 3 (owner, 2026-12-25):* `TheoreticalThermalBuildingDemand` / `TheoreticalHeatingDemand` stay as
+report-only diagnostic outputs on `Building` (no live hydronic component reads them; `HeatDistribution` publishes
+`EmitterCapacityAtFullFlowInWatt` and computes its emitter-shortfall KPIs in postprocessing). `HeatDistributionController`
+runs the PI room-thermostat valve (`hisim/subcomponents/pi_thermostat.py`: 2 K centred band, `T_i = 1 h` updated once
+per step with anti-windup, bracketed secant step on `[0, 1]`, `1e-4` hold rule) for heating in the heating season and
+symmetrically against `EffectiveSetCoolingTemperatureInCelsius` when `cooling_enabled=True` outside the heating season;
+`HeatDistribution` delivers EN 442 heat at the valve-throttled flow into the building's air node. Migrating direct
+electric heating (`ElectricHeating` and `IdealizedElectricHeaterController`) off `Building`'s theoretical demand outputs
+before closing `hisim-building-band-exception-b896` is tracked in follow-up bead `hisim-direct-electric-thermostat-4g9e`.
+
 **D9 — the low-temperature radiator's cost row is added and the translator's substitution (written as floor heating)
 dropped, after the sizing** (owner, 2026-11-03, bead hisim-renovisor-translator-epc.1, P2). With emitter sizing the
 substitution distorts more: a package with low-temperature radiators would run at floor heating's 35 °C instead of
@@ -325,7 +335,8 @@ and priced at 12 kW.
 - **Number of transfer units, u**: ln(θ_sup / θ_ret), the form the law is solved in (§4.2).
 - **Ideal demand** (W): `TheoreticalThermalBuildingDemand`, the heat that holds the air node at the set point
   (ISO 13790 C.4); positive for heating, negative for cooling.
-- **Capped delivery**: the ideal demand, limited by the EN 442 law at full flow (D4).
+- **Capped delivery**: the ideal demand, limited by the EN 442 law at full flow (D4); until PR 3, which delivers what the
+  law gives at the flow the thermostat's valve lets through.
 - **Heating curve**: the supply set point over the day's mean outside temperature (`HeatingCurveController`, an L2
   controller); **load fraction x** = (T_room − T_out,day) / (T_room − T_ref).
 - **Heating season**: the days whose mean outside temperature is at or below the curve's threshold.
@@ -430,6 +441,9 @@ Example with the emitter measure (amended): 02.002 with new 55/45 °C radiators:
 6,633 / (4180 · 10) = 0.159 kg/s, L / Q_n = 0.91, 55.0 °C on the design day.
 
 ### 4.2 Delivery: the ideal demand capped by the EN 442 law (D4)
+
+*Replaced at PR 3:* the thermostat's valve sets the flow, and the heat is what the law gives at that flow; the ideal demand is
+no input any more. The law itself, steps 1 and 3 below, stays.
 
 `HeatDistribution.i_simulate` keeps its inputs (the demand, the supply temperature, the valve state, the room's
 start-of-step temperature) and its outputs. While the valve is open for heating and water flows at m_d:

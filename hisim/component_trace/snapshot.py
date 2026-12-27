@@ -129,8 +129,7 @@ class StateSnapshot:
             if scalar is not cls._NOT_SCALAR:
                 found[path] = scalar
             elif depth < cls.MAXIMUM_DEPTH and cls._is_plain_object(value) and id(value) not in seen:
-                seen.add(id(value))
-                cls._walk(value, path + ".", depth + 1, found, seen)
+                cls._walk(value, path + ".", depth + 1, found, seen | {id(value)})
 
     _NOT_SCALAR: ClassVar[object] = object()
 

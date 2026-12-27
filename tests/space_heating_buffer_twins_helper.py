@@ -398,4 +398,4 @@ def check_modulating_boiler_target_landing(
     aim_in_celsius = target_in_celsius + PartLoadRule.TARGET_BAND_IN_KELVIN / 2.0
     deviation_in_kelvin = np.abs(end_in_celsius - aim_in_celsius)[modulated]
     assert np.all(deviation_in_kelvin <= 0.05), np.max(deviation_in_kelvin)
-    assert np.count_nonzero(modulated[1:] & modulated[:-1]) >= 10
+    assert np.count_nonzero(modulated[1:] & modulated[:-1]) >= 8

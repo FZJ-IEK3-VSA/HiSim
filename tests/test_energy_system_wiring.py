@@ -198,6 +198,7 @@ def test_an_explicit_wire_connects_exactly_the_two_ports_it_names(tmp_path: Path
       emitter_design_supply_class: CONVENTIONAL
     inputs:
       - building
+      - thermostat
       - heating_curve
 """
     )

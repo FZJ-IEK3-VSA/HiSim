@@ -17,6 +17,7 @@ components:
     config:
       heating_system: RADIATOR
     inputs:
+      - RoomThermostat
       - HeatDistributionSystem
       - HeatingCurveController
       - Building

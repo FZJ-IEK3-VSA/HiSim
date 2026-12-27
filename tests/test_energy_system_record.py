@@ -275,6 +275,7 @@ components:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     preset: building_derived
     inputs:
+      - room_thermostat
       - building
       - heating_curve
   hds:

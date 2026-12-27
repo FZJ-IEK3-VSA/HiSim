@@ -557,7 +557,7 @@ class TestSerializationRoundtrip:
                 kind=SupplyKind.TIME_OF_USE,
                 bands=[
                     TimeOfUseBand("day", UncertainValue(0.30, 0.28, 0.34), weekdays=[0, 1, 2, 3, 4], hours=[8, 9]),
-                    TimeOfUseBand("night", UncertainValue.exact(0.20), hours=[0, 1, 2]),
+                    TimeOfUseBand("night", UncertainValue.exact(0.20)),
                 ],
                 markup_in_euro_per_kwh=UncertainValue.exact(0.02),
                 grid_fee_in_euro_per_kwh=UncertainValue(0.09, 0.08, 0.11),

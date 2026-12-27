@@ -47,7 +47,7 @@ from hisim.energy_system.rules import ALL_RULES
 from hisim.energy_system.rules.subjects import ExpandedImports, ImportedAssemblies
 from hisim.energy_system.source_lines import LineIndex
 from hisim.setup_rules.registry import SetupRuleRegistry
-from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
+from hisim.setup_rules.rule import RuleStage
 
 
 class ImportExpander:
@@ -206,13 +206,8 @@ class ImportExpander:
             RuntimeError: If a refusal was recorded that no rule refused, which would let the expansion go on from
                 a step it could not finish: a code no assembly rule reads.
         """
-        try:
+        with EnergySystemRuleError.wrapping_violations():
             SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.BUILD, subject, subject.model.setup_kind)
-        except SetupRuleViolation as violation:
-            refusal = EnergySystemRuleError.wrap_if_needed(violation)
-            if refusal is violation:
-                raise
-            raise refusal from violation.__cause__
         if subject.refusals:
             raise RuntimeError(
                 "the expansion of imports recorded refusals that no assembly rule refused: "

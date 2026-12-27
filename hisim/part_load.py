@@ -84,16 +84,17 @@ class PartLoadRule:
     ``r_next = r_actual * (T_aim - T_wo) / (T_end - T_wo)``, clamped to [0, 1].
 
     Its fixed point is ``T_end = T_aim``. Every end temperature inside the band is accepted as it is, so the actual ratio
-    is kept. Example: a tank that ends at 63.5 °C with the whole step and at 57.6 °C without the device gets
-    ``(60.025 - 57.6) / (63.5 - 57.6) = 0.411``. Why not the start temperature as the point at ratio 0: a draw that takes
+    is kept. Example: a tank from 58.4 °C that ends at 63.5 °C with the whole step and at 57.6 °C without the device
+    gets ``(60.025 - 57.6) / (63.5 - 57.6) = 0.411``. Why not the start temperature as the point at ratio 0: a draw that takes
     more than the rise the step still needs then makes the ratio alternate between 1 and a small value.
 
     The cases the line cannot answer are decided explicitly (:meth:`next_part_load_ratio`).
 
     Several devices on one store each apply the rule with their own target; none is ranked. A backup that aims at 60 °C
-    gives way as soon as a collector that aims at 80 °C reaches the 60 °C alone. Two devices that can each bring the store
-    to the other's target, as two with the same target, do not settle: each sees the other do its work, and both
-    alternate between 0 and 1.
+    gives way as soon as a collector that aims at 80 °C reaches the 60 °C alone. Two devices with the same target do not
+    settle once both together reach it: each takes the other's share of the same pass as given, so both change their
+    ratio in every pass, between 0 and 1 where each alone reaches the target. The same holds for different targets that
+    each device could reach alone.
 
     The rule is a pure function of its arguments and keeps nothing between passes. Why: a component must be safe to
     iterate, its ``i_simulate`` a function of its inputs and its saved state only, so the simulator's plain iteration
@@ -309,8 +310,8 @@ class PartLoadControl:
 
         The requested ratio is 0 while the device does not run, 1 at and below the threshold while it runs, and above
         the threshold :meth:`PartLoadRule.next_part_load_ratio` of the actual ratio and the store's two end temperatures
-        read in this pass. For example, a running boiler at 900 s whose tank is read at 63.5 °C after a whole step and
-        would be at 57.6 °C without the boiler gets 0.411.
+        read in this pass. For example, a running boiler at 900 s whose tank started at 58.4 °C, is read at 63.5 °C after
+        a whole step and would be at 57.6 °C without the boiler gets 0.411.
 
         Args:
             stsv: The step's values, to read the inputs from and to write the outputs to.

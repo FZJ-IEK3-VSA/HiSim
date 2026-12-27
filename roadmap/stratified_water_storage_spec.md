@@ -430,7 +430,7 @@ the step:
 - per coil, the return `T̄_ret,c = (1/n) Σ_i T_k_out,c,i`, the mean over the sub-steps of the outlet layer's
   start-of-sub-step temperature, and the heat `Σ_i m_c c (T_sup,c − T_k_out,c,i) τ = m_c c (T_sup,c − T̄_ret,c) dt`,
   so the heat a generator books from the published flow, supply and return is exactly the tank's;
-- the tap's heat, `m_hot` and unmet share as the sums over the sub-steps (the published `m_hot` is the mean flow);
+- the tap's heat and unmet heat as the sums over the sub-steps, `m_hot` and the unmet share as their means;
 - the loss as the sum over the sub-steps, `ΔU = Σ_k C_k (T_end,k − T0_k)`.
 
 Summed over the sub-steps the closure above is the step's: `Σ coils − tap − loss = ΔU` identically. The right-hand
@@ -711,8 +711,8 @@ asks of a controller's memory, and T7 drives it through the three calls as the s
 **The tap valve.** `ValveDraw`, `mixing_valve_draw`, `ValveTemperatureOrderError` and `NegativeDemandError` move
 from `SimpleDHWStorage` to `hisim/hydronics.py` (a leaf; the valve's errors already subclass
 `hydronics.HydronicsError`), where both classes call them. This is the one code change to the mixed class besides the
-two lower-pocket outputs; its behaviour does not change. `hydronics.py` gains nothing else: the upwind term is
-`circuit_power_w` and the constants are `Water`.
+two lower-pocket outputs; its behaviour does not change, except that the valve refuses a NaN.
+`hydronics.py` gains nothing else: the upwind term is `circuit_power_w` and the constants are `Water`.
 
 **Default connections.** The simulator keys a target's default connections by the source's class name
 (`Component.default_connections[source_classname]`). Ten methods on six partners name `SimpleDHWStorage` today:
@@ -827,7 +827,7 @@ another signal would need: the pockets' end temperatures, the layers' start temp
 Unit tests of the pure functions, `base`, in `tests/test_stratified_dhw_layers.py`:
 
 - **T1 energy closure per step.** Random profiles, flows, supplies and draws, N in {2, 5, 10, 20}, at 60, 900 and
-  3600 s, a third of the cases flow-free: `Σ C_k (T_end,k − T0_k)` equals `Σ coils − tap − loss` within 1e-9 J,
+  3600 s, a third of the cases flow-free: `Σ C_k (T_end,k − T0_k)` equals `Σ coils − tap − loss` within 1e-10 Wh,
   with the coil heats equal to `m c (T_sup − T̄_ret) dt` from the published returns; also with inverted profiles,
   so the merge is covered; `n ≥ max(floor, n_max, ceil(Co))` whenever water flows.
 - **T2 pure transport.** No conduction, no loss: a charge of one layer mass per sub-step shifts the profile by
@@ -842,7 +842,7 @@ Unit tests of the pure functions, `base`, in `tests/test_stratified_dhw_layers.p
   `m_hot dt / M_k` layers, the hot water let out is `m_d (T_warm − T_cold)/(T_N − T_cold)`; with the top layer
   below 40 °C the unmet share is `(T_warm − T_N)/(T_warm − T_cold)` of the demand; below 10 °C nothing is drawn; a
   draw that empties the top layer within a 3600 s step serves the later sub-steps from the layer that moved up, and
-  the unmet share is the sum over the sub-steps.
+  the unmet heat is the sum over the sub-steps.
 - **T5 buoyancy.** A bottom layer warmed above the one above it merges to their mean; a fully inverted profile ends
   uniform at the mass-weighted mean; the sum `Σ C_k T_k` is unchanged by the merge; a monotone profile is untouched.
 - **T6 the same standby loss.** A uniform tank with no flows and no draw loses, per step, the same heat in

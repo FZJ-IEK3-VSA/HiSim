@@ -428,8 +428,8 @@ def collector_operating_point(
     (:meth:`FlatPlateCollectorCurve.lift_at_mass_flow_in_kelvin`): below the target lift at the smallest flow,
     above it at the largest. Without heat even at the bound the pump stands: no flow, the water at the inlet.
     The heat is what the water carries, ``c m (T_sup - T_in)``. For example, 4 m² of the flat-plate preset at a
-    45 °C inlet in 20 °C air with a 20 K target lift and 5 to 40 kg/(m² h) run 0.0236 kg/s to 65 °C (1975 W) at
-    800 W/m², and the smallest flow, 0.0056 kg/s, with an 8.5 K lift (198 W) at 200 W/m².
+    45 °C inlet in 20 °C air with a 20 K target lift and 10 to 40 kg/(m² h) run 0.0236 kg/s to 65 °C (1975 W) at
+    800 W/m², and the smallest flow, 0.0111 kg/s, with a 4.9 K lift (227 W) at 200 W/m².
 
     Args:
         pump: The collector's pump, a temperature-sensor pump whose bounds are for the whole field.

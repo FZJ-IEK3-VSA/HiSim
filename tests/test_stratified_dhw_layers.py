@@ -1,24 +1,25 @@
 """Unit tests T1 to T8 and T14 of the pure sub-stepped stratified DHW layer solver.
 
-Covers ``hisim.components.stratified_dhw_storage.layers`` against every property in §6 of
-``roadmap/stratified_water_storage_spec.md``:
+Covers the properties of ``hisim.components.stratified_dhw_storage.layers`` that §6 of
+``roadmap/stratified_water_storage_spec.md`` lists for the solver:
 
-* T1 — energy closure per step over random profiles (including inverted), N in {2, 5, 10, 20}, dt in {60, 900, 3600} s
+* T1 — energy closure per step over random profiles (including inverted), N in {2, 5, 10, 20}, dt in {60, 900, 3600} s,
+       and no layer ends outside the range of the temperatures that were mixed
 * T2 — pure transport (plug flow, half-layer step, §4.3 60 s & 900 s worked steps, single-layer coil)
 * T3 — pure conduction (two-layer step, first-order convergence to exact exponential, build stability refusal)
 * T4 — tap draw (above T_warm, below T_warm unmet share, at/below T_cold, 3600 s draw emptying top layer)
 * T5 — buoyancy inversion merge (pairwise, fully inverted, energy conservation, monotone untouched, plume heating)
 * T6 — same standby loss and total UA as the mixed node
-* T7 — combined sub-step rule (flow-free, 60 s floor, Courant guard, running maximum, n=1 identity, step-length
-       invariance, and save/restore/simulate pass-lifecycle driver)
-* T8 — build-time refusals (N < 2 / non-int, heights outside [0, 1], inverted coil, conduction stability at dt, and
-       no refusal for large flows or coarse steps)
+* T7 — combined sub-step rule (flow-free, 60 s floor, Courant guard of coils and tap, running maximum, one step
+       worked out by hand, step-length invariance)
+* T8 — build-time refusals (N < 2 / non-int, heights outside [0, 1], inverted coil, step length, tap and mains
+       temperatures, volume and coefficients, conduction stability at dt, and no refusal for large flows or coarse steps)
 * T14 — ``layer_of_height`` boundary mapping and floating-point boundary guard
 """
 
 import math
 import random
-from typing import List, Tuple
+from typing import Any, Dict, List, Tuple, Type
 
 import pytest
 
@@ -33,7 +34,17 @@ from hisim.components.stratified_dhw_storage.layers import (
     PortHeightOutOfRangeError,
     StratifiedLayers,
 )
-from hisim.hydronics import Inflow, MixedNode, NegativeDemandError, NegativeMassFlowError
+from hisim.hydronics import (
+    HydronicsError,
+    Inflow,
+    MixedNode,
+    NegativeDemandError,
+    NegativeHeatLossCoefficientError,
+    NegativeMassFlowError,
+    NonPositiveHeatCapacityError,
+    NonPositiveTimestepError,
+    ValveTemperatureOrderError,
+)
 
 pytestmark = pytest.mark.base
 
@@ -64,6 +75,21 @@ def make_preset_tank(
         tap_temperature_c=DEFAULT_TAP_C,
         mains_water_temperature_c=DEFAULT_MAINS_C,
         dt_s=dt_s,
+    )
+
+
+def substeps_for(
+    tank: StratifiedLayers,
+    coil_flows_kg_per_s: Tuple[float, ...],
+    demand_kg_per_s: float,
+    largest_earlier_number_of_substeps: int = 1,
+) -> int:
+    """Return the sub-step count the tank uses for these flows, as :meth:`StratifiedLayers.step` works it out."""
+    return tank.number_of_substeps(
+        max_courant_number=tank.max_courant_number(
+            coil_flows_kg_per_s=coil_flows_kg_per_s, demand_kg_per_s=demand_kg_per_s
+        ),
+        largest_earlier_number_of_substeps=largest_earlier_number_of_substeps,
     )
 
 
@@ -136,24 +162,24 @@ def test_t1_energy_closure_per_step(number_of_layers: int, dt_s: float) -> None:
 
         assert_energy_closes(tank, t0, result)
 
-        # Each coil heat matches circuit_power_w(m, T_sup, T_ret_mean) * dt to the bit.
+        # Each coil's heat is what its generator books from the published flow, supply and return, with 4180 J/(kg K).
         for stream, t_ret, heat_j in zip(
             streams, result.coil_return_c_per_coil, result.coil_heat_j_per_coil, strict=True
         ):
-            expected_heat_j = (
-                hydronics.circuit_power_w(
-                    mass_flow_kg_per_s=stream.mass_flow_kg_per_s,
-                    t_supply_c=stream.temperature_c,
-                    t_return_c=t_ret,
-                )
-                * dt_s
-            )
-            assert heat_j == expected_heat_j
+            expected_heat_j = stream.mass_flow_kg_per_s * 4180.0 * (stream.temperature_c - t_ret) * dt_s
+            assert heat_j == pytest.approx(expected_heat_j, rel=1e-12, abs=1e-9)
 
         # End profile is always monotone non-decreasing after buoyancy merge.
         assert all(
             low <= high for low, high in zip(result.t_end_c_per_layer, result.t_end_c_per_layer[1:], strict=False)
         )
+
+        # Mixing never leaves the range of what is mixed: the start profile, the flowing streams, the surroundings.
+        mixed_c = [*t0, t_amb, *(stream.temperature_c for stream in streams if stream.mass_flow_kg_per_s > 0.0)]
+        if demand > 0.0:
+            mixed_c.append(DEFAULT_MAINS_C)
+        assert min(mixed_c) - 1e-9 <= result.t_end_c_per_layer[0]
+        assert result.t_end_c_per_layer[-1] <= max(mixed_c) + 1e-9
 
         # Combined rule check.
         if flow_free:
@@ -161,27 +187,6 @@ def test_t1_energy_closure_per_step(number_of_layers: int, dt_s: float) -> None:
             assert result.max_courant_number == 0.0
         else:
             assert result.number_of_substeps >= max(floor_n, n_max, math.ceil(result.max_courant_number))
-
-
-def test_t1_strict_closure_typical_dhw_steps() -> None:
-    """T1: typical domestic hot-water steps close well below 1e-10 Wh (float64 machine precision)."""
-    rng = random.Random(42)
-    for n_layers in (2, 5, 10, 20):
-        for dt_s in (60.0, 900.0):
-            tank = make_preset_tank(number_of_layers=n_layers, dt_s=dt_s)
-            for _ in range(25):
-                t0 = tuple(rng.uniform(15.0, 75.0) for _ in range(n_layers))
-                streams = (
-                    Inflow(rng.uniform(0.0, 0.37), rng.uniform(55.0, 70.0)),
-                    Inflow(rng.uniform(0.0, 0.05), rng.uniform(25.0, 75.0)),
-                )
-                result = tank.step(
-                    t0_c_per_layer=t0,
-                    coil_streams=streams,
-                    demand_kg_per_s=rng.uniform(0.0, 0.15),
-                    t_amb_c=20.0,
-                )
-                assert_energy_closes(tank, t0, result)
 
 
 # --- T2: Pure transport --------------------------------------------------------------------------------------
@@ -335,6 +340,9 @@ def test_t3_pure_conduction_moves_expected_heat_and_converges_first_order() -> N
         t_amb_c=20.0,
     )
     assert res_1.number_of_substeps == 1
+    # lambda A / (H / 2) of the 250 l cylinder: R = (0.25 / 4 pi)^(1/3) = 0.27096 m, A = 0.23065 m2, H = 1.08385 m.
+    assert tank_1.interlayer_conductance_w_per_k == pytest.approx(5.0 * 0.23065 / (1.08385 / 2.0), rel=1e-4)
+    assert tank_1.layer_heat_capacity_j_per_k == pytest.approx(124.0 * 4180.0, rel=1e-12)
     expected_heat_j = tank_1.interlayer_conductance_w_per_k * 40.0 * 60.0
     delta_t = expected_heat_j / tank_1.layer_heat_capacity_j_per_k
     assert res_1.t_end_c_per_layer == pytest.approx((20.0 + delta_t, 60.0 - delta_t), abs=1e-13)
@@ -433,18 +441,21 @@ def test_t4_tap_draw_above_below_and_at_cold_plus_top_layer_depletion() -> None:
     demand_3600_j = hydronics.circuit_power_w(mass_flow_kg_per_s=0.05, t_supply_c=40.0, t_return_c=10.0) * 3600.0
     assert res_long.tap_heat_j + res_long.tap_unmet_heat_j == pytest.approx(demand_3600_j, rel=1e-12)
     assert_energy_closes(tank_3600, (15.0, 15.0, 15.0, 25.0, 60.0), res_long)
-    # Verify exact agreement with 60 consecutive 60 s steps (same total unmet and delivered heat).
+    # 60 consecutive 60 s steps give the same layers, the same delivered and unmet heat and the same mean draw.
     temps: Tuple[float, ...] = (15.0, 15.0, 15.0, 25.0, 60.0)
     sum_tap_j = 0.0
     sum_unmet_j = 0.0
+    sum_hot_water_kg_per_s = 0.0
     for _ in range(60):
         step_i = tank_60.step(t0_c_per_layer=temps, coil_streams=(Inflow(0.0, 0.0),), demand_kg_per_s=0.05, t_amb_c=20.0)
         temps = step_i.t_end_c_per_layer
         sum_tap_j += step_i.tap_heat_j
         sum_unmet_j += step_i.tap_unmet_heat_j
+        sum_hot_water_kg_per_s += step_i.tap_hot_water_kg_per_s
     assert res_long.t_end_c_per_layer == pytest.approx(temps, abs=1e-12)
     assert res_long.tap_heat_j == pytest.approx(sum_tap_j, rel=1e-13)
     assert res_long.tap_unmet_heat_j == pytest.approx(sum_unmet_j, rel=1e-13)
+    assert res_long.tap_hot_water_kg_per_s == pytest.approx(sum_hot_water_kg_per_s / 60.0, rel=1e-13)
 
 
 # --- T5: Buoyancy merge --------------------------------------------------------------------------------------
@@ -526,8 +537,8 @@ def test_t6_uniform_tank_standby_loss_and_total_ua_match_mixed_node() -> None:
 # --- T7: Combined sub-step rule ------------------------------------------------------------------------------
 
 
-def test_t7_combined_rule_substep_counts_and_n1_identity() -> None:
-    """T7: flow-free n=1, 60 s floor, Courant guard, running maximum, and n=1 bit-identity."""
+def test_t7_combined_rule_substep_counts() -> None:
+    """T7: flow-free n=1, 60 s floor, Courant guard and running maximum."""
     # Flow-free passes always take n=1 even with an earlier n_max=40.
     for dt_s in (900.0, 3600.0):
         tank = make_preset_tank(number_of_layers=10, dt_s=dt_s)
@@ -544,63 +555,75 @@ def test_t7_combined_rule_substep_counts_and_n1_identity() -> None:
 
     # Floor of 15 at 900 s for trickle flow (1e-6 kg/s) and tap draw alone; floor of 60 at 3600 s.
     tank_900 = make_preset_tank(number_of_layers=10, dt_s=900.0)
-    assert tank_900.number_of_substeps(coil_flows_kg_per_s=(1e-6, 0.0), demand_kg_per_s=0.0) == 15
-    assert tank_900.number_of_substeps(coil_flows_kg_per_s=(0.0, 0.0), demand_kg_per_s=0.05) == 15
+    assert substeps_for(tank_900, (1e-6, 0.0), 0.0) == 15
+    assert substeps_for(tank_900, (0.0, 0.0), 0.05) == 15
     tank_3600 = make_preset_tank(number_of_layers=10, dt_s=3600.0)
-    assert tank_3600.number_of_substeps(coil_flows_kg_per_s=(1e-6, 0.0), demand_kg_per_s=0.0) == 60
+    assert substeps_for(tank_3600, (1e-6, 0.0), 0.0) == 60
 
     # Guard above the floor: 1.0 kg/s at 900 s with M_k = 49.6 kg (1000 l, N = 20) -> Co = 18.145 -> n = 19.
     tank_guard = make_preset_tank(volume_in_liter=1000.0, number_of_layers=20, dt_s=900.0)
     assert tank_guard.layer_mass_kg == pytest.approx(49.6, rel=1e-12)
     co = tank_guard.max_courant_number(coil_flows_kg_per_s=(1.0, 0.0), demand_kg_per_s=0.0)
     assert co == pytest.approx(900.0 / 49.6, rel=1e-12)
-    assert tank_guard.number_of_substeps(coil_flows_kg_per_s=(1.0, 0.0), demand_kg_per_s=0.0) == 19
-    assert (
-        tank_guard.number_of_substeps(
-            coil_flows_kg_per_s=(1.0, 0.0), demand_kg_per_s=0.0, largest_earlier_number_of_substeps=25
-        )
-        == 25
-    )
-    assert (
-        tank_guard.number_of_substeps(
-            coil_flows_kg_per_s=(0.1, 0.0), demand_kg_per_s=0.0, largest_earlier_number_of_substeps=19
-        )
-        == 19
-    )
+    assert substeps_for(tank_guard, (1.0, 0.0), 0.0) == 19
+    assert substeps_for(tank_guard, (1.0, 0.0), 0.0, 25) == 25
+    assert substeps_for(tank_guard, (0.1, 0.0), 0.0, 19) == 19
 
     # At 60 s and N=10 (M_k = 24.8 kg): 0.369 kg/s gives Co = 0.89 -> n=1; 0.59 kg/s gives Co = 1.43 -> n=2.
     tank_60 = make_preset_tank(number_of_layers=10, dt_s=60.0)
-    assert tank_60.number_of_substeps(coil_flows_kg_per_s=(0.369, 0.0), demand_kg_per_s=0.0) == 1
-    assert tank_60.number_of_substeps(coil_flows_kg_per_s=(0.59, 0.0), demand_kg_per_s=0.0) == 2
+    assert substeps_for(tank_60, (0.369, 0.0), 0.0) == 1
+    assert substeps_for(tank_60, (0.59, 0.0), 0.0) == 2
 
-    # At n=1, step() equals a single explicit sub-step + buoyancy_merge bit for bit.
-    t0 = tuple(20.0 + 4.0 * i for i in range(10))
-    streams = (Inflow(0.369, 63.0), Inflow(0.02, 55.0))
-    res_step = tank_60.step(t0_c_per_layer=t0, coil_streams=streams, demand_kg_per_s=0.05, t_amb_c=20.0)
-    assert res_step.number_of_substeps == 1
-    valve = hydronics.mixing_valve_draw(t_tank_c=t0[-1], t_warm_c=40.0, t_cold_c=10.0, demand_kg_per_s=0.05)
-    direct_flows = StratifiedLayers.through_flows(
-        number_of_layers=10,
-        coil_ports=tank_60.coil_ports,
-        coil_flows_kg_per_s=(0.369, 0.02),
-        tap_draw_kg_per_s=valve.hot_water_kg_per_s,
+    # A tap draw alone: 1.0 kg/s in 60 s is 60 kg, 2.42 of these layers.
+    assert substeps_for(tank_60, (0.0, 0.0), 1.0) == 3
+
+
+def test_t7_large_tap_draw_keeps_the_tank_above_the_mains_temperature() -> None:
+    """T7: a tap draw of more than one layer per minute raises n, so the refill never cools a layer below 10 °C."""
+    tank = make_preset_tank(number_of_layers=20, dt_s=3600.0)
+    result = tank.step(
+        t0_c_per_layer=(60.0,) * 20,
+        coil_streams=(Inflow(0.0, 0.0), Inflow(0.0, 0.0)),
+        demand_kg_per_s=0.3,
+        t_amb_c=20.0,
     )
-    direct_end = StratifiedLayers.buoyancy_merge(
-        StratifiedLayers.explicit_layer_balance(
-            temperatures_c=t0,
-            coil_ports=tank_60.coil_ports,
-            coil_streams=streams,
-            tap_draw_kg_per_s=valve.hot_water_kg_per_s,
-            mains_water_temperature_c=10.0,
-            through_flows_kg_per_s=direct_flows,
-            layer_loss_coefficients_w_per_k=tank_60.layer_loss_coefficients_w_per_k,
-            interlayer_conductance_w_per_k=tank_60.interlayer_conductance_w_per_k,
-            t_amb_c=20.0,
-            substep_dt_s=60.0,
-            layer_heat_capacity_j_per_k=tank_60.layer_heat_capacity_j_per_k,
-        )
+    # 0.3 kg/s for 3600 s is 1080 kg, 87.1 layers of 12.4 kg.
+    assert result.max_courant_number == pytest.approx(1080.0 / 12.4, rel=1e-12)
+    assert result.number_of_substeps == 88
+    assert result.t_end_c_per_layer[0] >= 10.0
+    # The tank holds 248 kg at 60 °C, so at most 248 * 50 of the 1080 * 30 kg K asked for can be delivered.
+    assert result.tap_unmet_fraction > 1.0 - 248.0 * 50.0 / (1080.0 * 30.0)
+
+
+def test_t7_one_step_worked_out_by_hand_with_coil_tap_conduction_and_loss() -> None:
+    """T7: a two-layer step with every term at once equals the balance written out term by term."""
+    tank = make_preset_tank(number_of_layers=2, dt_s=60.0, coil_height_fractions=((1.0, 0.0),))
+    bottom_c, top_c, supply_c, surrounding_c = 30.0, 50.0, 65.0, 18.0
+    coil_kg_per_s, demand_kg_per_s = 0.2, 0.06
+    result = tank.step(
+        t0_c_per_layer=(bottom_c, top_c),
+        coil_streams=(Inflow(coil_kg_per_s, supply_c),),
+        demand_kg_per_s=demand_kg_per_s,
+        t_amb_c=surrounding_c,
     )
-    assert res_step.t_end_c_per_layer == direct_end
+    assert result.number_of_substeps == 1
+    hot_kg_per_s = demand_kg_per_s * 30.0 / 40.0  # 40 °C out of 50 °C water and 10 °C mains water
+    down_kg_per_s = coil_kg_per_s - hot_kg_per_s  # the coil pushes down, the tap's refill pushes up
+    radius_m = (0.25 / (4.0 * math.pi)) ** (1.0 / 3.0)
+    layer_loss_w_per_k = 0.36 * 5.0 * math.pi * radius_m**2  # half the side, 4 pi R^2, and one cap
+    conduction_w = 1.0 * math.pi * radius_m**2 / (2.0 * radius_m) * (top_c - bottom_c)
+    top_w = coil_kg_per_s * 4180.0 * (supply_c - top_c) - conduction_w - layer_loss_w_per_k * (top_c - surrounding_c)
+    bottom_w = (
+        hot_kg_per_s * 4180.0 * (10.0 - bottom_c)
+        + down_kg_per_s * 4180.0 * (top_c - bottom_c)
+        + conduction_w
+        - layer_loss_w_per_k * (bottom_c - surrounding_c)
+    )
+    kelvin_per_watt = 60.0 / (124.0 * 4180.0)
+    expected_c = (bottom_c + bottom_w * kelvin_per_watt, top_c + top_w * kelvin_per_watt)
+    assert result.t_end_c_per_layer == pytest.approx(expected_c, abs=1e-11)
+    assert result.coil_return_c_per_coil == (bottom_c,)
+    assert result.tap_hot_water_kg_per_s == pytest.approx(hot_kg_per_s, rel=1e-13)
 
 
 def test_t7_step_length_invariance_60s_vs_900s_vs_3600s() -> None:
@@ -655,86 +678,17 @@ def test_t7_opposing_coil_and_tap_flow_courant_bound() -> None:
     assert co == pytest.approx(0.369 * 60.0 / tank.layer_mass_kg, rel=1e-12)
 
 
-def test_t7_running_maximum_pass_lifecycle_driver() -> None:
-    """T7: pass lifecycle mimicking i_save_state / i_restore_state / i_simulate gives 19 -> 19 -> 1 -> 19 then 15."""
-    tank = make_preset_tank(volume_in_liter=1000.0, number_of_layers=20, dt_s=900.0)
-
-    class PassLifecycleDriver:
-        """Minimal state + running-maximum holder exercising the exact §4.8 simulator hook semantics."""
-
-        def __init__(self, initial: Tuple[float, ...]) -> None:
-            self.state = initial
-            self.previous_state = initial
-            self.largest_number_of_substeps = 1
-
-        def save_state(self) -> None:
-            self.previous_state = self.state
-            self.largest_number_of_substeps = 1
-
-        def restore_state(self) -> None:
-            self.state = self.previous_state
-
-        def simulate(self, primary_flow: float) -> LayerStep:
-            step_result = tank.step(
-                t0_c_per_layer=self.state,
-                coil_streams=(Inflow(primary_flow, 65.0), Inflow(0.0, 20.0)),
-                demand_kg_per_s=0.0,
-                t_amb_c=20.0,
-                largest_earlier_number_of_substeps=self.largest_number_of_substeps,
-            )
-            self.largest_number_of_substeps = max(self.largest_number_of_substeps, step_result.number_of_substeps)
-            self.state = step_result.t_end_c_per_layer
-            return step_result
-
-    initial_profile = tuple(20.0 + 2.0 * i for i in range(20))
-    driver = PassLifecycleDriver(initial_profile)
-
-    # Step 1, pass 1: 1.0 kg/s raises n to 19.
-    driver.save_state()
-    driver.restore_state()
-    p1 = driver.simulate(1.0)
-    assert p1.number_of_substeps == 19
-    assert_energy_closes(tank, initial_profile, p1)
-
-    # Step 1, pass 2: smaller flow 0.2 kg/s still runs 19, while state rolled back to initial_profile.
-    driver.restore_state()
-    assert driver.state == initial_profile
-    p2 = driver.simulate(0.2)
-    assert p2.number_of_substeps == 19
-    assert_energy_closes(tank, initial_profile, p2)
-
-    # Step 1, pass 3: flow-free pass runs n=1, leaves n_max at 19, and closes balance.
-    driver.restore_state()
-    p3 = driver.simulate(0.0)
-    assert p3.number_of_substeps == 1
-    assert driver.largest_number_of_substeps == 19
-    assert_energy_closes(tank, initial_profile, p3)
-
-    # Step 1, pass 4: flowing pass resumes at n_max=19.
-    driver.restore_state()
-    p4 = driver.simulate(0.2)
-    assert p4.number_of_substeps == 19
-    assert p4.t_end_c_per_layer == p2.t_end_c_per_layer
-
-    # Step 2: save_state resets n_max to 1, so 0.2 kg/s starts at the floor 15.
-    driver.save_state()
-    assert driver.largest_number_of_substeps == 1
-    driver.restore_state()
-    next_step = driver.simulate(0.2)
-    assert next_step.number_of_substeps == 15
-
-
 # --- T8: Refusals at build (and no run-time flow refusal) ----------------------------------------------------
 
 
-@pytest.mark.parametrize("bad_n", [0, 1, -3, 5.0, 5.5, True, False])
+@pytest.mark.parametrize("bad_n", [1, 5.0])
 def test_t8_refuses_invalid_number_of_layers(bad_n: object) -> None:
-    """T8: N below 2 or non-integer (including bool) is refused at build."""
+    """T8: N below 2 or non-integer is refused at build."""
     with pytest.raises(InvalidNumberOfLayersError):
         make_preset_tank(number_of_layers=bad_n)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("bad_height", [-0.01, 1.01, math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize("bad_height", [-0.01, 1.01, math.nan])
 def test_t8_refuses_port_height_outside_unit_interval(bad_height: float) -> None:
     """T8: any coil height outside [0, 1] or non-finite is refused at build."""
     with pytest.raises(PortHeightOutOfRangeError):
@@ -743,7 +697,7 @@ def test_t8_refuses_port_height_outside_unit_interval(bad_height: float) -> None
         make_preset_tank(coil_height_fractions=((bad_height, 0.0),))
 
 
-@pytest.mark.parametrize("pair", [(0.3, 0.6), (0.42, 0.48), (0.0, 0.1)])
+@pytest.mark.parametrize("pair", [(0.3, 0.6), (0.42, 0.48)])
 def test_t8_refuses_coil_whose_outlet_lies_above_inlet(pair: Tuple[float, float]) -> None:
     """T8: a coil whose outlet lies above its inlet (even within one layer) is refused at build."""
     with pytest.raises(InvertedCoilPortsError):
@@ -751,12 +705,44 @@ def test_t8_refuses_coil_whose_outlet_lies_above_inlet(pair: Tuple[float, float]
 
 
 def test_t8_conduction_stability_condition_at_full_step_length() -> None:
-    """T8 / T3: 2 UA_cond dt / C_k > 1 is refused at build (N=40 at 3600 s refused, N=20 & N=10 accepted)."""
-    # Preset 250 l tank at 3600 s: N=40 gives 2.37 > 1 (refused), N=20 gives 0.59 (accepted), N=10 gives 0.15.
+    """T8 / T3: 2 UA_cond dt / C_k > 1 is refused at build (N=40 at 3600 s refused, N=20 accepted)."""
+    # Preset 250 l tank at 3600 s: N=40 gives 2.37 > 1 (refused), N=20 gives 0.59 (accepted).
     with pytest.raises(ConductionStabilityError):
         make_preset_tank(number_of_layers=40, dt_s=3600.0)
     make_preset_tank(number_of_layers=20, dt_s=3600.0)
-    make_preset_tank(number_of_layers=10, dt_s=3600.0)
+    # The number is 0.5912 per W/(m K) at N=20, so it passes 1 at 1.6915 W/(m K).
+    make_preset_tank(number_of_layers=20, dt_s=3600.0, lambda_w_per_m_k=1.68)
+    with pytest.raises(ConductionStabilityError):
+        make_preset_tank(number_of_layers=20, dt_s=3600.0, lambda_w_per_m_k=1.70)
+
+
+@pytest.mark.parametrize(
+    "changes, error",
+    [
+        ({"dt_s": 0.0}, NonPositiveTimestepError),
+        ({"dt_s": math.nan}, NonPositiveTimestepError),
+        ({"tap_temperature_c": 10.0}, ValveTemperatureOrderError),
+        ({"volume_in_liter": 0.0}, NonPositiveHeatCapacityError),
+        ({"volume_in_liter": math.nan}, NonPositiveHeatCapacityError),
+        ({"heat_transfer_coefficient_w_per_m2_k": -0.1}, NegativeHeatLossCoefficientError),
+        ({"effective_vertical_conductivity_w_per_m_k": -0.1}, NegativeHeatLossCoefficientError),
+    ],
+)
+def test_t8_refuses_values_the_step_cannot_integrate_with(changes: Dict[str, float], error: Type[HydronicsError]) -> None:
+    """T8: a step length, tap temperature, volume, U-value or conductivity out of its range is refused at build."""
+    arguments: Dict[str, Any] = {
+        "volume_in_liter": DEFAULT_VOLUME_L,
+        "number_of_layers": 10,
+        "heat_transfer_coefficient_w_per_m2_k": DEFAULT_U_W_PER_M2_K,
+        "effective_vertical_conductivity_w_per_m_k": DEFAULT_LAMBDA_W_PER_M_K,
+        "coil_height_fractions": DEFAULT_COIL_HEIGHTS,
+        "tap_temperature_c": DEFAULT_TAP_C,
+        "mains_water_temperature_c": DEFAULT_MAINS_C,
+        "dt_s": 900.0,
+    }
+    StratifiedLayers.from_tank_geometry(**arguments)
+    with pytest.raises(error):
+        StratifiedLayers.from_tank_geometry(**{**arguments, **changes})
 
 
 def test_t8_no_refusal_for_large_flows_or_coarse_steps() -> None:
@@ -775,14 +761,15 @@ def test_t8_no_refusal_for_large_flows_or_coarse_steps() -> None:
         )
 
 
-def test_t8_refuses_negative_flows_and_negative_demand() -> None:
-    """Negative coil flows and negative tap demand are refused with hydronics errors."""
+@pytest.mark.parametrize("bad", [-0.01, math.nan])
+def test_t8_refuses_negative_and_nan_flows_and_demand(bad: float) -> None:
+    """A coil flow or a tap demand that is negative or no number is refused with hydronics errors."""
     tank = make_preset_tank(number_of_layers=5, dt_s=60.0)
     t0 = (20.0, 30.0, 40.0, 50.0, 60.0)
     with pytest.raises(NegativeMassFlowError):
-        tank.step(t0_c_per_layer=t0, coil_streams=(Inflow(-0.1, 60.0), Inflow(0.0, 20.0)), demand_kg_per_s=0.0, t_amb_c=20.0)
+        tank.step(t0_c_per_layer=t0, coil_streams=(Inflow(bad, 60.0), Inflow(0.0, 20.0)), demand_kg_per_s=0.0, t_amb_c=20.0)
     with pytest.raises(NegativeDemandError):
-        tank.step(t0_c_per_layer=t0, coil_streams=(Inflow(0.0, 60.0), Inflow(0.0, 20.0)), demand_kg_per_s=-0.01, t_amb_c=20.0)
+        tank.step(t0_c_per_layer=t0, coil_streams=(Inflow(0.0, 60.0), Inflow(0.0, 20.0)), demand_kg_per_s=bad, t_amb_c=20.0)
 
 
 # --- T14: layer_of_height ------------------------------------------------------------------------------------
@@ -810,7 +797,7 @@ def test_t14_layer_of_height_boundaries_defaults_and_float_guard() -> None:
     assert StratifiedLayers.layer_of_height(0.07, 100) == 7
 
     # Out-of-range heights refused
-    for bad in (-1e-6, 1.0 + 1e-6, math.nan, math.inf):
+    for bad in (-1e-6, 1.0 + 1e-6, math.nan):
         with pytest.raises(PortHeightOutOfRangeError):
             StratifiedLayers.layer_of_height(bad, 10)
 

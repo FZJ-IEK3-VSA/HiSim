@@ -5,7 +5,7 @@ they are: a parse fault of the reader, a check the reader makes while it builds 
 guard, a call of the component API refused when it is made, a CI gate, a policy of the run, and
 one retired check that never fired. Each record names
 the check, its nature, when it runs, whether it refuses or logs, where it lives today and, for a check that moves,
-the module of ``hisim/setup_rules/`` it moves to and its stage. When a family moves, its
+the module of the rules packages (``hisim/setup_rules/``, ``hisim/energy_system/rules/``) it moves to and its stage. When a family moves, its
 pull request sets each moved record's ``lives`` to its place in the package and its ``codes`` to the codes it
 allocated; ``tests/rules/test_inventory.py`` holds the registry and the records in step.
 """

@@ -1,11 +1,11 @@
-"""The registry of the setup rules: it collects every rule of the package, and runs the rules of a stage.
+"""The registry of the setup rules: it holds the rules of a catalogue, and runs the rules of a stage.
 
-``SetupRuleRegistry.collect()`` finds every rule class in the modules of ``hisim/setup_rules/`` and checks the
-rules against each other: no two share a code or a name, and every required code is a rule of the same or an
-earlier stage, with no cycle. ``run(stage, subject, kind)`` runs every rule of the stage that reads the subject and
-that the kind does not waive, and raises one ``SetupRuleViolation`` with every fault of the enforced rules; the
-faults of the other rules are logged. The registry is built on demand and kept by its caller, never stored in a
-module.
+``SetupRuleRegistry.from_catalogue(ALL_RULES)`` holds every rule, ``SetupRuleRegistry.collect()`` only those of
+``hisim/setup_rules/``, without the rules of an energy-system file. Building a registry checks the rules against
+each other: no two share a code or a name, and every required code is a rule of the same or an earlier stage, with
+no cycle. ``run(stage, subject, kind)`` runs every rule of the stage that reads the subject and that the kind does
+not waive, and raises one ``SetupRuleViolation`` with every fault of the enforced rules; the faults of the other
+rules are logged. The registry is built on demand and kept by its caller, never stored in a module.
 """
 
 from __future__ import annotations
@@ -102,7 +102,8 @@ class StageFindings:
 class SetupRuleRegistry:
     """Every setup rule of one calculation, in code order, and the one place that runs them.
 
-    A hook builds the registry with :meth:`collect` and calls :meth:`run` on its subject; a calculation calls it
+    A hook builds the registry with :meth:`from_catalogue` or :meth:`collect` and calls :meth:`run` on its subject; a
+    calculation calls it
     from several hooks and, for the ``BUILD`` stage, on several subjects. A test or a tool may build one from chosen
     rule classes instead; the same checks apply.
     """
@@ -129,30 +130,22 @@ class SetupRuleRegistry:
 
     @classmethod
     def collect(cls) -> SetupRuleRegistry:
-        """Return the registry of every core rule the modules of ``hisim/setup_rules/`` define."""
+        """Return the registry of the core rules: those of ``hisim/setup_rules/``, without the rules of an energy-system file."""
         return cls(cls.discover())
 
     @staticmethod
-    def discover() -> Tuple[RuleClass, ...]:
-        """Return every rule class defined in a module of the rules package, in code order.
+    def discover(package: ModuleType = hisim.setup_rules) -> Tuple[RuleClass, ...]:
+        """Return every rule class defined in a module of a rules package, in code order.
 
         Every module of the package is imported, which is what makes a new rule module take part without a list to
-        extend. A class counts when it is a ``SetupRule`` subclass defined in that module and declares its own
-        ``CODE``; a shared base of a family's rules declares none.
+        extend. What counts as a rule is :meth:`RuleCatalogue.from_modules`'s decision.
+
+        Args:
+            package: The package to search; the core rules' own by default.
         """
-        found: List[RuleClass] = []
-        for module_info in pkgutil.iter_modules(hisim.setup_rules.__path__):
-            # Discovery by module name is the registry's purpose: a rule module joins by existing.
-            module = importlib.import_module(f"{hisim.setup_rules.__name__}.{module_info.name}")
-            found.extend(
-                value
-                for value in vars(module).values()
-                if isinstance(value, type)
-                and issubclass(value, SetupRule)
-                and value.__module__ == module.__name__
-                and "CODE" in value.__dict__
-            )
-        return tuple(sorted(found, key=lambda rule: rule.CODE))
+        # Discovery by module name is the registry's purpose: a rule module joins by existing.
+        modules = [importlib.import_module(f"{package.__name__}.{module_info.name}") for module_info in pkgutil.iter_modules(package.__path__)]
+        return RuleCatalogue.from_modules(*modules).rules
 
     @staticmethod
     def registry_problems(rules: Sequence[RuleClass]) -> List[str]:
@@ -355,7 +348,7 @@ class SetupRuleRegistry:
         (``LoadedDocument``); the expansion of imports on ``ImportedAssemblies`` and ``ExpandedImports``; the
         declarative build on ``BoundDocument``, ``ConfiguredDocument`` and ``BuiltDocument``; the simulator
         on the components as added (``AddedSystem``) and after connection (``BuiltSystem``), before the
-        first step; and the post-processing on the run's results (``RunResults``).
+        first step, and on the run's results (``RunResults``) after the last, before the post-processing.
 
         Args:
             stage: The stage to run.

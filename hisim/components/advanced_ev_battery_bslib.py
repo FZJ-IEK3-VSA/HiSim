@@ -9,6 +9,7 @@ from dataclasses_json import dataclass_json
 
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.components.advanced_battery_bslib import Battery
+from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
@@ -42,7 +43,7 @@ class CarBatteryConfig(ConfigBase):
     system_id: str = "SG1"
     #: charging and discharging power in Watt
     p_inv_custom: float = field(default=1e4, metadata={"unit": Units.WATT})
-    #: battery capacity in kWh
+    #: The battery's capacity, in kWh, for a generic system such as SG1; a named system such as S2 has its own.
     e_bat_custom: float = field(default=30.0, metadata={"unit": Units.KWH})
 
     @preset
@@ -143,8 +144,6 @@ class CarBattery(PhysicsComponent):
         self.p_inv_custom = self.battery_config.p_inv_custom
 
         self.e_bat_custom = self.battery_config.e_bat_custom
-        #: The capacity the state of charge is a share of, in Wh.
-        self.capacity_in_watt_hour = self.e_bat_custom * self.WATT_HOURS_PER_KILOWATT_HOUR
 
         # Component has states
         self.state = EVBatteryState(soc=self.INITIAL_STATE_OF_CHARGE)
@@ -156,6 +155,9 @@ class CarBattery(PhysicsComponent):
             p_inv_custom=self.p_inv_custom,
             e_bat_custom=self.e_bat_custom,
         )
+        #: The capacity the state of charge is a share of, in Wh: bslib's own, since a named system such as S2 (8.99 kWh)
+        #: has one whatever the configuration says.
+        self.capacity_in_watt_hour = BslibChargingParameters.of_battery(self.bat, system_id=self.system_id).capacity_in_watt_hour
 
         # Define component inputs
         self.p_set: ComponentInput = self.add_input(
@@ -199,7 +201,7 @@ class CarBattery(PhysicsComponent):
             unit=Units.ANY,
             postprocessing_flag=[InandOutputType.STORAGE_CONTENT],
             output_description="State of charge of the battery.",
-            statistic=StatisticTag(StatisticRole.STATE_OF_CHARGE, capacity_in_kilowatt_hour=float(self.e_bat_custom)),
+            statistic=StatisticTag(StatisticRole.STATE_OF_CHARGE, capacity_in_kilowatt_hour=self.capacity_in_watt_hour / self.WATT_HOURS_PER_KILOWATT_HOUR),
         )
         self.state_of_charge_at_start_of_step_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -353,9 +355,7 @@ class CarBattery(PhysicsComponent):
         else:
             # make it positive
             discharging_power_ac_in_watt = (-1) * target_power_to_or_from_car_battery_in_watt
-            soc = soc - (discharging_power_ac_in_watt * self.my_simulation_parameters.seconds_per_timestep / 3600) / (
-                self.e_bat_custom * 1e3
-            )
+            soc = soc - (discharging_power_ac_in_watt * self.my_simulation_parameters.seconds_per_timestep / 3600) / self.capacity_in_watt_hour
             if soc < 0:
                 raise ValueError(
                     "Car cannot drive, because battery is empty."

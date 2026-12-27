@@ -49,6 +49,22 @@ pytestmark = pytest.mark.base
 
 CONSTANTS = LayoutConstants()
 
+
+def diesel_car() -> SankeyInputs:
+    """Return a meter feeding a household, and beside it a diesel car, which no storage feeds."""
+    kinds = {"grid": "boundary", "diesel": "boundary", "drive": "boundary", "M": "meter", "H": "component", "H · L": "loss", "Car": "component"}
+    return SankeySystems.inputs(
+        kinds,
+        [
+            ("grid", "M", 10.0, "electricity", "meter_boundary", "M.in"),
+            ("M", "H", 10.0, "electricity", "metered", "H.in"),
+            ("H", "H · L", 10.0, "electricity", "loss", "H.L"),
+            ("diesel", "Car", 6.0, "vehicle_diesel", "boundary", "Car.in"),
+            ("Car", "drive", 6.0, "driving", "boundary", "Car.out"),
+        ],
+    )
+
+
 #: Every synthetic system with something to draw.
 SYSTEMS: List[Callable[[], SankeyInputs]] = [
     SankeySystems.heat_pump_house,
@@ -63,6 +79,7 @@ SYSTEMS: List[Callable[[], SankeyInputs]] = [
     SankeySystems.solar_collector_with_pump,
     SankeySystems.undeclared_with_gap,
     SankeySystems.car,
+    diesel_car,
     SankeySystems.summer_tank,
     SankeySystems.hot_water_only,
     SankeySystems.heat_inside_chain_tree,
@@ -861,6 +878,13 @@ def test_the_houses_with_waste_heat_close_their_balances() -> None:
     )
     rests = [GraphBuilder.build(system()).residual_kwh_of for system in systems]
     assert rests == [{}, {}, {"undeclared: HDS": pytest.approx(-3.5)}, {}]
+
+
+def test_a_diesel_car_is_a_tree_of_its_own() -> None:
+    """The diesel car hangs from no other node, and its supply and its driving energy are drawn on it."""
+    graph = GraphBuilder.build(diesel_car())
+    assert graph.roles["Car"] is Role.VEHICLE
+    assert [tree.edges for tree in graph.trees if tree.root == "Car"] == [()]
 
 
 def test_nothing_to_draw() -> None:

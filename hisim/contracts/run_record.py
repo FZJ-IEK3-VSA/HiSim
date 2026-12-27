@@ -17,14 +17,13 @@ from typing import TYPE_CHECKING, Any, Mapping, Optional, Tuple
 import pandas as pd
 
 from hisim import loadtypes as lt
-from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoopChannel, FluidLoopPortSetRecord, MeteredExchange, StatisticTag
-from hisim.contracts.kpi_structure import KpiEntry, KpiSource
+from hisim.contracts.kpi_structure import KpiEntry
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import FigureFormat, SimulationParameters
 
 if TYPE_CHECKING:
-    from hisim.config import ComponentID, DisplayConfig
+    from hisim.config import ComponentID
 
 
 @dataclass(frozen=True)
@@ -45,9 +44,6 @@ class ComponentOutputRecord:
     fluid_loop: Optional[FluidLoopChannel] = None
     statistic: Optional[StatisticTag] = None
     may_be_non_finite: bool = False
-    global_index: int = -1
-    source_component_class: Optional[str] = None
-    display_config: Optional[DisplayConfig] = None
 
     @property
     def building_label(self) -> str:
@@ -65,11 +61,8 @@ class ComponentInputRecord:
 
     component_name: str
     field_name: str
-    fullname: str
     load_type: lt.LoadTypes
     unit: lt.Units
-    is_mandatory: bool = False
-    allow_unconnected_mandatory: bool = False
     src_object_name: Optional[str] = None
     src_field_name: Optional[str] = None
     source_output: Optional[ComponentOutputRecord] = None
@@ -84,10 +77,7 @@ class ComponentRunRecord:
     component_name: str
     component_id: ComponentID
     class_name: str
-    class_path: str
     component_kind: Optional[ComponentKind] = None
-    display_config: Optional[DisplayConfig] = None
-    cost_relevance: CostRelevance = CostRelevance.UNDECLARED
     energy_ports_exempt_because: Optional[str] = None
     outputs: Tuple[ComponentOutputRecord, ...] = ()
     inputs: Tuple[ComponentInputRecord, ...] = ()
@@ -95,7 +85,6 @@ class ComponentRunRecord:
     port_sets: Tuple[FluidLoopPortSetRecord, ...] = ()
     balance_port_sets: Tuple[FluidLoopPortSetRecord, ...] = ()
     kpi_entries: Optional[Tuple[KpiEntry, ...]] = None
-    kpi_source: Optional[KpiSource] = None
 
     @property
     def building_label(self) -> str:
@@ -115,11 +104,11 @@ class RunParameters:
     duration: datetime.timedelta
     seconds_per_timestep: int
     timesteps: int
-    post_processing_options: Tuple[Any, ...] = ()
-    multiple_buildings: bool = False
-    lifecycle_costs_required: bool = False
-    country: str = "DE"
-    weather_year: Optional[int] = None
+    post_processing_options: Tuple[int, ...]
+    multiple_buildings: bool
+    lifecycle_costs_required: bool
+    country: str
+    weather_year: Optional[int]
 
     @classmethod
     def from_simulation_parameters(cls, params: SimulationParameters) -> "RunParameters":
@@ -134,9 +123,9 @@ class RunParameters:
             seconds_per_timestep=params.seconds_per_timestep,
             timesteps=params.timesteps,
             post_processing_options=tuple(params.post_processing_options),
-            multiple_buildings=bool(params.multiple_buildings),
-            lifecycle_costs_required=bool(getattr(params, "lifecycle_costs_required", False)),
-            country=str(getattr(params, "country", "DE")),
+            multiple_buildings=params.multiple_buildings,
+            lifecycle_costs_required=params.lifecycle_costs_required,
+            country=params.country,
             weather_year=params.weather_year,
         )
 

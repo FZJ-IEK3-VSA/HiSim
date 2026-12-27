@@ -43,7 +43,6 @@ def _make_component(
         component_name=component_name,
         component_id=ComponentID(component_name),
         class_name=class_name,
-        class_path=f"tests.test_system_chart_build_graph.{class_name}",
         inputs=tuple(inputs),
     )
 
@@ -90,7 +89,6 @@ def _make_input(
     return ComponentInputRecord(
         component_name=target_name,
         field_name=field_name,
-        fullname=f"{target_name} # {field_name}",
         load_type=LoadTypes.ANY,
         unit=unit,
         src_object_name=src_object_name,

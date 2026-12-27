@@ -34,20 +34,6 @@ class ComponentKind(str, enum.Enum):
     METER = "MeterComponent"
 
 
-def load_types_agree(first: Optional[lt.LoadTypes], second: Optional[lt.LoadTypes]) -> bool:
-    """Return whether two outputs can carry the same flow: either is unknown, or the port types agree.
-
-    Matches :meth:`hisim.config.channels.PortTypeCompatibility.load_types_agree` (equal load types or the
-    ``ANY`` wildcard) without importing ``hisim.config.channels`` into the post-processing layer.
-    """
-    return (
-        first is None
-        or second is None
-        or first == second
-        or lt.LoadTypes.ANY in (first, second)
-    )
-
-
 @dataclass(frozen=True)
 class EnergyPort:
     """Role and carrier of one energy-carrying output or input; the wiring finds its peer.

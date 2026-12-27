@@ -53,7 +53,7 @@ import numpy as np
 import pandas as pd
 
 from hisim import hydronics, loadtypes as lt
-from hisim.contracts.energy_ports import ComponentKind, EnergyPort, LoopQuantity, MeteredExchange, load_types_agree
+from hisim.contracts.energy_ports import ComponentKind, EnergyPort, LoopQuantity, MeteredExchange
 from hisim.contracts.port_energies import PeerKind
 from hisim.contracts.run_record import ComponentRunRecord
 from hisim.postprocessing.energy_balance.cooling_share import read_cooling_kilowatt_hours
@@ -121,12 +121,12 @@ class Exemptions:
         """
         if isinstance(component, ComponentRunRecord):
             kind: Optional[ComponentKind] = component.component_kind
-            stated: Any = component.energy_ports_exempt_because
+            stated: Optional[str] = component.energy_ports_exempt_because
         else:
             kinds = [b.__dict__["COMPONENT_KIND"] for b in type(component).__mro__ if "COMPONENT_KIND" in b.__dict__]
             kind = kinds[0] if len(kinds) == 1 and isinstance(kinds[0], ComponentKind) else None
             stated = getattr(type(component), "ENERGY_PORTS_EXEMPT_BECAUSE", None)
-        return cls.REASON_OF_KIND[kind] if kind is not None and kind in cls.REASON_OF_KIND else (stated if isinstance(stated, str) else None)
+        return stated if kind is None else cls.REASON_OF_KIND.get(kind, stated)
 
 
 @dataclass(frozen=True)
@@ -473,7 +473,10 @@ class DeclaredPorts:
 
     @staticmethod
     def exchanges_of(component: Any) -> Tuple[MeteredExchange, ...]:
-        """What ``component`` declares it meters; empty when not."""
+        """What ``component`` declares it meters (:meth:`hisim.component.Component.metered_exchanges`); empty when not.
+
+        A stand-in without the method, as the tests build them, meters nothing.
+        """
         if isinstance(component, ComponentRunRecord):
             return component.metered_exchanges
         declare = getattr(component, "metered_exchanges", None)
@@ -1272,8 +1275,12 @@ class Wiring:
 
     @staticmethod
     def load_types_agree(first: Optional[lt.LoadTypes], second: Optional[lt.LoadTypes]) -> bool:
-        """Whether two outputs can carry the same flow: either is unknown, or the port types agree."""
-        return load_types_agree(first, second)
+        """Whether two outputs can carry the same flow: either is unknown, or the port types agree.
+
+        Types agree as in the wiring (:meth:`hisim.config.channels.PortTypeCompatibility.load_types_agree`, which
+        post-processing does not import): they are equal or one is ``ANY``.
+        """
+        return first is None or second is None or first == second or lt.LoadTypes.ANY in (first, second)
 
     def metered_peer(self, component_name: str, field_name: str, port: EnergyPort) -> Optional[Peer]:
         """The peer of a metered port (:attr:`~hisim.energy_port.EnergyPort.is_metered`); None when nothing reads it.

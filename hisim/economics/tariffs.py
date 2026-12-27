@@ -59,6 +59,34 @@ DEFAULT_TARIFFS_PATH: str = os.path.join(
 # `hisim/contracts/tariffs.py`.
 
 
+def _refuse_missing_amounts(raw: dict, contract_id: str) -> None:
+    """Refuse a contract document that chooses a kind and leaves out the amount this kind charges or pays.
+
+    Example: a capacity charge of kind ``ANNUAL_PEAK`` without ``price_in_euro_per_kw`` would bill every peak at 0 euro.
+    An amount of zero is accepted when it is stated.
+
+    Args:
+        raw: The parsed contract JSON.
+        contract_id: The contract's id, for the message.
+
+    Raises:
+        CostDataError: If an amount is missing; the message names the block, the kind and the field.
+    """
+    for block, kind, amount in (
+        ("supply", SupplyKind.FLAT, "working_price_in_euro_per_kwh"),
+        ("capacity_charge", CapacityChargeKind.ANNUAL_PEAK, "price_in_euro_per_kw"),
+        ("capacity_charge", CapacityChargeKind.MONTHLY_PEAK, "price_in_euro_per_kw"),
+        ("capacity_charge", CapacityChargeKind.PEAK_WINDOW, "price_in_euro_per_kw"),
+        ("feed_in", FeedInKind.FIXED_TARIFF, "rate_in_euro_per_kwh"),
+        ("feed_in", FeedInKind.MARKET_LINKED, "rate_in_euro_per_kwh"),
+        ("controllability_discount", ControllabilityKind.FIXED_ANNUAL, "annual_amount_in_euro"),
+        ("controllability_discount", ControllabilityKind.GRID_FEE_SHARE, "grid_fee_reduction_share"),
+    ):
+        stated = raw.get(block, {})
+        if stated.get("kind") == kind.value and amount not in stated:
+            raise CostDataError(f"Tariff {contract_id}: {block} of kind {kind.value} states no {amount}.")
+
+
 class _TariffCodecs:
     """How a tariff contract stands in a catalog file: its place and the spot formula are objects of their own there."""
 
@@ -114,8 +142,8 @@ def contract_from_json(raw: dict, registry: Optional[SourceRegistry] = None) -> 
         The parsed contract.
 
     Raises:
-        CostDataError: If ``source_ids`` is empty, a cited id is unknown to the registry, or a stated evidence
-            statement is incomplete or invalid.
+        CostDataError: If ``source_ids`` is empty, a cited id is unknown to the registry, a part of the contract lacks
+            the amount its kind charges or pays, or a stated evidence statement is incomplete or invalid.
         ValueError: On a structurally invalid document (missing ``supply`` or ``carrier``, unknown enum member).
     """
     contract_id = raw.get("id", "<missing id>")
@@ -125,6 +153,7 @@ def contract_from_json(raw: dict, registry: Optional[SourceRegistry] = None) -> 
     if registry is not None:
         registry.resolve(source_ids, f"tariff {contract_id}")
     parsed: Any = validated(_TariffCodecs.CONTRACT, raw, f"tariff {contract_id}")
+    _refuse_missing_amounts(raw, contract_id)
     supply_model = parsed.supply
     supply = TariffSupply(
         kind=supply_model.kind,
@@ -197,17 +226,22 @@ def load_tariff_contract(contract_id: str, base_path: Optional[str] = None) -> T
         The parsed contract.
 
     Raises:
-        CostDataError: If no file of that name exists, the document fails the schema checks, or its evidence
+        CostDataError: If no file of that name exists, the file is no JSON or fails the schema checks, or its evidence
             statement is missing or invalid.
     """
     base = base_path or DEFAULT_TARIFFS_PATH
     path = os.path.join(base, f"{contract_id}.json")
     if not os.path.isfile(path):
         raise CostDataError(f"No tariff contract {contract_id!r} at {path}.")
-    with open(path, encoding="utf-8") as file:
-        raw = json.load(file)
-    RowEvidence.from_row(raw, f"tariff {contract_id}")
-    return contract_from_json(raw)
+    try:
+        with open(path, encoding="utf-8") as file:
+            raw = json.load(file)
+        RowEvidence.from_row(raw, f"tariff {contract_id}")
+        return contract_from_json(raw)
+    except CostDataError:
+        raise
+    except (KeyError, ValueError) as err:
+        raise CostDataError(f"Tariff contract {path} is malformed: {err!r}") from err
 
 
 def load_spot_series(series_id: str, base_path: Optional[str] = None) -> List[float]:
@@ -281,9 +315,10 @@ class DatabaseTariffResolver:
         if contract_id == SYNTHETIC_TEST_CONTRACT_ID:
             return synthetic_test_resolved_tariff()
         contract = load_tariff_contract(contract_id)
-        series_id = contract.supply.spot_series
-        if contract.supply.kind != SupplyKind.DYNAMIC or series_id is None:
+        if contract.supply.kind != SupplyKind.DYNAMIC:
             return ResolvedTariff(contract)
+        series_id = contract.supply.spot_series
+        assert series_id is not None  # a DYNAMIC supply without one cannot be built
         return ResolvedTariff(contract, tuple(load_spot_series(series_id)))
 
 
@@ -380,8 +415,7 @@ def apply_tariff(determinants: BillingDeterminants, contract: TariffContract) ->
         unbanded = energy_bought - banded_energy
         if unbanded > 1e-6:
             # Energy the meter assigned to no band at all (total minus the banded sum) is billed at the
-            # fallback band, as the price provider does for an unmatched moment. Energy under an unknown band
-            # name was rejected above.
+            # fallback band. Energy under an unknown band name was rejected above.
             total = total + time_of_use_band_for(supply).price_in_euro_per_kwh.scale(unbanded)
         additive = contract.marginal_purchase_price_components().scale(energy_bought)
         working = total + additive

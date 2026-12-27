@@ -12,52 +12,33 @@ exponential (the development machine of 2026-11-28 has no AVX, and there ``np.ex
 """
 
 import math
-from typing import Callable, List, Tuple
 
 import numpy as np
 import pytest
 
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.components.pipe_water_node import PipeWaterNode
+from hisim.hydronics import Water
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpedWater
 
 
 class ExpGuard:
 
-    """Makes ``np.exp`` raise and records every ``math.exp`` call while a test runs."""
+    """Makes ``np.exp`` and ``np.expm1`` raise while a test runs."""
 
     @staticmethod
     def forbid_numpy_exp(monkeypatch: pytest.MonkeyPatch) -> None:
-        """Replace ``np.exp`` with a function that raises, so a call to it fails the test on every CPU.
+        """Replace ``np.exp`` and ``np.expm1`` with a function that raises, so a call to one fails the test on every CPU.
 
         Args:
-            monkeypatch: The test's monkeypatch fixture; it restores ``np.exp`` after the test.
+            monkeypatch: The test's monkeypatch fixture; it restores both after the test.
         """
 
         def refuse(*args: object, **kwargs: object) -> None:
-            raise AssertionError("np.exp was called on the time-step path; use math.exp, whose result does not depend on the CPU")
+            raise AssertionError("np.exp or np.expm1 was called on the time-step path; use the math module, whose result does not depend on the CPU")
 
         monkeypatch.setattr(np, "exp", refuse)
-
-    @staticmethod
-    def record_math_exp(monkeypatch: pytest.MonkeyPatch) -> List[Tuple[float, float]]:
-        """Wrap ``math.exp`` so that every call is recorded as ``(argument, result)``.
-
-        Args:
-            monkeypatch: The test's monkeypatch fixture; it restores ``math.exp`` after the test.
-
-        Returns:
-            The list the calls are appended to, in call order.
-        """
-        calls: List[Tuple[float, float]] = []
-        real_exp: Callable[[float], float] = math.exp
-
-        def recording_exp(argument: float) -> float:
-            result = real_exp(argument)
-            calls.append((argument, result))
-            return result
-
-        monkeypatch.setattr(math, "exp", recording_exp)
-        return calls
+        monkeypatch.setattr(np, "expm1", refuse)
 
 
 @pytest.mark.base
@@ -89,3 +70,20 @@ def test_the_heat_pump_start_up_ramp_is_math_exp(
     assert point.supply_temperature_in_celsius == PumpedWater.supply_temperature_in_celsius(
         heat_power_in_watt=target_power_in_watt * started_up_share, return_temperature_in_celsius=40.0, mass_flow_in_kg_per_second=0.333
     )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("seconds_per_timestep", [60.0, 900.0, 3600.0])
+def test_the_pipe_water_closes_in_on_its_equilibrium_by_math_expm1(monkeypatch: pytest.MonkeyPatch, seconds_per_timestep: float) -> None:
+    """The step mean of the water in the heating pipes is ``T_inf + (T_0 - T_inf) (1 - e^(-a)) / a``, bit for bit.
+
+    0.27 kg/s at 35 °C enter water at 21 °C whose emitters give 7900 W; ``a = m c dt / C`` with 889,214 J/K.
+    """
+    ExpGuard.forbid_numpy_exp(monkeypatch)
+    step = PipeWaterNode.step(
+        t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, dt_s=seconds_per_timestep, heat_capacity_j_per_k=889_214.0
+    )
+    heat_capacity_flow_in_watt_per_kelvin = 0.27 * Water.SPECIFIC_HEAT_J_PER_KG_K
+    exponent = heat_capacity_flow_in_watt_per_kelvin * seconds_per_timestep / 889_214.0
+    equilibrium_in_celsius = 35.0 - 7900.0 / heat_capacity_flow_in_watt_per_kelvin
+    assert step.t_mean_c == equilibrium_in_celsius + (21.0 - equilibrium_in_celsius) * (-math.expm1(-exponent) / exponent)

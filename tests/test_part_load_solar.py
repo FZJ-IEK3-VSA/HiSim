@@ -2,7 +2,8 @@
 
 * ``SolarThermalSystemController`` publishes the part-load ratio and its target, the 80 °C maximum storage temperature
   above which it stops the pump: 0 while the pump stands, exactly 1 at and below the threshold, and above it the ratio
-  :class:`hisim.part_load.PartLoadRule` gives for the ratio the pump ran and the storage's start and end temperatures.
+  :class:`hisim.part_load.PartLoadRule` gives for the ratio the pump ran and the storage's end temperatures with and
+  without the collector.
   It keeps no part-load memory, and a forced pass publishes the ratio the pump ran.
 * ``SolarThermalSystem`` books the commanded fraction: the averaged flow at the full-load outlet, the heat it carries
   and the fraction of the pump's electricity, and reports the ratio its pump ran.
@@ -48,7 +49,7 @@ def test_at_and_below_the_threshold_a_running_pump_gets_exactly_one(seconds_per_
 
 @pytest.mark.base
 def test_above_the_threshold_the_controller_applies_the_rule_towards_its_maximum_storage_temperature() -> None:
-    """At 900 s the ratio lies on the line from the start temperature through the actual ratio to the 80 °C maximum.
+    """At 900 s the ratio lies on the line from the storage's end without the collector through the actual ratio to the 80 °C maximum.
 
     A controller that still aimed at the backups' 60 °C warm-water aim would publish 0 for a storage that starts at
     75 °C and stop the sun's charge there.
@@ -64,8 +65,8 @@ def test_above_the_threshold_the_controller_applies_the_rule_towards_its_maximum
 
 
 @pytest.mark.base
-def test_above_the_threshold_the_solar_controller_anchors_on_end_temperature_without_collector() -> None:
-    """With a simultaneous draw lowering ``T_wo`` below ``T_start``, the secant anchors on ``T_wo``."""
+def test_above_the_threshold_a_draw_in_the_same_step_raises_the_ratio() -> None:
+    """The ratio counts from the 70 °C a draw would leave the storage at without the collector, not from its 75 °C start."""
     values = SolarControllerRig.values(start_c=75.0, end_c=82.0, end_without_collector_c=70.0)
     expected = (80.025 - 70.0) / (82.0 - 70.0)
     assert ControllerPasses.ratios(900, values, 3) == pytest.approx([expected] * 3, rel=1e-12)

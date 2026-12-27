@@ -187,6 +187,7 @@ def test_renovisor_mockup_heat_pump_traces_back_to_building_u_values(tmp_path: P
     assert hp_inputs["self.group_id"] == 1
     assert hp_inputs["self.heating_reference_temperature_in_celsius"] == pytest.approx(-3.0)
     assert hp_inputs["self.flow_temperature_in_celsius"] == pytest.approx(45.0)
+    assert hp_inputs["self.standardized_scop_en14825_w35"] is None
 
     # Follow one step further through computed_facts to the building's U-values and design temperature.
     computed = audit_doc["computed_facts"]

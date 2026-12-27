@@ -395,7 +395,7 @@ point; the result cache stays.
     model defect. The nightly season test asserts the restated targets: the space-heating electricity +5 to +8 % over
     the defrost-free year, the frost hours' share 5 to 7.5 %, and the seasonal share only within 1 to 10 %.
   * **Follow-up.** An air/water heat pump is sized to the heating load with a margin for defrosting
-    (`AirSourceDefrost.defrost_sizing_margin`; bead hisim-heat-pump-model-rework-fpqz.12).
+    (`DefrostSizing.margin`; bead hisim-heat-pump-model-rework-fpqz.12).
 
 ### 3.4 Step (d): capacity law and dropping hplib (child .5)
 

@@ -671,8 +671,8 @@ class ParameterBuilder:
                 return 0, 0, 0.0, params.flow_id
             if flow.kind is FlowKind.LINK and flow.link_id in antiparallel:
                 # An antiparallel return link between two adjacent chain nodes faces the gap between them:
-                # nearest the trunk at both ends (eastmost bottom input on the upstream node, westmost bottom
-                # output on the downstream node) so it never crosses forward links on the far side.
+                # nearest the trunk at both ends (the eastmost input on its side of the upstream node, the westmost
+                # output on its side of the downstream node) so it never crosses forward links on the far side.
                 return 0, 1, 0.0, params.flow_id
             leaves_head = hangs_below and flow.kind is FlowKind.LINK and not flow.is_input and params.orientation == 0 and flow.link_id not in tree_links
             if leaves_head or (flow.kind is FlowKind.LINK and flow.link_id in seconds):

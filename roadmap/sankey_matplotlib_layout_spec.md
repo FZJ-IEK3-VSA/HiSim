@@ -542,7 +542,10 @@ Context rules, applied after the table:
    visible gap below the tree connection, keeping the target's notch and entering it with an arrowhead (§6.7 step
    1). A stub stacked under the tree connection reads as a graphical error because of the library's justification
    of head outputs and tail inputs (§6.11): it is drawn as long as the tree connection plus a joint. Merging both
-   into one band was considered and rejected by the owner (2026-11-08). A second link between two nodes that are
+   into one band was considered and rejected by the owner (2026-11-08). A link that runs back along the chain is drawn the
+   same way (a buffer's defrost heat, below the row); one that leaves the building runs above the row
+   (`Orientation.returns_above`), since the household, the PV system and the battery heat the building from below.
+   Example: the heat an air conditioner takes from the house it also heats. A second link between two nodes that are
    not parent and child (the household's two heat flows into the building) is an ordinary pair of connectors.
 8. **A hot-water tank in a summer week** (found by the golden July week, PR 5): when the collector covers most of
    the hot water, the tank's largest heat input is the collector and the tank hangs from the collector's tree.

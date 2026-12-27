@@ -67,6 +67,7 @@ SYSTEMS: List[Callable[[], SankeyInputs]] = [
     SankeySystems.hot_water_only,
     SankeySystems.heat_inside_chain_tree,
     SankeySystems.heat_inside_chain_tree_below_a_line,
+    SankeySystems.air_conditioner_heating_and_cooling,
     SankeySystems.worked_example_dhw_waste_heat,
     SankeySystems.electric_heating_pv_solar_battery_waste_heat,
     SankeySystems.district_heating_pv_solar_battery_undeclared_hds,
@@ -573,6 +574,22 @@ def test_a_connector_blocked_on_the_first_side_runs_on_the_other() -> None:
     assert layout.parameters.diagram("Building").flow(heat.target_flow).orientation == -1
 
 
+def test_the_heat_a_cooler_takes_from_the_building_runs_back_above_the_row() -> None:
+    """The return from the building leaves the lower side to the household's and the PV system's heat; a defrost return stays below.
+
+    Catches the wide return led below the building, which closes the way of the body heat and of the PV system's heat.
+    """
+    layout = PlacementSearch.run(SankeySystems.air_conditioner_heating_and_cooling())
+    cooling = next(link for link in layout.graph.links if link.label == "AirConditioner.HeatDrawnForCoolingInWatt")
+    assert Orientation.returns_above(layout.graph) == Orientation.antiparallel_seconds(layout.graph) == {cooling.link_id}
+    building, conditioner = layout.parameters.diagram("Building"), layout.parameters.diagram("AirConditioner")
+    assert building.flow(f"Building|{cooling.label}").orientation == conditioner.flow(f"AirConditioner|{cooling.label}").orientation == 1
+    for heat in ("HeatingByDevices", "HeatingByResidents", "HeatToHeatedZoneInWattFromPV"):
+        assert building.flow(f"Building|Building.{heat}").orientation == -1
+    defrosting = GraphBuilder.build(SankeySystems.heat_pump_with_defrost_and_solar_thermal())
+    assert Orientation.antiparallel_seconds(defrosting) and not Orientation.returns_above(defrosting)
+
+
 def test_outer_sibling() -> None:
     """Of two parallel connectors into one child the one routed first (the wider) runs outside the other."""
     wide = ConnectorParams(1, "B.a", "G|B.a", "B|B.a", parallel=True)
@@ -836,9 +853,10 @@ def test_the_houses_with_waste_heat_close_their_balances() -> None:
         SankeySystems.worked_example_dhw_waste_heat,
         SankeySystems.electric_heating_pv_solar_battery_waste_heat,
         SankeySystems.district_heating_pv_solar_battery_undeclared_hds,
+        SankeySystems.air_conditioner_heating_and_cooling,
     )
     rests = [GraphBuilder.build(system()).residual_kwh_of for system in systems]
-    assert rests == [{}, {}, {"undeclared: HDS": pytest.approx(-3.5)}]
+    assert rests == [{}, {}, {"undeclared: HDS": pytest.approx(-3.5)}, {}]
 
 
 def test_nothing_to_draw() -> None:

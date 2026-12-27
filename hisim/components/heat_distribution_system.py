@@ -255,7 +255,8 @@ class HeatDistributionSystemState:
     emitter_capacity_at_full_flow_in_watt: float = 0.0
     #: The flow drawn from the hot end, in kg/s: the one the circuit publishes on its fluid loop.
     mass_flow_drawn_in_kg_per_second: float = 0.0
-    #: The pipe water's temperature at the end of the step, in °C, where no buffer sits in front of the circuit.
+    #: The pipe water's temperature at the end of the step, in °C, where no buffer sits in front of the circuit. A run
+    #: starts with water at about room temperature, like the circuit's other temperatures.
     pipe_water_temperature_in_celsius: float = 21.0
 
     def self_copy(self) -> "HeatDistributionSystemState":

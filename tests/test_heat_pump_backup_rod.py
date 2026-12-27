@@ -373,6 +373,7 @@ class TestTheCompressorsMaximalOutlet:
                 MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 0.0,
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 0.0,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 58.0,
+                MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: 58.0,  # no colder water behind a buffer
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 70.0,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
                 MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
@@ -414,6 +415,7 @@ class OneStep:
                 MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: source_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient: source_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: return_in_celsius,
+                MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: return_in_celsius,  # no colder water behind a buffer
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: set_point_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
                 MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
@@ -593,6 +595,7 @@ class RaisedOutletCase:
                 MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: cls.SOURCE_IN_CELSIUS,
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient: cls.SOURCE_IN_CELSIUS,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: cls.SPACE_HEATING_RETURN_IN_CELSIUS,
+                MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: cls.SPACE_HEATING_RETURN_IN_CELSIUS,  # no colder water behind a buffer
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: set_point_in_celsius,
                 cls.SPACE_HEATING_WITHOUT_RAISE: set_point_without_raise_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,

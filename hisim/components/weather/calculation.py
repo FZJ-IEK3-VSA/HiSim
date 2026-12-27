@@ -679,16 +679,18 @@ def timestep_labels(one_minute_series: pd.Series, seconds_per_timestep: int) -> 
 def interpolate(pd_database: Any, year: int, pad_start_with_first_sample: bool = False) -> Any:
     """Interpolates a time series to one minute, padding the year's first and last hour.
 
-    The hourly sources label each hour at its middle, 00:30 to 23:30, in their station's time zone,
-    which the series' index carries; the padding is placed at midnight and at 23:59 of that zone
-    (Berlin for the German test reference years, a fixed UTC offset for the hourly NSRDB files and an EPW), so the
-    one-minute series always starts at the station's own 1 January 00:00. A zero is prepended at midnight
-    (the first sample instead when ``pad_start_with_first_sample`` is set: a zero is the irradiance of
-    the night before, but a relative humidity of zero would be air drier than any outdoor air, and a
-    pressure of zero no air at all),
-    and the last sample is repeated at the end of the hour it stands for -- 29 minutes after it, which
-    for a source that covers the year is the year's last minute, 23:59. The end padding never reaches
-    past that hour: a source of 365 days laid onto a leap year ends on 30 December, and padding it to
+    Each hourly source stamps every hour at a fixed minute within the hour (00:30 to 23:30 for the
+    test reference years, EPW and NSRDB files; 00:10 to 23:10 for the PVGIS Seville file) in the
+    station's time zone, which the series' index carries. The padding places midnight and 23:59 of
+    that zone (Berlin for the German test reference years, a fixed UTC offset for the hourly NSRDB
+    files and an EPW) whenever the series does not already start at midnight or end at minute 59, so
+    the one-minute series always runs from the station's own 1 January 00:00 to the last minute of
+    its final hour. A zero is prepended at midnight (the first sample instead when
+    ``pad_start_with_first_sample`` is set: a zero is the irradiance of the night before, but a
+    relative humidity of zero would be air drier than any outdoor air, and a pressure of zero no air
+    at all), and the last sample is repeated at minute 59 of the hour it stands for, which for a
+    source that covers the year is the year's last minute, 23:59. The end padding never reaches past
+    that hour: a source of 365 days laid onto a leap year ends on 30 December, and padding it to
     31 December would invent a day of weather the source does not have. Such a source ends on
     30 December, and a window that needs 31 December is refused when it is looked up.
 
@@ -701,13 +703,18 @@ def interpolate(pd_database: Any, year: int, pad_start_with_first_sample: bool =
         Any: the one-minute series.
     """
     station_zone = pd_database.index.tz
-    start_value = float(pd_database.iloc[0]) if pad_start_with_first_sample else 0.0
-    firstday = pd.Series([start_value], index=[pd.Timestamp(datetime.datetime(year, 1, 1, 0, 0), tz=station_zone)])
+    start_of_year = pd.Timestamp(datetime.datetime(year, 1, 1, 0, 0), tz=station_zone)
     end_of_year = pd.Timestamp(datetime.datetime(year, 12, 31, 23, 59), tz=station_zone)
-    end_of_last_hour = pd_database.index[-1] + pd.Timedelta(minutes=29)
-    lastday = pd.Series(pd_database.iloc[-1], index=[min(end_of_year, end_of_last_hour)])
-    pd_database = pd.concat([pd_database, firstday, lastday])
-    pd_database = pd_database.sort_index()
+    last_timestamp = pd_database.index[-1]
+    end_of_last_hour = min(end_of_year, last_timestamp + pd.Timedelta(minutes=59 - last_timestamp.minute))
+    pads = []
+    if start_of_year < pd_database.index[0]:
+        start_value = float(pd_database.iloc[0]) if pad_start_with_first_sample else 0.0
+        pads.append(pd.Series([start_value], index=[start_of_year]))
+    if end_of_last_hour > last_timestamp:
+        pads.append(pd.Series([pd_database.iloc[-1]], index=[end_of_last_hour]))
+    if pads:
+        pd_database = pd.concat([pd_database, *pads]).sort_index()
     return pd_database.resample("1min").asfreq().interpolate(method="linear")
 
 
@@ -1162,8 +1169,9 @@ def read_epw_data(filepath: str, year: int) -> pd.DataFrame:
 def read_nsrdb_data(filepath: str, year: int, *, weather_year: Optional[int] = None) -> pd.DataFrame:
     """Reads a set of hourly NSRDB data, in the place's standard time.
 
-    The rows stand in UTC and are labelled at the middle of their hour. The header's line ``Normalzeit`` states the
-    place's standard time as hours ahead of UTC, for example ``Normalzeit : UTC+1`` for Madrid.
+    The rows stand in UTC at the minute of the hour declared in the file's ``Minute`` column (30 for NSRDB
+    files, 10 for the PVGIS Seville typical year). The header's line ``Normalzeit`` states the place's
+    standard time as hours ahead of UTC, for example ``Normalzeit : UTC+1`` for Madrid.
 
     Args:
         filepath: the source path without extension; the data is in the ``.dat`` beside it.
@@ -1172,11 +1180,12 @@ def read_nsrdb_data(filepath: str, year: int, *, weather_year: Optional[int] = N
             calendar date; ``None`` lays all rows onto ``year`` by position.
 
     Returns:
-        pd.DataFrame: the hourly raw frame, from 1 January 00:30 in the place's standard time.
+        pd.DataFrame: the hourly raw frame, from 1 January 00:<Minute> in the place's standard time.
 
     Raises:
-        ValueError: if the header states no standard time, or an impossible one, or the file does not hold a complete
-            year (or lacks ``weather_year`` when requested).
+        ValueError: if the header states no standard time or an impossible one, the ``Minute`` column is missing
+            or not one constant integer in 0..59, or the file does not hold a complete year (or lacks
+            ``weather_year`` when requested).
     """
     offset_label = "Normalzeit"
     stated_standard_time = StationHeader.read_dat_header(filepath + ".dat").get(offset_label)
@@ -1197,8 +1206,14 @@ def read_nsrdb_data(filepath: str, year: int, *, weather_year: Optional[int] = N
             data, year_column="Year", weather_year=weather_year, filepath=filepath + ".dat", rows_per_hour=1
         )
         stamp_year = weather_year
+    unique_minutes = pd.to_numeric(data["Minute"], errors="coerce").unique().tolist() if "Minute" in data.columns else []
+    if len(unique_minutes) != 1 or not np.isfinite(unique_minutes[0]) or not float(unique_minutes[0]).is_integer() or not 0 <= int(unique_minutes[0]) < 60:
+        raise ValueError(
+            f"The hourly NSRDB weather file {filepath + '.dat'!r} must state one constant integer minute in 0..59 in its 'Minute' column; "
+            f"found {unique_minutes if 'Minute' in data.columns else 'no Minute column'}."
+        )
     data = in_standard_time(
-        data, stamp_year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours, minutes_to_first_label=30
+        data, stamp_year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours, minutes_to_first_label=int(unique_minutes[0])
     )
     data = data.rename(
         columns={

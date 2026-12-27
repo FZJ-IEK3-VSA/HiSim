@@ -1,11 +1,11 @@
 # Spec: one connected energy Sankey shows the whole house, from the grid, the fuels and the environment to every end use and loss
 
-Status: draft, D1 to D4 decided (owner, 2026-10-19), D1 revised for meters by Q-J (2026-10-20), D4 amended for the
-drawing (2026-11-06, §4.8), open questions in §8. Nothing of §4 is built: today only the
-five heat generators declare energy ports, and the Sankeys are one diagram per carrier. Owner: Noah Pflugradt. Epic:
-hisim-energy-sankeys-9uoo, acceptance bead hisim-mzft. Builds on: #870 and #871 (the energy-port contract, the balance check, the
-per-carrier Sankeys), `roadmap/hydronic_coupling_spec.md` (stages B to D built, stage E is part of §9),
-#1019 (the Sankeys carry their numbers).
+Status: implemented (D1 to D4 decided 2026-10-19; D1 revised for meters by Q-J 2026-10-20; D4 amended for readable
+HTML drawings 2026-11-06; D4/D13 amended 2026-12-25 for the matplotlib overall Sankey renderer in
+`roadmap/sankey_matplotlib_layout_spec.md`, retiring plotly `overall.html` while keeping `energy_sankey.json` and
+per-carrier plotly HTMLs). Owner: Noah Pflugradt. Epic: hisim-energy-sankeys-9uoo, acceptance bead hisim-mzft. Builds
+on: #870 and #871 (the energy-port contract, the balance check, the per-carrier Sankeys),
+`roadmap/hydronic_coupling_spec.md`, #1019 (the Sankeys carry their numbers).
 
 All code citations are against `origin/main` at 4ae6eb82.
 
@@ -78,6 +78,17 @@ and a view with nothing left gets no HTML, nodes below 0.5 % of the view's large
 per sink, and labels are one line, "name · 1,234 kWh", with display names. `energy_sankey.json` keeps every view and
 every edge, unmerged: it is what tests and tools read, so it stays the whole graph, and a drawing step can change
 without touching a number. Q-D stands for the graph: the PV starts at the sun in the JSON and in the `solar` view.
+
+**D4 / D13 amendment — matplotlib renders `overall`; plotly `overall.html` is retired** (owner Noah Pflugradt,
+2026-12-25, `roadmap/sankey_matplotlib_layout_spec.md`, bead hisim-sankey-mpl-report-integration-2d7a). The
+arrow-style `matplotlib.sankey` renderer (`hisim/postprocessing/energy_balance/figure/`) now draws the connected
+`overall` view as `overall.png`, `overall.pdf`, `overall.svg` and `overall.layout.json` under `PLOT_SANKEY` (including
+schema-7 state statistics, plausibility ranges, warnings box, loop temperatures, unmet hot-water stubs and data panel),
+and runs in both weekly and full-year golden checks. Plotly `overall.html` is retired (decision D13); `energy_sankey.json`
+retains every view including `overall`, and the per-carrier plotly HTML views (`electricity.html`,
+`space_heating_heat.html`, `domestic_hot_water_heat.html`, `cooling_subsystem.html`, etc.) remain alongside the
+matplotlib figure. Because the PDF report was retired (`hisim-retire-pdf-report-be23`), `hisim-4hed` and
+`hisim-energy-sankeys-9uoo.19` and `hisim-sankey-layout-48b8` are closed as superseded.
 
 **Cooling-subsystem view (owner decision, 2026-12-17, bead hisim-i7yq).** The existing `cooling` key stays the
 pure `COOLING`-carrier filter of §4.5. When a run has a `COOLING` link, `SankeyDiagram.views()` adds a separate

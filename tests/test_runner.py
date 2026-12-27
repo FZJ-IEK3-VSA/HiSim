@@ -161,14 +161,14 @@ def test_load_config_real_file_setups_and_params() -> None:
         ("october_week_900s", "one_week_october", 900),
         ("full_year_900s", "full_year", 900),
     ]
-    # The week sets also lay out every pair's Sankey figure, so a layout fault fails the golden check (status
-    # layout_fault); the full-year sets follow in Sankey PR 7.
-    week_sets = {"one_week_60s", "july_week_60s", "october_week_60s", "one_week_900s", "october_week_900s"}
+    # Every golden parameter set (both week and full-year) lays out the matplotlib Sankey figure so any layout
+    # fault fails the golden check (status layout_fault; spec §9.5, hisim-sankey-mpl-report-integration-2d7a).
     for ps in cfg.parameter_sets:
         assert set(ps.post_processing_options) == {
             "COMPUTE_KPIS",
             "WRITE_KPIS_TO_JSON",
-        } | ({"PLOT_SANKEY"} if ps.id in week_sets else set())
+            "PLOT_SANKEY",
+        }
 
 
 def test_load_config_real_file_setups_exist_on_disk() -> None:

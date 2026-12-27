@@ -312,11 +312,10 @@ def test_check_and_a_run_refuse_an_invalid_entry_in_a_disabled_group(tmp_path: P
 
 
 def test_the_command_line_answers_from_the_package_registry(capsys: pytest.CaptureFixture[str]) -> None:
-    """Catches the noun or a verb missing from the command line."""
+    """Catches the noun or a verb missing from the command line, or a list that leaves out the rules of one of the two packages."""
     assert main(["setup-rules", "list"]) == ExitCodes.OK
+    listed = capsys.readouterr().out
     assert main(["setup-rules", "waivers", "--kind", "plant"]) == ExitCodes.OK
-    out = capsys.readouterr().out
 
-    if not SetupRuleRegistry.from_catalogue(ALL_RULES).rules:
-        assert "No setup rule is in the package yet" in out
-    assert "plant: " in out
+    assert [line.split()[0] for line in listed.splitlines() if not line.startswith(" ")] == [rule.CODE for rule in ALL_RULES.rules]
+    assert "plant: " in capsys.readouterr().out

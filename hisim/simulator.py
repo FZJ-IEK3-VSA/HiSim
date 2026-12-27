@@ -6,7 +6,7 @@ import datetime
 import math
 import os
 import time
-from typing import AbstractSet, Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Type, Union
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -17,7 +17,7 @@ from hisim import log, postprocessingoptions, utils
 from hisim.calculation_progress import ProgressCallback, ProgressEvent, SimulationProgress
 from hisim.component_wrapper import ComponentWrapper
 from hisim.contracts.setup_kind import SetupKind
-from hisim.evaluation_order import EvaluationOrder, evaluation_order_of as _evaluation_order_of, evaluation_positions as _evaluation_positions
+from hisim.evaluation_order import evaluation_order_of
 from hisim.loadtypes import OutputAggregation
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.preparation.phase import PreparationPhase
@@ -44,12 +44,6 @@ class Simulator:
     Manages component registration, input/output connections, timestep iteration
     with convergence checking, and post-processing of results.
     """
-
-    #: The order in which the kinds of components are evaluated within a pass (:meth:`evaluation_positions`): what
-    #: reads nothing first, then the controllers from the coordinating level down, so that a command reaches its
-    #: device in the same pass, then the devices, and the meters, which nothing reads, last. Each kind is a kind base
-    #: class of :mod:`hisim.component` (:class:`hisim.component.ComponentKinds`).
-    EVALUATION_ORDER_OF_KINDS: ClassVar[Tuple[Type[cp.Component], ...]] = EvaluationOrder.KINDS
 
     #: How many passes one time step may take per 60 s of step length before the simulator gives up on it. It is
     #: also the smallest limit: steps of 60 s and shorter get 100 passes, a 900 s step 1500, a 3600 s step 6000.
@@ -447,71 +441,10 @@ class Simulator:
             f"{list_of_changed_values}"
         )
 
-    @staticmethod
-    def evaluation_positions(
-        kinds: Sequence[Type[cp.Component]], sources: Sequence[AbstractSet[int]]
-    ) -> EvaluationOrder:
-        """Return the positions of components in the order a pass evaluates them, from their kinds and their wiring.
-
-        The components are evaluated kind by kind, in :attr:`EVALUATION_ORDER_OF_KINDS`. Components of one kind keep
-        the order they were added in, with two exceptions. An L2 controller that reads another L2 controller's output
-        comes after it (:class:`hisim.evaluation_order.L2Order`). Among the physics, every device an L1 controller
-        commands goes before the other physics the controller reads (:class:`hisim.evaluation_order.PhysicsOrder`).
-        For example, the kinds (physics, L1 controller, data source, physics) without wiring give the positions
-        (2, 1, 0, 3): the data source, the controller, then the two devices in their order. If the controller at 1
-        commands the device at 3 and reads the one at 0, the positions are (2, 1, 3, 0). The kinds (L2, L2) where the
-        first reads the second give (1, 0).
-
-        Why: a controller evaluated after its device would pair the device's answer to its previous command with its
-        newer one, and one whose store is evaluated before its device pairs the device's report with the store's
-        answer of the pass before; an iteration that pairs them so can circle its fixed point instead of settling. An
-        L2 signal read by another L2 controller, such as the energy manager's raise the heating curve applies, reaches
-        the reader, and through it the L1 controllers, in the same pass.
-
-        Args:
-            kinds: The kind base class of every component (:meth:`hisim.component.ComponentKinds.of`), in the order
-                the components were added.
-            sources: For every component, the positions of the components whose outputs feed its inputs.
-
-        Returns:
-            The positions into ``kinds`` in evaluation order, the physics positions whose constraints form a cycle
-            and the L2 positions that read one another in a cycle, both of which keep the order they were added in.
-
-        Every kind must be one of :attr:`EVALUATION_ORDER_OF_KINDS`; a run refuses a component of another kind before
-        its first step (the setup rule ``CB-11``, ``hisim/setup_rules/components.py``).
-
-        Raises:
-            ValueError: If ``kinds`` and ``sources`` differ in length.
-        """
-        return _evaluation_positions(kinds, sources)
-
-    @staticmethod
-    def evaluation_order_of(components: Sequence[cp.Component]) -> EvaluationOrder:
-        """Return the positions of the components in the order a pass evaluates them, from their kinds and their wiring.
-
-        The kinds are looked up with :meth:`hisim.component.ComponentKinds.of`; a component's sources are the positions
-        of the components whose outputs its inputs resolved to, so an input that stayed unconnected (an optional one,
-        or one the parameters allow to stay unconnected) adds no ordering constraint, and neither does an input that
-        resolved to an output no component of the list owns (the setup rule ``CB-10`` refuses such an input before
-        the first step). For example, a hot-water tank, its boiler and the boiler's controller, added in that order and
-        wired, give the positions (2, 1, 0). Both the plan of a run and the setup rules of the evaluation order read
-        it, so that the order a run uses and the cycles the rules report cannot disagree.
-
-        Args:
-            components: The components, in the order they were added.
-
-        Returns:
-            The evaluation order of :meth:`evaluation_positions`, with the physics and L2 cycles.
-
-        Raises:
-            ComponentKindNotDeclaredError: If a component's class inherits no kind base class, or more than one.
-        """
-        return _evaluation_order_of(components)
-
     def evaluation_plan(self) -> List[ComponentWrapper]:
         """Return the wrapped components in the order a pass evaluates them.
 
-        Computed once, at the first time step, from the kinds and the resolved wiring (:meth:`evaluation_order_of`).
+        Computed once, at the first time step, from the kinds and the resolved wiring (:func:`~hisim.evaluation_order.evaluation_order_of`).
         For example, a setup that adds a hot-water tank, its boiler and the boiler's controller gets the plan
         controller, boiler, tank. Only the order of evaluation changes: the components, their outputs and the result
         columns keep the order they were added in. A group of physics components whose constraints form a cycle, or
@@ -524,7 +457,7 @@ class Simulator:
             or the inputs are connected (:meth:`add_component` and :meth:`connect_all_components` drop the plan).
         """
         if self._evaluation_plan is None:
-            order = self.evaluation_order_of([wrapped_component.my_component for wrapped_component in self.wrapped_components])
+            order = evaluation_order_of([wrapped_component.my_component for wrapped_component in self.wrapped_components])
             self._evaluation_plan = [self.wrapped_components[position] for position in order.positions]
         return self._evaluation_plan
 

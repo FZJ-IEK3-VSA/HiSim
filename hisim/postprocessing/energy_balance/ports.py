@@ -251,8 +251,8 @@ class ResolvedLoop:
     The balance report uses this record to compute the loop's flow-weighted statistics without reading the result
     table again. ``supplier`` and ``receiver`` name the components at the two ends; ``receiver`` is ``"unlinked"``
     when the wiring names no other end. ``carrier`` is the heat the loop carries while it heats, as the report spells
-    it, and the design limit belongs to the receiving end's emitter. The three arrays are the loop's result columns,
-    one value per step, in kg/s and °C.
+    it, and the design limit belongs to the receiving end's emitter. The first three arrays are the loop's result columns,
+    one value per step, in kg/s and °C; the fourth says which steps the balance books as cooling.
 
     Attributes:
         columns: The mass flow, supply temperature and return temperature outputs of this loop.
@@ -262,6 +262,7 @@ class ResolvedLoop:
         mass_flow_in_kg_per_second: The loop's mass flow per step, in kg/s.
         supply_temperature_in_celsius: The loop's supply temperature per step, in °C.
         return_temperature_in_celsius: The loop's return temperature per step, in °C.
+        cooling_steps: True for every step in which the supplier takes heat out of the water (:meth:`DeclaredPorts.cooling_steps_of`).
         design_supply_temperature_in_celsius: The emitter's design supply limit, in °C, or None.
         design_limit_source: Where the design supply limit comes from, or None.
     """
@@ -273,6 +274,7 @@ class ResolvedLoop:
     mass_flow_in_kg_per_second: np.ndarray
     supply_temperature_in_celsius: np.ndarray
     return_temperature_in_celsius: np.ndarray
+    cooling_steps: np.ndarray
     design_supply_temperature_in_celsius: Optional[float] = None
     design_limit_source: Optional[str] = None
 
@@ -768,10 +770,8 @@ class DeclaredPorts:
                 )
                 if breach is not None:
                     self.cooling_on_heating_only_loops.append(breach)
-            booked = self.book_by_the_supplier_s_sign(
-                heat, port_set.loop.carrier, supplies=port_set.loop.supplies, noise_in_kilowatt_hours=noise_in_kilowatt_hours
-            )
-            for port, kilowatt_hours in booked:
+            loop = port_set.loop
+            for port, kilowatt_hours in self.book_by_the_supplier_s_sign(heat, loop.carrier, supplies=loop.supplies, noise_in_kilowatt_hours=noise_in_kilowatt_hours):
                 flow_output = all_outputs[position_of[columns.mass_flow]]
                 series = PortSeries(
                     component=name,
@@ -783,7 +783,7 @@ class DeclaredPorts:
                     loop_columns=columns,
                 )
                 self.by_component.setdefault(name, []).append(series)
-        self.resolved_loops = self.resolved_loop_records(heat_of, values_of, ends_of, loops.design_limits)
+        self.resolved_loops = self.resolved_loop_records(heat_of, values_of, ends_of, loops.design_limits, noise_in_kilowatt_hours)
 
     @staticmethod
     def resolved_loop_records(
@@ -791,6 +791,7 @@ class DeclaredPorts:
         values_of: Mapping[Tuple[LoopColumns, float], Tuple[np.ndarray, np.ndarray, np.ndarray]],
         ends_of: Mapping[Tuple[LoopColumns, float], List[Tuple[str, Any, Optional[str]]]],
         design_limits: Mapping[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[float, str]],
+        noise_in_kilowatt_hours: float,
     ) -> List[ResolvedLoop]:
         """Return one record per fluid loop whose heat the balance derived, for the report's loop statistics.
 
@@ -807,6 +808,7 @@ class DeclaredPorts:
             ends_of: Every resolved end as (component, port set, other end or None), by the same key.
             design_limits: ``(limit in °C, source)`` of every loop whose receiving end declares one, by
                 :attr:`LoopColumns.key`.
+            noise_in_kilowatt_hours: The largest negative heat per step, in kWh, that is the noise of the convergence.
 
         Returns:
             One record per loop with a derived heat, in the order the ends were resolved.
@@ -820,12 +822,8 @@ class DeclaredPorts:
             ends = ends_of[key]
             supplying = [end for end in ends if end[1].loop.supplies]
             receiving = [end for end in ends if not end[1].loop.supplies]
-            if supplying:
-                supplier = supplying[0][0]
-                receiver = receiving[0][0] if receiving else (supplying[0][2] or unlinked)
-            else:
-                supplier = (receiving[0][2] or unlinked) if receiving else unlinked
-                receiver = receiving[0][0] if receiving else unlinked
+            supplier = supplying[0][0] if supplying else receiving[0][2] or unlinked
+            receiver = receiving[0][0] if receiving else supplying[0][2] or unlinked
             limit = design_limits.get(columns.key)
             mass_flow, supply, returned = values_of[key]
             records.append(
@@ -837,6 +835,7 @@ class DeclaredPorts:
                     mass_flow_in_kg_per_second=mass_flow,
                     supply_temperature_in_celsius=supply,
                     return_temperature_in_celsius=returned,
+                    cooling_steps=DeclaredPorts.cooling_steps_of(heat, noise_in_kilowatt_hours),
                     design_supply_temperature_in_celsius=None if limit is None else limit[0],
                     design_limit_source=None if limit is None else limit[1],
                 )
@@ -863,6 +862,22 @@ class DeclaredPorts:
             if not port_set.loop.may_cool:
                 forbidding[columns.key] = forbidding.get(columns.key, ()) + (port_set.label,)
         return forbidding
+
+    @staticmethod
+    def cooling_steps_of(heat_in_kilowatt_hours: np.ndarray, noise_in_kilowatt_hours: float) -> np.ndarray:
+        """The mask of the steps in which a loop's supplier removes more heat from the water than the noise.
+
+        The ports, the check of the heating-only loops and the loop statistics all use this mask, so they agree on what a
+        cooling step is. For example, ``[1.0, -0.0001, -0.5]`` kWh with a noise of 0.00025 kWh gives ``[False, False, True]``.
+
+        Args:
+            heat_in_kilowatt_hours: The loop's heat per step, in kWh, from the supplier's side.
+            noise_in_kilowatt_hours: The largest negative heat per step, in kWh, that is the noise of the convergence.
+
+        Returns:
+            One boolean per step; True for a step that cools.
+        """
+        return heat_in_kilowatt_hours < -noise_in_kilowatt_hours
 
     @staticmethod
     def cooling_beyond_the_noise(
@@ -892,7 +907,7 @@ class DeclaredPorts:
         Returns:
             The breach, or None when no step is beyond the noise.
         """
-        beyond = np.flatnonzero(heat_in_kilowatt_hours < -noise_in_kilowatt_hours)
+        beyond = np.flatnonzero(DeclaredPorts.cooling_steps_of(heat_in_kilowatt_hours, noise_in_kilowatt_hours))
         if beyond.size == 0:
             return None
         largest_in_kilowatt_hours = float(-heat_in_kilowatt_hours[beyond].min())
@@ -935,7 +950,7 @@ class DeclaredPorts:
             The end's ports with their kWh per step: the heating face, and the cooling face where a step cools.
         """
         heating_role, cooling_role = (lt.EnergyRole.PRODUCTION, lt.EnergyRole.CONSUMPTION) if supplies else (lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION)
-        cools = heat_in_kilowatt_hours < -noise_in_kilowatt_hours
+        cools = DeclaredPorts.cooling_steps_of(heat_in_kilowatt_hours, noise_in_kilowatt_hours)
         if not cools.any():
             return [(EnergyPort(heating_role, carrier), heat_in_kilowatt_hours)]
         return [

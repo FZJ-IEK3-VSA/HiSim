@@ -1,7 +1,7 @@
 """Stratified space-heating buffer storage package.
 
 Holds :class:`StratifiedHotWaterStorageConfig`, :class:`StratifiedBufferState` and :class:`StratifiedHotWaterStorage`
-(:mod:`~.storage`, ``roadmap/stratified_buffer_spec.md``), reusing the pure sub-stepped N-layer solver of
+(:mod:`~.storage`), reusing the pure sub-stepped N-layer solver of
 :mod:`hisim.components.stratified_dhw_storage.layers`.
 """
 

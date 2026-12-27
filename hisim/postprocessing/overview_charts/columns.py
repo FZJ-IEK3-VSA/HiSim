@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import ClassVar, Dict, List, Optional, Sequence, Tuple
+from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -119,6 +119,20 @@ def find_columns(
 def numeric_series(series: pd.Series) -> pd.Series:
     """Return a column as floats; a cell that is not a number raises ``ValueError``."""
     return pd.to_numeric(series, errors="raise").astype(float)
+
+
+def refuse_not_finite(series: Mapping[str, Optional[pd.Series]]) -> None:
+    """Refuse values that are not finite: they are a fault of the results, which a sum or a search for the lowest value hides.
+
+    Args:
+        series: The values by name; None for a series the run does not have.
+
+    Raises:
+        ValueError: If a value is not finite; the message has the names of the series.
+    """
+    not_finite = [name for name, values in series.items() if values is not None and not np.isfinite(values.to_numpy(dtype=float)).all()]
+    if not_finite:
+        raise ValueError(f"The results have values that are not finite in {', '.join(not_finite)}.")
 
 
 def convert_power_to_kw(series: pd.Series, column_name: str) -> pd.Series:

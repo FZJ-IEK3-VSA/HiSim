@@ -100,23 +100,25 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
     "dhw_backup_energy_beside_a_collector_900s": RelaxedResolutionTolerance(
         tolerance=0.015,
         bead_id=TRACKING_BEAD_ID,
-        measured_drift=0.01,
+        measured_drift=0.0143,
         reason=(
             "The backup's energy for hot water, net of the heat left in the tank, in the houses with a solar collector over "
-            "the first four weeks of 2021, against 60 s: the heat pump's electricity 72.17 against 71.46 kWh (+1.00 %), the "
-            "boiler's gas 218.3 against 220.1 kWh (-0.81 %). The heat pump's hot-water heat agrees within 0.1 %, so the "
+            "the first four weeks of 2021, against 60 s: the heat pump's electricity 72.21 against 71.19 kWh (+1.43 %), the "
+            "boiler's gas 215.6 against 216.4 kWh (-0.36 %). The heat pump's hot-water heat agrees within 0.1 %, so the "
             "difference there is its COP, which a long step takes along the mean of the layers from the coil's outlet to the "
-            "sensor. Over the year the heat pump is +2.18 % and the boiler -0.18 %, which the owner accepted for now."
+            "sensor. Over the year the heat pump is +2.29 % and the boiler +1.14 %. The owner accepted "
+            "+2.18 % and -0.18 % for now, measured before the conductivity of the tank had its source."
         ),
     ),
     "dhw_backup_energy_beside_a_collector_3600s": RelaxedResolutionTolerance(
         tolerance=0.03,
         bead_id=TRACKING_BEAD_ID,
-        measured_drift=0.0201,
+        measured_drift=0.0075,
         reason=(
-            "The same comparison at 3600 s: the heat pump's electricity 70.02 against 71.46 kWh (-2.01 %) and the boiler's gas "
-            "218.5 against 220.1 kWh (-0.72 %) in the four weeks. Over the year they are +1.06 % and +2.70 %, because in "
-            "hour-long steps the collector gives 2 to 3 % less heat, which the backup makes up; the owner accepted both for now."
+            "The same comparison at 3600 s: the heat pump's electricity 70.65 against 71.19 kWh (-0.75 %) and the boiler's gas "
+            "217.2 against 216.4 kWh (+0.37 %) in the four weeks. Over the year they are +1.99 % and +2.83 %, because in "
+            "hour-long steps the collector gives 2.2 to 2.3 % less heat, which the backup makes up; the owner accepted "
+            "+1.06 % and +2.70 % for now, measured before the conductivity of the tank had its source."
         ),
     ),
     "heat_pump_starts_and_start_up_loss_900s": RelaxedResolutionTolerance(

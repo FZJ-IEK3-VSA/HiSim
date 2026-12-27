@@ -23,7 +23,7 @@ import pandas as pd
 
 from hisim import config as cfg, loadtypes as lt, log
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
-from hisim.contracts.energy_ports import ComponentKind, FluidLoopPortSetRecord, LoopChannelRef
+from hisim.contracts.energy_ports import ComponentKind, FluidLoopEnd, FluidLoopPortSetRecord, LoopChannelRef
 from hisim.contracts.kpi_structure import KpiEntry, KpiSource
 from hisim.contracts.run_record import ComponentInputRecord, ComponentOutputRecord, ComponentRunRecord
 from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange, StatisticTag
@@ -162,7 +162,7 @@ class ComponentOutput:
 
     def get_pretty_name(self) -> str:
         """Gets a pretty name for a component output."""
-        return self.component_name + " - " + self.display_name + " [" + self.load_type + " - " + self.unit + "]"
+        return ComponentOutputRecord.column_header(self.component_name, self.display_name, self.load_type, self.unit)
 
     def to_record(self) -> ComponentOutputRecord:
         """Return a frozen plain-data snapshot of this output for post-processing."""
@@ -261,7 +261,15 @@ class ComponentInput:
     def to_record(
         self, output_records: Optional[Mapping[int, ComponentOutputRecord]] = None
     ) -> ComponentInputRecord:
-        """Return a frozen plain-data snapshot of this input and its resolved source wiring."""
+        """Return a frozen plain-data snapshot of this input and its resolved source wiring.
+
+        Args:
+            output_records: The records made already, by the ``id`` of their live output, so that the input shares its
+                source's record; a source that is not in it gets a record of its own.
+
+        Returns:
+            The record; its ``source_output`` is None when nothing is connected.
+        """
         source_record: Optional[ComponentOutputRecord] = None
         if self.source_output is not None:
             if output_records is not None and id(self.source_output) in output_records:
@@ -285,7 +293,7 @@ class ComponentInput:
 
 
 @dataclass(frozen=True)
-class FluidLoopPortSet:
+class FluidLoopPortSet(FluidLoopEnd):
     """One component's channels of one fluid loop, keyed by the quantity each carries.
 
     The build groups a component's tagged channels by the :class:`~hisim.energy_port.FluidLoop` their tags name
@@ -301,24 +309,7 @@ class FluidLoopPortSet:
         channels: The channel of each quantity the component tags on the loop.
     """
 
-    component_name: str
-    loop: FluidLoop
     channels: Dict[LoopQuantity, Union[ComponentInput, ComponentOutput]]
-
-    @property
-    def pumped_flow_quantity(self) -> LoopQuantity:
-        """The channel through which the member sees the flow the pump owner moves.
-
-        The pump owner publishes it as its ``FLOW_OUT``; a member that passes the flow on reads it through its
-        ``FLOW_IN``. For example, a boiler that pumps its space-heating loop has ``FLOW_OUT``, the buffer it charges
-        ``FLOW_IN``.
-        """
-        return LoopQuantity.FLOW_OUT if self.loop.pumps else LoopQuantity.FLOW_IN
-
-    @property
-    def label(self) -> str:
-        """The set as messages name it, ``component.loop``, for example ``"CondensingGasBoiler.space_heating"``."""
-        return f"{self.component_name}.{self.loop.name}"
 
     def to_record(self) -> FluidLoopPortSetRecord:
         """Return a frozen plain-data snapshot of this fluid-loop port set."""
@@ -1105,7 +1096,22 @@ class Component:
         include_kpis: bool = False,
         output_records: Optional[Mapping[int, ComponentOutputRecord]] = None,
     ) -> ComponentRunRecord:
-        """Freeze this component's metadata, ports, wiring, and optional KPIs into a plain :class:`ComponentRunRecord`."""
+        """Freeze this component's metadata, ports, wiring, and optional KPIs into a plain :class:`ComponentRunRecord`.
+
+        Args:
+            all_outputs: Every output of the run, in column order; read only with ``include_kpis``.
+            postprocessing_results: The result table of the run; read only with ``include_kpis``.
+            include_kpis: Whether to calculate the component's KPI entries; without it ``kpi_entries`` is None.
+            output_records: The records made already, by the ``id`` of their live output, so that one output has one
+                record in the whole run; an output that is not in it gets a new record.
+
+        Returns:
+            The record.
+
+        Raises:
+            ValueError: If ``include_kpis`` is set without the outputs or the results.
+            ComponentKindNotDeclaredError: If the class inherits more than one kind base class.
+        """
         frozen_outputs = tuple(
             output_records[id(output)]
             if output_records is not None and id(output) in output_records
@@ -1354,17 +1360,33 @@ class ComponentKinds:
 
     @classmethod
     def kind_of(cls, component_class: Type[Component]) -> ComponentKind:
-        """Return the plain :class:`ComponentKind` enum value of ``component_class``."""
-        kind_base = cls.of(component_class)
-        return kind_base.COMPONENT_KIND
+        """Return the kind of ``component_class`` as a plain value, for example ``ComponentKind.DATA_SOURCE`` for ``Weather``.
+
+        Args:
+            component_class: The component class to look up.
+
+        Returns:
+            The kind its one kind base class sets.
+
+        Raises:
+            ComponentKindNotDeclaredError: If the class inherits no kind base class, or more than one (:meth:`of`).
+        """
+        return cls.of(component_class).COMPONENT_KIND
 
     @classmethod
-    def optional_kind_of(cls, component_class: type) -> Optional[ComponentKind]:
-        """Return the :class:`ComponentKind` of ``component_class``, or ``None`` if it inherits 0 or >1 kinds."""
-        if cls.problem(component_class) is not None:
-            return None
-        kind_base = next(base for base in component_class.__mro__ if base in cls.BASES)
-        return kind_base.COMPONENT_KIND
+    def optional_kind_of(cls, component_class: Type[Component]) -> Optional[ComponentKind]:
+        """Return the kind of ``component_class`` (:meth:`kind_of`), or None for a class without any, as a test double.
+
+        Args:
+            component_class: The component class to look up.
+
+        Returns:
+            The kind, or None.
+
+        Raises:
+            ComponentKindNotDeclaredError: If the class inherits more than one kind base class.
+        """
+        return cls.kind_of(component_class) if any(base in cls.BASES for base in component_class.__mro__) else None
 
 
 @dataclass

@@ -576,7 +576,8 @@ class EntryConfigurator:
             overrides nothing.
 
         Raises:
-            EnergySystemBindingError: ``EF-1A`` for a value that does not fit its field.
+            EnergySystemBindingError: ``EF-1A`` for a value that does not fit its field, or that the configuration
+                class refuses, keeping its message.
         """
         entry = self.binding.entry
         if not entry.config:
@@ -585,7 +586,14 @@ class EntryConfigurator:
             key: self.codec.decode(key, value, f"components.{entry.name}.config.{key}", entry.name)
             for key, value in entry.config.items()
         }
-        return replace_config(config, **decoded)
+        try:
+            return replace_config(config, **decoded)
+        except Exception as error:  # pylint: disable=broad-except
+            raise EnergySystemBindingError(
+                EnergySystemErrorId.UNDECODABLE_VALUE,
+                f"components.{entry.name}.config",
+                f"the config overrides of '{entry.name}' are refused by {self.binding.config_class.__name__}: {error}",
+            ) from error
 
     def _expand_paths(self, config: Any) -> Any:
         """Turns the portable ``${var}`` spelling of the path fields into local paths.

@@ -140,7 +140,7 @@ def test_the_outer_walls_are_the_ones_of_the_simulated_building() -> None:
 
 def _record_of(building: Dict[str, Any]) -> Dict[str, Any]:
     """The ``Building`` config a realized record holds for a translated one: its description, and no TABULA code."""
-    config = SimulatedEnvelope(building, -3.0).information().buildingconfig
+    config = SimulatedEnvelope(building, -3.0).building_config()
     record: Dict[str, Any] = config.record_view().to_dict()
     assert record["building_code"] is None and record["description"] is not None
     return record

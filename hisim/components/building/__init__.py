@@ -45,8 +45,9 @@ Note on the package layout:
     ``building.py`` into a package: ``config.py`` holds ``BuildingConfig``,
     ``model_parameters.py`` holds ``BuildingModelParameters``, ``window.py`` holds ``Window``,
     ``state.py`` holds ``BuildingState`` and ``building.py`` holds ``Building``.
-    ``description.py`` holds the building description and ``tabula_derivation.py`` the TABULA
-    building derivation, which turns a TABULA code and its overrides into a description.
+    ``description.py`` holds the building description, ``tabula_facts.py`` holds the typed record of
+    facts only a TABULA building has, and ``tabula_derivation.py`` holds the TABULA building
+    derivation, which turns a TABULA code and its overrides into a description and its TABULA facts.
     ``envelope.py`` computes the solar radiation the opaque envelope absorbs and the heat the
     envelope radiates to the sky (ISO 13790 11.3) from the sky-facing surfaces, the solar windows and the door.
     ``thermal_mass.py`` derives the ISO 13790 thermal mass parameters (C_m, A_m, A_tot) from per-element areal heat
@@ -74,9 +75,10 @@ if TYPE_CHECKING:
     from hisim.components.building.building import Building
     from hisim.components.building.config import BuildingConfig
     from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
-    from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
+    from hisim.components.building.model_parameters import BuildingModelParameters
     from hisim.components.building.state import BuildingState
-    from hisim.components.building.tabula_derivation import UnclearRoofError, ZeroReferenceWindowAreaError
+    from hisim.components.building.tabula_derivation import CellarCondition, UnclearRoofError, ZeroReferenceWindowAreaError
+    from hisim.components.building.tabula_facts import TabulaBuildingFacts
     from hisim.components.building.thermal_mass import (
         ExplicitBuildingElements,
         Iso13790ThermalMass,
@@ -94,13 +96,14 @@ _MODULE_PER_NAME: Dict[str, str] = {
     "BuildingDescription": "hisim.components.building.description",
     "BuildingModelParameters": "hisim.components.building.model_parameters",
     "BuildingState": "hisim.components.building.state",
-    "CellarCondition": "hisim.components.building.model_parameters",
+    "CellarCondition": "hisim.components.building.tabula_derivation",
     "ElementDescription": "hisim.components.building.description",
     "ExplicitBuildingElements": "hisim.components.building.thermal_mass",
     "Iso13790ThermalMass": "hisim.components.building.thermal_mass",
     "OpaqueElementDescription": "hisim.components.building.description",
     "OpaqueElementWithHeatCapacity": "hisim.components.building.thermal_mass",
     "SkyFacingSurfaceDescription": "hisim.components.building.description",
+    "TabulaBuildingFacts": "hisim.components.building.tabula_facts",
     "UnclearRoofError": "hisim.components.building.tabula_derivation",
     "Window": "hisim.components.building.window",
     "WindowDescription": "hisim.components.building.description",
@@ -165,6 +168,7 @@ __all__ = [
     "aggregate_opaque_elements",
     "derive_iso_13790_thermal_mass",
     "CellarCondition",
+    "TabulaBuildingFacts",
     "UnclearRoofError",
     "ZeroReferenceWindowAreaError",
     "BuildingState",

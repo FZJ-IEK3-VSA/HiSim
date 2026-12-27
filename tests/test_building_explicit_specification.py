@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from hisim import loadtypes as lt
-from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
+from hisim.components.building import Building, BuildingConfig
 from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation, UnclearRoofError
 from hisim.config import ComponentID, ConfigBase
@@ -164,7 +164,7 @@ class TestAHandWrittenDescription:
         Sky term R_se · h_r · Δθ_er · Σ F_r · U · A = 0.04 · 4.5 · 11 · (1 · 25 + 0.5 · 18 + 0.5 · 10 + 0.5 · 3) W: the flat roof,
         the south wall, the south window with the window element's U-value and the door. The wall against the neighbour adds nothing.
         """
-        parameters = BuildingModelParameters(_explicit(_hand_written()))
+        parameters = _explicit(_hand_written()).model_parameters()
 
         assert parameters.heat_conductance_floor_in_watt_per_kelvin == pytest.approx(15.0)
         assert parameters.heat_conductance_facade_in_watt_per_kelvin == pytest.approx(30.0)
@@ -188,17 +188,18 @@ class TestAHandWrittenDescription:
         config = _explicit(_hand_written())
         config.sky_temperature_difference_in_kelvin = 22.0
 
-        assert BuildingModelParameters(config).sky_radiation_loss_in_watt == pytest.approx(2 * 1.98 * 40.5)
+        assert config.model_parameters().sky_radiation_loss_in_watt == pytest.approx(2 * 1.98 * 40.5)
 
     def test_every_value_names_the_description_as_its_origin(self) -> None:
         """Origin ``description``, the description's b, not from a row; the door's and the surfaces' report lines say the same."""
-        parameters = BuildingModelParameters(_explicit(_hand_written()))
+        parameters = _explicit(_hand_written()).model_parameters()
         values = parameters.element_values()
 
         assert {name: value.adjustment_factor for name, value in values.items()} == {"floor": 0.5, "wall": 1.0, "roof": 1.0, "window": 1.0, "door": 1.0}
         assert {(value.u_value_origin, value.adjustment_factor_from_tabula_row) for value in values.values()} == {("description", False)}
         assert parameters.tabula_report_lines and all(line.endswith("(description)") for line in parameters.tabula_report_lines)
         assert parameters.sky_radiation_report_lines[0] == "Sky-Facing Surfaces: 3 (description)"
+        assert parameters.tabula_facts is None
         assert not hasattr(parameters, "buildingdata_ref")
 
 
@@ -210,10 +211,11 @@ class TestAHandWrittenDescription:
 )
 def test_a_tabula_building_stated_as_its_description_has_the_same_model_parameters(overrides: Dict[str, Any]) -> None:
     """The description of the TABULA building derivation, stated explicitly, gives every model parameter unchanged."""
-    tabula = BuildingModelParameters(_tabula(**overrides))
-    explicit = BuildingModelParameters(_explicit(tabula.description))
-    only_one_side = {"buildingconfig", "building_heat_capacity_class", "_element_origins", "_element_values", "_sky_facing_surfaces_origin"}
+    tabula = _tabula(**overrides).model_parameters()
+    explicit = _explicit(tabula.description).model_parameters()
+    only_one_side = {"tabula_facts", "_element_origins", "_element_values", "_sky_facing_surfaces_origin"}
 
+    assert set(vars(tabula)) == set(vars(explicit))
     for name, value in vars(explicit).items():
         if name not in only_one_side and not name.startswith("_door_"):
             assert getattr(tabula, name) == value, name
@@ -450,7 +452,7 @@ class TestTheRecordView:
             assert [name for name in BuildingConfig.TABULA_OVERRIDE_FIELDS if getattr(view, name) is not None] == []
             assert (view.building_code, view.building_heat_capacity_class) == (None, None)
             assert (
-                BuildingModelParameters(view).max_thermal_building_demand_in_watt == BuildingModelParameters(config).max_thermal_building_demand_in_watt
+                view.model_parameters().max_thermal_building_demand_in_watt == config.model_parameters().max_thermal_building_demand_in_watt
             )
             assert view.description is not None and view.description.number_of_apartments == overrides["number_of_apartments"]
 

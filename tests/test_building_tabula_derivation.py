@@ -6,12 +6,23 @@ description alone, its window geometries among them, and a building whose opaque
 not lie strictly between 0 and the mass conductance h_ms · A_m is refused (R7).
 """
 
+import ast
 import dataclasses
+import inspect
+from pathlib import Path
 from typing import Any, Dict
 
 import pytest
 
-from hisim.components.building import Building, BuildingConfig, BuildingModelParameters, WindowDescription
+from hisim.components.building import (
+    Building,
+    BuildingConfig,
+    BuildingModelParameters,
+    TabulaBuildingFacts,
+    WindowDescription,
+    model_parameters as model_parameters_module,
+    tabula_facts as tabula_facts_module,
+)
 from hisim.components.building.solar_gains import WindowGeometry
 from hisim.components.building.tabula_corrections import TabulaCorrections
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
@@ -84,7 +95,7 @@ def _config(building_code: str = GERMAN_SINGLE_FAMILY_HOME, **overrides: Any) ->
 def test_the_derivation_gives_the_description_the_model_parameters_use() -> None:
     """Fails if ``TabulaBuildingDerivation`` and ``BuildingModelParameters`` derive different descriptions."""
     config = _config()
-    assert TabulaBuildingDerivation(config).description == BuildingModelParameters(config).description
+    assert TabulaBuildingDerivation(config).description == config.model_parameters().description
 
 
 @pytest.mark.base
@@ -154,7 +165,7 @@ def test_the_default_home_has_five_solar_windows_from_its_row() -> None:
 @pytest.mark.base
 def test_the_window_geometries_are_the_former_ones() -> None:
     """Fails if a geometry, and with it the solar-gains cache key, differs from what the Building assembled before."""
-    assert BuildingModelParameters(_config()).window_geometries() == DEFAULT_HOME_WINDOW_GEOMETRIES
+    assert _config().model_parameters().window_geometries() == DEFAULT_HOME_WINDOW_GEOMETRIES
 
 
 @pytest.mark.base
@@ -193,7 +204,7 @@ def test_a_surcharge_of_zero_stays_zero_only_where_the_corrections_file_confirms
     assert len(unconfirmed_codes) == 3
 
     for building_code in confirmed_codes:
-        parameters = BuildingModelParameters(_config(building_code))
+        parameters = _config(building_code).model_parameters()
         assert parameters.description.thermal_bridging_surcharge_in_watt_per_m2_per_kelvin == 0.0
         assert parameters.heat_conductance_thermal_bridging_in_watt_per_kelvin == 0.0
     for building_code in unconfirmed_codes:
@@ -204,8 +215,9 @@ def test_a_surcharge_of_zero_stays_zero_only_where_the_corrections_file_confirms
 @pytest.mark.parametrize("floor_area_in_m2", [None, 250.0])
 def test_the_ventilation_conductance_is_air_heat_capacity_times_air_changes_times_volume(floor_area_in_m2: object) -> None:
     """Fails if V is not the room height times the floor area, or H_ve = 0.34 Wh/(m³K) · (n_use + n_inf) · V changes order."""
-    information = BuildingModelParameters(_config(absolute_conditioned_floor_area_in_m2=floor_area_in_m2))
-    row = information.buildingdata_ref
+    information = _config(absolute_conditioned_floor_area_in_m2=floor_area_in_m2).model_parameters()
+    assert information.tabula_facts is not None
+    row = information.tabula_facts.buildingdata_ref
     description = information.description
     assert description.conditioned_air_volume_in_m3 == float(row["h_room"].values[0]) * description.conditioned_floor_area_in_m2
     assert information.heat_conductance_ventilation_in_watt_per_kelvin == 0.34 * (
@@ -237,7 +249,7 @@ def test_r7_passes_an_opaque_conductance_inside_the_open_interval() -> None:
 def test_r7_refuses_a_tabula_row_without_opaque_elements() -> None:
     """Fails if a TABULA code whose opaque conductance is 0 W/K builds a network with an infinite H_tr,em."""
     with pytest.raises(ValueError, match=rf"H_tr,op = 0\.0 W/K .*building: TABULA {ROW_WITHOUT_OPAQUE_ELEMENTS}"):
-        BuildingModelParameters(_config(ROW_WITHOUT_OPAQUE_ELEMENTS))
+        _config(ROW_WITHOUT_OPAQUE_ELEMENTS).model_parameters()
 
 
 @pytest.mark.base
@@ -246,7 +258,7 @@ def test_r7_refuses_opaque_u_value_overrides_that_leave_the_interval(u_value: fl
     """Fails if opaque U-values of 0 or of 1000 W/(m²K) on floor, wall and roof reach the 5R1C network."""
     overrides: Dict[str, Any] = {f"{element}_u_value_in_watt_per_m2_per_kelvin": u_value for element in ("floor", "facade", "roof")}
     with pytest.raises(ValueError, match=r"must lie strictly between 0 and H_tr,ms"):
-        BuildingModelParameters(_config(**overrides))
+        _config(**overrides).model_parameters()
 
 
 @pytest.mark.base
@@ -263,3 +275,77 @@ def test_the_azimuths_of_the_window_directions_cannot_be_changed() -> None:
     """Fails if a direction's azimuth can be replaced at run time, which would turn the windows of every TABULA building."""
     with pytest.raises(TypeError):
         TabulaBuildingDerivation.WINDOW_DIRECTION_AZIMUTHS_IN_DEGREES["South"] = 0.0  # type: ignore[index]  # the refused assignment is the case under test
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("module", "forbidden_prefixes"),
+    [
+        (
+            model_parameters_module,
+            ("pandas", "hisim.components.building.tabula_derivation", "hisim.components.building.tabula_corrections", "hisim.components.building.config"),
+        ),
+        (
+            tabula_facts_module,
+            ("pandas", "hisim.components.building.tabula_derivation", "hisim.components.building.tabula_corrections", "hisim.components.building.config"),
+        ),
+    ],
+    ids=["model_parameters", "tabula_facts"],
+)
+def test_model_parameters_and_tabula_facts_import_neither_pandas_nor_tabula_derivation(
+    module: Any, forbidden_prefixes: tuple
+) -> None:
+    """Fails if ``model_parameters.py`` or ``tabula_facts.py`` pulls in ``pandas``, ``tabula_derivation``, ``tabula_corrections`` or ``config``."""
+    tree = ast.parse(inspect.getsource(module))
+    imported = [alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names]
+    imported += [node.module or "." for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+    offending = [name for name in imported if any(name == prefix or name.startswith(prefix + ".") for prefix in forbidden_prefixes)]
+    assert not offending, f"{module.__name__} imports forbidden module(s): {offending}"
+
+
+@pytest.mark.base
+def test_building_model_parameters_computes_directly_from_description_alone() -> None:
+    """Fails if ``BuildingModelParameters`` needs TABULA facts or a ``BuildingConfig`` to compute every model parameter."""
+    config = _config()
+    description, tabula_facts = TabulaBuildingDerivation.derive(config)
+    from_description_only = BuildingModelParameters(description, heating_reference_temperature_in_celsius=-7.0)
+    from_config = config.model_parameters()
+
+    assert from_description_only.tabula_facts is None
+    assert isinstance(from_config.tabula_facts, TabulaBuildingFacts)
+    assert from_config.tabula_facts == tabula_facts
+    assert from_description_only.total_heat_conductance_transmission == from_config.total_heat_conductance_transmission
+    assert from_description_only.total_heat_conductance_ventilation == from_config.total_heat_conductance_ventilation
+    assert from_description_only.max_thermal_building_demand_in_watt == from_config.max_thermal_building_demand_in_watt
+    assert from_description_only.sky_radiation_loss_in_watt == from_config.sky_radiation_loss_in_watt
+    assert from_description_only.window_geometries() == from_config.window_geometries()
+    assert from_description_only.opaque_surface_geometries() == from_config.opaque_surface_geometries()
+    for tabula_only_attr in (
+        "buildingdata_ref",
+        "buildingcode",
+        "building_heat_capacity_class",
+        "window_scaling_factor",
+        "scaled_window_areas_in_m2",
+        "tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year",
+    ):
+        assert not hasattr(from_description_only, tabula_only_attr)
+        assert not hasattr(from_config, tabula_only_attr)
+
+
+@pytest.mark.base
+def test_no_test_builds_model_parameters_or_tabula_derivation_through_dunder_new() -> None:
+    """Fails if a test bypasses ``__init__`` on ``BuildingModelParameters`` or ``TabulaBuildingDerivation`` via ``__new__``."""
+    tests_root = Path(__file__).resolve().parent
+    forbidden = {"BuildingModelParameters", "TabulaBuildingDerivation"}
+    offenders = []
+    for path in sorted(tests_root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and node.attr == "__new__"
+                and isinstance(node.value, ast.Name)
+                and node.value.id in forbidden
+            ):
+                offenders.append(f"{path.relative_to(tests_root)}:{node.lineno}")
+    assert not offenders, f"Tests still use __new__ on BuildingModelParameters/TabulaBuildingDerivation: {offenders}"

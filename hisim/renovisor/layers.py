@@ -174,6 +174,32 @@ class SimulatedEnvelope:
             )
         return capacity
 
+    def building_config(self) -> Any:
+        """Return the rebuilt :class:`~hisim.components.building.BuildingConfig` of this envelope.
+
+        Raises:
+            ValueError: If the mapping names no archetype; a caller checks :meth:`building_code`.
+        """
+        code = self.building_code()
+        if code is None:
+            raise ValueError(f"the Building configuration names no {self.BUILDING_CODE_KEY}")
+        # Function-local: the building package pulls the TABULA table and pandas in with it, and
+        # the modules importing this one are translation tables a test drives without them.
+        from hisim.components.building import BuildingConfig  # pylint: disable=import-outside-toplevel
+
+        config = BuildingConfig.for_tabula_code(
+            name=self.BUILDING_COMPONENT,
+            building_code=code,
+            number_of_apartments=positive_number(self._config.get(self.APARTMENTS_KEY)),
+            absolute_conditioned_floor_area_in_m2=positive_number(self._config.get(self.FLOOR_AREA_KEY)),
+        )
+        for name, value in self._config.items():
+            if name not in self.CONSTRUCTOR_KEYS and hasattr(config, name):
+                setattr(config, name, value)
+        if self._temperature is not None:
+            config.heating_reference_temperature_in_celsius = float(self._temperature)
+        return config
+
     def information(self) -> Any:
         """Return the ``BuildingModelParameters`` the run's ``Building`` computes, built once.
 
@@ -207,25 +233,8 @@ class SimulatedEnvelope:
         if cached is not None:
             self._information = copy.deepcopy(cached)
             return self._information
-        code = self.building_code()
-        if code is None:
-            raise ValueError(f"the Building configuration names no {self.BUILDING_CODE_KEY}")
-        # Function-local: the building package pulls the TABULA table and pandas in with it, and
-        # the modules importing this one are translation tables a test drives without them.
-        from hisim.components.building import BuildingConfig, BuildingModelParameters  # pylint: disable=import-outside-toplevel
-
-        config = BuildingConfig.for_tabula_code(
-            name=self.BUILDING_COMPONENT,
-            building_code=code,
-            number_of_apartments=positive_number(self._config.get(self.APARTMENTS_KEY)),
-            absolute_conditioned_floor_area_in_m2=positive_number(self._config.get(self.FLOOR_AREA_KEY)),
-        )
-        for name, value in self._config.items():
-            if name not in self.CONSTRUCTOR_KEYS and hasattr(config, name):
-                setattr(config, name, value)
-        if self._temperature is not None:
-            config.heating_reference_temperature_in_celsius = float(self._temperature)
-        self._information = BuildingModelParameters(config)
+        config = self.building_config()
+        self._information = config.model_parameters()
         if capacity > 0:
             copied = copy.deepcopy(self._information)
             with lock:
@@ -261,7 +270,9 @@ class SimulatedEnvelope:
             {name: value for name, value in self._config.items() if name in self.CONSTRUCTOR_KEYS or not name.endswith(self.AREA_SUFFIX)},
             self._temperature,
         )
-        archetype = envelope.information().buildingdata_ref
+        tabula_facts = envelope.information().tabula_facts
+        assert tabula_facts is not None
+        archetype = tabula_facts.buildingdata_ref
         storeys = float(number_of_storeys) if own_shape and number_of_storeys is not None else float(archetype["n_Storey_effective_envelope"].values[0])
         surface_in_m2 = sum(envelope.area_of(element) or 0.0 for element in self.OUTER_SURFACE_ELEMENTS)
         return surface_in_m2 / (storeys * float(archetype["h_room"].values[0]))

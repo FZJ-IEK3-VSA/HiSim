@@ -42,9 +42,11 @@ class HouseCoolingLoad:
             heating_reference_temperature_in_celsius=site["heating_reference_temperature_in_celsius"],
         )
         building = config_with_constructor_args_of(editor.entry(names.building))
-        information = SimulatedEnvelope(building, site["heating_reference_temperature_in_celsius"]).information()
+        envelope = SimulatedEnvelope(building, site["heating_reference_temperature_in_celsius"])
+        building_config = envelope.building_config()
+        information = envelope.information()
         store = PreparedSeriesStore()
-        configurations = [weather, information.buildingconfig]
+        configurations = [weather, building_config]
         parameters = SimulationParameters(
             datetime.datetime(SimulationSetup.CALENDAR_YEAR, 1, 1),
             datetime.datetime(SimulationSetup.CALENDAR_YEAR + 1, 1, 1),
@@ -55,7 +57,7 @@ class HouseCoolingLoad:
         parameters.cache_directories = [] if running is None else list(running.cache_directories)
         PreparationPhase.run(configurations, parameters, store)
         series = store.result_for(weather.component_id.key, PreparedKind.WEATHER_SERIES)
-        gains = store.result_for(information.buildingconfig.component_id.key, PreparedKind.BUILDING_SOLAR_GAIN_SERIES)
+        gains = store.result_for(building_config.component_id.key, PreparedKind.BUILDING_SOLAR_GAIN_SERIES)
         limit_in_celsius = HeatingCurveControllerConfig.HEATING_LIMIT_TEMPERATURE_IN_CELSIUS
         year = CoolingLoadYear(
             temperature_outside_in_celsius=series.temperature_outside_in_celsius,

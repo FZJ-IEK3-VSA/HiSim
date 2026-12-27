@@ -25,7 +25,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.caching import CacheSettings
-from hisim.components.building import Building, BuildingModelParameters
+from hisim.components.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.config import ComponentID
 from hisim.contracts.kpi_structure import KpiEntry
@@ -212,9 +212,9 @@ def test_the_power_to_the_residence_carries_the_net_solar_gain_and_the_sky_term_
     """
     del redirected_solar_gain_cache
     steps = BuildingDay.run(OneDaySnapshot.DEFAULT_VARIANT_NAME, {})
-    envelope_sky_radiation_loss_in_watt = BuildingModelParameters(
-        OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME)
-    ).sky_radiation_loss_in_watt
+    envelope_sky_radiation_loss_in_watt = OneDaySnapshot.config_for(
+        OneDaySnapshot.DEFAULT_VARIANT_NAME
+    ).model_parameters().sky_radiation_loss_in_watt
     expected_sky_radiation_loss_in_watt = (1.0 - building.share_of_gains_lost_through_windows) * envelope_sky_radiation_loss_in_watt
     assert envelope_sky_radiation_loss_in_watt > 0.0
     assert all(step[Building.SkyRadiationLossInWatt] == expected_sky_radiation_loss_in_watt for step in steps)

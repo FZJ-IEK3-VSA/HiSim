@@ -138,7 +138,7 @@ def simulation_for_one_timestep(
     # states the same -7.0 °C the heat pump below is sized at.
     my_residence_config.heating_reference_temperature_in_celsius = -7.0
 
-    my_residence_information = building.BuildingModelParameters(config=my_residence_config)
+    my_residence_information = my_residence_config.model_parameters()
 
     _log_building_properties(my_residence_config, my_residence_information)
 

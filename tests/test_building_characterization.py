@@ -253,14 +253,24 @@ class BuildingModelParametersCharacterization:
     #: Separator between building code and variant name in an override key.
     OVERRIDE_KEY_SEPARATOR: str = "::"
     #: Attribute names that are never part of a snapshot. ``buildingdata_ref`` is the
-    #: pandas reference row and ``buildingconfig`` is the input, not a derived result.
+    #: pandas reference row, ``tabula_facts`` is unpacked into its golden attributes below, and
     #: ``description`` is the building description the other attributes are computed from;
     #: the golden pins those, so its diff shows only the numbers that move.
-    EXCLUDED_ATTRIBUTE_NAMES: Tuple[str, ...] = ("buildingconfig", "buildingdata_ref", "description")
+    EXCLUDED_ATTRIBUTE_NAMES: Tuple[str, ...] = ("description", "tabula_facts")
+    #: Fields on :class:`TabulaBuildingFacts` that are not part of the flat golden row: the pandas
+    #: reference row itself, the origin/note metadata and element origins.
+    EXCLUDED_TABULA_FACT_NAMES: Tuple[str, ...] = (
+        "buildingdata_ref",
+        "door_area_origin",
+        "door_u_value_origin",
+        "sky_facing_surfaces_origin",
+        "element_origins",
+        "row_notes",
+    )
 
     @classmethod
     def snapshot_of(cls, information: BuildingModelParameters) -> Dict[str, Any]:
-        """Snapshot all public derived attributes of one ``BuildingModelParameters`` instance.
+        """Snapshot all public derived attributes of one ``BuildingModelParameters`` instance and its TABULA facts.
 
         Private attributes and the excluded ones are skipped; every remaining
         attribute is encoded, so an attribute of a type the harness cannot encode raises
@@ -271,6 +281,11 @@ class BuildingModelParametersCharacterization:
             if attribute_name.startswith("_") or attribute_name in cls.EXCLUDED_ATTRIBUTE_NAMES:
                 continue
             snapshot[attribute_name] = golden_support.encode_value(attribute_value)
+        if information.tabula_facts is not None:
+            for attribute_name, attribute_value in vars(information.tabula_facts).items():
+                if attribute_name.startswith("_") or attribute_name in cls.EXCLUDED_TABULA_FACT_NAMES:
+                    continue
+                snapshot[attribute_name] = golden_support.encode_value(attribute_value)
         return snapshot
 
     @classmethod
@@ -282,7 +297,7 @@ class BuildingModelParametersCharacterization:
         ``BaseException``), so interrupts and memory errors still abort the sweep.
         """
         try:
-            information = BuildingModelParameters(config=config)
+            information = config.model_parameters()
         except Exception as error:  # pylint: disable=broad-except
             return golden_support.GoldenPolicy.describe_exception(error)
         return cls.snapshot_of(information)

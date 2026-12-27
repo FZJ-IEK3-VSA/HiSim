@@ -10,7 +10,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.caching.keys import CanonicalJson
-from hisim.components.building import Building, BuildingConfig, BuildingModelParameters, solar_gains
+from hisim.components.building import Building, BuildingConfig, solar_gains
 from hisim.components.building.preparation import SolarGainSeries, SolarGainsStep
 from hisim.components.building.solar_gains import SolarGainsInputs
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig
@@ -118,7 +118,7 @@ def test_the_gains_do_not_depend_on_anything_the_sizing_decides() -> None:
 
     assert len({Given.key(config) for config in [unsized, *sized]}) == 1
     with pytest.raises(PreparationReadsSizedFieldError, match="heating_reference_temperature_in_celsius"):
-        BuildingModelParameters(UnsizedConfigView(unsized, PreparedKind.BUILDING_SOLAR_GAIN_SERIES))  # type: ignore[arg-type]  # a view of one
+        BuildingConfig.model_parameters(UnsizedConfigView(unsized, PreparedKind.BUILDING_SOLAR_GAIN_SERIES))  # type: ignore[arg-type]  # a view of one
 
 
 @pytest.mark.parametrize(
@@ -136,19 +136,20 @@ def test_the_windows_walls_and_roof_before_the_sizing_are_those_after_it(fields:
     """Catches the two ways to the geometry drifting apart: the phase's short one and the building's whole pipeline."""
     config = Given.house(**fields)
 
-    windows, opaque_surfaces = BuildingModelParameters.solar_geometries_of(UnsizedConfigView(config, PreparedKind.BUILDING_SOLAR_GAIN_SERIES))
+    windows, opaque_surfaces = SolarGainsStep.solar_geometries_of(UnsizedConfigView(config, PreparedKind.BUILDING_SOLAR_GAIN_SERIES))
 
-    information = BuildingModelParameters(config)
+    information = config.model_parameters()
+    assert information.tabula_facts is not None
     assert windows == information.window_geometries()
     assert opaque_surfaces == information.opaque_surface_geometries() and len(opaque_surfaces) == len(information.description.sky_facing_surfaces) > 0
-    assert [window.area_in_m2 for window in windows] == information.scaled_window_areas_in_m2
+    assert [window.area_in_m2 for window in windows] == list(information.tabula_facts.scaled_window_areas_in_m2)
     assert [(window.tilt_angle_in_degrees, window.azimuth_angle_in_degrees) for window in windows] == [
         (90.0, 180.0), (90.0, 90.0), (90.0, 0.0), (90.0, 270.0), (0.0, None),
     ]
-    assert windows[0].glass_solar_transmittance == information.total_solar_energy_transmittance_for_perpedicular_radiation
-    assert windows[0].frame_area_fraction_reduction_factor == information.reduction_factor_for_frame_area_fraction_of_window
-    assert windows[0].nonperpendicular_reduction_factor == information.reduction_factor_for_non_perpedicular_radiation
-    assert windows[0].external_shading_vertical_reduction_factor == information.reduction_factor_for_external_vertical_shading
+    assert windows[0].glass_solar_transmittance == information.tabula_facts.total_solar_energy_transmittance_for_perpedicular_radiation
+    assert windows[0].frame_area_fraction_reduction_factor == information.tabula_facts.reduction_factor_for_frame_area_fraction_of_window
+    assert windows[0].nonperpendicular_reduction_factor == information.tabula_facts.reduction_factor_for_non_perpedicular_radiation
+    assert windows[0].external_shading_vertical_reduction_factor == information.tabula_facts.reduction_factor_for_external_vertical_shading
 
 
 def test_two_stages_with_different_windows_have_two_series_and_equal_windows_share_the_entry(tmp_path: pathlib.Path) -> None:

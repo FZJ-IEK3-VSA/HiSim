@@ -17,7 +17,6 @@ from hisim import loadtypes as lt
 from hisim.components.building import (
     Building,
     BuildingConfig,
-    BuildingModelParameters,
     ElementDescription,
     ExplicitBuildingElements,
     Iso13790ThermalMass,
@@ -465,7 +464,7 @@ class TestExplicitBuildingElementsAndStep2bIntegration:
             technical_room_location=lt.InstallationLocation.HEATED_ZONE,
         )
         config.heating_reference_temperature_in_celsius = -15.0
-        parameters = BuildingModelParameters(config)
+        parameters = config.model_parameters()
 
         expected_h_tr_op = 48.0 * 0.04 + 63.6 * 0.5 + 48.0 * 0.3
         expected_h_tr_w = 12.0 * 2.1
@@ -485,7 +484,7 @@ class TestExplicitBuildingElementsAndStep2bIntegration:
         assert parameters.effective_mass_area_in_m2 == pytest.approx(expected_a_m, rel=1e-12)
         assert parameters.total_internal_surface_area_in_m2 == pytest.approx(171.6, rel=1e-12)
         assert parameters.conditioned_air_volume_in_m3 == pytest.approx(129.6, rel=1e-12)
-        assert parameters.building_heat_capacity_class is None
+        assert parameters.tabula_facts is None
         assert not hasattr(parameters, "buildingdata_ref")
         assert all(
             parameters.element_values()[name].adjustment_factor == 1.0

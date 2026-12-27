@@ -1,75 +1,34 @@
 """The model parameters of a building: what the 5R1C model and the sizing read, computed from a building description.
 
-Holds ``BuildingModelParameters``, which takes a ``BuildingConfig``, takes the building's description from it or from
-the TABULA building derivation (``tabula_derivation.py``) and computes from it every quantity the rest of a scenario is sized
-against: the element conductances, the ventilation conductance, the ISO 13790 network constants, the window
-geometries and the maximum heating demand. The declaration of those facts is on the configuration, in ``config.py``;
-this module is the physics behind them.
+Holds ``BuildingModelParameters``, which computes purely from a :class:`BuildingDescription` (plus the outside design
+temperature, optional maximum-demand override, radiation parameters and an optional :class:`TabulaBuildingFacts` record
+for TABULA-only metadata) every quantity the rest of a scenario is sized against: the element conductances, the
+ventilation conductance, the ISO 13790 network constants, the window and opaque-surface geometries, the sky radiation
+loss and the maximum heating demand.
+
+This module imports neither ``pandas`` nor ``tabula_derivation``; callers derive a TABULA building's description and
+:class:`TabulaBuildingFacts` first (typically via :meth:`~hisim.components.building.config.BuildingConfig.model_parameters`).
 """
 
 from __future__ import annotations
 
-import enum
 from dataclasses import dataclass
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Tuple, Union
+from typing import ClassVar, Dict, List, Mapping, Optional, Tuple, Union
 
-import pandas as pd
-
-from hisim import loadtypes as lt
 from hisim.components.building.description import BuildingDescription, ElementDescription, ElementOrigin, SkyFacingSurfaceDescription
 from hisim.components.building.envelope import EnvelopeRadiationParameters, building_sky_radiation_loss_in_watt, solar_collecting_area_in_m2
 from hisim.components.building.solar_gains import OpaqueSurfaceGeometry, WindowGeometry
-from hisim.components.building.tabula_corrections import TabulaCorrections
-from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
-from hisim.config import concrete
-
-if TYPE_CHECKING:
-    # config.py imports this module; only the type annotations here name the configuration.
-    from hisim.components.building.config import BuildingConfig
-
-
-@enum.unique
-class CellarCondition(str, enum.Enum):
-    """The condition of a TABULA row's cellar, as its column ``Code_CellarCond`` spells it.
-
-    The codes and their meanings come from TABULA's EU.01 geometry method (MOBASY 2021, Annex B.1: the codes ``-``,
-    ``N``, ``P``, ``C`` and ``NI``) and from the rows themselves: ``f_CellarCond``, the heated fraction of the
-    cellar; ``n_Storey_effective`` against ``n_Storey_effective_envelope``; and the floor's sub-elements with their
-    adjustment factors ``b_Transmission_Floor_*``. The meanings of ``NI`` and ``0`` are inferred from the rows and
-    are not yet checked against Annex B.1. In the German national rows ``N`` is the code of nearly every class up to
-    ``.10`` (single-family houses to 2001), ``-`` and ``NI`` are the codes of the classes ``.11`` and ``.12`` (from
-    2002 on).
-    """
-
-    #: An unheated cellar outside the thermal envelope: the floor to the cellar has b = 0.5, and the cellar adds no
-    #: storey to the envelope.
-    UNHEATED = "N"
-    #: A heated (conditioned) cellar: it adds one storey to the heated and to the envelope storey count.
-    HEATED = "C"
-    #: A partly heated cellar: it adds half a storey (``DE.N.MFH.03``, ``DE.N.TH.08``, ``DE.N.TH.10``).
-    PARTLY_HEATED = "P"
-    #: No cellar: the row states no floor to a cellar (``A_Floor_1`` = 0), its floor is ``Floor_2``, "Soil", with
-    #: b = 0.5 (``DE.N.SFH.11``, ``.12``, ``DE.N.MFH.11``, ``.12``).
-    NONE = "-"
-    #: An unheated cellar inside the insulated envelope (inferred): the cellar adds a storey to the envelope count but
-    #: not to the heated one, the floor to the cellar has b = 0 and the cellar's floor to the soil b = 0.5
-    #: (``DE.N.TH.11``, ``.12``).
-    UNHEATED_INSIDE_THE_ENVELOPE = "NI"
-    #: The code of the synthetic-average rows only (``DE.N.SFH-TH.01-06.Gen.SyAv.*``, ``MFH-AB.*``,
-    #: ``DE.TestRegion.*``), which state no geometry; read as "no cellar" by the owner on 2026-11-06.
-    SYNTHETIC_AVERAGE = "0"
+from hisim.components.building.tabula_facts import TabulaBuildingFacts
 
 
 class BuildingModelParameters:
-    """The model parameters of a building, computed from its building description.
+    """The model parameters of a building, computed from its building description alone.
 
     Terms: a building description (:class:`BuildingDescription`) states every quantity of the building in final form;
     the model parameters are what this class computes from it -- the conductance U · A · b of every envelope element,
-    the thermal-bridging and ventilation conductances, their totals, the ISO 13790 constants, the window geometries
-    and the maximum heating demand. An explicit building states its description in its configuration; a TABULA building
-    gets it from the TABULA building derivation, which also hands on the facts only a TABULA building has (its row, the
-    scaling factors, the per-direction window areas, the ``tabula_ref_*`` reference indicators).
+    the thermal-bridging and ventilation conductances, their totals, the ISO 13790 constants, the window and
+    opaque-surface geometries, the sky radiation loss and the maximum heating demand. A TABULA building carries its
+    TABULA-only metadata in :attr:`tabula_facts`; an explicit building leaves :attr:`tabula_facts` as ``None``.
     """
 
     # Fixed model constants, named without changing any value (cleanup phase 3, hazard 7).
@@ -91,6 +50,9 @@ class BuildingModelParameters:
     #: The transmission adjustment factor b of window and door, dimensionless: both lose their heat to the outdoor air,
     #: so their description carries no factor of its own.
     ADJUSTMENT_FACTOR_OF_WINDOW_AND_DOOR: float = 1
+    #: Where every value of an explicit building comes from, in :meth:`element_values` and the door's and sky-facing
+    #: surfaces' report lines.
+    EXPLICIT_ORIGIN: ClassVar[str] = "description"
 
     @dataclass(frozen=True)
     class ElementValues:
@@ -116,49 +78,47 @@ class BuildingModelParameters:
 
     def __init__(
         self,
-        config: BuildingConfig,
-    ):
-        """Compute every model parameter of the building as one explicit ordered pipeline.
+        description: BuildingDescription,
+        *,
+        heating_reference_temperature_in_celsius: float,
+        max_thermal_building_demand_in_watt: Optional[float] = None,
+        envelope_radiation_parameters: EnvelopeRadiationParameters = EnvelopeRadiationParameters(),
+        tabula_facts: Optional[TabulaBuildingFacts] = None,
+    ) -> None:
+        """Compute every model parameter of the building from its description as one explicit ordered pipeline.
 
-        The configuration's behaviour fields come first (heating reference temperature), then the
-        building description: an explicit building's own, or that of the TABULA building derivation
-        with the facts only a TABULA building has. Then the model parameters from the description,
-        the maximum thermal demand from those, and for a TABULA building the reference indicators last.
+        Args:
+            description: Every physical quantity of the building in final form.
+            heating_reference_temperature_in_celsius: Outside design temperature for sizing the maximum heating load, in °C.
+            max_thermal_building_demand_in_watt: Optional pinned maximum thermal demand override, in W; ``None`` computes it.
+            envelope_radiation_parameters: Radiation parameters (α, Δθ_er, R_se, h_r) for opaque solar gains and sky loss.
+            tabula_facts: Optional typed record of TABULA-only metadata; ``None`` for an explicit building.
 
         Raises:
-            ValueError: If the description is refused by its ranges, the opaque conductance does not lie
-                strictly between 0 and the conductance between thermal mass and internal surface, or no share of
-                the gains is left for the internal surface.
+            ValueError: If the opaque conductance does not lie strictly between 0 and the conductance between thermal
+                mass and internal surface, no share of the gains is left for the internal surface, or an element's
+                inward share ``R_se * U`` exceeds 1.
         """
+        #: The building description every model parameter below is computed from.
+        self.description: BuildingDescription = description
+        #: Outside design temperature the maximum thermal building demand is sized against, in °C.
+        self.heating_reference_temperature_in_celsius: float = heating_reference_temperature_in_celsius
+        #: Facts only a TABULA building has, or ``None`` for an explicit building.
+        self.tabula_facts: Optional[TabulaBuildingFacts] = tabula_facts
+        self._max_thermal_building_demand_override_in_watt: Optional[float] = max_thermal_building_demand_in_watt
+        self._envelope_radiation_parameters: EnvelopeRadiationParameters = envelope_radiation_parameters
 
-        self.buildingconfig = config
-
-        self.heating_reference_temperature_in_celsius = concrete(
-            self.buildingconfig.heating_reference_temperature_in_celsius
-        )
-
-        self.building_heat_capacity_class = self.buildingconfig.building_heat_capacity_class
-
-        if config.description is not None:
-            #: The building description every model parameter below is computed from.
-            self.description: BuildingDescription = config.description
-            self._name_the_description_as_the_origin()
+        if tabula_facts is not None:
+            self._door_area_origin = tabula_facts.door_area_origin
+            self._door_u_value_origin = tabula_facts.door_u_value_origin
+            self._sky_facing_surfaces_origin = tabula_facts.sky_facing_surfaces_origin
+            self._element_origins: Mapping[str, ElementOrigin] = tabula_facts.element_origins
         else:
-            derivation = TabulaBuildingDerivation(config)
-            self.description = derivation.description
-            self._take_the_tabula_facts(derivation)
+            self._name_the_description_as_the_origin()
 
         self.set_envelope_conductances()
-
         self.set_constants()
-
         self.get_max_thermal_building_demand()
-
-        if config.building_code is not None:
-            self.set_reference_data_from_tabula(
-                buildingdata=self.buildingdata_ref,
-                scaled_conditioned_floor_area_in_m2=self.scaled_conditioned_floor_area_in_m2,
-            )
 
     def element_values(self) -> Dict[str, "BuildingModelParameters.ElementValues"]:
         """Return what the building uses for each envelope element, by element name.
@@ -190,29 +150,23 @@ class BuildingModelParameters:
         return self._opaque_surface_geometries
 
     @classmethod
-    def solar_geometries_of(cls, config: Any) -> Tuple[Tuple[WindowGeometry, ...], Tuple[OpaqueSurfaceGeometry, ...]]:
-        """Return the windows, and the walls and roof planes, of a building whose configuration is not sized yet.
-
-        They are those of the building description, the building's own or the one derived from its TABULA row, which
-        reads no sized field. The model parameters also need the outside design temperature, which the sizing takes from
-        the weather, for the heating load; no window, wall or roof depends on it. The preparation phase, which runs
-        before the sizing, asks here.
+    def solar_geometries_of_description(
+        cls, description: BuildingDescription, radiation: EnvelopeRadiationParameters
+    ) -> Tuple[Tuple[WindowGeometry, ...], Tuple[OpaqueSurfaceGeometry, ...]]:
+        """Return the window and opaque-surface geometries of a building description after checking ``R_se * U <= 1``.
 
         Args:
-            config: the building configuration, or a view of it that refuses its sized fields.
+            description: The building description.
+            radiation: The building's radiation parameters (α, R_se).
 
         Returns:
-            The same geometries :py:meth:`window_geometries` and :py:meth:`opaque_surface_geometries` give for the sized
-            configuration.
+            ``(window_geometries, opaque_surface_geometries)`` matching :meth:`window_geometries` and
+            :meth:`opaque_surface_geometries`.
 
         Raises:
-            ZeroReferenceWindowAreaError: if the TABULA row cannot distribute the windows it is asked for.
-            UnclearRoofError: if the TABULA row does not say how its roof lies.
-            ValueError: if the description is refused by its ranges, or an element would pass on more radiation than it
-                receives (:py:meth:`refuse_an_inward_share_above_one`).
+            ValueError: If an element would pass on more radiation than it receives
+                (:meth:`refuse_an_inward_share_above_one`).
         """
-        description = config.description if config.description is not None else TabulaBuildingDerivation(config).description
-        radiation = config.envelope_radiation_parameters()
         cls.refuse_an_inward_share_above_one(description, radiation)
         return cls.window_geometries_of_description(description), cls.opaque_surface_geometries_of_description(description, radiation)
 
@@ -325,118 +279,8 @@ class BuildingModelParameters:
 
         An explicit building has no row to correct, so its lines are the door's alone.
         """
-        building_code = self.buildingconfig.building_code
-        notes = () if building_code is None else TabulaCorrections.shipped().notes_of(building_code)
+        notes = () if self.tabula_facts is None else self.tabula_facts.row_notes
         return self.door_report_lines + [f"TABULA row: {note}" for note in notes]
-
-    #: The column of the TABULA rows that states the condition of the cellar (:class:`CellarCondition`).
-    CELLAR_CONDITION_COLUMN: ClassVar[str] = "Code_CellarCond"
-
-    #: Where a house's technical room is, by the condition of its cellar. An unheated cellar is an unheated space; a
-    #: heated cellar and a house without a cellar keep the technical room in the heated zone. Owner decisions of
-    #: 2026-11-04: a partly heated cellar has its technical room in the heated part. Owner decision of 2026-11-06: an
-    #: unheated cellar inside the insulated envelope (``NI``, whose floor above has b = 0, so the cellar stays close
-    #: to the indoor temperature) and the synthetic averages (``0``) give the heated zone; both meanings are
-    #: unverified against MOBASY 2021 Annex B.1.
-    TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION: ClassVar[Mapping[CellarCondition, lt.InstallationLocation]] = (
-        MappingProxyType(
-            {
-                CellarCondition.UNHEATED: lt.InstallationLocation.UNHEATED_SPACE,
-                CellarCondition.HEATED: lt.InstallationLocation.HEATED_ZONE,
-                CellarCondition.PARTLY_HEATED: lt.InstallationLocation.HEATED_ZONE,
-                CellarCondition.NONE: lt.InstallationLocation.HEATED_ZONE,
-                CellarCondition.UNHEATED_INSIDE_THE_ENVELOPE: lt.InstallationLocation.HEATED_ZONE,
-                CellarCondition.SYNTHETIC_AVERAGE: lt.InstallationLocation.HEATED_ZONE,
-            }
-        )
-    )
-
-    @staticmethod
-    def technical_room_location_of_cellar_code(cellar_code: str) -> lt.InstallationLocation:
-        """Return where a house's technical room is, from the cellar code of its TABULA row.
-
-        The code is looked up in :attr:`TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION`. For example, ``"N"`` (an
-        unheated cellar) gives ``UNHEATED_SPACE``, and ``"-"`` (no cellar) gives ``HEATED_ZONE``. A code the table
-        does not know is refused, so a new TABULA export cannot slip a meaning past the table.
-
-        Args:
-            cellar_code: The row's ``Code_CellarCond``, for example ``"N"``.
-
-        Returns:
-            The heated zone or an unheated space; never outdoors.
-
-        Raises:
-            ValueError: If the code is not one of :class:`CellarCondition`.
-        """
-        try:
-            cellar_condition = CellarCondition(cellar_code)
-        except ValueError:
-            known = ", ".join(repr(condition.value) for condition in CellarCondition)
-            raise ValueError(
-                f"The TABULA cellar code {cellar_code!r} is unknown, so the technical room's location cannot be "
-                f"derived from it. The known codes are {known}; pin the building's technical_room_location instead."
-            ) from None
-        return BuildingModelParameters.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION[cellar_condition]
-
-    @classmethod
-    def cellar_code_of(cls, building_code: str) -> str:
-        """Return the cellar code (``Code_CellarCond``) of the TABULA row a building code names.
-
-        For example, ``"DE.N.SFH.09.Gen.ReEx.001.002"`` (a single-family house of 1995 to 2001) gives ``"N"``.
-
-        Args:
-            building_code: The TABULA/EPISCOPE code of the row.
-
-        Returns:
-            The row's cellar code as the file spells it.
-
-        Raises:
-            ValueError: If no row has that code.
-        """
-        frame = TabulaBuildingDerivation.read_housing_reference_dataframe()
-        cellar_codes = frame.loc[frame["Code_BuildingVariant"] == building_code, cls.CELLAR_CONDITION_COLUMN]
-        if cellar_codes.empty:
-            raise ValueError(f"No TABULA row has the building code {building_code!r}, so it states no cellar code.")
-        return str(cellar_codes.iloc[0])
-
-    def _take_the_tabula_facts(self, derivation: TabulaBuildingDerivation) -> None:
-        """Take over the facts only a TABULA building has from its derivation, under the names other code reads.
-
-        These are the row and the code, the reference floor area and the scaling factors, the per-direction window
-        areas, the lookup tables of the heat capacity class, the row's window optics and where the door's and every
-        element's values and the sky-facing surfaces came from. None of them enters the simulation, which reads
-        the description alone; the row also gives the ``tabula_ref_*`` indicators the report compares with.
-        """
-        self.buildingdata_ref: pd.DataFrame = derivation.buildingdata_ref
-        self.buildingcode = derivation.buildingcode
-        self.conditioned_floor_area_in_m2_tabula_ref = derivation.conditioned_floor_area_in_m2_tabula_ref
-        self.scaling_factor_according_to_conditioned_living_area = derivation.scaling_factor_according_to_conditioned_living_area
-        self.window_scaling_factor = derivation.window_scaling_factor
-        self.windows_directions: List[str] = derivation.windows_directions
-        self.scaled_window_areas_in_m2: List[float] = derivation.scaled_window_areas_in_m2
-        # Copied per instance so a caller mutating its lookup table cannot affect other instances.
-        self.building_heat_capacity_class_f_a: Dict[str, float] = {
-            capacity_class.value: factor for capacity_class, factor in derivation.BUILDING_HEAT_CAPACITY_CLASS_F_A.items()
-        }
-        self.building_heat_capacity_class_f_c_in_joule_per_m2_per_kelvin: Dict[str, float] = {
-            capacity_class.value: capacity
-            for capacity_class, capacity in derivation.BUILDING_HEAT_CAPACITY_CLASS_F_C_IN_JOULE_PER_M2_PER_KELVIN.items()
-        }
-        self.ratio_between_internal_surface_area_and_floor_area = derivation.RATIO_BETWEEN_INTERNAL_SURFACE_AREA_AND_FLOOR_AREA
-        self.reduction_factor_for_non_perpedicular_radiation = derivation.reduction_factor_for_non_perpedicular_radiation
-        self.reduction_factor_for_frame_area_fraction_of_window = derivation.reduction_factor_for_frame_area_fraction_of_window
-        self.reduction_factor_for_external_vertical_shading = derivation.reduction_factor_for_external_vertical_shading
-        self.total_solar_energy_transmittance_for_perpedicular_radiation = (
-            derivation.total_solar_energy_transmittance_for_perpedicular_radiation
-        )
-        self._door_area_origin = derivation.door_area_origin
-        self._door_u_value_origin = derivation.door_u_value_origin
-        self._sky_facing_surfaces_origin = derivation.SKY_FACING_SURFACES_ORIGIN
-        self._element_origins: Mapping[str, ElementOrigin] = derivation.element_origins
-
-    #: Where every value of an explicit building comes from, in :meth:`element_values` and the door's and the sky-facing
-    #: surfaces' report lines.
-    EXPLICIT_ORIGIN: ClassVar[str] = "description"
 
     def _name_the_description_as_the_origin(self) -> None:
         """Name the description as the origin of an explicit building's element values, door and sky-facing surfaces.
@@ -560,19 +404,19 @@ class BuildingModelParameters:
                 wall, roof, window or door exceeds 1.
         """
         description = self.description
-        # Heat transfer coefficient between nodes "m" and "s" (12.2.2 E64 P79); labeled as h_ms in paper [2] (*** Check header)
+        # Heat transfer coefficient between nodes "m" and "s" (12.2.2 E64 P79); labeled as h_ms in paper [2]
         self.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin = (
             self.HEAT_TRANSFER_COEFF_THERMAL_MASS_AND_INTERNAL_SURFACE_IN_WATT_PER_M2_PER_KELVIN
         )
-        # Heat transfer coefficient between nodes "air" and "s" (7.2.2.2 E9 P35); labeled as h_is in paper [2] (*** Check header)
+        # Heat transfer coefficient between nodes "air" and "s" (7.2.2.2 E9 P35); labeled as h_is in paper [2]
         self.heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin = (
             self.HEAT_TRANSFER_COEFF_INDOOR_AIR_AND_INTERNAL_SURFACE_IN_WATT_PER_M2_PER_KELVIN
         )
-        # Room Capacitance [J/K] (TABULA: Internal heat capacity) Ref: ISO standard 12.3.1.2; labeled as C_m in the paper [1]
+        # Room Capacitance [J/K] (ISO 13790 12.3.1.2; C_m)
         self.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin = (
             description.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
         )
-        # Room Capacitance [Wh/m2K] (TABULA: Internal heat capacity) Ref: ISO standard 12.3.1.2
+        # Room Capacitance [Wh/m2K] (ISO 13790 12.3.1.2)
         self.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin = (
             self.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
             / (self.JOULE_PER_WATT_HOUR * self.scaled_conditioned_floor_area_in_m2)
@@ -604,12 +448,14 @@ class BuildingModelParameters:
             ),
             source=description.source,
         )
-        radiation = self.buildingconfig.envelope_radiation_parameters()
+        radiation = self._envelope_radiation_parameters
         self.refuse_an_inward_share_above_one(description, radiation)
         self.sky_radiation_loss_in_watt = building_sky_radiation_loss_in_watt(
             description.sky_facing_surfaces, description.solar_windows, description.window, description.door, radiation
         )
-        self._opaque_surface_geometries: Tuple[OpaqueSurfaceGeometry, ...] = self.opaque_surface_geometries_of_description(description, radiation)
+        self._opaque_surface_geometries: Tuple[OpaqueSurfaceGeometry, ...] = self.opaque_surface_geometries_of_description(
+            description, radiation
+        )
 
     @staticmethod
     def refuse_gains_that_leave_nothing_for_the_internal_surface(
@@ -721,8 +567,7 @@ class BuildingModelParameters:
         ``initial_internal_temperature_in_celsius``: the initial temperature only starts the run, so a mid-year run
         cannot silently resize every heater, heat pump and distribution component.
         """
-        if self.buildingconfig.max_thermal_building_demand_in_watt is None:
-
+        if self._max_thermal_building_demand_override_in_watt is None:
             self.max_thermal_building_demand_in_watt = (
                 self.total_heat_conductance_transmission + self.total_heat_conductance_ventilation
             ) * (
@@ -730,67 +575,4 @@ class BuildingModelParameters:
                 - self.heating_reference_temperature_in_celsius
             )
         else:
-            self.max_thermal_building_demand_in_watt = self.buildingconfig.max_thermal_building_demand_in_watt
-
-    def set_reference_data_from_tabula(
-        self, buildingdata: pd.DataFrame, scaled_conditioned_floor_area_in_m2: float
-    ) -> None:
-        """Read the TABULA reference indicators off the building row into named attributes.
-
-        This replaces the former eleven-float positional tuple return that ``__init__``
-        unpacked into attributes (cleanup phase 3, hazard 1): two attribute names in that
-        tuple differed only by a ``ref``/``reference`` spelling and their unit suffix, so
-        a positional swap would have been invisible at the call site. Each attribute is
-        now assigned directly next to the TABULA column, comment and unit it belongs to,
-        which makes the pairing reviewable in one place. Values, column reads and read
-        order are unchanged.
-        """
-        # Floor area related heat load during heating season
-        # reference taken from TABULA (* Check header) Q_sol [kWh/m2.a], before q_sol_ref (or solar heat sources?)
-        self.tabula_ref_solar_heat_load_during_heating_seasons_reference_in_kilowatthour_per_m2_per_year = float(
-            buildingdata["q_sol"].values[0]
-        )
-        # Floor area related internal heat sources during heating season
-        # reference taken from TABULA (* Check header) as Q_int [kWh/m2.a], before q_int_ref
-        self.tabula_ref_internal_heat_sources_reference_in_kilowatthour_per_m2_per_year = float(
-            buildingdata["q_int"].values[0]
-        )
-        # Floor area related annual losses
-        # reference taken from TABULA (* Check header) as Q_ht [kWh/m2.a], before q_ht_ref
-        self.tabula_ref_total_heat_transfer_reference_in_kilowatthour_per_m2_per_year = float(
-            buildingdata["q_ht"].values[0]
-        )
-        # transmission heat losses
-        self.tabula_ref_transmission_heat_losses_ref_in_kilowatthour_per_m2_per_year = float(
-            buildingdata["q_ht_tr"].values[0]
-        )
-        # ventilation heat losses
-        self.tabula_ref_ventilation_heat_losses_ref_in_kilowatthour_per_m2_per_year = float(
-            buildingdata["q_ht_ve"].values[0]
-        )
-        # Energy need for heating
-        # reference taken from TABULA (* Check header) as Q_H_nd [kWh/m2.a], before q_h_nd_ref
-        self.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year = float(
-            buildingdata["q_h_nd"].values[0]
-        )
-        # Internal heat capacity per m2 reference area [Wh/(m^2.K)] (TABULA: Internal heat capacity)
-        self.tabula_ref_thermal_capacity_of_building_thermal_mass_reference_in_watthour_per_m2_per_kelvin = float(
-            buildingdata["c_m"].values[0]
-        )
-        # gain utilisation factor eta_h_gn
-        self.tabula_ref_gain_utilisation_factor_reference = float(buildingdata["eta_h_gn"].values[0])
-
-        # Heat transfer coefficient by ventilation in watt per m2 per kelvin (TABULA column h_Ventilation)
-        self.tabula_ref_heat_transfer_coeff_by_ventilation_ref_in_watt_per_m2_per_kelvin = float(
-            buildingdata["h_Ventilation"].values[0]
-        )
-        # Heat transfer coefficient by ventilation in watt per kelvin
-        # (the same TABULA column, made absolute with the scaled conditioned floor area)
-        self.tabula_ref_heat_transfer_coeff_by_ventilation_reference_in_watt_per_kelvin = (
-            float(buildingdata["h_Ventilation"].values[0]) * scaled_conditioned_floor_area_in_m2
-        )
-
-        # Heat transfer coefficient by transmission in watt per m2 per kelvin (TABULA column h_Transmission)
-        self.tabula_ref_heat_transfer_coeff_by_transmission_ref_in_watt_per_m2_per_kelvin = float(
-            buildingdata["h_Transmission"].values[0]
-        )
+            self.max_thermal_building_demand_in_watt = self._max_thermal_building_demand_override_in_watt

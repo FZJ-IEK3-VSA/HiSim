@@ -266,14 +266,6 @@ def get_signed_net_grid_in_kw(df: pd.DataFrame, timestep_in_hours: float) -> Opt
     return None
 
 
-def get_daily_net_grid_in_kwh(df: pd.DataFrame, timestep_in_hours: float) -> Optional[pd.Series]:
-    """Return daily signed net grid energy in kWh/day (+ export, - import)."""
-    net_kw = get_signed_net_grid_in_kw(df, timestep_in_hours)
-    if net_kw is not None:
-        return (net_kw * timestep_in_hours).resample("D").sum()
-    return None
-
-
 def get_pv_output_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
     """Return total PV AC electrical power in kW summed across all PV arrays."""
     return sum_series(df, field_names=("ElectricityOutput",), component_hints=("pv", "photovoltaic"), load_types=("Electricity",), power_to_kw=True)

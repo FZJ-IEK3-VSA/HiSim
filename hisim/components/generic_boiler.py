@@ -35,7 +35,7 @@ from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-i
 from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Self, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import HeatingMode
 from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule
@@ -1015,6 +1015,8 @@ class GenericBoiler(PhysicsComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
+        # Set important parameters; the outputs' statistic tag needs the rated heat power
+        self.build()
         self.control_signal_channel: ComponentInput = self.add_input(
             self.component_name,
             GenericBoiler.ControlSignal,
@@ -1169,12 +1171,10 @@ class GenericBoiler(PhysicsComponent):
             output_description=f"here a description for {self.EnergyDemandSh} will follow.",
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, fuel_carrier),
         )
+        boiler_statistic = StatisticTag(lt.StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=self.rated_heat_power_in_watt)
         self.thermal_output_power_sh_channel: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ThermalPowerGenerationSh,
-            load_type=lt.LoadTypes.HEATING,
-            unit=lt.Units.WATT,
-            output_description=f"here a description for {self.ThermalPowerGenerationSh} will follow.",
+            self.component_name, self.ThermalPowerGenerationSh, lt.LoadTypes.HEATING, lt.Units.WATT,
+            output_description=f"here a description for {self.ThermalPowerGenerationSh} will follow.", statistic=boiler_statistic,
         )
         self.thermal_output_energy_sh_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -1226,11 +1226,8 @@ class GenericBoiler(PhysicsComponent):
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, fuel_carrier),
         )
         self.thermal_output_power_dhw_channel: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ThermalOutputPowerDhw,
-            load_type=lt.LoadTypes.WARM_WATER,
-            unit=lt.Units.WATT,
-            output_description="Thermal power output",
+            self.component_name, self.ThermalOutputPowerDhw, lt.LoadTypes.WARM_WATER, lt.Units.WATT,
+            output_description="Thermal power output", statistic=boiler_statistic,
         )
         self.thermal_output_energy_dhw_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -1266,8 +1263,6 @@ class GenericBoiler(PhysicsComponent):
             thermal_energy=self.thermal_output_energy_dhw_channel,
             fuel_energy=self.energy_demand_dhw_channel,
         )
-        # Set important parameters
-        self.build()
         # the burner's state committed at the end of the previous step, and the one this step's pass leaves;
         # it starts out for longer than any pause, so it may light at once
         self.committed_burner_state: BurnerState = BurnerState(is_lit=False, seconds_in_state=math.inf)
@@ -1367,6 +1362,9 @@ class GenericBoiler(PhysicsComponent):
             maximal_power_in_watt=self.maximal_thermal_power_in_watt,
             seasonal_efficiency=self.config.seasonal_efficiency,
         )
+        #: The heat the boiler gives to its water at full burner power, in W: the configured power is the fuel's. A 12 kW
+        #: condensing gas boiler with an efficiency of 0.877 at full load gives 10.5 kW.
+        self.rated_heat_power_in_watt: float = float(self.maximal_thermal_power_in_watt * self.efficiency_curve.efficiency_at_full_load)
         self.burner = BurnerModulation.on_reported_basis(
             minimal_power_in_watt=self.minimal_thermal_power_in_watt,
             maximal_power_in_watt=self.maximal_thermal_power_in_watt,
@@ -1380,7 +1378,7 @@ class GenericBoiler(PhysicsComponent):
         #: 252 kg/s), so the largest flow carries the maximal heat over ``minimal_lift_at_maximal_power_in_kelvin`` and
         #: a smaller lift is raised to the rise the heat gives at that flow; the supply then ends above the one asked for.
         self.pump: ControllerLiftPump = ControllerLiftPump.sized_for(
-            maximal_heat_power_in_watt=self.maximal_thermal_power_in_watt * self.efficiency_curve.efficiency_at_full_load,
+            maximal_heat_power_in_watt=self.rated_heat_power_in_watt,
             minimal_lift_at_maximal_heat_in_kelvin=self.config.minimal_lift_at_maximal_power_in_kelvin,
         )
         self.burner_times = BurnerTimes.of_fuel(self.energy_carrier)

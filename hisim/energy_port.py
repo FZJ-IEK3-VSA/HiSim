@@ -129,6 +129,7 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import math
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple
@@ -745,3 +746,94 @@ class FluidLoopChannel:
             raise FluidLoopError(f"{where} is {channel_kind}; a {self.quantity.value} is {quantity_kind}.")
         if energy_port is not None:
             raise FluidLoopError(f"{where} also declares an energy port; a channel is a leg of a loop or a power, not both.")
+
+
+@dataclass(frozen=True)
+class StatisticTag:
+    """Says that ``balance_report.json`` states statistics of an output, and which.
+
+    Passed to :meth:`hisim.component.Component.add_output` as ``statistic=``, for example
+    ``StatisticTag(StatisticRole.STATE_OF_CHARGE, capacity_in_kilowatt_hour=10.0)``. Each role fits outputs of certain
+    units (:attr:`ALLOWED_UNITS`) and needs the numbers its statistics are related to.
+    """
+
+    #: What the output represents.
+    role: lt.StatisticRole
+    #: The rated power of a generator, in W, for the two power roles: the power it gives, not the fuel it takes.
+    rated_in_watt: Optional[float] = None
+    #: The capacity a state of charge is a share of, in kWh, for that role.
+    capacity_in_kilowatt_hour: Optional[float] = None
+    #: The area of a PV array's modules, in m²; only with ``ELECTRIC_OUTPUT_POWER``, left out by other generators.
+    module_area_in_square_metre: Optional[float] = None
+
+    #: Units accepted for each statistic role (read-only).
+    ALLOWED_UNITS: ClassVar[Mapping[lt.StatisticRole, FrozenSet[lt.Units]]] = MappingProxyType(
+        {
+            lt.StatisticRole.THERMAL_OUTPUT_POWER: frozenset({lt.Units.WATT}),
+            lt.StatisticRole.ELECTRIC_OUTPUT_POWER: frozenset({lt.Units.WATT}),
+            lt.StatisticRole.START_COUNTER: frozenset({lt.Units.ANY}),
+            lt.StatisticRole.STORAGE_TEMPERATURE: frozenset({lt.Units.CELSIUS}),
+            lt.StatisticRole.STATE_OF_CHARGE: frozenset({lt.Units.ANY, lt.Units.FRACTION}),
+            lt.StatisticRole.INDOOR_AIR_TEMPERATURE: frozenset({lt.Units.CELSIUS}),
+            lt.StatisticRole.OUTDOOR_AIR_TEMPERATURE: frozenset({lt.Units.CELSIUS}),
+            lt.StatisticRole.OCCUPANTS: frozenset({lt.Units.ANY}),
+        }
+    )
+
+    def __post_init__(self) -> None:
+        """Check the role and its numbers.
+
+        Raises:
+            ValueError: If the role is no :class:`~hisim.loadtypes.StatisticRole`, if a rating, capacity or module area
+                is given to a role that has none, if a power role has no rating or a state of charge no capacity, or if one of
+                the numbers is not finite or not above 0.
+        """
+        if not isinstance(self.role, lt.StatisticRole):
+            raise ValueError(f"StatisticTag.role must be a StatisticRole, got {self.role!r}.")
+        needs_rating = self.role in (lt.StatisticRole.THERMAL_OUTPUT_POWER, lt.StatisticRole.ELECTRIC_OUTPUT_POWER)
+        if needs_rating and self.rated_in_watt is None:
+            raise ValueError(f"StatisticTag({self.role.value}) requires rated_in_watt.")
+        if not needs_rating and self.rated_in_watt is not None:
+            raise ValueError(f"StatisticTag({self.role.value}) does not accept rated_in_watt.")
+        if self.rated_in_watt is not None and not (math.isfinite(self.rated_in_watt) and self.rated_in_watt > 0.0):
+            raise ValueError(f"StatisticTag.rated_in_watt must be finite and > 0, got {self.rated_in_watt!r}.")
+
+        needs_capacity = self.role is lt.StatisticRole.STATE_OF_CHARGE
+        if needs_capacity and self.capacity_in_kilowatt_hour is None:
+            raise ValueError(f"StatisticTag({self.role.value}) requires capacity_in_kilowatt_hour.")
+        if not needs_capacity and self.capacity_in_kilowatt_hour is not None:
+            raise ValueError(f"StatisticTag({self.role.value}) does not accept capacity_in_kilowatt_hour.")
+        if self.capacity_in_kilowatt_hour is not None and not (
+            math.isfinite(self.capacity_in_kilowatt_hour) and self.capacity_in_kilowatt_hour > 0.0
+        ):
+            raise ValueError(
+                f"StatisticTag.capacity_in_kilowatt_hour must be finite and > 0, got {self.capacity_in_kilowatt_hour!r}."
+            )
+
+        if self.module_area_in_square_metre is not None:
+            if self.role is not lt.StatisticRole.ELECTRIC_OUTPUT_POWER:
+                raise ValueError(f"StatisticTag({self.role.value}) does not accept module_area_in_square_metre.")
+            if not (math.isfinite(self.module_area_in_square_metre) and self.module_area_in_square_metre > 0.0):
+                raise ValueError(
+                    "StatisticTag.module_area_in_square_metre must be finite and > 0, got "
+                    f"{self.module_area_in_square_metre!r}."
+                )
+
+    def check_fits(self, component_name: str, field_name: str, unit: lt.Units) -> None:
+        """Refuse this tag on an output whose unit does not match its role.
+
+        Args:
+            component_name: The component that declares the output, for the message.
+            field_name: The output's name, for the message.
+            unit: The output's unit.
+
+        Raises:
+            ValueError: If the unit is none of the role's :attr:`ALLOWED_UNITS`.
+        """
+        allowed = self.ALLOWED_UNITS[self.role]
+        if unit not in allowed:
+            expected = ", ".join(sorted(u.value for u in allowed))
+            raise ValueError(
+                f"StatisticTag({self.role.value}) on {component_name}.{field_name} does not fit unit "
+                f"{unit.value!r}; expected {expected}."
+            )

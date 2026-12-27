@@ -19,6 +19,7 @@ from hisim.components.weather.config import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearNotImplementedError, WeatherYearSeries
 from hisim.config import DisplayConfig
 from hisim.economics.facts import CostRelevance
+from hisim.energy_port import StatisticTag
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
 
@@ -117,6 +118,7 @@ class Weather(DataSourceComponent):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=f"here a description for {self.TemperatureOutside} will follow.",
+            statistic=StatisticTag(lt.StatisticRole.OUTDOOR_AIR_TEMPERATURE),
         )
 
         self.dni_output: ComponentOutput = self.add_output(

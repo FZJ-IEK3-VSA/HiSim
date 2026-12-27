@@ -18,9 +18,9 @@ from hisim.components.generic_boiler import GenericBoiler
 from hisim.components.generic_district_heating import DistrictHeating
 from hisim.components.generic_electric_heating import ElectricHeating
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from hisim.components.simple_water_storage import SimpleDHWStorage
+from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig
 from hisim.components.solar_thermal_system import SolarThermalSystem
-from hisim.components.stratified_dhw_storage import StratifiedDHWStorage
+from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, StratifiedDHWStorageConfig
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 
 
@@ -121,8 +121,8 @@ class DhwTwins:
     MAXIMAL_FORCED_STEP_SHARE: ClassVar[float] = 0.005
 
     #: The same share for a file with the stratified cylinder. Its layers answer a change of the charge less evenly than a
-    #: mixed tank, so some charges need 12 to 19 passes to settle to the simulator's tolerance and ``force_convergence``
-    #: begins after 10. The tank's temperature moves by a few hundredths of a kelvin after that.
+    #: mixed tank, so some charges have not settled to the simulator's tolerance when ``force_convergence`` begins with the
+    #: 13th pass. In the gas houses with a collector these are 26 of the window's 1,920 steps (1.4 %), with 16 passes at most.
     MAXIMAL_FORCED_STEP_SHARE_WITH_LAYERS: ClassVar[float] = 0.02
 
     @classmethod
@@ -241,8 +241,8 @@ def every_file_with_a_tank_is_listed() -> None:
     listed = set(DhwTwins.TWINS)
     found = set()
     markers = (
-        SimpleDHWStorage.get_full_classname(),
-        "hisim.components.stratified_dhw_storage.StratifiedDHWStorage",
+        SimpleDHWStorageConfig.MAIN_CLASS,
+        StratifiedDHWStorageConfig.MAIN_CLASS,
         "dhw/indirect_cylinder",
         "dhw/stratified_cylinder",
     )

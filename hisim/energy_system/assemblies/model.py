@@ -9,6 +9,7 @@ a parameter supplies is kept as the raw ``{$param: <name>}`` mapping the file wr
 
 from __future__ import annotations
 
+import datetime
 import enum
 import re
 from typing import Any, ClassVar, Dict, Mapping, Optional, Pattern, Tuple
@@ -258,16 +259,36 @@ class ExpectDeclaration(BaseModel):
 
 
 class TestContract(BaseModel):
-    """The test contract an assembly carries in its own file (§9.4, D24)."""
+    """The test contract an assembly carries in its own file (§9.4, D24).
+
+    Example: ``day: 2021-03-15`` runs a solar collector's test on a day whose sun starts its pump, which 1 January does not.
+
+    Attributes:
+        day: The day the isolation run simulates, midnight to midnight.
+        partners: Test partners the isolation run holds besides those the ports need, by their names in the
+            library's ``test_partners.yaml``: a PV array and a heat pump beside an energy manager, which otherwise has
+            nothing to control.
+        bounds: The outputs and KPIs that stay in a band on every sample.
+        monotone: The KPIs that move one way as a parameter rises.
+        expect: The KPIs that lie in a band at the defaults.
+    """
 
     # The name starts with "Test", which pytest would collect from a test module that imports it.
     __test__: ClassVar[bool] = False
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    #: The keys of the ``tests:`` block.
-    KEYS: ClassVar[Tuple[str, ...]] = ("bounds", "monotone", "expect")
+    #: The keys of the ``tests:`` block that hold a list of entries.
+    ENTRY_KEYS: ClassVar[Tuple[str, ...]] = ("bounds", "monotone", "expect")
 
+    #: The keys of the ``tests:`` block.
+    KEYS: ClassVar[Tuple[str, ...]] = ("day", "partners", *ENTRY_KEYS)
+
+    #: The day of an assembly that names none.
+    DEFAULT_DAY: ClassVar[datetime.date] = datetime.date(2021, 1, 1)
+
+    day: datetime.date = DEFAULT_DAY
+    partners: Tuple[str, ...] = ()
     bounds: Tuple[BoundsDeclaration, ...] = ()
     monotone: Tuple[MonotoneDeclaration, ...] = ()
     expect: Tuple[ExpectDeclaration, ...] = ()

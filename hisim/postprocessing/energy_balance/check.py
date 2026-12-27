@@ -18,7 +18,8 @@ and its receiver's ``CONSUMPTION`` port -- and the two totals agree within the r
 of the two. A transfer only one of two declared components books does not close; one toward a component that
 declares no ports at all, a meter, a boundary node or nobody is no link. The setup rules after the run
 (``hisim/setup_rules/results.py``: ``AR-03`` to ``AR-05``) judge what this computes, in every simulation, and fail the
-run with :class:`~hisim.setup_rules.results.EnergyBalanceError`. A run in which no component declares a port passes.
+run with :class:`~hisim.setup_rules.results.EnergyBalanceError`. A run in which no component
+declares a port has no balance to fail; whether its undeclared components may run at all is ``AR-10``'s decision.
 The meters, what they publish against what they read, are :mod:`.meters`'s.
 """
 

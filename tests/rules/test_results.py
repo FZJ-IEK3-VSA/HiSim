@@ -7,6 +7,7 @@ table itself.
 """
 
 import math
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, List
 
@@ -20,6 +21,7 @@ from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import LoopColumns
+from hisim.postprocessing.postprocessing_main import PostProcessor
 from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.results import (
@@ -374,18 +376,54 @@ class TestPortLinked:
 
 
 class TestComponentDeclared:
-    """``AR-10``: a component declares ports, is exempt or is a meter; it only logs."""
+    """``AR-10``: every component declares ports, is exempt or is a meter; enforced on every kind except demo."""
+
+    @staticmethod
+    def balance_with_undeclared() -> EnergyBalanceReport:
+        """A vessel that closes plus an undeclared ``Weather`` stand-in."""
+        return report(vessel(4000.0, 700.0, 200.0, 250.0), extra_components=["Weather"])
 
     def test_a_component_without_ports_is_a_fault_and_a_declared_one_none(self) -> None:
-        """Catches an undeclared component left out of the log, and a fault for a component that declares its ports."""
+        """Catches an undeclared component missed by AR-10, and a fault for a component that declares its ports."""
         columns = vessel(4000.0, 700.0, 200.0, 250.0)
 
-        (fault,) = ComponentDeclared().check(fft.AfterRunRules.subject(report(columns, extra_components=["Weather"])))
+        (fault,) = ComponentDeclared().check(fft.AfterRunRules.subject(self.balance_with_undeclared()))
 
         assert codes_and_places([fault]) == [("AR-10", "Weather", None)]
         assert "Weather (SimpleNamespace) declares no energy port and states no reason to be exempt" in fault.message
         assert not ComponentDeclared().check(fft.AfterRunRules.subject(report(columns)))
-        assert not ComponentDeclared.ENFORCED
+
+    @pytest.mark.parametrize("kind", [kind for kind in SetupKind if kind is not SetupKind.DEMO])
+    def test_an_undeclared_component_refuses_every_non_demo_kind(self, kind: SetupKind) -> None:
+        """Catches a run of any kind but a demo's that slips past AR-10 with an undeclared component."""
+        with pytest.raises(EnergyBalanceError, match=r"AR-10 component-declared: Weather"):
+            fft.AfterRunRules.refuse(self.balance_with_undeclared(), kind)
+
+    def test_a_demo_runs_with_an_undeclared_component(self) -> None:
+        """Catches AR-10 refusing a demo setup whose illustrative components declare no energy ports."""
+        balance = self.balance_with_undeclared()
+
+        findings = SetupRuleRegistry.collect().run(RuleStage.AFTER_RUN, fft.AfterRunRules.subject(balance), SetupKind.DEMO)
+
+        assert not findings.faults and "AR-10" not in {fault.code for fault in findings.logged}
+        assert list(balance.declared.undeclared) == ["Weather"]
+
+    def test_without_its_waiver_the_rule_refuses_the_demo_too(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Catches a demo that passes for another reason rather than the declared waiver."""
+        monkeypatch.setattr(ComponentDeclared, "WAIVED_FOR", MappingProxyType({}))
+
+        with pytest.raises(EnergyBalanceError, match=r"AR-10 component-declared: Weather"):
+            fft.AfterRunRules.refuse(self.balance_with_undeclared(), SetupKind.DEMO)
+
+    def test_the_post_processing_judges_the_run_by_its_own_kind(self, tmp_path: Path) -> None:
+        """Catches a post-processing that hands the rules another kind than the run's: a plant is refused, a demo is not."""
+        subject = fft.AfterRunRules.subject(self.balance_with_undeclared())
+
+        with pytest.raises(EnergyBalanceError, match=r"AR-10 component-declared: Weather"):
+            PostProcessor.judge_the_results(fft.AfterRunRules.post_processing(str(tmp_path), export=False, kind=SetupKind.PLANT), subject)
+        judged = PostProcessor.judge_the_results(fft.AfterRunRules.post_processing(str(tmp_path), export=False, kind=SetupKind.DEMO), subject)
+
+        assert judged is subject.energy_balance
 
 
 class TestHeatingOnlyLoopNeverCools:

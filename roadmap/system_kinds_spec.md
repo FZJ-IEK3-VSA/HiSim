@@ -54,7 +54,8 @@ lines, which also hold the post-run collection), the loop walk in `hisim/fluid_l
 checks in `hisim/energy_system/wiring_checks.py`, the document rules in `hisim/energy_system/validation.py`, the
 meter check in `energy_balance/meters.py`. Whether a check refuses or logs is decided inside each one: the meter
 balance and the unmetered-port check fail the run only while the run has no undeclared component (Q-H), computed
-per run in `MeterCheck.__init__`; unlinked ports and undeclared components never fail; evaluation-order cycles
+per run in `MeterCheck.__init__`; unlinked ports and undeclared components never fail (since then `AR-09` and
+`AR-10` refuse them in every run but a demo's); evaluation-order cycles
 warn. No environment variable or parameter switches any of it. The owner's second requirement of 2026-11-06: the
 rules are modular, each in its own unit in its own package, with the hooks in the loader, the simulator and the
 post-processing only calling a registry.
@@ -758,8 +759,8 @@ by the declaration; it is noted for the commercial use, not scoped.
 | `results.no_port_on_a_node` | an exempt component or a meter declares no port | `eb/ports.py:DeclaredPorts.refuse_a_port_of_a_node_that_moves_nothing` | after the run | E | L | `results.py` |
 | `meters.meter_balance` | per meter and carrier, import − export equals the ports it reads, within tolerance; enforced only while nothing is undeclared (Q-H) | `eb/meters.py:MeterBalance.of`, `MeterCheck.failing` | after the run | E (conditional) | L | `meters.py` |
 | `meters.metered_port_has_a_meter` | a metered port's peer is a meter or a component; enforced only while nothing is undeclared | `eb/ports.py:DeclaredPorts.unmetered`; `eb/meters.py:MeterCheck.failing_unmetered` | after the run | E (conditional) | **D**, waived for `demo` | `meters.py` |
-| `results.port_linked` | a non-idle port has a peer | `eb/ports.py:DeclaredPorts.unlinked` | after the run | L (the acceptance PR makes it E) | D, waived for `demo` | `results.py` |
-| `results.component_declared` | a component declares ports or is exempt with a reason | `eb/ports.py:DeclaredPorts.collect` | after the run | L (CI makes it E, §6.9) | L | `results.py` |
+| `results.port_linked` | a non-idle port has a peer | `eb/ports.py:DeclaredPorts.unlinked` | after the run | E | D, waived for `demo` | `results.py` |
+| `results.component_declared` | a component declares ports or is exempt with a reason | `eb/ports.py:DeclaredPorts.collect` | after the run | E | L, waived for `demo` | `results.py` |
 | `costs.lifecycle_engine` | the cost engine finished; `CostDataError` always propagates, other errors fail only with `require_lifecycle_costs` | `hisim/postprocessing/postprocessing_main.py:PostProcessor.compute_lifecycle_costs` | post-processing | E / L | L | stays (the engine's own policy) |
 | write guard | no write outside the calculation's directories; one result directory per calculation; not under `hisim/inputs` | `hisim/write_guard.py:WriteGuard._hook`, `CalculationDirectories` | every write | E | L | stays (not a rule on a system) |
 | simulation window | the step divides a day, the span is whole days in one year, the start is midnight; `weather_year`, `part_load_above_seconds`, `cache_directories` valid | `hisim/simulationparameters.py:SimulationParameters.validated_window` and siblings | load | E | L | stays (parameters, not the system) |
@@ -874,10 +875,11 @@ engine's household framing with `write_kpis_in_dict`'s `BUI1`, and `ComponentSwe
 90 °C, the loop carriers). None of them moves (D10) and none is waived on day one: a plant has no building for the
 B rows to fire on, a demo with a building is checked like a house, and a commercial setup runs a TABULA house (§4.3).
 
-Of the rules that are moved, two are waived on day one (`energy_ports.room_heat_needs_receiver` for `demo` and
-`plant`, `meters.metered_port_has_a_meter` for `demo`), four are log-only domain rules (`wiring.unconsumed_source`,
-`wiring.unmetered_output_of_a_need`, `sizing.unconsumed_fact`, `results.port_linked`), three are log-only laws
-(`components.no_physics_cycle`, `components.no_l2_cycle`, `results.component_declared`), and one encodes one site
+Of the rules that are moved, two were waived on day one (`energy_ports.room_heat_needs_receiver` for `demo` and
+`plant`, `meters.metered_port_has_a_meter` for `demo`), four were log-only domain rules (`wiring.unconsumed_source`,
+`wiring.unmetered_output_of_a_need`, `sizing.unconsumed_fact`, `results.port_linked`), three were log-only laws
+(`components.no_physics_cycle`, `components.no_l2_cycle`, `results.component_declared`; the last one and
+`results.port_linked` refuse by now, waived for `demo`), and one encodes one site
 (`assemblies.one_provider_per_carrier`); every other moved rule is a law of the model or a consistency of the code,
 and applies to every kind until a waiver with a reason says otherwise.
 

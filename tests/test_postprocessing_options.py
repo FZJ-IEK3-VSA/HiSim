@@ -557,7 +557,7 @@ def test_the_overview_charts_find_the_outputs_of_a_heat_pump_household(tmp_path:
     headers = [output.get_pretty_name() for output in simulator.all_outputs]
     results = pd.DataFrame(1.0, index=pd.date_range("2021-01-01", periods=24, freq="60min"), columns=headers)
     found = {
-        name: function(results, 1.0) if "grid" in name else function(results)
+        name: function(results, *([1.0] if "timestep_in_hours" in inspect.signature(function).parameters else []))
         for name, function in inspect.getmembers(columns, inspect.isfunction)
         if name.startswith("get_") and name != "get_simple_heat_pump_series"
     }

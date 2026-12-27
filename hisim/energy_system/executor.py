@@ -9,7 +9,7 @@ separate stages with separate failure modes, each owned by its own module. What 
 order they run in, the small number of decisions that only make sense once the whole sequence is in
 view, and the two entry points a caller reaches for.
 
-The order is not arbitrary. The structural rules (``hisim/setup_rules/document.py``) run first on
+The order is not arbitrary. The structural rules (``hisim/energy_system/rules/document.py``) run first on
 the file as declared, so a disabled group or an unselected option cannot hide an invalid entry that
 only fails when someone switches the variant. Imports are then expanded before groups, and both
 before the ``LOAD`` rules run again on the expanded document, so that a switched-off component's

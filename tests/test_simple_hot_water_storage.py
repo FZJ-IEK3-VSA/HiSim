@@ -68,9 +68,8 @@ def test_the_buffer_law_reads_the_sizing_option_beside_it() -> None:
 
     The five members of ``HotWaterStorageSizingEnum`` select 50, 20, 40, 50 and 20 l/kW, and
     the law reads the member off the configuration's own ``sizing_option`` field rather than
-    off the context. These are the volumes the fleet's twins carry: 389.04 l for the heat-pump
-    setups on their 7780.75 W heat pump, 342.35 l and 427.94 l for the pellet and wood chip
-    sizers on their 8558.83 W boilers.
+    off the context. A 7780.75 W heat pump gets 389.04 l; 342.35 l and 427.94 l are the volumes of
+    the fleet's pellet and wood chip sizers on their 8558.83 W boilers.
     """
     heat_pump_power_in_watt = 7780.75
     boiler_power_in_watt = 8558.825

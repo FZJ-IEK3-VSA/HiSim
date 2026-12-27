@@ -167,6 +167,18 @@ class TestHouseDesignCondition:
             assert condition.heating_load_in_watt == pytest.approx(curve.building_heating_load_in_watt)
             assert condition.room_set_temperature_in_celsius == curve.set_heating_temperature_for_building_in_celsius
 
+    def test_a_stated_output_names_the_shortfall_it_leaves(self) -> None:
+        """A boiler needs the load, a heat pump also its margin for defrosting; whatever covers both has no sentence."""
+        house = HouseDesignCondition(heating_load_in_watt=11439.0, room_set_temperature_in_celsius=21.0)
+
+        below = house.shortfall_note(11000.0, defrost_margin=1.1)
+        while_defrosting = house.shortfall_note(12000.0, defrost_margin=1.1)
+
+        assert below is not None and "below the house's heating load of 11439 W" in below
+        assert while_defrosting is not None and "but not the 10% more that defrosting takes" in while_defrosting
+        assert house.shortfall_note(13000.0, defrost_margin=1.1) is None
+        assert house.shortfall_note(12000.0) is None
+
 
 def _building_config(system: TranslatedSystem) -> Dict[str, Any]:
     """Return the translated Building's config merged with its constructor arguments."""

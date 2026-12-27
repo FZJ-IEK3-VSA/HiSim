@@ -63,16 +63,27 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
             "60 s/900 s golden comparison green until the coarse-step quantisation of the counter is resolved."
         ),
     ),
+    "heat_pump_cooling_900s": RelaxedResolutionTolerance(
+        tolerance=0.012,
+        bead_id=TRACKING_BEAD_ID,
+        measured_drift=0.0107,
+        reason=(
+            "The first July week of the heat-pump twin at 900 s against 60 s: 17.62 against 17.81 kWh of electricity (-1.07 %), "
+            "102.54 against 103.07 kWh of cooling to the building (-0.5 %) and 104.50 against 105.00 kWh from the buffer "
+            "(-0.5 %); over the whole of July the electricity is 1.03 % lower. The losses of the starts agree within 1 % in the "
+            "week. A 900 s step cools at one buffer temperature, on average at an outlet 0.16 K warmer and so at a better EER."
+        ),
+    ),
     "heat_pump_cooling_3600s": RelaxedResolutionTolerance(
         tolerance=0.04,
         bead_id=TRACKING_BEAD_ID,
-        measured_drift=0.036,
+        measured_drift=0.0381,
         reason=(
-            "The first July week of the heat-pump twin at 3600 s against 60 s: 100.63 against 103.08 kWh of cooling to the "
-            "building (-2.4 %), 102.99 against 105.01 kWh from the buffer (-1.9 %) and 17.09 against 17.73 kWh of electricity "
-            "(-3.6 %), where the losses of the compressor's starts are only estimated at 3600 s. A 3600 s step holds the buffer "
-            "at one temperature where the 60 s run lets it swing, and the two shares that decide between holding and ending the "
-            "cooling are estimates from this house and week. At 900 s the electricity is 1.0 % lower, just inside the baseline."
+            "The first July week of the heat-pump twin at 3600 s against 60 s: 100.59 against 103.07 kWh of cooling to the "
+            "building (-2.4 %), 102.94 against 105.00 kWh from the buffer (-2.0 %) and 17.13 against 17.81 kWh of electricity "
+            "(-3.8 %), of which the losses of the compressor's starts are 0.08 kWh, since no starts are estimated inside a "
+            "cooling step. A 3600 s step holds the buffer at one temperature where the 60 s run lets it swing, and the two "
+            "shares that decide between holding and ending the cooling are estimates from this house and week."
         ),
     ),
     "dhw_generator_heat_3600s": RelaxedResolutionTolerance(
@@ -89,22 +100,23 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
     "dhw_backup_energy_beside_a_collector_900s": RelaxedResolutionTolerance(
         tolerance=0.015,
         bead_id=TRACKING_BEAD_ID,
-        measured_drift=0.0105,
+        measured_drift=0.01,
         reason=(
-            "The backup's energy for hot water in the houses with a solar collector over the first four weeks of 2021, "
-            "against 60 s: the heat pump's electricity 71.57 against 70.82 kWh (+1.05 %), the boiler's gas 215.1 against "
-            "216.7 kWh (-0.74 %). The heat pump's hot-water heat agrees within 0.1 %, so the difference there is its COP, "
-            "which a long step takes along the mean of the layers from the coil's outlet to the sensor."
+            "The backup's energy for hot water, net of the heat left in the tank, in the houses with a solar collector over "
+            "the first four weeks of 2021, against 60 s: the heat pump's electricity 72.17 against 71.46 kWh (+1.00 %), the "
+            "boiler's gas 218.3 against 220.1 kWh (-0.81 %). The heat pump's hot-water heat agrees within 0.1 %, so the "
+            "difference there is its COP, which a long step takes along the mean of the layers from the coil's outlet to the "
+            "sensor. Over the year the heat pump is +2.18 % and the boiler -0.18 %, which the owner accepted for now."
         ),
     ),
     "dhw_backup_energy_beside_a_collector_3600s": RelaxedResolutionTolerance(
         tolerance=0.03,
         bead_id=TRACKING_BEAD_ID,
-        measured_drift=0.027,
+        measured_drift=0.0201,
         reason=(
-            "The same comparison at 3600 s: the heat pump's electricity 69.48 against 70.82 kWh (-1.89 %) and the boiler's gas "
-            "217.1 against 216.7 kWh (+0.18 %) in the four weeks, +1.06 % and +2.70 % over the year. In hour-long steps the "
-            "collector gives 2 to 3 % less heat, which the backup makes up."
+            "The same comparison at 3600 s: the heat pump's electricity 70.02 against 71.46 kWh (-2.01 %) and the boiler's gas "
+            "218.5 against 220.1 kWh (-0.72 %) in the four weeks. Over the year they are +1.06 % and +2.70 %, because in "
+            "hour-long steps the collector gives 2 to 3 % less heat, which the backup makes up; the owner accepted both for now."
         ),
     ),
     "heat_pump_starts_and_start_up_loss_900s": RelaxedResolutionTolerance(

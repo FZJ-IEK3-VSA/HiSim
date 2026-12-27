@@ -26,6 +26,7 @@ from enum import Enum
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
+from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost
 from hisim.config import concrete
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
@@ -1393,29 +1394,28 @@ def _heat_pump_output(state: _TranslationState, option: str, value_in_watt: floa
         ),
     )
     design_temperature = _design_temperature_of(state.editor.entry(state.writer.names.weather))
+    assert design_temperature is not None, "the design condition is computed from the weather's design temperature"
+    # Every heat-pump twin's machine is air/water, so it needs the margin its sizing law would add.
+    margin = 1.0 / AirSourceDefrost.integrated_capacity_factor(
+        outdoor_temperature_in_celsius=design_temperature, flow_temperature_in_celsius=rating_flow_in_celsius
+    )
     note = (
         f"the {application:g} °C rating, {value_in_watt:g} W at {GeneratorRatings.RATED_OUTDOOR_TEMPERATURE_IN_CELSIUS:g} °C "
         f"outside, is written as the rated output at the design temperature {design_temperature:g} °C and the flow "
         f"temperature {rating_flow_in_celsius:.1f} °C; the relative capacity law gives the output elsewhere (interim "
         "fit tracked in hisim-heat-pump-keymark-raw-laws-9k4m)"
     )
-    return target, _join(_join(note, air), _short_of_load(state, value_in_watt))
+    return target, _join(_join(note, air), _short_of_load(state, value_in_watt, margin))
 
 
-def _short_of_load(state: _TranslationState, output_in_watt: float) -> Optional[str]:
-    """Return the sentence for a stated output below the house's heating load, or ``None`` when it covers it.
+def _short_of_load(state: _TranslationState, output_in_watt: float, defrost_margin: float = 1.0) -> Optional[str]:
+    """Return the sentence for a stated output below what the house needs, or ``None`` when it covers it.
 
     The run is not refused: a generator smaller than the load heats as far as it reaches, and the rooms
     show the shortfall on the coldest days (the owner's rule for a generator that cannot reach the
-    emitters' need, emitter spec D6).
+    emitters' need, emitter spec D6). ``defrost_margin`` is the heat pump's (:meth:`HouseDesignCondition.shortfall_note`).
     """
-    condition = state.design_condition
-    if condition is None or output_in_watt >= condition.heating_load_in_watt:
-        return None
-    return (
-        f"it is below the house's heating load of {condition.heating_load_in_watt:.0f} W, so the rooms may fall short "
-        "on the coldest days"
-    )
+    return None if state.design_condition is None else state.design_condition.shortfall_note(output_in_watt, defrost_margin=defrost_margin)
 
 
 def _join(first: Optional[str], second: Optional[str]) -> Optional[str]:
@@ -1431,7 +1431,7 @@ class _StandingRating:
 
     Example: on a heat pump whose twin rates 9200 W, ``power_w55_in_watt`` stands at
     ``value=9200.0``, ``target="imports.heating.parameters.thermal_power_in_watt"`` and
-    ``sentence="a rated power of 9200 W, which HiSim sizes from the heating load"``.
+    ``sentence="a rated power of 9200 W, which HiSim sizes from the heating load with a margin for defrosting"``.
 
     Args:
         value: The value the run uses -- a power in W, a SCOP, a volume in l, whether a backup rod is
@@ -1509,7 +1509,8 @@ def _standing_rating(state: _TranslationState, twin: RealizedTwin, option: str, 
         target = state.writer.field_target(power_role)
         power = float(concrete(getattr(config, target.field_name)))
         writer = state.writer.rating_written_by(power_role)
-        source = "which HiSim sizes from the heating load" if writer is None else f"{origin} {writer}"
+        sized = "which HiSim sizes from the heating load" + (" with a margin for defrosting" if heat_pump else "")
+        source = sized if writer is None else f"{origin} {writer}"
         return _StandingRating(power, state.writer.target_of(power_role), f"a rated power of {power:.0f} W, {source}")
     if option in GeneratorRatings.SCOPS:
         return _standing_scop(state, config, option, origin) if heat_pump else _StandingRating(None, None, "no SCOP, being no heat pump")

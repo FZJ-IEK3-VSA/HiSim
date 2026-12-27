@@ -308,11 +308,11 @@ already sanctions.
 `EnergyBalanceReport` (`hisim/postprocessing/energy_balance/export.py`) has the result table and every loop's
 three columns (`LoopColumns`, `ports.py`); the statistics are computed there, once per run, and written under a
 new top-level key `statistics` of `balance_report.json`. Two schema steps: 6 adds `statistics.loops`, 7 adds
-`statistics.states` and `statistics.site`. Both are additive; every reader of schema 5 keeps working (RenoVisor
+`statistics.states`, `statistics.site` and the entry `cooling` of a loop. Both are additive; every reader of schema 5 keeps working (RenoVisor
 reads no balance report, and the Sankey figure's inputs read neither the schema string nor `statistics`).
 `REPORT_SCHEMA` moves accordingly, and `tests/test_energy_balance.py` pins the new keys on a hand-built table.
 
-### 5.1 Loops (schema 6)
+### 5.1 Loops (schema 6, `cooling` from 7 on)
 
 One entry per fluid loop the balance resolved (`DeclaredPorts.add_loops`), keyed by the loop's label (`loop
 <component>.<mass flow output>`, as the ports list it):

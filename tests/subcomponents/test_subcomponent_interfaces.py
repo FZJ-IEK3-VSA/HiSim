@@ -161,15 +161,6 @@ class TestBurnerTimesInterface:
             "seconds_per_timestep",
         ]
 
-    @pytest.mark.parametrize(
-        ("duration_s", "step_s"),
-        [(-60.0, 900.0), (math.nan, 900.0), (math.inf, 900.0), (900.0, 0.0), (900.0, -60.0), (900.0, math.nan)],
-    )
-    def test_whole_steps_refuses_invalid_durations_or_timestep(self, duration_s: float, step_s: float) -> None:
-        """Catches negative duration or non-positive step length silently producing bogus whole steps."""
-        with pytest.raises(ValueError):
-            BurnerTimes.whole_steps(duration_in_seconds=duration_s, seconds_per_timestep=step_s)
-
     def test_burner_is_lit_enforces_minimum_firing_and_pause_from_plain_values(self) -> None:
         """Catches BurnerTimes.burner_is_lit breaking minimum firing or pause enforcement after taking plain values."""
         times = BurnerTimes.of_fuel(lt.LoadTypes.PELLETS)

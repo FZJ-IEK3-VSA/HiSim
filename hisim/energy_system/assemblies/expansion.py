@@ -5,7 +5,7 @@ builds a new file and never mutates its input, it is idempotent, and a file with
 to expand comes back as the very same object. For any other file it
 
 1. resolves every imported assembly (:mod:`.resolver`), and the assembly rules run the full library
-   check on it (``hisim/setup_rules/assemblies.py``);
+   check on it (``hisim/energy_system/rules/assemblies.py``);
 2. checks each import's (or instance's) parameters and selects its internal variants
    (:mod:`.parameters`);
 3. gives every member its structured address and substitutes its parameters (:mod:`.addresses`);

@@ -35,8 +35,8 @@ class LoopStatistics:
 
     A step counts as flowing when its mass flow is greater than :attr:`FLOW_THRESHOLD_IN_KG_PER_SECOND`. A stopped
     pump's numerical noise below that threshold must not dilute a mean; a loop with no flowing step has no water
-    temperature, so every temperature statistic is None. A caller that wants some of the steps only, the heating or the
-    cooling ones, passes a mass flow of 0 in the others. A supply quantile is the inverse of the mass-flow-weighted
+    temperature, so every temperature statistic is None. A caller that wants a flow-weighted statistic of some of the steps
+    only, the heating or the cooling ones, passes a mass flow of 0 in the others. A supply quantile is the inverse of the mass-flow-weighted
     empirical distribution: the sorted supply values with their cumulative weight fractions, interpolated at the quantile.
     """
 
@@ -45,7 +45,7 @@ class LoopStatistics:
     #: The quantile of the flow-weighted supply the report calls the loop's maximum: the fraction of the loop's water
     #: at or below it, between 0 and 1. A single hot step of a long run must not set the label alone.
     SUPPLY_QUANTILE: ClassVar[float] = 0.99
-    #: The quantile of the flow-weighted supply of the cooling steps the report calls the loop's minimum, between 0 and 1.
+    #: The quantile of the flow-weighted supply of the cooling steps that stands for the loop's coldest water, between 0 and 1.
     COOLING_SUPPLY_QUANTILE: ClassVar[float] = 0.01
     #: The length of one hour, in s.
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
@@ -185,7 +185,7 @@ class LoopStatistics:
         Args:
             supply_temperature_in_celsius: The supply temperature per step, in °C.
             mass_flow_in_kg_per_second: The loop's mass flow per step, in kg/s.
-            quantile: The fraction of the water at or below the result, between 0 and 1.
+            quantile: The fraction of the distribution to read, between 0 and 1; 0.01 gives nearly the coldest water.
 
         Returns:
             The weighted quantile in °C, or None without a flowing step.

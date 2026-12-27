@@ -113,6 +113,22 @@ def test_a_class_with_two_kinds_is_refused_by_the_lookup() -> None:
 
     with pytest.raises(ComponentKindNotDeclaredError, match="L1ControllerComponent, PhysicsComponent"):
         ComponentKinds.of(ControllerAndDevice)
+    with pytest.raises(ComponentKindNotDeclaredError, match="L1ControllerComponent, PhysicsComponent"):
+        ComponentKinds.optional_kind_of(ControllerAndDevice)
+
+
+@pytest.mark.parametrize("kind_base", ComponentKinds.BASES, ids=lambda kind_base: kind_base.__name__)
+def test_every_kind_base_class_has_its_plain_value(kind_base: Type[Component]) -> None:
+    """Catches two kind base classes with swapped values, which would exempt a device from the balance or a controller not."""
+    assert ComponentKinds.kind_of(kind_base).value == kind_base.__name__
+    assert ComponentKinds.optional_kind_of(kind_base) is ComponentKinds.kind_of(kind_base)
+
+
+def test_a_class_without_a_kind_has_no_plain_value() -> None:
+    """Catches a kind invented for a test double, and a lookup that gives None where a kind is required."""
+    assert ComponentKinds.optional_kind_of(StatelessComponent) is None
+    with pytest.raises(ComponentKindNotDeclaredError, match="inherits none"):
+        ComponentKinds.kind_of(StatelessComponent)
 
 
 def test_the_simulator_orders_exactly_the_kinds_the_lookup_knows() -> None:

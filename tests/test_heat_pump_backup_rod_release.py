@@ -9,7 +9,7 @@ These tests verify:
   the unraised need below the unraised switch-on point, waits for the release delay, and resets at recovery,
   switch-off or hot-water priority;
 - the L1 space-heating controller never releases the rod on a PV-surplus raise, outside the heating season or within
-  the delay after a hot-water charge, never without a delay, does not double-count repeated passes inside one step, and
+  the delay after a hot-water charge, takes the delay from the heat pump's minimum running time, does not double-count repeated passes inside one step, and
   preserves the timer across save/restore and forced convergence;
 - :meth:`BackupHeatingRod.heating` and :class:`MoreAdvancedHeatPumpHPLib` cover the part-load-scaled unraised shortfall
   ``Q_unraised - Q_compressor`` up to the rod's rated power when released, never cover a PV raise, keep outlet-limit
@@ -33,28 +33,49 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
 from hisim.config import SizingContext
 from hisim.energy_system.assemblies.twins import metered_directly_shape
 from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.loadtypes import HeatDistributionSystemType
+from hisim.setup_rules.rule import SetupRuleViolation
 from hisim.simulationparameters import SimulationParameters
 from tests.part_load_rigs import AllInputsRig
 from tests.test_heat_pump_backup_rod import RodCase
 from tests.test_heat_pump_flow_booking import SingleStep
+from tests.test_heat_pump_outlet_control import WiredBuild
 
 
 class ReleaseRig:
     """A space-heating controller on fake inputs, stepped with one buffer temperature after another."""
 
     def __init__(self, *, seconds_per_timestep: int = 60, minimum_running_time_in_seconds: Optional[float] = 600.0) -> None:
-        """Build the controller and wire every input to a fake output.
+        """Build the controller as :meth:`unwired_controller` does and wire every input to a fake output.
 
         Args:
             seconds_per_timestep: The step length, in s.
             minimum_running_time_in_seconds: The heat pump's minimum running time, in s, or None where it states none.
+        """
+        self.controller = self.unwired_controller(
+            seconds_per_timestep=seconds_per_timestep, minimum_running_time_in_seconds=minimum_running_time_in_seconds
+        )
+        self.stsv, self.fakes = AllInputsRig.build(self.controller)
+        self.timestep = 0
+
+    @staticmethod
+    def unwired_controller(
+        *, seconds_per_timestep: int = 60, minimum_running_time_in_seconds: Optional[float] = 600.0
+    ) -> MoreAdvancedHeatPumpHPLibControllerSpaceHeating:
+        """Return the controller of a floor-heated house with no input connected.
+
+        Args:
+            seconds_per_timestep: The step length, in s.
+            minimum_running_time_in_seconds: The heat pump's minimum running time, in s, or None where it states none.
+
+        Returns:
+            The controller.
         """
         config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("ControllerSH").resolve(
             SizingContext(
@@ -65,11 +86,9 @@ class ReleaseRig:
                 minimum_idle_time_in_seconds=600.0,
             )
         )
-        self.controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
+        return MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep), config=config
         )
-        self.stsv, self.fakes = AllInputsRig.build(self.controller)
-        self.timestep = 0
 
     def step(
         self,
@@ -148,18 +167,27 @@ class TestNextBackupRodRelease:
         return next_backup_rod_release(shortfall_time_in_seconds=shortfall_time_in_seconds, **arguments)
 
     @pytest.mark.parametrize(
-        ("seconds_per_timestep", "steps_before_release"), [(60.0, 10), (300.0, 2), (600.0, 1), (900.0, 1)]
+        ("seconds_per_timestep", "release_delay_in_seconds", "steps_before_release"),
+        [
+            (60.0, 600.0, 10),
+            (300.0, 600.0, 2),
+            (600.0, 600.0, 1),
+            (900.0, 600.0, 1),
+            (60.0, 300.0, 5),
+            (900.0, 1800.0, 2),
+        ],
     )
     def test_timer_waits_for_the_release_delay_across_step_lengths(
-        self, seconds_per_timestep: float, steps_before_release: int
+        self, seconds_per_timestep: float, release_delay_in_seconds: float, steps_before_release: int
     ) -> None:
-        """With a 600 s delay the rod is released in the first step that starts 600 s or more into the shortfall."""
+        """The rod is released in the first step that starts at least the delay after the shortfall began."""
+        lengths = {"seconds_per_timestep": seconds_per_timestep, "release_delay_in_seconds": release_delay_in_seconds}
         state = BackupRodReleaseState(shortfall_time_in_seconds=0.0, backup_rod_released=False)
         for step_index in range(steps_before_release):
-            state = self.after(state.shortfall_time_in_seconds, seconds_per_timestep=seconds_per_timestep)
+            state = self.after(state.shortfall_time_in_seconds, **lengths)
             assert state == BackupRodReleaseState((step_index + 1) * seconds_per_timestep, False)
         for step_index in range(steps_before_release, steps_before_release + 3):
-            state = self.after(state.shortfall_time_in_seconds, seconds_per_timestep=seconds_per_timestep)
+            state = self.after(state.shortfall_time_in_seconds, **lengths)
             assert state == BackupRodReleaseState((step_index + 1) * seconds_per_timestep, True)
 
     @pytest.mark.parametrize(
@@ -170,17 +198,12 @@ class TestNextBackupRodRelease:
             {"heating_without_raise": False},  # heating ended or PV-only raise
             {"heat_pump_heating_space": False},  # heat pump busy with DHW or idle lockout
         ],
+        ids=["at_switch_on_point", "above_switch_on_point", "no_own_need", "no_space_heating"],
     )
     def test_exit_condition_resets_timer_and_clears_release(self, exit_condition: Dict[str, Any]) -> None:
         """Any exit condition resets the timer to 0 s and ends the release in the same step."""
         assert self.after(1200.0) == BackupRodReleaseState(1260.0, True)
         assert self.after(1200.0, **exit_condition) == BackupRodReleaseState(0.0, False)
-
-    @pytest.mark.parametrize("release_delay_in_seconds", [0.0, -10.0, math.nan])
-    def test_a_release_without_a_delay_is_refused(self, release_delay_in_seconds: float) -> None:
-        """Catches a delay of 0 s, which would release the rod in the first step of every shortfall."""
-        with pytest.raises(ValueError, match="release delay"):
-            self.after(0.0, release_delay_in_seconds=release_delay_in_seconds)
 
 
 @pytest.mark.base
@@ -232,7 +255,11 @@ class TestControllerBackupRodReleaseSignal:
         rig.controller.i_save_state()
         assert rig.shortfall_time_in_seconds() == 60.0
 
-    @pytest.mark.parametrize("last_step", [{"buffer_start_in_celsius": 35.0}, {"buffer_start_in_celsius": 32.0, "heating_season": 0.0}])
+    @pytest.mark.parametrize(
+        "last_step",
+        [{"buffer_start_in_celsius": 35.0}, {"buffer_start_in_celsius": 32.0, "heating_season": 0.0}],
+        ids=["recovery", "season_end"],
+    )
     def test_controller_releases_after_sustained_shortfall_and_clears_on_recovery_or_season_end(
         self, last_step: Dict[str, float]
     ) -> None:
@@ -245,21 +272,42 @@ class TestControllerBackupRodReleaseSignal:
         assert not rig.released(**last_step)
         assert rig.shortfall_time_in_seconds() == 0.0
 
-    @pytest.mark.parametrize("minimum_running_time_in_seconds", [None, 0.0])
-    def test_a_heat_pump_without_a_minimum_running_time_still_has_a_release_delay(
-        self, minimum_running_time_in_seconds: Optional[float]
+    @pytest.mark.parametrize(
+        ("minimum_running_time_in_seconds", "steps_before_release"), [(None, 10), (0.0, 10), (300.0, 5), (1200.0, 20)]
+    )
+    def test_the_release_waits_for_the_heat_pumps_minimum_running_time_or_600_s(
+        self, minimum_running_time_in_seconds: Optional[float], steps_before_release: int
     ) -> None:
-        """Catches a delay of 0 s for a machine that states no minimum running time: the rod would come one step later."""
+        """Catches a delay of 0 s for a machine that states no minimum running time, and one that ignores a stated time."""
         rig = ReleaseRig(minimum_running_time_in_seconds=minimum_running_time_in_seconds)
-        for _ in range(10):
+        for _ in range(steps_before_release):
             assert not rig.released(buffer_start_in_celsius=32.0)
         assert rig.released(buffer_start_in_celsius=32.0)
 
-    def test_the_release_and_the_ratio_it_reads_are_mandatory(self) -> None:
+    def test_the_delay_without_a_stated_time_is_the_heat_pumps_default_minimum_running_time(self) -> None:
+        """Catches a changed default of the heat pump that the controller's own 600 s does not follow."""
+        assert (
+            MoreAdvancedHeatPumpHPLibControllerSpaceHeating.RELEASE_DELAY_WITHOUT_MINIMUM_RUNNING_TIME_IN_SECONDS
+            == MoreAdvancedHeatPumpHPLibConfig.minimum_running_time_in_seconds
+        )
+
+    @pytest.mark.parametrize("minimum_running_time_in_seconds", [-300.0, math.inf, math.nan])
+    def test_an_impossible_minimum_running_time_is_refused_when_the_controller_is_built(
+        self, minimum_running_time_in_seconds: float
+    ) -> None:
+        """Catches a delay below 0 s, which releases the rod at once, and an endless one, which never releases it."""
+        with pytest.raises(ValueError, match="heat_pump_minimum_running_time_in_seconds"):
+            ReleaseRig.unwired_controller(minimum_running_time_in_seconds=minimum_running_time_in_seconds)
+
+    def test_a_system_without_the_release_or_the_ratio_it_reads_is_refused(self) -> None:
         """Unwired, either input would read 0 and the rod would silently never cover a capacity shortfall."""
-        heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
-        assert heat_pump.backup_rod_released_channel.is_mandatory
-        assert ReleaseRig().controller.space_heating_part_load.actual_ratio_channel.is_mandatory
+        release = MoreAdvancedHeatPumpHPLib.BackupRodReleased
+        with pytest.raises(SetupRuleViolation, match=f"{release} .*is not connected"):
+            WiredBuild.build(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL), left_out=(release,))
+        ratio = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ActualPartLoadRatioSh
+        with pytest.raises(SetupRuleViolation, match=f"{ratio} .*is not connected"):
+            WiredBuild.build(ReleaseRig.unwired_controller(), left_out=(ratio,))
+        WiredBuild.build(ReleaseRig.unwired_controller())
 
 
 @pytest.mark.base
@@ -400,7 +448,6 @@ def _run_undersized_house_week(
         / 1000.0,
         "mean_room_temperature_in_celsius": float(indoor_air.mean()),
         "fifth_percentile_room_temperature_in_celsius": float(indoor_air.quantile(0.05)),
-        "min_room_temperature_in_celsius": float(indoor_air.min()),
     }
 
 

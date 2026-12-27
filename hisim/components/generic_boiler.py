@@ -972,12 +972,12 @@ class GenericBoiler(PhysicsComponent):
         otherwise the space-heating circuit idles. Off, or without a lift, the controller asks for no fire.
 
         The burner then burns as asked, unless its minimum times (:class:`BurnerTimes`) hold it: a burner lit for less
-        than its minimum firing time burns on, at the commanded power and at least its minimal power, and sends that
-        heat to the space-heating circuit, the buffer an on/off burner charges, at the pump's largest flow for the whole
-        step (:meth:`whole_step_firing` with a lift of 0 K). For example, a pellet burner whose controller switched to
-        off burns at its minimal power, a twelfth of its maximal one, and one whose controller still names space heating
-        with the buffer above its set temperature burns at full power. A burner out for less than its minimum pause
-        stays out. Out, no circuit moves water and no fuel is burnt, except that a space-heating circuit on the
+        than its minimum firing time burns on and sends that heat to the space-heating circuit, the buffer an on/off
+        burner charges, at the pump's largest flow for the whole step (:meth:`whole_step_firing` with a lift of 0 K).
+        When the controller still names space heating with the buffer above its set temperature it keeps its commanded
+        power (full power for an on/off burner); when the controller switched to off, or holds hot-water mode after the
+        tank reached its aim (requested ratio 0), it burns out at its minimal power, a twelfth of its maximal one. A
+        burner out for less than its minimum pause stays out. Out, no circuit moves water and no fuel is burnt, except that a space-heating circuit on the
         distribution system's flow (``pumps_space_heating_loop`` false) carries that flow at its return, and a burner
         held lit sends its heat into that flow; with no flow it does not fire (:meth:`fired_on_distribution_flow`). The decision reads only this
         step's inputs and the burner's state committed at the end of the previous step, so every pass of a step decides
@@ -1076,14 +1076,12 @@ class GenericBoiler(PhysicsComponent):
         actual_ratios = {name: requested_ratios.get(name, 0.0) for name in ("hot_water", "space_heating")}
         held_lit = burner_is_lit and not asked_to_burn
         if held_lit:
-            # held lit by the minimum firing time: the whole step to the space-heating buffer at the pump's largest flow
-            firings = {
-                "space_heating": self.whole_step_firing(
-                    stsv, fired=self.space_heating_circuit, control_signal=control_signal, lift_in_kelvin=0.0
-                )
-            }
+            # held lit by the minimum firing time: the whole step to the space-heating buffer at the pump's largest flow;
+            # only space heating itself keeps its commanded signal, while OFF or an idle DHW hold burns out at minimal power
+            held_signal = control_signal if fired is self.space_heating_circuit else 0.0
+            firings = {"space_heating": self.whole_step_firing(stsv, fired=self.space_heating_circuit, control_signal=held_signal, lift_in_kelvin=0.0)}
             actual_ratios = {"hot_water": 0.0, "space_heating": 1.0}
-            commanded_signals = {"space_heating": control_signal}
+            commanded_signals = {"space_heating": held_signal}
         elif asked_to_burn and not burner_is_lit:
             # held out by the minimum pause
             firings = {}
@@ -1970,12 +1968,12 @@ class GenericBoilerControllerState(NamedTuple):
     mode: HeatingMode
     #: Where a hot-water charge stands against its maximum priority time (:class:`HotWaterPriorityLimit`).
     hot_water_priority_timer: HotWaterPriorityTimer
-    #: The step the burner was last switched on, from which the minimum running time counts. Nothing sets it yet: the
-    #: controller this one replaces never switched its old state on or off, so it stays at 0 and the minimum times act
-    #: only at the start of a run. Kept as it was so that this change moves only the forced steps.
-    activation_timestep: int
-    #: The step the burner was last switched off, from which the minimum resting time counts; 0 for the same reason.
-    deactivation_timestep: int
+    #: The step the controller last switched from OFF to an active mode, from which the minimum running time counts;
+    #: None before the first switch-on so startup is not falsely locked.
+    activation_timestep: Optional[int]
+    #: The step the controller last switched from an active mode to OFF, from which the minimum resting time counts;
+    #: None before the first switch-off so startup is not falsely locked out.
+    deactivation_timestep: Optional[int]
     #: The control signal to the boiler: the fraction of its maximal thermal power, from 0 to 1.
     control_signal: float
     #: The lift the boiler is asked for, in K.
@@ -2394,8 +2392,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         return GenericBoilerControllerState(
             mode=HeatingMode.OFF,
             hot_water_priority_timer=HotWaterPriorityTimer(),
-            activation_timestep=0,
-            deactivation_timestep=0,
+            activation_timestep=None,
+            deactivation_timestep=None,
             control_signal=0.0,
             temperature_delta_in_kelvin=0.0,
             requested_part_load_ratio_dhw=0.0,
@@ -2522,8 +2520,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         return GenericBoilerControllerState(
             mode=mode,
             hot_water_priority_timer=timer,
-            activation_timestep=state.activation_timestep,
-            deactivation_timestep=state.deactivation_timestep,
+            activation_timestep=timestep if state.mode == HeatingMode.OFF and mode != HeatingMode.OFF else state.activation_timestep,
+            deactivation_timestep=timestep if state.mode != HeatingMode.OFF and mode == HeatingMode.OFF else state.deactivation_timestep,
             control_signal=control_signal,
             temperature_delta_in_kelvin=temperature_delta_in_kelvin,
             requested_part_load_ratio_dhw=requested_hot_water_ratio,
@@ -2729,9 +2727,11 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         """Return the operating mode of the step and the hot-water priority timer at its end.
 
         The diverter valve picks the mode from the two stores' start temperatures and the mode at the start of the
-        step; the hot-water priority limit may hand a hot-water step to space heating; the minimum running and resting
-        times may hold the mode at the start of the step. For example, a controller that was off, with the buffer at
-        40 °C below a 55 °C supply temperature and the tank at its aim, returns space heating.
+        step; the minimum running and resting times may hold the mode at the start of the step; the hot-water priority
+        limit may then hand a hot-water step to space heating (both active modes, so minimum runtime stays satisfied,
+        and a step held OFF by minimum resting time never advances the priority timer). For example, a controller that
+        was off, with the buffer at 40 °C below a 55 °C supply temperature and the tank at its aim, returns space
+        heating.
 
         Args:
             state: The state at the start of the step.
@@ -2759,7 +2759,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
             parallel_space_heating_and_dhw_option=False,
         )
-        mode, timer = self.limit_hot_water_priority(
+        requested_mode = self.enforce_minimum_run_and_idle_times(state, requested_mode, timestep)
+        return self.limit_hot_water_priority(
             timer,
             requested_mode=requested_mode,
             space_heating_requested=DiverterValve.space_heating_needed(
@@ -2769,7 +2770,6 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
                 hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
             ),
         )
-        return self.enforce_minimum_run_and_idle_times(state, mode, timestep), timer
 
     def burner_command(
         self,
@@ -2865,7 +2865,9 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         """Return ``mode``, or the mode at the start of the step while a minimum running or resting time holds it.
 
         A burner that ran keeps running until :attr:`minimum_runtime_in_timesteps` after its activation; one that was
-        off stays off until :attr:`minimum_resting_time_in_timesteps` after its deactivation.
+        off stays off until :attr:`minimum_resting_time_in_timesteps` after its deactivation. Mode switches between
+        active heating modes are not blocked, and ``None`` switching steps before the first transition impose no
+        startup lockout.
 
         Args:
             state: The state at the start of the step, with its mode and its switching steps.
@@ -2875,20 +2877,12 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         Returns:
             The mode of the step.
         """
-        if (
-            state.mode != HeatingMode.OFF
-            and state.activation_timestep + self.minimum_runtime_in_timesteps > timestep
-            and mode == HeatingMode.OFF
-        ):
-            # mandatory on, minimum runtime not reached
-            return state.mode
-        if (
-            state.mode == HeatingMode.OFF
-            and state.deactivation_timestep + self.minimum_resting_time_in_timesteps > timestep
-            and mode != HeatingMode.OFF
-        ):
-            # mandatory off, minimum resting time not reached
-            return HeatingMode.OFF
+        if state.mode != HeatingMode.OFF and mode == HeatingMode.OFF:
+            if state.activation_timestep is not None and state.activation_timestep + self.minimum_runtime_in_timesteps > timestep:
+                return state.mode
+        if state.mode == HeatingMode.OFF and mode != HeatingMode.OFF:
+            if state.deactivation_timestep is not None and state.deactivation_timestep + self.minimum_resting_time_in_timesteps > timestep:
+                return HeatingMode.OFF
         return mode
 
     def modulate_power(

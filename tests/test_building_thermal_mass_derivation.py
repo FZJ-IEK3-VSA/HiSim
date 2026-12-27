@@ -31,7 +31,6 @@ from hisim.components.building import (
 )
 from hisim.simulationparameters import SimulationParameters
 
-
 #: Worked geometry and areal heat capacities of a lightweight 8 m x 6 m x 2.7 m test cell (ASHRAE 140 Case 600 geometry).
 CASE_600_WALL_KAPPA_IN_JOULE_PER_M2_PER_KELVIN = 9_576.0
 CASE_600_ROOF_KAPPA_IN_JOULE_PER_M2_PER_KELVIN = 7_980.0

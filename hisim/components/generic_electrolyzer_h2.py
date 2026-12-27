@@ -783,10 +783,7 @@ class Electrolyzer(cp.PhysicsComponent):
         pass
 
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Simulate the component."""
-        if force_convergence:
-            return
-
+        """Calculate the step from the inputs and the state at its start, in forced passes too."""
         # get provided electricity
         p_el = stsv.get_input_value(self.load_input)
 

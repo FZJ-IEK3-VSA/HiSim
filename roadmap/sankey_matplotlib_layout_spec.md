@@ -255,7 +255,7 @@ Into `energy_sankeys/` of the result directory, beside the plotly files:
 |---|---|
 | `overall.png` | the figure at 30 px per canvas unit (§6.5), so its width follows the canvas: about 2,400 to 2,900 px for a full-year building-sizer system, 1,300 to 2,400 px for a week; white background |
 | `overall.pdf`, `overall.svg` | the same figure as vector graphics (the SVG keeps text as text); D18 |
-| `overall.layout.json` | the computed layout: the `matplotlib.sankey` parameters of every sub-diagram (§6.5) in the order added, every connector's route points, every label's position and its data source (§7.2), the scale, the canvas, the pins applied, the rounds the search took. The determinism test compares this file (§9.3), and a person starts a pin file from it |
+| `overall.layout.json` | the computed layout: the `matplotlib.sankey` parameters of every sub-diagram (§6.5) in the order added, every connector's route points, every label's position and its data source (§7.2), the scale, the canvas, the pins applied, the rounds the search took, the warnings of the box (§8.2). The determinism test compares this file (§9.3), and a person starts a pin file from it |
 | `overall.layout_error.json` | only when the layout has a fault (§6.12): `{"faults": [...], "overlaps": [...]}`, each fault a sentence starting with its kind (`overlap: 2 overlaps left`, `route: no clear route for link ...`, `layout: ...`, `error: the figure could not be drawn: ...`), each overlap left as `<kind> <first> <> <second>`; the layout as far as it got is in `overall.layout.json`. A clean redraw deletes a stale one. The golden check reads this file (§9.5) |
 
 Only the `overall` view is drawn in v1 (D17). The per-carrier views stay plotly HTML (D13); a per-carrier
@@ -336,18 +336,25 @@ One entry per fluid loop the balance resolved (`DeclaredPorts.add_loops`), keyed
 Definitions, each a static function of `LoopStatistics` in a new module
 `hisim/postprocessing/energy_balance/statistics.py`, each with direct tests on arrays of a few steps:
 
+- Heating and cooling steps are kept apart. A step cools when the supplier takes more heat out of the water than the
+  balance's noise, 1 W (`DeclaredPorts.cooling_steps_of`), the same steps the balance books as `COOLING`. "Flow" in
+  the step counts, the means and the percentile below is the ṁ of the steps that do not cool.
+- `cooling`: present when the loop has a cooling step, for example when a heat pump defrosts and takes heat out of its
+  buffer: `steps_with_flow`, `hours_with_flow`, the two flow-weighted means and `supply_p01_flow_weighted_in_celsius`,
+  the 1st percentile of the supply, all over the cooling steps.
 - `steps_with_flow`: the steps with ṁ > `FLOW_THRESHOLD_IN_KG_PER_SECOND` (1e-9); `hours_with_flow` =
   steps × seconds per step / 3600.
 - `supply_mean_flow_weighted_in_celsius`, `return_mean_flow_weighted_in_celsius`: Σ ṁ·T / Σ ṁ over the steps with
-  flow. A loop without a step with flow has `null` in every temperature field and 0 steps.
+  flow. A loop without a step with flow has `null` in every temperature field and 0 steps; one that only cools has 0
+  steps and `null` in these means and the percentile.
 - `supply_p99_flow_weighted_in_celsius`: the 99th percentile of the supply temperature over the steps with flow,
   each step weighted by its ṁ: sort the supply values, take the cumulative weight divided by the total weight,
   interpolate the temperature at 0.99 (`numpy.interp`, as the prototype's `weighted_percentile`).
 - `supply_mean_time_average_in_celsius`: the plain mean of the supply column over all steps, kept so a reader sees
   why the KPI "Mean flow temperature" differs.
 - `design_supply_limit_in_celsius`, `design_limit_source` and `hours_above_design_supply`: present when the
-  receiving end declares a design supply temperature; the hours with flow in which the supply exceeds it. The heat
-  distribution system declares it: `FluidLoop` (`hisim/energy_port.py`) gains an optional
+  receiving end declares a design supply temperature; the hours with flow, in either direction, in which the supply
+  exceeds it. The heat distribution system declares it: `FluidLoop` (`hisim/energy_port.py`) gains an optional
   `design_supply_temperature_in_celsius` with its `design_limit_source`, which only a receiving end
   (`supplies=False`) may declare. `HeatDistribution` sets it from its emitter law's design point,
   `EmitterDesign.at(heating_system, configured design supply, configured design return)`
@@ -486,12 +493,12 @@ compass directions of the page.
 | `FUEL_METER` | E | – (root): the supply boundary flow takes the tail (W) | – | tail (W) | to its generator: head (E), to a further consumer S (rule 11), a second flow to the same generator S, farthest from the trunk (rule 7) | – | – | – |
 | `PV` | E | – (root): the cut takes the tail (W), flat | – | tail (W) | to the meter: head (E), from above the meter S (rule 10); inverter heat to the rooms: S, from above the meter N (rule 15) | – | (cut) | – |
 | `GENERATOR` | E | tail (W), N as a further consumer of a fuel meter (rule 11); a second input from the same source: S, farthest from the trunk (rule 7) | – | `AMBIENT_HEAT`, `SOLAR`: S | `SPACE_HEATING_HEAT` to the chain's next node: head (E); `DOMESTIC_HOT_WATER_HEAT`: N | – | S | S |
-| `BUFFER`, `DISTRIBUTION` | E | tail (W) | a second heat source (collector): S | – | chain successor: head (E) | – | N; residual: S | S |
-| `BUILDING` | E | tail (W) | `ROOM_HEAT` from `HOUSEHOLD`: S | `SOLAR`: N | `COOLING` to a `COOLER`: head (E) | – | by rank: largest head (E), second N, third and further S | S |
-| `HOT_WATER_TANK` | E | S (from the generator below) | a second heat source (collector): tail (W) | – | – | taps: head (E); not delivered (§8.1): N | N | N (released: an input from N; stored: an output to N) |
+| `BUFFER`, `DISTRIBUTION` | E | tail (W) | a second heat source (collector): S | – | chain successor: head (E); a buffer's heat to the rooms: N | – | N; residual: S | S |
+| `BUILDING` | E | tail (W) | `ROOM_HEAT` from `HOUSEHOLD`, `PV`, `ELECTRIC_STORAGE`: S, from `HOT_WATER_TANK`, `BUFFER`: N | `SOLAR`: N | `COOLING` to a `COOLER`: head (E) | – | by rank: largest head (E), second N, third and further S | S |
+| `HOT_WATER_TANK` | E | S (from the generator below) | a second heat source (collector): tail (W) | – | heat to the rooms: S | taps: head (E); not delivered (§8.1): N | N | N (released: an input from N; stored: an output to N) |
 | `SOLAR_COLLECTOR` | E | – (root): sun takes the tail (W) | pump electricity: S | tail (W) | heat: head (E) | – | N | – |
 | `HOUSEHOLD` | E | N (lateral), from the meter above; on the chain (air-conditioner twin): tail (W) | – | body heat: S | heat to the building (two flows): head (E) | – | appliance electricity not released: S | – |
-| `ELECTRIC_STORAGE` | S | tail (N) | – | – | discharge (back to the meter's S side): W | – | by rank: largest E, the rest head (S) | W |
+| `ELECTRIC_STORAGE` | S | tail (N) | – | – | discharge (back to the meter's S side): W; inverter heat to the rooms: E | – | by rank: largest E, the rest head (S) | W |
 | `VEHICLE_STORAGE` | S | tail (N) | – | – | to the vehicle: head (S) | – | E | W |
 | `VEHICLE` | E | N (lateral), from the storage above | – | – | – | driving: head (E) | S | – |
 | `COOLER` | E | tail (W) | electricity: N | – | – | to the ambient sink: head (E) | S | – |
@@ -571,6 +578,11 @@ Context rules, applied after the table:
 15. **The inverter heat to the rooms of the PV system in front of the meter leaves to the south**, not at the head: there
    it would be enclosed between the PV system and the meter and find no route (`Orientation.context_rule`). A PV system
    above the meter sends it north, as its losses, because the band to the meter takes its south side (rule 10).
+16. **The waste heat into the building nests by its source** (`ParameterBuilder.SLOT_RANK`): the source whose band runs
+   outside the others enters nearest the trunk, whatever the values. From below that is the `PV`, then the battery, then
+   the `HOUSEHOLD`; from above the `HOT_WATER_TANK`, then the `BUFFER`. Example: a PV system's 7 kWh run below the battery's
+   and the household's bands and enter the building beyond theirs; placed farthest from the trunk, the household's
+   band would close their way.
 
 **Sides into orientations and list order.** A side becomes the library's orientation through the frame: for a
 sub-diagram with axis `a`, a flow on the tail or head has orientation 0; a flow on the page side `up(a)` has
@@ -668,8 +680,8 @@ unconnected root sits at the origin until moved. Placement is therefore an itera
 4. **Repair**, one deterministic move per finding, applied in this order within a round, then back to step 2:
    - a label on a label or a band: the label's next candidate (§6.8), no rebuild needed;
    - a label on a connector: no move; the next round routes around the label, which is an obstacle (§6.7 rule 7);
-     unless the connector is *cornered* (blind, and both its ends in the chain's tree, which never slides): the
-     label's branch then grows past it (a summer week's body heat to the building beside the household's appliance
+     unless the connector is *cornered* (blind, and both its ends in the chain's tree, which never slides, or still
+     blind after the further tree it belongs to has slid): the label's branch then grows past it (a summer week's body heat to the building beside the household's appliance
      loss, `Repair.cornered`);
    - the label of a parallel connector squeezed between it and a band (two seconds into one child, the heat pump's
      heating-rod and hot-water electricity): the outer second, routed first because it is wider, gets a longer stub,
@@ -692,7 +704,8 @@ unconnected root sits at the origin until moved. Placement is therefore an itera
      (0.5 u) along its quadrant's direction, the **source's** further tree first (the electricity meter's tree below
      the chain opens the corridor for the solar pump's electricity; sliding the collector up, the target's tree,
      made it worse; finding of the second try);
-   - a title wider than its trunk: the trunk length grows to fit (the title is wrapped to two lines first when it is
+   - a title wider than its trunk: the trunk length grows to fit, or, for a vertical trunk below a horizontal one, the
+     length of the horizontal one, along which the title runs (the title is wrapped to two lines first when it is
      wider than 2 × `MAX_TITLE_WIDTH`, 6 u).
    The flow order along a side is not a search move: it is fixed by §6.4 (the prototype's hand orderings all
    follow those rules). Siblings under the meter are staggered only when their bands overlap; the hand layouts
@@ -789,7 +802,8 @@ in the trunk length (§6.5) and its box is an obstacle, so the search never has 
   (`textwrap` at 18 characters);
 - tree connection: inside the band (white, bold) when the band is at least 1.1 line heights wide; else above the
   band at its middle, below it, at its quarter points;
-- connector: above, below, left or right of each segment's middle, from the longest segment to the shortest;
+- connector: above, below, left or right of each segment's middle, from the longest segment to the shortest; the same
+  with the name wrapped;
 - title and note block: fixed (no candidates); a title wider than `MAX_TITLE_WIDTH` is wrapped to two lines before
   the trunk length is computed.
 

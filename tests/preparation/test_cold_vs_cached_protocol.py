@@ -39,7 +39,7 @@ from hisim.components.building import Building, BuildingConfig, solar_gains
 from hisim.components.building.preparation import SolarGainSeries, SolarGainsStep
 from hisim.components.car_driving import CarDriving, CarDrivingConfig, CarDrivingSeries, CarDrivingStep
 from hisim.components.generic_car_profile import CarProfileInputs
-from hisim.components.generic_pv_system import PVSystem, PVSystemConfig, PvSeriesColumn, calculation as pv_calculation
+from hisim.components.generic_pv_system import PvSeriesColumn, PVSystem, PVSystemConfig, calculation as pv_calculation
 from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep
 from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHousehold, LpgHouseholdConfig
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
@@ -98,6 +98,14 @@ class AwkwardFloat64:
 class ProtocolFixtures:
     """Deterministic inputs and stand-ins for running the cold-versus-cached protocol quickly in ``base``."""
 
+    #: The kinds of prepared series that lie in the disk cache.
+    DISK_CACHED_KINDS: ClassVar[Tuple[PreparedKind, ...]] = (
+        PreparedKind.LPG_HOUSEHOLD_RESULT,
+        PreparedKind.WEATHER_SERIES,
+        PreparedKind.PV_POWER_RATIO_SERIES,
+        PreparedKind.BUILDING_SOLAR_GAIN_SERIES,
+        PreparedKind.CAR_DRIVING_SERIES,
+    )
     #: Car name used across the car driving and LPG household fixtures.
     CAR_NAME: ClassVar[str] = "Car 1, 22kW Charging Power, avg. Speed 30 km/h"
     #: Two days of minute resolution, covering a one-day run from 1 January 2021 on standard time.
@@ -112,7 +120,7 @@ class ProtocolFixtures:
             seconds_per_timestep=seconds_per_timestep,
             result_directory=str(cache_directory.parent / "results"),
             post_processing_options=[],
-            cache_dir_path=str(cache_directory),
+            cache_directories=[str(cache_directory)],
             lpg_source=LpgSourceKind.LOCAL_PYLPG,
         )
         return parameters
@@ -283,18 +291,9 @@ def _fail_if_called(name: str) -> Callable[..., Any]:
     return _raise
 
 
-DISK_CACHED_KINDS: Tuple[PreparedKind, ...] = (
-    PreparedKind.LPG_HOUSEHOLD_RESULT,
-    PreparedKind.WEATHER_SERIES,
-    PreparedKind.PV_POWER_RATIO_SERIES,
-    PreparedKind.BUILDING_SOLAR_GAIN_SERIES,
-    PreparedKind.CAR_DRIVING_SERIES,
-)
-
-
 def test_every_prepared_kind_and_solar_thermal_status_are_accounted_for() -> None:
     """Catches a new disk-cached kind added without protocol coverage, or solar thermal regaining a disk cache."""
-    assert set(PreparedKind) == {*DISK_CACHED_KINDS, PreparedKind.HOUSEHOLD_RUN_SERIES}
+    assert set(PreparedKind) == {*ProtocolFixtures.DISK_CACHED_KINDS, PreparedKind.HOUSEHOLD_RUN_SERIES}
 
     config_classes = {
         PreparedKind.LPG_HOUSEHOLD_RESULT: LpgHouseholdConfig,
@@ -314,7 +313,7 @@ def test_every_prepared_kind_and_solar_thermal_status_are_accounted_for() -> Non
     assert not PreparationStep.steps_of(SolarThermalSystemConfig)
 
 
-@pytest.mark.parametrize("kind", DISK_CACHED_KINDS, ids=lambda kind: kind.value)
+@pytest.mark.parametrize("kind", ProtocolFixtures.DISK_CACHED_KINDS, ids=lambda kind: kind.value)
 def test_cold_and_cached_runs_agree_bit_for_bit_for_every_disk_cached_kind(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: PreparedKind
 ) -> None:
@@ -465,7 +464,7 @@ def test_cold_and_cached_runs_agree_bit_for_bit_for_every_disk_cached_kind(
         assert_arrays_bit_identical(getattr(cold_run_series, field_name), getattr(warm_run_series, field_name), field_name)
 
 
-@pytest.mark.parametrize("kind", DISK_CACHED_KINDS, ids=lambda kind: kind.value)
+@pytest.mark.parametrize("kind", ProtocolFixtures.DISK_CACHED_KINDS, ids=lambda kind: kind.value)
 def test_awkward_float64_values_round_trip_bit_identically_through_every_codec(
     tmp_path: pathlib.Path, kind: PreparedKind
 ) -> None:
@@ -581,7 +580,7 @@ def test_awkward_float64_values_round_trip_bit_identically_through_every_codec(
     assert_lpg_results_bit_identical(lpg_in, lpg_out)
 
 
-@pytest.mark.parametrize("kind", DISK_CACHED_KINDS, ids=lambda kind: kind.value)
+@pytest.mark.parametrize("kind", ProtocolFixtures.DISK_CACHED_KINDS, ids=lambda kind: kind.value)
 def test_tampered_metadata_forces_recomputation_for_every_disk_cached_kind(
     tmp_path: pathlib.Path, kind: PreparedKind
 ) -> None:

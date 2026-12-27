@@ -96,6 +96,7 @@ port_names:
   PVSystem.HeatLossInWatt: "Inverter loss"
   Battery.HeatLossInWatt: "Battery losses"
   SimpleHotWaterStorage.HeatLossInWatt: "Standby loss"
+  StratifiedHotWaterStorage.HeatLossInWatt: "Standby loss"
   SimpleDHWStorage.HeatLossInWatt: "Standby loss"
   StratifiedDHWStorage.HeatLossInWatt: "Standby loss"
   ConversionLossInWatt: "Conversion loss"

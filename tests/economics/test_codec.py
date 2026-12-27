@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pytest
-from pydantic import create_model
 
 from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.cost_errors import CostDataError
@@ -21,7 +20,6 @@ from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.__main__ import main
 from hisim.economics.codec import (
     DataclassCodec,
-    EconomicsCodecModel,
     EnumSpelling,
     FiniteFloat,
     PerSlotSpec,
@@ -29,6 +27,7 @@ from hisim.economics.codec import (
     StrictInt,
     UncertainField,
     contract_field,
+    file_model,
     parse_enum,
     require_schema_version,
     validated,
@@ -123,7 +122,7 @@ class TestSchemaVersion:
 class TestFieldTypes:
     """The types a single field is read and written with."""
 
-    MODEL = create_model("Sample", __base__=EconomicsCodecModel, number=(FiniteFloat, 0.0), whole=(StrictInt, 0), amount=(UncertainField, UncertainValue.exact(0.0)))
+    MODEL = file_model("Sample", number=(FiniteFloat, 0.0), whole=(StrictInt, 0), amount=(UncertainField, UncertainValue.exact(0.0)))
 
     @pytest.mark.parametrize(
         "raw, message",
@@ -174,7 +173,7 @@ class TestFieldTypes:
     )
     def test_a_contract_record_names_its_fault_with_a_path(self, raw: Any, message: str) -> None:
         """Its own reader raises a bare KeyError for a missing key."""
-        model = create_model("Holder", __base__=EconomicsCodecModel, tag=(contract_field(LoopTag), ...))
+        model = file_model("Holder", tag=(contract_field(LoopTag), ...))
         tag = LoopTag("Boiler", "sh", EnergyBalanceCarrier.SPACE_HEATING_HEAT, supplies=True)
         assert validated(model, {"tag": tag.to_json()}, "holder").model_dump(mode="json") == {"tag": tag.to_json()}
         with pytest.raises(CostDataError, match=f"holder: {message}"):

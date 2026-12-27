@@ -106,9 +106,11 @@ class SizingRecordEntry:
     name the ingredients but not what they were. A source is the qualified
     ``"<provider>.<fact>"`` when the fact engine bound the fact to a named provider, the
     bare fact name when the config was resolved against a hand-built context, and
-    ``"self.<field>"`` for a sibling field of the same config. ``law`` is the law's exact
-    spelling (``"1.1 * Size.HEATING_LOAD_IN_WATT"``) and ``sentence`` the same law for a reader
-    who does not know the code (``"1.1 * building heating load (W)"``).
+    ``"self.<field>"`` for a sibling field of the same config. ``law`` is the law's
+    spelling in the code (``"1.1 * Size.HEATING_LOAD_IN_WATT"``) and ``sentence`` the same law for
+    a reader who does not know the code (``"1.1 * building heating load (W)"``). A law written as a
+    function has its description for both, and a field of the same configuration stands in the
+    sentence under its field name.
     """
 
     field: str

@@ -39,13 +39,12 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
-from typing import ClassVar, FrozenSet, Iterable, List, Optional, Protocol, Tuple, Union, runtime_checkable
+from typing import ClassVar, FrozenSet, Iterable, List, Optional, Protocol, Tuple, Union
 
 from hisim import loadtypes as lt
 from hisim.config.names import NameSyntax
 
 
-@runtime_checkable
 class ChannelEnergyPort(Protocol):
     """Structural view of an energy port declared on a dynamic connection channel.
 
@@ -62,7 +61,6 @@ class ChannelEnergyPort(Protocol):
         """Energy carrier the port books."""
 
 
-@runtime_checkable
 class FeedSourceComponent(Protocol):
     """Structural view of the participant component a resolved dynamic feed measures.
 
@@ -75,7 +73,6 @@ class FeedSourceComponent(Protocol):
         """Runtime name of the participant component."""
 
 
-@runtime_checkable
 class FeedSourcePort(Protocol):
     """Structural view of the participant output port a resolved dynamic feed reads.
 

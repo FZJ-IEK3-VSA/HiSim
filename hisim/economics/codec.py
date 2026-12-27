@@ -87,22 +87,11 @@ def require_schema_version(raw: Any, *, expected: int, source: str) -> None:
         CostDataError: If `raw` is not a mapping, lacks ``schema_version``, or carries any value other than `expected`
             (booleans and strings are refused).
     """
-    if not isinstance(raw, Mapping):
+    found = raw.get(SchemaVersions.KEY) if isinstance(raw, Mapping) else None
+    if not isinstance(found, int) or isinstance(found, bool) or found != expected:
         raise CostDataError(
-            f"{source}: expected a JSON object with {SchemaVersions.KEY} {expected}, got {type(raw).__name__}. "
-            "Re-run the economic evaluation to regenerate the stored results."
-        )
-    key = SchemaVersions.KEY
-    if key not in raw:
-        raise CostDataError(
-            f"{source}: missing {key!r} (pre-versioned file); this engine reads {key} {expected}. "
-            "Re-run the economic evaluation to regenerate the stored results."
-        )
-    version = raw[key]
-    if not isinstance(version, int) or isinstance(version, bool) or version != expected:
-        raise CostDataError(
-            f"{source}: unsupported {key} {version!r} (this engine reads {key} {expected}). "
-            "Re-run the economic evaluation to regenerate the stored results."
+            f"{source}: {SchemaVersions.KEY} is {found!r}, this HiSim reads {expected}. An older HiSim writes none. Run the simulation "
+            f"again; `python -m hisim.economics evaluate <directory> --parameters <file>` is enough if the economic_inputs.json there states {expected}."
         )
 
 

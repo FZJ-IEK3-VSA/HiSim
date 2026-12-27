@@ -110,6 +110,7 @@ from hisim.energy_system.errors import (
     EnergySystemErrorId,
     EnergySystemFormatError,
     EnergySystemRecordError,
+    EnergySystemRuleError,
     EnergySystemSizingError,
     EnergySystemWiringError,
 )
@@ -149,6 +150,7 @@ __all__ = [
     "EnergySystemFormatError",
     "EnergySystemReader",
     "EnergySystemRecordError",
+    "EnergySystemRuleError",
     "EnergySystemSizingError",
     "EnergySystemWiringError",
     "ExpansionRecord",

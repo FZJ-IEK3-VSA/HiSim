@@ -26,7 +26,7 @@ from hisim.energy_system.address_table import AddressTable
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.entries import EntryReader
-from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
+from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError, EnergySystemRuleError
 from hisim.energy_system.imports_reader import ImportsReader
 from hisim.energy_system.model import EnergySystemFile, Group, Variant, VariantOption
 from hisim.energy_system.names import NameRules
@@ -318,7 +318,8 @@ def load_energy_system(source: Union[str, Path]) -> EnergySystemFile:
         EnergySystemFormatError: On the first problem the reader finds, naming the offending
             element and, where a closed set of valid values exists, listing it.
         EnergySystemStructureError: Listing every fault of the structural rules, a format error as well.
-        SetupRuleViolation: Listing every fault of the ``LOAD`` rules the file's kind runs.
+        EnergySystemRuleError: Listing every fault of the ``LOAD`` rules when they do not belong to one
+            catalogue family; every refusal from this function is an :class:`~hisim.energy_system.errors.EnergySystemError`.
     """
     document, origin = RawDocument.read(source)
     model = EnergySystemReader.build(document, origin)
@@ -343,9 +344,11 @@ def run_load_rules(model: EnergySystemFile, document: Mapping[str, Any], file: O
 
     Raises:
         EnergySystemStructureError: Listing every fault of the structural rules.
-        SetupRuleViolation: Listing every fault of the ``LOAD`` rules the file's kind runs.
+        EnergySystemRuleError: Listing every fault of the ``LOAD`` rules when they do not belong to one
+            catalogue family; every refusal from this function is an :class:`~hisim.energy_system.errors.EnergySystemError`.
     """
-    SetupRuleRegistry.collect().run(RuleStage.LOAD, LoadedDocument(model=model, document=document, file=file), model.setup_kind)
+    with EnergySystemRuleError.wrapping_violations():
+        SetupRuleRegistry.collect().run(RuleStage.LOAD, LoadedDocument(model=model, document=document, file=file), model.setup_kind)
 
 
 def parse_energy_system(source: Union[str, Path]) -> EnergySystemFile:

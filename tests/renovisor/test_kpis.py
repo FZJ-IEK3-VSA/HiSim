@@ -780,6 +780,34 @@ def test_a_realized_record_that_does_not_load_is_read_as_the_loaders_error(tmp_p
     assert "EF-12" in reading.unread_reason
 
 
+def test_a_realized_record_refused_by_a_rule_violation_is_read_as_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A plain SetupRuleViolation wrapped as EnergySystemRuleError is caught without importing setup_rules."""
+    from hisim.setup_rules.kinds import SetupKind
+    from hisim.setup_rules.registry import SetupRuleRegistry
+    from hisim.setup_rules.rule import Fault, RuleStage, SetupRuleViolation
+
+    (tmp_path / RealizedRecord.FILE_NAME).write_text(
+        "schema_version: 6\nname: broken\nsetup_kind: demo\ncomponents:\n"
+        "  weather:\n    class: hisim.components.weather.Weather\n    preset: default\n",
+        encoding="utf-8",
+    )
+    fault = Fault(code="XX-01", name="custom-load-rule", stage=RuleStage.LOAD, message="wrapped load refusal")
+
+    def raise_plain(_self: SetupRuleRegistry, _stage: RuleStage, _subject: object, _kind: object) -> None:
+        raise SetupRuleViolation(RuleStage.LOAD, SetupKind.DEMO, [fault], [])
+
+    monkeypatch.setattr(SetupRuleRegistry, "run", raise_plain)
+
+    reading = RealizedRecord.load(tmp_path)
+
+    assert reading.model is None
+    assert reading.unread_reason is not None
+    assert reading.unread_reason.startswith(RealizedRecord.UNREADABLE_REASON.format(error=""))
+    assert "wrapped load refusal" in reading.unread_reason
+
+
 def test_a_generator_without_a_maximal_supply_publishes_the_required_supply_only() -> None:
     """District heating: T_dd stands, the reach and the flag are missing with the substation's name."""
     supply = DesignDaySupply(

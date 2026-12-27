@@ -39,7 +39,7 @@ from hisim.energy_system.assemblies.parameters import SITE, resolve_selection
 from hisim.energy_system.assemblies.record import ImportRecord, InstanceRecord
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
 from hisim.energy_system.assemblies.selection import Observer
-from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
+from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, EnergySystemRuleError, ImportRefusal
 from hisim.energy_system.groups import enabled_component_names
 from hisim.energy_system.imports_model import BindingVerbs, InstanceEntry, PortKind
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile, Group, VariantOption
@@ -204,7 +204,8 @@ class ImportExpander:
             RuntimeError: If a refusal was recorded that no rule refused, which would let the expansion go on from
                 a step it could not finish: a code no assembly rule reads.
         """
-        SetupRuleRegistry.collect().run(RuleStage.BUILD, subject, subject.model.setup_kind)
+        with EnergySystemRuleError.wrapping_violations():
+            SetupRuleRegistry.collect().run(RuleStage.BUILD, subject, subject.model.setup_kind)
         if subject.refusals:
             raise RuntimeError(
                 "the expansion of imports recorded refusals that no assembly rule refused: "

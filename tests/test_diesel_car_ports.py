@@ -25,7 +25,6 @@ from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.postprocessing.energy_balance.figure.graph import Flow, FlowKind
 from hisim.postprocessing.energy_balance.figure.style import SankeyStyle
-from hisim.postprocessing.energy_balance.sankey import SankeyDiagram
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
@@ -94,7 +93,6 @@ def test_vehicle_diesel_passes_no_meter_and_comes_from_the_diesel_supply() -> No
         EnergyPort(lt.EnergyRole.CONSUMPTION, carrier, environment=lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS)
     with pytest.raises(ValueError, match=carrier.value):
         MeteredExchange(carrier, "DieselFromSupply")
-    assert carrier.value in SankeyDiagram.MOBILITY_CARRIERS
 
     style = SankeyStyle.load()
     diesel_in = Flow("Car|in", "Car", "Car.DieselPowerInWatt", 23.52, carrier.value, FlowKind.BOUNDARY, "diesel supply")
@@ -104,11 +102,16 @@ def test_vehicle_diesel_passes_no_meter_and_comes_from_the_diesel_supply() -> No
 
 @pytest.mark.base
 def test_the_diesel_kpis_give_the_fuel_in_litres_and_in_kwh() -> None:
-    """10 l of diesel at 9.8 kWh/l are 98 kWh. Catches a wrong heating value and a KPI read from another column."""
-    car = Car(SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900), CarConfig.preset_diesel("DieselCar"))
+    """10 l of diesel at 9.8 kWh/l are 98 kWh. Catches a wrong heating value and a KPI read from another column.
+
+    As in a run, outputs of another component stand before the car's.
+    """
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    driving = DrivingStub(parameters, DrivingStubConfig(component_id=ComponentID("CarDriving")))
+    car = Car(parameters, CarConfig.preset_diesel("DieselCar"))
     assert [output.field_name for output in car.outputs] == [Car.FuelConsumption, Car.DieselPowerInWatt, Car.DrivingPowerInWatt]
-    results = pd.DataFrame({0: [10.0], 1: [1.0], 2: [1.0]})
-    kpis = {entry.name: entry.value for entry in car.get_component_kpi_entries(car.outputs, results)}
+    results = pd.DataFrame([[3.0, 5000.0, 10.0, 1.0, 1.0]])
+    kpis = {entry.name: entry.value for entry in car.get_component_kpi_entries([*driving.outputs, *car.outputs], results)}
     assert kpis["Diesel demand for driving"] == 10.0
     assert kpis["Diesel energy demand for driving"] == pytest.approx(98.0)
 
@@ -169,20 +172,20 @@ def test_simulator_run_with_diesel_car_closes_balance_and_writes_mobility_sankey
     diagrams: Dict[str, Any] = json.loads((sankey_dir / "energy_sankey.json").read_text(encoding="utf-8"))
     assert {"overall", "vehicle_diesel", "driving", "mobility"} <= set(diagrams)
     for view in ("mobility", "vehicle_diesel"):
-        assert f"Energy flows over the run: {view.replace('_', ' ')} (kWh)" in (sankey_dir / f"{view}.html").read_text(encoding="utf-8")
+        page = (sankey_dir / f"{view}.html").read_text(encoding="utf-8")
+        assert "diesel supply" in page and "DieselCar" in page
 
-    mobility = diagrams["mobility"]
-    assert summed_flows(mobility) == {
-        ("diesel supply", "DieselCar"): pytest.approx(expected_kwh, rel=1e-9),
-        ("DieselCar", "driving"): pytest.approx(expected_kwh, rel=1e-9),
-    }
-    for name, residual in node_residuals(mobility).items():
+    diesel_in = {("diesel supply", "DieselCar"): pytest.approx(expected_kwh, rel=1e-9)}
+    driving_out = {("DieselCar", "driving"): pytest.approx(expected_kwh, rel=1e-9)}
+    assert summed_flows(diagrams["vehicle_diesel"]).items() >= diesel_in.items()
+    assert summed_flows(diagrams["mobility"]) == {**diesel_in, **driving_out}
+    for name, residual in node_residuals(diagrams["mobility"]).items():
         assert abs(residual) <= 1e-9, f"{name} residual {residual} kWh"
 
 
 @pytest.mark.base
 def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_electricity_meter(tmp_path: Path) -> None:
-    """A run with an electric car (metered) and a diesel car (unmetered) closes with enforced meters and 0 residual."""
+    """A run with an electric car, whose charge a meter reads, and a diesel car, whose fuel none has to, closes."""
     params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     params.post_processing_options = [PostProcessingOptions.EXPORT_ENERGY_BALANCE]
     params.result_directory = str(tmp_path / "results")

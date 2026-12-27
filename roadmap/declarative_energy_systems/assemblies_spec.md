@@ -1141,8 +1141,8 @@ Not in v1 as staged (D26): v1 is built as one branch from `main` (§13.1), and t
    link); the composed files `household_{district_heating,electric_heating}_building_sizer.composed.energy_system.yaml`,
    two more rows of `COMPOSED_TWINS`. Their gates have one intended difference, G7: without a buffer there is no swap
    (the gate reads it from the rename map, where no member is the twin's `SimpleHotWaterStorage`). The district
-   heating site states its `HeatDistributionSystem`'s `position_hot_water_storage_in_system: NO_STORAGE_MASS_FLOW_FIX`
-   as a site config line, until hydronic stage D derives the position from the circuit (D25, G8). `DistrictHeating`
+   heating site states its `HeatDistributionSystem`'s `is_behind_buffer: false` as a site config line (D25, G8).
+   `DistrictHeating`
    declares its district-heat `EnergyPort` on the two outputs its meter reads, as `GenericBoiler` declares its fuel
    ports on `EnergyDemandSh` and `EnergyDemandDhw`, instead of on `DistrictHeatDrawn`, which no meter reads: a carrier
    need's outputs must carry the carrier (`EF-7M`). Ground source is not built: no `household_ground_source_*` setup

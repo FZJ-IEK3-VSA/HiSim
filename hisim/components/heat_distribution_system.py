@@ -2,7 +2,6 @@
 
 import math
 from dataclasses import dataclass, field
-from enum import Enum, unique
 from typing import ClassVar, List, NamedTuple, Optional, Tuple
 
 import numpy as np
@@ -28,29 +27,8 @@ from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMe
 from hisim.subcomponents.pumps import ConstantFlowPump
 
 
-@unique
-class PositionHotWaterStorageInSystemSetup(str, Enum):
-    """Set Postion of Hot Water Storage in system setup.
-
-    Every member carries its own name as its value so that a serialized
-    configuration spells the storage position out instead of encoding it as an
-    integer. Only member identity is meaningful; no ordinal is used anywhere.
-
-    PARALLEL:
-    Hot Water Storage is parallel to heatpump and hds, mass flow of heatpump and heat distribution system are independent of each other.
-    Heatpump mass flow is calculated in hp model, hds mass flow is calculated in hds model.
-
-    SERIES:
-    Hot Water Storage in series to hp/hds, mass flow of hds is an input and connected to hp, hot water storage is between output of hds and input of hp
-
-    NO_STORAGE:
-    No Hot Water Storage in system setup for space heating
-    """
-
-    PARALLEL = "PARALLEL"
-    SERIES = "SERIES"
-    NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR = "NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR"
-    NO_STORAGE_MASS_FLOW_FIX = "NO_STORAGE_MASS_FLOW_FIX"
+class NoHeatGeneratorConnectedError(ValueError):
+    """A heat distribution system whose connection to its heat generator or buffer is missing or made by half."""
 
 
 class EmitterLawDidNotConvergeError(ArithmeticError):
@@ -221,14 +199,12 @@ class HeatDistributionConfig(ConfigBase):
     #: Whether the circuit may cool, copied from the heat distribution controller's ``cooling_enabled``. Sizable: left
     #: ``AUTO`` it is the controller's own choice. The system refuses a cooling command (``State`` -1) when it is false.
     cooling_enabled: Sizable[bool] = sized_field(rule=Size.HEAT_DISTRIBUTION_COOLING_ENABLED)
-    position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup = (
-        PositionHotWaterStorageInSystemSetup.PARALLEL
-    )
-    #: Whether the system pumps its distribution loop (D16 of ``roadmap/fluid_loops_spec.md``): True, the default, for
-    #: a system that pumps its design flow, behind a buffer or a substation without a pump; False for one that passes
-    #: on the flow its heat generator pumps. It must agree with ``position_hot_water_storage_in_system`` until that
-    #: field goes (stage 3 of the spec): ``PARALLEL`` and ``NO_STORAGE_MASS_FLOW_FIX`` pump, the other positions do not.
+    #: Whether the system pumps its distribution loop: True, the default, for a system that pumps its design flow,
+    #: behind a buffer or a generator without a pump; False for one that passes on the flow its heat generator pumps.
     pumps_the_distribution_loop: bool = True
+    #: Whether a buffer tank stands in front of the circuit: True, the default, leaves out the water in the circuit's
+    #: pipes, since the buffer is the store; False, for a circuit fed by its generator directly, calculates it.
+    is_behind_buffer: bool = True
 
     @preset
     @classmethod
@@ -276,13 +252,13 @@ class HeatDistribution(cp.PhysicsComponent):
 
     It simulates the heat exchange between heat generator and building.
 
-    Its circuit is the fluid loop ``distribution``, tagged on its four channels in every position: the supply it
+    Its circuit is the fluid loop ``distribution``, tagged on its four channels: the supply it
     reads (``WaterTemperatureInput``), the return it publishes (``WaterTemperatureOutput``), the flow it draws from the
     hot end where it pumps, or passes on where it does not (``WaterMassFlowHDS``), and the flow arriving
     (``WaterMassFlowInput``), which it computes with only where it does not pump (``pumps_the_distribution_loop``).
 
     In the energy balance (complete Sankey spec §5.1, hydronic stage E) the system declares its ports in every
-    position: its end of the fluid loop ``distribution``, which the buffer or the generator supplies, the heat it
+    house: its end of the fluid loop ``distribution``, which the buffer or the generator supplies, the heat it
     delivers to the building while it heats (``HeatDeliveredInWatt``, ``PRODUCTION``, space-heating heat) and the heat it takes from the building
     while its controller cools (``HeatDrawnForCoolingInWatt``, ``CONSUMPTION`` of ``COOLING``): the two directions of
     its signed ``ThermalPowerDelivered``, which the building computes with and which carries no port, since a port
@@ -304,7 +280,7 @@ class HeatDistribution(cp.PhysicsComponent):
     shortfall compare it with the building's ideal heating demand. In a circuit without a pump of its own the valve closes
     the emitters only: the generator's flow goes on past them and mixes with their return.
 
-    Where the circuit has its own pump (``PARALLEL``, ``NO_STORAGE_MASS_FLOW_FIX``) it mixes internally, so a hot
+    Where the circuit has its own pump (``pumps_the_distribution_loop``) it mixes internally, so a hot
     buffer or generator never reaches the emitters. They see at most their design supply plus
     :attr:`SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN` (``T_eff``), whatever the inlet ``T_in`` is. The emitter circuit runs
     its flow ``m_emitter`` at ``T_eff`` and returns ``T_ret``; the circuit draws only
@@ -313,7 +289,7 @@ class HeatDistribution(cp.PhysicsComponent):
     ``m_drawn`` on its fluid loop, ``T_ret`` as the loop's return and ``T_eff`` beside its inlet ``T_in``. Without a
     buffer ``T_ret`` enters the pipe water, whose step mean is the loop's return instead.
 
-    Where the circuit has no pump of its own (``SERIES``, ``NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR``) it cannot
+    Where the circuit has no pump of its own it cannot
     recirculate its return, so it does not mix: its emitters see the inlet, and it passes on the flow its generator
     pumps. A step in which water flows at an inlet above the emitters' maximal supply is refused after it converged
     (:meth:`refuse_an_unmixable_hot_inlet`, owner decision of 2026-12-13).
@@ -416,13 +392,6 @@ class HeatDistribution(cp.PhysicsComponent):
     EMITTER_SHORTFALL_HOURS_KPI: ClassVar[str] = "Hours of emitter heat below the building's ideal heating demand"
     EMITTER_SHORTFALL_ENERGY_KPI: ClassVar[str] = "Energy of emitter heat below the building's ideal heating demand"
 
-    #: The positions in which the heat distribution system pumps its own design flow, because the component at the
-    #: other end of its circuit (a buffer, or a district-heating substation without a pump) moves no water itself.
-    POSITIONS_PUMPING_THE_DESIGN_FLOW: ClassVar[Tuple[PositionHotWaterStorageInSystemSetup, ...]] = (
-        PositionHotWaterStorageInSystemSetup.PARALLEL,
-        PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX,
-    )
-
     # Similar components to connect to:
     # 1. Building
     @utils.measure_execution_time
@@ -458,14 +427,8 @@ class HeatDistribution(cp.PhysicsComponent):
         #: Whether the circuit may cool; a cooling command is refused when it is false.
         self.cooling_enabled: bool = concrete(self.heat_distribution_system_config.cooling_enabled)
 
-        self.position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup = (
-            self.heat_distribution_system_config.position_hot_water_storage_in_system
-        )
         #: Whether the circuit pumps its own design flow; otherwise it reads the flow of its heat generator.
-        self.pumps_its_design_flow: bool = (
-            self.position_hot_water_storage_in_system in self.POSITIONS_PUMPING_THE_DESIGN_FLOW
-        )
-        self.refuse_a_pumping_flag_the_position_contradicts()
+        self.pumps_its_design_flow: bool = self.heat_distribution_system_config.pumps_the_distribution_loop
         self.refuse_a_design_flow_that_moves_no_water()
         #: The type of emitter the circuit feeds; its design point gives the loop's maximal supply temperature.
         self.emitter_type: lt.HeatDistributionSystemType = concrete(self.heat_distribution_system_config.heating_system)
@@ -492,23 +455,22 @@ class HeatDistribution(cp.PhysicsComponent):
             if self.pumps_its_design_flow
             else None
         )
-        #: Whether a space-heating buffer sits upstream of this circuit (``PARALLEL``).
-        self.is_behind_buffer: bool = self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL
+        #: Whether a space-heating buffer stands in front of this circuit.
+        self.is_behind_buffer: bool = self.heat_distribution_system_config.is_behind_buffer
         #: Pipe-water thermal node (capacity and standing free-convection conductance, used when bufferless).
         self.pipe_water_node: PipeWaterNode = PipeWaterNode.for_floor_area(self.absolute_conditioned_floor_area_in_m2)
-        #: The circuit as a fluid loop (complete Sankey spec §5.1), tagged on its four channels in every position.
+        #: The circuit as a fluid loop (complete Sankey spec §5.1), tagged on its four channels.
         #: Its generator end supplies it; it may cool exactly where the
         #: configuration enables cooling (``cooling_enabled``), so one configuration line decides both what the circuit
         #: does and what its loop declares; whether it pumps the loop is ``pumps_the_distribution_loop``. Its design
-        #: supply limit is the emitter law's design supply, which the balance report's loop statistics read in every
-        #: position.
+        #: supply limit is the emitter law's design supply, which the balance report's loop statistics read.
         self.distribution_loop = FluidLoop(
             "distribution",
             carrier=lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT,
             fluid=LoopFluid.WATER,
             supplies=False,
             may_cool=self.cooling_enabled,
-            pumps=self.heat_distribution_system_config.pumps_the_distribution_loop,
+            pumps=self.pumps_its_design_flow,
             design_supply_temperature_in_celsius=self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius,
             design_limit_source=(
                 f"EmitterDesign.at({self.emitter_type.name}, "
@@ -529,12 +491,14 @@ class HeatDistribution(cp.PhysicsComponent):
         self.state_channel: cp.ComponentInput = self.add_input(self.component_name, self.State, lt.LoadTypes.ANY, lt.Units.ANY, True)
         self.valve_opening_channel: cp.ComponentInput = self.add_input(self.component_name, self.ValveOpening, lt.LoadTypes.ANY, lt.Units.FRACTION, True)
 
+        # The connection to the heat generator or buffer, the supply's temperature and flow. Both are declared optional,
+        # and the system refuses a missing or half connection itself (refuse_a_missing_or_half_generator_connection).
         self.water_temperature_input_channel: cp.ComponentInput = self.add_input(
             self.component_name,
             self.WaterTemperatureInput,
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
-            True,
+            False,
             fluid_loop=self.distribution_loop.temperature_in,
         )
 
@@ -553,7 +517,7 @@ class HeatDistribution(cp.PhysicsComponent):
             self.WaterMassFlowInput,
             lt.LoadTypes.WARM_WATER,
             lt.Units.KG_PER_SEC,
-            not self.pumps_its_design_flow,
+            False,
             fluid_loop=self.distribution_loop.flow_in,
         )
 
@@ -690,9 +654,8 @@ class HeatDistribution(cp.PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_heat_distribution_controller())
         self.add_default_connections(self.get_default_connections_from_building())
         self.add_default_connections(self.get_default_connections_from_district_heating())
-        if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL:
-            self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
-            self.add_default_connections(self.get_default_connections_from_stratified_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_stratified_hot_water_storage())
 
     def get_default_connections_from_heat_distribution_controller(
         self,
@@ -749,8 +712,29 @@ class HeatDistribution(cp.PhysicsComponent):
         return connections
 
     def i_prepare_simulation(self) -> None:
-        """Prepare the simulation."""
-        pass
+        """Refuse a circuit without a heat generator or buffer, or with one connected by half, before the first step."""
+        self.refuse_a_missing_or_half_generator_connection()
+
+    def refuse_a_missing_or_half_generator_connection(self) -> None:
+        """Refuse a circuit whose supply is not connected with both its temperature and its flow.
+
+        An input that is not connected reads 0: a circuit without a supply temperature would run on water of 0 °C, and
+        one without the flow could not close its water loop. For example, a boiler's supply temperature connected to
+        ``WaterTemperatureInput`` with ``WaterMassFlowInput`` left open is refused.
+
+        Raises:
+            NoHeatGeneratorConnectedError: If one or both of the two inputs are not connected, naming them.
+        """
+        connection = (self.water_temperature_input_channel, self.water_mass_flow_rate_hp_in_kg_per_second_channel)
+        open_inputs = [channel.field_name for channel in connection if channel.src_object_name is None]
+        if not open_inputs:
+            return
+        found = "is connected to no heat generator" if len(open_inputs) == len(connection) else "is connected to its heat generator by half"
+        raise NoHeatGeneratorConnectedError(
+            f"The heat distribution system '{self.component_name}' {found}: {' and '.join(open_inputs)} not connected. Connect "
+            f"{self.WaterTemperatureInput} and {self.WaterMassFlowInput} to the supply temperature and the mass flow of the same "
+            "buffer or heat generator."
+        )
 
     def i_save_state(self) -> None:
         """Save the current state."""
@@ -774,8 +758,8 @@ class HeatDistribution(cp.PhysicsComponent):
         """Refuse a step in which water flowed through a circuit without its own pump at an inlet above the emitters' cap.
 
         A mixing valve holds the emitters at their maximal supply by recirculating their return, which needs a pump on
-        the emitter side. Where the heat generator pumps the circuit (``SERIES``,
-        ``NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR``) the circuit therefore does not mix, and an inlet above the cap
+        the emitter side. Where the heat generator pumps the circuit
+        (``pumps_the_distribution_loop: false``) the circuit therefore does not mix, and an inlet above the cap
         would reach the emitters. It is checked once per step, on the converged values, so a pass that has not yet
         converged is not refused. For example, a floor heating capped at 40 °C on a heat pump that pumps 0.27 kg/s at
         45 °C through it is refused; the same heat pump at 38 °C, or at 45 °C with no flow, is not. Owner decision of
@@ -786,7 +770,7 @@ class HeatDistribution(cp.PhysicsComponent):
 
         Raises:
             ValueError: If the circuit has no pump of its own, water flowed and the inlet exceeded the cap, naming the
-                position, the temperatures and what to change.
+                temperatures and what to change.
         """
         if (
             self.pump is None
@@ -794,13 +778,13 @@ class HeatDistribution(cp.PhysicsComponent):
             and self.state.water_input_temperature_in_celsius > self.maximal_emitter_supply_temperature_in_celsius
         ):
             raise ValueError(
-                f"{self.component_name}: at position {self.position_hot_water_storage_in_system.value} the heat "
+                f"{self.component_name}: the heat "
                 "distribution system has no pump of its own, so it cannot mix its return into a hot supply, and in "
                 f"timestep {timestep} its emitters would see {self.state.water_input_temperature_in_celsius:.2f} °C, "
                 f"above their maximal supply of {self.maximal_emitter_supply_temperature_in_celsius:.2f} °C (design "
                 f"supply plus {self.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN:.1f} K). Give the circuit its own pump: put a "
-                "buffer in front of it (PARALLEL) or let it pump its design flow (NO_STORAGE_MASS_FLOW_FIX, "
-                "pumps_the_distribution_loop: true); or keep the generator's supply at or below the emitters' maximal "
+                "buffer in front of it or let it pump its design flow "
+                "(pumps_the_distribution_loop: true); or keep the generator's supply at or below the emitters' maximal "
                 "supply."
             )
 
@@ -815,7 +799,7 @@ class HeatDistribution(cp.PhysicsComponent):
         returned the inlet cooled by a hundredth of its difference to the room, so the buffer booked heat into a
         circuit that delivered none to the building.
 
-        Behind a buffer (``PARALLEL``) the circuit publishes this step's heat and temperatures: the buffer sends its
+        Behind a buffer the circuit publishes this step's heat and temperatures: the buffer sends its
         start-of-step temperature as the inlet, the circuit caps it at the emitters' maximal supply, returns that
         effective supply less what the building takes, and both ends book ``m_drawn c (T_in - T_ret)`` from the same
         values. Without a buffer the drawn flow runs through the pipe water
@@ -927,8 +911,9 @@ class HeatDistribution(cp.PhysicsComponent):
         )
 
         actual_ratio = 1.0 if mass_flow_drawn_in_kg_per_second > 0 else 0.0
-        if self.is_behind_buffer and mass_flow_drawn_in_kg_per_second > 0:
-            # the circuit runs the requested ratio its controller commands, rescaled if the valve moved on a buffer floor
+        if self.pump is not None and mass_flow_drawn_in_kg_per_second > 0:
+            # the circuit runs the requested ratio its controller commands, 1 unless the controller reads a buffer,
+            # rescaled if the valve moved on a buffer floor
             actual_ratio = self.part_load_command.requested_ratio_for_draw(
                 stsv,
                 full_power_in_watt=thermal_power_delivered_in_watt,
@@ -980,30 +965,10 @@ class HeatDistribution(cp.PhysicsComponent):
         self.state.mass_flow_drawn_in_kg_per_second = mass_flow_drawn_in_kg_per_second
         self.state.pipe_water_temperature_in_celsius = pipe_end_c
 
-    def refuse_a_pumping_flag_the_position_contradicts(self) -> None:
-        """Refuse a ``pumps_the_distribution_loop`` that disagrees with the position the circuit computes its flow from.
-
-        Until stage 3 of ``roadmap/fluid_loops_spec.md`` the circuit takes its flow from
-        ``position_hot_water_storage_in_system``: ``PARALLEL`` and ``NO_STORAGE_MASS_FLOW_FIX`` pump the design flow,
-        the other positions read their generator's flow. The flag states the same fact for the build's loop walk, so
-        the two must agree. For example, ``SERIES`` with the default ``pumps_the_distribution_loop: true`` is refused.
-
-        Raises:
-            ValueError: If the flag and the position disagree, naming both.
-        """
-        stated = self.heat_distribution_system_config.pumps_the_distribution_loop
-        if stated != self.pumps_its_design_flow:
-            behaviour = "pumps its design flow" if self.pumps_its_design_flow else "runs on the flow its heat generator pumps"
-            raise ValueError(
-                f"{self.component_name}: pumps_the_distribution_loop is {str(stated).lower()}, but at position "
-                f"{self.position_hot_water_storage_in_system.value} the circuit {behaviour}; set "
-                f"pumps_the_distribution_loop: {str(self.pumps_its_design_flow).lower()}."
-            )
-
     def refuse_a_design_flow_that_moves_no_water(self) -> None:
         """Refuse a circuit that pumps its own design flow when that flow is not above 0 kg/s.
 
-        Where the system pumps its own design flow (``PARALLEL`` or ``NO_STORAGE_MASS_FLOW_FIX``), that flow is the
+        Where the system pumps its own design flow (``pumps_the_distribution_loop``), that flow is the
         only water it moves, so a design flow of 0 kg/s would deliver no heat to the building at any valve state. For
         example, a design flow sized from a very small heating load and rounded to two decimals, 0.0049 kg/s, becomes
         0.0 kg/s and is refused here. Where the heat generator moves the water, the design flow is not used and is not
@@ -1016,7 +981,7 @@ class HeatDistribution(cp.PhysicsComponent):
         if self.pumps_its_design_flow and design_flow_in_kg_per_second <= 0:
             raise ValueError(
                 f"{self.component_name}: water_mass_flow_rate_in_kg_per_second is {design_flow_in_kg_per_second} "
-                f"kg/s, but at position {self.position_hot_water_storage_in_system.value} the heat distribution "
+                "kg/s, but the heat distribution "
                 "system pumps this design flow itself, so it must be above 0 kg/s; a circuit without flow delivers "
                 "no heat to the building."
             )

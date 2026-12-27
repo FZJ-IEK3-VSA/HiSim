@@ -19,7 +19,6 @@ from hisim.components.advanced_battery_bslib import Battery, BatteryConfig
 from hisim.components.controller_l1_battery import BatteryController
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig
-from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.simple_water_storage import SimpleWaterStorage
 from hisim.components.sumbuilder import SumBuilderForTwoInputs
@@ -98,10 +97,6 @@ class Tables:
 
     #: The classes that need data no neutral value stands for: a charging station, a file, a tariff; and an abstract class.
     NOT_BUILT: ClassVar[Set[str]] = {"L1Controller", "CSVLoader", "TariffProvider", "SimpleWaterStorage"}
-    #: The two settings the heat distribution accepts only together.
-    FURTHER: ClassVar[Dict[Type[Component], List[str]]] = {
-        HeatDistribution: ["{position_hot_water_storage_in_system: SERIES, pumps_the_distribution_loop: false}"],
-    }
 
     @staticmethod
     def rows(block: str, section: str) -> Dict[str, str]:
@@ -133,7 +128,7 @@ def test_every_port_of_every_built_component_is_in_its_table() -> None:
     faults = []
     for component_class in ComponentSweep.component_classes():
         try:
-            block = Tables.interface(component_class, *Tables.FURTHER.get(component_class, []))
+            block = Tables.interface(component_class)
         except ComponentRecordError:
             assert component_class.__name__ in Tables.NOT_BUILT
             continue

@@ -20,7 +20,7 @@ from hisim import component as cp, loadtypes as lt
 from hisim.components import heat_distribution_system as hds_module
 from hisim.components.building.building import Building
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
-from hisim.components.heat_distribution_system import HeatDistribution, PositionHotWaterStorageInSystemSetup
+from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
 from hisim.config import ComponentID
@@ -38,7 +38,7 @@ from tests.time_resolution_tolerances import RELAXED_TOLERANCES
 @pytest.fixture(name="floor_cap_in_celsius")
 def fixture_floor_cap_in_celsius() -> float:
     """The rig's floor heating's maximal emitter supply, in °C, read from the component: 35 °C design + 5 K."""
-    return float(HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL).hds.maximal_emitter_supply_temperature_in_celsius)
+    return float(HdsRig(True).hds.maximal_emitter_supply_temperature_in_celsius)
 
 
 @pytest.mark.base
@@ -135,7 +135,7 @@ def test_zero_heat_at_a_capped_supply_draws_nothing() -> None:
 @pytest.mark.base
 def test_a_step_with_mixing_caps_the_supply_publishes_the_drawn_flow_and_closes_its_balance() -> None:
     """Catches a component that caps only its KPI, publishes the emitter flow, or books heat on the wrong side."""
-    rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    rig = HdsRig(True)
     cap_in_celsius = rig.hds.maximal_emitter_supply_temperature_in_celsius
     step = rig.step(valve_state=1, supply_in_celsius=50.0, room_in_celsius=20.0)
     outputs = step.outputs
@@ -173,7 +173,7 @@ def test_a_shut_valve_behind_a_hot_inlet_returns_the_capped_supply() -> None:
     return equals it (owner decision of 2026-12-13, V3) and the emitter family's maximal return never exceeds its
     maximal flow temperature.
     """
-    rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    rig = HdsRig(True)
     outputs = rig.step(valve_state=0, supply_in_celsius=50.0, room_in_celsius=20.0).outputs
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 50.0
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == rig.hds.maximal_emitter_supply_temperature_in_celsius
@@ -185,7 +185,7 @@ def test_a_shut_valve_behind_a_hot_inlet_returns_the_capped_supply() -> None:
 @pytest.mark.base
 def test_a_step_below_the_limit_is_bit_identical_to_the_unmixed_law() -> None:
     """Catches a cap, a mixing division or a changed exchange applied when the inlet needs no mixing."""
-    rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    rig = HdsRig(True)
     step = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
     expected = HeatDistribution.exchange_with_the_building(
         emitter_law=rig.hds.emitter_law,
@@ -211,7 +211,7 @@ def test_a_chain_without_a_buffer_publishes_the_drawn_flow_to_its_generator() ->
     the reduced drawn flow in the same step. That flow carries, from the 50 °C inlet to the emitters' return, the heat
     the emitters give, which at 40 °C is more than their rating at 35 °C.
     """
-    rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX)
+    rig = HdsRig(False)
     cap_in_celsius = rig.hds.maximal_emitter_supply_temperature_in_celsius
     step = rig.step(valve_state=1, supply_in_celsius=50.0, room_in_celsius=20.0)
     outputs = step.outputs
@@ -227,7 +227,7 @@ def test_a_chain_without_a_buffer_publishes_the_drawn_flow_to_its_generator() ->
 @pytest.mark.base
 def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_water_node() -> None:
     """Without a buffer, flow, temperatures, delivered heat and pipe-water stored change belong to the same step."""
-    rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX)
+    rig = HdsRig(False)
     shut = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert shut[HeatDistribution.WaterMassFlowHDS] == 0.0
     shut_delivered_wh = shut[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
@@ -259,18 +259,18 @@ def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("position", "expected_hours"),
-    [(PositionHotWaterStorageInSystemSetup.PARALLEL, 0.75), (PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX, 0.25)],
+    ("is_behind_buffer", "expected_hours"),
+    [(True, 0.75), (False, 0.25)],
 )
 def test_a_standing_circuit_without_a_buffer_does_not_count_as_a_supply_below_the_curve(
-    position: PositionHotWaterStorageInSystemSetup, expected_hours: float
+    is_behind_buffer: bool, expected_hours: float
 ) -> None:
     """Catches a generator blamed for a supply it does not make: idle on a standing circuit it publishes its return.
 
     Four quarter hours against a 35 °C curve: 35 °C and 30 °C with flow, then two at 21 °C with the pump standing. A
     buffer at 21 °C is too cold with and without flow.
     """
-    hds = HdsRig(position).hds
+    hds = HdsRig(is_behind_buffer).hds
     outputs = [
         *hds.outputs,
         cp.ComponentOutput("Building", "TheoreticalHeatingDemand", lt.LoadTypes.HEATING, lt.Units.WATT, component_id=ComponentID("Building")),
@@ -297,21 +297,15 @@ def test_a_standing_circuit_without_a_buffer_does_not_count_as_a_supply_below_th
 class NonPumpingRig:
     """A heat distribution system whose heat generator pumps its circuit, on fake inputs, simulated for single steps.
 
-    It serves the positions in which the circuit has no pump of its own (``SERIES``,
-    ``NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR``) and reads its flow at ``WaterMassFlowInput``. The floor heating is
-    the one of :class:`tests.test_heat_distribution_pump.HdsRig`.
+    The circuit has no pump of its own (``pumps_the_distribution_loop: false``) and reads its flow at
+    ``WaterMassFlowInput``. The floor heating is the one of :class:`tests.test_heat_distribution_pump.HdsRig`.
     """
 
-    def __init__(self, position: PositionHotWaterStorageInSystemSetup) -> None:
-        """Build the heat distribution system and its fake sources.
-
-        Args:
-            position: A position in which the heat generator pumps the circuit.
-        """
+    def __init__(self) -> None:
+        """Build the heat distribution system and its fake sources."""
         config = hds_module.HeatDistributionConfig(
             component_id=ComponentID(name="HeatDistributionSystem"),
             water_mass_flow_rate_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
-            position_hot_water_storage_in_system=position,
             absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
             emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
             heating_system=lt.HeatDistributionSystemType.FLOORHEATING,
@@ -319,6 +313,7 @@ class NonPumpingRig:
             emitter_design_return_temperature_in_celsius=28.0,
             cooling_enabled=False,
             pumps_the_distribution_loop=False,
+            is_behind_buffer=False,
         )
         self.hds = HeatDistribution(config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900))
         self.stsv, self.fakes = AllInputsRig.build(self.hds)
@@ -350,40 +345,30 @@ class NonPumpingRig:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    "position",
-    [PositionHotWaterStorageInSystemSetup.SERIES, PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR],
-)
-def test_a_circuit_without_its_own_pump_refuses_a_hot_inlet_naming_its_position(
-    position: PositionHotWaterStorageInSystemSetup,
-) -> None:
+def test_a_circuit_without_its_own_pump_refuses_a_hot_inlet() -> None:
     """Catches a circuit without its own pump that mixes silently, or lets a hot inlet into its emitters unnoticed.
 
     Without a pump on the emitter side no return can be recirculated, so a 50 °C inlet with flow into a floor capped at
-    40 °C is refused once the step has converged; the message names the position and what to change.
+    40 °C is refused once the step has converged; the message names the temperatures and what to change.
     """
-    rig = NonPumpingRig(position)
-    with pytest.raises(ValueError, match=rf"at position {position.value}.*50\.00 °C.*40\.00 °C.*own pump"):
+    rig = NonPumpingRig()
+    with pytest.raises(ValueError, match=r"no pump of its own.*50\.00 °C.*40\.00 °C.*own pump"):
         rig.step(supply_in_celsius=50.0, flow_in_kg_per_second=0.27, timestep=7)
 
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    "position",
-    [PositionHotWaterStorageInSystemSetup.SERIES, PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR],
-)
-@pytest.mark.parametrize(
     ("supply_in_celsius", "flow_in_kg_per_second"), [(38.0, 0.27), (40.0, 0.27), (50.0, 0.0)], ids=["below", "at", "no-flow"]
 )
 def test_a_circuit_without_its_own_pump_passes_its_flow_on_unmixed(
-    position: PositionHotWaterStorageInSystemSetup, supply_in_celsius: float, flow_in_kg_per_second: float
+    supply_in_celsius: float, flow_in_kg_per_second: float
 ) -> None:
     """Catches a refusal of an inlet at or below the cap or of a hot inlet without flow, or a flow that is not passed on.
 
     Such a circuit does not mix: its emitters see the inlet, and it publishes the flow its generator pumps unchanged. The
     heat that flow brings is what the emitters give and the pipe water stores.
     """
-    rig = NonPumpingRig(position)
+    rig = NonPumpingRig()
     outputs = rig.step(supply_in_celsius=supply_in_celsius, flow_in_kg_per_second=flow_in_kg_per_second, timestep=0)
     assert outputs[HeatDistribution.WaterMassFlowHDS] == flow_in_kg_per_second
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == outputs[HeatDistribution.WaterTemperatureInlet]
@@ -403,7 +388,7 @@ def test_the_two_kpi_families_read_the_emitter_side_and_the_inlet_side() -> None
     Two steps: 35 °C in and out at 30 °C, then 50 °C in, capped at 40 °C, back at 28 °C. The emitter family (the old
     names) reads 35/40 °C flow and 5/12 K spread; the inlet family reads 35/50 °C and 5/22 K.
     """
-    rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    rig = HdsRig(True)
     hds = rig.hds
     demand = cp.ComponentOutput("Building", "TheoreticalHeatingDemand", lt.LoadTypes.HEATING, lt.Units.WATT, component_id=ComponentID("Building"))
     outputs = [*hds.outputs, demand]

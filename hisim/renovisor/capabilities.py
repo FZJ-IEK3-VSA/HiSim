@@ -65,6 +65,7 @@ from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.costs import CostSchema
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.kpis import KpiSchema
+from hisim.renovisor.planned_condition import PlannedCondition
 from hisim.renovisor.pv_array_probes import SolarArrayProbes
 from hisim.renovisor.request import (
     Bound,
@@ -558,11 +559,14 @@ class ProbeSet:
     }
 
     #: The options an option probe states beside the one it varies, by ``measure.option``, where the
-    #: measure's smallest package (:meth:`package`) is a generator the option is not for: a planned
-    #: heat generator is first the catalogue's first value, an air-source heat pump, and
-    #: ``power_in_watt`` is the rated output of every generator but a heat pump.
+    #: measure's smallest package (:meth:`package`) with that option is refused or is a generator the option is not
+    #: for. A planned heat generator is first the catalogue's first value, an air-source heat pump, and
+    #: ``power_in_watt`` is the rated output of every generator but a heat pump. A condition alone does not say
+    #: what is installed and is refused (:class:`~hisim.renovisor.planned_condition.PlannedCondition`), so it is
+    #: probed beside a type or a size.
     OPTION_PRELUDE: ClassVar[Dict[str, Dict[str, Any]]] = {
         "heating_system.power_in_watt": {"type_of_system": "condensing_gas_heating"},
+        **PlannedCondition.PROBED_BESIDE,
     }
 
     #: What a field probe of one value has to change first, by ``(path relative to home_inventory,
@@ -621,12 +625,8 @@ class ProbeSet:
     #: either end of :attr:`OPEN_END_POINTS`; any other leaf of the block starts from ``""``'s.
     COST_BANDS: ClassVar[Dict[str, Dict[str, Any]]] = {
         "": {"min_in_euro_per_m2": 50, "max_in_euro_per_m2": 70, "source": "materials.yaml measure_costs IE, the capability probe set / its band"},
-        "min_in_euro_per_m2": {
-            "min_in_euro_per_m2": 50, "max_in_euro_per_m2": 1000, "source": "materials.yaml measure_costs IE, the capability probe set / its band",
-        },
-        "max_in_euro_per_m2": {
-            "min_in_euro_per_m2": 0, "max_in_euro_per_m2": 70, "source": "materials.yaml measure_costs IE, the capability probe set / its band",
-        },
+        "min_in_euro_per_m2": {"min_in_euro_per_m2": 50, "max_in_euro_per_m2": 1000, "source": "materials.yaml measure_costs IE, the capability probe set / its band"},
+        "max_in_euro_per_m2": {"min_in_euro_per_m2": 0, "max_in_euro_per_m2": 70, "source": "materials.yaml measure_costs IE, the capability probe set / its band"},
         "min_in_euro_per_kwp": {
             "min_in_euro_per_kwp": 900, "max_in_euro_per_kwp": 3000, "source": "materials.yaml measure_costs IE, the capability probe set / its band",
         },
@@ -2070,7 +2070,8 @@ class Conditions:
     circuit as refused. A fifth is the size and the efficiency of an air conditioner's cooling point (``CoolingUnit.refusals``):
     450 W is refused at the point that gives the unit its size and accepted at another one, and which one that is depends on the
     temperatures of all points. The smallest efficiency holds for every point, but depends on the point's own temperature: 1.4 is
-    accepted at 35 °C and refused at 25 °C.
+    accepted at 35 °C and refused at 25 °C. A sixth depends on absences too: a planned measure that states only its condition
+    (``PlannedCondition.refusal``) is refused, and accepted as soon as any option says what is installed.
     """
 
     #: The prefix of a term that names an option of a package entry.

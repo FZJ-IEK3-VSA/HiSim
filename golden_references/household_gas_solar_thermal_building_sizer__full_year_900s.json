@@ -578,6 +578,36 @@
     "unit": "kWh",
     "value": 11872.5
   },
+  "BUI1.Gas Boiler.Number of starts (CondensingGasBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "CondensingGasBoiler",
+      "name": "CondensingGasBoiler",
+      "path": []
+    },
+    "tag": "Gas Boiler",
+    "unit": "-",
+    "value": 8190.0
+  },
+  "BUI1.Gas Boiler.Operating hours (CondensingGasBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "CondensingGasBoiler",
+      "name": "CondensingGasBoiler",
+      "path": []
+    },
+    "tag": "Gas Boiler",
+    "unit": "h",
+    "value": 4463.8
+  },
   "BUI1.Gas Boiler.Thermal energy delivered for domestic hot water (CondensingGasBoiler)": {
     "building": "BUI1",
     "name": "Thermal energy delivered for domestic hot water",
@@ -1178,6 +1208,36 @@
     "tag": "Solar Thermal",
     "unit": "kWh",
     "value": 20.8
+  },
+  "BUI1.Solar Thermal.Number of starts (SolarThermalSystem)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "SolarThermalSystem",
+      "name": "SolarThermalSystem",
+      "path": []
+    },
+    "tag": "Solar Thermal",
+    "unit": "-",
+    "value": 880.0
+  },
+  "BUI1.Solar Thermal.Operating hours (SolarThermalSystem)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "SolarThermalSystem",
+      "name": "SolarThermalSystem",
+      "path": []
+    },
+    "tag": "Solar Thermal",
+    "unit": "h",
+    "value": 2081.1
   },
   "BUI1.Solar Thermal.Thermal energy delivered for domestic hot water (SolarThermalSystem)": {
     "building": "BUI1",

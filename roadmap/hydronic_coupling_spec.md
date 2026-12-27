@@ -818,7 +818,8 @@ capped supply never passes it (§5.5).
 80 °C, not the backups' 60 °C warm-water aim (§5.3, hisim-hydronics-fxix.22); every controller still decides on `T0` against
 its own temperature, and nothing ranks the collector against the backup.
 
-**D5 — Stratification path: keep for now.** `heat_exchanger_is_present=False` and the `dt/3600` mixing stay as they
+**D5 — Stratification path: keep for now** (replaced by D7 of `stratified_water_storage_spec.md`: the path is
+deleted). `heat_exchanger_is_present=False` and the `dt/3600` mixing stay as they
 are; bead hisim-hydronics-fxix.1 tackles it later. Consequence: the node rule covers only the fully mixed path;
 the stratification path is documented as not energy-consistent, outside the balance guarantee, and flagged by the
 energy-balance check (#870) rather than hidden (§4.5).

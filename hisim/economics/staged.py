@@ -1484,7 +1484,7 @@ class StagedEvaluator:
                 continue
             if before.size <= 0.0:
                 # A size of exactly 0 means "declared but not installed"
-                # (:class:`~hisim.economics.facts.ComponentCostFacts`), so a subject that grows
+                # (:class:`~hisim.contracts.cost_facts.ComponentCostFacts`), so a subject that grows
                 # out of it is not an enlargement of something that was there — it is the whole
                 # device, bought now, and the stage pays for all of it.
                 charged[subject] = 1.0

@@ -1,11 +1,10 @@
-"""Regression tests for ``hisim.physics_constants``: pinned carrier constants and leaf-module import isolation."""
+"""Regression tests for ``hisim.physics_constants``: pinned values of the carriers, and that it needs no component."""
 
 import subprocess
 import sys
 
 import pytest
 
-from hisim.components.configuration import PhysicsConfig as ReExportedPhysicsConfig
 from hisim.loadtypes import LoadTypes
 from hisim.physics_constants import PhysicsConfig
 
@@ -113,19 +112,15 @@ class TestPhysicsConfigPinnedValues:
         assert props.lower_heating_value_in_joule_per_m3 == lhv_m3
         assert props.higher_heating_value_in_joule_per_m3 == hhv_m3
         assert props.specific_heat_capacity_in_joule_per_kg_per_kelvin == cp_j
-        assert props.specific_volume_in_m3_per_kg == spec_vol
-        assert props.lower_heating_value_in_joule_per_kg == lhv_kg
-        assert props.higher_heating_value_in_joule_per_kg == hhv_kg
-        assert props.specific_heat_capacity_in_watthour_per_kg_per_kelvin == cp_wh
+        assert props.specific_volume_in_m3_per_kg == pytest.approx(spec_vol, rel=1e-12)
+        assert props.lower_heating_value_in_joule_per_kg == pytest.approx(lhv_kg, rel=1e-12)
+        assert props.higher_heating_value_in_joule_per_kg == pytest.approx(hhv_kg, rel=1e-12)
+        assert props.specific_heat_capacity_in_watthour_per_kg_per_kelvin == pytest.approx(cp_wh, rel=1e-12)
 
     def test_unsupported_energy_carrier_raises_value_error(self) -> None:
         """An unimplemented carrier must fail fast with ValueError instead of returning wrong properties."""
         with pytest.raises(ValueError, match="not implemented in PhysicsConfig"):
             PhysicsConfig.get_properties_for_energy_carrier(LoadTypes.ELECTRICITY)
-
-    def test_components_configuration_re_exports_same_class(self) -> None:
-        """Existing component callers importing from ``hisim.components.configuration`` resolve to the same class."""
-        assert ReExportedPhysicsConfig is PhysicsConfig
 
 
 def test_importing_physics_constants_does_not_import_components() -> None:

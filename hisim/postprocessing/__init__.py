@@ -29,9 +29,10 @@ into the results directory:
 * **KPIs** -- consumption, production, self-consumption, and
   self-sufficiency indicators
   (:mod:`hisim.postprocessing.kpi_computation`).
-* **Costs and emissions** -- the lifecycle costs, when
-  ``COMPUTE_LIFECYCLE_COSTS`` is set (:mod:`hisim.economics`).
 * **CSV / Pickle export** -- raw time-series data.
+
+The lifecycle costs are not among them: the simulator calls :mod:`hisim.economics`
+after the post-processing, when ``COMPUTE_LIFECYCLE_COSTS`` or one of its reports is set.
 
 Invocation
 ----------

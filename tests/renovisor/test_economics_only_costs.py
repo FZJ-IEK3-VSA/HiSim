@@ -93,7 +93,7 @@ def request_with(
 
 
 def heat_pump_twin() -> RealizedTwin:
-    """The baseline twin of a house with a heat pump, as far as the size of its generator needs it: a 12 kW machine."""
+    """A stand-in for the baseline twin of a house with a heat pump: a 12 kW machine, sized at 7 °C, where it has no defrost margin."""
     config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
         SizingContext(heating_load_in_watt=12000.0, heating_reference_temperature_in_celsius=7.0)
     )

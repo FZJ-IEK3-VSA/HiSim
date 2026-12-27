@@ -30,7 +30,7 @@ class ComfortKpiNames:
 class ElectricityRateKpiNames:
     """The names of a building's KPIs about its own electricity, both in %.
 
-    ``KpiPreparation`` publishes them; the energy flow figure and the RenoVisor result read them. Example: the caption
+    ``KpiPreparation`` publishes them; the energy flow figure reads both, the RenoVisor result the second. Example: the caption
     of the figure asks the KPIs of a run for :attr:`SELF_SUFFICIENCY_RATE` and prints "self-sufficiency 70.0 %".
     """
 

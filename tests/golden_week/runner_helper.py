@@ -21,7 +21,7 @@ REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 GOLDEN_WEEK_DIR: Path = Path(__file__).resolve().parent
 #: Filename of the coverage-guard module that sits beside the per-run modules.
 COVERAGE_MODULE_NAME: str = "test_golden_week_coverage.py"
-#: Horizons checked by ``golden-check.yml`` on pull requests.
+#: Horizons checked by ``golden-check.yml``.
 WEEKLY_HORIZONS: Tuple[str, ...] = ("week", "july_week", "october_week")
 #: Canonical execution mode for energy-system entries in ``scripts/golden_config.json``.
 MODE: str = "python"

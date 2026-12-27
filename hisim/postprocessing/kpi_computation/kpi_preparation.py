@@ -621,23 +621,20 @@ class KpiPreparation:
         self,
         building_objects_in_district: str,
     ) -> Tuple[Optional[float], Optional[float]]:
-        """Get electricity to and from grid from electricity meter."""
+        """Return what the electricity meters of a building or district bought from and fed into the grid, in kWh.
 
-        total_energy_from_grid_in_kwh: Optional[float] = None
-        total_energy_to_grid_in_kwh: Optional[float] = None
+        A meter is found by the tag of its KPIs, not by its name, which the energy system chooses freely: ``meter`` is
+        read like ``ElectricityMeter``. Several meters are added up, as in
+        :meth:`compute_purchased_energy_and_self_sufficiency`.
+
+        Returns:
+            The import and the export, each ``None`` if no electricity meter reports it.
+        """
+        totals_in_kwh: Dict[str, float] = {}
         for kpi_entry in self.kpi_collection_dict_unsorted[building_objects_in_district].values():
-            if (
-                isinstance(kpi_entry["description"], str)
-                and ComponentType.ELECTRICITY_METER.value in kpi_entry["description"]
-            ):
-                if kpi_entry["name"] == "Total energy from grid" and kpi_entry["unit"] == "kWh":
-                    total_energy_from_grid_in_kwh = kpi_entry["value"]
-                elif kpi_entry["name"] == "Total energy to grid" and kpi_entry["unit"] == "kWh":
-                    total_energy_to_grid_in_kwh = kpi_entry["value"]
-            else:
-                continue
-
-        return total_energy_from_grid_in_kwh, total_energy_to_grid_in_kwh
+            if kpi_entry["tag"] == KpiTagEnumClass.ELECTRICITY_METER.value:
+                totals_in_kwh[kpi_entry["name"]] = totals_in_kwh.get(kpi_entry["name"], 0.0) + kpi_entry["value"]
+        return totals_in_kwh.get("Total energy from grid"), totals_in_kwh.get("Total energy to grid")
 
     def compute_relative_electricity_demand(
         self,
@@ -692,6 +689,9 @@ class KpiPreparation:
         relative demand (:meth:`compute_relative_electricity_demand`) the entry is written with no value.
 
         https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiedener-Kennzahlen-zur-Bewertung-von-PV-Batteriesystemen.pdf.
+
+        Raises:
+            ValueError: If the relative demand is negative, which would be a self-sufficiency over 100 %.
         """
         if relative_electricity_demand_in_percent is None:
             self_sufficiency_rate_in_percent = None
@@ -801,23 +801,16 @@ class KpiPreparation:
     ) -> Optional[float]:
         """Calculate self-sufficiency including all energy consumptions for all loadtypes.
 
-        Please note that the fuel meter has a self-sufficiency of 0% (all energy is pruchased).
+        It is the mean of the self-sufficiencies of electricity, gas and other fuels, weighted by their consumption;
+        other fuels are always bought, so theirs is 0 %. A system that consumes no electricity has no electricity rate,
+        with or without a meter, but the rate then weighs nothing: of 100 kWh of gas with 50 kWh of it bought, the
+        total self-sufficiency is 50 %.
 
-        Two of the three inputs can legitimately be absent, and this used to assume neither was.
-        The electricity rate is ``None`` for a system with no electricity meter, because the grid
-        exchange is then unknown -- the two functions that produce it say so deliberately -- and
-        multiplying that ``None`` was the TypeError that stopped every meterless setup in
-        post-processing. The total consumption is zero for a system that consumes no energy at all,
-        and dividing by it is the ZeroDivisionError beside it.
-
-        Both cases mean the same thing: the figure is undefined rather than zero, and the entry is
-        emitted without a value. A system whose electricity balance is unknown does not have a
-        known total-energy self-sufficiency, and reporting one would be inventing it.
-
-        A system that consumes no electricity has no electricity rate either, but there it weighs nothing: of 100 kWh
-        of gas with 50 kWh of it bought, the total self-sufficiency is 50 %.
+        Returns:
+            The rate in %, or ``None`` if it is undefined: electricity is consumed and its rate is ``None``, because
+            without an electricity meter nobody knows how much of it was bought, or nothing is consumed at all.
         """
-        if self_sufficency_rate_for_electricity_in_percent is None and total_electricity_consumption_in_kwh != 0:
+        if self_sufficency_rate_for_electricity_in_percent is None and total_electricity_consumption_in_kwh > 0:
             return None
         total_energy_consumption_in_kwh = (
             total_electricity_consumption_in_kwh + total_gas_consumption_in_kwh + other_fuel_consumption_in_kwh
@@ -833,7 +826,7 @@ class KpiPreparation:
             + self_sufficiency_gas_in_percent * total_gas_consumption_in_kwh
             + self_suffciency_other_fuels_in_percent * other_fuel_consumption_in_kwh
         )
-        if total_energy_consumption_in_kwh == 0:
+        if total_energy_consumption_in_kwh <= 0:
             return None
         total_energy_self_sufficiency_in_percent = (
             total_self_sufficient_energy_consumption_in_kwh / total_energy_consumption_in_kwh

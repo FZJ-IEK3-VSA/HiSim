@@ -368,7 +368,9 @@ class Chains:
         lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value,
         lt.EnergyBalanceCarrier.ROOM_HEAT.value,
     )
-    #: An input link below this share of the node's largest input link is negligible: it never decides the chain.
+    #: An input link below this share of the node's largest input link is negligible: it never decides the chain. The value is a
+    #: choice of layout, not a physical one: it lies between the 0.2 % that standing pipe water gives in a July week and the
+    #: shares of a real heat supply. It only moves devices in the figure; every link is drawn with its energy either way.
     NEGLIGIBLE_SHARE: ClassVar[float] = 0.05
 
     @staticmethod

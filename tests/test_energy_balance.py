@@ -1356,7 +1356,7 @@ def test_grid_import_and_export_are_what_the_meter_publishes_and_the_meter_node_
     assert kinds["Meter"] == "meter" and kinds["grid import"] == "boundary"
 
     written = json.loads(balance_report.write(str(tmp_path), with_html=False).read_text())
-    assert written["schema"] == "hisim.energy_balance/7" and "buses" not in written
+    assert written["schema"] == "hisim.energy_balance/8" and "buses" not in written
     assert written["statistics"] == {"loops": {}, "states": {}, "site": {}}
     (entry,) = written["meters"]
     assert entry["meter"] == "Meter" and entry["carrier"] == "electricity"
@@ -1693,7 +1693,7 @@ def test_the_report_pins_its_schema_and_every_loop_statistic_key(tmp_path: Path)
         design_supply_temperature_in_celsius=35.0,
     )
     written = json.loads(balance_report.write(str(tmp_path), with_html=False).read_text())
-    assert written["schema"] == "hisim.energy_balance/7"
+    assert written["schema"] == "hisim.energy_balance/8"
     loops = written["statistics"]["loops"]
     assert set(loops) == {"loop Boiler.Flow"}
     entry = loops["loop Boiler.Flow"]

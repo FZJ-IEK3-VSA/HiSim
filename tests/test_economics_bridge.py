@@ -242,13 +242,18 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
     assert any("Equivalent annual cost" in name for name in kpis)
 
     # Bill equality check (hisim-economics-ports-25a0.4): the billed electricity kWh match the
-    # energy balance's MeterEnergy totals from ElectricityMeter.metered_exchanges().
+    # energy balance's MeterEnergy totals from ElectricityMeter.metered_exchanges(). The two add the same steps up on
+    # their own, so the last digit may differ.
     with open(result_directory / "economic_inputs.json", encoding="utf-8") as file:
         extract = json.load(file)
     assert len(extract["billing"]) == 1
     assert len(extract["port_energies"]["meters"]) == 1
-    assert extract["billing"][0]["energy_bought_in_kwh"] == extract["port_energies"]["meters"][0]["import_of_simulated_period_in_kwh"]
-    assert extract["billing"][0]["energy_sold_in_kwh"] == extract["port_energies"]["meters"][0]["export_of_simulated_period_in_kwh"]
+    assert extract["billing"][0]["energy_bought_in_kwh"] == pytest.approx(
+        extract["port_energies"]["meters"][0]["import_of_simulated_period_in_kwh"], rel=1e-12
+    )
+    assert extract["billing"][0]["energy_sold_in_kwh"] == pytest.approx(
+        extract["port_energies"]["meters"][0]["export_of_simulated_period_in_kwh"], rel=1e-12
+    )
 
 
 # --------------------------------------------------------------------- bridge policy (no run)

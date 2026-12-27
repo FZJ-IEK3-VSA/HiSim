@@ -252,9 +252,10 @@ class PartLoadControl:
 
         Args:
             controller: The L1 controller this part belongs to; its simulation parameters decide the threshold.
-            end_temperature_input_name: The field name of the input that reads the store's end-of-step temperature.
-            end_temperature_without_circuit_input_name: The field name of the input that reads the store's end
-                temperature without the device's own circuit.
+            end_temperature_input_name: The field name of the input that reads the store temperature to be controlled at the
+                end of the step, for a backup's hot-water charge the tank's charge-control temperature.
+            end_temperature_without_circuit_input_name: The field name of the input that reads the same temperature
+                without the device's own circuit.
             actual_ratio_input_name: The field name of the input that reads the actual ratio the device ran with.
             requested_ratio_output_name: The field name of the requested-ratio output.
             target_output_name: The field name of the target temperature output.

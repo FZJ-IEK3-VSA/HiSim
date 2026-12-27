@@ -22,13 +22,13 @@ from hisim.contracts.kpi_names import ComfortKpiNames
 from hisim.postprocessing.energy_balance.statistics import StorageTemperatureThresholds
 from hisim.postprocessing.overview_charts.common import (
     MIN_DAYS_FOR_MONTHLY,
-    MONTH_NAMES,
     OverviewChartContext,
     OverviewChartResult,
     create_figure,
     first_series,
     get_dhw_tank_temp_in_celsius,
     get_indoor_air_temp_in_celsius,
+    months_of_run,
     overview_style,
     parse_column_name,
     save_figure,
@@ -146,12 +146,9 @@ class MonthlyTemperatures:
         Returns:
             The name and the values of each month; the name has the year if the run touches more than one, for example "Jan 2022".
         """
-        times = pd.DatetimeIndex(self.temp_in_celsius.index)
-        several_years = times[0].year != times[-1].year
-        return [
-            (f"{MONTH_NAMES[month - 1]} {year}" if several_years else MONTH_NAMES[month - 1], values.to_numpy(dtype=float))
-            for (year, month), values in self.temp_in_celsius.groupby([times.year, times.month])
-        ]
+        month_of_step, names = months_of_run(pd.DatetimeIndex(self.temp_in_celsius.index))
+        values = self.temp_in_celsius.to_numpy(dtype=float)
+        return [(name, values[month_of_step == month]) for month, name in enumerate(names)]
 
 
 class RidgelineStyle:

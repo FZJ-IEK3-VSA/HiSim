@@ -51,9 +51,10 @@ Execution flow
    Sankeys, and ``PLOT_SANKEY`` (which implies it) draws the matplotlib Sankey figure, whose layout faults are logged
    and never fail the run.
 
-After :meth:`PostProcessor.run` returns the frozen :class:`~hisim.contracts.port_energies.PortEnergies`,
-:class:`hisim.simulator.Simulator` freezes :class:`~hisim.contracts.economics_input.EconomicsInput` and invokes the
-lifecycle cost engine directly when lifecycle costs were requested; post-processing never imports ``hisim.economics``.
+:meth:`PostProcessor.run` returns the run's energy balance. When lifecycle costs were requested,
+:class:`hisim.simulator.Simulator` takes the port energies from it, freezes
+:class:`~hisim.contracts.economics_input.EconomicsInput` and invokes the
+lifecycle cost engine directly; post-processing never imports ``hisim.economics``.
 """
 from __future__ import annotations
 
@@ -69,7 +70,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Optional
 import pandas as pd
 
 from hisim import log, utils
-from hisim.contracts.port_energies import PortEnergies
 from hisim.postprocessing.chart_selection import ChartSelection
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
@@ -118,7 +118,7 @@ class PostProcessor:
     :class:`~hisim.postprocessingoptions.PostProcessingOptions` members; all output files
     are written into ``ppdt.simulation_parameters.result_directory``. See :meth:`run` for
     the fixed execution order and the artifacts it produces (charts, CSV/Pickle exports,
-    scenario-evaluation CSVs, KPI JSON files, lifecycle costs and the energy balance).
+    scenario-evaluation CSVs, KPI JSON files and the energy balance).
     """
 
     #: The options that draw charts of single outputs in every run, however long it is.
@@ -173,7 +173,7 @@ class PostProcessor:
         self,
         ppdt: PostProcessingDataTransfer,
         energy_balance: Optional["EnergyBalanceReport"] = None,
-    ) -> PortEnergies:
+    ) -> "EnergyBalanceReport":
         """Run every enabled post-processing step for a finished simulation.
 
         This is the primary entry point of the post-processing stage, called by
@@ -184,7 +184,7 @@ class PostProcessor:
         taken as given; no environment variable narrows it. Depending on the
         enabled options, this method writes files into
         ``ppdt.simulation_parameters.result_directory`` (CSV and Pickle exports,
-        scenario-evaluation outputs, KPI JSON files, and on request the lifecycle costs and the energy balance, which
+        scenario-evaluation outputs, KPI JSON files, and on request the energy balance, which
         is judged in every run),
         generates plot images (line, carpet,
         single-day, monthly bar, and network charts), and may open the result directory in
@@ -201,10 +201,9 @@ class PostProcessor:
                 worked out here and no rule judges the results: this method runs no setup rule itself.
 
         Returns:
-            The frozen :class:`~hisim.contracts.port_energies.PortEnergies` computed from the
-            run's energy balance, handed back to :class:`~hisim.simulator.Simulator` so it can
-            freeze :class:`~hisim.contracts.economics_input.EconomicsInput` for the lifecycle
-            cost engine.
+            The run's energy balance: the one passed in, or the one worked out here.
+            :class:`~hisim.simulator.Simulator` reads the port energies for the lifecycle cost
+            engine off it, only in a run that asks for the costs.
         """
         # Define the directory name
         log.information("Main post processing function")
@@ -322,7 +321,7 @@ class PostProcessor:
             generate_overview_charts_from_ppdt(ppdt)
 
         log.information("Finished main post processing function.")
-        return resolved_energy_balance.port_energies()
+        return resolved_energy_balance
 
     def make_network_charts(self, ppdt: PostProcessingDataTransfer) -> None:
         """Generates the network charts that show the connection of the elements."""

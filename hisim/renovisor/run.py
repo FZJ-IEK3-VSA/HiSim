@@ -37,9 +37,9 @@ from typing import Any, ClassVar, Dict, List, Optional, Protocol, Sequence, Tupl
 import yaml
 
 from hisim import log
-from hisim.calculation_progress import Phase, ProgressWriter
+from hisim.calculation_progress import Phase, ProgressCallback, ProgressWriter
 from hisim.calculation_scope import CalculationScope
-from hisim.energy_system.executor import ProgressCallback, simulate_energy_system
+from hisim.energy_system.executor import simulate_energy_system
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import apply
 from hisim.renovisor.contract import ContractFiles
@@ -183,8 +183,10 @@ class EnergySystemSimulationRunner:
                 caller finds them beside the file that produced them.
 
         Raises:
-            EnergySystemError: For any condition of the energy-system error catalogue or
-                setup-rule refusal.
+            EnergySystemError: For any condition of the energy-system error catalogue or any refusal
+                of the setup rules that read the file.
+            SetupRuleViolation: For any fault the simulator's rules find in the components or in the
+                results. The calculation ends either way with exit code 5.
         """
         simulate_energy_system(
             energy_system_path,

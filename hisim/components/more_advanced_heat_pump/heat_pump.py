@@ -5,7 +5,8 @@ The heat pump has two L1 controllers, one for domestic hot water
 (:mod:`hisim.components.more_advanced_heat_pump.controller_space_heating`); hot water has priority if both ask in one
 time step. Water/water heat pumps are prepared for district heating as their source. The compressor's capacity,
 heating COP and cooling EER come from closed-form laws (:mod:`hisim.components.more_advanced_heat_pump.carnot_cop`),
-and an electric backup heating rod inside the machine adds the lift above the compressor's maximal outlet
+and an electric backup heating rod inside the machine adds the lift above the compressor's maximal outlet and, while the
+space-heating controller releases it, the heat the compressor's capacity falls short of
 (:mod:`hisim.components.more_advanced_heat_pump.backup_rod`).
 
 This module holds :class:`MoreAdvancedHeatPumpHPLib`, its configuration :class:`MoreAdvancedHeatPumpHPLibConfig`, the
@@ -546,10 +547,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     specific or generic heat pump type.
 
     The machine is a compressor (:class:`CarnotCopHeatPump`: the sourced capacity law, the Carnot-efficiency COP) and a
-    backup heating rod inside it (:class:`BackupHeatingRod`). The rod runs only where the outlet the circuit needs
+    backup heating rod inside it (:class:`BackupHeatingRod`). The rod runs where the outlet the circuit needs
     without the energy manager's raise lies above the compressor's maximal outlet, and adds the lift beyond it at a COP
     of 1, up to its rated power (``heating_rod_rated_electrical_power_in_watt``), into the same circuit
-    (:meth:`rod_assisted_heating`). Both L1 controllers send the raised outlet and the outlet they would hold without
+    (:meth:`rod_assisted_heating`). In space heating it also adds what the compressor's capacity falls short of that
+    outlet while the space-heating controller releases it (``BackupRodReleased``). Both L1 controllers send the raised outlet and the outlet they would hold without
     the raise on separate ports; the physics component never reads the energy manager's modifier. A raise above the
     compressor's limit is capped there, with the rod off for the raised part. The rod's electricity is the output
     ``ElectricalInputPowerHeatingRod`` with its own energy port and is part of ``ElectricalInputPowerTotalHeatpump``;
@@ -1013,7 +1015,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             unit=Units.CELSIUS,
             output_description=(
                 "The configured maximal space-heating supply temperature, in °C: the compressor stops there and the "
-                "backup rod covers a real unraised shortfall above it. A constant signal for the space-heating "
+                "backup rod covers a real unraised shortfall above it (below it only while BackupRodReleased is 1). "
+                "A constant signal for the space-heating "
                 "controller, which caps a raised buffer target and switch-off point there."
             ),
         )
@@ -1204,9 +1207,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.cooling_supply_temperature_floor_channel: ComponentInput = self.add_input(
             self.component_name, self.CoolingSupplyTemperatureFloorInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
-        # Optional L1 signal releasing the backup rod on a sustained shortfall below unraised switch-on; 0 when unwired.
+        # The L1 signal releasing the backup rod on a sustained shortfall below the unraised switch-on point. Mandatory:
+        # unwired, it would read 0 and the rod would silently never cover a capacity shortfall.
         self.backup_rod_released_channel: ComponentInput = self.add_input(
-            self.component_name, self.BackupRodReleased, LoadTypes.ANY, Units.BINARY, False
+            self.component_name, self.BackupRodReleased, LoadTypes.ANY, Units.BINARY, True
         )
 
         # The same controller's set point without the energy manager's raise, which bounds the backup rod. Mandatory,
@@ -2710,7 +2714,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ),
             backup_rod_released=(
                 stsv.get_input_value(self.backup_rod_released_channel) > 0.5
-                if self.backup_rod_released_channel.source_output is not None else False
             ),
             temperature_outside_in_celsius=stsv.get_input_value(self.temperature_outside_channel),
             relative_humidity_in_percent=stsv.get_input_value(self.relative_humidity_outside_channel),
@@ -2801,7 +2804,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         P_min)``, times its start-up share (:meth:`nominal_flow_operating_point`). The outlet that power gives over the
         nominal flow is the raised one. The compressor is asked for it up to the smaller of its capacity there
         (:meth:`capacity_at_outlet`) and its configured maximal space-heating supply temperature; the backup rod adds
-        only the lift the unraised set point needs above that outlet (:meth:`rod_assisted_heating`). So while the
+        only the lift the unraised set point needs above that outlet and, while its controller releases it, the unraised
+        request's shortfall of capacity (:meth:`rod_assisted_heating`). So while the
         power lies between the minimum output and the capacity, the outlet is the raised set point capped at the
         compressor's limit, or the unraised set point where that lies above the limit and the rod lifts the water to
         it up to its rated power. It lies above the set point while the minimum output overheats the return, and

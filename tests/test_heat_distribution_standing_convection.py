@@ -190,7 +190,7 @@ def test_buffered_hds_is_unaffected_while_pump_stands() -> None:
     assert stand[HeatDistribution.HeatDrawnForCoolingInWatt] == 0.0
 
 
-def _run_shoulder_window(
+def run_twin_over_window(
     tmp_path: Path, rel_yaml: str, seconds_per_timestep: int, start_date: str, end_date: str
 ) -> Dict[str, Any]:
     """Run a bufferless twin over a short window and return balance, convergence and standing-heat metrics."""
@@ -252,7 +252,7 @@ def test_shoulder_season_standing_convection_closes_balance_and_agrees_across_60
 ) -> None:
     """In the shoulder season standing water emits heat, decays without freezing, stays stable and gives the 60 s heat within 1 %."""
     res_60, res_900, res_3600 = (
-        _run_shoulder_window(tmp_path, rel_yaml, seconds, "2021-04-15T00:00:00", "2021-04-18T00:00:00") for seconds in (60, 900, 3600)
+        run_twin_over_window(tmp_path, rel_yaml, seconds, "2021-04-15T00:00:00", "2021-04-18T00:00:00") for seconds in (60, 900, 3600)
     )
 
     for res in (res_60, res_900, res_3600):
@@ -277,7 +277,7 @@ def test_the_start_of_the_heating_season_settles_with_one_forced_step(tmp_path: 
 
     In that step the valve and the generator at its power limit need 21 or 22 passes to agree; no other step is forced.
     """
-    res = _run_shoulder_window(tmp_path, rel_yaml, 900, "2021-09-10T00:00:00", "2021-09-20T00:00:00")
+    res = run_twin_over_window(tmp_path, rel_yaml, 900, "2021-09-10T00:00:00", "2021-09-20T00:00:00")
     assert res["verdict"] == "closes" and res["failing_steps"] == 0 and res["loop_faults"] == 0
     assert res["standing_kwh"] > 0.0 and res["cooling_max_w"] == 0.0
     assert res["forced_steps"] <= 1 and res["max_passes"] <= 25

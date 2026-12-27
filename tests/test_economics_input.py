@@ -44,7 +44,7 @@ from hisim.contracts.tariffs import CapacityCharge
 from hisim.economics import bridge, serialization
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.simulationparameters import SimulationParameters
+from hisim.simulationparameters import FigureFormat, SimulationParameters
 from hisim.simulator import Simulator
 
 pytestmark = pytest.mark.base
@@ -404,3 +404,23 @@ def test_lifecycle_costs_failure_policy_for_required_and_optional_runs() -> None
     with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=CostDataError("bad catalog")):
         with pytest.raises(CostDataError, match="bad catalog"):
             Simulator.compute_lifecycle_costs(optional_input)
+
+
+def test_a_run_with_costs_draws_the_chart_of_the_costs(tmp_path: Path) -> None:
+    """Catches a chart that is not drawn after the cost engine, or not in the figure format of the run."""
+    simulator = _probe_simulator(tmp_path, [PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS, PostProcessingOptions.PLOT_SYSTEM_OVERVIEW])
+    simulator._simulation_parameters.figure_format = FigureFormat.JPG  # pylint: disable=protected-access
+    simulator.run_all_timesteps()
+    assert (tmp_path / "run_out" / "overview_charts" / "overview_09_economics_waterfall_bubbles.jpg").is_file()
+
+
+@pytest.mark.parametrize("engine_fails", [False, True])
+def test_a_run_without_costs_says_why_it_draws_no_chart_of_them(tmp_path: Path, engine_fails: bool) -> None:
+    """Catches a chart that is left out silently, because nobody asked for the costs or because the engine failed."""
+    options = [PostProcessingOptions.PLOT_SYSTEM_OVERVIEW] + ([PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS] if engine_fails else [])
+    simulator = _probe_simulator(tmp_path, options)
+    with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=RuntimeError("engine exploded")):
+        with mock.patch("hisim.log.information") as logged:
+            simulator.run_all_timesteps()
+    assert any("Left out overview chart 'econ_waterfall': The run has no lifecycle costs" in call.args[0] for call in logged.call_args_list)
+    assert (tmp_path / "run_out" / "finished.flag").is_file()

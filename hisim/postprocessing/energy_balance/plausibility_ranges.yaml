@@ -5,7 +5,7 @@
 # replaces ``estimate: true`` with ``estimate: false`` plus a ``checked: {by, on, against}`` block.
 
 schema: hisim.plausibility_ranges/1
-version: "2026-12-25"
+version: "2026-12-27"
 ranges:
   - id: heat_pump_spf_air_source_existing_buildings
     metric: seasonal_performance_factor
@@ -124,7 +124,7 @@ ranges:
     applies_to:
       role: hot_water_tank
     low: 1.0
-    high: 8760.0
+    high: 8784.0  # every hour of a leap year: more hot hours are never a fault
     unit: "h"
     basis: "Hygiene reference for DHW storage reaching >= 60 °C (draft after DVGW W 551; pending human check)."
     source:

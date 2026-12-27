@@ -24,11 +24,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.components import controller_l2_ptx_energy_management_system as ptx
-from hisim.components.controller_l2_ptx_energy_management_system import (
-    PTXController,
-    PTXControllerConfig,
-    PtxOperationMode,
-)
+from hisim.components.controller_l2_ptx_energy_management_system import PTXController, PTXControllerConfig, PtxOperationMode
 from hisim.config import ComponentID, DisplayConfig
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -443,11 +439,12 @@ def test_legacy_implicit_state_attributes_are_removed() -> None:
         "total_energy_to_battery_previous",
     ):
         assert not hasattr(controller, removed), removed
-    assert controller.state == ptx.PTXControllerState(
+    assert controller.state_of_last_free_pass == ptx.PTXControllerState(
         machine_state=ptx.PtxOperatingPhase.STANDBY,
+        command=ptx.PtxCommand(load_to_system_in_kilowatt=0.0, power_to_battery_in_kilowatt=0.0),
         total_energy_to_battery_in_kwh=0.0,
     )
-    assert controller.previous_state == controller.state
+    assert controller.state_at_step_start == controller.state_of_last_free_pass
 
 
 # ---------------------------------------------------------------------------
@@ -644,13 +641,13 @@ def test_nominal_load_mode_holds_nominal_load_and_integrates_battery_energy() ->
     setup = _build_controller(PtxOperationMode.NOMINAL_LOAD, seconds_per_timestep=1800)
 
     step0 = _step_controller(setup, 140.0, timestep=0)
-    assert setup.controller.state.machine_state is ptx.PtxOperatingPhase.RUNNING
+    assert setup.controller.state_of_last_free_pass.machine_state is ptx.PtxOperatingPhase.RUNNING
     assert step0.load_to_system_in_kilowatt == pytest.approx(100.0, abs=1e-12)
     assert step0.power_to_battery_in_kilowatt == pytest.approx(40.0, abs=1e-12)
     assert step0.energy_to_battery_in_kwh == pytest.approx(20.0, abs=1e-12)
 
     step1 = _step_controller(setup, 30.0, timestep=1)
-    assert setup.controller.state.machine_state is ptx.PtxOperatingPhase.RUNNING
+    assert setup.controller.state_of_last_free_pass.machine_state is ptx.PtxOperatingPhase.RUNNING
     assert step1.load_to_system_in_kilowatt == pytest.approx(100.0, abs=1e-12)
     assert step1.power_to_battery_in_kilowatt == pytest.approx(-70.0, abs=1e-12)
     assert step1.energy_to_battery_in_kwh == pytest.approx(-15.0, abs=1e-12)
@@ -680,7 +677,7 @@ def test_standby_load_mode_holds_standby_indefinitely_without_switching_off() ->
     # 8 steps * 900 s = 7200 s (> 3600 s): must stay in timerless STANDBY and never switch OFF.
     for step in range(8):
         out = _step_controller(setup, 2.0, timestep=step)
-        assert setup.controller.state.machine_state is ptx.PtxOperatingPhase.STANDBY
+        assert setup.controller.state_of_last_free_pass.machine_state is ptx.PtxOperatingPhase.STANDBY
         assert out.load_to_system_in_kilowatt == pytest.approx(10.0, abs=1e-12)
         assert out.power_to_battery_in_kilowatt == pytest.approx(-8.0, abs=1e-12)
 
@@ -710,7 +707,7 @@ def test_standby_and_off_load_full_timeout_recovery_and_timer_discard_trajectory
     ]
     for step, (res_kw, exp_state, exp_sys_kw, exp_bat_kw) in enumerate(expected_sequence):
         out = _step_controller(setup, res_kw, timestep=step)
-        assert setup.controller.state.machine_state == exp_state
+        assert setup.controller.state_of_last_free_pass.machine_state == exp_state
         assert out.load_to_system_in_kilowatt == pytest.approx(exp_sys_kw, abs=1e-12)
         assert out.power_to_battery_in_kilowatt == pytest.approx(exp_bat_kw, abs=1e-12)
 
@@ -809,11 +806,12 @@ def test_save_restore_iteration_safety_across_all_states(
 
     baseline = ptx.PTXControllerState(
         machine_state=saved_machine_state,
+        command=ptx.PtxCommand(load_to_system_in_kilowatt=37.0, power_to_battery_in_kilowatt=5.0),
         total_energy_to_battery_in_kwh=12.5,
     )
-    fresh.controller.state = baseline
+    fresh.controller.state_of_last_free_pass = baseline
     fresh.controller.i_save_state()
-    iterated.controller.state = baseline
+    iterated.controller.state_of_last_free_pass = baseline
     iterated.controller.i_save_state()
 
     interfering_passes: list[tuple[float, bool]] = [
@@ -842,5 +840,5 @@ def test_save_restore_iteration_safety_across_all_states(
     actual_outputs = _read_outputs(iterated)
 
     assert actual_outputs == expected_outputs
-    assert iterated.controller.state == fresh.controller.state
-    assert iterated.controller.previous_state == baseline
+    assert iterated.controller.state_of_last_free_pass == fresh.controller.state_of_last_free_pass
+    assert iterated.controller.state_at_step_start == baseline

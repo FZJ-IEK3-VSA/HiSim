@@ -15,18 +15,7 @@ from typing import Any, Dict, List
 import pytest
 from dataclasses_json import dataclass_json
 
-from hisim.config import (
-    ComponentID,
-    ConfigBase,
-    ConfigSizingError,
-    FactContribution,
-    Sizable,
-    Size,
-    SizingContext,
-    SizingError,
-    SizingFactEngine,
-    sized_field,
-)
+from hisim.config import ComponentID, ConfigBase, ConfigSizingError, FactContribution, Sizable, Size, SizingContext, SizingError, SizingFactEngine, sized_field
 from hisim.config.engine import _Node, _NodePhase
 
 

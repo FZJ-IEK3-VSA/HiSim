@@ -384,21 +384,30 @@ def test_t7_component_save_restore_running_maximum_and_pass_closure() -> None:
     assert int(output_value(stsv, storage.number_of_substeps_channel)) == 15
 
 
-def test_mixed_dhw_storage_lower_pocket_repeats_single_node_temperatures() -> None:
-    """On ``SimpleDHWStorage``, the two lower-pocket outputs repeat ``T0`` and ``T_end`` bit-for-bit."""
-    mixed = build_mixed_cylinder()
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+def test_mixed_dhw_storage_repeats_its_one_temperature_for_every_sensor(seconds_per_timestep: int) -> None:
+    """On ``SimpleDHWStorage`` the lower pocket and the charge-control outputs repeat the node's temperatures bit for bit."""
+    mixed = build_mixed_cylinder(seconds_per_timestep)
     stsv, sources = wire_inputs(mixed)
     mixed.i_prepare_simulation()
     mixed.i_save_state()
-    mixed.i_restore_state()
-    set_inputs(stsv, sources, primary_flow_kg_per_s=0.1, primary_temp_c=65.0, water_consumption_liter=5.0)
-    mixed.i_simulate(0, stsv, False)
-    assert output_value(stsv, mixed.lower_sensor_water_temperature_at_start_of_step_channel) == output_value(
-        stsv, mixed.water_temperature_at_start_of_step_channel
-    )
-    assert output_value(stsv, mixed.lower_sensor_water_temperature_at_end_of_step_channel) == output_value(
-        stsv, mixed.water_temperature_at_end_of_step_in_celsius_channel
-    )
+    start = mixed.water_temperature_at_start_of_step_channel
+    end = mixed.water_temperature_at_end_of_step_in_celsius_channel
+    for primary_flow, secondary_flow in ((0.0, 0.0), (0.1, 0.0), (0.15, 0.02)):
+        mixed.i_restore_state()
+        set_inputs(stsv, sources, primary_flow_kg_per_s=primary_flow, secondary_flow_kg_per_s=secondary_flow, water_consumption_liter=5.0)
+        mixed.i_simulate(0, stsv, False)
+        for repeated, node in (
+            (mixed.lower_sensor_water_temperature_at_start_of_step_channel, start),
+            (mixed.lower_sensor_water_temperature_at_end_of_step_channel, end),
+            (mixed.charge_control_temperature_at_start_of_step_channel, start),
+            (mixed.charge_control_temperature_at_end_of_step_channel, end),
+            (
+                mixed.charge_control_temperature_at_end_of_step_without_heat_generator_channel,
+                mixed.water_temperature_at_end_of_step_without_heat_generator_channel,
+            ),
+        ):
+            assert output_value(stsv, repeated) == output_value(stsv, node), repeated.field_name
 
 
 # ======================================================================================================================
@@ -498,7 +507,12 @@ def test_t13_build_time_refusals_and_preset_sizing() -> None:
 
     with pytest.raises(InvertedSensorPocketsError):
         build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.1, lower_sensor_height_as_fraction_of_height=0.7)
-    build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.4, lower_sensor_height_as_fraction_of_height=0.4)
+    build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.7, lower_sensor_height_as_fraction_of_height=0.7)
+
+    # The backup's coil warms nothing below its outlet, so its sensor must not lie there; at the same height it may.
+    with pytest.raises(InvertedSensorPocketsError, match="below the outlet of its primary coil"):
+        build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.3, primary_coil_outlet_height_as_fraction_of_height=0.7)
+    build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.7, primary_coil_outlet_height_as_fraction_of_height=0.7)
 
     with pytest.raises(ConductionStabilityError):
         build_layered_cylinder(seconds_per_timestep=3600, number_of_layers=40)
@@ -571,7 +585,7 @@ def test_t11_default_sensor_pocket_wiring_and_solar_assembly(swept: List[BuiltCo
         by_class.setdefault(entry.component_class.__name__, []).append(entry.component)
 
     # 1. Backup controllers keep on/off hysteresis on the upper pocket (WaterTemperatureAtStartOfStepInCelsius) and
-    #    wire their part-load rule to the smooth charge-control outputs on both cylinder classes (D13).
+    #    wire their part-load rule to the charge-control outputs on both cylinder classes.
     backup_controllers = (
         (
             "GenericBoilerController",

@@ -206,7 +206,7 @@ python_tests(
         "test_heat_distribution_standing_convection.py": {"dependencies": ["energy_systems:files", "simulation_parameters:files"]},
         "test_heat_distribution_system.py": {"dependencies": ["simulation_parameters:files"]},
         "test_heat_pump_backup_rod.py": {"dependencies": ["simulation_parameters:files"]},
-        "test_heat_pump_backup_rod_release.py": {"dependencies": ["energy_systems:files", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files", "tests/energy_systems:yamls"]},
+        "test_heat_pump_backup_rod_release.py": {"dependencies": ["energy_systems:files", "energy_systems/assemblies:library", "simulation_parameters:files"]},
         "test_heat_pump_carnot_cop.py": {"dependencies": ["scripts/fit_heat_pump_laws.py", "scripts/heat_pump_laws:files"]},
         "test_heat_pump_cooling_into_buffer.py": {"dependencies": ["energy_systems/assemblies:library", "energy_systems/household_heatpump_building_sizer.composed.energy_system.yaml:yamls", "hisim/components/advanced_battery_bslib.py", "hisim/components/building", "hisim/components/controller_l1_battery.py", "hisim/components/controller_l2_energy_management_system.py", "hisim/components/electricity_meter.py", "hisim/components/generic_pv_system", "hisim/components/heat_distribution_system.py", "hisim/components/heating_curve.py", "hisim/components/lpg_household.py", "hisim/components/more_advanced_heat_pump", "hisim/components/room_thermostat.py", "hisim/components/simple_water_storage.py", "hisim/components/weather", "simulation_parameters:files"]},
         "test_heat_pump_cycle_estimate.py": {"dependencies": ["energy_systems:files", "simulation_parameters:files"]},

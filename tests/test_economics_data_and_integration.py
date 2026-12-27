@@ -548,7 +548,7 @@ class TestEuroPerKilowattHourBasis:
             PlausibilityConfig,
             _effective_price_findings,
         )
-        from hisim.economics.results import AnnualEnergyQuantities
+        from hisim.economics.result_records import AnnualEnergyQuantities
         from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 
         database = CostDatabase()

@@ -8,7 +8,7 @@ import math
 import os
 import time
 from dataclasses import dataclass
-from typing import AbstractSet, Any, Callable, ClassVar, Dict, FrozenSet, List, Optional, Sequence, Tuple, Type, Union
+from typing import AbstractSet, Any, ClassVar, Dict, FrozenSet, List, Optional, Sequence, Tuple, Type, Union
 
 import numpy as np
 import pandas as pd
@@ -16,6 +16,7 @@ import pandas as pd
 import hisim.component as cp
 import hisim.dynamic_component as dcp
 from hisim import log, postprocessingoptions, utils
+from hisim.calculation_progress import ProgressCallback
 from hisim.component_wrapper import ComponentWrapper
 from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
 from hisim.loadtypes import OutputAggregation
@@ -79,10 +80,6 @@ class SimulationProgress:
     def total_days(self) -> float:
         """Return the simulated time the whole loop covers, in days."""
         return self.timesteps * self.seconds_per_timestep / 86400
-
-
-#: What :meth:`Simulator.add_progress_callback` accepts: anything that takes one progress report.
-ProgressCallback = Callable[[SimulationProgress], None]
 
 
 __authors__ = "Noah Pflugradt, Vitor Hugo Bellotto Zago, Maximillian Hillen"

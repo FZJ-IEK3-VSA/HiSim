@@ -16,7 +16,7 @@ every member or none: an import stating some of its members and leaving others u
 nothing is filled in for it.
 
 :func:`resolve_selection` records every value that does not fit and every violated constraint of one
-import for the assembly rules (``hisim/setup_rules/assemblies.py``, ``EF-76``, ``EF-77``) instead of
+import for the assembly rules (``hisim/energy_system/rules/assemblies.py``, ``EF-76``, ``EF-77``) instead of
 raising the first; :func:`select` raises the first, for a caller that selects one import alone.
 """
 

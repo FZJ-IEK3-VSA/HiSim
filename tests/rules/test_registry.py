@@ -11,13 +11,14 @@ import sys
 
 import pytest
 
+import hisim.energy_system.rules
 from hisim.component_system import BuiltSystem
 from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.rules import ALL_RULES, DOCUMENT_RULES
 from hisim.energy_system.rules.subjects import BuiltDocument, LoadedDocument
 from hisim.setup_rules.catalogue import CORE_RULES
 from hisim.setup_rules.inventory import Inventory
-from hisim.setup_rules.registry import RuleCatalogue, SetupRuleRegistry
+from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleCodes, RuleStage, UndeclaredSetupKindError
 from hisim.setup_rules.subjects import RunResults
 from tests.rules.sample_rules import Finding, SampleRules
@@ -69,8 +70,10 @@ class TestThePackage:
         assert all("CODE" in rule.__dict__ for rule in discovered)
         assert len(set(discovered)) == len(discovered)
         assert discovered == CORE_RULES.rules
-        assert ALL_RULES == CORE_RULES + DOCUMENT_RULES
-        assert isinstance(ALL_RULES, RuleCatalogue)
+
+    def test_the_document_catalogue_misses_no_rule_module(self) -> None:
+        """Catches a rule module of the energy-system files that ``DOCUMENT_RULES`` does not list, whose rules would never run."""
+        assert SetupRuleRegistry.discover(hisim.energy_system.rules) == DOCUMENT_RULES.rules
 
     def test_the_package_imports_no_component(self) -> None:
         """Catches a rule importing a component module: the rules read their subject and nothing else.
@@ -182,6 +185,11 @@ class TestPrecondition:
         """Catches a hook that hands the results to the build rules."""
         with pytest.raises(TypeError, match="BuiltSystem is the subject of the stage build, not after_run"):
             SetupRuleRegistry([]).run(RuleStage.AFTER_RUN, BuiltSystem(components=()), SetupKind.DEMO)
+
+    def test_an_object_that_is_no_subject_is_refused(self) -> None:
+        """Catches a hook that hands over an object no rule reads, which would pass without a check."""
+        with pytest.raises(TypeError, match="a str is not a setup-rule subject"):
+            SetupRuleRegistry([]).run(RuleStage.BUILD, "the system", SetupKind.DEMO)
 
     def test_a_stage_without_faults_returns_its_findings(self) -> None:
         """Catches a hook that fails a clean system."""

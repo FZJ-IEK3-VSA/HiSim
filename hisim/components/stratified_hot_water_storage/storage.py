@@ -102,8 +102,8 @@ class StratifiedHotWaterStorageConfig(ConfigBase):
     mid_sensor_height_as_fraction_of_height: float = 0.5
     #: Lower sensor pocket height as a fraction of tank height from the bottom (diagnostic pocket).
     lower_sensor_height_as_fraction_of_height: float = 0.2
-    #: Effective vertical conductivity (water + steel wall) in W/(m K): an estimate, the one ``StratifiedDHWStorage``
-    #: started with, within the range of 0.6 to 2.0 it names from EN 12977-3.
+    #: Effective vertical conductivity of the water and the tank's steel shell together, in W/(m K): an estimate. The sum by
+    #: which ``StratifiedDHWStorage`` gets its value would give 1.4 for a buffer of 386 l.
     effective_vertical_conductivity_in_watt_per_meter_kelvin: float = 1.0
 
     @staticmethod
@@ -352,7 +352,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the layer at the heat distribution's outlet height (the top one by "
+                "Sub-step mean temperature at the heat distribution's outlet height (the top layer by "
                 "default), the supply temperature sent to the heat distribution system."
             ),
             fluid_loop=self.distribution_loop.temperature_out,
@@ -363,7 +363,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the layer at the primary generator's outlet height (the bottom one by "
+                "Sub-step mean temperature at the primary generator's outlet height (the bottom layer by "
                 "default), the return temperature sent back to the primary heat generator."
             ),
             fluid_loop=self.generator_loop.temperature_out if parallel else None,
@@ -374,7 +374,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the layer at the secondary generator's outlet height (the bottom one by "
+                "Sub-step mean temperature at the secondary generator's outlet height (the bottom layer by "
                 "default), the return temperature sent back to the secondary heat generator."
             ),
             fluid_loop=self.secondary_generator_loop.temperature_out if parallel else None,

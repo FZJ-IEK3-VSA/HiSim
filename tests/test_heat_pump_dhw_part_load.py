@@ -275,8 +275,9 @@ class HotWaterStep:
 
     @staticmethod
     def outputs(position: PositionHotWaterStorageInSystemSetup, **values: float) -> Dict[str, float]:
-        """Every output of one hot-water step with the inputs above, overridden by field name."""
-        return SingleStep.step(SingleStep.heat_pump(position), {**HotWaterStep.HOT_WATER, **values})
+        """Every output of one hot-water step with the inputs above, overridden by field name, after a day of hot water."""
+        heat_pump = SingleStep.after_running(SingleStep.heat_pump(position), 2)
+        return SingleStep.step(heat_pump, {**HotWaterStep.HOT_WATER, **values})
 
 
 @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))

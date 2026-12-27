@@ -224,6 +224,7 @@ def test_build_gives_roles_chain_and_trees(house: DrawnGraph) -> None:
         ([("i", 5.0, "space_heating_heat", FlowKind.LINK, "A"), ("o", -5.0, "space_heating_heat", FlowKind.LINK, "B")], "undeclared", Role.DISTRIBUTION),
         ([("i", 5.0, "hydrogen", FlowKind.LINK, "A"), ("o", -5.0, "electricity", FlowKind.LINK, "B")], "component", Role.CONVERTER),
         ([("s", 5.0, "solar", FlowKind.BOUNDARY, "sun"), ("h", -2.0, "domestic_hot_water_heat", FlowKind.LINK, "T")], "component", Role.SOLAR_COLLECTOR),
+        ([("s", 5.0, "solar", FlowKind.BOUNDARY, "sun"), ("w", -0.1, "domestic_hot_water_heat", FlowKind.STORAGE, "C")], "component", Role.SOLAR_COLLECTOR),
         (
             [("s", 5.0, "solar", FlowKind.BOUNDARY, "sun"), ("l", -2.0, "room_heat", FlowKind.LOSS, "x"), ("i", 1.0, "room_heat", FlowKind.LINK, "H")],
             "component",
@@ -232,7 +233,7 @@ def test_build_gives_roles_chain_and_trees(house: DrawnGraph) -> None:
     ],
 )
 def test_roles_of_minimal_nodes(flows: List[Tuple[str, float, Optional[str], FlowKind, str]], kind: str, role: Role) -> None:
-    """Each role of the table follows from a minimal node; a building with sunlight and room-heat losses is no collector."""
+    """Each role of the table follows from a minimal node; a collector whose pump never ran is no tank, a building with sunlight no collector."""
     assert Roles.of(make_node("N", flows, kind)) is role
 
 

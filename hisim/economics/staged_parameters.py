@@ -16,6 +16,7 @@ Example::
 from __future__ import annotations
 
 import enum
+import math
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
@@ -27,6 +28,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import Perspective, SubsidyMode, SubsidyModeKind
+from hisim.economics.plain_messages import PlainMessages
 from hisim.economics.results import RateOrigin
 
 
@@ -480,7 +482,12 @@ class Band(BaseModel):
         if isinstance(value, cls):
             return value
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            number = float(value)
+            try:
+                number = float(value)
+            except OverflowError:
+                number = math.inf  # a whole number no float can hold; refused like infinity
+            if not math.isfinite(number):
+                raise _custom_error("invalid", f"{value!r} is not a finite number.")
             return {"min": number, "best": number, "max": number}
         if isinstance(value, Mapping):
             if set(value) != set(ParameterKeys.BAND_KEYS):
@@ -510,13 +517,14 @@ class Band(BaseModel):
             PydanticCustomError: When any slot falls outside the stated bounds.
         """
         faults: List[str] = []
-        for slot_name, slot_value in (("min", self.min), ("best", self.best), ("max", self.max)):
+        slots = {"": self.best} if self.min == self.max else {"min: ": self.min, "best: ": self.best, "max: ": self.max}
+        for slot_name, slot_value in slots.items():
             if above is not None and slot_value <= above:
-                faults.append(f"{slot_name}: {slot_value!r} must be greater than {above}.")
+                faults.append(f"{slot_name}{slot_value!r} is not above {above}.")
             elif at_least is not None and slot_value < at_least:
-                faults.append(f"{slot_name}: {slot_value!r} must be greater than or equal to {at_least}.")
+                faults.append(f"{slot_name}{slot_value!r} is below the smallest accepted value {at_least}.")
             elif at_most is not None and slot_value > at_most:
-                faults.append(f"{slot_name}: {slot_value!r} must be less than or equal to {at_most}.")
+                faults.append(f"{slot_name}{slot_value!r} is above the largest accepted value {at_most}.")
         if faults:
             raise _custom_error("invalid", " ".join(faults))
         return self
@@ -600,7 +608,7 @@ def _reemit_errors(exc: ValidationError, prefix: Tuple[Union[int, str], ...]) ->
     """Re-wrap every error from a nested `ValidationError` under `prefix` so an outer model collects them all."""
     return [
         InitErrorDetails(
-            type=PydanticCustomError(err["type"], "{msg}", {"msg": err["msg"], **(err.get("ctx") or {})}),
+            type=PydanticCustomError(err["type"], "{msg}", {**(err.get("ctx") or {}), "msg": PlainMessages.of(err)}),
             loc=(*prefix, *err["loc"]),
             input=err["input"],
         )
@@ -939,7 +947,7 @@ def _accepted_keys_for_parent(parent_loc: Tuple[Union[int, str], ...]) -> Option
 
 def _map_single_error(loc: Tuple[Union[int, str], ...], err: ErrorDetails) -> ParameterProblem:
     """Map one normalized Pydantic error onto a `ParameterProblem` preserving path, code and accepted."""
-    err_type, message = err["type"], err["msg"]
+    err_type, message = err["type"], PlainMessages.of(err)
     accepted_raw = (err.get("ctx") or {}).get("accepted")
     accepted: Optional[Tuple[Any, ...]] = tuple(accepted_raw) if isinstance(accepted_raw, (tuple, list)) else None
     path = _format_loc(loc, include_indices=True)
@@ -978,12 +986,13 @@ def _problems_from_validation_error(exc: ValidationError) -> Tuple[ParameterProb
                 problems.append(ParameterProblem(path=key_path, code=code, message=err["msg"]))
             else:
                 code = ParameterProblemCodes.UNKNOWN_KEY.format(path=_format_loc(key_loc[:-1], include_indices=False))
-                problems.append(ParameterProblem(path=key_path, code=code, message=err["msg"], accepted=_ValidationVocabularies.CARRIER_VALUES))
+                message = f"{key_loc[-1]!r} is no energy carrier."
+                problems.append(ParameterProblem(path=key_path, code=code, message=message, accepted=_ValidationVocabularies.CARRIER_VALUES))
             continue
         if loc in suppressed:
             continue
         if len(loc) == 4 and loc[0] == ParameterKeys.ENERGY_PRICES and isinstance(loc[3], str) and loc[3] in ParameterKeys.BAND_KEYS:
-            band_slot_messages.setdefault(loc[:3], []).append(f"{loc[3]}: {err['msg']}")
+            band_slot_messages.setdefault(loc[:3], []).append(f"{loc[3]}: {PlainMessages.of(err)}")
             continue
         problems.append(_map_single_error(loc, err))
 

@@ -94,6 +94,54 @@ class _DieselDrivingStub(cp.DataSourceComponent):
         stsv.set_output_value(self.distance_channel, 5000.0 if driving else 0.0)
 
 
+@dataclass_json
+@dataclass
+class _HeatedRoomStubConfig(ConfigBase):
+    """Minimal configuration for the room a car battery may heat."""
+
+    MAIN_CLASS = "tests.test_diesel_car_ports._HeatedRoomStub"
+
+    component_id: ComponentID
+
+
+class _HeatedRoomStub(cp.PhysicsComponent):
+    """Stands for the building: it takes the car battery's heat to the heated zone and loses it at once."""
+
+    def __init__(self, my_simulation_parameters: SimulationParameters, config: _HeatedRoomStubConfig) -> None:
+        """Create the input for the car battery's heat and the output for its loss."""
+        super().__init__(
+            name=config.component_id.name,
+            my_simulation_parameters=my_simulation_parameters,
+            my_config=config,
+            my_display_config=DisplayConfig(),
+        )
+        self.heat_input = self.add_input(self.component_name, "HeatInWatt", lt.LoadTypes.HEATING, lt.Units.WATT, True)
+        self.heat_loss_channel = self.add_output(
+            self.component_name,
+            "HeatLossInWatt",
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            output_description="The heat it took and loses, in W",
+            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+        )
+
+    def i_save_state(self) -> None:
+        """Stateless stub."""
+
+    def i_restore_state(self) -> None:
+        """Stateless stub."""
+
+    def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
+        """No doublecheck needed."""
+
+    def i_prepare_simulation(self) -> None:
+        """No preparation needed."""
+
+    def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
+        """Lose the heat it takes."""
+        stsv.set_output_value(self.heat_loss_channel, stsv.get_input_value(self.heat_input))
+
+
 def _link_flows(diagram: Dict[str, Any]) -> Dict[Tuple[str, str], float]:
     """Return a diagram's link totals by ``(source, target)``, summing parallel links."""
     names = [node["name"] for node in diagram["nodes"]]
@@ -323,8 +371,10 @@ def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_elect
         )
         meter.connect_with_dynamic_connections_list(meter.get_dynamic_default_connections(car_battery))
         diesel_car.connect_input(Car.DrivenDistanceInMeter, driving.component_name, "DrivenDistanceInMeter")
+        room = _HeatedRoomStub(params, _HeatedRoomStubConfig(component_id=ComponentID("Building")))
+        room.connect_input("HeatInWatt", car_battery.component_name, CarBattery.HeatToHeatedZoneInWatt)
 
-        for component in (driving, ev_car, controller, car_battery, meter, diesel_car):
+        for component in (driving, ev_car, controller, car_battery, meter, diesel_car, room):
             sim.add_component(component)
         sim.run_all_timesteps()
 

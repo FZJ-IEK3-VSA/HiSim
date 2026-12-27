@@ -544,6 +544,65 @@ class KpiHelperClass:
         )
 
     @staticmethod
+    def battery_charging_and_discharging_power_in_watt(
+        charge_discharge_power_in_watt: pd.DataFrame, standby_power_in_watt: pd.Series
+    ) -> Tuple[pd.Series, pd.Series]:
+        """Return the power batteries charge with, without their standby draw, and the power they discharge with, in W.
+
+        A battery publishes one signed AC power, positive while it charges, of which its standby draw is a part; the
+        standby is consumption, not charging. The building's battery KPIs pass all batteries of the building, a
+        battery's own KPIs pass that one, so both follow one rule. For example, 2004 W with 4 W of standby are 2000 W
+        of charging, and -1000 W are 1000 W of discharging.
+
+        Args:
+            charge_discharge_power_in_watt: The signed AC power per step, one column per battery.
+            standby_power_in_watt: The standby draw of these batteries together, per step, at least 0.
+
+        Returns:
+            The charging and the discharging power per step, summed over the batteries, both at least 0.
+        """
+        charging_power_in_watt = (
+            charge_discharge_power_in_watt.clip(lower=0).sum(axis=1) - standby_power_in_watt
+        ).clip(lower=0.0)
+        return charging_power_in_watt, charge_discharge_power_in_watt.clip(upper=0).sum(axis=1) * (-1)
+
+    @staticmethod
+    def battery_energies_in_kilowatt_hour(
+        *,
+        charging_power_in_watt: pd.Series,
+        discharging_power_in_watt: pd.Series,
+        stored_energy_increase_in_watt_hour: pd.Series,
+        time_resolution_in_seconds: float,
+    ) -> Tuple[float, float, float]:
+        """Return the charged energy, the discharged energy and the losses of batteries over a run, in kWh.
+
+        The losses subtract the increase of the stored energy (:meth:`compute_storage_losses_in_kilowatt_hour`), so a
+        battery that ends the run fuller than it started does not report the energy it still holds as lost, and one
+        that ends emptier does not report the energy it held at the start as a negative loss.
+
+        Args:
+            charging_power_in_watt: The charging power per step without standby, at least 0.
+            discharging_power_in_watt: The discharging power per step, at least 0.
+            stored_energy_increase_in_watt_hour: The increase of the stored energy per step, negative while it falls.
+            time_resolution_in_seconds: The step's duration, in s.
+
+        Returns:
+            The charged energy, the discharged energy and the losses, in kWh.
+        """
+        charged, discharged = (
+            KpiHelperClass.compute_total_energy_from_power_timeseries(
+                power_timeseries_in_watt=power_in_watt, time_resolution_in_seconds=time_resolution_in_seconds
+            )
+            for power_in_watt in (charging_power_in_watt, discharging_power_in_watt)
+        )
+        losses = KpiHelperClass.compute_storage_losses_in_kilowatt_hour(
+            charged_energy_in_kilowatt_hour=charged,
+            discharged_energy_in_kilowatt_hour=discharged,
+            stored_energy_increase_in_kilowatt_hour=float(stored_energy_increase_in_watt_hour.sum()) / 1e3,
+        )
+        return charged, discharged, losses
+
+    @staticmethod
     def compute_mean_max_min_values(list_or_pandas_series: Union[List[float], pd.Series]) -> Tuple[float, float, float]:
         """Calculate mean, maximum, and minimum values of a numeric sequence.
 

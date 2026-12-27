@@ -22,6 +22,7 @@ from hisim.postprocessing.overview_charts.common import (
     OverviewChartResult,
     OverviewPackResult,
     design_supply_temp_in_celsius,
+    rated_heat_pump_power_in_kw,
 )
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 
@@ -75,10 +76,11 @@ def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> Over
     Returns:
         What became of each chart.
     """
-    metadata: Dict[str, Any] = {}
-    design_supply = design_supply_temp_in_celsius(ppdt.run_record.components)
-    if design_supply is not None:
-        metadata["design_supply_temp_in_celsius"] = design_supply
+    run_values = {
+        "design_supply_temp_in_celsius": design_supply_temp_in_celsius(ppdt.run_record.components),
+        "rated_heating_power_in_kw": rated_heat_pump_power_in_kw(ppdt.run_record.components),
+    }
+    metadata: Dict[str, Any] = {name: value for name, value in run_values.items() if value is not None}
     context = OverviewChartContext(
         results=ppdt.results,
         output_dir=Path(ppdt.simulation_parameters.result_directory) / OVERVIEW_SUBDIR,

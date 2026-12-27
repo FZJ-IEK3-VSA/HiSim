@@ -1,13 +1,13 @@
-"""RenoVisor tests for D12: solar houses use ``StratifiedDHWStorage`` and the solar measure buys it."""
+"""RenoVisor houses with a solar collector have the hot-water cylinder in layers, and a planned collector brings it along."""
 
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, Tuple
 
 import pytest
 
 from hisim.loadtypes import ComponentType
-from hisim.renovisor.apply_types import SelectsNothing
 from hisim.renovisor.economics import EconomicsStageRecords, MainSubjects, RealizedTwin
 from hisim.renovisor.economics_assets import TwinEquipment
 from tests.renovisor.test_economics_context import _mockup, _registered, _translated
@@ -50,7 +50,7 @@ def _solar_house(generator: str = "condensing_gas_heating", *, existing: bool = 
 
 
 class TestSolarHousesUseStratifiedCylinder:
-    """D12: houses with solar thermal get ``StratifiedDHWStorage``; non-solar houses keep ``SimpleDHWStorage``."""
+    """Houses with a collector, existing or planned, have ``StratifiedDHWStorage``; the others keep ``SimpleDHWStorage``."""
 
     @pytest.mark.parametrize("generator", ["condensing_gas_heating", "air_source_heat_pump", "conventional_oil_heating"])
     def test_solar_house_emits_stratified_dhw_storage_and_nonsolar_keeps_mixed(self, generator: str) -> None:
@@ -68,7 +68,7 @@ class TestSolarHousesUseStratifiedCylinder:
 
 
 class TestSolarThermalMeasureBuysBivalentCylinder:
-    """D12 / §4.8: equipment register replacement, subject stamping, quotes, and mapping report note."""
+    """A planned collector replaces the hot-water cylinder: the register, the cost subjects, the quote and the report's note."""
 
     @pytest.mark.parametrize("generator", ["condensing_gas_heating", "air_source_heat_pump"])
     def test_solar_measure_replaces_existing_mixed_cylinder_and_stamps_bivalent_cylinder(self, generator: str) -> None:
@@ -106,7 +106,7 @@ class TestSolarThermalMeasureBuysBivalentCylinder:
         assert report["subjects"]["dhw-DHWStorage"] == "hot_water_system"
 
     def test_package_with_hot_water_and_solar_thermal_buys_one_bivalent_cylinder_under_solar(self) -> None:
-        """§4.8: when both measures appear in one package, one bivalent cylinder is bought under ``solar_thermal_system``."""
+        """A package with both measures buys one cylinder, under ``solar_thermal_system``, wherever the measures stand in it."""
         document = _solar_house("condensing_gas_heating", existing=False, planned=True)
         document["package"]["measures"].insert(
             0, {"id": "hot_water_system", "options": {"type_of_system": "from_space_heating_cylinder"}}
@@ -121,17 +121,15 @@ class TestSolarThermalMeasureBuysBivalentCylinder:
         assert report["subjects"]["dhw-DHWStorage"] == "solar_thermal_system"
         assert report["subjects"]["hot_water_system"] == "hot_water_system"
         assert "hot_water_system" in report["costless_subjects"]
-        assert (
-            report["subject_notes"]["hot_water_system"]
-            == TwinEquipment.SUPERSEDED_MEASURE_NOTES[("hot_water_system", "solar_thermal_system")]
-        )
+        note = report["subject_notes"]["hot_water_system"]
+        assert "solar_thermal_system, which installs the bivalent" in note and "hot_water_system buys no second cylinder" in note
         # Stage record round-trips cleanly with both measures accounted for.
         record = EconomicsStageRecords.of_report(report)
         assert set(record.measures) == {"hot_water_system", "solar_thermal_system"}
         assert "hot_water_system" in record.costless_subjects
 
     def test_solar_thermal_quote_keeps_collector_as_main_subject(self) -> None:
-        """§4.8: a quote for ``solar_thermal_system`` prices the collector as main subject; the cylinder is an other subject."""
+        """A quote for ``solar_thermal_system`` is filed on the collector; the cylinder is one of the measure's other subjects."""
         rule = MainSubjects.rule_of("solar_thermal_system")
         assert rule is not None
         assert MainSubjects.BY_ASSET_CLASS["solar_thermal_system"] == frozenset({ComponentType.SOLAR_THERMAL_SYSTEM})
@@ -147,12 +145,27 @@ class TestSolarThermalMeasureBuysBivalentCylinder:
         assert main == "solar-Collector"
         assert others == ("dhw-DHWStorage",)
 
+    def test_every_pair_of_measures_that_buy_the_same_equipment_has_a_note(self) -> None:
+        """A measure that buys nothing because another one of the package buys the same equipment has its reason in the table."""
+        pairs = {
+            (superseded, buyer)
+            for equipment in TwinEquipment.ALL
+            for place, buyer in enumerate(equipment.all_measure_ids())
+            for superseded in equipment.all_measure_ids()[place + 1 :]
+        }
+        assert set(TwinEquipment.SUPERSEDED_MEASURE_NOTES) == pairs
+
     def test_mapping_report_solar_measure_states_bivalent_cylinder_included(self) -> None:
-        """D12: the mapping report's ``measures`` entry for ``solar_thermal_system`` says it includes the bivalent cylinder."""
+        """The report's line of a planned ``solar_thermal_system`` says that it brings the cylinder."""
         translated = _translated(_solar_house("condensing_gas_heating", existing=False, planned=True))
         report = translated.report.to_json()
 
         measure = next(row for row in report["measures"] if row["id"] == "solar_thermal_system")
         assert measure["status"] == "used"
-        assert measure["note"] == SelectsNothing.SOLAR_THERMAL_BIVALENT_CYLINDER_NOTE
-        assert "bivalent stratified" in measure["note"]
+        assert measure["note"].startswith("includes the bivalent stratified hot-water cylinder")
+        assert measure["note"].endswith("replacing the existing cylinder")
+
+    def test_the_existing_collector_carries_no_note_about_a_new_cylinder(self) -> None:
+        """The line of a collector the building already has says nothing about a cylinder that is bought."""
+        report = _translated(_solar_house("condensing_gas_heating", existing=True, planned=False)).report.to_json()
+        assert "bivalent" not in json.dumps(report)

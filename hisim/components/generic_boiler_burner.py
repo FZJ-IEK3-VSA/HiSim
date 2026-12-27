@@ -601,23 +601,52 @@ class BurnerState(NamedTuple):
 class BurnerTimes(Subcomponent):
     """A burner's minimum firing time and minimum pause: the device's protection against short cycling.
 
-    A wood pellet or wood chip burner cannot simply switch off: once lit it runs through ignition, a stabilisation of
-    the fire and, when it stops, a burn-out of the fuel left on the grate, each lasting minutes. Lit, it therefore
-    keeps burning for at least its minimum firing time even when its controller asks it to stop; out, it does not
-    light again before its minimum pause has passed. Both are counted in whole timesteps, rounded down, the way the
-    boiler's controller counts its own minimum times: 1800 s are 2 steps of 900 s and 30 steps of 60 s, and 600 s at
-    900 s per step are 0 steps, no minimum. A modulating gas, oil or hydrogen burner follows its heat demand within its
-    power band and has neither (0 s).
+    Lit, a burner keeps burning for at least its minimum firing time even when its controller asks it to stop; out, it
+    does not light again before its minimum pause has passed. Every start costs fuel, emissions and wear, so boilers
+    of every fuel ship with such times. Both are counted in whole timesteps, rounded down: 1800 s are 2 steps of 900 s
+    and 30 steps of 60 s, and 600 s at 900 s per step are 0 steps, no minimum. The times of gas, oil and hydrogen
+    therefore act at steps up to their length (at 60 s in full); at 900 s they hold nothing and only set how many
+    starts a part-loaded step is counted with (:class:`hisim.part_load.PartLoadRunTimeEstimator`).
 
-    The times per fuel are class constants. Pellets: a measured pellet boiler cycle has about 10.5 minutes of
-    start-up (purge, fuel fill, ignition, stabilisation) and 10 minutes of burn-out plus 3 minutes of post-combustion
-    ventilation (McDowell, Yousef, Siegenthaler and Butcher, "A new detailed model of wood pellet boilers", SimBuild
-    2020, Table 1), so a start that is stopped at once still occupies the burner for about 24 minutes; the minimum
-    firing time is 30 minutes and the minimum pause 15 minutes. Wood chips burn on a larger fuel bed that ignites and
-    burns out more slowly: 60 and 30 minutes. Both pairs are the times the repository's pellet and wood-chip setups
-    already gave their controllers.
+    The times per fuel are class constants, with their sources.
+
+    Gas and oil, minimum firing time: 2 minutes. The manuals of small condensing boilers read for this (Vaillant,
+    Weishaupt, Broetje) name a pause, but no time the burner is certain to burn: Broetje's "Brennerlaufzeit Minimum"
+    (1 minute, gas and oil) only raises the switch-off point meanwhile and does not guarantee the burn. A real minimum
+    is in the Buderus boiler control unit Logamatic 4211 (2003), for single-stage, two-stage and modulating burners:
+    its "Mindestbrennerlaufzeit", factory setting 120 s, is how long the burner runs at least, whatever the set point.
+
+    Gas, minimum pause: 10 minutes, the factory setting of a Weishaupt condensing boiler. Vaillant shortens the pause
+    with the supply temperature: its factory setting of 20 minutes gives 16.5 minutes at a set point of 30 °C, 9.5 at
+    50 °C and 1 at 75 °C. Oil: 5 minutes, the factory setting of Weishaupt's and Broetje's condensing oil boilers.
+    Three simplifications: the pause here is one value at every supply temperature; it also delays a hot-water charge,
+    while Weishaupt and Vaillant apply it to space heating only; and it acts beside a buffer too, for which Weishaupt
+    sets 0 minutes.
+
+    Hydrogen: no manual with either time was found, so its burner is taken like the gas burner.
+
+    Pellets and wood chips: once lit the burner runs through ignition, a stabilisation of the fire and, when it stops,
+    a burn-out of the fuel left on the grate, each lasting minutes. A measured pellet boiler cycle has about 10.5
+    minutes of start-up (purge, fuel fill, ignition, stabilisation) and 10 minutes of burn-out plus 3 minutes of
+    post-combustion ventilation (McDowell, Yousef, Siegenthaler and Butcher, "A new detailed model of wood pellet
+    boilers", SimBuild 2020, Table 1), so a start that is stopped at once still occupies the burner for about 24
+    minutes; the minimum firing time is 30 minutes and the minimum pause 15 minutes. Wood chips burn on a larger fuel
+    bed that ignites and burns out more slowly: 60 and 30 minutes, without a measurement behind them.
     """
 
+    #: A gas or oil burner's minimum firing time, in s: "Mindestbrennerlaufzeit", factory setting 120 s, range 0 to
+    #: 300 s (Buderus, Serviceanleitung Logamatic 4211, 6301 9671, 04/2003, pages 43 and 45).
+    GAS_AND_OIL_MINIMUM_FIRING_TIME_IN_SECONDS: ClassVar[float] = 120.0
+    #: A gas burner's minimum pause, in s: "Brennertaktsperre Heizbetrieb", factory setting 10 min, range 0 to 30 min
+    #: (Weishaupt, Montage- und Betriebsanleitung WTC-GW 15 ... 32-B, 83307201, 1/2025-01, pages 72 and 178). Compare
+    #: Vaillant's table of "Brennersperrzeit" (Installations- und Wartungsanleitung ecoTEC plus VC DE .../5-5,
+    #: 0020107252_14, page 24), and 3 min in Broetje's EcoTherm Plus WGB 15-38 E (Installationshandbuch 396 284, 06.10,
+    #: page 66).
+    GAS_MINIMUM_PAUSE_IN_SECONDS: ClassVar[float] = 10 * 60.0
+    #: An oil burner's minimum pause, in s: "Brennertaktsperre", factory setting 5 min, range 1 to 15 min (Weishaupt,
+    #: Montage- und Betriebsanleitung WTC-OB 18-B, 83311001, 1/2019-03, pages 43 and 49), and "Brennerpausenzeit
+    #: Minimum", 5 min (Broetje, Installationshandbuch NovoCondens WOB 20 V1.2, 7304882-01, 09.11, pages 50 and 82).
+    OIL_MINIMUM_PAUSE_IN_SECONDS: ClassVar[float] = 5 * 60.0
     #: A pellet burner's minimum firing time, in s.
     PELLET_MINIMUM_FIRING_TIME_IN_SECONDS: ClassVar[float] = 30 * 60.0
     #: A pellet burner's minimum pause, in s.
@@ -645,16 +674,19 @@ class BurnerTimes(Subcomponent):
 
     @classmethod
     def of_fuel(cls, energy_carrier: lt.LoadTypes) -> "BurnerTimes":
-        """Return the minimum times of a burner of this fuel: pellets and wood chips have them, every other fuel none.
+        """Return the minimum times of a burner of this fuel.
 
         For example, ``BurnerTimes.of_fuel(lt.LoadTypes.PELLETS)`` gives 1800 s and 900 s, ``lt.LoadTypes.GAS``
-        0 s and 0 s.
+        and ``lt.LoadTypes.GREEN_HYDROGEN`` 120 s and 600 s.
 
         Args:
             energy_carrier: The fuel the boiler burns.
 
         Returns:
             The burner's minimum firing time and minimum pause.
+
+        Raises:
+            ValueError: If no burner of this carrier has minimum times here.
         """
         if energy_carrier == lt.LoadTypes.PELLETS:
             return cls(
@@ -666,7 +698,17 @@ class BurnerTimes(Subcomponent):
                 minimum_firing_time_in_seconds=cls.WOOD_CHIP_MINIMUM_FIRING_TIME_IN_SECONDS,
                 minimum_pause_in_seconds=cls.WOOD_CHIP_MINIMUM_PAUSE_IN_SECONDS,
             )
-        return cls(minimum_firing_time_in_seconds=0.0, minimum_pause_in_seconds=0.0)
+        if energy_carrier == lt.LoadTypes.OIL:
+            return cls(
+                minimum_firing_time_in_seconds=cls.GAS_AND_OIL_MINIMUM_FIRING_TIME_IN_SECONDS,
+                minimum_pause_in_seconds=cls.OIL_MINIMUM_PAUSE_IN_SECONDS,
+            )
+        if energy_carrier in (lt.LoadTypes.GAS, lt.LoadTypes.GREEN_HYDROGEN):
+            return cls(
+                minimum_firing_time_in_seconds=cls.GAS_AND_OIL_MINIMUM_FIRING_TIME_IN_SECONDS,
+                minimum_pause_in_seconds=cls.GAS_MINIMUM_PAUSE_IN_SECONDS,
+            )
+        raise ValueError(f"No burner minimum times for the carrier {energy_carrier.value}: a boiler burns gas, hydrogen, oil, pellets or wood chips.")
 
     @classmethod
     def resolved(
@@ -711,7 +753,7 @@ class BurnerTimes(Subcomponent):
         firing time and 15 minutes of minimum pause hold nothing at hourly steps: the burner then lights and goes out
         as asked. For example, ``BurnerTimes.of_fuel(lt.LoadTypes.PELLETS).times_shorter_than_a_step(seconds_per_timestep=3600.0)``
         is ``["minimum firing time", "minimum pause"]``, and at 900 s it is empty. The boiler logs one warning per
-        name, the way the controller warns about its own minimum times (:meth:`GenericBoilerController.whole_timesteps`).
+        name.
 
         Args:
             seconds_per_timestep: The step length, in s.

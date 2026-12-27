@@ -46,7 +46,7 @@ class CompressorControl(str, Enum):
 
 
 class CompressorRunningTime:
-    """How long the compressor runs: the one rule for the brine pump, the defrost and the heating-time KPI.
+    """How long the compressor runs: the one rule for the brine pump, the defrost, hot-water starts and the heating time.
 
     The compressor modulates down to its minimum output and cycles below it. A hot-water charge does not modulate: it
     runs at the full output for the part-load ratio's share of the step.

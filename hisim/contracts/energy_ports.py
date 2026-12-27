@@ -635,7 +635,38 @@ class LoopChannelRef:
 
 
 @dataclass(frozen=True)
-class FluidLoopPortSetRecord:
+class FluidLoopEnd:
+    """One component's end of one fluid loop, without its channels.
+
+    The live port set (:class:`hisim.component.FluidLoopPortSet`) and its frozen record
+    (:class:`FluidLoopPortSetRecord`) are such an end and add the channels, each in its own form.
+
+    Attributes:
+        component_name: The component the channels belong to.
+        loop: The loop, as the component states it.
+    """
+
+    component_name: str
+    loop: FluidLoop
+
+    @property
+    def pumped_flow_quantity(self) -> LoopQuantity:
+        """The channel through which the member sees the flow the pump owner moves.
+
+        The pump owner publishes it as its ``FLOW_OUT``; a member that passes the flow on reads it through its
+        ``FLOW_IN``. For example, a boiler that pumps its space-heating loop has ``FLOW_OUT``, the buffer it charges
+        ``FLOW_IN``.
+        """
+        return LoopQuantity.FLOW_OUT if self.loop.pumps else LoopQuantity.FLOW_IN
+
+    @property
+    def label(self) -> str:
+        """The end as messages name it, ``component.loop``, for example ``"CondensingGasBoiler.space_heating"``."""
+        return f"{self.component_name}.{self.loop.name}"
+
+
+@dataclass(frozen=True)
+class FluidLoopPortSetRecord(FluidLoopEnd):
     """Frozen plain-data view of one component's port set on a fluid loop.
 
     Mirrors :class:`hisim.component.FluidLoopPortSet` using plain channel-name references
@@ -643,23 +674,11 @@ class FluidLoopPortSetRecord:
     :mod:`hisim.component`.
     """
 
-    component_name: str
-    loop: FluidLoop
     channels: Mapping[LoopQuantity, LoopChannelRef]
 
     def __post_init__(self) -> None:
         """Freeze the channel mapping into a read-only proxy."""
         object.__setattr__(self, "channels", MappingProxyType(dict(self.channels)))
-
-    @property
-    def pumped_flow_quantity(self) -> LoopQuantity:
-        """The channel through which the member sees the flow the pump owner moves."""
-        return LoopQuantity.FLOW_OUT if self.loop.pumps else LoopQuantity.FLOW_IN
-
-    @property
-    def label(self) -> str:
-        """The set as messages name it, ``component.loop``."""
-        return f"{self.component_name}.{self.loop.name}"
 
 
 @dataclass(frozen=True)

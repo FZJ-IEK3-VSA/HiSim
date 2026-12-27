@@ -15,10 +15,10 @@ from typing import Any, Dict, Optional
 import pandas as pd
 import pytest
 
-from hisim.components.building import BuildingConfig, BuildingModelParameters, SkyFacingSurfaceDescription
+from hisim.components.building import BuildingConfig, BuildingModelParameters, SkyFacingSurfaceDescription, UnclearRoofError
 from hisim.components.building.envelope import EnvelopeRadiationParameters
 from hisim.components.building.preparation import SolarGainsStep
-from hisim.components.building.tabula_derivation import TabulaBuildingDerivation, UnclearRoofError
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import ComponentID
 
 #: The default German single-family home: TR, share 1; wall 1 141.2 m² with U 0.234, wall 2 8.7 m² with b 0; roof

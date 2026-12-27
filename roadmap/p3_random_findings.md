@@ -282,18 +282,11 @@ Concretely, using the repository's own pinned example: wire a heat source whose 
 ``i_simulate`` sums watts as watt-hours — at a 60-second resolution the priced fuel energy is
 overstated sixty-fold, a plausible-looking number that means nothing, which is precisely the
 failure mode the channel declarations were introduced to end.
-**Closed 2026-12-27:** shared most-specific tag-subset channel selection
-(``DynamicConnectionChannel.most_specific_matches`` in ``hisim/config/channels.py``) and the
-existing ``accepts_load_type`` / ``accepts_unit`` predicates, together with the instance-level
-configured-carrier check (``DynamicComponent.feed_carrier_mismatches``, overridden by ``FuelMeter``
-and ``GasMeter``), are now enforced at imperative wiring time across
-``add_component_input_and_connect``, ``add_component_inputs_and_connect``,
-``connect_with_dynamic_connections_list`` and ``add_dynamic_default_connections``, raising
-``ComponentFeedTypeMismatchError`` tagged ``EF-30`` before mutating the aggregator. Audit across
-all six ``DynamicComponent`` subclasses, their default connections and the test suite found zero
-hidden production mismatches (only the deliberate negative test
-``tests/test_gas_meter.py::test_a_mass_flow_fed_without_its_tag_is_refused``, updated to expect
-the wiring-time refusal).
+**Closed 2026-12-27:** a feed wired in Python must select exactly one declared channel and have its load type,
+unit and carrier (``DynamicComponent._refuse_unfit_feed``), by the same selection rule
+(``DynamicConnectionChannel.most_specific_matches``) and the same carrier rule (``carrier_problem`` of the fuel and
+gas meter) as a feed of an energy-system file. It is refused with ``UnfitComponentFeedError``, which names ``EF-28`` or
+``EF-30``, before any port is created. No existing wiring had to change.
 
 ### F-34 — a failed recording leaves an unbuildable file in the tree **[verified]** → hisim-declarative-systems-b3b.9
 `record_all_setups.py` writes the file and then verifies it builds, and on failure leaves it "in place for

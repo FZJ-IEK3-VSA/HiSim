@@ -47,7 +47,8 @@ Note on the package layout:
     ``state.py`` holds ``BuildingState`` and ``building.py`` holds ``Building``.
     ``description.py`` holds the building description, ``tabula_facts.py`` holds the typed record of
     facts only a TABULA building has, and ``tabula_derivation.py`` holds the TABULA building
-    derivation, which turns a TABULA code and its overrides into a description and its TABULA facts.
+    derivation, which turns a TABULA code and its overrides into a description and its TABULA facts;
+    ``tabula_surfaces.py`` holds its step for the wall and roof planes that face the sky.
     ``envelope.py`` computes the solar radiation the opaque envelope absorbs and the heat the
     envelope radiates to the sky (ISO 13790 11.3) from the sky-facing surfaces, the solar windows and the door.
     ``thermal_mass.py`` derives the ISO 13790 thermal mass parameters (C_m, A_m, A_tot) from per-element areal heat
@@ -77,8 +78,9 @@ if TYPE_CHECKING:
     from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
     from hisim.components.building.model_parameters import BuildingModelParameters
     from hisim.components.building.state import BuildingState
-    from hisim.components.building.tabula_derivation import CellarCondition, UnclearRoofError, ZeroReferenceWindowAreaError
+    from hisim.components.building.tabula_derivation import CellarCondition, ZeroReferenceWindowAreaError
     from hisim.components.building.tabula_facts import TabulaBuildingFacts
+    from hisim.components.building.tabula_surfaces import UnclearRoofError
     from hisim.components.building.thermal_mass import (
         ExplicitBuildingElements,
         Iso13790ThermalMass,
@@ -104,7 +106,7 @@ _MODULE_PER_NAME: Dict[str, str] = {
     "OpaqueElementWithHeatCapacity": "hisim.components.building.thermal_mass",
     "SkyFacingSurfaceDescription": "hisim.components.building.description",
     "TabulaBuildingFacts": "hisim.components.building.tabula_facts",
-    "UnclearRoofError": "hisim.components.building.tabula_derivation",
+    "UnclearRoofError": "hisim.components.building.tabula_surfaces",
     "Window": "hisim.components.building.window",
     "WindowDescription": "hisim.components.building.description",
     "ZeroReferenceWindowAreaError": "hisim.components.building.tabula_derivation",

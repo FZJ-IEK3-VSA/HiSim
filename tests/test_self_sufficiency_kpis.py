@@ -32,7 +32,6 @@ def _make_output(
     field_name: str,
     unit: Units,
     postprocessing_flag: Tuple[object, ...],
-    global_index: int,
 ) -> ComponentOutputRecord:
     """Build a frozen component output record for a synthetic KPI run."""
     return ComponentOutputRecord(
@@ -45,7 +44,6 @@ def _make_output(
         component_id=ComponentID(name=component_name),
         aggregation=OutputAggregation.MEAN,
         postprocessing_flag=postprocessing_flag,
-        global_index=global_index,
     )
 
 
@@ -61,10 +59,10 @@ def _run_kpi_generator(
     """Run ``KpiGenerator`` on a synthetic PV + load + battery + optional meter run record."""
     sim_params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=seconds_per_timestep)
     outputs = (
-        _make_output("PVSystem", "ElectricityOutput", Units.WATT, (InandOutputType.ELECTRICITY_PRODUCTION, ComponentType.PV), 0),
-        _make_output("Household", "ElectricalPower", Units.WATT, (InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED,), 1),
-        _make_output("Battery", "AcBatteryPowerUsed", Units.WATT, (InandOutputType.CHARGE_DISCHARGE, ComponentType.BATTERY), 2),
-        _make_output("Battery", "StoredEnergyIncrease", Units.WATT_HOUR, (InandOutputType.STORED_ENERGY_INCREASE, ComponentType.BATTERY), 3),
+        _make_output("PVSystem", "ElectricityOutput", Units.WATT, (InandOutputType.ELECTRICITY_PRODUCTION, ComponentType.PV)),
+        _make_output("Household", "ElectricalPower", Units.WATT, (InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED,)),
+        _make_output("Battery", "AcBatteryPowerUsed", Units.WATT, (InandOutputType.CHARGE_DISCHARGE, ComponentType.BATTERY)),
+        _make_output("Battery", "StoredEnergyIncrease", Units.WATT_HOUR, (InandOutputType.STORED_ENERGY_INCREASE, ComponentType.BATTERY)),
     )
     results = pd.DataFrame(
         {
@@ -104,9 +102,7 @@ def _run_kpi_generator(
                 component_name="ElectricityMeter",
                 component_id=meter_id,
                 class_name="ElectricityMeter",
-                class_path="hisim.components.electricity_meter.ElectricityMeter",
                 kpi_entries=meter_kpis,
-                kpi_source=meter_source,
             )
         )
 

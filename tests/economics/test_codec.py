@@ -211,20 +211,20 @@ class TestDataclassCodec:
 
     def test_every_kind_of_field_is_written_and_read_back(self) -> None:
         """In the order of the fields, without the ones left out."""
-        written = CODEC.to_json(replace(self.RECORD, ignored_in_memory=[1, 2, 3]))
+        written = CODEC.as_json(replace(self.RECORD, ignored_in_memory=[1, 2, 3]))
         assert json.dumps(written) == json.dumps(self.WRITTEN)
         assert CODEC.from_json(json.loads(json.dumps(written))) == self.RECORD
 
     def test_a_field_without_a_value_is_an_empty_object_or_left_out_as_stated(self) -> None:
         """`none_as_empty` and `omit_empty_fields`; a value brings the key back."""
-        written = CODEC.to_json(replace(self.RECORD, neutral=None))
+        written = CODEC.as_json(replace(self.RECORD, neutral=None))
         assert written["neutral"] == {} and "note" not in written
         assert CODEC.from_json(written).neutral is None
-        assert CODEC.to_json(replace(self.RECORD, note="n"))["note"] == "n"
+        assert CODEC.as_json(replace(self.RECORD, note="n"))["note"] == "n"
 
     def test_a_slot_the_file_never_holds_is_not_written(self) -> None:
         """`exclude` drops the slot even where it has a value; `omit_none` one without."""
-        assert CODEC.to_json(replace(self.RECORD, verdicts=PerSlot("a", "b", None)))["verdicts"] == {"best_estimate": "b"}
+        assert CODEC.as_json(replace(self.RECORD, verdicts=PerSlot("a", "b", None)))["verdicts"] == {"best_estimate": "b"}
 
     @pytest.mark.parametrize(
         "change, message",
@@ -247,7 +247,7 @@ class TestDataclassCodec:
     def test_a_value_the_file_could_not_be_read_with_is_not_written(self) -> None:
         """NaN is no number of JSON."""
         with pytest.raises(CostDataError, match="_SampleRecord: rates_by_carrier.ELECTRICITY: nan is not a finite number."):
-            CODEC.to_json(replace(self.RECORD, rates_by_carrier={EnergyCarrier.ELECTRICITY: math.nan}))
+            CODEC.as_json(replace(self.RECORD, rates_by_carrier={EnergyCarrier.ELECTRICITY: math.nan}))
 
 
 class TestVersionedFilesAndModuleCodecs:

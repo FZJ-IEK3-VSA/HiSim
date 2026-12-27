@@ -128,7 +128,7 @@ class ModernizationLevySummary:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.MODERNIZATION_LEVY.to_json(self)
+        return ResultCodecs.MODERNIZATION_LEVY.as_json(self)
 
     @staticmethod
     def from_json(raw: Optional[dict]) -> Optional["ModernizationLevySummary"]:
@@ -169,7 +169,7 @@ class ResolvedRate:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.RESOLVED_RATE.to_json(self)
+        return ResultCodecs.RESOLVED_RATE.as_json(self)
 
     @staticmethod
     def from_json(raw: dict) -> "ResolvedRate":
@@ -244,7 +244,7 @@ class TariffAssumption:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.TARIFF_ASSUMPTION.to_json(self)
+        return ResultCodecs.TARIFF_ASSUMPTION.as_json(self)
 
     @staticmethod
     def from_json(raw: dict) -> "TariffAssumption":
@@ -278,7 +278,7 @@ class EconomicAssumptions:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.ECONOMIC_ASSUMPTIONS.to_json(self)
+        return ResultCodecs.ECONOMIC_ASSUMPTIONS.as_json(self)
 
     @staticmethod
     def from_json(raw: Optional[dict]) -> Optional["EconomicAssumptions"]:
@@ -305,7 +305,7 @@ class ReferenceAreas:
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.REFERENCE_AREAS.to_json(self)
+        return ResultCodecs.REFERENCE_AREAS.as_json(self)
 
 
 class AnywayBasisKinds:
@@ -847,7 +847,7 @@ class VariantComparison:
             )
         if self.warm_rent_change_per_month_in_euro is not None:
             self.require_warm_rent_neutral_per_slot()
-        return ResultCodecs.VARIANT_COMPARISON.to_json(self)
+        return ResultCodecs.VARIANT_COMPARISON.as_json(self)
 
     @property
     def discounted_payback_envelope(self) -> "PaybackEnvelope":

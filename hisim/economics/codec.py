@@ -334,7 +334,7 @@ class DataclassCodec(Generic[DomainT]):
         self._field_names = tuple(definitions)
         self.model = file_model(f"{target.__name__}Codec", refuses_unknown_keys=True, **definitions)
 
-    def to_json(self, instance: DomainT) -> Dict[str, Any]:
+    def as_json(self, instance: DomainT) -> Dict[str, Any]:
         """Return the record as its file holds it.
 
         Raises:
@@ -345,7 +345,7 @@ class DataclassCodec(Generic[DomainT]):
         return {key: value for key, value in raw.items() if key not in self._omit_empty_fields or value not in (None, {})}
 
     def from_json(self, raw: Any, where: Optional[str] = None) -> DomainT:
-        """Read a record :meth:`to_json` wrote or a person wrote by hand.
+        """Read a record :meth:`as_json` wrote or a person wrote by hand.
 
         Args:
             raw: The parsed JSON object.
@@ -363,7 +363,7 @@ class DataclassCodec(Generic[DomainT]):
         def read(value: Any) -> DomainT:
             return value if isinstance(value, self.target) else self._build(self.model.model_validate(value))
 
-        return Annotated[self.target, PlainValidator(read), PlainSerializer(self.to_json, when_used="json")]
+        return Annotated[self.target, PlainValidator(read), PlainSerializer(self.as_json, when_used="json")]
 
     def _build(self, parsed: BaseModel) -> DomainT:
         """Return the dataclass with the values of its validated model."""

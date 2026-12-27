@@ -243,9 +243,12 @@ class OracleRun:
             OracleRun: the results.
         """
         # pylint: disable-next=import-outside-toplevel
+        from hisim.economics.tariffs import DatabaseTariffResolver
+
+        # pylint: disable-next=import-outside-toplevel
         from hisim.energy_system.executor import build_energy_system
 
-        simulator = build_energy_system(setup, parameters).simulator
+        simulator = build_energy_system(setup, parameters, tariff_resolver=DatabaseTariffResolver()).simulator
         owners: Dict[str, Tuple[str, type, str]] = {}
         original_connect: Callable[[], None] = simulator.connect_all_components
 

@@ -470,9 +470,16 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
             none, which the heat pump refuses in its first step.
         """
         del ctx
-        if not config.cycling_mode:
-            return {"minimum_running_time_in_seconds": 0.0, "minimum_idle_time_in_seconds": 0.0}
-        return {"minimum_running_time_in_seconds": config.minimum_running_time_in_seconds, "minimum_idle_time_in_seconds": config.minimum_idle_time_in_seconds}
+        return {
+            "minimum_running_time_in_seconds": config.minimum_running_time_in_seconds if config.cycling_mode else 0.0,
+            "minimum_idle_time_in_seconds": config.minimum_idle_time_in_seconds if config.cycling_mode else 0.0,
+        }
+
+    @staticmethod
+    def minimum_time_provenance(config: "MoreAdvancedHeatPumpHPLibConfig") -> Dict[str, Tuple[str, ...]]:
+        """Names the fields of :meth:`minimum_time_facts`: a machine that does not cycle reads neither of its two times."""
+        facts = ("minimum_running_time_in_seconds", "minimum_idle_time_in_seconds")
+        return {fact: ("cycling_mode", fact) if config.cycling_mode else ("cycling_mode",) for fact in facts}
 
     #: Sizing facts this config contributes: its resolved thermal output power, under the name
     #: the heating-generator family shares, so a buffer vessel sizes from a heat pump exactly
@@ -484,9 +491,10 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         FactContribution.with_provenance(
             {"maximal_thermal_power_in_watt": ("set_thermal_output_power_in_watt",), "generator_design_supply_class": ()}, compute=sizing_facts
         ),
-        FactContribution.with_provenance(
-            {"minimum_running_time_in_seconds": ("cycling_mode", "minimum_running_time_in_seconds"),
-             "minimum_idle_time_in_seconds": ("cycling_mode", "minimum_idle_time_in_seconds")}, compute=minimum_time_facts
+        FactContribution(
+            facts=("minimum_running_time_in_seconds", "minimum_idle_time_in_seconds"),
+            compute=minimum_time_facts,
+            provenance=minimum_time_provenance,
         ),
     )
 
@@ -822,11 +830,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.passive_cooling_with_brine = config.passive_cooling_with_brine
 
         # An unset brine pump power means the machine has no brine pump of its own, so it draws nothing.
-        self.electrical_input_power_brine_pump_in_watt: float = (
-            0.0
-            if config.electrical_input_power_brine_pump_in_watt is None
-            else config.electrical_input_power_brine_pump_in_watt
-        )
+        self.electrical_input_power_brine_pump_in_watt: float = config.electrical_input_power_brine_pump_in_watt or 0.0
 
         self.position_hot_water_storage_in_system = config.position_hot_water_storage_in_system
 
@@ -1933,10 +1937,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     def i_restore_state(self) -> None:
         """Restore the state saved at the start of the time step, both tracks of the mode and run timers."""
         self.state = self.previous_state.self_copy()
-
-    def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
-        """Doubelcheck."""
-        pass
 
     def i_prepare_simulation(self) -> None:
         """Prepare simulation."""

@@ -246,9 +246,10 @@ def test_the_yearly_starts_at_60_s_lie_in_the_field_range() -> None:
 @pytest.mark.base
 @pytest.mark.parametrize("kpi_name", BlessedStarts.STARTS_KPI_NAMES)
 def test_the_900_s_starts_estimate_lies_within_25_percent_of_the_60_s_count(kpi_name: str) -> None:
-    """The year's starts at 900 s, the controller's hysteresis-cycle estimate, within 25 % of the 60 s count.
+    """The year's starts at 900 s, estimated inside and right after cycling steps, within 25 % of the 60 s count.
 
-    Catches a coarse-step start count that counts the end of every idle step (four times the 60 s count before the
+    Compares the two stored reference results, so it judges a change only once they are renewed with it. Catches
+    references whose coarse-step start count counts the end of every idle step (four times the 60 s count before the
     estimate) or loses the cycles inside a step.
     """
     reference = BlessedStarts.starts("full_year_60s", kpi_name)

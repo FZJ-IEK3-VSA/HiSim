@@ -166,7 +166,7 @@ class LabelSpec:
     """A label to place: its key, text, candidates, the shapes it may overlap and its order weight.
 
     Attributes:
-        key: "flow:<flow id>", "link:<link id>" or "title:<node>".
+        key: "flow:<flow id>", "link:<link id>", "title:<node>" or "unmet:<node>".
         block: The text.
         candidates: The positions to try, the preferred first.
         exempt: Keys of shapes the label may lie on (its own sub-diagram for a title, its band for an inside label).
@@ -182,6 +182,11 @@ class LabelSpec:
     weight: float
     inside: bool
     grows: str
+
+    @property
+    def preferred_box(self) -> Box:
+        """The box of the label at the position that is tried first."""
+        return self.candidates[0].box
 
 
 @dataclass(frozen=True)

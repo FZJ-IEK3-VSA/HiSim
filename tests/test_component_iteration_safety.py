@@ -10,7 +10,7 @@ sized configuration at 60 s and at 900 s (below and above the part-load threshol
   saved state; with other inputs ``Y``, stateful controllers hold ``X``'s decision and saved state while physics,
   meters, data sources and stateless pass-through controllers calculate ``Y``.
 
-Failing classes sit on strict ``xfail`` lists keyed to P2 beads under ``hisim-component-physics-4g9`` so the lists
+The agreed exceptions sit on strict ``xfail`` lists, each with the bead that looks for a way without it, so the lists
 may only shrink. Unit tests at the end verify the rig itself on broken and clean test doubles.
 """
 
@@ -35,7 +35,7 @@ pytestmark = pytest.mark.base
 #: Step lengths exercised for every component class: 60 s reference and 900 s coarse step (above part-load threshold).
 STEP_LENGTHS_IN_SECONDS = (60, 900)
 
-#: Classes that currently fail the core iteration-safety check (class name -> P2 bug bead under 4g9). May only shrink.
+#: Classes that currently fail the core iteration-safety check (class name -> bead that looks for another way). May only shrink.
 EXPECTED_ITERATION_FAILURES: Mapping[str, str] = {
     "AirConditionerController": "hisim-component-physics-4g9.144",
     "GenericHeatPumpController": "hisim-component-physics-4g9.145",
@@ -43,7 +43,7 @@ EXPECTED_ITERATION_FAILURES: Mapping[str, str] = {
     "StratifiedDHWStorage": "hisim-component-physics-4g9.147",
 }
 
-#: Classes that currently fail the forced-pass check (class name -> P2 bug bead under 4g9). May only shrink.
+#: Classes that currently fail the forced-pass check (class name -> bead that looks for another way). May only shrink.
 EXPECTED_FORCED_PASS_FAILURES: Mapping[str, str] = {
     "SolarThermalSystemController": "hisim-component-physics-4g9.148",
     "StratifiedDHWStorage": "hisim-component-physics-4g9.147",

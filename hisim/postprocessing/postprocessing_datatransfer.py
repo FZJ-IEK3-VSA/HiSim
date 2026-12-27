@@ -47,9 +47,9 @@ class PostProcessingDataTransfer:
 
         Args:
             results: DataFrame containing all simulation time-series results.
-            all_outputs: Registered simulation outputs (retained for ``hisim.economics.bridge``).
+            all_outputs: Registered simulation outputs; no post-processing step reads them.
             simulation_parameters: SimulationParameters defining the simulation configuration.
-            wrapped_components: Wrapped component instances (retained for ``hisim.economics.bridge``).
+            wrapped_components: Wrapped component instances; no post-processing step reads them.
             mode: Integer identifier for the simulation mode.
             setup_function: Name of the setup function used to configure the simulation.
             module_filename: Filename of the Python module containing the setup function.

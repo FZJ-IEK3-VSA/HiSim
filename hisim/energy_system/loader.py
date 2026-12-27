@@ -11,7 +11,7 @@ no option. What a single component entry looks like is read one module below, in
 :mod:`hisim.energy_system.entries`, so that this module is about the document and that one
 about the block every container of components repeats. Rules that span more than one entry —
 unique names, group and variant membership, a closed reference graph — are the structural
-rules of the setup rules (``hisim/setup_rules/document.py``), which :func:`load_energy_system`
+rules of the setup rules (``hisim/energy_system/rules/document.py``), which :func:`load_energy_system`
 runs afterwards. No step here imports a component class, so nothing is decided yet about
 presets, fields or ports.
 """

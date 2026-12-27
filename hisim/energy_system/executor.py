@@ -41,6 +41,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import yaml
 
 from hisim import log, simulator as sim
+from hisim.calculation_progress import ProgressCallback
 from hisim.calculation_scope import CalculationScope
 from hisim.contracts.tariffs import TariffResolver
 from hisim.energy_system.assemblies.expansion import expand_imports
@@ -79,7 +80,6 @@ from hisim.simulationparameters import (
     SimulationWindowError,
     WeatherYearError,
 )
-from hisim.simulator import ProgressCallback
 
 
 class SimulationParametersReader:
@@ -387,16 +387,8 @@ class EnergySystemExecutor:
                 succeeded.
         """
         built = self.construct()
-        try:
+        with EnergySystemRuleError.wrapping_violations(built.wired.construction_cause()):
             SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.BUILD, built.built_document(), built.model.setup_kind)
-        except SetupRuleViolation as violation:
-            refusal = EnergySystemRuleError.wrap_if_needed(violation)
-            cause = built.wired.construction_cause()
-            if cause is None:
-                if refusal is violation:
-                    raise
-                raise refusal from violation.__cause__
-            raise refusal from cause
         self.connect(built)
         return built
 
@@ -488,13 +480,8 @@ class EnergySystemExecutor:
 
     def _run_load_rules(self, document: LoadedDocument) -> None:
         """Run the ``LOAD`` setup rules on one document, guaranteeing every refusal is an :class:`EnergySystemError`."""
-        try:
+        with EnergySystemRuleError.wrapping_violations():
             SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.LOAD, document, self.model.setup_kind)
-        except SetupRuleViolation as violation:
-            refusal = EnergySystemRuleError.wrap_if_needed(violation)
-            if refusal is violation:
-                raise
-            raise refusal from violation.__cause__
 
     def expand(self) -> Tuple[EnergySystemFile, ExpansionRecord, ImportRecord]:
         """Expands the file's imports, then its groups and variants: the file the run builds.
@@ -800,7 +787,9 @@ def simulate_energy_system(
         simulation_parameters_path: Path of the parameters file, when the caller read them from one; the
             run record names it.
         assembly_resolver: Finds the assemblies the file imports; this machine's search path when omitted.
-        record_directory: Where the four run records go; the simulation's result directory when omitted.
+        record_directory: Where the four run records go; the simulation's result directory when omitted. Inside a
+            calculation it lies in a directory the calculation may write to, for example the one it was opened
+            with (RenoVisor's output directory); the write guard refuses any other when the records are written.
         progress_callbacks: Registered on the simulator before the time loop starts.
         tariff_resolver: Optional resolver turning tariff contract ids into resolved contracts
             and hourly spot series for tariff-consuming components.
@@ -810,7 +799,10 @@ def simulate_energy_system(
         directory the run wrote to.
 
     Raises:
-        EnergySystemError: For any condition of the error catalogue or setup-rule refusal.
+        EnergySystemError: For any condition of the error catalogue or any refusal of the setup rules that read the
+            file, before the simulation starts.
+        SetupRuleViolation: For any fault the simulator's rules find in the components before the first step, or in the
+            results after the last, as the error of the rules' family (``EnergyPortWiringError``, ``EnergyBalanceError``).
     """
     built = build_energy_system(
         energy_system_path,
@@ -874,8 +866,10 @@ def run_energy_system(
     directories.
 
     Raises:
-        EnergySystemError: For any condition of the error catalogue or setup-rule refusal, raised
-            before the first component is constructed wherever the condition allows it.
+        EnergySystemError: For any condition of the error catalogue or any refusal of the setup rules that read the
+            file, raised before the first component is constructed wherever the condition allows it.
+        SetupRuleViolation: For any fault the simulator's rules find in the components before the first step, or in the
+            results after the last, as the error of the rules' family (``EnergyPortWiringError``, ``EnergyBalanceError``).
         StrayWriteError: When the run wrote outside its result directory and the cache directories.
     """
     with CalculationScope.open(label=str(energy_system_path), run_directory=result_directory):

@@ -10,8 +10,10 @@ from typing import Any, ClassVar, Dict, List, Mapping, Tuple
 
 import pytest
 
+from hisim.components.building.building import Building
+from hisim.contracts.kpi_names import ComfortKpiNames
 from hisim.contracts.kpi_structure import KpiTagEnumClass
-from hisim.postprocessing.energy_balance.figure.graph import DrawnNode, FlowKind, GraphBuilder, Role
+from hisim.postprocessing.energy_balance.figure.graph import FlowKind, GraphBuilder, Role
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics, PlausibilityRange, PlausibilityTable
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
@@ -69,15 +71,19 @@ def test_the_shipped_table_loads_and_marks_what_nobody_has_checked() -> None:
         (RangeFile.of({}, {"metric": "ambient_share_percent", "unit": "%"}), "duplicate id"),
         (RangeFile.of({"metric": "nonexistent"}), "unknown metric"),
         (RangeFile.of({"applies_to": {"consumes": ["electricity"]}}), "applies_to with a role"),
-        (RangeFile.of({"applies_to": {"role": "generator", "class": "HeatPump"}}), "forbidden keys"),
-        (RangeFile.of({"applies_to": {"role": "furnace"}}), "furnace"),
+        (RangeFile.of({"applies_to": {"role": "generator", "class": "HeatPump"}}), "applies_to has unknown keys"),
+        (RangeFile.of({"applies_to": {"role": "furnace"}}), "'hp_spf' names unknown role 'furnace'"),
         (RangeFile.of({"applies_to": {"role": "generator", "consumes": "electricity"}}), "a list of carriers"),
+        (RangeFile.of({"applies_to": {"role": "generator", "consumes": ""}}), "a list of carriers"),
         (RangeFile.of({"applies_to": {"role": "generator", "consumes": ["steam"]}}), "unknown carrier"),
+        (RangeFile.of({"refference": 3.4}), "unknown keys \\['refference'\\]"),
         (RangeFile.of({"low": None}), "finite number 'low'"),
         (RangeFile.of({"low": True}), "finite number 'low'"),
         (RangeFile.of({"high": float("inf")}), "finite number 'high'"),
         (RangeFile.of({"low": 5.0, "high": 4.0}), "low < high"),
+        (RangeFile.of({"low": 4.9, "reference": None}), "low < high"),
         (RangeFile.of({"reference": 5.5}), "reference"),
+        (RangeFile.of({"reference": 2.5}), "reference"),
         (RangeFile.of({"unit": "%"}), "unit"),
         (RangeFile.of({"basis": None}), "non-empty text 'basis'"),
         (RangeFile.of({"estimate": "yes"}), "estimate as a boolean"),
@@ -87,7 +93,10 @@ def test_the_shipped_table_loads_and_marks_what_nobody_has_checked() -> None:
         (RangeFile.of({"estimate": False, "checked": {**RangeFile.CHECKED, "on": "whenever"}}), "a date YYYY-MM-DD as 'on'"),
         (RangeFile.of({"estimate": False, "checked": {**RangeFile.CHECKED, "by": None}}), "non-empty text 'by'"),
         (RangeFile.of({"source": {**RangeFile.SOURCE, "year": None}}), "finite number 'year'"),
+        (RangeFile.of({"source": {**RangeFile.SOURCE, "year": 2025.7}}), "whole number 'year'"),
         (RangeFile.of({"source": {**RangeFile.SOURCE, "where": " "}}), "non-empty text 'where'"),
+        (RangeFile.of({"source": {**RangeFile.SOURCE, "url": "x"}}), "source has unknown keys"),
+        (RangeFile.of({"estimate": False, "checked": {**RangeFile.CHECKED, "note": "x"}}), "checked block has unknown keys"),
         (RangeFile.of({}, {"id": "hp_spf_2"}), "both apply"),
     ],
 )
@@ -149,7 +158,7 @@ class MetricRun:
         """Return the inputs of the run."""
         kpis = [
             ("BUI1", KpiTagEnumClass.BUILDING, Metrics.FLOOR_AREA_KPI, "Building", 150.0, "m2"),
-            ("BUI1", KpiTagEnumClass.BUILDING, Metrics.UNDERHEATING_DEGREE_HOURS_KPI, "Building", 75.0, "K*h"),
+            ("BUI1", KpiTagEnumClass.BUILDING, Building.UNDERHEATING_DEGREE_HOURS_KPI, "Building", 75.0, "K*h"),
         ]
         house = SankeySystems.heat_pump_with_defrost_and_solar_thermal()
         return replace(house, run_hours=run_hours, kpis=KpiFinder(SankeySystems.kpi_document(kpis)), statistics=cls.STATISTICS)
@@ -185,17 +194,18 @@ def test_a_full_year_is_judged_on_every_metric_with_a_range() -> None:
 
 @pytest.mark.base
 def test_a_week_is_not_judged_on_what_grows_with_the_run() -> None:
-    """Ratios are judged in every run; the values per year, the hours and the degree-hours only over a year."""
+    """Ratios and the gains per day are judged in every run; the values per year, the hours and the degree-hours only over a year."""
     metrics = {metric for _, metric in MetricRun.findings(MetricRun.inputs(run_hours=168.0))}
     assert metrics == {"seasonal_performance_factor", "pv_performance_ratio", "battery_round_trip_percent", "internal_gains_wh_per_m2_d"}
 
 
 @pytest.mark.base
 def test_a_longer_run_is_judged_by_its_value_in_one_year() -> None:
-    """Two years with 400 cycles are 200 cycles per year, inside the range of one year."""
+    """Two years with 400 cycles are 200 cycles per year, inside the range of one year; a ratio stays as it is."""
     found = MetricRun.findings(MetricRun.inputs(run_hours=2 * 8760.0))
     assert found[("Battery", "equivalent_full_cycles_per_a")] == (200.0, "ok")
     assert found[("DHWStorage", "tank_hours_at_or_above_60_celsius")] == (4380.0, "ok")
+    assert found[("PV", "pv_performance_ratio")] == (0.60, "below")
 
 
 @pytest.mark.base
@@ -239,11 +249,10 @@ def test_the_internal_gains_are_those_of_all_flats_over_their_own_building() -> 
 
 @pytest.mark.base
 def test_a_run_without_statistics_leaves_their_metrics_out() -> None:
-    """Without the report's states there is no performance ratio, no cycles and no tank hours; without KPIs no comfort."""
+    """Without the report's states and the KPIs, a full year is judged only on what the flows alone give."""
     bare = replace(MetricRun.inputs(), statistics={}, kpis=None)
-    node: DrawnNode = make_node("PV", [])
-    assert Metrics.pv_performance_ratio(node, bare) is None and Metrics.equivalent_full_cycles(node, bare) is None
-    assert Metrics.tank_hours(node, bare) == (None, None) and Metrics.building_comfort(node, bare) == (None, None)
+    assert set(MetricRun.findings(bare)) == {("HeatPump", "seasonal_performance_factor"), ("Battery", "battery_round_trip_percent")}
+    assert Metrics.building_comfort(make_node("Building", []), bare) == (None, None)
 
 
 @pytest.mark.base
@@ -252,8 +261,8 @@ def test_the_coldest_room_temperature_comes_from_the_kpi_and_else_from_the_stati
     states = {"states": {"Building": {"T": {"role": "indoor_air_temperature", "min_in_celsius": 17.5}}}}
     building = make_node("Building", [])
     assert Metrics.building_comfort(building, replace(MetricRun.inputs(), statistics=states)) == (17.5, 75.0)
-    kpi = [("BUI1", KpiTagEnumClass.BUILDING, Metrics.MIN_INDOOR_TEMP_KPI, "Building", 18.0, "°C")]
-    assert Metrics.building_comfort(building, SankeySystems.inputs({}, [], kpis=kpi)) == (18.0, None)
+    kpi = [("BUI1", KpiTagEnumClass.BUILDING, ComfortKpiNames.MINIMUM_INDOOR_AIR_TEMPERATURE, "Building", 18.0, "°C")]
+    assert Metrics.building_comfort(building, replace(SankeySystems.inputs({}, [], kpis=kpi), statistics=states)) == (18.0, None)
 
 
 @pytest.mark.base
@@ -264,6 +273,13 @@ def test_specific_values_are_not_scaled_up_to_a_year() -> None:
     assert Metrics.specific_value(1005.0, "kWh/kWp", "kWh/kWp·a", week) == "1,005 kWh/kWp in 7 d"
     assert Metrics.specific_value(1005.0, "kWh/kWp", "kWh/kWp·a", year) == "1,005 kWh/kWp·a"
     assert Metrics.specific_value(1098.0, "kWh/kWp", "kWh/kWp·a", leap_year) == "1,095 kWh/kWp·a"
+    assert Metrics.building_lines(GraphBuilder.build(week).node("Building"), week) == ["heat to the rooms 1.0 kWh/m² in 7 d"]
+
+
+@pytest.mark.base
+def test_a_run_one_step_short_of_a_year_counts_as_a_year() -> None:
+    """At 900 s a run may lack a quarter of an hour, not more."""
+    assert Metrics.is_full_year(8759.75, 900.0) and not Metrics.is_full_year(8759.5, 900.0)
 
 
 @pytest.mark.base
@@ -290,6 +306,7 @@ def test_the_realized_facts_name_every_building_and_household() -> None:
     configs: List[Dict[str, Any]] = [
         {"building_code": "DE.N.SFH.05.Gen.ReEx.001.002", "description": None},
         {"building_code": None, "description": {"source": "TABULA DE.N.MFH.05.Gen.ReEx.001.002, heat capacity class medium"}},
+        {"building_code": None, "description": {"source": "the architect's plans, 2024"}},
         {"data_acquisition_mode": "USE_PREDEFINED_PROFILE", "name_of_predefined_loadprofile": "CHR01 Couple both at Work", "household": {"Name": "CHR02"}},
         {"data_acquisition_mode": "USE_COMPUTED_PROFILE", "household": {"Name": "CHR03"}},
         {"data_acquisition_mode": "USE_COMPUTED_PROFILE", "household": [{"Name": "CHR03"}, {"Name": "CHR04"}]},

@@ -333,7 +333,11 @@ def test_switch_ons_per_day_and_heat_agree_between_60s_and_900s_at_10_kg_per_m2_
     cfg = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
     area_m2 = 4.0
     min_flow_kg_h_m2 = 10.0
-    curve = FlatPlateCollectorCurve(cfg.eta_0, cfg.a_1_w_m2_k, cfg.a_2_w_m2_k)
+    curve = FlatPlateCollectorCurve(
+        eta_0=cfg.eta_0,
+        a_1_in_watt_per_m2_per_kelvin=cfg.a_1_w_m2_k,
+        a_2_in_watt_per_m2_per_kelvin_squared=cfg.a_2_w_m2_k,
+    )
     node = SolarCollectorThermalNode(
         curve=curve,
         area_m2=area_m2,

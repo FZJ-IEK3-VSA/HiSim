@@ -103,12 +103,12 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
 
     A heat pump serving space heating and, optionally, domestic hot water. The
     named default is :meth:`preset_air_water`, the pooled air/water unit. The
-    two fields that depend on the building — the thermal output power and the
+    two fields that depend on the house — the thermal output power and the
     heating reference temperature the capacity law is rated at — are sizable, so the
-    preset leaves them ``AUTO`` and ``.resolve(ctx)`` sizes them from the building's
-    facts (applying :meth:`AirSourceDefrost.defrost_sizing_margin` to air/water units
-    so net integrated design-point capacity covers the building heating load while
-    defrosting). An author who knows the machine pins the fields instead::
+    preset leaves them ``AUTO`` and ``.resolve(ctx)`` copies the temperature from the
+    weather's fact and sizes the power from the building's heating load, with a margin
+    for defrosting on an air/water machine (:attr:`THERMAL_OUTPUT_POWER_LAW`). An
+    author who knows the machine pins the fields instead::
 
         MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
             SizingContext(heating_load_in_watt=7780.75, heating_reference_temperature_in_celsius=-7.0)
@@ -118,7 +118,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     type (:meth:`compressor_control_of_group`), the minimum thermal output from the rated power and the compressor
     control (:meth:`minimum_thermal_output_power_in_watt_of`) and the nominal secondary flow from the rated power
     (:meth:`nominal_mass_flow_in_kg_per_second_of`). For the 7780.75 W design load at -7 °C / W52 above, the rated
-    power resolves to 8304.12 W (defrost margin 1.0673), ``INVERTER``, 2076.03 W and 0.3973 kg/s.
+    power is 8304.04 W (margin 1.0673), and the three are ``INVERTER``, 2076.01 W and 0.3973 kg/s.
     """
 
     MAIN_CLASS = "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib"
@@ -204,9 +204,19 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         """
         if not (math.isfinite(rated_thermal_power_in_watt) and rated_thermal_power_in_watt > 0.0):
             raise ValueError(f"A rated thermal power is a finite power above 0 W, got {rated_thermal_power_in_watt!r} W.")
-        return rated_thermal_power_in_watt / (
-            hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * MoreAdvancedHeatPumpHPLibConfig.RATED_LIFT_IN_KELVIN
-        )
+        return rated_thermal_power_in_watt / (hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * MoreAdvancedHeatPumpHPLibConfig.RATED_LIFT_IN_KELVIN)
+
+    #: Sizing law of the rated thermal power: the building's heating load times
+    #: :meth:`AirSourceDefrost.defrost_sizing_margin`, so the machine still covers the load while it defrosts.
+    THERMAL_OUTPUT_POWER_LAW: ClassVar[SizingLaw] = law(
+        lambda ctx, own: float(ctx.one("heating_load_in_watt")) * AirSourceDefrost.defrost_sizing_margin(
+            group_id=own.value_of("group_id"),
+            heating_reference_temperature_in_celsius=float(own.value_of("heating_reference_temperature_in_celsius")),
+            flow_temperature_in_celsius=float(own.value_of("flow_temperature_in_celsius")),
+        ),
+        reads=(Size.HEATING_LOAD_IN_WATT,), fields=("group_id", "heating_reference_temperature_in_celsius", "flow_temperature_in_celsius"),
+        description="building heating load times the defrost margin of an air/water machine at its rating point (1.0 for brine and water sources and from 5 °C on)",
+    )
 
     #: Sizing law of the compressor control: :meth:`compressor_control_of_group` of the sibling ``group_id``.
     COMPRESSOR_CONTROL_LAW: ClassVar[SizingLaw] = law(
@@ -226,19 +236,13 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         ),
         reads=(),
         fields=("set_thermal_output_power_in_watt", "compressor_control"),
-        description=(
-            "set_thermal_output_power_in_watt times 0.25 for an INVERTER compressor_control, "
-            "times 1.0 for an ON_OFF one"
-        ),
+        description="set_thermal_output_power_in_watt times 0.25 for an INVERTER compressor_control, times 1.0 for an ON_OFF one",
     )
 
     #: Sizing law of the nominal secondary flow: :meth:`nominal_mass_flow_in_kg_per_second_of` of the rated power.
     NOMINAL_MASS_FLOW_LAW: ClassVar[SizingLaw] = law(
-        lambda ctx, own: MoreAdvancedHeatPumpHPLibConfig.nominal_mass_flow_in_kg_per_second_of(
-            float(own.value_of("set_thermal_output_power_in_watt"))
-        ),
-        reads=(),
-        fields=("set_thermal_output_power_in_watt",),
+        lambda ctx, own: MoreAdvancedHeatPumpHPLibConfig.nominal_mass_flow_in_kg_per_second_of(float(own.value_of("set_thermal_output_power_in_watt"))),
+        reads=(), fields=("set_thermal_output_power_in_watt",),
         description="set_thermal_output_power_in_watt / (4180 J/(kg K) * 5 K), the flow of the rated power at the rated lift",
     )
 
@@ -348,7 +352,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     electrical_input_power_brine_pump_in_watt: Optional[float] = None
     #: The secondary pump's constant flow, in kg/s: the machine heats this flow in every arrangement and lifts it by
     #: as much as its outlet control needs. Sizable: left ``AUTO`` it carries the rated thermal power over the 5 K lift
-    #: of the EN 14511 W35 rating (:meth:`nominal_mass_flow_in_kg_per_second_of`), 0.3723 kg/s for 7780.75 W.
+    #: of the EN 14511 W35 rating (:meth:`nominal_mass_flow_in_kg_per_second_of`), 0.3723 kg/s for a machine rated 7780.75 W.
     massflow_nominal_secondary_side_in_kg_per_s: Sizable[float] = sized_field(
         rule=NOMINAL_MASS_FLOW_LAW,
         unit=Units.KG_PER_SEC,
@@ -366,21 +370,18 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         rule=Size.HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS
     )
     #: Thermal output power the machine is sized to, in W.
-    #: Sizable: left ``AUTO`` it is the building's heating load divided by the air/water design-point defrost
-    #: capacity-retention factor (:attr:`AirSourceDefrost.THERMAL_OUTPUT_POWER_LAW`), so an air/water machine still
-    #: covers the design load while it frosts and defrosts; brine/water, water/water and frost-free-climate (>= 5 °C)
-    #: machines receive the building heating load with a factor of 1.0.
+    #: Sizable: left ``AUTO`` it is the building's heating load, larger by the defrost margin on an air/water machine
+    #: (:attr:`THERMAL_OUTPUT_POWER_LAW`).
     set_thermal_output_power_in_watt: Sizable[float] = sized_field(
-        rule=AirSourceDefrost.THERMAL_OUTPUT_POWER_LAW, unit=Units.WATT, note=AirSourceDefrost.THERMAL_OUTPUT_POWER_LAW_NOTE
+        rule=THERMAL_OUTPUT_POWER_LAW, unit=Units.WATT,
+        note="AirSourceDefrost.integrated_capacity_factor, at the EN 14511-2 A2 humidity of 84 % and the ISO 2533 sea-level pressure of 101325 Pa",
     )
     #: Rated electrical power of the backup heating rod inside the machine (:class:`BackupHeatingRod`), in W; it
     #: heats at a COP of 1 where the compressor falls short. Sizable: left ``AUTO`` it is 9 kW, the element class of
     #: the residential indoor units, or the machine's rated thermal power where that is smaller. 0 is a machine
     #: without a rod.
     heating_rod_rated_electrical_power_in_watt: Sizable[float] = sized_field(
-        rule=Self("set_thermal_output_power_in_watt").at_most(
-            BackupHeatingRod.DEFAULT_LARGEST_RATED_ELECTRICAL_POWER_IN_WATT
-        ),
+        rule=Self("set_thermal_output_power_in_watt").at_most(BackupHeatingRod.DEFAULT_LARGEST_RATED_ELECTRICAL_POWER_IN_WATT),
         unit=Units.WATT,
         note=(
             "9 kW element class of residential indoor units (Vaillant uniTOWER plus, Viessmann Vitocal 250-A, "
@@ -518,7 +519,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         it is rated at: ``set_thermal_output_power_in_watt`` and
         ``heating_reference_temperature_in_celsius`` stay ``AUTO`` so that the reference
         temperature is copied from the weather and the thermal power is sized from the building's
-        heating load with the air/water design-point defrost margin, and
+        heating load with the defrost margin, and
         ``heating_rod_rated_electrical_power_in_watt`` stays ``AUTO`` so that the backup rod is
         9 kW or the machine's thermal power, the smaller.
         The fields that follow from the machine's own stay ``AUTO`` as well: an inverter compressor
@@ -1844,7 +1845,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         """Return the machine's set thermal output power in W, refusing one that is not finite or below 1 W.
 
         The power is the machine's rated capacity at its design point, and the buffer vessel beside it is sized from it.
-        Its sizing law gives the building's heating load, but a power stated in a configuration replaces the law,
+        Its sizing law starts from the building's heating load, but a power stated in a configuration replaces the law,
         so nothing else checks it. For example, 8000.0 is returned unchanged; 0, 0.5, -8000 and NaN are refused,
         since the machine's capacity law is proportional to this power and the buffer would get a volume of 0 l, a
         negative volume or NaN. The smallest power accepted is

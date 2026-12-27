@@ -651,7 +651,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: The station pressure the humidity ratio of the outdoor air is computed at, in Pa.
     PressureOutsideInPascal = "PressureOutsideInPascal"
     #: The space-heating set point, in °C: the outlet the machine holds while it heats the building, its space-heating
-    #: controller's target; passive cooling cools towards it.
+    #: controller's target.
     SetHeatingTemperatureSH = "SetHeatingTemperatureSH"
     #: The lowest temperature the machine may supply while cooling, in °C: its L1 controller's condensation floor.
     CoolingSupplyTemperatureFloorInCelsius = "CoolingSupplyTemperatureFloorInCelsius"
@@ -1164,8 +1164,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 device_description="the heat pump's hot-water charge",
             )
 
-        # The outlet its space-heating controller tells the machine to hold, in every arrangement; passive cooling
-        # cools towards it.
+        # The outlet its space-heating controller tells the machine to hold, in every arrangement.
         self.set_temperature_hp_space_heating: ComponentInput = self.add_input(
             self.component_name,
             self.SetHeatingTemperatureSH,
@@ -1716,57 +1715,17 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             self.add_default_connections(self.get_default_connections_from_heat_pump_controller_dhw())
             self.add_default_connections(self.get_default_connections_from_simple_dhw_storage())
 
-    def get_default_connections_from_heat_pump_controller_space_heating(
-        self,
-    ):
+    def get_default_connections_from_heat_pump_controller_space_heating(self):
         """Get default connections."""
-        connections = []
-        hpc_classname = "MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.OnOffSwitchSH,
-                hpc_classname,
-                "State_SH",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh,
-                hpc_classname,
-                "RequestedPartLoadRatioSh",
-            )
-        )
-        # the controller's target is the outlet the machine holds while it heats the building
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH,
-                hpc_classname,
-                "TargetTemperatureShInCelsius",
-            )
-        )
-        # the same target without the energy manager's raise bounds the backup rod's shortfall
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius,
-                hpc_classname,
-                "TargetTemperatureWithoutRaiseInCelsius",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.CompressorStartsInStep,
-                hpc_classname,
-                "CompressorStartsInStep",
-            )
-        )
-        connections.append(
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius,
-                hpc_classname,
-                "CoolingSupplyTemperatureFloorInCelsius",
-            )
-        )
-        return connections
+        hpc = "MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
+        return [
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.OnOffSwitchSH, hpc, "State_SH"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh, hpc, "RequestedPartLoadRatioSh"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH, hpc, "TargetTemperatureShInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius, hpc, "TargetTemperatureWithoutRaiseInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.CompressorStartsInStep, hpc, "CompressorStartsInStep"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius, hpc, "CoolingSupplyTemperatureFloorInCelsius"),
+        ]
 
     def get_default_connections_from_heat_pump_controller_dhw(self):
         """Get default connections."""
@@ -3130,29 +3089,24 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     def passive_cooling(self, conditions: "HeatPumpStepConditions", *, part_load_ratio: float) -> "HeatPumpOperation":
         """Return a passive cooling step through the brine: the nominal flow cooled by up to 5 K, no compressor.
 
-        The circuit is cooled towards the space-heating set temperature, by at most 5 K and never below the
-        controller's condensation floor; a return colder than the set temperature or the floor gets no lift at all
-        instead of being heated. Only the brine pump draws electricity, so the COP is 0 and the EER is 1. The
-        step runs the part-load ratio's share of that flow, heat and pump electricity.
+        As in :meth:`active_cooling`, the outlet lies 5 K below the circuit's return, but not below the space-heating
+        controller's condensation floor, and a return at or below the floor gets no lift instead of being heated. When
+        the buffer is cold enough is the controller's decision, not the machine's: an outlet held at the controller's
+        switch-off temperature would only creep towards it and never end the charge. Only the brine pump draws
+        electricity, so the COP is 0 and the EER is 1. The step runs the part-load ratio's share of that flow, heat and
+        pump electricity.
 
         Args:
-            conditions: The step's temperatures, with the return, the set point and the condensation floor.
+            conditions: The step's temperatures, with the return and the condensation floor.
             part_load_ratio: The fraction of the step the cooling charge runs, from 0 to 1.
 
         Returns:
             The step's powers, outlet and flow.
         """
         return_in_celsius = conditions.space_heating_return_temperature_in_celsius
-        cooling_lift_in_kelvin = max(
-            0.0,
-            min(
-                return_in_celsius - conditions.space_heating_set_temperature_in_celsius,
-                self.NOMINAL_LIFT_IN_KELVIN,
-            ),
-        )
         outlet_in_celsius = self.cooling_outlet_temperature_in_celsius(
             return_temperature_in_celsius=return_in_celsius,
-            unguarded_outlet_temperature_in_celsius=return_in_celsius - cooling_lift_in_kelvin,
+            unguarded_outlet_temperature_in_celsius=return_in_celsius - self.NOMINAL_LIFT_IN_KELVIN,
             minimal_cooling_supply_temperature_in_celsius=conditions.minimal_cooling_supply_temperature_in_celsius,
         )
         thermal_power_in_watt = part_load_ratio * hydronics.circuit_power_w(

@@ -11,11 +11,11 @@ from typing import Any, Dict, List, Tuple
 
 import pytest
 
-from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.config import ComponentID, SizingContext
 from hisim.loadtypes import HeatingMode
+from hisim.subcomponents.priority import HotWaterPriorityLimit, HotWaterPriorityTimer
 from tests.part_load_rigs import AllInputsRig, Parameters
 
 
@@ -253,6 +253,7 @@ class BoilerControllerSteps:
                     GenericBoilerController.WaterTemperatureInputFromWaterStorage: 30.0,
                     GenericBoilerController.WaterTemperatureInputFromDHWStorage: tank_in_celsius,
                     GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius: tank_in_celsius,
+                    GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius: tank_in_celsius,
                     GenericBoilerController.ActualPartLoadRatioDhw: 1.0,
                     GenericBoilerController.SpaceHeatingSupplyTemperatureSetInCelsius: 40.0,
                     GenericBoilerController.HeatingSeason: 1.0 if heating_season else 0.0,

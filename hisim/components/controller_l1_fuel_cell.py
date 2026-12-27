@@ -12,6 +12,7 @@ from hisim import loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -114,12 +115,14 @@ class FuelCellCommand(NamedTuple):
 class FuelCellControllerState(NamedTuple):
     """Complete immutable state of :class:`FuelCellController` across timesteps.
 
-    Held as one ``NamedTuple`` memento so ``i_save_state`` and ``i_restore_state`` are single reference
-    assignments with no per-pass frozen-dataclass allocation overhead.
+    It also carries the command decided for the step, so a forced pass publishes the decision of the last unforced
+    pass. A ``NamedTuple`` is cheap to build in every pass.
     """
 
     #: Current state of the explicit state machine (phase or timed start-up variant).
     machine_state: FuelCellMachineState
+    #: Power target and mode signal decided for the step.
+    command: FuelCellCommand
     #: Cumulative number of shutdown cycles entered from ``ON``.
     off_count: int = 0
     #: Cumulative number of standby cycles entered from ``ON``.
@@ -200,14 +203,15 @@ class FuelCellControllerConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
-class FuelCellController(L1ControllerComponent):
+class FuelCellController(ExplicitStateController[FuelCellControllerState], L1ControllerComponent):
     """L1 state-machine controller that drives one fuel cell across off, standby, start-up, and load-following modes.
 
     State-machine pattern: :meth:`evaluate_demand` classifies the electrical demand into a :class:`FuelCellTargetMode`
     and computes unserved energy in kWh; :meth:`next_state` advances :data:`FuelCellMachineState` via exhaustive
     ``match`` / ``assert_never``; :meth:`command_for_state` maps the resulting state to its published power target
-    and activation mode. Memento pattern: :attr:`state` and :attr:`previous_state` hold the single immutable
-    :class:`FuelCellControllerState` saved and restored across convergence iterations.
+    and activation mode. The memory is the immutable :class:`FuelCellControllerState`;
+    :class:`~hisim.explicit_state_controller.ExplicitStateController` saves and restores it and holds the decision in
+    forced passes.
 
     Transition table (``cold`` = ``cold_start_time * min_output / nom_output``,
     ``warm`` = ``warm_start_time * min_output / nom_output``, ``dt`` = ``seconds_per_timestep``):
@@ -347,8 +351,12 @@ class FuelCellController(L1ControllerComponent):
             aggregation=lt.OutputAggregation.LAST,
         )
 
-        self.state: FuelCellControllerState = FuelCellControllerState(machine_state=FuelCellPhase.OFF)
-        self.previous_state: FuelCellControllerState = self.state
+    def initial_state(self) -> FuelCellControllerState:
+        """Return the state before the first step: the fuel cell is off and every counter is zero."""
+        return FuelCellControllerState(
+            machine_state=FuelCellPhase.OFF,
+            command=FuelCellCommand(power_target_in_kilowatt=0.0, mode_signal=self.MODE_OFF),
+        )
 
     @staticmethod
     def evaluate_demand(
@@ -598,19 +606,19 @@ class FuelCellController(L1ControllerComponent):
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
 
-    def i_save_state(self) -> None:
-        """Commit the current controller state as the starting state of the next timestep."""
-        self.previous_state = self.state
+    def decide(
+        self, *, timestep: int, stsv: SingleTimeStepValues, state: FuelCellControllerState
+    ) -> FuelCellControllerState:
+        """Evaluate the electrical demand and return the next machine state, its command and the advanced counters.
 
-    def i_restore_state(self) -> None:
-        """Restore the controller state to the last committed timestep state."""
-        self.state = self.previous_state
+        Args:
+            timestep: The step; not used.
+            stsv: The values of the pass, with the demand in kW.
+            state: The state at the start of the step.
 
-    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Evaluate the electrical demand, advance the explicit state machine, and publish outputs."""
-        if force_convergence:
-            return
-
+        Returns:
+            The state of this pass.
+        """
         evaluation = self.evaluate_demand(
             demand_in_kilowatt=abs(stsv.get_input_value(self.demand_profile)),
             min_output_in_kilowatt=self.min_output,
@@ -619,30 +627,34 @@ class FuelCellController(L1ControllerComponent):
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
         transition = self.next_state(
-            previous_state=self.state.machine_state,
+            previous_state=state.machine_state,
             target_mode=evaluation.target_mode,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
             cold_start_time_to_min_in_seconds=self.cold_start_time_to_min_in_seconds,
             warm_start_time_to_min_in_seconds=self.warm_start_time_to_min_in_seconds,
         )
-        self.state = FuelCellControllerState(
-            machine_state=transition.machine_state,
-            off_count=self.state.off_count + transition.off_count_increment,
-            standby_count=self.state.standby_count + transition.standby_count_increment,
-            energy_not_provided_in_kwh=self.state.energy_not_provided_in_kwh + evaluation.energy_not_provided_in_kwh,
-        )
         command = self.command_for_state(
-            machine_state=self.state.machine_state,
+            machine_state=transition.machine_state,
             target_power_in_kilowatt=evaluation.target_power_in_kilowatt,
             min_output_in_kilowatt=self.min_output,
             standby_load_in_kilowatt=self.standby_load,
         )
+        return FuelCellControllerState(
+            machine_state=transition.machine_state,
+            command=command,
+            off_count=state.off_count + transition.off_count_increment,
+            standby_count=state.standby_count + transition.standby_count_increment,
+            energy_not_provided_in_kwh=state.energy_not_provided_in_kwh + evaluation.energy_not_provided_in_kwh,
+        )
 
-        stsv.set_output_value(self.power_target, command.power_target_in_kilowatt)
-        stsv.set_output_value(self.current_mode_fuel_cell, command.mode_signal)
-        stsv.set_output_value(self.power_not_provided, self.state.energy_not_provided_in_kwh)
-        stsv.set_output_value(self.total_off_count, self.state.off_count)
-        stsv.set_output_value(self.standby, self.state.standby_count)
+    def publish(self, *, stsv: SingleTimeStepValues, state: FuelCellControllerState) -> None:
+        """Write the command and the counters of the state."""
+        stsv.set_output_value(self.power_target, state.command.power_target_in_kilowatt)
+        stsv.set_output_value(self.current_mode_fuel_cell, state.command.mode_signal)
+        stsv.set_output_value(self.power_not_provided, state.energy_not_provided_in_kwh)
+        stsv.set_output_value(self.shut_down_count, state.off_count)
+        stsv.set_output_value(self.total_off_count, state.off_count)
+        stsv.set_output_value(self.standby, state.standby_count)
 
     def write_to_report(self) -> List[str]:
         """Return report summary lines for the fuel cell controller."""

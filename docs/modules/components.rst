@@ -76,8 +76,7 @@ is documented via autodoc.
 
 * **Storage** —
   batteries (:py:mod:`~hisim.components.advanced_battery_bslib`),
-  thermal stores (:py:mod:`~hisim.components.simple_water_storage`,
-  :py:mod:`~hisim.components.dual_circuit_system`)
+  thermal stores (:py:mod:`~hisim.components.simple_water_storage`)
 
 * **Electric mobility** —
   :py:mod:`~hisim.components.car_driving`,

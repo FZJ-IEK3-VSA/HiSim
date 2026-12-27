@@ -18,6 +18,7 @@ import threading
 import time
 from multiprocessing.synchronize import Barrier as ProcessBarrier, Event as ProcessEvent
 from typing import Any, Callable, ClassVar, Iterator, List, Optional, Sequence, Tuple, Union
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -30,7 +31,7 @@ from hisim.components.building import BuildingConfig, solar_gains
 from hisim.components.building.preparation import SolarGainSeries, SolarGainsStep
 from hisim.components.car_driving import CarDrivingConfig, CarDrivingSeries
 from hisim.components.generic_car_profile import CarProfileInputs
-from hisim.components.generic_pv_system import PVSystemConfig, PvSeriesColumn
+from hisim.components.generic_pv_system import PvSeriesColumn, PVSystemConfig
 from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep
 from hisim.components.lpg_household import LpgHouseholdConfig
 from hisim.components.weather import WeatherConfig
@@ -94,6 +95,7 @@ class DiskCall(threading.Thread):
         numbers: Sequence[int],
         after_first_lookups: Callable[[], Any] = lambda: None,
     ) -> None:
+        """Bind the caller to its cache directory, its step and the numbers it asks for, and start it."""
         super().__init__(daemon=True)
         self.cache_directory = cache_directory
         self.step = step
@@ -172,7 +174,7 @@ def _two_process_worker(
             missed_barrier.wait(timeout=DiskCall.TIME_LIMIT_IN_SECONDS)
         return entry
 
-    setattr(PreparedDiskCache, "lookup", staticmethod(synchronised_lookup))
+    mock.patch.object(PreparedDiskCache, "lookup", staticmethod(synchronised_lookup)).start()
 
     def record_computation() -> None:
         with open(counter_path_str, "a", encoding="utf-8") as handle:
@@ -287,8 +289,8 @@ def _two_process_worker(
                 flexibility_events=[],
             )
 
-        setattr(LocalPylpgSource, "answer_of", fake_answer_of)
-        setattr(LpgResultReader, "household_result", classmethod(fake_reader))
+        mock.patch.object(LocalPylpgSource, "answer_of", fake_answer_of).start()
+        mock.patch.object(LpgResultReader, "household_result", classmethod(fake_reader)).start()
         [household] = PreparedDiskCache.resolve(step, [request], parameters)
         summary = {"elec_0": float(household.electricity_per_minute_in_kwh[0]), "car": household.cars[0].car_name}
 

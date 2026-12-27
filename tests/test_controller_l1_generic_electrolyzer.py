@@ -688,7 +688,7 @@ def test_aborted_start_discards_timer_structurally_and_restarts_full_duration() 
     )
 
     def current_machine_state() -> elc.ElectrolyzerMachineState:
-        return setup.controller.state.machine_state
+        return setup.controller.state_of_last_free_pass.machine_state
 
     _step_controller(setup, 50.0, timestep=0)  # StartingFromOff(180)
     _step_controller(setup, 50.0, timestep=1)  # StartingFromOff(120)
@@ -753,7 +753,7 @@ def test_full_cold_start_standby_warm_start_shutdown_trajectory() -> None:
     ]
     for step, (offered_kw, exp_state, exp_mode, exp_load, exp_off, exp_standby) in enumerate(expected_sequence):
         out = _step_controller(setup, offered_kw, timestep=step)
-        assert setup.controller.state.machine_state == exp_state
+        assert setup.controller.state_of_last_free_pass.machine_state == exp_state
         assert out.mode == exp_mode
         assert out.distributed_load_in_kilowatt == pytest.approx(exp_load, abs=1e-12)
         assert out.off_count == exp_off
@@ -902,13 +902,14 @@ def test_save_restore_iteration_safety_across_all_states_and_timers(
 
     baseline = elc.ElectrolyzerControllerState(
         machine_state=saved_machine_state,
+        command=elc.ElectrolyzerCommand(distributed_load_in_kilowatt=37.0, mode_signal=1),
         off_count=3,
         standby_count=2,
         curtailed_load_in_kilowatt=42.5,
     )
-    fresh.controller.state = baseline
+    fresh.controller.state_of_last_free_pass = baseline
     fresh.controller.i_save_state()
-    iterated.controller.state = baseline
+    iterated.controller.state_of_last_free_pass = baseline
     iterated.controller.i_save_state()
 
     interfering_passes: list[tuple[float, bool]] = [
@@ -943,5 +944,5 @@ def test_save_restore_iteration_safety_across_all_states_and_timers(
     actual_outputs = _read_outputs(iterated)
 
     assert actual_outputs == expected_outputs
-    assert iterated.controller.state == fresh.controller.state
-    assert iterated.controller.previous_state == baseline
+    assert iterated.controller.state_of_last_free_pass == fresh.controller.state_of_last_free_pass
+    assert iterated.controller.state_at_step_start == baseline

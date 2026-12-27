@@ -1,8 +1,7 @@
 """Unit tests for the shared subcomponents moved into ``hisim/subcomponents/``.
 
 Covers :class:`DiverterValve`, :class:`HotWaterPriorityLimit`, :class:`DualCircuitHotWater` and
-:class:`EmitterDesign`: their keyword-only plain-value interfaces, invalid-input guards, and backward-compatible
-re-exports from the component modules that previously defined them.
+:class:`EmitterDesign`: their keyword-only plain-value interfaces and invalid-input guards.
 """
 
 import inspect
@@ -11,25 +10,12 @@ from typing import Optional
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components import dual_circuit_system, heating_curve
-from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.dual_circuit_hot_water import DualCircuitHotWater
 from hisim.subcomponents.emitters import EmitterDesign
 from hisim.subcomponents.priority import HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.subcomponents.valves import DiverterValve
 
 pytestmark = pytest.mark.base
-
-
-def test_moved_subcomponents_are_re_exported_from_legacy_modules() -> None:
-    """Catches a broken compatibility re-export or a duplicated class left behind in the old component modules."""
-    assert dual_circuit_system.DiverterValve is DiverterValve
-    assert dual_circuit_system.HotWaterPriorityLimit is HotWaterPriorityLimit
-    assert dual_circuit_system.HotWaterPriorityTimer is HotWaterPriorityTimer
-    assert dual_circuit_system.DualCircuitHotWater is DualCircuitHotWater
-    assert heating_curve.EmitterDesign is EmitterDesign
-    for cls in (DiverterValve, HotWaterPriorityLimit, DualCircuitHotWater, EmitterDesign):
-        assert issubclass(cls, Subcomponent)
 
 
 def test_diverter_valve_determine_operating_mode_is_keyword_only() -> None:

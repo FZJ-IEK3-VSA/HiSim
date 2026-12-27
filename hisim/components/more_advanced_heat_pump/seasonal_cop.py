@@ -14,7 +14,8 @@ import math
 from enum import Enum, unique
 from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 
-from hisim.components.more_advanced_heat_pump.carnot_cop import CompressorResult
+from hisim import hydronics
+from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, CompressorResult, HeatSourceType
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, PartLoadRating
 from hisim.subcomponents.base import Subcomponent
 
@@ -283,6 +284,9 @@ class ScopCalibration(Subcomponent):
     #: The rounds one bracketed solve may take; the Illinois method needs twenty to thirty.
     MAXIMUM_ITERATIONS: ClassVar[int] = 100
 
+    #: How many temperatures along the tank's rise the COP of a hot-water charge is taken at; ten times as many change it
+    #: by less than 0.1 %, even for a rise from 20 to 90 °C.
+    POINTS_ALONG_THE_TANK_S_RISE: ClassVar[int] = 20
     #: The outlet temperatures the W35 and the W55 factor hold at, °C (28.9 and 40.7): the
     #: heat-weighted mean outlets of the two rating lines, computed once.
     ANCHORS: ClassVar[Tuple[float, float]] = (
@@ -492,6 +496,46 @@ class ScopCalibration(Subcomponent):
         return low_factor + (high_factor - low_factor) * (outlet_temperature - low_temperature) / (
             high_temperature - low_temperature
         )
+
+    def cop_while_the_tank_warms(
+        self,
+        source_type: HeatSourceType,
+        *,
+        source_temperature_in_celsius: float,
+        start_temperature_in_celsius: float,
+        end_temperature_in_celsius: float,
+        lift_in_kelvin: float,
+        supply_limit_in_celsius: float,
+    ) -> float:
+        """Return the compressor's COP over a hot-water charge that warms the tank from a start to an end temperature.
+
+        Each kilowatt hour of heat costs ``1 / COP`` at the outlet the tank has at that moment, so the COP of the charge is
+        the inverse of the mean of ``1 / COP`` over the rise, taken at :attr:`POINTS_ALONG_THE_TANK_S_RISE` temperatures
+        spread evenly. The outlet is the tank's temperature plus the lift, at most the supply limit and never below the
+        tank. For example, the uncalibrated air/water machine at 2 °C outside that warms a tank from 40 to 50 °C with a
+        lift of 5 K has a COP of 2.78, between 3.02 at the start and 2.58 at the end.
+
+        Args:
+            source_type: The kind of source, which picks the law's parameters.
+            source_temperature_in_celsius: The source temperature, in °C.
+            start_temperature_in_celsius: The tank's temperature at the start of the step, in °C.
+            end_temperature_in_celsius: The tank's temperature at the end of the step, in °C.
+            lift_in_kelvin: By how much the machine warms the water that passes it, in K.
+            supply_limit_in_celsius: The highest supply temperature of the charge, in °C.
+
+        Returns:
+            The COP, dimensionless.
+        """
+        rise_in_kelvin = end_temperature_in_celsius - start_temperature_in_celsius
+        electricity_per_heat = 0.0
+        for point in range(self.POINTS_ALONG_THE_TANK_S_RISE):
+            tank_in_celsius = start_temperature_in_celsius + (point + 0.5) / self.POINTS_ALONG_THE_TANK_S_RISE * rise_in_kelvin
+            outlet_in_celsius = hydronics.throttled_supply_temperature_c(
+                unthrottled_supply_c=tank_in_celsius + lift_in_kelvin, return_c=tank_in_celsius, supply_limit_c=supply_limit_in_celsius
+            )
+            cop = CarnotEfficiencyCop.cop(source_type, source_temperature_in_celsius, outlet_in_celsius) * self.factor(outlet_in_celsius)
+            electricity_per_heat += 1.0 / cop
+        return self.POINTS_ALONG_THE_TANK_S_RISE / electricity_per_heat
 
     def apply(self, result: CompressorResult) -> CompressorResult:
         """Return a compressor's operating point with the calibration applied.

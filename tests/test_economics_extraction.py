@@ -533,9 +533,8 @@ class TestFactsExtraction:
         assert one_day.simulation_year == 2024
         full_year = _build_inputs([], [], pd.DataFrame(), _SimulationParameters(days=365))
         assert full_year.simulated_period_fraction == pytest.approx(1.0)
-        # Longer runs are clamped to the first simulated year (roadmap/cost_module_issues.md #15).
-        two_years = _build_inputs([], [], pd.DataFrame(), _SimulationParameters(days=730))
-        assert two_years.simulated_period_fraction == pytest.approx(1.0)
+        leap_year = _build_inputs([], [], pd.DataFrame(), _SimulationParameters(days=366))
+        assert leap_year.simulated_period_fraction == 1.0
 
 
 class TestFactsExtractionRecordRefusesTwoAnswers:

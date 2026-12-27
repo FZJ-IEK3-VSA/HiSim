@@ -17,12 +17,7 @@ from hisim.economics.calculators.aggregation import aggregate_timeline
 from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
-from hisim.economics.results import (
-    AnnualEnergyQuantities,
-    CashFlowTimeline,
-    LifecycleCo2Result,
-    LifecycleCostResult,
-)
+from hisim.economics.results import AnnualEnergyQuantities, CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 

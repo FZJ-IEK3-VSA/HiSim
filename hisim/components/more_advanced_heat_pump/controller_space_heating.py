@@ -424,6 +424,11 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         self.backup_rod_release_delay_in_seconds: float = (
             self.heat_pump_minimum_running_time_in_seconds or self.RELEASE_DELAY_WITHOUT_MINIMUM_RUNNING_TIME_IN_SECONDS
         )
+        if not 0.0 < self.backup_rod_release_delay_in_seconds < math.inf:
+            raise ValueError(
+                "The space-heating controller's heat_pump_minimum_running_time_in_seconds must be a finite time of at least "
+                f"0 s, got {self.heat_pump_minimum_running_time_in_seconds!r} s: it is also the backup rod's release delay."
+            )
         self.heat_pump_minimum_idle_time_in_seconds: float = float(
             concrete(self.heatpump_controller_config.heat_pump_minimum_idle_time_in_seconds) or 0.0
         )
@@ -492,10 +497,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         )
 
         # PV mode: the energy manager's target, and the heat pump's full load the target and the own need are
-        # measured against. Signals, no energy ports. Both are optional: a controller
-        # whose heat pump is not wired (an assembly's isolation run) reads a full load of 0 W, so its own need is 0
-        # and, without a target, it keeps its own ratio; a target with no full load still fails loudly
-        # (pv_mode_part_load_ratio).
+        # measured against. Signals, no energy ports. Both are optional: with the full
+        # load unwired the controller reads 0 W, so its own need is 0 and, without a target, it keeps its own ratio; a
+        # target with no full load still fails loudly (pv_mode_part_load_ratio).
         self.electrical_power_target_channel: ComponentInput = self.add_input(
             self.component_name,
             self.ElectricalPowerTargetFromEnergyManagerInWatt,
@@ -569,8 +573,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             self.component_name, self.BackupRodReleased, LoadTypes.ANY, Units.BINARY,
             output_description=(
                 "Binary L1 signal (0 or 1) releasing the heat pump's backup heating rod to cover a capacity shortfall "
-                "once the buffer has stayed below the unraised switch-on point for the heat pump's minimum running time "
-                "while it heated space; 0 again once the buffer reaches that point, heating ends, or the heat pump "
+                "once the buffer has stayed below the unraised switch-on point for the release delay (the heat pump's "
+                "minimum running time, 600 s where it states none) while it heated space; 0 again once the buffer reaches that point, heating ends, or the heat pump "
                 "charges hot water or idles. Released, the rod runs only if the compressor falls short."
             ),
             aggregation=OutputAggregation.MEAN,

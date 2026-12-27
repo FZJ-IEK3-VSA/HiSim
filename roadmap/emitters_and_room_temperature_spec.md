@@ -571,7 +571,8 @@ share 16 %, 40–60 % in January; the room is no colder than with gas, because t
 space-heating outlet limit, bead 2vq7). On main since 2026-11-30 the compressor heats up to its maximal outlet and the
 rod adds the lift above it at COP 1, up to min(9 kW, rated power): a machine of at most 9 kW still delivers its rated
 power at any supply, a larger one up to T_max + 5 K · 9 kW / P_rated (59.5 °C at −7 °C for 16.27 kW); the capacity
-shortfall between the rating point and the line is not filled by the rod (owner decision 2026-11-26).
+shortfall between the rating point and the line is not filled by the rod (owner decision 2026-11-26) until the buffer
+has stayed below the switch-on point for 600 s (`BackupRodReleased`, `roadmap/heat_pump_modulation_spec.md` D11).
 
 *Amendment (owner, 2026-12-24), flag (a):* the heat pump's reachable supply is its setting
 `maximal_space_heating_supply_temperature_in_celsius`, 75 °C by default at every outside temperature, read from the
@@ -1221,9 +1222,9 @@ Carnot COP at the line is 2.18 at −7 °C (fpqz.2), so the line is hplib's fit 
 it the compressor heats up to the line and the rod adds the lift above it at COP 1, up to min(9 kW, rated power)
 (`BackupHeatingRod`); the rod heats alone only when the return is at or above the line; there is no rod-only switch.
 The compressor alone delivers the rated power up to the rating point, 52.0 °C at −7 °C; between 52.0 °C and the
-line it runs short (75 % of the rated power at the line) and the rod does not fill that gap (owner decision
-2026-11-26); just above the line the full power is back, for a machine of at most 9 kW at any outlet, for 16.27 kW
-up to 59.48 °C at −7 °C.
+line it runs short (75 % of the rated power at the line) and the rod did not fill that gap (owner decision
+2026-11-26; since the amendment to D11 it does once the space-heating controller releases it); just above the line
+the full power is back, for a machine of at most 9 kW at any outlet, for 16.27 kW up to 59.48 °C at −7 °C.
 
 ### A.5 Case A: refurbished houses, full year at 900 s
 

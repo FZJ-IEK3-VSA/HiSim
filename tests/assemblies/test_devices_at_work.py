@@ -1,4 +1,4 @@
-"""Devices that stand still on the January day of the assembly tests, run in their composed house on a day that needs them."""
+"""Devices that stand still on a day in January, run in their composed house on a day that needs them."""
 
 from __future__ import annotations
 
@@ -67,6 +67,28 @@ def test_the_electric_car_charges_on_the_surplus_of_a_day_in_may(tmp_path: Path)
     assert day.series("car-CarBattery", "StateOfCharge").iloc[-1] > 0.9
 
 
+def test_an_air_conditioner_that_only_runs_at_full_power_draws_more_electricity_on_a_warm_day_in_july(tmp_path: Path) -> None:
+    """A unit that can go down to 70 % of its power cools the same with 2 % less electricity than one that cannot.
+
+    Catches the smallest power share of the assembly not reaching the unit. The sweep of its contract cannot, since the
+    heat drawn from the rooms does not depend on that share.
+    """
+    unit = "cooling-AirConditioner"
+    drawn, electricity = [], []
+    for minimum_power_share in (0.7, 1.0):
+        directory = tmp_path / str(minimum_power_share)
+        directory.mkdir()
+        day = OneDay(
+            "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", directory,
+            {"cooling": {"minimum_power_share": minimum_power_share}},
+        )
+        drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
+        electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))
+
+    assert drawn[1] == pytest.approx(drawn[0], rel=1e-3)
+    assert electricity[1] / electricity[0] == pytest.approx(1.02, abs=0.01)
+
+
 def test_the_air_conditioner_cools_the_house_on_a_warm_day_in_july(tmp_path: Path) -> None:
     """The unit draws 20 kWh of heat from the house, sun on walls and roof included, and holds the room near 25 °C; without it the room gets warmer than 28 °C."""
     day = OneDay("air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", tmp_path)
@@ -80,7 +102,7 @@ def test_the_air_conditioner_cools_the_house_on_a_warm_day_in_july(tmp_path: Pat
 def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_in_july(tmp_path: Path) -> None:
     """Twice the rated efficiency halves the electricity for the same cooling.
 
-    The contract of the assembly cannot test this: the unit is off on its January day.
+    The contract of the assembly cannot test this: it sweeps numbers, and the efficiency stands in a list of rating points.
     """
     unit = "cooling-AirConditioner"
     drawn, electricity = [], []

@@ -17,6 +17,7 @@ temperature and both supplies. No shipped setup uses mode 2, so no golden refere
 """
 
 import json
+import math
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Tuple
 
@@ -43,7 +44,7 @@ from tests import functions_for_testing as fft
 from tests.test_energy_balance_building import result_column
 from tests.test_energy_balance_generators import run_household
 from tests.test_heat_pump_flow_booking import SingleStep
-from tests.time_resolution_tolerances import RELAXED_TOLERANCES
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE, RELAXED_TOLERANCES
 
 
 class Expected:
@@ -68,9 +69,9 @@ class Expected:
     #: is the tolerance the coarse-step rules themselves accept, in K.
     TARGET_TOLERANCE_IN_KELVIN: ClassVar[float] = PartLoadRule.TARGET_BAND_IN_KELVIN
     #: How far the cooling delivered to the building, drawn from the buffer, and its compressor electricity may lie from
-    #: the 60 s reference, by step length in s: the registered exceptions.
+    #: the 60 s reference, by step length in s: the 1 % baseline at 900 s, the registered exception at 3600 s.
     STEP_LENGTH_TOLERANCE: ClassVar[Dict[int, float]] = {
-        900: RELAXED_TOLERANCES["heat_pump_cooling_900s"].tolerance,
+        900: COARSE_STEP_ENERGY_RELATIVE_TOLERANCE,
         3600: RELAXED_TOLERANCES["heat_pump_cooling_3600s"].tolerance,
     }
 
@@ -615,7 +616,8 @@ def test_a_cooling_step_held_by_the_minimum_running_time_runs_the_whole_step() -
     assert outputs[hp.TimeOnCooling] == 1800
     assert outputs[hp.ThermalPowerDrawnForCooling] > 0.0
     assert outputs[hp.ElectricalInputPowerForCooling] > 0.0
-    assert outputs[hp.TemperatureOutputSH] == pytest.approx(Expected.FLOOR_IN_CELSIUS, abs=1e-3)  # 99.99 % started up
+    started_up_share = 1.0 - math.exp(-7.5) * (1.0 - math.exp(-7.5)) / 7.5  # 99.99 % in the second 900 s of a run
+    assert outputs[hp.TemperatureOutputSH] == pytest.approx(21.0 - started_up_share * (21.0 - Expected.FLOOR_IN_CELSIUS), abs=1e-9)
 
 
 @pytest.fixture(name="cooling_weeks", scope="module")
@@ -813,6 +815,8 @@ class HotWaterAndCooling:
 )
 def test_a_step_that_charges_hot_water_and_cools_is_the_sum_of_both_charges(passive: bool, weather: Mapping[str, float]) -> None:
     """A 3600 s step with 0.4 of hot water and 0.6 of cooling books what two steps with one charge each book, both past their start.
+
+    The single cooling step comes after a day of cooling, because cooling beside a hot-water charge has no start-up of its own.
 
     Catches a cooling that a defrost of the hot-water charge derates, a defrost whose heat counts as cooling or whose
     electricity is missing in the balance, and a brine pump whose electricity lands on the wrong charge.

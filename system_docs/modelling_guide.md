@@ -85,7 +85,8 @@ controller (#941).
   (`0.992` kg/l in the occupancy connector's KPI) is a duplicate to remove (`coding_style.md` §1, DRY). A fuel's
   lower heating value is `PhysicsConfig`'s: an energy port on a fuel's mass flow in kg/s is converted by it
   (`hisim/energy_port.py`, "Ports on mass-flow channels"), so a component hands its fuel over as kg/s and publishes
-  no copy of the flow in W.
+  no copy of the flow in W. A car's diesel is handed to no other component and is known in litres: the car books it on an
+  output in W, with diesel's heating value per litre, `PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER`.
 
 ## 2. Sign conventions
 

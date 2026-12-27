@@ -452,6 +452,51 @@ def test_component_save_restore_running_maximum_and_buoyancy_invariant_end_temps
     assert int(_output_value(stsv, buf.number_of_substeps_channel)) == 15
 
 
+@pytest.mark.parametrize("idle_circuit", [0, 1, 2])
+def test_a_pass_without_a_circuit_ends_where_the_pass_before_said(idle_circuit: int) -> None:
+    """The end temperature published "without" a circuit is the one the next pass reaches when that circuit stands.
+
+    At 900 s the circuit asked about turns over enough layers for more than the 15 sub-steps of the 60 s floor, and the
+    other two need fewer. The announced value must therefore be computed in the sub-steps of the pass with the circuit.
+    """
+    buffer = _build_buffer(seconds_per_timestep=900, volume_in_liter=250.0, number_of_layers=20)
+    stsv, fakes = _wire_standalone_inputs(buffer)
+    buffer.i_prepare_simulation()
+    buffer.state = StratifiedBufferState(layer_temperatures_in_celsius=tuple(25.0 + 0.5 * layer for layer in range(20)))
+    buffer.i_save_state()
+
+    flow_names = ("primary_flow_kg_per_s", "secondary_flow_kg_per_s", "hds_flow_kg_per_s")
+    flows_in_kg_per_second = {name: 0.6 if circuit == idle_circuit else 0.05 for circuit, name in enumerate(flow_names)}
+    temperatures_in_celsius = {"primary_temp_c": 50.0, "secondary_temp_c": 45.0, "hds_temp_c": 22.0}
+    _set_buffer_inputs(stsv, fakes, **flows_in_kg_per_second, **temperatures_in_celsius)
+    buffer.i_simulate(0, stsv, False)
+    assert buffer.largest_number_of_substeps_in_step > 15
+    end_with_circuit_in_celsius = _output_value(stsv, buffer.water_temperature_at_end_of_step_channel)
+    announced_in_celsius = _output_value(
+        stsv, buffer.water_temperature_at_end_of_step_without_circuit_channels[idle_circuit]
+    )
+    assert abs(announced_in_celsius - end_with_circuit_in_celsius) > 0.1
+
+    buffer.i_restore_state()
+    flows_in_kg_per_second[flow_names[idle_circuit]] = 0.0
+    _set_buffer_inputs(stsv, fakes, **flows_in_kg_per_second, **temperatures_in_celsius)
+    buffer.i_simulate(0, stsv, False)
+    assert _output_value(stsv, buffer.water_temperature_at_end_of_step_channel) == announced_in_celsius
+
+
+def test_at_the_part_load_threshold_the_end_temperatures_without_a_circuit_are_the_end_temperature() -> None:
+    """At 600 s no controller runs part load, so the buffer repeats its end temperature instead of solving again."""
+    buffer = _build_buffer(seconds_per_timestep=600)
+    stsv, fakes = _wire_standalone_inputs(buffer)
+    buffer.i_prepare_simulation()
+    buffer.i_save_state()
+    _set_buffer_inputs(stsv, fakes, primary_flow_kg_per_s=0.3, secondary_flow_kg_per_s=0.1, hds_flow_kg_per_s=0.2)
+    buffer.i_simulate(0, stsv, False)
+    end_in_celsius = _output_value(stsv, buffer.water_temperature_at_end_of_step_channel)
+    for channel in buffer.water_temperature_at_end_of_step_without_circuit_channels:
+        assert _output_value(stsv, channel) == end_in_celsius
+
+
 def test_build_time_refusals_preset_sizing_series_mode_and_doublecheck() -> None:
     """Verify ``preset_buffer``, sizing law, build-time refusals, series mode and ``i_doublecheck`` bounds."""
     preset = StratifiedHotWaterStorageConfig.preset_buffer("Buffer")

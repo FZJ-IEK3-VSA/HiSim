@@ -1164,8 +1164,8 @@ class MeasureRegistry:
             block.update(written)
             context.record("faces", status, note)
             context.target(*(ComposedRoleTable.SOLAR_FIELD_TARGETS[key] for key in written))
-            years = [r["installation_year"] for r in records if context.stage_zero and _is_number(r.get("installation_year"))]
-            if years:
+            years = [record["installation_year"] for record in records if _is_number(record.get("installation_year"))]
+            if context.stage_zero and years:
                 block["installation_year"] = min(years)
             cls._defer_record_fields(context, records, cls.COLLECTOR_RECORD_FIELDS)
         context.effects.replace_block(HousePaths.SOLAR_THERMAL, block)

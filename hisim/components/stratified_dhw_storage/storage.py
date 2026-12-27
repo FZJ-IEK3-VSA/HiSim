@@ -379,7 +379,7 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             self.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius,
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
-            output_description="The lower sensor pocket's end temperature with the secondary charging circuit at 0 flow, °C; the end temperature without part load.",
+            output_description="The upper sensor pocket's end temperature with the secondary charging circuit at 0 flow, °C; the end temperature without part load.",
         )
         self.temperature_loss_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -660,7 +660,7 @@ class StratifiedDHWStorage(SimpleWaterStorage):
         )[self.upper_sensor_layer - 1]
         end_without_secondary_c = self.end_temperatures_without_coil_in_celsius(
             1, layer_step, coil_streams, step_with_streams
-        )[self.lower_sensor_layer - 1]
+        )[self.upper_sensor_layer - 1]
         stsv.set_output_value(self.water_temperature_at_end_of_step_without_heat_generator_channel, end_without_primary_c)
         stsv.set_output_value(
             self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel, end_without_secondary_c

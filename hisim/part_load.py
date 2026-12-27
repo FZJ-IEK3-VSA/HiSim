@@ -59,9 +59,7 @@ Terms:
 * **Actual ratio**: the part-load ratio the device actually ran with in a pass. The device publishes it as an output
   (for example ``ActualPartLoadRatioDhw``) and its controller reads it as an input. It is the requested ratio while
   the device follows its controller, 1 when the device itself enforces a whole-step run against its controller (a
-  minimum running time kept inside the device), and 0 while it does not run. A minimum running time kept by the
-  controller, as the boiler's is, is not such a run: the controller keeps its device in the mode, and the rule's
-  requested ratio decides how much of the step it fires, 0 for a store that starts at or above the target.
+  minimum running time kept inside the device, as the boiler's is), and 0 while it does not run.
 * **Target band**: the end-of-step temperatures the rule accepts, from the target to the target plus
   :attr:`PartLoadRule.TARGET_BAND_IN_KELVIN`. Landing at or just above the target makes the controller end the charge
   on the next step, as a fine-step run does.
@@ -413,8 +411,7 @@ class PartLoadCommand:
     full load: it publishes the averaged flow and books the ratio times its full-load heat. It reports the actual ratio
     it ran with as an output, a port quantity its controller reads: the requested ratio while it follows its
     controller, 1 for a run it enforces itself against its controller (a minimum running time kept inside the device,
-    which runs the whole step), and 0 while it does not run. A minimum running time its controller keeps is not such a
-    run: the controller requests the rule's ratio for it like for any other step.
+    which runs the whole step), and 0 while it does not run.
 
     A device may declare the requested-ratio input optional, for a device that also runs without the controller that
     sends it; an unwired input requests the whole step (:meth:`requested_ratio`).
@@ -994,11 +991,10 @@ class PartLoadRunTimeEstimator:
       counts ``1.0`` start only on an ``off -> on`` transition, ``0.0`` while remaining on.
     * ``0 < r < p_min``: cycling at ``p_min`` with duty share ``tau = r / p_min`` in ``(0, 1)`` and
       ``run_time = tau * dt``:
-      - when ``t_run_min > 0`` or ``t_idle_min > 0`` (e.g. pellet/wood-chip boilers, heat pump with cycling on,
-        gas boiler with configured minimum times): duty-cycle estimate
+      - when ``t_run_min > 0`` or ``t_idle_min > 0`` (e.g. a boiler, heat pump with cycling on): duty-cycle estimate
         ``dt / max(t_run_min / tau, t_idle_min / (1 - tau))``;
-      - when ``t_run_min == 0`` and ``t_idle_min == 0`` (gas/oil/hydrogen burners without minimum times, solar
-        collector pump, heat pump with cycling off): ``1.0`` start per cycling step (never dividing by zero).
+      - when ``t_run_min == 0`` and ``t_idle_min == 0`` (a solar collector pump, heat pump with cycling off): ``1.0``
+        start per cycling step (never dividing by zero).
     """
 
     @staticmethod

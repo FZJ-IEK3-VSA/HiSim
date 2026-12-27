@@ -122,7 +122,7 @@ class FamilyRules:
     tags; the energy-port tests judge the energy ports, not the loops.
     """
 
-    #: The family of the rules, the module of ``hisim/setup_rules/`` that holds them.
+    #: The family of the rules, the module of ``hisim/setup_rules/`` or ``hisim/energy_system/rules/`` that holds them.
     FAMILY: ClassVar[str]
 
     @classmethod

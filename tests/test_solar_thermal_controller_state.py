@@ -101,6 +101,7 @@ def test_next_state_matches_every_declared_transition_and_boundary(
         previous_state=previous_state,
         collector_sensor_temperature_in_celsius=storage_c + diff_k,
         storage_temperature_at_start_in_celsius=storage_c,
+        upper_storage_temperature_at_start_in_celsius=storage_c,
         force_convergence=force_convergence,
         actual_part_load_ratio=actual_ratio,
     )
@@ -115,6 +116,7 @@ def test_transition_table_covers_every_declared_edge_and_takes_no_undeclared_edg
             previous_state=previous_state,
             collector_sensor_temperature_in_celsius=storage_c + diff_k,
             storage_temperature_at_start_in_celsius=storage_c,
+            upper_storage_temperature_at_start_in_celsius=storage_c,
             force_convergence=force_convergence,
             actual_part_load_ratio=actual_ratio,
         )
@@ -161,6 +163,7 @@ def test_seeded_random_sweep_preserves_state_machine_invariants_and_unforced_equ
             previous_state=state,
             collector_sensor_temperature_in_celsius=collector_c,
             storage_temperature_at_start_in_celsius=storage_c,
+            upper_storage_temperature_at_start_in_celsius=storage_c,
             force_convergence=force_convergence,
             actual_part_load_ratio=actual_ratio,
         )
@@ -265,3 +268,18 @@ def test_forced_pass_with_full_storage_and_positive_actual_ratio_holds_outputs_a
     assert next_outputs[controller.ControlSignalToSolarThermalSystem] == 0
     assert next_outputs[controller.RequestedPartLoadRatio] == 0.0
     assert controller.state is SolarPumpState.HELD_BY_FULL_STORAGE
+
+
+def test_the_full_storage_stop_reads_the_upper_sensor_and_the_difference_the_lower_one() -> None:
+    """A hot top stops the pump over a cold bottom; a hot collector starts it over the same bottom while the top is cooler."""
+
+    def pump_after_idle(upper_storage_temperature_at_start_in_celsius: float) -> SolarPumpState:
+        return SolarThermalSystemController.next_state(
+            previous_state=SolarPumpState.IDLE,
+            collector_sensor_temperature_in_celsius=60.0,
+            storage_temperature_at_start_in_celsius=30.0,
+            upper_storage_temperature_at_start_in_celsius=upper_storage_temperature_at_start_in_celsius,
+        )
+
+    assert pump_after_idle(81.0) is SolarPumpState.HELD_BY_FULL_STORAGE
+    assert pump_after_idle(75.0) is SolarPumpState.RUNNING

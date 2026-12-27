@@ -692,8 +692,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: The space-heating buffer's temperature at the start of the step, a committed value no pass of the step moves.
     #: The heat pump publishes its space-heating electricity at full and at minimum load at it.
     SpaceHeatingStorageTemperatureAtStartOfStepInCelsius = "SpaceHeatingStorageTemperatureAtStartOfStepInCelsius"
-    #: The hot-water tank's temperature at the start and at the end of the step, in °C. Steps long enough for part load need
-    #: both: the machine's COP then follows the tank as it warms.
+    #: The hot-water tank's charge-control temperature at the start and at the end of the step, in °C. Steps long enough for
+    #: part load need both: the machine's COP then follows the water that its coil warms. In a layered tank this is not the
+    #: temperature at the sensor, which stays put for most of a charge and then jumps.
     DHWStorageTemperatureAtStartOfStepInCelsius = "DHWStorageTemperatureAtStartOfStepInCelsius"
     DHWStorageTemperatureAtEndOfStepInCelsius = "DHWStorageTemperatureAtEndOfStepInCelsius"
     #: The compressor starts the space-heating controller estimates for this step above the part-load threshold, which

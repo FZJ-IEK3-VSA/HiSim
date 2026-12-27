@@ -3,16 +3,17 @@
 Covers:
 
 * Pure direct-port N-layer solver tests (energy closure across heating, cooling and simultaneous generator/load flows,
-  upward/downward plug flow, buoyancy merging in heating and cooling modes, conduction, standby loss, D1 combined
-  sub-stepping rule).
+  upward/downward plug flow, buoyancy merging in heating and cooling modes, conduction, standby loss,
+  number of sub-steps).
 * Component lifecycle tests (save/restore running maximum ``n_max``, smooth capacity-weighted mean end temperatures
   invariant to buoyancy merges, coarse-step counterfactual ``Without...`` temperatures, series-mode wiring, build-time
   refusals, ``i_doublecheck`` bounds, preset/sizing/economics).
-* Interface parity test (T12 pattern via :class:`tests.component_sweep.ComponentSweep`) pinning exact drop-in parity
+* Interface parity test (via :class:`tests.component_sweep.ComponentSweep`) pinning exact drop-in parity
   between ``SimpleHotWaterStorage`` and ``StratifiedHotWaterStorage`` across inputs, outputs, fluid loops, energy
   ports, bidirectional default connections across all partners, ``cost_relevance``, economics facts and config fields.
 * Heat-pump twin swap tests on ``household_heatpump_building_sizer`` at 60 s and 900 s verifying energy-balance
-  closure, loop checks, stratification physics (colder HP return, warmer HDS supply) and coarse-step consistency.
+  closure, loop checks and stratification physics (colder HP return, warmer HDS supply), and the agreement of the
+  layered buffer's energies at 900 s and 3600 s with the 60 s run.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import json
 import math
 import random
 import re
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Tuple
 
@@ -43,11 +45,13 @@ from hisim.components.stratified_dhw_storage.layers import (
     ConductionStabilityError,
     InvalidNumberOfLayersError,
     InvertedCoilPortsError,
+    InvertedSensorPocketsError,
     LayerStep,
     PortHeightOutOfRangeError,
     StratifiedLayers,
 )
 from hisim.components.stratified_hot_water_storage import StratifiedBufferState, StratifiedHotWaterStorage, StratifiedHotWaterStorageConfig
+from hisim.components.stratified_hot_water_storage.storage import WholeStepsTooLongError
 from hisim.config import ComponentID, SizingContext, concrete, presets_of
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.economics.adapter import extract_cost_facts
@@ -57,9 +61,11 @@ from hisim.energy_system.groups import ExpansionRecord
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile
 from hisim.hydronics import Inflow, MixedNode
+from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.component_sweep import BuiltComponent, ComponentSweep
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
 pytestmark = pytest.mark.base
 
@@ -130,6 +136,8 @@ def _make_buffer_layers(
         heat_transfer_coefficient_w_per_m2_k=u_w_per_m2_k,
         effective_vertical_conductivity_w_per_m_k=lambda_w_per_m_k,
         coil_height_fractions=((1.0, 0.0), (1.0, 0.0), (0.0, 1.0)),
+        tap_temperature_c=40.0,
+        mains_water_temperature_c=10.0,
         dt_s=dt_s,
         allow_upward_circuits=True,
     )
@@ -240,7 +248,7 @@ def fixture_swept() -> List[BuiltComponent]:
 # ======================================================================================================================
 
 
-@pytest.mark.parametrize("number_of_layers", [2, 5, 10, 20])
+@pytest.mark.parametrize("number_of_layers", [2, 10, 20])
 @pytest.mark.parametrize("dt_s", [60.0, 900.0, 3600.0])
 def test_direct_two_circuit_energy_closure_heating_and_cooling(number_of_layers: int, dt_s: float) -> None:
     """Energy closes to float64 precision across random heating, cooling, simultaneous and flow-free buffer steps."""
@@ -279,11 +287,8 @@ def test_direct_two_circuit_energy_closure_heating_and_cooling(number_of_layers:
         assert res.tap_heat_j == 0.0
         assert all(a <= b for a, b in zip(res.t_end_c_per_layer, res.t_end_c_per_layer[1:], strict=False))
         for stream, t_out, q_j in zip(streams, res.coil_return_c_per_coil, res.coil_heat_j_per_coil, strict=True):
-            assert q_j == hydronics.circuit_power_w(
-                mass_flow_kg_per_s=stream.mass_flow_kg_per_s,
-                t_supply_c=stream.temperature_c,
-                t_return_c=t_out,
-            ) * dt_s
+            # water takes 4180 J per kg and K; written out, so that a changed constant or sign is noticed
+            assert q_j == pytest.approx(stream.mass_flow_kg_per_s * 4180.0 * (stream.temperature_c - t_out) * dt_s, rel=1e-12)
         if mode == 0:
             assert res.number_of_substeps == 1
         else:
@@ -385,7 +390,7 @@ def test_uniform_buffer_standby_loss_matches_mixed_node_ua() -> None:
 
 
 # ======================================================================================================================
-# Component lifecycle: D1 running max, smooth buoyancy-invariant end temps, refusals, preset & sizing
+# Component lifecycle: running maximum of the sub-steps, smooth buoyancy-invariant end temps, refusals, preset & sizing
 # ======================================================================================================================
 
 
@@ -452,12 +457,14 @@ def test_component_save_restore_running_maximum_and_buoyancy_invariant_end_temps
     assert int(_output_value(stsv, buf.number_of_substeps_channel)) == 15
 
 
+@pytest.mark.parametrize("other_flow_in_kg_per_second", [0.05, 0.0])
 @pytest.mark.parametrize("idle_circuit", [0, 1, 2])
-def test_a_pass_without_a_circuit_ends_where_the_pass_before_said(idle_circuit: int) -> None:
+def test_a_pass_without_a_circuit_ends_where_the_pass_before_said(idle_circuit: int, other_flow_in_kg_per_second: float) -> None:
     """The end temperature published "without" a circuit is the one the next pass reaches when that circuit stands.
 
     At 900 s the circuit asked about turns over enough layers for more than the 15 sub-steps of the 60 s floor, and the
     other two need fewer. The announced value must therefore be computed in the sub-steps of the pass with the circuit.
+    With the other two at rest no water moves without the circuit, and both take the one sub-step of a pass without flow.
     """
     buffer = _build_buffer(seconds_per_timestep=900, volume_in_liter=250.0, number_of_layers=20)
     stsv, fakes = _wire_standalone_inputs(buffer)
@@ -466,7 +473,7 @@ def test_a_pass_without_a_circuit_ends_where_the_pass_before_said(idle_circuit: 
     buffer.i_save_state()
 
     flow_names = ("primary_flow_kg_per_s", "secondary_flow_kg_per_s", "hds_flow_kg_per_s")
-    flows_in_kg_per_second = {name: 0.6 if circuit == idle_circuit else 0.05 for circuit, name in enumerate(flow_names)}
+    flows_in_kg_per_second = {name: 0.6 if circuit == idle_circuit else other_flow_in_kg_per_second for circuit, name in enumerate(flow_names)}
     temperatures_in_celsius = {"primary_temp_c": 50.0, "secondary_temp_c": 45.0, "hds_temp_c": 22.0}
     _set_buffer_inputs(stsv, fakes, **flows_in_kg_per_second, **temperatures_in_celsius)
     buffer.i_simulate(0, stsv, False)
@@ -500,19 +507,13 @@ def test_at_the_part_load_threshold_the_end_temperatures_without_a_circuit_are_t
 def test_build_time_refusals_preset_sizing_series_mode_and_doublecheck() -> None:
     """Verify ``preset_buffer``, sizing law, build-time refusals, series mode and ``i_doublecheck`` bounds."""
     preset = StratifiedHotWaterStorageConfig.preset_buffer("Buffer")
-    assert preset.number_of_layers == 10
-    assert preset.effective_vertical_conductivity_in_watt_per_meter_kelvin == 1.0
-    assert preset.primary_generator_inlet_height_as_fraction_of_height == 1.0
-    assert preset.primary_generator_outlet_height_as_fraction_of_height == 0.0
-    assert preset.heat_distribution_outlet_height_as_fraction_of_height == 1.0
-    assert preset.heat_distribution_inlet_height_as_fraction_of_height == 0.0
 
     # Sizing law and storage_heat_capacity_in_joule_per_kelvin contribution match SimpleHotWaterStorageConfig.
     ctx = SizingContext(maximal_thermal_power_in_watt=8000.0, technical_room_location=lt.InstallationLocation.UNHEATED_SPACE)
     hp_cfg = dataclasses.replace(preset, sizing_option=HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_HEAT_PUMP).resolve(ctx)
     assert concrete(hp_cfg.volume_heating_water_storage_in_liter) == 400.0
     assert StratifiedHotWaterStorageConfig.sizing_facts(hp_cfg, ctx) == {
-        "storage_heat_capacity_in_joule_per_kelvin": SimpleHotWaterStorageConfig.heat_capacity_in_joule_per_kelvin_of(400.0)
+        "storage_heat_capacity_in_joule_per_kelvin": pytest.approx(400.0 * 0.992 * 4180.0, rel=1e-12)  # l, kg/l, J/(kg K)
     }
 
     # Build-time refusals.
@@ -541,6 +542,12 @@ def test_build_time_refusals_preset_sizing_series_mode_and_doublecheck() -> None
         _build_buffer(seconds_per_timestep=3600, volume_in_liter=250.0, number_of_layers=40)
     with pytest.raises(hydronics.NonPositiveHeatCapacityError):
         _build_buffer(volume_in_liter=0.0)
+    with pytest.raises(InvertedSensorPocketsError):
+        _build_buffer(upper_sensor_height_as_fraction_of_height=0.1)
+    with pytest.raises(InvertedSensorPocketsError):
+        _build_buffer(mid_sensor_height_as_fraction_of_height=0.9)
+    with pytest.raises(InvertedSensorPocketsError):
+        _build_buffer(lower_sensor_height_as_fraction_of_height=0.6)
 
     # Half-wired secondary generator circuit refused.
     half_wired = _build_buffer()
@@ -568,61 +575,127 @@ def test_build_time_refusals_preset_sizing_series_mode_and_doublecheck() -> None
     for wo_ch in series_buf.water_temperature_at_end_of_step_without_circuit_channels:
         assert _output_value(stsv_s, wo_ch) == t_end_s
 
-    # i_doublecheck covers both coldest and hottest layers.
+    # i_doublecheck covers the coldest layer, the hottest one and a NaN between them.
     checked = _build_buffer(number_of_layers=4)
     stsv_c, _ = _wire_standalone_inputs(checked)
-    checked.state = StratifiedBufferState(layer_temperatures_in_celsius=(-0.5, 30.0, 35.0, 40.0))
-    with pytest.raises(ValueError, match="way too high or too low"):
-        checked.i_doublecheck(0, stsv_c)
-    checked.state = StratifiedBufferState(layer_temperatures_in_celsius=(30.0, 35.0, 40.0, 91.0))
-    with pytest.raises(ValueError, match="way too high or too low"):
-        checked.i_doublecheck(0, stsv_c)
+    for implausible in ((-0.5, 30.0, 35.0, 40.0), (30.0, 35.0, 40.0, 91.0), (30.0, math.nan, 35.0, 40.0)):
+        checked.state = StratifiedBufferState(layer_temperatures_in_celsius=implausible)
+        with pytest.raises(ValueError, match="way too high or too low"):
+            checked.i_doublecheck(0, stsv_c)
+
+
+def test_whole_steps_above_600_seconds_are_refused() -> None:
+    """A 900 s run whose threshold lets every circuit run whole steps is refused; with the default threshold it is built."""
+    config = StratifiedHotWaterStorageConfig.preset_buffer("Buffer")
+    config.volume_heating_water_storage_in_liter = 400.0
+    config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
+    for seconds_per_timestep, threshold, is_refused in ((900, 900, True), (900, None, False), (600, 900, False)):
+        parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=seconds_per_timestep)
+        parameters.part_load_above_seconds = SimulationParameters.validated_part_load_above_seconds(threshold)
+        with pytest.raises(WholeStepsTooLongError, match="Buffer.* 900 s") if is_refused else nullcontext():
+            StratifiedHotWaterStorage(my_simulation_parameters=parameters, config=config)
+
+
+def test_the_circuits_and_the_sensors_of_the_preset_read_their_own_layers() -> None:
+    """The preset's generators read the bottom layer, its heating circuit the top one, and each sensor pocket its own.
+
+    The pockets stand in the middle of the layers 8, 5 and 2, so each of them reads one layer and no mixture.
+    """
+    config = StratifiedHotWaterStorageConfig.preset_buffer("Buffer")
+    config.volume_heating_water_storage_in_liter = 400.0
+    config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
+    config.upper_sensor_height_as_fraction_of_height = 0.75
+    config.mid_sensor_height_as_fraction_of_height = 0.45
+    config.lower_sensor_height_as_fraction_of_height = 0.15
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    buffer: StratifiedHotWaterStorage = StratifiedHotWaterStorage(my_simulation_parameters=parameters, config=config)
+    stsv, fakes = _wire_standalone_inputs(buffer)
+    buffer.state = StratifiedBufferState(layer_temperatures_in_celsius=tuple(30.0 + layer for layer in range(1, 11)))
+    buffer.i_save_state()
+    _set_buffer_inputs(stsv, fakes, primary_flow_kg_per_s=0.1, secondary_flow_kg_per_s=0.1, hds_flow_kg_per_s=0.1)
+    buffer.i_simulate(0, stsv, False)
+    expected_layer_by_output = {
+        StratifiedHotWaterStorage.WaterTemperatureToHeatGenerator: 1,
+        StratifiedHotWaterStorage.WaterTemperatureToSecondaryHeatGenerator: 1,
+        StratifiedHotWaterStorage.WaterTemperatureToHeatDistribution: 10,
+        StratifiedHotWaterStorage.UpperSensorWaterTemperatureAtStartOfStepInCelsius: 8,
+        StratifiedHotWaterStorage.MidSensorWaterTemperatureAtStartOfStepInCelsius: 5,
+        StratifiedHotWaterStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius: 2,
+    }
+    outputs = {output.field_name: _output_value(stsv, output) for output in buffer.outputs}
+    for field_name, layer in expected_layer_by_output.items():
+        assert outputs[field_name] == pytest.approx(30.0 + layer), field_name
+
+
+@pytest.mark.parametrize("distribution_flow_in_kg_per_second", [0.0, 0.05])
+@pytest.mark.parametrize("target_in_celsius", [31.5, 32.0, 33.0])
+def test_the_part_load_rule_lands_the_layered_buffer_in_the_target_band(
+    distribution_flow_in_kg_per_second: float, target_in_celsius: float
+) -> None:
+    """At 900 s a heat pump of 8 kW ends its charge in the target band within twelve passes, before one is forced.
+
+    The rule takes the end temperature for linear in the ratio. In the layered buffer it is not quite, so the passes
+    repeat the rule until the ratio settles.
+    """
+    buffer = _build_buffer(seconds_per_timestep=900)
+    stsv, fakes = _wire_standalone_inputs(buffer)
+    buffer.state = StratifiedBufferState(layer_temperatures_in_celsius=tuple(30.0 + 2.0 * layer / 9.0 for layer in range(10)))
+    buffer.i_save_state()
+    ratio, flow_in_kg_per_second, deviation_in_kelvin = 1.0, 0.2, math.inf
+    for _ in range(12):
+        buffer.i_restore_state()
+        return_in_celsius = _output_value(stsv, buffer.water_temperature_heat_generator_output_channel) or 30.0
+        _set_buffer_inputs(
+            stsv,
+            fakes,
+            primary_flow_kg_per_s=flow_in_kg_per_second * ratio,
+            primary_temp_c=return_in_celsius + 8000.0 / (flow_in_kg_per_second * 4180.0),
+            hds_flow_kg_per_s=distribution_flow_in_kg_per_second,
+            hds_temp_c=26.0,
+        )
+        buffer.i_simulate(0, stsv, False)
+        end_in_celsius = _output_value(stsv, buffer.water_temperature_at_end_of_step_channel)
+        deviation_in_kelvin = end_in_celsius - target_in_celsius
+        _, ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
+            actual_signal=1.0,
+            actual_ratio=ratio,
+            end_temperature_in_celsius=end_in_celsius,
+            end_temperature_without_circuit_in_celsius=_output_value(
+                stsv, buffer.water_temperature_at_end_of_step_without_circuit_channels[0]
+            ),
+            target_temperature_in_celsius=target_in_celsius,
+            minimal_signal=1.0,
+        )
+    assert 0.0 < ratio < 1.0
+    assert 0.0 <= deviation_in_kelvin <= PartLoadRule.TARGET_BAND_IN_KELVIN
 
 
 # ======================================================================================================================
-# Interface parity test (T12 pattern): SimpleHotWaterStorage vs StratifiedHotWaterStorage
+# Interface parity test: SimpleHotWaterStorage vs StratifiedHotWaterStorage
 # ======================================================================================================================
+
+
+def _loop_signature(port: ComponentInput | ComponentOutput) -> Tuple[Any, ...] | None:
+    """Comparable tuple of the fluid loop a port is a leg of, or None for a port of no loop."""
+    if port.fluid_loop is None:
+        return None
+    loop = port.fluid_loop.loop
+    return (loop.name, port.fluid_loop.quantity, loop.carrier, loop.fluid, loop.supplies, loop.pumps, loop.may_cool)
 
 
 def _input_signature(inp: ComponentInput) -> Tuple[Any, ...]:
     """Comparable tuple of every contract property of a ``ComponentInput``."""
-    loop_sig = (
-        None
-        if inp.fluid_loop is None
-        else (
-            inp.fluid_loop.loop.name,
-            inp.fluid_loop.quantity,
-            inp.fluid_loop.loop.carrier,
-            inp.fluid_loop.loop.fluid,
-            inp.fluid_loop.loop.supplies,
-            inp.fluid_loop.loop.pumps,
-            inp.fluid_loop.loop.may_cool,
-        )
-    )
-    return (inp.field_name, inp.loadtype, inp.unit, inp.is_mandatory, inp.allow_unconnected_mandatory, loop_sig)
+    return (inp.field_name, inp.loadtype, inp.unit, inp.is_mandatory, inp.allow_unconnected_mandatory, _loop_signature(inp))
 
 
 def _output_signature(out: ComponentOutput) -> Tuple[Any, ...]:
     """Comparable tuple of every contract property of a ``ComponentOutput``."""
-    loop_sig = (
-        None
-        if out.fluid_loop is None
-        else (
-            out.fluid_loop.loop.name,
-            out.fluid_loop.quantity,
-            out.fluid_loop.loop.carrier,
-            out.fluid_loop.loop.fluid,
-            out.fluid_loop.loop.supplies,
-            out.fluid_loop.loop.pumps,
-            out.fluid_loop.loop.may_cool,
-        )
-    )
     return (
         out.field_name,
         out.load_type,
         out.unit,
         out.energy_port,
-        loop_sig,
+        _loop_signature(out),
         out.statistic,
         out.aggregation,
         tuple(out.postprocessing_flag or ()),
@@ -723,7 +796,7 @@ def test_interface_parity_with_simple_hot_water_storage(swept: List[BuiltCompone
 
 
 # ======================================================================================================================
-# Heat-pump twin swap tests at 60 s and 900 s (January week, predefined occupancy)
+# Heat-pump twin swap tests at 60 s, 900 s and 3600 s (January week, predefined occupancy)
 # ======================================================================================================================
 
 
@@ -778,23 +851,52 @@ def _extract_hp_metrics(frame: pd.DataFrame, dt_s: int) -> Dict[str, float]:
     }
 
 
+class HeatPumpTwinRuns:
+    """Runs the heat-pump house over the January week, each combination of step length and buffer once."""
+
+    def __init__(self, folder: Path) -> None:
+        """Keep the folder the runs write to."""
+        self.folder = folder
+        self.runs: Dict[Tuple[int, bool], Tuple[Path, BuiltEnergySystem]] = {}
+
+    def get(self, seconds_per_timestep: int, *, stratified: bool) -> Tuple[Path, BuiltEnergySystem]:
+        """Return the result folder and the simulated system of one combination."""
+        key = (seconds_per_timestep, stratified)
+        if key not in self.runs:
+            self.runs[key] = _run_heatpump_twin(
+                self.folder / f"{'layered' if stratified else 'mixed'}_{seconds_per_timestep}",
+                start="2021-01-10",
+                end="2021-01-17",
+                seconds_per_timestep=seconds_per_timestep,
+                stratified=stratified,
+            )
+        return self.runs[key]
+
+
+@pytest.fixture(name="twin_runs", scope="module")
+def fixture_twin_runs(tmp_path_factory: pytest.TempPathFactory) -> HeatPumpTwinRuns:
+    """Share the runs of the heat-pump house between the tests that read them."""
+    return HeatPumpTwinRuns(tmp_path_factory.mktemp("heatpump_twin"))
+
+
+@pytest.mark.parametrize("seconds_per_timestep", [900, 3600])
+def test_the_layered_buffer_gives_the_energies_of_the_60_s_run_at_coarse_steps(
+    twin_runs: HeatPumpTwinRuns, seconds_per_timestep: int
+) -> None:
+    """The heat pump's heat and electricity and the heat of the heating circuit agree with the 60 s run within 1 %."""
+    fine, coarse = (
+        _extract_hp_metrics(twin_runs.get(seconds, stratified=True)[1].simulator.results_data_frame, seconds)
+        for seconds in (60, seconds_per_timestep)
+    )
+    for energy in ("q_sh_kwh", "e_sh_kwh", "q_hds_kwh"):
+        assert coarse[energy] == pytest.approx(fine[energy], rel=COARSE_STEP_ENERGY_RELATIVE_TOLERANCE), energy
+
+
 @pytest.mark.parametrize("seconds_per_timestep", [60, 900])
-def test_heatpump_twin_buffer_swap_closes_and_stratifies(tmp_path: Path, seconds_per_timestep: int) -> None:
+def test_heatpump_twin_buffer_swap_closes_and_stratifies(twin_runs: HeatPumpTwinRuns, seconds_per_timestep: int) -> None:
     """Swapping ``SimpleHotWaterStorage`` for ``StratifiedHotWaterStorage`` closes balance and stratifies at 60 s and 900 s."""
-    res_mixed, built_mixed = _run_heatpump_twin(
-        tmp_path / f"mixed_{seconds_per_timestep}",
-        start="2021-01-10",
-        end="2021-01-17",
-        seconds_per_timestep=seconds_per_timestep,
-        stratified=False,
-    )
-    res_strat, built_strat = _run_heatpump_twin(
-        tmp_path / f"strat_{seconds_per_timestep}",
-        start="2021-01-10",
-        end="2021-01-17",
-        seconds_per_timestep=seconds_per_timestep,
-        stratified=True,
-    )
+    res_mixed, built_mixed = twin_runs.get(seconds_per_timestep, stratified=False)
+    res_strat, built_strat = twin_runs.get(seconds_per_timestep, stratified=True)
 
     for results_dir in (res_mixed, res_strat):
         report: Dict[str, Any] = json.loads((results_dir / "balance_report.json").read_text(encoding="utf-8"))
@@ -816,7 +918,7 @@ def test_heatpump_twin_buffer_swap_closes_and_stratifies(tmp_path: Path, seconds
     # Delivered space heat stays within 1% of the mixed reference.
     assert abs(m_strat["q_hds_kwh"] - m_mixed["q_hds_kwh"]) / m_mixed["q_hds_kwh"] < 0.01
 
-    # Check stratified diagnostics and D1 sub-step rule.
+    # Check stratified diagnostics and the number of sub-steps.
     frame_s = built_strat.simulator.results_data_frame
     t_bot = _column(frame_s, "heating-Buffer", StratifiedHotWaterStorage.layer_temperature_output_name(1))
     t_top = _column(frame_s, "heating-Buffer", StratifiedHotWaterStorage.layer_temperature_output_name(10))

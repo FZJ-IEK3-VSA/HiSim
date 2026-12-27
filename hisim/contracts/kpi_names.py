@@ -10,15 +10,18 @@ from typing import ClassVar
 
 
 class ComfortKpiNames:
-    """The names of the building's KPIs about cold rooms.
+    """The names of the building's KPIs about cold rooms, and the limits its comfort KPIs count from.
 
-    ``Building`` publishes them and the energy flow figure reads them. Example: the figure asks the KPIs of a run for
-    :attr:`UNDERHEATING_DEGREE_HOURS` of a building and compares the value with its plausibility range.
+    ``Building`` publishes them; the energy flow figure and the overview charts read them. Example: the figure asks the
+    KPIs of a run for :attr:`UNDERHEATING_DEGREE_HOURS` of a building and compares the value with its plausibility range.
     """
 
     #: How far below its heating setpoint the room has to be before an hour counts as cold. It keeps the ripple of an
     #: on/off controller, a few tenths of a kelvin, out of the sum. A changed limit renames its KPI with it.
     UNDERHEATING_TOLERANCE_IN_KELVIN: ClassVar[float] = 1.0
+    #: The indoor air temperature above which an hour counts as overheating, in °C: the limit of DIN 4108-2's summer
+    #: climate region B, independent of any cooling setpoint.
+    OVERHEATING_THRESHOLD_IN_CELSIUS: ClassVar[float] = 26.0
     #: The degree-hours the room air spends below the heating set temperature less the tolerance, in K·h.
     UNDERHEATING_DEGREE_HOURS: ClassVar[str] = (
         f"Degree-hours of building indoor air temperature more than {UNDERHEATING_TOLERANCE_IN_KELVIN:.1f} K below its heating set temperature"

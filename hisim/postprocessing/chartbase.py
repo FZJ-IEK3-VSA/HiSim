@@ -6,7 +6,7 @@ identifier into a title, output type, and per-component folder layout, and
 exposes the small set of helper methods that concrete chart implementations
 reuse.  :class:`ChartFontsAndSize` collects the font and figure-size constants
 that keep the visual style of all plots consistent, and
-:class:`~hisim.contracts.chartbase.SavedChartResolution` holds the one resolution every chart is saved at.
+:class:`~hisim.contracts.chartbase.SavedChartResolution` holds the one resolution these charts are saved at.
 
 Chart class
 -----------

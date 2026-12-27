@@ -449,18 +449,28 @@ def test_a_cooling_step_runs_the_requested_ratio_of_its_flow_heat_and_electricit
 
 
 @pytest.mark.base
-def test_the_passive_branch_cannot_heat_a_return_below_its_set_temperature() -> None:
-    """A 18 °C return against a 20 °C set gives no lift instead of the negative lift that would heat it."""
+def test_the_passive_branch_cannot_heat_a_return_below_the_floor() -> None:
+    """A 18 °C return against a 19 °C floor gets no lift instead of the negative lift that would heat it."""
     hp = MoreAdvancedHeatPumpHPLib
-    for floor_in_celsius in (0.0, Expected.FLOOR_IN_CELSIUS):
+    outputs = cooling_step(passive_cooling_heat_pump(), return_in_celsius=18.0, floor_in_celsius=Expected.FLOOR_IN_CELSIUS)
+    assert outputs[hp.TemperatureOutputSH] == 18.0
+    assert outputs[hp.ThermalOutputPowerSH] == 0.0
+    assert outputs[hp.ElectricalInputPowerForCooling] == 0.0
+
+
+@pytest.mark.base
+def test_the_passive_branch_cools_by_5_kelvin_whatever_the_set_temperature() -> None:
+    """A 25 °C return is supplied at 20 °C, also when the space-heating target lies above that."""
+    hp = MoreAdvancedHeatPumpHPLib
+    for set_temperature_in_celsius in (20.0, 22.5, 30.0):
         outputs = cooling_step(
             passive_cooling_heat_pump(),
-            return_in_celsius=18.0,
-            floor_in_celsius=floor_in_celsius,
+            return_in_celsius=25.0,
+            set_temperature_in_celsius=set_temperature_in_celsius,
+            floor_in_celsius=Expected.FLOOR_IN_CELSIUS,
         )
-        assert outputs[hp.TemperatureOutputSH] == 18.0
-        assert outputs[hp.ThermalOutputPowerSH] == 0.0
-        assert outputs[hp.ElectricalInputPowerForCooling] == 0.0
+        assert outputs[hp.TemperatureOutputSH] == 20.0
+        assert outputs[hp.ThermalOutputPowerSH] == pytest.approx(0.333 * 4180.0 * -5.0)
 
 
 @pytest.mark.base
@@ -797,7 +807,7 @@ def test_a_coarse_step_shares_remaining_time_after_dhw_with_cooling_while_60_s_k
     assert fine[hp.ThermalPowerDrawnForCooling] == 0.0
     # Brine heat pump sharing DHW and passive cooling separates the cooling brine-pump share from DHW brine-pump draw.
     brine = passive_cooling_heat_pump(seconds_per_timestep=3600, with_domestic_hot_water_preparation=True)
-    brine_inputs = {**step_inputs, hp.TemperatureInputPrimary: 10.0, hp.CoolingTargetTemperatureInCelsius: 20.0}
+    brine_inputs = {**step_inputs, hp.TemperatureInputPrimary: 10.0}
     brine_out = SingleStep.step(brine, brine_inputs)
     assert brine_out[hp.ActualPartLoadRatioDhw] == pytest.approx(0.4)
     assert brine_out[hp.ActualPartLoadRatioSh] == pytest.approx(0.6)

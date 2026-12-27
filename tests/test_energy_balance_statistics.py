@@ -12,7 +12,7 @@ import pytest
 
 from hisim import hydronics, loadtypes as lt
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
-from hisim.postprocessing.energy_balance.statistics import CoolingStatisticsEntry, LoopStatistics
+from hisim.postprocessing.energy_balance.statistics import LoopStatistics
 from tests.test_energy_balance import loop_report
 
 pytestmark = pytest.mark.base
@@ -159,15 +159,19 @@ def test_a_supply_quantile_interpolates_between_the_sorted_steps(quantile: float
 
 def test_the_report_separates_the_heating_from_the_cooling_steps_of_one_loop() -> None:
     """Two heating steps, an idle one and two cooling ones: only the time average covers all five."""
-    entry = loop_report([0.2, 0.3, 0.0, 0.25, 0.25], [35.0, 40.0, 22.0, 18.0, 16.0], [30.0, 34.0, 22.0, 22.0, 21.0]).loop_statistics()["loop Boiler.Flow"]
+    entry = loop_report([0.2, 0.3, 0.0, 0.1, 0.3], [35.0, 40.0, 22.0, 18.0, 16.0], [30.0, 34.0, 22.0, 22.0, 21.0]).loop_statistics()["loop Boiler.Flow"]
     assert entry["steps_with_flow"] == 2 and entry["hours_with_flow"] == pytest.approx(0.5)
     assert entry["supply_mean_flow_weighted_in_celsius"] == pytest.approx((0.2 * 35.0 + 0.3 * 40.0) / 0.5)
     assert entry["return_mean_flow_weighted_in_celsius"] == pytest.approx((0.2 * 30.0 + 0.3 * 34.0) / 0.5)
     assert entry["supply_p99_flow_weighted_in_celsius"] == pytest.approx(35.0 + (0.99 - 0.4) / 0.6 * 5.0)
     assert entry["supply_mean_time_average_in_celsius"] == pytest.approx((35.0 + 40.0 + 22.0 + 18.0 + 16.0) / 5.0)
-    assert set(entry["cooling"]) == set(CoolingStatisticsEntry.__annotations__)
-    assert entry["cooling"]["steps_with_flow"] == 2
-    assert entry["cooling"]["supply_mean_flow_weighted_in_celsius"] == pytest.approx(17.0)
+    assert entry["cooling"] == {
+        "steps_with_flow": 2,
+        "hours_with_flow": pytest.approx(0.5),
+        "supply_mean_flow_weighted_in_celsius": pytest.approx((0.1 * 18.0 + 0.3 * 16.0) / 0.4),
+        "return_mean_flow_weighted_in_celsius": pytest.approx((0.1 * 22.0 + 0.3 * 21.0) / 0.4),
+        "supply_p01_flow_weighted_in_celsius": pytest.approx(16.0),
+    }
 
 
 def test_a_loop_that_only_cools_reports_no_heating_step_and_its_time_average() -> None:

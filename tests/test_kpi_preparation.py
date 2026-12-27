@@ -11,6 +11,7 @@ Each test states the failure mode it catches.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Dict, List
 
 import pandas as pd
@@ -448,6 +449,20 @@ class _CarReportingOneKpi(Component):
 
 
 @pytest.mark.base
+def test_kpis_that_were_never_calculated_are_refused() -> None:
+    """Catches a run record without KPI entries being read as a system whose components report no KPIs."""
+    simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    preparation = _bare_preparation("BUI1")
+    preparation.building_objects_in_district_list = ["BUI1"]
+    unfrozen = _CarReportingOneKpi(name="Car1", my_simulation_parameters=simulation_parameters).run_record()
+
+    with pytest.raises(ValueError, match="Car1 were never calculated"):
+        preparation.get_all_component_kpis(component_records=[unfrozen])
+    preparation.get_all_component_kpis(component_records=[replace(unfrozen, kpi_entries=())])
+    assert not preparation.kpi_collection_dict_unsorted["BUI1"]
+
+
+@pytest.mark.base
 def test_two_instances_of_one_component_class_survive_the_whole_collection() -> None:
     """Catches the stamping and the keying being right apart but not together.
 
@@ -455,16 +470,13 @@ def test_two_instances_of_one_component_class_survive_the_whole_collection() -> 
     never fills that field in, so nothing yet proves that a real collection run keeps two cars of
     one household apart: it is the base class that stamps each entry with the component that
     produced it, and the keying that turns the stamps into distinct keys. Driving the collector
-    over two wrapped instances is what shows the two halves meeting — each entry keeps its own
+    over the records of two instances is what shows the two halves meeting — each entry keeps its own
     key and carries the name of the instance that reported it.
     """
     simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     preparation = _bare_preparation("BUI1")
-    # get_all_component_kpis reads these three beyond the two attributes the helper provides; the
-    # components below answer from their own state, so the outputs and results stay empty.
+    # The components below answer from their own state, so the outputs and results stay empty.
     preparation.building_objects_in_district_list = ["BUI1"]
-    preparation.all_outputs = []
-    preparation.results = pd.DataFrame()
     component_records = [
         _CarReportingOneKpi(name=name, my_simulation_parameters=simulation_parameters).run_record(
             all_outputs=[], postprocessing_results=pd.DataFrame(), include_kpis=True

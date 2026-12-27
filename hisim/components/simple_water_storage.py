@@ -1848,7 +1848,14 @@ class SimpleDHWStorage(SimpleWaterStorage):
     LowerSensorWaterTemperatureAtStartOfStepInCelsius = "LowerSensorWaterTemperatureAtStartOfStepInCelsius"
     #: The lower sensor pocket's end-of-step temperature; on the mixed cylinder it repeats ``T_end``.
     LowerSensorWaterTemperatureAtEndOfStepInCelsius = "LowerSensorWaterTemperatureAtEndOfStepInCelsius"
-    #: The tank's end temperature had the primary charging circuit brought nothing in this step, for its part-load control.
+    #: The temperature by which a backup ends its charge inside a long step, and along which a heat pump's COP follows the
+    #: tank: at the start of the step, at its end, and at its end had the primary charging circuit brought nothing. The mixed
+    #: cylinder has one temperature, so here the three repeat ``T0``, ``T_end`` and ``T_end`` without the primary circuit.
+    ChargeControlTemperatureAtStartOfStepInCelsius = "ChargeControlTemperatureAtStartOfStepInCelsius"
+    ChargeControlTemperatureAtEndOfStepInCelsius = "ChargeControlTemperatureAtEndOfStepInCelsius"
+    ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
+    #: The tank's end temperature had the primary charging circuit brought nothing in this step, for a control wired to the sensor
+    #: itself; the backups' controllers read ``ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius`` by default.
     WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
     #: The tank's end temperature had the secondary charging circuit brought nothing in this step. At and below the part-load
     #: threshold, where no controller reads them, both carry the end temperature itself.
@@ -2021,6 +2028,18 @@ class SimpleDHWStorage(SimpleWaterStorage):
         self.lower_sensor_water_temperature_at_end_of_step_channel: ComponentOutput = self.add_output(
             self.component_name, self.LowerSensorWaterTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="The lower sensor pocket's temperature at the end of the step, T_end; here the same as WaterTemperatureAtEndOfStepInCelsius.",
+        )
+        self.charge_control_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.ChargeControlTemperatureAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="Smooth charge-control temperature at the start of the step, T0; here the same as WaterTemperatureAtStartOfStepInCelsius.",
+        )
+        self.charge_control_temperature_at_end_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.ChargeControlTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="Smooth charge-control temperature at the end of the step, T_end; here the same as WaterTemperatureAtEndOfStepInCelsius.",
+        )
+        self.charge_control_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name, self.ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="As above, without the primary charging circuit, in °C; here the same as WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius.",
         )
         self.water_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name, self.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
@@ -2458,6 +2477,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
         tank_step = solve_with_inflows(generator_inflows=generator_inflows)
         end_without_primary_c = self.end_temperature_without_circuit_in_celsius(0, tank_step, generator_inflows, solve_with_inflows)
         end_without_secondary_c = self.end_temperature_without_circuit_in_celsius(1, tank_step, generator_inflows, solve_with_inflows)
+        stsv.set_output_value(self.charge_control_temperature_at_end_of_step_without_heat_generator_channel, end_without_primary_c)
         stsv.set_output_value(self.water_temperature_at_end_of_step_without_heat_generator_channel, end_without_primary_c)
         stsv.set_output_value(self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel, end_without_secondary_c)
         self.publish_tank_step(stsv, start_temperature_in_celsius, generator_inflows, demand_in_kg_per_second, tank_step)
@@ -2527,6 +2547,8 @@ class SimpleDHWStorage(SimpleWaterStorage):
         stsv.set_output_value(self.water_temperature_at_end_of_step_in_celsius_channel, node.t_end_c)
         stsv.set_output_value(self.lower_sensor_water_temperature_at_start_of_step_channel, start_temperature_in_celsius)
         stsv.set_output_value(self.lower_sensor_water_temperature_at_end_of_step_channel, node.t_end_c)
+        stsv.set_output_value(self.charge_control_temperature_at_start_of_step_channel, start_temperature_in_celsius)
+        stsv.set_output_value(self.charge_control_temperature_at_end_of_step_channel, node.t_end_c)
         stsv.set_output_value(self.temperature_loss_channel, node.loss_j / heat_capacity_in_joule_per_kelvin)
         stsv.set_output_value(
             self.thermal_energy_in_storage_channel, heat_capacity_in_joule_per_kelvin * node.t_end_c / joules_per_watt_hour

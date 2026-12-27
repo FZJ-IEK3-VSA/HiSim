@@ -693,8 +693,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: The space-heating buffer's temperature at the start of the step, a committed value no pass of the step moves.
     #: The heat pump publishes its space-heating electricity at full and at minimum load at it.
     SpaceHeatingStorageTemperatureAtStartOfStepInCelsius = "SpaceHeatingStorageTemperatureAtStartOfStepInCelsius"
-    #: The hot-water tank's temperature at the start and at the end of the step, in °C. Steps long enough for part load need
-    #: both: the machine's COP then follows the tank as it warms.
+    #: The hot-water tank's charge-control temperature at the start and at the end of the step, in °C. Steps long enough for
+    #: part load need both: the machine's COP then follows the water that its coil warms. In a layered tank this is not the
+    #: temperature at the sensor, which stays put for most of a charge and then jumps.
     DHWStorageTemperatureAtStartOfStepInCelsius = "DHWStorageTemperatureAtStartOfStepInCelsius"
     DHWStorageTemperatureAtEndOfStepInCelsius = "DHWStorageTemperatureAtEndOfStepInCelsius"
     #: The compressor starts the space-heating controller estimates for this step above the part-load threshold, which
@@ -1787,8 +1788,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW, dhw_classname, "StepMeanWaterTemperatureToHeatGeneratorInCelsius"),
             # the machine's own hot-water flow, passed back by the tank's primary coil: the loop's fourth wire
             ComponentConnection(MoreAdvancedHeatPumpHPLib.ReturningMassFlowDHW, dhw_classname, "WaterMassFlowRateToHeatGenerator"),
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius, dhw_classname, "WaterTemperatureAtStartOfStepInCelsius"),
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius, dhw_classname, "WaterTemperatureAtEndOfStepInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius, dhw_classname, "ChargeControlTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius, dhw_classname, "ChargeControlTemperatureAtEndOfStepInCelsius"),
         ]
 
     def get_default_connections_from_stratified_dhw_storage(self):

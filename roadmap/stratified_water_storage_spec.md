@@ -131,11 +131,12 @@ model's validity is checked at run time"; revised 2026-11-28). The combined rule
 many layers per step is a larger `n`: at most 174 sub-steps in a 3600 s step at N = 20 in the prototype), so the
 run-time refusal `LayerFlowExceedsLayerMassError` and the check of every step's flows against the layer mass are
 dropped. What the build refuses (§4.7): N below 2 or not an integer, a height outside [0, 1], a coil whose outlet lies
-above its inlet, and the conduction stability condition `2 UA_cond dt / C_k ≤ 1` evaluated at the full step length,
-since a pass without flow runs one sub-step of the whole step (N = 40 at 3600 s gives 2.4 and is refused; N = 20
-gives 0.59, N = 10 gives 0.15). The evidence supports no other refusal: no flow failed under the combined rule in 26
-full-year runs. Consequence: the stratified cylinder runs at 60 s, 900 s and 3600 s; the recorded solar twins and
-RenoVisor's solar houses use it (D12).
+above its inlet, an upper pocket below the lower one or, since the amendment of D13, below the primary coil's outlet,
+and the conduction stability condition `2 UA_cond dt / C_k ≤ 1` evaluated at the full step length, since a pass without
+flow runs one sub-step of the whole step (N = 40 at 3600 s gives 2.4 and is refused; N = 20 gives 0.59, N = 10 gives
+0.15). The evidence supports no refusal of a flow: none failed under the combined rule in 26 full-year runs.
+Consequence: the stratified cylinder runs at 60 s, 900 s and 3600 s; the recorded solar twins and RenoVisor's solar
+houses use it (D12).
 
 **D7 — The cylinder now; the buffer's dead path goes** (owner, 2026-11-25; the old Q3). The space-heating buffer's
 `heat_exchanger_is_present=False` path, its mixing factor and its mass-mixing law are deleted in the first PR. A
@@ -174,9 +175,10 @@ closed with this decision.
 Q8; confirmed 2026-11-28, D14). Its effect is measured on the stratified cylinder with the sensors in their pockets.
 Recorded on the bead.
 
-**D11 — Two fixed sensor pockets, an upper and a lower one** (owner, 2026-11-25; the old Q7). Each has a height
-field and a pair of outputs; the existing sensor outputs carry the upper pocket, so the backups' default connections
-stay (§4.6). A third pocket is added when a third reader exists.
+**D11 — Two fixed sensor pockets, an upper and a lower one** (owner, 2026-11-25; the old Q7). Each has a height field
+and a pair of outputs; the existing sensor outputs carry the upper pocket, so the backups' default connections for on
+and off stay (§4.6); their part-load controls read the charge-control temperature (D13, amendment). A third pocket is
+added when a third reader exists.
 
 **D12 — Only houses with solar thermal get the stratified bivalent cylinder, and the solar-thermal measure buys it**
 (owner, 2026-11-28; the pricing revised the same day, second round). A solar-thermal retrofit normally includes a new
@@ -206,6 +208,30 @@ and +8.6 % on the #94 case hp4, for heat within 0.3 %; at N = 20 it is +7.5 % at
 twin (§7.3). The tank's totals hold, so this is a controller matter: bead hisim-stratified-charge-end-signal-5e39
 (P2), on PR #1299's branch, not this one, looks for another signal (the charge front, the tank's energy). The gas
 boiler's rule, which stops the charge inside the step by its ratio, is within 1.3 % of 60 s on gas final energy.
+*Amendment (2026-12-26, revised 2026-12-27, bead `hisim-stratified-charge-end-signal-5e39`, Option A/D):* Both
+`SimpleDHWStorage` and `StratifiedDHWStorage` publish three shared smooth charge-control outputs
+(`ChargeControlTemperatureAtStartOfStepInCelsius`, `ChargeControlTemperatureAtEndOfStepInCelsius`,
+`ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius`, pinned by T12). On `SimpleDHWStorage` they repeat
+`T0`, `T_end` and `T_end` without the primary circuit bit-for-bit, so mixed-cylinder runs are unchanged at every step
+length. On `StratifiedDHWStorage` they carry the equal-capacity mean over the backup charge-control zone spanning the
+primary coil outlet layer through the upper sensor pocket inclusive (`k_coil_out .. k_upper`, layers 5..7 at the default
+N = 10 layout). The tank refuses an upper pocket below the primary coil's outlet, which the backup would never warm.
+Because buoyancy merging keeps the layer profile monotone, this mean rises smoothly across charge-front crossings, stays
+at or below the upper pocket temperature (so landing inside the part-load target band guarantees the upper-pocket
+hysteresis switches cleanly off on the next step with no trickle cycling), and tracks the primary coil's coarse-step
+return trajectory. The zone ends at the pocket and not, as option A of the bead had it, at the top of the tank: the
+layers above the pocket are warmer than it, so a mean that counts them reaches the target before the pocket does, and
+the controller, which stops at the pocket, would keep the backup on. The price is that a long step ends with the pocket
+a few kelvin above the charge end, about 4 K for a boiler that heats a lukewarm tank to 60 °C in 900 s. A pocket at the
+height of the coil's outlet is accepted: the zone is then one layer, its mean the pocket's own temperature, and nothing
+is smoothed. The outputs belong to the primary coil only; the solar pump, whose coil lies below the zone,
+keeps the upper pocket for its part load. `MoreAdvancedHeatPumpHPLibControllerDHW` and `GenericBoilerController` wire
+their DHW `PartLoadControl` end-of-step and without-generator inputs to the smooth outputs while keeping on/off
+hysteresis on `WaterTemperatureAtStartOfStepInCelsius` (upper pocket, leaving 60 s runs bit-identical), and
+`MoreAdvancedHeatPumpHPLib` wires its coarse-step trajectory-COP start/end inputs to the same smooth outputs. The full
+years of 2021 are in §7.7: the backup's final energy comes closer to 60 s in three of the four cases, gas at 3600 s does
+not. The owner accepted the remaining differences for now on 2026-12-27; 1 % stays the goal (bead
+hisim-component-physics-4g9.141).
 
 **D14 — hisim-bq3h stays P2, and its gain is bounded** (owner, 2026-11-28; D10 confirmed). Measured on hp4 with the
 stratified cylinder (§7.2): the backup heat a summer morning puts in before the collector's first run is 97 kWh/a,
@@ -285,7 +311,10 @@ guide's rule that a new store publishes the temperatures both ends book their fl
   mixing" of the TRNSYS multi-node store (Type 4) and of Duffie and Beckman, Solar Engineering of Thermal Processes,
   §8.4. Not a time sub-step: at most N − 1 merges, each a finite arithmetic mean.
 - **Sensor pocket**: a configured height at which the tank publishes its temperature for a controller: its start-of-step
-  value (what the controller decides on) and its end value (what its part-load control reads).
+  value (what the controller decides on) and its end value (what the solar pump's part-load control reads at the upper one).
+- **Charge-control temperature**: what a backup's part-load control reads, at the end of the step with and without the
+  backup's circuit: the mean over the layers from the primary coil's outlet to the upper pocket (D13, amendment); on the
+  mixed cylinder its one temperature.
 - **Threshold**: `SimulationParameters.part_load_above_seconds`, 600 s by default (part-load spec §3). The
   controllers' part-load rules read it; the tank does not (§4.9).
 
@@ -566,7 +595,8 @@ carries:
 | `WaterMassFlowRateToHeatGenerator`, `…ToSecondaryHeatGenerator` | the flow in, unchanged | the same | the loop's mass check (#1122) |
 | `WaterTemperatureFromHeatGenerator`, `…FromSecondaryHeatGenerator` (outputs) | the supply, echoed | the same | plots |
 | `WaterTemperatureAtStartOfStepInCelsius` | `T0` | the upper sensor pocket's `T0` (§4.6) | the backups' controllers (on/off, hysteresis), the solar controller's full-tank stop |
-| `WaterTemperatureAtEndOfStepInCelsius` | `T_end` | the upper pocket's `T_end` | the backups' part-load controls, the solar pump's |
+| `WaterTemperatureAtEndOfStepInCelsius` | `T_end` | the upper pocket's `T_end` | the solar pump's part-load control, diagnostics, KPIs (`STORAGE_TEMPERATURE`) |
+| `ChargeControlTemperatureAtStartOfStepInCelsius`, `…AtEndOfStepInCelsius`, `…AtEndOfStepWithoutHeatGeneratorInCelsius` (D13 amendment, both classes) | `T0`, `T_end`, `T_end` without primary | capacity-weighted mean of the backup charge-control zone (primary coil outlet through upper pocket, layers 5..7 at N = 10) at start, end, and end without primary | end and end without primary: the backups' part-load controls (`MoreAdvancedHeatPumpHPLibControllerDHW`, `GenericBoilerController`), whose start temperature stays `WaterTemperatureAtStartOfStepInCelsius`; start and end: `MoreAdvancedHeatPumpHPLib`, for the COP of a coarse step |
 | `LowerSensorWaterTemperatureAtStartOfStepInCelsius`, `…AtEndOfStepInCelsius` (new, both classes) | `T0`, `T_end` | the lower pocket's `T0` and `T_end` | the solar controller: `T0` for the differential switch-on against the collector sensor (its full-tank stop and part-load target read the upper pocket); the collector's inlet sensor |
 | `WaterTemperatureOfLayer<k>AtStartOfStepInCelsius`, k = 1 … N (stratified only) | – | N outputs, `T0_k` | plots, tests; no controller |
 | `NumberOfSubsteps` (stratified only) | – | `n` of the pass | the measurements of §6, plots; no controller |
@@ -604,15 +634,15 @@ published quantities. The Sankey sees the same nodes as with the mixed cylinder;
 ### 4.6 Sensors: two pockets, wired by the controllers
 
 The stratified cylinder has two sensor pockets at configured heights, an upper and a lower one (D11), and publishes
-each pocket's start-of-step and end temperature (§4.5). A real bivalent cylinder has its pockets at the heights of
-its coils, and the installer puts the backup's sensor in the upper one and the solar controller's sensor in the lower
-one. Here that is the wiring: the backups' controllers (`GenericBoilerController`,
-`MoreAdvancedHeatPumpHPLibControllerDHW`, `ElectricHeatingController`, the substation's controller) keep their
-default connections to `WaterTemperatureAtStartOfStepInCelsius` and `WaterTemperatureAtEndOfStepInCelsius`, which
-carry the upper pocket; the solar controller's switch-on temperature and the collector's inlet sensor move to the
-lower pocket's outputs, on both classes, while its full-tank stop reads the upper pocket. On the mixed cylinder the
-lower pocket repeats the single temperature, so the solar twins' runs with the mixed class do not change. A file may
-wire any controller to either pocket.
+each pocket's start-of-step and end temperature (§4.5). A real bivalent cylinder has its pockets at the heights of its
+coils, and the installer puts the backup's sensor in the upper one and the solar controller's sensor in the lower one.
+Here that is the wiring: the backups' controllers (`GenericBoilerController`,
+`MoreAdvancedHeatPumpHPLibControllerDHW`, `ElectricHeatingController`, the substation's controller) keep their default
+connections to `WaterTemperatureAtStartOfStepInCelsius`, which carries the upper pocket, and the part-load controls of
+the boiler and the heat pump read the charge-control temperature (D13, amendment); the solar controller's switch-on
+temperature and the collector's inlet sensor move to the lower pocket's outputs, on both classes, while its full-tank
+stop reads the upper pocket. On the mixed cylinder the lower pocket repeats the single temperature, so the solar
+twins' runs with the mixed class do not change. A file may wire any controller to either pocket.
 
 With the defaults of §4.7 and N = 10 (`k = max(1, ceil(h N))`, §4.2): the backup coil enters layer 10 and leaves
 layer 5, the solar coil enters layer 3 and leaves layer 1, the upper pocket (0.7) is layer 7 and the lower pocket
@@ -658,10 +688,11 @@ Presets: `preset_standard(name)` on the stratified class is the bivalent cylinde
 location left `AUTO` as the mixed class's `preset_standard` leaves them, so a file switches classes and keeps
 `preset: standard`. `SimpleDHWStorageConfig.preset_standard` is untouched.
 
-The refusals at build (`StratifiedDHWStorage.build`): N below 2 or not an integer (a cylinder of one layer is the
-mixed class's job, and a layered tank of one layer would be a third model, the mixed node with a start-of-step
-valve, that nobody asked for); a height outside [0, 1]; a coil whose outlet lies above its inlet (a charging coil is
-fed at its top; a file would state the reverse only by mistake); the conduction condition `2 UA_cond dt / C_k ≤ 1`
+The refusals at build (`StratifiedDHWStorage.build`): N below 2 or not an integer (a cylinder of one layer is the mixed
+class's job, and a layered tank of one layer would be a third model, the mixed node with a start-of-step valve, that
+nobody asked for); a height outside [0, 1]; a coil whose outlet lies above its inlet (a charging coil is fed at its top;
+a file would state the reverse only by mistake); an upper pocket below the lower one, or below the primary coil's outlet
+(D13, amendment), by the configured heights and not by their layers; the conduction condition `2 UA_cond dt / C_k ≤ 1`
 at the step length (§4.4; it binds only at N = 40 and 3600 s on the preset tank, where it is 2.4). Nothing about the
 flows (D6).
 
@@ -782,21 +813,27 @@ N, not from the rule.
 
 ### 4.9 Interaction with the part load
 
-At and below the threshold every ratio is exactly 1 (part-load spec, decision 16), so a stratified cylinder at 60 s
-or 600 s never sees a fraction. Above it the controllers' part-load rules meet the layer model through the pockets:
-each `PartLoadControl` reads the end temperature of the pocket it is wired to, by default the upper pocket's for the
-backups and for the solar controller, and the tank's end temperatures are the profile after `n` sub-steps. Decision 7
-of the part-load spec, "any tank model, a stratified one included, can publish" the controlled end temperature, is
-met by the pockets. What a fraction does to the tank is what it does to the generator's flow: the boiler's rule
-reduces the flow at the full-load supply (`hydronics.py:265-298`), the heat pump's (PR #1299) reduces the flow at the
-capped outlet, and the tank sees a smaller flow for the whole step, held over its sub-steps.
+At and below the threshold every ratio is exactly 1 (part-load spec, decision 16), so a stratified cylinder at 60 s or
+600 s never sees a fraction. Above it the controllers' part-load rules meet the layer model through the published end
+temperatures: each `PartLoadControl` reads the end temperature it is wired to, by default the charge-control
+temperature for the backups (D13, amendment) and the upper pocket's for the solar controller, and the tank's end
+temperatures are the profile after `n` sub-steps. Decision 7 of the part-load spec, "any tank model, a stratified one
+included, can publish" the controlled end temperature, is met by these outputs. What a fraction does to the tank is
+what it does to the generator's flow: the boiler's rule reduces the flow at the full-load supply
+(`hydronics.py:265-298`), the heat pump's (PR #1299) reduces the flow at the capped outlet, and the tank sees a
+smaller flow for the whole step, held over its sub-steps.
 
-Measured (§7.3): the boiler's rule, which stops the charge inside the step by its ratio, puts the gas twin within
-1.3 % of 60 s on gas final energy at 900 s and 0.5 % at 3600 s. The heat pump's rule aims at the upper pocket's end
-temperature, which jumps to the supply once the charge front passes the pocket (the 900 s worked step of §4.3 ends
-its upper pocket at 62.99 °C, past a 58 °C charge end), so its secant cannot land on the charge end and the
-electricity overshoots (D13, bead hisim-stratified-charge-end-signal-5e39). The tank publishes what a rule on
-another signal would need: the pockets' end temperatures, the layers' start temperatures and the stored energy.
+Measured (§7.3, pre-5e39): the boiler's rule, which stops the charge inside the step by its ratio, put the gas twin
+within 1.3 % of 60 s on gas final energy at 900 s and 0.5 % at 3600 s. The heat pump's rule aimed at the upper
+pocket's end temperature, which jumps to the supply once the charge front passes the pocket (the 900 s worked step of
+§4.3 ends its upper pocket at 62.99 °C, past a 58 °C charge end), and its coarse-step trajectory COP read the upper
+pocket rather than the lower ready volume, causing +5.46 % / +6.08 % hot-water electricity overshoot at N = 10 (§7.7).
+Under the D13 amendment (`hisim-stratified-charge-end-signal-5e39`), both cylinder classes publish
+`ChargeControlTemperatureAtStartOfStepInCelsius`, `ChargeControlTemperatureAtEndOfStepInCelsius` and
+`ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius` (equal to the single node on `SimpleDHWStorage` and
+to the equal-capacity mean over layers `primary_coil_outlet .. upper_sensor` on `StratifiedDHWStorage`); backup
+controllers wire their `PartLoadControl` to those outputs while keeping on/off hysteresis on the upper pocket, and
+`MoreAdvancedHeatPumpHPLib` reads them for its coarse-step trajectory COP (measured in §7.7).
 
 ## 5. What changes and what does not
 
@@ -859,8 +896,9 @@ Unit tests of the pure functions, `base`, in `tests/test_stratified_dhw_layers.p
   while the layers are rolled back, after `i_save_state` the next step starts at the floor, and the published
   balance closes on a raised pass and on a flow-free pass.
 - **T8 refusals at build.** N below 2 or not an integer, a height outside [0, 1], a coil whose outlet lies above its
-  inlet, the conduction condition at the step length (N = 40 at 3600 s refused, N = 20 accepted); and no refusal for
-  any flow or for a step length of 900 or 3600 s (D6).
+  inlet, an upper pocket below the lower one or below the primary coil's outlet, the conduction condition at the step
+  length (N = 40 at 3600 s refused, N = 20 accepted); and no refusal for any flow or for a step length of 900 or 3600 s
+  (D6).
 - **T14 `layer_of_height`.** The mapping of §4.2 with its boundary cases: at N = 10 the heights 0.0 and 0.1 are
   layer 1, 0.5 is layer 5, 0.7 is layer 7, 1.0 is layer 10, and 0.11 and 0.19 are layer 2; at N = 5 the six default
   heights give layers 5, 3, 2, 1, 4, 1 and at N = 20 layers 20, 10, 5, 1, 14, 2; a product just above a whole number
@@ -872,7 +910,8 @@ Component tests, `base`, in `tests/test_stratified_dhw_storage.py` and `tests/te
   energy-balance check reports it closed on every step, and the loop checks of #1122 pass (mass at every member,
   heating only, the energy check at the member, which compares the generator's booked heat with the tank's from the
   published sub-step-mean return).
-- **T11 the sensor wiring.** The default connections wire the backups' controllers to the upper pocket and the solar
+- **T11 the sensor wiring.** The default connections wire the backups' controllers to the upper pocket for on and off,
+  their part-load controls and the heat pump's coarse-step COP to the charge-control temperature, and the solar
   controller and the collector's inlet sensor to the lower one, on both classes; a file may wire either; the
   temperature check covers the hottest and the coldest layer.
 - **T12 the shared interface** (generic, `tests/test_dhw_cylinder_interface.py`). Builds `SimpleDHWStorage` and
@@ -924,7 +963,8 @@ what follows from a number is decided when the number exists, and this spec says
 - **A5 cost.** The loop time and the cylinder's share against the mixed cylinder on both twins at 900 and 3600 s,
   against the estimate of §7.5.
 
-Deliberately not tested here: the solar priority (hisim-bq3h, D14); the charge-end signal (D13, its bead).
+Deliberately not tested here: the solar priority (hisim-bq3h, D14). The charge-control temperature (D13, amendment) has
+its own tests in `tests/test_stratified_charge_end_signal.py`.
 
 ## 7. Measured results
 
@@ -1153,6 +1193,37 @@ profile of §7.3). Dublin runs (A3) used the current Open-Meteo 2019 weather fil
   stratified cylinder and 768.8 into the mixed one (+129 %), the backup 1355.3 against 2388.8 (−43 %), and 3.2 against 13.4
   kWh/a stay unmet. Without it the same run gives the table's figures.
 
+**D13 amendment (`hisim-stratified-charge-end-signal-5e39`) — Smooth charge-control signal (`ChargeControlTemperature*`, layers 5..7 at N = 10; full year 2021, Aachen TRY 2021, 4 m², 250 l, predefined occupancy; % against stratified 60 s):**
+
+| Twin | Step | Collector | Backup heat | Backup final (before → after) | Tap | Unmet | Standby | Share | Collector inlet, °C | Residual, Wh/step | Passes mean / max | Forced steps (before → after) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| heat pump | 60 s (ref, bit-identical) | 1884.0 | 1208.6 | 399.3 | 2853.0 | 1.04 | 244.0 | 60.9 % | 40.25 | 4.3e-12 | 5.70 / 17 | 2223 |
+| heat pump | 900 s | 1880.4 (−0.19 %) | 1211.1 (+0.21 %) | 421.1 (+5.46 %) → **405.2 (+1.47 %)** | 2850.9 (−0.07 %) | 3.15 | 244.6 (+0.26 %) | 60.8 % | 40.16 | 1.5e-11 | 5.42 / 39 | 813 → **743** |
+| heat pump | 3600 s | 1854.0 (−1.59 %) | 1243.1 (+2.86 %) | 423.6 (+6.08 %) → **401.8 (+0.64 %)** | 2853.5 (+0.02 %) | 0.59 | 247.6 (+1.46 %) | 59.9 % | 40.47 | 2.6e-11 | 7.51 / 130 | 918 → **908** |
+| gas | 60 s (ref, bit-identical) | 1824.7 | 1290.4 | 1397.6 | 2854.0 | 0.00 | 265.1 | 58.6 % | 41.50 | 4.4e-12 | 5.85 / 17 | 10043 |
+| gas | 900 s | 1822.2 (−0.14 %) | 1293.7 (+0.26 %) | 1372.4 (−1.80 %) → **1390.9 (−0.48 %)** | 2854.0 (0.00 %) | 0.00 | 265.7 (+0.23 %) | 58.5 % | 41.41 | 1.7e-11 | 4.85 / 15 | 194 → **44** |
+| gas | 3600 s | 1789.3 (−1.94 %) | 1331.2 (+3.16 %) | 1372.1 (−1.83 %) → **1422.8 (+1.81 %)** | 2854.0 (0.00 %) | 0.00 | 269.8 (+1.77 %) | 57.3 % | 41.74 | 3.0e-11 | 6.62 / 28 | 1016 → **941** |
+
+Every run closes its energy balance (`verdict: closes`, 0 loop faults, 0 failing DHW steps, max residual ≤ 3.0e-11 Wh/step).
+Mixed-cylinder runs and 60 s stratified runs stay bit-identical on every existing column.
+
+Measured again on 2026-12-27, since the solar pump stops at the upper pocket and the energy manager raises the heat pump's
+hot-water set point (same houses, year and profile; the backup's energy without and with the charge-control temperature,
+the heats with it):
+
+| Twin | Step | Backup final, without → with | Backup heat | Collector | Unmet |
+|---|---|---|---|---|---|
+| heat pump | 60 s (ref) | 482.4 | 1392.2 | 1714.8 | 0.97 |
+| heat pump | 900 s | 508.5 (+5.40 %) → **493.0 (+2.18 %)** | 1403.8 (+0.83 %) | 1703.4 (−0.66 %) | 2.86 |
+| heat pump | 3600 s | 512.2 (+6.18 %) → **487.6 (+1.06 %)** | 1434.9 (+3.07 %) | 1676.5 (−2.24 %) | 0.60 |
+| gas | 60 s (ref) | 1418.2 | 1309.3 | 1797.1 | 0.00 |
+| gas | 900 s | 1395.2 (−1.62 %) → **1415.6 (−0.18 %)** | 1316.3 (+0.53 %) | 1791.8 (−0.29 %) | 0.00 |
+| gas | 3600 s | 1401.5 (−1.17 %) → **1456.5 (+2.70 %)** | 1362.5 (+4.06 %) | 1750.8 (−2.57 %) | 0.00 |
+
+Beyond the 1 % of the modelling guide are the heat pump's electricity at 900 s and at 3600 s and the gas at 3600 s,
+which the owner accepted for now (D13, amendment). The tests of the four January weeks register one tolerance for each
+step length (`tests/time_resolution_tolerances.py`, bead hisim-component-physics-4g9.141).
+
 **A3 — The six #94 RenoVisor cases at 900 s with N = 10 (Dublin Open-Meteo 2019, 250 l; kWh/a):**
 
 | Case | Collector, m² | Cylinder | Collector | Yield, kWh/(m² a) | Share | Backup heat | Backup final | Standby | Collector inlet, °C | Residual, Wh/step |
@@ -1235,8 +1306,8 @@ cited below; the note that listed them was not committed):
   60 s sub-steps hold the totals but can jump where a flow exceeds the floor, upward-only converges but misses the
   totals, and the combined rule has fixed sub-steps' accuracy with upward-only's guarantee at a third less of the
   extra cost. D1 is revised; D2 and D6 are superseded; bead hisim-stratified-storage-coarse-0392 is closed.
-- **The charge-end signal** (decision 3) is accepted for now: D13, bead hisim-stratified-charge-end-signal-5e39
-  (P2) on PR #1299's branch.
+- **The charge-end signal** (decision 3) was accepted for the time being: D13; its amendment replaces the signal by the
+  charge-control temperature (bead hisim-stratified-charge-end-signal-5e39).
 - **Which houses** (decision 4): only houses with solar thermal get the stratified bivalent cylinder, and the mapping
   report says the solar measure includes it: D12.
 - **Layers** (decisions 5 and 10): the convergence was measured at N = 5, 10, 20 and 40 (§7.4); the owner fixed N = 10
@@ -1247,7 +1318,7 @@ cited below; the note that listed them was not committed):
 - **Weather year** (decision 7): RenoVisor keeps NSRDB 2019 for now; beads hisim-weather-files-rework-7c1d (P3) and
   hisim-17fs (P2), both merged to main with PR #1301: D15.
 - **fpqz.9** (decision 8) closed in PR #1299 for 900 s with the mixed cylinder; its follow-ups are fpqz.10 (the
-  3600 s operating point, P3) and the charge-end signal bead. Not this spec's.
+  3600 s operating point, P3), not this spec's, and the charge-end signal bead, solved by the amendment of D13.
 
 Decided by the owner on 2026-11-28, second round, on the rewritten spec:
 
@@ -1291,7 +1362,7 @@ Epic hisim-hydronics-fxix.
 | hisim-stratified-fractional-heights-9b4e (P3, new, D8) | coil inlets and outlets and sensor pockets at fractional positions within a layer, so that the ports stop snapping to layer boundaries that move with N; then remeasure the layer convergence of §7.4 | – |
 | hisim-solar-price-includes-cylinder-7a3c (P2, new, D12, `external`, under hisim-cost-data-l07) | asks the cost-data owner on renovisorissues whether the `SOLAR_THERMAL_SYSTEM` price per m² includes a bivalent cylinder, so the solar measure does not price the cylinder twice | – |
 | hisim-stratified-storage-coarse-0392 (closed 2026-11-28) | the coarse model: superseded by D1's combined rule, with the evidence of §7 | – |
-| hisim-stratified-charge-end-signal-5e39 (P2, D13; on PR #1299's branch) | the heat pump's hot-water part-load rule on a signal that does not jump when the charge front passes the upper pocket | – |
+| hisim-stratified-charge-end-signal-5e39 (closed 2026-12-26, D13 amendment) | the backups' hot-water part-load rules on the charge-control temperature, which does not jump when the charge front passes the upper pocket | #1911 |
 | hisim-bq3h (P2 since D10, confirmed D14, after the stratified cylinder) | solar priority in the controllers, measured on the stratified cylinder; its gain bounded at about 3 share points on hp4 | – |
 | hisim-weather-files-rework-7c1d (P3, D15, on main) and hisim-17fs (P2) | the weather files reworked; the NSRDB time zone | – |
 | hisim-stratified-buffer-eb26 (P2, §8 Q2; blocked by hisim-hydronics-fxix.1) | the stratified space-heating buffer as a separate class interchangeable with the mixed one, a short spec first | – |

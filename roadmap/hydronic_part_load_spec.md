@@ -72,8 +72,14 @@ Owner, 2026-10-10, replacing the prototype's design of 2026-10-09 (heat-to-targe
    `WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius` (its end temperature with that circuit's
    flow at 0 and the tap draw and the other coil as in the same pass; `T_wo` below). `PartLoadRule` draws its line from
    `T_wo` instead of `T_start`, so the ratio no longer alternates when a tap draw takes more than the remaining rise. A
-   controller with a hot-water tank must be wired to it. At and below the threshold, where no controller reads the two
-   ports, they carry the end temperature.
+   controller with a hot-water tank must be wired to an end temperature and to the same one without its own circuit. At and
+   below the threshold, where no controller reads the ports without a circuit, they carry the end temperature. *Amended
+   2026-12-26 (hisim-stratified-charge-end-signal-5e39):* a hot-water tank also publishes
+   `ChargeControlTemperatureAtEndOfStepInCelsius` and `ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius`,
+   and the backups' part-load controls read these by default; the solar pump stays with the sensor's two. They belong to
+   the primary coil and to its sensor, both of which the tank's configuration places, so a layered tank does say what its
+   backup's temperature is; it still decides nothing. The mixed cylinder repeats its one temperature
+   (`roadmap/stratified_water_storage_spec.md`, D13). A file may wire a control to the sensor's pair instead.
 8. **The L1 controller owns the fraction and its target.** It already owns the device's on/off, mode and set point;
    it now also sets the fraction (§4). The target is published by the controller and by nobody else.
 9. **Collector and backup both set their ratio** against their own targets on the same tank. No priority rule is
@@ -302,15 +308,20 @@ set temperature never lands the store on that temperature. Cycling losses are no
 
 It integrates every inflow it receives with `MixedNode.step` and solves its tap valve on its
 own step mean. The controllers read its start temperature (`WaterTemperatureAtStartOfStepInCelsius`, `T0`) to decide
-and its end temperatures (`WaterTemperatureAtEndOfStepInCelsius` and the one without their own circuit) to set the
-ratio. Above the threshold the tank solves its step once more for each circuit that runs, with that circuit's flow at 0.
+and its end temperatures to set the ratio: the solar pump's `WaterTemperatureAtEndOfStepInCelsius` and the backups'
+`ChargeControlTemperatureAtEndOfStepInCelsius`, each also without their own circuit. On this cylinder the two are the same
+number; a stratified one publishes them for different heights (`roadmap/stratified_water_storage_spec.md`, D13).
+Above the threshold the tank solves its step once more for each circuit that runs, with that circuit's flow at 0.
 
 The space-heating buffer (`SimpleHotWaterStorage`) follows once it is a node (stage D, hisim-hydronics-fxix.5, hisim-ign9).
 
 ## 7. Two devices on one store
 
 The gas + solar and heat pump + solar twins charge one cylinder with a collector and a backup. Both controllers apply
-the rule to the same end temperature, each with its own actual ratio and target, and nothing ranks them (decision 9):
+the rule, each with its own actual ratio and target, and nothing ranks them (decision 9). In a mixed cylinder both read
+the same end temperature, which the points below assume. In a layered one the collector's controller reads the upper
+sensor and the backup's the charge-control temperature, which is at most as warm: the backup then gives way a little
+later, once the sun has warmed the layers down to its coil's outlet:
 
 - with equal targets nothing settles the split once both devices together reach the target. Each takes the other's
   share of the same pass as given and fills up only the rest, so both ratios change in every pass until the forced one:

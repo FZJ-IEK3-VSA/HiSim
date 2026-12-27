@@ -154,12 +154,22 @@ class StratifiedDHWStorage(SimpleWaterStorage):
     WaterTemperatureFromSecondaryHeatGeneratorOutput = "WaterTemperatureFromSecondaryHeatGenerator"
     #: Upper sensor pocket start-of-step temperature ``T0``, read by backup controllers.
     WaterTemperatureAtStartOfStepInCelsius = "WaterTemperatureAtStartOfStepInCelsius"
-    #: Upper sensor pocket end-of-step temperature ``T_end``, read by backup part-load controls.
+    #: Upper sensor pocket end-of-step temperature ``T_end``, read by the solar controller's part-load control.
     WaterTemperatureAtEndOfStepInCelsius = "WaterTemperatureAtEndOfStepInCelsius"
     #: Lower sensor pocket start-of-step temperature ``T0``, read by the solar controller and collector inlet sensor.
     LowerSensorWaterTemperatureAtStartOfStepInCelsius = "LowerSensorWaterTemperatureAtStartOfStepInCelsius"
-    #: Lower sensor pocket end-of-step temperature ``T_end``, read by the solar controller's part-load control.
+    #: Lower sensor pocket end-of-step temperature ``T_end``.
     LowerSensorWaterTemperatureAtEndOfStepInCelsius = "LowerSensorWaterTemperatureAtEndOfStepInCelsius"
+    #: Mean start-of-step temperature of the layers from the primary coil's outlet to the upper sensor pocket, the backup's
+    #: charge-control zone. A heat pump's COP follows it and the next one while a long step warms the tank.
+    ChargeControlTemperatureAtStartOfStepInCelsius = "ChargeControlTemperatureAtStartOfStepInCelsius"
+    #: Mean end-of-step temperature of the same zone, read by the backups' part-load controls.
+    ChargeControlTemperatureAtEndOfStepInCelsius = "ChargeControlTemperatureAtEndOfStepInCelsius"
+    #: Mean end-of-step temperature of the same zone without the primary charging circuit, for the same controls. At and below
+    #: the part-load threshold, where no controller reads it, it is the mean at the end of the step itself.
+    ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = (
+        "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
+    )
     #: Upper sensor pocket end-of-step temperature without the primary charging circuit.
     WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
     #: Upper sensor pocket end-of-step temperature without the secondary charging circuit.
@@ -367,6 +377,37 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             lt.Units.CELSIUS,
             output_description="The lower sensor pocket's temperature at the end of the step, T_end.",
         )
+        self.charge_control_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.ChargeControlTemperatureAtStartOfStepInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            output_description=(
+                "Mean start-of-step temperature of the backup charge-control zone (layers "
+                "between the primary coil outlet and the upper sensor pocket, inclusive)."
+            ),
+        )
+        self.charge_control_temperature_at_end_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.ChargeControlTemperatureAtEndOfStepInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            output_description=(
+                "Mean end-of-step temperature of the backup charge-control zone (layers "
+                "between the primary coil outlet and the upper sensor pocket, inclusive), rising smoothly across "
+                "charge-front crossings for backup part-load control."
+            ),
+        )
+        self.charge_control_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            output_description=(
+                "Mean end-of-step temperature of the backup charge-control zone with the primary charging circuit at 0 flow, "
+                "in °C; the mean at the end of the step itself without part load."
+            ),
+        )
         self.water_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name,
             self.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
@@ -549,7 +590,10 @@ class StratifiedDHWStorage(SimpleWaterStorage):
 
         Raises:
             InvertedSensorPocketsError: If the upper sensor pocket lies below the lower one. The backup would then read
-                the cold bottom and the collector the hot top.
+                the cold bottom and the collector the hot top. Or if it lies below the outlet of the primary coil: the
+                backup would then never warm the sensor that ends its charge. This holds for a tank without a backup too,
+                since the charge-control temperature that every tank publishes is the mean between the two. The heights
+                are compared as configured, so that the number of layers does not decide which tank is refused.
             StratifiedTankConfigError: If a layer count, a height or the conduction is refused by the layers.
             HydronicsError: If the volume, the wall or the conductivity is refused by the layers.
         """
@@ -577,15 +621,45 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             mains_water_temperature_c=warm_water_demand.freshwater_temperature,
             dt_s=float(self.seconds_per_timestep),
         )
+        if cfg.upper_sensor_height_as_fraction_of_height < cfg.primary_coil_outlet_height_as_fraction_of_height:
+            raise InvertedSensorPocketsError(
+                f"The hot-water tank {self.component_name} has its upper sensor pocket at "
+                f"{cfg.upper_sensor_height_as_fraction_of_height!r} of its height, below the outlet of its primary coil at "
+                f"{cfg.primary_coil_outlet_height_as_fraction_of_height!r}: a backup would never warm its own sensor. If the "
+                "tank has no backup, set the outlet at or below the sensor."
+            )
         self.upper_sensor_layer: int = StratifiedLayers.layer_of_height(
             cfg.upper_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
         self.lower_sensor_layer: int = StratifiedLayers.layer_of_height(
             cfg.lower_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
+        #: The lowest and the highest layer of the backup's charge-control zone, both included and counted from 1: from the
+        #: primary coil's outlet to the upper sensor pocket, layers 5 to 7 in the preset.
+        self.charge_control_layer_range: Tuple[int, int] = (self.layers.coil_ports[0].outlet_layer, self.upper_sensor_layer)
         self.total_heat_capacity_in_joule_per_kelvin: float = (
             self.layers.layer_heat_capacity_j_per_k * self.layers.number_of_layers
         )
+
+    def charge_control_temperature_in_celsius(self, layer_temperatures_in_celsius: Sequence[float]) -> float:
+        """Return the mean temperature of the backup's charge-control zone, in °C.
+
+        The zone reaches from the layer of the primary coil's outlet to the layer of the upper sensor pocket
+        (:attr:`charge_control_layer_range`); all layers hold the same mass. For example, layers 5 to 7 at 50, 52 and
+        54 °C give 52 °C. Why not the sensor alone: in a long step it stays put until the warm front reaches it and then
+        jumps to nearly the supply temperature, while the mean rises steadily with the heat the backup brings. No layer is
+        warmer than the one above, so the mean is never above the sensor's temperature: once the mean has reached a
+        target, the sensor has too, and the next step ends the charge.
+
+        Args:
+            layer_temperatures_in_celsius: The temperature of every layer of this tank, bottom to top, in °C.
+
+        Returns:
+            The mean over the layers of the zone, in °C.
+        """
+        low_layer, high_layer = self.charge_control_layer_range
+        zone = layer_temperatures_in_celsius[low_layer - 1 : high_layer]
+        return math.fsum(zone) / len(zone)
 
     def i_prepare_simulation(self) -> None:
         """Refuse a charging coil that is wired by half, before the first step.
@@ -655,12 +729,18 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             self.largest_number_of_substeps_in_step, layer_step.number_of_substeps
         )
 
-        end_without_primary_c = self.end_temperatures_without_coil_in_celsius(
+        end_layers_without_primary = self.end_temperatures_without_coil_in_celsius(
             0, layer_step, coil_streams, step_with_streams
-        )[self.upper_sensor_layer - 1]
-        end_without_secondary_c = self.end_temperatures_without_coil_in_celsius(
+        )
+        end_layers_without_secondary = self.end_temperatures_without_coil_in_celsius(
             1, layer_step, coil_streams, step_with_streams
-        )[self.upper_sensor_layer - 1]
+        )
+        end_without_primary_c = end_layers_without_primary[self.upper_sensor_layer - 1]
+        end_without_secondary_c = end_layers_without_secondary[self.upper_sensor_layer - 1]
+        stsv.set_output_value(
+            self.charge_control_temperature_at_end_of_step_without_heat_generator_channel,
+            self.charge_control_temperature_in_celsius(end_layers_without_primary),
+        )
         stsv.set_output_value(self.water_temperature_at_end_of_step_without_heat_generator_channel, end_without_primary_c)
         stsv.set_output_value(
             self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel, end_without_secondary_c
@@ -731,6 +811,14 @@ class StratifiedDHWStorage(SimpleWaterStorage):
         stsv.set_output_value(self.lower_sensor_water_temperature_at_start_of_step_channel, start_temperatures[lower_idx])
         stsv.set_output_value(
             self.lower_sensor_water_temperature_at_end_of_step_channel, layer_step.t_end_c_per_layer[lower_idx]
+        )
+        stsv.set_output_value(
+            self.charge_control_temperature_at_start_of_step_channel,
+            self.charge_control_temperature_in_celsius(start_temperatures),
+        )
+        stsv.set_output_value(
+            self.charge_control_temperature_at_end_of_step_channel,
+            self.charge_control_temperature_in_celsius(layer_step.t_end_c_per_layer),
         )
         stsv.set_output_value(
             self.temperature_loss_channel, layer_step.loss_j / self.total_heat_capacity_in_joule_per_kelvin

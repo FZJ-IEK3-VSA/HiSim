@@ -61,6 +61,9 @@ tests:
     - {output: DHWStorage.WaterTemperatureAtEndOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: DHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: DHWStorage.LowerSensorWaterTemperatureAtEndOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.ChargeControlTemperatureAtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.ChargeControlTemperatureAtEndOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: DHWStorage.ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: DHWStorage.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: DHWStorage.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: DHWStorage.StandbyTemperatureLoss, unit: CELSIUS, min: 0, max: 10}          # a drop per step, well below 1 K

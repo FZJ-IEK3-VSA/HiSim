@@ -15,8 +15,9 @@ Covers tests **T9**, **T11**, **T12**, **T13** (and the component-level T7 save/
   household closes the energy balance on every step (``verdict: closes``) and passes every fluid-loop check at both
   60 s and 900 s; the two pockets' start-of-step outputs match their layers. Single passes and the KPIs of both
   cylinder classes are checked in ``tests/test_hot_water_cylinder_passes.py``.
-* **T11 (sensor wiring)**: the backups' controllers read the upper sensor and the solar controller and the collector
-  the lower one, on both cylinder classes, by their default connections and in a house composed from assemblies; the
+* **T11 (sensor wiring)**: the backups' controllers start and stop at the upper sensor and set their part load by the
+  charge-control temperature, the solar pump starts at the lower sensor, which the collector reads too, and stops at the
+  upper one, on both cylinder classes, by their default connections and in a house composed from assemblies; the
   sun warms a cold lower half under a hot upper half; on the mixed cylinder both sensors give the same run.
 * **T13 (refusals, preset/sizing/economics & coarse-step twin run)**: build-time refusals (``N < 2``, out-of-range
   heights, inverted coil ports or sensor pockets, unstable conduction at ``dt``, non-positive volume, half-wired
@@ -383,21 +384,30 @@ def test_t7_component_save_restore_running_maximum_and_pass_closure() -> None:
     assert int(output_value(stsv, storage.number_of_substeps_channel)) == 15
 
 
-def test_mixed_dhw_storage_lower_pocket_repeats_single_node_temperatures() -> None:
-    """On ``SimpleDHWStorage``, the two lower-pocket outputs repeat ``T0`` and ``T_end`` bit-for-bit."""
-    mixed = build_mixed_cylinder()
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+def test_mixed_dhw_storage_repeats_its_one_temperature_for_every_sensor(seconds_per_timestep: int) -> None:
+    """On ``SimpleDHWStorage`` the lower pocket and the charge-control outputs repeat the node's temperatures bit for bit."""
+    mixed = build_mixed_cylinder(seconds_per_timestep)
     stsv, sources = wire_inputs(mixed)
     mixed.i_prepare_simulation()
     mixed.i_save_state()
-    mixed.i_restore_state()
-    set_inputs(stsv, sources, primary_flow_kg_per_s=0.1, primary_temp_c=65.0, water_consumption_liter=5.0)
-    mixed.i_simulate(0, stsv, False)
-    assert output_value(stsv, mixed.lower_sensor_water_temperature_at_start_of_step_channel) == output_value(
-        stsv, mixed.water_temperature_at_start_of_step_channel
-    )
-    assert output_value(stsv, mixed.lower_sensor_water_temperature_at_end_of_step_channel) == output_value(
-        stsv, mixed.water_temperature_at_end_of_step_in_celsius_channel
-    )
+    start = mixed.water_temperature_at_start_of_step_channel
+    end = mixed.water_temperature_at_end_of_step_in_celsius_channel
+    for primary_flow, secondary_flow in ((0.0, 0.0), (0.1, 0.0), (0.15, 0.02)):
+        mixed.i_restore_state()
+        set_inputs(stsv, sources, primary_flow_kg_per_s=primary_flow, secondary_flow_kg_per_s=secondary_flow, water_consumption_liter=5.0)
+        mixed.i_simulate(0, stsv, False)
+        for repeated, node in (
+            (mixed.lower_sensor_water_temperature_at_start_of_step_channel, start),
+            (mixed.lower_sensor_water_temperature_at_end_of_step_channel, end),
+            (mixed.charge_control_temperature_at_start_of_step_channel, start),
+            (mixed.charge_control_temperature_at_end_of_step_channel, end),
+            (
+                mixed.charge_control_temperature_at_end_of_step_without_heat_generator_channel,
+                mixed.water_temperature_at_end_of_step_without_heat_generator_channel,
+            ),
+        ):
+            assert output_value(stsv, repeated) == output_value(stsv, node), repeated.field_name
 
 
 # ======================================================================================================================
@@ -495,7 +505,12 @@ def test_t13_build_time_refusals_and_preset_sizing() -> None:
 
     with pytest.raises(InvertedSensorPocketsError):
         build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.1, lower_sensor_height_as_fraction_of_height=0.7)
-    build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.4, lower_sensor_height_as_fraction_of_height=0.4)
+    build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.7, lower_sensor_height_as_fraction_of_height=0.7)
+
+    # The backup's coil warms nothing below its outlet, so its sensor must not lie there; at the same height it may.
+    with pytest.raises(InvertedSensorPocketsError, match="below the outlet of its primary coil"):
+        build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.3, primary_coil_outlet_height_as_fraction_of_height=0.7)
+    build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.7, primary_coil_outlet_height_as_fraction_of_height=0.7)
 
     with pytest.raises(ConductionStabilityError):
         build_layered_cylinder(seconds_per_timestep=3600, number_of_layers=40)
@@ -557,24 +572,41 @@ def test_t13_coarse_900s_heatpump_solar_twin_run(tmp_path: Path) -> None:
 
 
 # ======================================================================================================================
-# T11: Sensor pocket wiring (backups -> upper pocket, solar -> lower pocket), assembly need, bit-identical mixed run
+# T11: Sensor wiring (backups: upper pocket and charge-control temperature, solar: lower pocket), assembly need,
+# bit-identical mixed run
 # ======================================================================================================================
 
 
 def test_t11_default_sensor_pocket_wiring(swept: List[BuiltComponent]) -> None:
-    """T11: backups read the upper pocket, solar controller & collector read the lower pocket on both DHW classes."""
+    """T11: which sensors the default connections read, on both DHW classes.
+
+    The backups' controllers start and stop at the upper pocket, and their part-load controls and the heat pump's COP in a
+    long step read the charge-control temperature. The solar controller starts its pump at the lower pocket, which the
+    collector reads too, and stops it at the upper one.
+    """
     by_class: Dict[str, List[Component]] = {}
     for entry in swept:
         by_class.setdefault(entry.component_class.__name__, []).append(entry.component)
 
-    # 1. Backup controllers stay on the upper pocket (WaterTemperatureAtStartOfStepInCelsius / EndOfStep) on both classes.
+    # 1. Backup controllers keep on/off hysteresis on the upper pocket (WaterTemperatureAtStartOfStepInCelsius) and
+    #    wire their part-load rule to the charge-control outputs on both cylinder classes.
     backup_controllers = (
-        ("GenericBoilerController", "WaterTemperatureInputFromDHWStorage", "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius"),
-        ("MoreAdvancedHeatPumpHPLibControllerDHW", "WaterTemperatureInputFromDHWStorage", "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius"),
-        ("DistrictHeatingController", "WaterTemperatureInputFromWarmWaterStorage", None),
-        ("ElectricHeatingController", "WaterTemperatureInputFromWarmWaterStorage", None),
+        (
+            "GenericBoilerController",
+            "WaterTemperatureInputFromDHWStorage",
+            "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius",
+            "WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius",
+        ),
+        (
+            "MoreAdvancedHeatPumpHPLibControllerDHW",
+            "WaterTemperatureInputFromDHWStorage",
+            "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius",
+            "WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius",
+        ),
+        ("DistrictHeatingController", "WaterTemperatureInputFromWarmWaterStorage", None, None),
+        ("ElectricHeatingController", "WaterTemperatureInputFromWarmWaterStorage", None, None),
     )
-    for controller_name, start_input, end_input in backup_controllers:
+    for controller_name, start_input, end_input, without_input in backup_controllers:
         candidates = [c for c in by_class[controller_name] if "SimpleDHWStorage" in c.default_connections]
         assert candidates, f"No {controller_name} variant with DHW connections found"
         for controller in candidates:
@@ -582,7 +614,24 @@ def test_t11_default_sensor_pocket_wiring(swept: List[BuiltComponent]) -> None:
                 mapping = {c.target_input_name: c.source_output_name for c in controller.default_connections[storage_name]}
                 assert mapping[start_input] == StratifiedDHWStorage.WaterTemperatureAtStartOfStepInCelsius
                 if end_input is not None:
-                    assert mapping[end_input] == StratifiedDHWStorage.WaterTemperatureAtEndOfStepInCelsius
+                    assert mapping[end_input] == StratifiedDHWStorage.ChargeControlTemperatureAtEndOfStepInCelsius
+                if without_input is not None:
+                    assert mapping[without_input] == (
+                        StratifiedDHWStorage.ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius
+                    )
+
+    # Heat pump's coarse-step DHW trajectory COP reads the smooth charge-control start/end temperatures on both classes.
+    hp_with_dhw = [c for c in by_class["MoreAdvancedHeatPumpHPLib"] if "SimpleDHWStorage" in c.default_connections]
+    assert hp_with_dhw
+    for hp in hp_with_dhw:
+        for storage_name in ("SimpleDHWStorage", "StratifiedDHWStorage"):
+            hp_map = {c.target_input_name: c.source_output_name for c in hp.default_connections[storage_name]}
+            assert hp_map["DHWStorageTemperatureAtStartOfStepInCelsius"] == (
+                StratifiedDHWStorage.ChargeControlTemperatureAtStartOfStepInCelsius
+            )
+            assert hp_map["DHWStorageTemperatureAtEndOfStepInCelsius"] == (
+                StratifiedDHWStorage.ChargeControlTemperatureAtEndOfStepInCelsius
+            )
 
     # 2. On both DHW classes the pump starts on the lower pocket, and its full-storage stop reads the upper one.
     collector = by_class["SolarThermalSystem"][0]

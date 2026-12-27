@@ -405,15 +405,23 @@ class SystemRecords:
                 "heating-season input: boiler, district heating, electric heating, heat-pump space heating and HDS "
                 "controllers read HeatingSeason from the heating curve, which decides it from the weather's three-day "
                 "past mean at the configured heating limit (default 15 °C); every building reads it too, mandatory "
-                "(CB-06, EF-31): its demand heats only in the heating season and cools only outside it, and its "
-                "occupants leave the windows shut beside a cooling device only outside it"
+                "(CB-06, EF-31): its demand heats only in the heating season and cools only outside it; the window "
+                "controller reads it, because occupants leave the windows shut beside a cooling device only outside it"
             ),
             lives=(
                 "hisim/components/generic_boiler.py, generic_district_heating.py, generic_electric_heating.py, more_advanced_heat_pump/controller_space_heating.py, "
                 "heating_curve.py:HeatingCurveController.is_heating_season, weather/calculation.py:calculate_previous_three_days_average_outside_temperature, "
-                "building/building.py:Building.__init__"
+                "building/building.py:Building.__init__, window_controller.py:WindowController.__init__"
             ),
             note="a process-heat boiler has no season; a commercial building has one",
+        ),
+        RuleRecord(
+            rule_id="house.opening_windows_need_window_controller", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
+            checks=(
+                "a building whose occupants open the windows (enable_opening_windows) needs a window controller: the share of the "
+                "step the windows are open is then a mandatory input (CB-06, EF-31)"
+            ),
+            lives="hisim/components/building/building.py:Building.__init__", note="right for any building whose windows somebody opens",
         ),
         RuleRecord(
             rule_id="house.building_without_residents_warns", nature=RuleNature.RESIDENTIAL, when="first step", enforcement="L",

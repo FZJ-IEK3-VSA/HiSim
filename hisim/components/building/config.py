@@ -6,7 +6,6 @@ contributes to every other component of a scenario. The physics behind those fac
 are in ``preparation.py``.
 """
 
-import math
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Dict, Optional, Tuple
 
@@ -73,10 +72,6 @@ class BuildingConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.building.Building"
 
-    #: How far above the highest heating set temperature of the season the occupants stop airing in the heating season, in K.
-    #: Assumed. At the set temperature itself the heating would replace what the windows let out.
-    AIRING_ABOVE_HEATING_IN_KELVIN: ClassVar[float] = 1.0
-
     #: Sizing law of the technical room's location: :func:`_technical_room_location_of_the_tabula_row`, the cellar
     #: code of the row the sibling ``building_code`` names, mapped to the heated zone or an unheated space. Named as
     #: a ClassVar so that the field declaration reads as one line.
@@ -103,14 +98,8 @@ class BuildingConfig(ConfigBase):
     #: TABULA thermal-mass class, one of "very light" … "very heavy"; mandatory with a ``building_code`` and ``None``
     #: beside a ``description``, which states the thermal capacity and the effective mass area itself.
     building_heat_capacity_class: Optional[str] = None
-    #: Indoor air and thermal mass temperature at the start of the run, in °C. It only starts the run; it is not the
-    #: temperature the occupants close the windows at (:attr:`window_closing_temperature_in_celsius`).
+    #: Indoor air and thermal mass temperature at the start of the run, in °C.
     initial_internal_temperature_in_celsius: float = 22.0
-    #: The indoor air temperature the occupants air toward, in °C: once open, the windows stay open while the room would
-    #: rise above it with shut windows, and in each step only for the share that brings the room to it, at most the
-    #: whole step. In the heating season they stop at least 1 K above the highest heating set temperature of the season. 22 °C is the
-    #: default initial temperature, an estimate.
-    window_closing_temperature_in_celsius: float = 22.0
     #: Heated floor area. Unset lets the Building derive it from the archetype, and the same
     #: holds for every measurement below it: unset means "take the TABULA row's value".
     absolute_conditioned_floor_area_in_m2: Optional[float] = None
@@ -127,11 +116,8 @@ class BuildingConfig(ConfigBase):
     window_area_in_m2: Optional[float] = None
     door_u_value_in_watt_per_m2_per_kelvin: Optional[float] = None
     door_area_in_m2: Optional[float] = None
-    #: Whether the occupants open the windows when the room is too warm and the outside is cooler, on every day of the
-    #: year. Off, they never do. In a house with a cooling device they leave the windows shut on the days it may cool,
-    #: outside the heating season. Side by side, the device would hold the room at the temperature above which the
-    #: windows open, so one short step above it would air the room for hours, and the cooling would depend on the length
-    #: of the timestep.
+    #: Whether the occupants open the windows of this building. On, it needs a window controller, which decides when
+    #: (:class:`hisim.components.window_controller.WindowController`); a run without one is refused. Off, the windows stay shut.
     enable_opening_windows: bool = False
     #: Whether the device that delivers the rooms' heat (``ThermalPowerDelivered``) also cools them: a heat distribution
     #: system with ``cooling_enabled`` or a reversible heat pump. The connection does not tell, since a
@@ -185,9 +171,7 @@ class BuildingConfig(ConfigBase):
 
         A TABULA building names its code, its heat capacity class and possibly overrides of the row; an explicit
         building states its description and nothing of a row. A technical room is under the house's roof, in the
-        heated zone or in an unheated space; a device that stands outdoors says so in its own configuration. A
-        non-finite closing temperature would silently keep the windows shut or give a meaningless open share, so it is
-        refused at configuration construction.
+        heated zone or in an unheated space; a device that stands outdoors says so in its own configuration.
 
         Raises:
             TypeError: If the description is no :class:`BuildingDescription`, for example a dictionary, or one of the
@@ -196,8 +180,7 @@ class BuildingConfig(ConfigBase):
                 building specification is set beside a description, the description contradicts itself
                 (:meth:`BuildingDescription.refuse_contradictions`), the heat capacity class beside a code is not
                 one of the five, the apartment override is not a whole number, ``technical_room_location`` is
-                ``OUTDOORS``, ``both_set_points_every_step`` is not a ``bool``,
-                ``window_closing_temperature_in_celsius`` is not finite, or one of the four radiation values is not
+                ``OUTDOORS``, ``both_set_points_every_step`` is not a ``bool``, or one of the four radiation values is not
                 finite or out of its range (:attr:`EnvelopeRadiationParameters.RANGES`).
         """
         name = self.component_id.name
@@ -242,11 +225,6 @@ class BuildingConfig(ConfigBase):
                 f"{self.both_set_points_every_step!r} ({type(self.both_set_points_every_step).__name__}), "
                 "which must be a bool (True or False)."
             )
-        if not math.isfinite(self.window_closing_temperature_in_celsius):
-            raise ValueError(
-                f"The building {self.component_id.name!r} has window_closing_temperature_in_celsius="
-                f"{self.window_closing_temperature_in_celsius!r}, which must be a finite temperature in °C."
-            )
         for field_name, allowed in EnvelopeRadiationParameters.RANGES.items():
             value = getattr(self, field_name)
             require_a_number_in_range(f"BuildingConfig of {name!r}", field_name, value, allowed)
@@ -256,23 +234,6 @@ class BuildingConfig(ConfigBase):
     def envelope_radiation_parameters(self) -> EnvelopeRadiationParameters:
         """Return the four values the absorbed radiation and the sky term of this building compute with."""
         return EnvelopeRadiationParameters(**{field_name: getattr(self, field_name) for field_name in EnvelopeRadiationParameters.RANGES})
-
-    def aired_temperature_in_celsius(self, is_heating_season: bool, heated_up_to_in_celsius: float) -> float:
-        """Return the room air temperature the occupants air down to in this step, in °C.
-
-        It is the configured closing temperature, and in the heating season at least
-        :attr:`AIRING_ABOVE_HEATING_IN_KELVIN` above the temperature the house is heated up to, so that airing never makes
-        the heating run and leaves the heat an energy manager stored in the house. For example, with a 22 °C closing
-        temperature they air to 22 °C in a house heated to 20 °C, and to 25 °C in one heated to 24 °C.
-
-        Args:
-            is_heating_season: Whether this day belongs to the heating season.
-            heated_up_to_in_celsius: The temperature the house is heated up to, in °C
-                (:meth:`~hisim.components.building.state.BuildingState.heated_up_to_in_celsius`).
-        """
-        if not is_heating_season:
-            return self.window_closing_temperature_in_celsius
-        return max(self.window_closing_temperature_in_celsius, heated_up_to_in_celsius + self.AIRING_ABOVE_HEATING_IN_KELVIN)
 
     def model_parameters(self) -> BuildingModelParameters:
         """Derive the building description if needed and compute its :class:`BuildingModelParameters`.

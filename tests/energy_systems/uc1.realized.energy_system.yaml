@@ -196,7 +196,6 @@ components:
         thermal_bridging_surcharge_in_watt_per_m2_per_kelvin: 0.1
       building_heat_capacity_class: null
       initial_internal_temperature_in_celsius: 22.0
-      window_closing_temperature_in_celsius: 22.0
       absolute_conditioned_floor_area_in_m2: null
       total_base_area_in_m2: null
       number_of_apartments: null

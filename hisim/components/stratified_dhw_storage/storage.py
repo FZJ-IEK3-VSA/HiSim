@@ -162,7 +162,7 @@ class StratifiedDHWStorage(SimpleWaterStorage):
     LowerSensorWaterTemperatureAtEndOfStepInCelsius = "LowerSensorWaterTemperatureAtEndOfStepInCelsius"
     #: Upper sensor pocket end-of-step temperature without the primary charging circuit.
     WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
-    #: Lower sensor pocket end-of-step temperature without the secondary charging circuit.
+    #: Upper sensor pocket end-of-step temperature without the secondary charging circuit.
     WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius = (
         "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius"
     )

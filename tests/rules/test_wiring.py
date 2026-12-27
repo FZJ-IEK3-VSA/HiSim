@@ -21,10 +21,8 @@ from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemWiringError, WiringRefusal
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.energy_system.model import ConsumingOutput
-from hisim.energy_system.wiring import PlannedWire, WiredSystem
-from hisim.setup_rules.rule import RuleStage, Skip
-from hisim.setup_rules.subjects import BuiltDocument
-from hisim.setup_rules.wiring import (
+from hisim.energy_system.rules.subjects import BuiltDocument
+from hisim.energy_system.rules.wiring import (
     ChannelMatches,
     Constructed,
     ConsumingOutputCarrier,
@@ -47,6 +45,8 @@ from hisim.setup_rules.wiring import (
     UnmeteredOutputOfANeed,
     WiringRule,
 )
+from hisim.energy_system.wiring import PlannedWire, WiredSystem
+from hisim.setup_rules.rule import RuleStage, Skip
 from tests import functions_for_testing as fft
 
 pytestmark = pytest.mark.base

@@ -17,7 +17,7 @@ Every fault keeps the catalogue message the error raised before the checks moved
 <problem>``, with the source of a component an import produced, and the registry raises them together as
 ``EnergySystemWiringError``. Every rule requires ``EF-33``: a component that could not be constructed leaves nothing
 to plan. Every rule also requires the assembly rules of the selection of the observers' feeds (``EF-7S``, ``EF-7U``,
-``EF-7V``, ``hisim/setup_rules/assemblies.py``): the selection plans the feeds of meters and controllers, and a
+``EF-7V``, ``hisim/energy_system/rules/assemblies.py``): the selection plans the feeds of meters and controllers, and a
 refused selection leaves an observer without feeds or a controllable input fed by no controller or by two, which the
 wiring rules would report again as an open or doubly fed input. The rules that read the whole plan, ``EF-31`` and the
 logged ``EF-34``, also require every rule whose fault leaves the plan incomplete, since a refused item, feed or
@@ -32,8 +32,8 @@ from hisim import loadtypes as lt
 from hisim.config.channels import PortTypeCompatibility
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemWiringError, WiringRefusal
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
+from hisim.energy_system.rules.subjects import BuiltDocument
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
-from hisim.setup_rules.subjects import BuiltDocument
 
 if TYPE_CHECKING:
     from hisim.component import Component, ComponentInput, ComponentOutput

@@ -14,7 +14,7 @@ The simulator used to refuse each of these at the first one, when the component 
 connected or at the first step; here every rule reports every fault, and the registry raises them together. The
 cost rules keep the errors they raised before they moved, ``UndeclaredCostRelevanceError`` and
 ``UnpriceableComponentError``; the other rules raise ``SetupRuleViolation``, a ``ValueError`` as before. The
-component layer, the simulator and the cost adapter are imported when a rule runs, not with the module, so that
+component layer, the evaluation order and the cost adapter are imported when a rule runs, not with the module, so that
 collecting the rules imports no component module.
 """
 
@@ -23,8 +23,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar, FrozenSet, List, Optional, Sequence, Set, Type
 
 from hisim import loadtypes as lt
+from hisim.component_system import AddedSystem, BuiltSystem
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
-from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
 
 if TYPE_CHECKING:
     from hisim.component import Component
@@ -566,7 +566,7 @@ class SourceOutputRegistered(SetupRule[BuiltSystem]):
 
 
 class KindInEvaluationOrder(SetupRule[BuiltSystem]):
-    """What it checks: the kind of every component is one of the kinds the evaluation order places, ``Simulator.EVALUATION_ORDER_OF_KINDS``.
+    """What it checks: the kind of every component is one of the kinds the evaluation order places, ``EvaluationOrder.KINDS``.
 
     All components whose kind the order lacks are listed in one fault, by the name of their kind. A component whose
     class has no one kind is ``CB-01``'s fault and is left out here.
@@ -577,7 +577,7 @@ class KindInEvaluationOrder(SetupRule[BuiltSystem]):
 
     Example of a fault: ``Not kind base classes, so not placeable in a pass: ['MeterComponent'].``
 
-    How to fix: add the kind to ``Simulator.EVALUATION_ORDER_OF_KINDS`` at the place a pass evaluates it.
+    How to fix: add the kind to ``EvaluationOrder.KINDS`` at the place a pass evaluates it.
     """
 
     CODE = "CB-11"
@@ -589,14 +589,13 @@ class KindInEvaluationOrder(SetupRule[BuiltSystem]):
 
     def check(self, subject: BuiltSystem) -> Sequence[Fault]:
         """Return one fault listing the kinds of the components that the evaluation order does not place."""
-        # The kinds and the order live with the component layer and the simulator, which collecting the rules must not import.
+        from hisim import evaluation_order  # pylint: disable=import-outside-toplevel
         from hisim.component import ComponentKinds  # pylint: disable=import-outside-toplevel
-        from hisim.simulator import Simulator  # pylint: disable=import-outside-toplevel
 
         unknown = [
             ComponentKinds.of(type(component)).__name__
             for component in subject.components
-            if ComponentKinds.problem(type(component)) is None and ComponentKinds.of(type(component)) not in Simulator.EVALUATION_ORDER_OF_KINDS
+            if ComponentKinds.problem(type(component)) is None and ComponentKinds.of(type(component)) not in evaluation_order.EvaluationOrder.KINDS
         ]
         if not unknown:
             return []
@@ -622,16 +621,14 @@ class EvaluationOrderRule(SetupRule[BuiltSystem]):
             subject: The built system.
 
         Returns:
-            The order with its cycles (``Simulator.evaluation_order_of``), or ``None``.
+            The order with its cycles (``hisim.evaluation_order.evaluation_order_of``), or ``None``.
         """
-        # The order lives with the simulator, which collecting the rules must not import (the module docstring).
         from hisim.component import ComponentKinds  # pylint: disable=import-outside-toplevel
-        from hisim.simulator import Simulator  # pylint: disable=import-outside-toplevel
+        from hisim.evaluation_order import evaluation_order_of  # pylint: disable=import-outside-toplevel
 
         if any(ComponentKinds.problem(type(component)) is not None for component in subject.components):
             return None
-        order: EvaluationOrder = Simulator.evaluation_order_of(subject.components)
-        return order
+        return evaluation_order_of(subject.components)
 
     @staticmethod
     def names(components: Sequence[Component], cycle: Sequence[int]) -> str:

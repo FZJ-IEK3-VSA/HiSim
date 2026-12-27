@@ -9,7 +9,7 @@ separate stages with separate failure modes, each owned by its own module. What 
 order they run in, the small number of decisions that only make sense once the whole sequence is in
 view, and the two entry points a caller reaches for.
 
-The order is not arbitrary. The structural rules (``hisim/setup_rules/document.py``) run first on
+The order is not arbitrary. The structural rules (``hisim/energy_system/rules/document.py``) run first on
 the file as declared, so a disabled group or an unselected option cannot hide an invalid entry that
 only fails when someone switches the variant. Imports are then expanded before groups, and both
 before the ``LOAD`` rules run again on the expanded document, so that a switched-off component's
@@ -60,14 +60,15 @@ from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import realize, verify_rerun
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
+from hisim.energy_system.rules.wiring import UnconsumedSource
 from hisim.energy_system.source_lines import LineIndex
 from hisim.energy_system.wiring import WiredSystem, wire_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions, RemovedPostProcessingOptions
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
-from hisim.setup_rules.wiring import UnconsumedSource
 from hisim.simulationparameters import (
     CacheDirectoriesError,
     ComponentTraceSettings,
@@ -386,7 +387,7 @@ class EnergySystemExecutor:
         """
         built = self.construct()
         with EnergySystemRuleError.wrapping_violations(built.wired.construction_cause()):
-            SetupRuleRegistry.collect().run(RuleStage.BUILD, built.built_document(), built.model.setup_kind)
+            SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.BUILD, built.built_document(), built.model.setup_kind)
         self.connect(built)
         return built
 
@@ -479,7 +480,7 @@ class EnergySystemExecutor:
     def _run_load_rules(self, document: LoadedDocument) -> None:
         """Run the ``LOAD`` setup rules on one document, guaranteeing every refusal is an :class:`EnergySystemError`."""
         with EnergySystemRuleError.wrapping_violations():
-            SetupRuleRegistry.collect().run(RuleStage.LOAD, document, self.model.setup_kind)
+            SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.LOAD, document, self.model.setup_kind)
 
     def expand(self) -> Tuple[EnergySystemFile, ExpansionRecord, ImportRecord]:
         """Expands the file's imports, then its groups and variants: the file the run builds.

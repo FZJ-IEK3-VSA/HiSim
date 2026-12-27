@@ -26,8 +26,8 @@ from hisim.config.presets import constructors_of, presets_of
 from hisim.config.sizing import AutoSize, sizable_fields
 from hisim.energy_system.bindings import facts_read_by
 from hisim.energy_system.errors import CatalogueRefusal, EnergySystemClassBindingError, EnergySystemErrorId
+from hisim.energy_system.rules.subjects import BoundDocument, ConfiguredDocument
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule
-from hisim.setup_rules.subjects import BoundDocument, ConfiguredDocument
 
 if TYPE_CHECKING:
     from hisim.energy_system.assemblies.record import SourceMap
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 class CatalogueFaults:
     """How a rule of the energy-system format turns a catalogue message at a location into a fault.
 
-    Shared by the binding rules of both subjects and the sizing rules (``hisim/setup_rules/sizing.py``): each holds a
+    Shared by the binding rules of both subjects and the sizing rules (``hisim/energy_system/rules/sizing.py``): each holds a
     message of the error catalogue and the key path it names, and the fault carries the message with the source of a
     component an import produced, the component and the key path.
     """

@@ -9,6 +9,7 @@ import yaml
 
 from hisim.caching import CacheClient, CacheEntry, CacheKey
 from hisim.component import ComponentOutput
+from hisim.component_system import BuiltSystem
 from hisim.components.example_component import ExampleComponentConfig
 from hisim.components.weather import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearSeries
@@ -23,6 +24,8 @@ from hisim.energy_system.loader import EnergySystemReader, parse_energy_system
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
 from hisim.energy_system.wiring import WiredSystem
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
@@ -34,7 +37,7 @@ from hisim.preparation.step import PreparationStep, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.setup_rules.registry import SetupRuleRegistry, StageFindings
 from hisim.setup_rules.rule import RuleCodes, RuleStage, RuleSubject, SetupRule
-from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, BuiltSystem, ConfiguredDocument, LoadedDocument, RunResults
+from hisim.setup_rules.subjects import RunResults
 from hisim.simulationparameters import SimulationParameters
 
 #: Conditioned floor area of the default TABULA building (``BuildingConfig.preset_german_single_family_home``,
@@ -117,7 +120,7 @@ class FamilyRules:
     tags; the energy-port tests judge the energy ports, not the loops.
     """
 
-    #: The family of the rules, the module of ``hisim/setup_rules/`` that holds them.
+    #: The family of the rules, the module of ``hisim/setup_rules/`` or ``hisim/energy_system/rules/`` that holds them.
     FAMILY: ClassVar[str]
 
     @classmethod
@@ -133,7 +136,11 @@ class FamilyRules:
         # The sample rules are a tool of the tests of the rules package.
         from tests.rules.sample_rules import SampleRules  # pylint: disable=import-outside-toplevel
 
-        chosen = list(rules) if rules is not None else [rule for rule in SetupRuleRegistry.discover() if RuleCodes.family_of(rule.__module__) == cls.FAMILY]
+        chosen = (
+            list(rules)
+            if rules is not None
+            else [rule for rule in ALL_RULES.rules if RuleCodes.family_of(rule.__module__) == cls.FAMILY]
+        )
         codes = {rule.CODE for rule in chosen}
         met = sorted({code for rule in chosen for code in rule.REQUIRES} - codes)
         return SetupRuleRegistry(chosen + [SampleRules.rule(code, f"taken-as-met-{code.lower()}") for code in met])
@@ -172,7 +179,7 @@ class ComponentRules(FamilyRules):
 
 
 class WiringRules(FamilyRules):
-    """The wiring setup rules (``hisim/setup_rules/wiring.py``) run on a built file; their faults raise ``EnergySystemWiringError``.
+    """The wiring setup rules (``hisim/energy_system/rules/wiring.py``) run on a built file; their faults raise ``EnergySystemWiringError``.
 
     A test that drives the feed resolver or the channel matcher directly holds the refusals they recorded; :meth:`refuse`
     hands them to the rules as the wiring of a file with no wire, as the build does, so the test sees the error the build
@@ -205,7 +212,7 @@ class WiringRules(FamilyRules):
 
 
 class DocumentRules(FamilyRules):
-    """The structural setup rules (``hisim/setup_rules/document.py``) run on a document; their faults raise ``EnergySystemStructureError``."""
+    """The structural setup rules (``hisim/energy_system/rules/document.py``) run on a document; their faults raise ``EnergySystemStructureError``."""
 
     FAMILY: ClassVar[str] = "document"
 
@@ -222,7 +229,7 @@ class DocumentRules(FamilyRules):
 
 
 class AssemblyRules(FamilyRules):
-    """The assembly setup rules (``hisim/setup_rules/assemblies.py``) run on what an expansion recorded; their faults raise ``EnergySystemImportsError``."""
+    """The assembly setup rules (``hisim/energy_system/rules/assemblies.py``) run on what an expansion recorded; their faults raise ``EnergySystemImportsError``."""
 
     FAMILY: ClassVar[str] = "assemblies"
 
@@ -238,7 +245,7 @@ class AssemblyRules(FamilyRules):
 
 
 class BindingRules(FamilyRules):
-    """The binding setup rules (``hisim/setup_rules/bindings.py``) run on a file written as YAML text; their faults raise ``EnergySystemClassBindingError``.
+    """The binding setup rules (``hisim/energy_system/rules/bindings.py``) run on a file written as YAML text; their faults raise ``EnergySystemClassBindingError``.
 
     The bound file is bound by the real binder and the configured file configured by the real configurator, so a test
     writes the entries that break a rule and sees what a run of the file would see.
@@ -272,7 +279,7 @@ class BindingRules(FamilyRules):
 
 
 class SizingRules(BindingRules):
-    """The sizing setup rules (``hisim/setup_rules/sizing.py``) run on a configured file; their faults raise ``EnergySystemSizingError``."""
+    """The sizing setup rules (``hisim/energy_system/rules/sizing.py``) run on a configured file; their faults raise ``EnergySystemSizingError``."""
 
     FAMILY: ClassVar[str] = "sizing"
 

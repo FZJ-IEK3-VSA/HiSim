@@ -10,7 +10,7 @@ line of the file means.
 This module holds those results and nothing else. It knows how to *hold* a binding, not how
 to *make* one — the binder that produces bindings needs to import component modules and
 therefore lives in :mod:`hisim.energy_system.classes`, and the checks of a binding are the
-binding rules of the setup rules (:mod:`hisim.setup_rules.bindings`), while these types stay
+binding rules of the setup rules (:mod:`hisim.energy_system.rules.bindings`), while these types stay
 importable by anything that merely wants to read a result. The one piece of logic here is
 :func:`facts_read_by`, which answers what sizing facts a configuration class reads; it is
 shared between the rule that rejects a source line for a fact nobody reads and any

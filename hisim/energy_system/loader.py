@@ -11,7 +11,7 @@ no option. What a single component entry looks like is read one module below, in
 :mod:`hisim.energy_system.entries`, so that this module is about the document and that one
 about the block every container of components repeats. Rules that span more than one entry —
 unique names, group and variant membership, a closed reference graph — are the structural
-rules of the setup rules (``hisim/setup_rules/document.py``), which :func:`load_energy_system`
+rules of the setup rules (``hisim/energy_system/rules/document.py``), which :func:`load_energy_system`
 runs afterwards. No step here imports a component class, so nothing is decided yet about
 presets, fields or ports.
 """
@@ -31,9 +31,10 @@ from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatEr
 from hisim.energy_system.imports_reader import ImportsReader
 from hisim.energy_system.model import EnergySystemFile, Group, Variant, VariantOption
 from hisim.energy_system.names import NameRules
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import LoadedDocument
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage
-from hisim.setup_rules.subjects import LoadedDocument
 
 
 class EnergySystemReader:
@@ -348,7 +349,7 @@ def run_load_rules(model: EnergySystemFile, document: Mapping[str, Any], file: O
             catalogue family; every refusal from this function is an :class:`~hisim.energy_system.errors.EnergySystemError`.
     """
     with EnergySystemRuleError.wrapping_violations():
-        SetupRuleRegistry.collect().run(RuleStage.LOAD, LoadedDocument(model=model, document=document, file=file), model.setup_kind)
+        SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.LOAD, LoadedDocument(model=model, document=document, file=file), model.setup_kind)
 
 
 def parse_energy_system(source: Union[str, Path]) -> EnergySystemFile:

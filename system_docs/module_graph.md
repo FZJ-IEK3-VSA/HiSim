@@ -25,10 +25,10 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | lpg | `hisim.lpg` (the LoadProfileGenerator service layer: calcspecs, sources (the local pylpg and the backend's service), the profile store, local runs' working directories, seeds, time conversion, result records; no component) | leaves, config, infrastructure, preparation |
 | preparation | `hisim.preparation` (the preparation phase: steps, plan, the calculation's store of prepared series, the unsized view; runs before sizing and before any component exists) | leaves, config, infrastructure |
 | subcomponents | `hisim.subcomponents` | leaves, config, shared_code |
-| component_model | component, dynamic_component, energy_port, part_load, explicit_state_controller, fluid_loops | the foundation, preparation |
+| component_model | component, component_system, dynamic_component, energy_port, evaluation_order, part_load, explicit_state_controller, fluid_loops | the foundation, preparation |
 | components | `hisim.components` | the foundation, component_model, subcomponents, shared_code, lpg, preparation |
 | postprocessing, economics | their packages | leaves, parameters, contracts, infrastructure |
-| simulator | simulator, component_wrapper, evaluation_order, component_trace (the call recorder) | the foundation, component_model, postprocessing, economics, preparation |
+| simulator | simulator, component_wrapper, component_trace (the call recorder) | the foundation, component_model, postprocessing, economics, preparation |
 | setup_rules | `hisim.setup_rules` | the foundation but infrastructure, component_model, postprocessing |
 | energy_system | `hisim.energy_system` | the foundation, component_model, simulator, setup_rules, preparation |
 | cli | cli, cli_*, hisim_main, hisim_with_profiler, project_code_overview_generator | the foundation, component_model, simulator, energy_system, setup_rules, postprocessing, economics |

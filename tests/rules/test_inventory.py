@@ -2,6 +2,7 @@
 
 import pytest
 
+from hisim.energy_system.rules import ALL_RULES
 from hisim.setup_rules.inventory import Inventory, RuleNature
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleCodes, RuleStage
@@ -11,7 +12,7 @@ pytestmark = pytest.mark.base
 
 def test_every_rule_of_the_registry_is_in_the_inventory_and_every_record_in_the_package_is_a_rule() -> None:
     """Catches a moved rule without its record, or a record that says a check moved while the registry lacks it."""
-    registry = SetupRuleRegistry.collect()
+    registry = SetupRuleRegistry.from_catalogue(ALL_RULES)
     rule_ids = {f"{RuleCodes.family_of(rule.__module__)}.{rule.NAME.replace('-', '_')}": rule for rule in registry.rules}
     in_package = {record.rule_id: record for record in Inventory.RECORDS if record.in_package}
 
@@ -19,6 +20,7 @@ def test_every_rule_of_the_registry_is_in_the_inventory_and_every_record_in_the_
     for rule_id, rule in rule_ids.items():
         record = in_package[rule_id]
         assert rule.CODE in record.codes and record.stage == rule.STAGE and record.target == RuleCodes.family_of(rule.__module__), rule_id
+        assert record.lives == f"{rule.__module__.replace('.', '/')}.py:{rule.__name__}", rule_id
 
 
 def test_every_record_names_a_nature_a_time_and_a_place() -> None:

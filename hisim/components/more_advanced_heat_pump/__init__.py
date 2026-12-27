@@ -4,7 +4,8 @@ The compressor's full-load thermal power follows a sourced capacity law relative
 at its rating point, its heating COP a Carnot-efficiency law fitted to the certificate population, and its cooling
 EER a Carnot-efficiency law fitted to the cooling population (:mod:`~.carnot_cop`). The component sizes a constant
 nominal water flow from the rated power and holds its outlet at the set point its space-heating controller sends;
-an electric backup rod inside the machine adds only the lift above the compressor's maximal outlet.
+an electric backup rod inside the machine adds the lift above the compressor's maximal outlet and, while that controller
+releases it, the heat the compressor's capacity falls short of.
 
 The package's modules:
 
@@ -19,7 +20,8 @@ The package's modules:
   (:class:`~.cycling.PartLoadRating`) and the start-up loss one Cdh test cycle implies (:class:`~.cycling.En14825Cycling`).
 - ``backup_rod.py`` -- the backup heating rod (:class:`~.backup_rod.BackupHeatingRod`), one heating circuit's request
   with raised and unraised outlets (:class:`~.backup_rod.RodHeatingCircuit`), and the resulting shared step
-  (:class:`~.backup_rod.RodAssistedHeating`).
+  (:class:`~.backup_rod.RodAssistedHeating`), and the space-heating controller's rule that releases the rod
+  (:func:`~.backup_rod.next_backup_rod_release`).
 - ``defrost.py`` -- the frost on an air/water machine's evaporator and the reverse cycle that melts it
   (:class:`~.defrost.AirSourceDefrost`), the ice state the heat pump saves between steps
   (:class:`~.defrost.DefrostState`) and what one step of defrosting adds to its ports

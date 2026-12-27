@@ -1,25 +1,28 @@
-"""The idealized electric heater: an L1 controller that asks for the building's demand, and a heater that delivers it.
+"""The idealized electric heater: an L1 PI room-thermostat controller, and a lossless heater that delivers its command.
 
-The pair holds a building's indoor temperature at its set points so that the building's own heating demand can be
-measured. The controller decides how much heat the heater delivers -- exactly the building's theoretical demand --
-and the heater, a device without limits or losses, delivers what it is told.
+The pair holds a building's indoor temperature at the room thermostat's effective set points so that the building's
+heating and cooling demand can be measured without relying on ``Building.TheoreticalThermalBuildingDemand``. The
+controller runs :class:`~hisim.subcomponents.pi_thermostat.PiThermostatValve` against the room air temperature and the
+room thermostat's effective band, and commands ``ThermalPowerSetInWatt``; the heater delivers that power without losses.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import ClassVar, List
+import math
+from dataclasses import dataclass, field
+from typing import ClassVar, List, NamedTuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
 
 import hisim.component as cp
 from hisim import loadtypes as lt, utils
-from hisim.component import StatelessComponent
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry
 from hisim.energy_port import EnergyPort
+from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
 
 
 @dataclass_json
@@ -63,17 +66,31 @@ class IdealizedHeaterConfig(ConfigBase):
 @dataclass_json
 @dataclass
 class IdealizedHeaterControllerConfig(ConfigBase):
-    """Configuration of the idealized heater's controller, which has no parameters of its own.
+    """Configuration of the idealized heater's L1 PI room-thermostat controller.
 
-    The controller asks the heater for exactly the building's theoretical demand, so its configuration is only its
-    identity::
+    The named default is :meth:`preset_standard`::
 
         IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController")
+
+    The room band belongs to the house's room thermostat (:class:`hisim.components.room_thermostat.RoomThermostat`).
     """
 
     MAIN_CLASS = "hisim.components.idealized_electric_heater.IdealizedElectricHeaterController"
 
     component_id: ComponentID
+    #: Reference maximum thermal power the controller commands at full opening (for heating or cooling), in W.
+    #: Generous enough (50 kW) to cover residential buildings without saturating while keeping the 2 K PI band sharp.
+    maximum_thermal_power_in_watt: float = field(default=50_000.0, metadata={"unit": lt.Units.WATT})
+    #: Whether the controller also cools outside the heating season against the cooling set point.
+    cooling_enabled: bool = True
+
+    def __post_init__(self) -> None:
+        """Refuse a non-finite or non-positive maximum thermal power."""
+        if not math.isfinite(self.maximum_thermal_power_in_watt) or self.maximum_thermal_power_in_watt <= 0.0:
+            raise ValueError(
+                "IdealizedHeaterControllerConfig.maximum_thermal_power_in_watt must be finite and above 0 W, "
+                f"got {self.maximum_thermal_power_in_watt!r} W."
+            )
 
     @preset
     @classmethod
@@ -89,21 +106,42 @@ class IdealizedHeaterControllerConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
-class IdealizedElectricHeaterController(StatelessComponent, cp.L1ControllerComponent):
-    """L1 controller of the idealized electric heater: it asks the heater for exactly the building's theoretical demand.
+class IdealizedHeaterControllerState(NamedTuple):
+    """The whole memory of the idealized electric heater's controller."""
 
-    The building publishes the heat it needs to stay within its set temperatures (positive for heating, negative for
-    cooling); the controller passes it on as the heater's thermal power set point, ``ThermalPowerSetInWatt``.
+    #: Published direction: 1 heating, -1 cooling, 0 off.
+    state: int
+    #: Continuous opening in ``[0, 1]``.
+    opening: float = 0.0
+    #: Dimensionless heating integral bias committed for the next step.
+    integral_heating: float = 0.0
+    #: Dimensionless cooling integral bias committed for the next step.
+    integral_cooling: float = 0.0
+    #: Within-step bracketed secant solver memory.
+    secant: PiValveSecantMemory = PiValveSecantMemory()
+
+
+class IdealizedElectricHeaterController(
+    ExplicitStateController[IdealizedHeaterControllerState], cp.L1ControllerComponent
+):
+    """L1 PI room-thermostat controller of the idealized electric heater.
+
+    Reads the building's indoor air temperature, the room thermostat's effective heating and cooling set points and
+    the heating curve's season, runs :class:`hisim.subcomponents.pi_thermostat.PiThermostatValve`, and commands the
+    heater's signed thermal power set point ``ThermalPowerSetInWatt`` (positive for heating, negative for cooling).
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
     MODELS_NO_DEVICE: ClassVar[bool] = True
 
     # Inputs
-    TheoreticalThermalBuildingDemand: str = "TheoreticalThermalBuildingDemand"
+    TemperatureIndoorAir: ClassVar[str] = "TemperatureIndoorAir"
+    EffectiveSetHeatingTemperatureInCelsius: ClassVar[str] = "EffectiveSetHeatingTemperatureInCelsius"
+    EffectiveSetCoolingTemperatureInCelsius: ClassVar[str] = "EffectiveSetCoolingTemperatureInCelsius"
+    HeatingSeason: ClassVar[str] = "HeatingSeason"
 
     # Outputs
-    ThermalPowerSetInWatt: str = "ThermalPowerSetInWatt"
+    ThermalPowerSetInWatt: ClassVar[str] = "ThermalPowerSetInWatt"
 
     def __init__(
         self,
@@ -120,14 +158,32 @@ class IdealizedElectricHeaterController(StatelessComponent, cp.L1ControllerCompo
         """
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
+        self.pi_valve = PiThermostatValve()
         super().__init__(
             name=self.get_component_name(),
             my_simulation_parameters=my_simulation_parameters,
             my_config=config,
             my_display_config=my_display_config or DisplayConfig(),
         )
-        self.theoretical_thermal_building_channel: cp.ComponentInput = self.add_input(
-            self.component_name, self.TheoreticalThermalBuildingDemand, lt.LoadTypes.HEATING, lt.Units.WATT, True
+        self.room_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.TemperatureIndoorAir, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
+        )
+        self.effective_set_heating_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name,
+            self.EffectiveSetHeatingTemperatureInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            True,
+        )
+        self.effective_set_cooling_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name,
+            self.EffectiveSetCoolingTemperatureInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            True,
+        )
+        self.heating_season_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.HeatingSeason, lt.LoadTypes.ANY, lt.Units.BINARY, True
         )
         self.thermal_power_set_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -136,12 +192,91 @@ class IdealizedElectricHeaterController(StatelessComponent, cp.L1ControllerCompo
             lt.Units.WATT,
             output_description="The thermal power the heater is to deliver, in W; negative for cooling.",
         )
+        self.add_default_connections(self.get_default_connections_from_building())
+        self.add_default_connections(self.get_default_connections_from_room_thermostat())
+        self.add_default_connections(self.get_default_connections_from_heating_curve())
 
-    def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
-        """Ask the heater for the building's theoretical demand."""
-        stsv.set_output_value(
-            self.thermal_power_set_channel, stsv.get_input_value(self.theoretical_thermal_building_channel)
+    @staticmethod
+    def get_default_connections_from_building() -> List[cp.ComponentConnection]:
+        """Return the default connection of the building's indoor air temperature."""
+        return [
+            cp.ComponentConnection(
+                IdealizedElectricHeaterController.TemperatureIndoorAir, "Building", "TemperatureIndoorAir"
+            )
+        ]
+
+    @staticmethod
+    def get_default_connections_from_room_thermostat() -> List[cp.ComponentConnection]:
+        """Return the default connections of the room thermostat's effective heating and cooling set points."""
+        return [
+            cp.ComponentConnection(
+                IdealizedElectricHeaterController.EffectiveSetHeatingTemperatureInCelsius,
+                "RoomThermostat",
+                "EffectiveSetHeatingTemperatureInCelsius",
+            ),
+            cp.ComponentConnection(
+                IdealizedElectricHeaterController.EffectiveSetCoolingTemperatureInCelsius,
+                "RoomThermostat",
+                "EffectiveSetCoolingTemperatureInCelsius",
+            ),
+        ]
+
+    @staticmethod
+    def get_default_connections_from_heating_curve() -> List[cp.ComponentConnection]:
+        """Return the default connection of the heating curve's heating season."""
+        return [
+            cp.ComponentConnection(
+                IdealizedElectricHeaterController.HeatingSeason, "HeatingCurveController", "HeatingSeason"
+            )
+        ]
+
+    def initial_state(self) -> IdealizedHeaterControllerState:
+        """Return the initial state before step 0: heater off with zero integral."""
+        return IdealizedHeaterControllerState(state=0)
+
+    def i_prepare_simulation(self) -> None:
+        """Prepare the simulation."""
+        pass
+
+    def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
+        """Doublecheck."""
+        pass
+
+    def decide(
+        self,
+        *,
+        timestep: int,
+        stsv: cp.SingleTimeStepValues,
+        state: IdealizedHeaterControllerState,
+    ) -> IdealizedHeaterControllerState:
+        """Compute this pass's direction, opening and next-step integral via the PI room thermostat."""
+        previous_pass = self.state_of_last_free_pass
+        decision = self.pi_valve.decide_step(
+            room_temperature_in_celsius=stsv.get_input_value(self.room_temperature_channel),
+            set_heating_temperature_in_celsius=stsv.get_input_value(self.effective_set_heating_temperature_channel),
+            set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
+            is_heating_season=stsv.get_input_value(self.heating_season_channel) > 0.5,
+            cooling_enabled=self.config.cooling_enabled,
+            integral_heating=state.integral_heating,
+            integral_cooling=state.integral_cooling,
+            previous_state=previous_pass.state,
+            previous_opening=previous_pass.opening,
+            previous_secant=previous_pass.secant,
+            timestep=timestep,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
+        return IdealizedHeaterControllerState(
+            state=decision.state,
+            opening=decision.opening,
+            integral_heating=decision.integral_heating,
+            integral_cooling=decision.integral_cooling,
+            secant=decision.secant,
+        )
+
+    def publish(self, *, stsv: cp.SingleTimeStepValues, state: IdealizedHeaterControllerState) -> None:
+        """Publish the signed thermal power command ``ThermalPowerSetInWatt``."""
+        thermal_power_in_watt = float(state.state) * state.opening * self.config.maximum_thermal_power_in_watt
+        stsv.set_output_value(self.thermal_power_set_channel, thermal_power_in_watt)
 
     def write_to_report(self) -> List[str]:
         """Return the report lines of the controller.

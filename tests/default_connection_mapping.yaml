@@ -158,23 +158,25 @@ static:
   ElectricHeating:
     resistive:
       - [ElectricHeatingController, HeatingMode, HeatingMode]
+      - [ElectricHeatingController, SpaceHeatingPowerShare, SpaceHeatingPowerShare]
       - [ElectricHeatingController, DeltaTemperatureNeededForDHW, DeltaTemperatureNeededForDHW]
-      - [Building, TheoreticalHeatingDemand, TheoreticalHeatingDemand]
-      - [Building, TheoreticalHeatingEnergyDemand, TheoreticalHeatingEnergyDemand]
     'resistive {''with_domestic_hot_water_preparation'': True}':
       - [ElectricHeatingController, HeatingMode, HeatingMode]
+      - [ElectricHeatingController, SpaceHeatingPowerShare, SpaceHeatingPowerShare]
       - [ElectricHeatingController, DeltaTemperatureNeededForDHW, DeltaTemperatureNeededForDHW]
       - [ElectricHeatingController, SupplyTemperatureSetForDHWInCelsius, SupplyTemperatureSetForDHWInCelsius]
-      - [Building, TheoreticalHeatingDemand, TheoreticalHeatingDemand]
-      - [Building, TheoreticalHeatingEnergyDemand, TheoreticalHeatingEnergyDemand]
       - [SimpleDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
       - [SimpleDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowRateReturningDhw]
       - [StratifiedDHWStorage, StepMeanWaterTemperatureToHeatGeneratorInCelsius, WaterInputTemperatureDhw]
       - [StratifiedDHWStorage, WaterMassFlowRateToHeatGenerator, WaterInputMassFlowRateReturningDhw]
   ElectricHeatingController:
     standard:
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
     'standard {''with_domestic_hot_water_preparation'': True}':
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromWarmWaterStorage]
       - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromWarmWaterStorage]
@@ -426,6 +428,12 @@ static:
       - [Weather, DailyAverageOutsideTemperatures, DailyAverageOutsideTemperature]
       - [Weather, PreviousThreeDaysAverageOutsideTemperature, PreviousThreeDaysAverageOutsideTemperature]
       - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
+  IdealizedElectricHeaterController:
+    standard:
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
+      - [RoomThermostat, EffectiveSetCoolingTemperatureInCelsius, EffectiveSetCoolingTemperatureInCelsius]
+      - [HeatingCurveController, HeatingSeason, HeatingSeason]
   L1CHPController:
     gas:
       - [SimpleHotWaterStorage, WaterTemperatureAtStartOfStepInCelsius, HotWaterStorageTemperature]

@@ -402,10 +402,13 @@ def house_with_idealized_electric_heater_for_testing_u_values(
         ),
     )
     my_sim.add_component(my_room_thermostat)
-    # The building reads its room band from a room thermostat and its heating season from a heating curve, which only
-    # serve that here.
-    my_sim.add_component(heating_season_into(my_building, my_weather, my_room_thermostat))
-    my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
+    # The building reads its room band from a room thermostat and its heating season from a heating curve, which also
+    # drive the idealized heater's PI room-thermostat controller.
+    my_heating_curve = heating_season_into(my_building, my_weather, my_room_thermostat)
+    my_sim.add_component(my_heating_curve)
+    my_sim.add_component(
+        controller_between(my_building, my_idealized_electric_heater, my_room_thermostat, my_heating_curve)
+    )
     my_sim.add_component(my_idealized_electric_heater)
     # The electricity of the occupancy and the heater passes a meter: with the weather exempt, no component of this
     # run is undeclared, so the energy balance fails an electricity port no meter reads (owner decision Q-H).

@@ -139,6 +139,10 @@ class ExplicitStateRuns:
     HYDROGEN_CONTROLLERS: ClassVar[Path] = (
         Path(__file__).resolve().parent / "energy_systems" / "hydrogen_controllers.energy_system.yaml"
     )
+    #: A system for the direct-electric PI room-thermostat controllers that no flat recorded energy system names.
+    DIRECT_ELECTRIC_CONTROLLERS: ClassVar[Path] = (
+        Path(__file__).resolve().parent / "energy_systems" / "direct_electric_controllers.energy_system.yaml"
+    )
     #: The system tried first: the reference system of the directory, the smallest that names the boiler controller.
     FIRST_SYSTEM: ClassVar[str] = "gas_boiler_household.energy_system.yaml"
     #: The day: a winter day, on which the heating runs in every hour.
@@ -177,7 +181,11 @@ class ExplicitStateRuns:
             for path in self.ENERGY_SYSTEMS.glob("*.energy_system.yaml")
             if ".grouped." not in path.name and ".composed." not in path.name
         )
-        return [*sorted(paths, key=lambda path: path.name != self.FIRST_SYSTEM), self.HYDROGEN_CONTROLLERS]
+        return [
+            *sorted(paths, key=lambda path: path.name != self.FIRST_SYSTEM),
+            self.HYDROGEN_CONTROLLERS,
+            self.DIRECT_ELECTRIC_CONTROLLERS,
+        ]
 
     def run(self, controller_class: type) -> ControllerRun:
         """Return the run of the controller class, in the first system of :meth:`systems` that names it.

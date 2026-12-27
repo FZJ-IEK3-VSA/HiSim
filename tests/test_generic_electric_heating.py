@@ -12,18 +12,31 @@ The tests construct an :class:`ElectricHeating` instance and call
 matching :class:`pandas.DataFrame`, avoiding the cost of a full simulation.
 """
 
-from typing import List
+import datetime
+from pathlib import Path
+from typing import List, Tuple
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from hisim import hydronics, loadtypes as lt
+from hisim.calculation_scope import CalculationScope
 from hisim.component import ComponentOutput
-from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
+from hisim.components import building, electricity_meter, lpg_household, weather
+from hisim.components.generic_electric_heating import (
+    ElectricHeating,
+    ElectricHeatingConfig,
+    ElectricHeatingController,
+    ElectricHeatingControllerConfig,
+)
 from hisim.config import ComponentID, DisplayConfig, Size, SizingContext
+from hisim.contracts.setup_kind import SetupKind
 from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
+from hisim.simulator import SimulationHooks, Simulator
 from hisim.subcomponents.pumps import ControllerLiftPump
+from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.part_load_rigs import AllInputsRig
 
 # Mark every test in this module as a fast ``base`` test (see pytest.ini).
@@ -240,8 +253,6 @@ def test_electric_heating_display_config_default_instances_are_isolated() -> Non
 
 def test_electric_heating_controller_display_config_default_instances_are_isolated() -> None:
     """The controller default ``my_display_config`` must also be per-instance."""
-    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig
-
     my_simulation_parameters = SimulationParameters.one_day_only(
         year=2021, seconds_per_timestep=_SECONDS_PER_TIMESTEP
     )
@@ -324,50 +335,47 @@ def test_the_idle_hot_water_circuit_supplies_its_return_while_the_rooms_are_heat
         heater,
         {
             ElectricHeating.HeatingMode: HeatingMode.SPACE_HEATING.value,
-            ElectricHeating.TheoreticalHeatingDemand: 3000.0,
-            ElectricHeating.TheoreticalHeatingEnergyDemand: 750.0,
+            ElectricHeating.SpaceHeatingPowerShare: 0.075,
             ElectricHeating.WaterInputTemperatureDhw: 52.5,
             ElectricHeating.SupplyTemperatureSetForDHWInCelsius: 75.0,
         },
     )
     assert outputs[ElectricHeating.WaterOutputDhwTemperature] == 52.5
     assert outputs[ElectricHeating.WaterOutputDhwMassFlowRate] == 0.0
-    assert outputs[ElectricHeating.ThermalOutputShPower] == 3000.0
-    assert outputs[ElectricHeating.ElectricOutputShPower] == 3000.0
+    assert outputs[ElectricHeating.ThermalOutputShPower] == pytest.approx(3000.0, abs=1e-9)
+    assert outputs[ElectricHeating.ElectricOutputShPower] == pytest.approx(3000.0, abs=1e-9)
 
 
 @pytest.mark.base
 @pytest.mark.parametrize(
     (
         "seconds_per_timestep",
-        "demand_in_watt",
-        "demand_in_watt_hour",
+        "power_share",
         "expected_power_in_watt",
         "expected_energy_in_watt_hour",
     ),
     [
-        (3600, 5000.0, 5000.0, 2000.0, 2000.0),  # both demand and step energy above the 2 kW cap
-        (3600, 3000.0, 1500.0, 2000.0, 1500.0),  # power capped, the building's step energy already below the cap
-        (3600, 1500.0, 1500.0, 1500.0, 1500.0),  # below the cap: the full demand is delivered
-        (900, 3000.0, 750.0, 2000.0, 500.0),  # the 900 s energy cap: 2 kW over 900 s is 500 Wh
+        (3600, 1.0, 2000.0, 2000.0),  # full share delivers maximal electric power
+        (3600, 0.75, 1500.0, 1500.0),  # partial share scales linearly
+        (3600, 0.0, 0.0, 0.0),  # zero share delivers nothing
+        (900, 1.0, 2000.0, 500.0),  # 900 s step energy: 2 kW over 900 s is 500 Wh
+        (60, 0.5, 1000.0, 1000.0 / 60.0),  # 60 s step energy: 1 kW over 60 s
     ],
 )
-def test_space_heating_only_steps_are_capped_at_the_maximum_electric_power(
+def test_space_heating_only_steps_scale_with_power_share_up_to_maximum_electric_power(
     seconds_per_timestep: int,
-    demand_in_watt: float,
-    demand_in_watt_hour: float,
+    power_share: float,
     expected_power_in_watt: float,
     expected_energy_in_watt_hour: float,
 ) -> None:
-    """Catches a space-heating-only step that follows the building demand past the appliance's electric limit."""
+    """Catches space-heating delivery that ignores SpaceHeatingPowerShare or scales step energy wrong."""
     heater = _make_electric_heating(seconds_per_timestep=seconds_per_timestep)
     heater.config.maximum_electric_power_w = 2000.0
     outputs = AllInputsRig.step_once(
         heater,
         {
             ElectricHeating.HeatingMode: HeatingMode.SPACE_HEATING.value,
-            ElectricHeating.TheoreticalHeatingDemand: demand_in_watt,
-            ElectricHeating.TheoreticalHeatingEnergyDemand: demand_in_watt_hour,
+            ElectricHeating.SpaceHeatingPowerShare: power_share,
             ElectricHeating.WaterInputTemperatureDhw: 52.5,
             ElectricHeating.SupplyTemperatureSetForDHWInCelsius: 75.0,
         },
@@ -376,6 +384,23 @@ def test_space_heating_only_steps_are_capped_at_the_maximum_electric_power(
     assert outputs[ElectricHeating.ThermalOutputShEnergy] == pytest.approx(expected_energy_in_watt_hour, abs=1e-9)
     assert outputs[ElectricHeating.ElectricOutputShPower] == pytest.approx(expected_power_in_watt, abs=1e-9)
     assert outputs[ElectricHeating.ElectricOutputShEnergy] == pytest.approx(expected_energy_in_watt_hour, abs=1e-9)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("invalid_share", [-0.1, 1.01, float("nan"), float("inf")])
+def test_space_heating_refuses_invalid_power_share(invalid_share: float) -> None:
+    """Refuses a power share outside [0, 1] or non-finite rather than silently clamping or propagating NaN."""
+    heater = _make_electric_heating()
+    with pytest.raises(ValueError, match="SpaceHeatingPowerShare"):
+        AllInputsRig.step_once(
+            heater,
+            {
+                ElectricHeating.HeatingMode: HeatingMode.SPACE_HEATING.value,
+                ElectricHeating.SpaceHeatingPowerShare: invalid_share,
+                ElectricHeating.WaterInputTemperatureDhw: 52.5,
+                ElectricHeating.SupplyTemperatureSetForDHWInCelsius: 75.0,
+            },
+        )
 
 
 @pytest.mark.base
@@ -426,18 +451,13 @@ def test_parallel_steps_leave_the_hot_water_power_to_space_heating(
     """Parallel mode caps space heating at the maximum minus the 500 W hot-water circuit."""
     heater = _make_electric_heating(seconds_per_timestep=seconds_per_timestep)
     heater.config.maximum_electric_power_w = 2000.0
-    demand_in_watt_hour = 3000.0
     expected_power_in_watt = 1500.0
-    expected_energy_in_watt_hour = min(
-        demand_in_watt_hour,
-        expected_power_in_watt * seconds_per_timestep / 3600.0,
-    )
+    expected_energy_in_watt_hour = expected_power_in_watt * seconds_per_timestep / 3600.0
     outputs = AllInputsRig.step_once(
         heater,
         {
             ElectricHeating.HeatingMode: HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL.value,
-            ElectricHeating.TheoreticalHeatingDemand: 3000.0,
-            ElectricHeating.TheoreticalHeatingEnergyDemand: demand_in_watt_hour,
+            ElectricHeating.SpaceHeatingPowerShare: 1.0,
             ElectricHeating.DeltaTemperatureNeededForDHW: 25.0,
             ElectricHeating.WaterInputTemperatureDhw: 50.0,
             ElectricHeating.SupplyTemperatureSetForDHWInCelsius: 75.0,
@@ -465,8 +485,7 @@ def test_parallel_step_refuses_hot_water_power_that_takes_the_whole_maximum() ->
             heater,
             {
                 ElectricHeating.HeatingMode: HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL.value,
-                ElectricHeating.TheoreticalHeatingDemand: 3000.0,
-                ElectricHeating.TheoreticalHeatingEnergyDemand: 750.0,
+                ElectricHeating.SpaceHeatingPowerShare: 1.0,
                 ElectricHeating.DeltaTemperatureNeededForDHW: 100.0,
                 ElectricHeating.WaterInputTemperatureDhw: 50.0,
                 ElectricHeating.SupplyTemperatureSetForDHWInCelsius: 200.0,
@@ -477,13 +496,18 @@ def test_parallel_step_refuses_hot_water_power_that_takes_the_whole_maximum() ->
 @pytest.mark.base
 def test_the_controller_states_its_hot_water_set_temperature() -> None:
     """A controller that published another set temperature than it charges to would cap the heater elsewhere."""
-    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
-
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     controller = ElectricHeatingController(
         SimulationParameters.one_day_only(year=2021, seconds_per_timestep=_SECONDS_PER_TIMESTEP), config
     )
-    outputs = AllInputsRig.step_once(controller, {ElectricHeatingController.HeatingSeason: 0.0})
+    outputs = AllInputsRig.step_once(
+        controller,
+        {
+            ElectricHeatingController.HeatingSeason: 0.0,
+            ElectricHeatingController.TemperatureIndoorAir: 20.0,
+            ElectricHeatingController.EffectiveSetHeatingTemperatureInCelsius: 20.0,
+        },
+    )
     assert outputs[ElectricHeatingController.SupplyTemperatureSetForDHWInCelsius] == (
         60.0 + config.hysteresis_water_temperature_offset
     )
@@ -491,24 +515,24 @@ def test_the_controller_states_its_hot_water_set_temperature() -> None:
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("heating_season", "tank_temperature_in_celsius", "expected_mode"),
+    ("heating_season", "tank_temperature_in_celsius", "room_temperature_in_celsius", "expected_mode", "expect_positive_share"),
     [
-        (1.0, 40.0, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL),
-        (0.0, 40.0, HeatingMode.DOMESTIC_HOT_WATER),  # out of the season the cold tank is charged, the rooms are not
-        (1.0, 70.0, HeatingMode.SPACE_HEATING),
-        (0.0, 70.0, HeatingMode.OFF),
+        (1.0, 40.0, 19.0, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL, True),
+        (0.0, 40.0, 19.0, HeatingMode.DOMESTIC_HOT_WATER, False),  # out of season: cold tank charged, rooms not
+        (1.0, 70.0, 19.0, HeatingMode.SPACE_HEATING, True),
+        (1.0, 70.0, 22.0, HeatingMode.OFF, False),  # warm room above PI band: no heating even in heating season
+        (1.0, 40.0, 22.0, HeatingMode.DOMESTIC_HOT_WATER, False),  # warm room + cold tank: DHW only
+        (0.0, 70.0, 19.0, HeatingMode.OFF, False),
     ],
 )
 def test_the_controller_heats_the_rooms_only_in_the_heating_season_the_curve_publishes(
-    heating_season: float, tank_temperature_in_celsius: float, expected_mode: HeatingMode
+    heating_season: float,
+    tank_temperature_in_celsius: float,
+    room_temperature_in_celsius: float,
+    expected_mode: HeatingMode,
+    expect_positive_share: bool,
 ) -> None:
-    """Catches a controller that ignores the heating curve's season: rooms heated in summer, or not in winter.
-
-    The controller of the electric twin prepares hot water and may serve both circuits at once; it is stepped from its
-    initial mode with the season and the tank temperature, and its operating mode is read.
-    """
-    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
-
+    """Catches a controller that ignores the heating season or the room thermostat PI band."""
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     config.with_domestic_hot_water_preparation = True
     config.parallel_space_heating_and_dhw_option = True
@@ -519,10 +543,16 @@ def test_the_controller_heats_the_rooms_only_in_the_heating_season_the_curve_pub
         controller,
         {
             ElectricHeatingController.HeatingSeason: heating_season,
+            ElectricHeatingController.TemperatureIndoorAir: room_temperature_in_celsius,
+            ElectricHeatingController.EffectiveSetHeatingTemperatureInCelsius: 20.0,
             ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage: tank_temperature_in_celsius,
         },
     )
     assert HeatingMode(outputs[ElectricHeatingController.OperatingMode]) is expected_mode
+    if expect_positive_share:
+        assert outputs[ElectricHeatingController.SpaceHeatingPowerShare] > 0.0
+    else:
+        assert outputs[ElectricHeatingController.SpaceHeatingPowerShare] == 0.0
 
 
 @pytest.mark.base
@@ -533,8 +563,6 @@ def test_the_controller_commits_the_mode_it_held_after_a_forced_pass() -> None:
     controller on every pass and saving that instead would commit a different mode than the output shows, and the
     next step would ignore the running hot-water charge.
     """
-    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
-
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     config.with_domestic_hot_water_preparation = True
     controller = ElectricHeatingController(
@@ -543,6 +571,8 @@ def test_the_controller_commits_the_mode_it_held_after_a_forced_pass() -> None:
     stsv, fakes = AllInputsRig.build(controller)
     step_values = {
         ElectricHeatingController.HeatingSeason: 0.0,
+        ElectricHeatingController.TemperatureIndoorAir: 20.0,
+        ElectricHeatingController.EffectiveSetHeatingTemperatureInCelsius: 20.0,
         ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage: 40.0,
     }
     controller.i_save_state()
@@ -552,8 +582,9 @@ def test_the_controller_commits_the_mode_it_held_after_a_forced_pass() -> None:
     controller.i_restore_state()
     forced = AllInputsRig.step(controller, stsv, fakes, step_values, force_convergence=True)
     assert forced[ElectricHeatingController.OperatingMode] == unforced[ElectricHeatingController.OperatingMode]
+    assert forced[ElectricHeatingController.SpaceHeatingPowerShare] == unforced[ElectricHeatingController.SpaceHeatingPowerShare]
     controller.i_save_state()
-    assert controller.previous_controller_mode is HeatingMode.DOMESTIC_HOT_WATER
+    assert controller.state_at_step_start.mode is HeatingMode.DOMESTIC_HOT_WATER
     controller.i_restore_state()
     step_values[ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage] = 50.0
     next_step = AllInputsRig.step(controller, stsv, fakes, step_values)
@@ -568,8 +599,6 @@ def test_the_controller_decides_every_pass_from_the_start_of_step_mode() -> None
     must end the charge decision because the start-of-step mode was OFF; deciding from the first pass's mode would
     keep charging to 60 °C.
     """
-    from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig  # pylint: disable=import-outside-toplevel  # only here
-
     config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
     config.with_domestic_hot_water_preparation = True
     controller = ElectricHeatingController(
@@ -578,6 +607,8 @@ def test_the_controller_decides_every_pass_from_the_start_of_step_mode() -> None
     stsv, fakes = AllInputsRig.build(controller)
     step_values = {
         ElectricHeatingController.HeatingSeason: 0.0,
+        ElectricHeatingController.TemperatureIndoorAir: 20.0,
+        ElectricHeatingController.EffectiveSetHeatingTemperatureInCelsius: 20.0,
         ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage: 40.0,
     }
     controller.i_save_state()
@@ -587,4 +618,132 @@ def test_the_controller_decides_every_pass_from_the_start_of_step_mode() -> None
     step_values[ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage] = 50.0
     second_pass = AllInputsRig.step(controller, stsv, fakes, step_values)
     assert HeatingMode(second_pass[ElectricHeatingController.OperatingMode]) is HeatingMode.OFF
-    assert controller.previous_controller_mode is HeatingMode.OFF
+    assert controller.state_at_step_start.mode is HeatingMode.OFF
+
+
+@pytest.mark.base
+def test_the_controller_tracks_effective_set_point_shifts_and_integral_bias() -> None:
+    """Effective set-point raises (EMS surplus) and integral bias drive SpaceHeatingPowerShare smoothly."""
+    config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
+    controller = ElectricHeatingController(
+        SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900), config
+    )
+    stsv, fakes = AllInputsRig.build(controller)
+    # Cold room at 19.5 °C vs 20.0 °C set point: PI target is 0.75, integral grows each committed step.
+    inputs = {
+        ElectricHeatingController.HeatingSeason: 1.0,
+        ElectricHeatingController.TemperatureIndoorAir: 19.5,
+        ElectricHeatingController.EffectiveSetHeatingTemperatureInCelsius: 20.0,
+    }
+    shares: List[float] = []
+    for timestep in range(4):
+        controller.i_save_state()
+        controller.i_restore_state()
+        out = AllInputsRig.step(controller, stsv, fakes, inputs, timestep=timestep)
+        shares.append(out[ElectricHeatingController.SpaceHeatingPowerShare])
+    assert shares[-1] > shares[0] > 0.0
+    assert controller.state_of_last_free_pass.integral_heating > 0.0
+
+    # Raising effective set point to 22.0 °C while room is 20.5 °C activates heating even above 20 °C.
+    controller.i_save_state()
+    controller.i_restore_state()
+    raised = AllInputsRig.step(
+        controller,
+        stsv,
+        fakes,
+        {
+            ElectricHeatingController.HeatingSeason: 1.0,
+            ElectricHeatingController.TemperatureIndoorAir: 20.5,
+            ElectricHeatingController.EffectiveSetHeatingTemperatureInCelsius: 22.0,
+        },
+        timestep=4,
+    )
+    assert raised[ElectricHeatingController.SpaceHeatingPowerShare] > 0.0
+    assert HeatingMode(raised[ElectricHeatingController.OperatingMode]) is HeatingMode.SPACE_HEATING
+
+
+@pytest.mark.base
+def test_electric_heating_has_no_building_theoretical_demand_inputs() -> None:
+    """Guard against re-introducing Building theoretical demand inputs on ElectricHeating (4g9e / D8)."""
+    heater = _make_electric_heating()
+    input_names = {channel.field_name for channel in heater.inputs}
+    assert "TheoreticalHeatingDemand" not in input_names
+    assert "TheoreticalHeatingEnergyDemand" not in input_names
+    assert ElectricHeating.SpaceHeatingPowerShare in input_names
+    assert "Building" not in heater.default_connections
+
+
+def _run_direct_electric_winter_day(tmp_path: Path, seconds_per_timestep: int) -> Tuple[float, float, float]:
+    """Run ElectricHeating + ElectricHeatingController with Building for one winter day."""
+    result_dir = tmp_path / f"electric_{seconds_per_timestep}"
+    params = SimulationParameters(
+        start_date=datetime.datetime(2021, 1, 1),
+        end_date=datetime.datetime(2021, 1, 2),
+        seconds_per_timestep=seconds_per_timestep,
+    )
+    params.result_directory = str(result_dir)
+    my_sim = Simulator(
+        module_directory=str(tmp_path),
+        my_simulation_parameters=params,
+        module_filename=f"direct_electric_{seconds_per_timestep}",
+        hooks=SimulationHooks.unchecked(),
+    )
+    my_sim.declare_setup_kind(SetupKind.DEMO)
+    my_sim.set_simulation_parameters(params)
+
+    my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
+    my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=params)
+    my_building_config = building.BuildingConfig.preset_german_single_family_home("Building").resolve(
+        SizingContext(
+            heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius
+        )
+    )
+    my_building = building.Building(config=my_building_config, my_simulation_parameters=params)
+    my_occupancy = lpg_household.LpgHousehold(
+        config=lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household"),
+        my_simulation_parameters=params,
+    )
+    my_room_thermostat = room_thermostat_into(my_building)
+    my_curve = heating_season_into(my_building, my_weather, my_room_thermostat)
+    my_controller = ElectricHeatingController(
+        my_simulation_parameters=params,
+        config=ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController"),
+    )
+    heater_config = ElectricHeatingConfig.preset_resistive("ElectricHeating").resolve(
+        SizingContext(heating_load_in_watt=my_building.model_parameters.max_thermal_building_demand_in_watt)
+    )
+    my_heater = ElectricHeating(my_simulation_parameters=params, config=heater_config)
+    my_meter = electricity_meter.ElectricityMeter(
+        my_simulation_parameters=params,
+        config=electricity_meter.ElectricityMeterConfig.preset_standard("ElectricityMeter"),
+    )
+
+    my_building.connect_only_predefined_connections(my_weather, my_occupancy, my_heater)
+    my_controller.connect_only_predefined_connections(my_building, my_room_thermostat, my_curve)
+    my_heater.connect_only_predefined_connections(my_controller)
+    for component in (my_weather, my_occupancy, my_building, my_room_thermostat, my_curve, my_controller, my_heater):
+        my_sim.add_component(component)
+    my_sim.add_component(my_meter, connect_automatically=True)
+
+    with CalculationScope.open(label=f"electric_{seconds_per_timestep}", run_directory=str(result_dir)):
+        my_sim.run_all_timesteps()
+
+    df = my_sim.results_data_frame
+    dt_h = seconds_per_timestep / 3600.0
+    sh_kwh = float(df["ElectricHeating - ElectricOutputShPower [Electricity - W]"].sum() * dt_h / 1000.0)
+    t_air = df["Building - TemperatureIndoorAir [Temperature - °C]"].to_numpy(dtype=float)
+    return sh_kwh, float(np.mean(t_air)), float(np.min(t_air))
+
+
+@pytest.mark.base
+def test_direct_electric_heating_holds_room_temperature_and_agrees_between_60s_and_900s(tmp_path: Path) -> None:
+    """Closed-loop PI room-thermostat control holds 20 °C and agrees within 1% between 60 s and 900 s."""
+    sh_900, mean_900, min_900 = _run_direct_electric_winter_day(tmp_path, 900)
+    sh_60, mean_60, min_60 = _run_direct_electric_winter_day(tmp_path, 60)
+
+    assert sh_900 > 50.0
+    assert abs(sh_900 - sh_60) / sh_60 < 0.01
+    assert abs(mean_900 - 20.0) < 0.1
+    assert abs(mean_60 - 20.0) < 0.1
+    assert min_900 >= 19.5
+    assert min_60 >= 19.5

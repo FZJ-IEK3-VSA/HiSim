@@ -4782,7 +4782,14 @@
               "config": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {}
+                "properties": {
+                  "maximum_thermal_power_in_watt": {
+                    "type": "number"
+                  },
+                  "cooling_enabled": {
+                    "type": "boolean"
+                  }
+                }
               },
               "sizing_sources": {
                 "$ref": "#/$defs/sizing_sources",

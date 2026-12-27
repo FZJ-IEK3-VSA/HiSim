@@ -14,7 +14,7 @@ from hisim.components import building, electricity_meter, idealized_electric_hea
 from hisim.config import ComponentID, SizingContext
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulator import SimulationParameters
-from tests.heating_season_rig import room_thermostat_into
+from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
 __authors__ = "Vitor Hugo Bellotto Zago, Noah Pflugradt"
@@ -188,6 +188,8 @@ def test_house_with_idealized_electric_heater_for_testing_heating_demand(
         ),
     )
 
+    my_heating_curve = heating_season_into(my_building, my_weather, my_room_thermostat)
+
     # =========================================================================================================================================================
     # Add Components to Simulator and run all timesteps
 
@@ -195,7 +197,10 @@ def test_house_with_idealized_electric_heater_for_testing_heating_demand(
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
     my_sim.add_component(my_room_thermostat)
-    my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
+    my_sim.add_component(my_heating_curve)
+    my_sim.add_component(
+        controller_between(my_building, my_idealized_electric_heater, my_room_thermostat, my_heating_curve)
+    )
     my_sim.add_component(my_idealized_electric_heater)
     # The electricity of the occupancy and the heater passes a meter: with the weather exempt, no component of this
     # run is undeclared, so the energy balance fails an electricity port no meter reads (owner decision Q-H).

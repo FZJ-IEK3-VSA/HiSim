@@ -147,9 +147,12 @@ def _build_system(
     # serve that here.
     my_room_thermostat = room_thermostat_into(my_building)
     my_sim.add_component(my_room_thermostat)
-    my_sim.add_component(heating_season_into(my_building, my_weather, my_room_thermostat))
+    my_heating_curve = heating_season_into(my_building, my_weather, my_room_thermostat)
+    my_sim.add_component(my_heating_curve)
 
-    my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
+    my_sim.add_component(
+        controller_between(my_building, my_idealized_electric_heater, my_room_thermostat, my_heating_curve)
+    )
     my_sim.add_component(my_idealized_electric_heater)
     my_sim.add_component(my_electricity_meter)
 

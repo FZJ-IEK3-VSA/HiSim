@@ -1,30 +1,27 @@
 """Dispatcher for the publication-quality Matplotlib system overview chart pack.
 
 Each registered chart generator is invoked independently against an
-:class:`OverviewChartContext`. Missing sensors or components cause a chart to skip
-gracefully with an explanatory reason rather than raising, so partial systems and
-short simulation windows never fail post-processing.
+:class:`OverviewChartContext`. A chart whose components are absent or whose window is too
+short is left out, and the log says why. A chart that fails is logged as an error with its
+traceback; it does not take the other charts or the rest of the run with it.
 """
 
 from __future__ import annotations
 
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Final, List, Mapping, Optional, Sequence, Tuple
-
-import pandas as pd
+from typing import Any, Callable, Dict, Final, List, Tuple
 
 from hisim import log
 from hisim.postprocessing.overview_charts import duration_duck, hp_operating_map, sync_carpets
 from hisim.postprocessing.overview_charts.common import (
     DEFAULT_DPI,
-    DEFAULT_FORMATS,
     OVERVIEW_SUBDIR,
     OverviewChartContext,
     OverviewChartResult,
     OverviewPackResult,
-    ensure_datetime_index,
-    load_lifecycle_jsons,
+    design_supply_temp_in_celsius,
 )
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 
@@ -49,75 +46,42 @@ CHART_REGISTRY: Final[Tuple[ChartSpec, ...]] = (
 
 def generate_overview_charts(context: OverviewChartContext) -> OverviewPackResult:
     """Run all registered overview chart generators and return their outcomes."""
-    normalized_context = OverviewChartContext(
-        results=ensure_datetime_index(context.results),
-        output_dir=context.output_dir,
-        formats=context.formats,
-        dpi=context.dpi,
-        lifecycle_costs=context.lifecycle_costs,
-        component_costs=context.component_costs,
-        metadata=context.metadata,
-    )
     outcomes: List[OverviewChartResult] = []
     for spec in CHART_REGISTRY:
         try:
-            outcome = spec.generator(normalized_context)
+            outcome = spec.generator(context)
         except Exception as err:  # pylint: disable=broad-except
-            log.warning(f"Overview chart '{spec.chart_id}' failed and was skipped: {err}")
-            outcome = OverviewChartResult(chart_id=spec.chart_id, stem=spec.stem, skipped_reason=str(err))
+            reason = f"it failed with {type(err).__name__}: {err}"
+            log.error(f"The overview chart '{spec.chart_id}' failed.\n{traceback.format_exc()}")
+            outcome = OverviewChartResult(chart_id=spec.chart_id, stem=spec.stem, skipped_reason=reason)
         if outcome.rendered:
             log.information(f"Generated overview chart '{spec.chart_id}' ({len(outcome.paths)} file(s)).")
         else:
-            log.debug(f"Skipped overview chart '{spec.chart_id}': {outcome.skipped_reason}")
+            log.information(f"Left out overview chart '{spec.chart_id}': {outcome.skipped_reason}")
         outcomes.append(outcome)
-    return OverviewPackResult(output_dir=normalized_context.output_dir, results=tuple(outcomes))
+    return OverviewPackResult(output_dir=context.output_dir, results=tuple(outcomes))
 
 
-def generate_overview_charts_from_ppdt(
-    ppdt: PostProcessingDataTransfer,
-    *,
-    formats: Sequence[str] = DEFAULT_FORMATS,
-    dpi: int = DEFAULT_DPI,
-) -> OverviewPackResult:
-    """Generate the overview chart pack from a finished run's ``PostProcessingDataTransfer``."""
-    result_dir = Path(ppdt.simulation_parameters.result_directory)
-    lifecycle_costs, component_costs = load_lifecycle_jsons(result_dir)
-    metadata: Mapping[str, object] = {
-        "seconds_per_timestep": ppdt.simulation_parameters.seconds_per_timestep,
-        "year": ppdt.simulation_parameters.year,
-        "country": getattr(ppdt.simulation_parameters, "country", "DE"),
-    }
+def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> OverviewPackResult:
+    """Draw the overview charts of a finished run into its result directory, in the figure format of the run.
+
+    The lifecycle costs are not among the inputs: the cost engine runs after the post-processing.
+
+    Args:
+        ppdt: The results, parameters and components of the run.
+
+    Returns:
+        What became of each chart.
+    """
+    metadata: Dict[str, Any] = {}
+    design_supply = design_supply_temp_in_celsius(ppdt.run_record.components)
+    if design_supply is not None:
+        metadata["design_supply_temp_in_celsius"] = design_supply
     context = OverviewChartContext(
         results=ppdt.results,
-        output_dir=result_dir / OVERVIEW_SUBDIR,
-        formats=tuple(formats),
-        dpi=dpi,
-        lifecycle_costs=lifecycle_costs,
-        component_costs=component_costs,
+        output_dir=Path(ppdt.simulation_parameters.result_directory) / OVERVIEW_SUBDIR,
+        formats=(ppdt.simulation_parameters.figure_format.value.lstrip("."),),
+        dpi=DEFAULT_DPI,
         metadata=metadata,
-    )
-    return generate_overview_charts(context)
-
-
-def generate_overview_charts_from_directory(
-    results_dir: Path,
-    *,
-    output_dir: Optional[Path] = None,
-    csv_path: Optional[Path] = None,
-    formats: Sequence[str] = DEFAULT_FORMATS,
-    dpi: int = DEFAULT_DPI,
-) -> OverviewPackResult:
-    """Generate the overview chart pack directly from a completed simulation results directory."""
-    resolved_csv = csv_path if csv_path is not None else results_dir / "all_results.csv"
-    df = pd.read_csv(resolved_csv, index_col=0) if resolved_csv.is_file() else pd.DataFrame()
-    lifecycle_costs, component_costs = load_lifecycle_jsons(results_dir)
-    target_dir = output_dir if output_dir is not None else results_dir / OVERVIEW_SUBDIR
-    context = OverviewChartContext(
-        results=ensure_datetime_index(df),
-        output_dir=target_dir,
-        formats=tuple(formats),
-        dpi=dpi,
-        lifecycle_costs=lifecycle_costs,
-        component_costs=component_costs,
     )
     return generate_overview_charts(context)

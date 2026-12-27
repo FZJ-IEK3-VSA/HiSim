@@ -137,7 +137,7 @@ def test_water_density_is_the_storages_value_at_40_degrees() -> None:
             installation_location=lt.InstallationLocation.UNHEATED_SPACE,
         ),
     )
-    assert buffer.density_water_at_40_degree_celsius_in_kg_per_liter == Water.DENSITY_KG_PER_LITER
+    assert buffer.heat_capacity_in_joule_per_kelvin == pytest.approx(500.0 * 0.992 * Water.SPECIFIC_HEAT_J_PER_KG_K)
     water = PhysicsConfig.get_properties_for_energy_carrier(lt.LoadTypes.WATER)
     assert water.density_in_kg_per_m3 == Water.DENSITY_KG_PER_M3
 

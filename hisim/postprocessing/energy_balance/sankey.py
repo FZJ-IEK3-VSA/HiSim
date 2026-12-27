@@ -366,14 +366,12 @@ class SankeyDiagram:
     )
     #: The name of the explicit multi-carrier mobility view, beside the pure per-carrier filters.
     MOBILITY: ClassVar[str] = "mobility"
-    #: The carriers that only cars and their batteries give or take.
-    MOBILITY_CARRIERS: ClassVar[FrozenSet[str]] = frozenset(
-        {
-            lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY.value,
-            lt.EnergyBalanceCarrier.VEHICLE_DIESEL.value,
-            lt.EnergyBalanceCarrier.DRIVING.value,
-        }
+    #: The carriers a car runs on.
+    VEHICLE_CARRIERS: ClassVar[FrozenSet[str]] = frozenset(
+        {lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY.value, lt.EnergyBalanceCarrier.VEHICLE_DIESEL.value}
     )
+    #: The carriers that only cars and their batteries give or take.
+    MOBILITY_CARRIERS: ClassVar[FrozenSet[str]] = VEHICLE_CARRIERS | {lt.EnergyBalanceCarrier.DRIVING.value}
 
     @classmethod
     def link_colour(cls, carrier: Optional[str]) -> str:

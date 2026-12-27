@@ -86,7 +86,7 @@ component whose class inherits none or more than one.
    other pass. A component that returned early after its restore would keep its outputs but lose the state of the step.
    Written exceptions, agreed with the owner on 2026-12-27: above `part_load_above_seconds` the `HeatDistribution`
    rescales the part-load ratio its controller requests with its own result of the pass before
-   (`PartLoadCommand.requested_ratio_for_draw`), which keeps the buffer at its lowest temperature while the valve still
+   (`PartLoadCommand.draw_budget_in_watt`), which keeps the buffer at its lowest temperature while the valve still
    moves and leaves a settled step unchanged; and the classes listed in `tests/test_component_iteration_safety.py` carry
    something from pass to pass, each with a task that looks for a way without it. No new class joins them without the
    owner's agreement.

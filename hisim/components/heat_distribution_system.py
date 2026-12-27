@@ -641,14 +641,13 @@ class HeatDistribution(cp.PhysicsComponent):
             requested_ratio_input_name=self.RequestedPartLoadRatio,
             actual_ratio_output_name=self.ActualPartLoadRatio,
             device_description="the heat distribution system's circuit",
-            inlet_temperature_channel=self.water_temperature_inlet_channel,
         )
 
         self.add_default_connections(self.get_default_connections_from_heat_distribution_controller())
         self.add_default_connections(self.get_default_connections_from_building())
         self.add_default_connections(self.get_default_connections_from_district_heating())
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
-        self.add_default_connections(self.get_default_connections_from_stratified_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
 
     def get_default_connections_from_heat_distribution_controller(
         self,
@@ -670,16 +669,13 @@ class HeatDistribution(cp.PhysicsComponent):
             cp.ComponentConnection(HeatDistribution.ResidenceTemperatureIndoorAir, "Building", "TemperatureIndoorAirAtStartOfStepInCelsius")
         ]
 
-    def get_default_connections_from_simple_hot_water_storage(self, hws_classname: str = "SimpleHotWaterStorage") -> List[cp.ComponentConnection]:
+    def get_default_connections_from_simple_hot_water_storage(self, storage_classname: str = "SimpleHotWaterStorage") -> List[cp.ComponentConnection]:
         """Get space-heating buffer default connections (supply temperature and passed-through flow)."""
         return [
-            cp.ComponentConnection(HeatDistribution.WaterTemperatureInput, hws_classname, "WaterTemperatureToHeatDistribution"),
-            cp.ComponentConnection(HeatDistribution.WaterMassFlowInput, hws_classname, "WaterMassFlowRateToHeatDistributionSystem"),
+            cp.ComponentConnection(HeatDistribution.WaterTemperatureInput, storage_classname, "WaterTemperatureToHeatDistribution"),
+            # the circuit's own flow, passed back by the buffer: the distribution loop's fourth wire
+            cp.ComponentConnection(HeatDistribution.WaterMassFlowInput, storage_classname, "WaterMassFlowRateToHeatDistributionSystem"),
         ]
-
-    def get_default_connections_from_stratified_hot_water_storage(self) -> List[cp.ComponentConnection]:
-        """Get stratified space-heating buffer default connections."""
-        return self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage")
 
     def get_default_connections_from_district_heating(
         self,
@@ -802,7 +798,10 @@ class HeatDistribution(cp.PhysicsComponent):
         unchanged and delivers no heat. Behind a buffer the
         circuit runs the requested ratio, the fraction of the step its controller commands (``RequestedPartLoadRatio``):
         it publishes that fraction of the drawn flow and reports the actual ratio, the fraction it ran
-        (``ActualPartLoadRatio``). For the rest of the step the water stands in the pipes and gives heat to a colder room
+        (``ActualPartLoadRatio``). While the buffer is held at its floor and the valve still moves between passes, it runs
+        the fraction that draws the heat the controller allows instead
+        (:meth:`hisim.part_load.PartLoadCommand.draw_budget_in_watt`). For the rest of the step the water stands in the
+        pipes and gives heat to a colder room
         (:meth:`hisim.components.pipe_water_node.PipeWaterNode.advance_part_of_a_step`).
 
         Raises:
@@ -897,17 +896,16 @@ class HeatDistribution(cp.PhysicsComponent):
         pipe_t0_c = self.previous_state.pipe_water_temperature_in_celsius
         actual_ratio = 1.0 if mass_flow_drawn_in_kg_per_second > 0 else 0.0
         if self.pump is not None and mass_flow_drawn_in_kg_per_second > 0:
-            # the circuit runs the requested ratio its controller commands, 1 unless the controller reads a buffer; if
-            # the valve moved on a buffer floor, the ratio that draws what the controller allows
+            # the requested ratio, 1 unless the controller reads a buffer; or with the buffer at its floor and a moved valve the
+            # one that draws what the controller allows; until the outputs are set below they hold the previous pass
             actual_ratio = self.part_load_command.requested_ratio(stsv)
-            draw_budget_in_watt: Optional[float] = None
-            if actual_ratio < 1.0:
-                draw_budget_in_watt = self.part_load_command.draw_budget_in_watt(
-                    stsv,
-                    previous_draw_in_watt=self.draw_of_the_previous_pass_in_watt(stsv),
-                    inlet_temperature_in_celsius=water_temperature_input_in_celsius,
-                    force_convergence=force_convergence,
-                )
+            draw_budget_in_watt = self.part_load_command.draw_budget_in_watt(
+                stsv,
+                previous_draw_in_watt=self.draw_of_the_previous_pass_in_watt(stsv),
+                inlet_temperature_in_celsius=water_temperature_input_in_celsius,
+                previous_inlet_temperature_in_celsius=stsv.get_output_value(self.water_temperature_inlet_channel),
+                force_convergence=force_convergence,
+            )
             if draw_budget_in_watt is not None:
                 actual_ratio = self.pipe_water_node.running_fraction_for_draw(
                     draw_w=draw_budget_in_watt,
@@ -963,13 +961,12 @@ class HeatDistribution(cp.PhysicsComponent):
             stsv: The step's values, which still hold what the circuit published in the previous pass.
 
         Returns:
-            The mean draw over the step, in W; 0 before the circuit's outputs have their places in the step's values.
+            The mean draw over the step, in W.
         """
-        outputs = (self.water_mass_flow_channel, self.water_temperature_inlet_channel, self.water_temperature_outlet_channel)
-        flow, inlet, outlet = (channel.global_index for channel in outputs)
-        if min(flow, inlet, outlet) < 0:
-            return 0.0
-        return float(stsv.values[flow] * Water.SPECIFIC_HEAT_J_PER_KG_K * (stsv.values[inlet] - stsv.values[outlet]))
+        fall_in_kelvin = stsv.get_output_value(self.water_temperature_inlet_channel) - stsv.get_output_value(
+            self.water_temperature_outlet_channel
+        )
+        return stsv.get_output_value(self.water_mass_flow_channel) * Water.SPECIFIC_HEAT_J_PER_KG_K * fall_in_kelvin
 
     def refuse_a_design_flow_that_moves_no_water(self) -> None:
         """Refuse a circuit that pumps its own design flow when that flow is not above 0 kg/s.
@@ -1680,7 +1677,7 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
-        self.add_default_connections(self.get_default_connections_from_stratified_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
         self.add_default_connections(self.get_default_connections_from_heat_distribution())
 
     def get_default_connections_from_building(self):
@@ -1711,11 +1708,6 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
                 "WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius",
             ),
         ]
-
-    @classmethod
-    def get_default_connections_from_stratified_hot_water_storage(cls) -> List[cp.ComponentConnection]:
-        """Return the connections of the stratified buffer's end temperatures."""
-        return cls.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage")
 
     @staticmethod
     def get_default_connections_from_heat_distribution() -> List[cp.ComponentConnection]:

@@ -58,8 +58,10 @@ Terms:
   publishes it as an output (for example ``RequestedPartLoadRatioDhw``) and the device reads it as an input.
 * **Actual ratio**: the part-load ratio the device actually ran with in a pass. The device publishes it as an output
   (for example ``ActualPartLoadRatioDhw``) and its controller reads it as an input. It is the requested ratio while
-  the device follows its controller, 1 when the device itself enforces a whole-step run against its controller (a
-  minimum running time kept inside the device, as the boiler's is), and 0 while it does not run.
+  the device follows its controller, the ratio that draws the heat the controller allows in a pass in which a circuit
+  held at its store's floor moved its valve (:meth:`PartLoadCommand.draw_budget_in_watt`), 1 when the device
+  itself enforces a whole-step run against its controller (a minimum running time kept inside the device, as the
+  boiler's is), and 0 while it does not run.
 * **Target band**: the end-of-step temperatures the rule accepts, from the target to the target plus
   :attr:`PartLoadRule.TARGET_BAND_IN_KELVIN`. Landing at or just above the target makes the controller end the charge
   on the next step, as a fine-step run does.
@@ -410,7 +412,8 @@ class PartLoadCommand:
     A device whose controller runs it reads the requested ratio and, below 1, runs only that fraction of the step at
     full load: it publishes the averaged flow and books the ratio times its full-load heat. It reports the actual ratio
     it ran with as an output, a port quantity its controller reads: the requested ratio while it follows its
-    controller, 1 for a run it enforces itself against its controller (a minimum running time kept inside the device,
+    controller, the ratio that draws :meth:`draw_budget_in_watt` in a pass in which a circuit held at its store's floor
+    moved its valve, 1 for a run it enforces itself against its controller (a minimum running time kept inside the device,
     which runs the whole step), and 0 while it does not run.
 
     A device may declare the requested-ratio input optional, for a device that also runs without the controller that
@@ -425,7 +428,6 @@ class PartLoadCommand:
         actual_ratio_output_name: str,
         device_description: str,
         mandatory: bool = True,
-        inlet_temperature_channel: Optional[ComponentOutput] = None,
     ) -> None:
         """Add the requested-ratio input and the actual-ratio output to ``device``.
 
@@ -436,10 +438,7 @@ class PartLoadCommand:
             device_description: How the output description names the device's run, for example "the boiler's
                 hot-water charge".
             mandatory: Whether the requested-ratio input must be wired; an optional input that is not wired requests 1.
-            inlet_temperature_channel: The device's inlet-temperature output, by which :meth:`draw_budget_in_watt` sees
-                whether the supply temperature changed since the previous pass; without it there is no budget.
         """
-        self.inlet_temperature_channel: Optional[ComponentOutput] = inlet_temperature_channel
         self.requested_ratio_channel: ComponentInput = device.add_input(
             device.component_name, requested_ratio_input_name, lt.LoadTypes.ANY, lt.Units.FRACTION, mandatory
         )
@@ -451,7 +450,8 @@ class PartLoadCommand:
             output_description=(
                 f"The actual part-load ratio {device_description} ran with in this step: the fraction of the step it "
                 "ran at full load. 0 while it does not run, 1 for the whole step. It differs from the requested ratio "
-                "where the device overrides its controller."
+                "where the device overrides its controller, and in a pass in which a circuit held at its store's floor "
+                "moved its valve."
             ),
         )
 
@@ -494,35 +494,46 @@ class PartLoadCommand:
         *,
         previous_draw_in_watt: float,
         inlet_temperature_in_celsius: float,
+        previous_inlet_temperature_in_celsius: float,
         force_convergence: bool,
     ) -> Optional[float]:
         """Return the heat a circuit held at its store's floor may draw in this pass, in W as a mean over the step.
 
-        The controller sets a requested ratio between 0 and 1 from the store's fall in the previous pass, so the draw
+        The controller finds a requested ratio between 0 and 1 from the store's fall in the previous pass, so the draw
         it allows is ``requested_ratio * previous_draw / previous_actual_ratio``. A circuit whose own valve moved in this
         pass meets that draw with another ratio than the requested one, and running that ratio at once saves the pass in
         which the controller would correct it. For example, a circuit that drew 3200 W with a ratio of 0.8 and is now
-        asked for 0.75 may draw 3000 W.
+        asked for 0.75 may draw 3000 W; if its valve opened to 5000 W for the whole step, it runs 0.6 of the step. In a
+        settled step nothing moved, and the draw is the one of the requested ratio.
 
         Args:
-            stsv: The step's values, which still hold what the device published in the previous pass.
+            stsv: The step's values, before the device publishes its actual ratio of this pass.
             previous_draw_in_watt: What the device drew from the store in the previous pass, in W as a mean over the step.
-            inlet_temperature_in_celsius: The supply temperature of this pass, in °C.
+            inlet_temperature_in_celsius: The circuit's inlet temperature in this pass, in °C.
+            previous_inlet_temperature_in_celsius: The circuit's inlet temperature in the previous pass, in °C.
             force_convergence: Whether the simulator forces the step to converge.
 
         Returns:
-            The draw the controller allows, or None where the requested ratio holds as it is: at 0 or 1, in a forced
-            pass, after a pass without a draw, and when the supply temperature changed since the previous pass.
+            The draw the controller allows, NaN if the previous draw is; or None where the requested ratio holds as it is
+
+            * at 0 and at 1: a ratio of 1 only says that the store allowed the whole previous draw, not how much more, so
+              the controller limits a larger draw in the next pass;
+            * in a forced pass;
+            * when the inlet temperature changed since the previous pass, since the previous draw then belongs to another
+              supply. A store whose supply temperature moves with the draw, as a layered tank's does, seldom gets further;
+            * after a pass without a draw.
+
+        Raises:
+            ValueError: If the controller sent a ratio outside [0, 1].
         """
         requested_ratio = self.requested_ratio(stsv)
-        if force_convergence or not 0.0 < requested_ratio < 1.0 or previous_draw_in_watt <= 0.0:
+        if force_convergence or not 0.0 < requested_ratio < 1.0:
             return None
-        if self.inlet_temperature_channel is None or min(self.inlet_temperature_channel.global_index, self.actual_ratio_channel.global_index) < 0:
+        inlet_change_in_kelvin = abs(inlet_temperature_in_celsius - previous_inlet_temperature_in_celsius)
+        if inlet_change_in_kelvin > SingleTimeStepValues.CONVERGENCE_THRESHOLD:
             return None
-        if abs(inlet_temperature_in_celsius - stsv.values[self.inlet_temperature_channel.global_index]) >= 1e-6:
-            return None
-        previous_actual_ratio = float(stsv.values[self.actual_ratio_channel.global_index])
-        if previous_actual_ratio <= 0.0:
+        previous_actual_ratio = stsv.get_output_value(self.actual_ratio_channel)
+        if previous_draw_in_watt <= 0.0 or previous_actual_ratio <= 0.0:
             return None
         return requested_ratio * previous_draw_in_watt / previous_actual_ratio
 

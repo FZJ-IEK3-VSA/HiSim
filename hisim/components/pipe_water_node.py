@@ -317,7 +317,7 @@ class PipeWaterNode(Subcomponent):
             dt_s: Duration of the whole step, in s, above 0.
 
         Returns:
-            The fraction, from 0 to 1; 1 where the whole step draws no more than ``draw_w``.
+            The fraction, from 0 to 1; 1 where the whole step draws no more than ``draw_w``; NaN if ``draw_w`` is.
         """
         mc_w_per_k = mass_flow_kg_per_s * Water.SPECIFIC_HEAT_J_PER_KG_K
         a = mc_w_per_k * dt_s / self.heat_capacity_j_per_k
@@ -334,7 +334,8 @@ class PipeWaterNode(Subcomponent):
             fraction += change
             if abs(change) < self.FRACTION_TOLERANCE:
                 break
-        return min(1.0, max(0.0, fraction))
+        # the fraction comes first, since max() and min() return their first argument when that is NaN
+        return min(max(fraction, 0.0), 1.0)
 
     @staticmethod
     def standing_step(

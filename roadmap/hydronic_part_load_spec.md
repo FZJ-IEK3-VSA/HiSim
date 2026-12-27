@@ -187,8 +187,11 @@ length nobody runs.
 - **Requested ratio**: the PLR the controller commands its device to run in a pass, published on the controller's
   `RequestedPartLoadRatio*` output. Under `force_convergence` that output carries the actual ratio instead (§4.1).
 - **Actual ratio** (`r_actual`): the PLR the device reports it ran with in a pass, on its `ActualPartLoadRatio*` output:
-  the requested ratio while it follows its controller, 1 for a whole step it runs on its own against its controller (a minimum running time kept inside the
-  device, as the parked heat pump's and the boiler's), 0 while it does not run.
+  the requested ratio while it follows its controller; in a pass in which the distribution circuit's valve moved while the
+  buffer is held at its floor, the ratio that draws the heat the controller allows
+  (`PartLoadCommand.draw_budget_in_watt`; in a settled step again the requested ratio); 1 for a whole step the device
+  runs on its own against its controller (a minimum running time kept inside the device, as the parked heat pump's and the
+  boiler's); 0 while it does not run.
 - **Full load**: what the device does when it runs: its flow `m_full` at its supply temperature `T_sup`, its heat and
   its fuel or electricity by its own law.
 - **Target**: the store temperature at which the controller ends the charge; the controller publishes it.

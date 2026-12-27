@@ -3,7 +3,7 @@
 Owner decision (hisim-j27e, renovisorissues #47): Irish suppliers pay for exported electricity under the Clean Export
 Guarantee (CEG), at a rate each supplier sets and the CRU requires to reflect the market value of the export (decision
 CRU202454). No rate is guaranteed for any duration, so the Irish feed-in row is MARKET_LINKED: it has no nominally
-fixed period and escalates with the ELECTRICITY rate from year 1. Germany keeps its EEG fixed tariff, nominal for 20
+fixed period and escalates with the ELECTRICITY rate from year 2 on. Germany keeps its EEG fixed tariff, nominal for 20
 years. Every feed-in revenue cites its own provenance records: the feed-in row's rate and kind with the row's sources,
 and the annualized energy sold, no longer the electricity purchase price and the energy bought.
 

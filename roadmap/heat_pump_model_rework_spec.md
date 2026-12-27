@@ -147,7 +147,8 @@ as hplib's COP-1 fit artefact:
   ports do not change. The balance and the KPIs thereby see the rod's electricity apart from the compressor's.
 * **When** (as amended by the owner on 2026-11-26 and 2026-11-08, below). Only where the outlet the controller needs
   without the energy manager's raise exceeds the compressor's maximal outlet. A request above the compressor's
-  thermal capacity below that limit, case (1) of the original decision, is no longer a trigger (owner, 2026-11-26):
+  thermal capacity below that limit, case (1) of the original decision, is no longer a trigger of its own (owner,
+  2026-11-26; the space-heating controller's release in the amendment of 2026-12-26 below is the exception):
   the heat pump holds its outlet at a set point, so its request is a control target, not a demand, and what the
   compressor cannot deliver below its maximal outlet is not delivered. That limit is the configured maximal supply temperature of hisim-heat-pump-outlet-limit-2vq7 once it
   exists; until then the outlet at which hplib's fitted plane reaches COP 1 at the current source temperature
@@ -204,8 +205,8 @@ switch-on point (`BackupRodReleased`, 0 or 1), as specified in `roadmap/heat_pum
 While the controller heats on its own unraised need, the heat pump is actually heating space (`ActualPartLoadRatioSh > 0`,
 not charging hot water or locked in idle time) and the buffer's start-of-step temperature stays below the unraised
 switch-on point, the controller accumulates elapsed shortfall seconds in its saved state; once prior shortfall time
-reaches `heat_pump_minimum_running_time_in_seconds` (strictly positive, so a single coarse step on a cold return after
-a hot-water charge never fires on step 0), it publishes `BackupRodReleased = 1`, resetting cleanly to 0 once the buffer
+reaches `heat_pump_minimum_running_time_in_seconds` (600 s where the heat pump states none), it publishes
+`BackupRodReleased = 1`, resetting cleanly to 0 once the buffer
 reaches the unraised switch-on point or heating stops. While `BackupRodReleased = 1`, `BackupHeatingRod.heating` adds
 `min(max(Q_unraised − Q_compressor, 0), P_rod)` at COP 1, never covering a PV-surplus raise and keeping the existing
 outlet-limit trigger unchanged when not released.
@@ -444,7 +445,7 @@ Key references (the full 2020-2026 review of 41 entries with DOIs is in the rese
 | a | The implemented law, calibrated per unit, against the Keymark population (same ten points as hisim-x2mu) | mean abs. error air ≈ 7.7 %, brine ≈ 9.6 %; A-7/W52 median within ±15 % |
 | a | Unit tests: the curve at the Keymark points, exact rating at stated SCOPs (air and brine, several pairs), the lift guard, a calibrated generic air unit at A-7/W52 vs a certificate (fails on main at about -33 %) | pass |
 | a | Full year 2021, `household_heatpump_building_sizer` at 60 s and 900 s, solar variant at 900 s: space-heating and hot-water electricity, SPF, cycles, before/after | reported in the PR |
-| a | The backup rod (decision 8, as amended on 2026-11-26), unit tests: the rod runs only on a shortfall, the required outlet above the compressor's maximal outlet, and not for requested heat above the compressor's capacity; it adds only the missing heat at COP 1, up to its rated power; its electricity is on its own output and port and in the total; a mild day runs no rod; the outlet-limit trigger fires at the interim limit and, once hisim-heat-pump-outlet-limit-2vq7 exists, at the configured limit | pass |
+| a | The backup rod (decision 8, as amended on 2026-11-26), unit tests: the rod runs only on a shortfall, the required outlet above the compressor's maximal outlet, and not for requested heat above the compressor's capacity unless the space-heating controller releases it; it adds only the missing heat at COP 1, up to its rated power; its electricity is on its own output and port and in the total; a mild day runs no rod; the outlet-limit trigger fires at the interim limit and, once hisim-heat-pump-outlet-limit-2vq7 exists, at the configured limit | pass |
 | a | The PV-surplus raise (decision 8 as amended, bead hisim-backup-rod-runs-on-ems-raise-9485): for space heating and hot water, a raised outlet above the compressor's limit with no unraised shortfall runs no rod and caps the outlet at the limit, a real shortfall is lifted only to the unraised outlet, and a 900 s part-loaded step under a capped raise runs no rod, ends the buffer at or below the limit and books the heat its flow carries; with no raise, a set point above the limit gets the compressor's capacity at the limit; a raised hot-water charge ends at the heat pump's published limit less the charge end, never below the unraised end; both unraised set points and the limit are mandatory inputs. December week at 900 s: raised hot-water steps that deliver little back to the base's level. Full year 2021 at 900 s: no rod energy caused by a raise | pass |
 | a | Case B of hisim-rod-share-step-length-67f0 (heat pump on 70/55 radiators, January week) at 60, 300, 900 and 3600 s: rod share, reached supply, delivered heat, electricity; the energy balance with the rod's port | reported in §5.1; the charge target is decided (decision 18); balance closes |
 | b | Keymark A12/W24 and A12/W30 points with the rating's Cdh, by machine type | brine A12/W30 error from +15 % towards 0; air not worse |

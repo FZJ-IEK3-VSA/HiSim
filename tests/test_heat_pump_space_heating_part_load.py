@@ -20,7 +20,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext
 from hisim.loadtypes import HeatDistributionSystemType
@@ -114,7 +114,7 @@ class HeatPumpStep:
     def outputs(**values: float) -> Dict[str, float]:
         """Every output of one step with the space-heating inputs, overridden by field name."""
         return SingleStep.step(
-            SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
+            SingleStep.heat_pump(),
             {**HeatPumpStep.SPACE_HEATING, **values},
         )
 
@@ -147,9 +147,7 @@ def test_a_ratio_of_zero_is_published_off_and_does_not_start_the_minimum_idle_ti
     KPI then reads. Had the ratio-0 step started the minimum idle time, the charge would have been held off for another
     2700 s and delivered nothing.
     """
-    heat_pump = SingleStep.heat_pump(
-        PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=900, cycling_mode=True
-    )
+    heat_pump = SingleStep.heat_pump(seconds_per_timestep=900, cycling_mode=True)
     idle = SingleStep.step(heat_pump, {**HeatPumpStep.SPACE_HEATING, "RequestedPartLoadRatioSh": 0.0})
     assert idle[MoreAdvancedHeatPumpHPLib.HeatPumpOnOffState] == 0
     assert idle[MoreAdvancedHeatPumpHPLib.TimeOff] == 900

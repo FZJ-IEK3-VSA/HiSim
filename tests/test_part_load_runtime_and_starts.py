@@ -26,7 +26,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.solar_thermal_system import SolarThermalSystem, SolarThermalSystemConfig, SolarThermalSystemState
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
@@ -453,7 +453,7 @@ class TestHeatPumpCyclingDisabled:
         assert stsv.values[ctrl.compressor_starts_channel.global_index] >= 0
 
         # Heat pump component with cycling_mode=False at 900 s.
-        hp = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=900, cycling_mode=False)
+        hp = SingleStep.heat_pump(seconds_per_timestep=900, cycling_mode=False)
         out = SingleStep.step(
             hp,
             {

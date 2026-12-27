@@ -20,12 +20,13 @@ from dataclasses_json import dataclass_json
 import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, PositionHotWaterStorageInSystemSetup, SimpleHotWaterStorageConfig, SimpleWaterStorage
+from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, SimpleHotWaterStorageConfig, SimpleWaterStorage
 from hisim.components.stratified_dhw_storage.layers import InvertedCoilPortsError, InvertedSensorPocketsError, LayerStep, LayerWeights, StratifiedLayers
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.fluid_loops import LoopConnections
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -40,7 +41,7 @@ class StratifiedHotWaterStorageConfig(ConfigBase):
 
     Carries the shared space-heating buffer fields and sizing laws of :class:`SimpleHotWaterStorageConfig` (volume
     sized from the generator's maximal thermal power and ``sizing_option``, installation location following the
-    technical room, wall U-value, parallel/series position) plus the stratification geometry (layer count, direct
+    technical room, wall U-value) plus the stratification geometry (layer count, direct
     hydraulic port heights for the generator and heat-distribution circuits, upper/mid/lower sensor pocket heights
     and effective vertical conductivity).
     """
@@ -60,10 +61,6 @@ class StratifiedHotWaterStorageConfig(ConfigBase):
     #: mixed buffer, whose source stands at :attr:`SimpleHotWaterStorageConfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin`.
     heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = dataclasses.field(
         default=2.0, metadata={"unit": lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN}
-    )
-    #: Where the vessel sits, which decides its wiring: only ``PARALLEL_TO_HEAT_SOURCE`` declares generator inputs.
-    position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup = (
-        PositionHotWaterStorageInSystemSetup.PARALLEL_TO_HEAT_SOURCE
     )
     #: Which kind of generator this vessel buffers, selecting the litres-per-kW factor of :data:`VOLUME_LAW`.
     sizing_option: HotWaterStorageSizingEnum = HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM
@@ -254,7 +251,6 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             my_display_config=my_display_config,
         )
         self.waterstorageconfig = config
-        self.position_hot_water_storage_in_system = config.position_hot_water_storage_in_system
 
         self.build()
 
@@ -269,15 +265,8 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         self._declare_outputs()
         self._register_default_connections()
 
-    def _is_parallel(self) -> bool:
-        """Return whether the buffer is wired parallel to its heat source."""
-        return (
-            self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL_TO_HEAT_SOURCE
-        )
-
     def _declare_inputs(self) -> None:
-        """Declare the shared space-heating buffer inputs and fluid loops."""
-        parallel = self._is_parallel()
+        """Declare the shared space-heating buffer inputs and fluid loops, all three loops optional."""
         self.generator_loop, self.secondary_generator_loop, self.distribution_loop = (
             FluidLoop(
                 name,
@@ -294,7 +283,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             self.WaterTemperatureFromHeatDistribution,
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
-            True,
+            False,
             fluid_loop=self.distribution_loop.temperature_in,
         )
         self.water_mass_flow_rate_heat_distribution_system_input_channel: ComponentInput = self.add_input(
@@ -302,42 +291,41 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             self.WaterMassFlowRateFromHeatDistributionSystem,
             lt.LoadTypes.WARM_WATER,
             lt.Units.KG_PER_SEC,
-            True,
+            False,
             fluid_loop=self.distribution_loop.flow_in,
         )
-        if parallel:
-            self.water_temperature_heat_generator_input_channel: ComponentInput = self.add_input(
-                self.component_name,
-                self.WaterTemperatureFromHeatGenerator,
-                lt.LoadTypes.TEMPERATURE,
-                lt.Units.CELSIUS,
-                True,
-                fluid_loop=self.generator_loop.temperature_in,
-            )
-            self.water_mass_flow_rate_heat_generator_input_channel: ComponentInput = self.add_input(
-                self.component_name,
-                self.WaterMassFlowRateFromHeatGenerator,
-                lt.LoadTypes.WARM_WATER,
-                lt.Units.KG_PER_SEC,
-                True,
-                fluid_loop=self.generator_loop.flow_in,
-            )
-            self.water_temperature_secondary_heat_generator_input_channel: ComponentInput = self.add_input(
-                self.component_name,
-                self.WaterTemperatureFromSecondaryHeatGenerator,
-                lt.LoadTypes.TEMPERATURE,
-                lt.Units.CELSIUS,
-                False,
-                fluid_loop=self.secondary_generator_loop.temperature_in,
-            )
-            self.water_mass_flow_rate_secondary_heat_generator_input_channel: ComponentInput = self.add_input(
-                self.component_name,
-                self.WaterMassFlowRateFromSecondaryHeatGenerator,
-                lt.LoadTypes.WARM_WATER,
-                lt.Units.KG_PER_SEC,
-                False,
-                fluid_loop=self.secondary_generator_loop.flow_in,
-            )
+        self.water_temperature_heat_generator_input_channel: ComponentInput = self.add_input(
+            self.component_name,
+            self.WaterTemperatureFromHeatGenerator,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            False,
+            fluid_loop=self.generator_loop.temperature_in,
+        )
+        self.water_mass_flow_rate_heat_generator_input_channel: ComponentInput = self.add_input(
+            self.component_name,
+            self.WaterMassFlowRateFromHeatGenerator,
+            lt.LoadTypes.WARM_WATER,
+            lt.Units.KG_PER_SEC,
+            False,
+            fluid_loop=self.generator_loop.flow_in,
+        )
+        self.water_temperature_secondary_heat_generator_input_channel: ComponentInput = self.add_input(
+            self.component_name,
+            self.WaterTemperatureFromSecondaryHeatGenerator,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            False,
+            fluid_loop=self.secondary_generator_loop.temperature_in,
+        )
+        self.water_mass_flow_rate_secondary_heat_generator_input_channel: ComponentInput = self.add_input(
+            self.component_name,
+            self.WaterMassFlowRateFromSecondaryHeatGenerator,
+            lt.LoadTypes.WARM_WATER,
+            lt.Units.KG_PER_SEC,
+            False,
+            fluid_loop=self.secondary_generator_loop.flow_in,
+        )
         self.installation_location: lt.InstallationLocation = concrete(self.waterstorageconfig.installation_location)
         self.surrounding_temperature_channel: ComponentInput = self.add_surrounding_temperature_inputs(
             self.installation_location
@@ -345,7 +333,6 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
 
     def _declare_outputs(self) -> None:
         """Declare all shared space-heating buffer outputs plus layer, pocket and sub-step diagnostics."""
-        parallel = self._is_parallel()
         self.water_temperature_heat_distribution_system_output_channel: ComponentOutput = self.add_output(
             self.component_name,
             self.WaterTemperatureToHeatDistribution,
@@ -366,7 +353,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
                 "Sub-step mean temperature of the layer at the primary generator's outlet height (the bottom one by "
                 "default), the return temperature sent back to the primary heat generator."
             ),
-            fluid_loop=self.generator_loop.temperature_out if parallel else None,
+            fluid_loop=self.generator_loop.temperature_out,
         )
         self.water_temperature_secondary_heat_generator_output_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -377,7 +364,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
                 "Sub-step mean temperature of the layer at the secondary generator's outlet height (the bottom one by "
                 "default), the return temperature sent back to the secondary heat generator."
             ),
-            fluid_loop=self.secondary_generator_loop.temperature_out if parallel else None,
+            fluid_loop=self.secondary_generator_loop.temperature_out,
         )
         self.heat_distribution_return_temperature_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -395,7 +382,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.WARM_WATER,
             lt.Units.KG_PER_SEC,
             output_description="The generator loop's flow, kg/s, passed back unchanged: the buffer pumps nothing.",
-            fluid_loop=self.generator_loop.flow_out if parallel else None,
+            fluid_loop=self.generator_loop.flow_out,
         )
         self.water_mass_flow_rate_to_secondary_heat_generator_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -405,7 +392,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             output_description=(
                 "The secondary generator loop's flow, kg/s, passed back unchanged: the buffer pumps nothing."
             ),
-            fluid_loop=self.secondary_generator_loop.flow_out if parallel else None,
+            fluid_loop=self.secondary_generator_loop.flow_out,
         )
         self.water_mass_flow_rate_to_heat_distribution_system_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -673,13 +660,14 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         )
 
     def i_prepare_simulation(self) -> None:
-        """Refuse a secondary generator circuit that is wired by half, before the first step."""
-        if self._is_parallel():
-            self.refuse_a_coil_wired_by_half(
-                component_name=self.component_name,
-                mass_flow_input=self.water_mass_flow_rate_secondary_heat_generator_input_channel,
-                temperature_input=self.water_temperature_secondary_heat_generator_input_channel,
-            )
+        """Refuse a loop connected by half and a buffer without any heat generator, before the first step.
+
+        Raises:
+            LoopConnectedByHalfError: If only one of a loop's two inputs is connected.
+            NoHeatGeneratorConnectedError: If neither generator loop is connected.
+        """
+        super().i_prepare_simulation()
+        LoopConnections(self.port_sets()).refuse_a_missing_heat_generator()
 
     def write_to_report(self) -> List[str]:
         """Write a report."""
@@ -705,11 +693,8 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
 
     def _pass_flows_on(self, stsv: SingleTimeStepValues) -> Tuple[float, float, float]:
         """Publish each loop's flow unchanged and return ``(primary_flow, secondary_flow, distribution_flow)``."""
-        parallel = self._is_parallel()
-        primary_flow = stsv.get_input_value(self.water_mass_flow_rate_heat_generator_input_channel) if parallel else 0.0
-        secondary_flow = (
-            stsv.get_input_value(self.water_mass_flow_rate_secondary_heat_generator_input_channel) if parallel else 0.0
-        )
+        primary_flow = stsv.get_input_value(self.water_mass_flow_rate_heat_generator_input_channel)
+        secondary_flow = stsv.get_input_value(self.water_mass_flow_rate_secondary_heat_generator_input_channel)
         distribution_flow = stsv.get_input_value(self.water_mass_flow_rate_heat_distribution_system_input_channel)
         stsv.set_output_value(self.water_mass_flow_rate_to_heat_generator_channel, primary_flow)
         stsv.set_output_value(self.water_mass_flow_rate_to_secondary_heat_generator_channel, secondary_flow)
@@ -720,16 +705,10 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         self, stsv: SingleTimeStepValues, primary_flow: float, secondary_flow: float, distribution_flow: float
     ) -> Tuple[hydronics.Inflow, hydronics.Inflow, hydronics.Inflow]:
         """Build the three inflows ``(primary_generator, secondary_generator, heat_distribution)``."""
-        if self._is_parallel():
-            primary = hydronics.Inflow(
-                primary_flow, stsv.get_input_value(self.water_temperature_heat_generator_input_channel)
-            )
-            secondary = hydronics.Inflow(
-                secondary_flow, stsv.get_input_value(self.water_temperature_secondary_heat_generator_input_channel)
-            )
-        else:
-            primary = hydronics.Inflow(0.0, 0.0)
-            secondary = hydronics.Inflow(0.0, 0.0)
+        primary = hydronics.Inflow(primary_flow, stsv.get_input_value(self.water_temperature_heat_generator_input_channel))
+        secondary = hydronics.Inflow(
+            secondary_flow, stsv.get_input_value(self.water_temperature_secondary_heat_generator_input_channel)
+        )
         distribution = hydronics.Inflow(
             distribution_flow, stsv.get_input_value(self.water_temperature_heat_distribution_system_input_channel)
         )

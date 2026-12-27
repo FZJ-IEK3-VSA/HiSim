@@ -33,14 +33,7 @@ import pytest
 from hisim import hydronics, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.component import Component, ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.simple_water_storage import (
-    CoilWiredByHalfError,
-    HotWaterStorageSizingEnum,
-    PositionHotWaterStorageInSystemSetup,
-    SimpleHotWaterStorage,
-    SimpleHotWaterStorageConfig,
-    SimpleWaterStorage,
-)
+from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, SimpleHotWaterStorage, SimpleHotWaterStorageConfig, SimpleWaterStorage
 from hisim.components.stratified_dhw_storage.layers import (
     ConductionStabilityError,
     InvalidNumberOfLayersError,
@@ -60,6 +53,7 @@ from hisim.energy_system.executor import BuiltEnergySystem, EnergySystemExecutor
 from hisim.energy_system.groups import ExpansionRecord
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile
+from hisim.fluid_loops import LoopConnectedByHalfError
 from hisim.hydronics import Inflow, MixedNode
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
@@ -553,27 +547,22 @@ def test_build_time_refusals_preset_sizing_series_mode_and_doublecheck() -> None
     half_wired = _build_buffer()
     half_wired.water_temperature_secondary_heat_generator_input_channel.src_object_name = "AuxGen"
     half_wired.water_temperature_secondary_heat_generator_input_channel.src_field_name = "TOut"
-    with pytest.raises(CoilWiredByHalfError):
+    with pytest.raises(LoopConnectedByHalfError):
         half_wired.i_prepare_simulation()
 
-    # Series mode omits generator inputs and outputs 0 generator flows.
-    series_buf = _build_buffer(
-        seconds_per_timestep=60,
-        position_hot_water_storage_in_system=PositionHotWaterStorageInSystemSetup.SERIES_TO_HEAT_SOURCE,
-    )
-    input_names = {inp.field_name for inp in series_buf.inputs}
-    assert StratifiedHotWaterStorage.WaterTemperatureFromHeatGenerator not in input_names
-    stsv_s, fakes_s = _wire_standalone_inputs(series_buf)
-    series_buf.i_prepare_simulation()
-    series_buf.i_save_state()
-    series_buf.i_restore_state()
-    _set_buffer_inputs(stsv_s, fakes_s, hds_flow_kg_per_s=0.2, hds_temp_c=30.0)
-    series_buf.i_simulate(0, stsv_s, False)
-    assert _output_value(stsv_s, series_buf.water_mass_flow_rate_to_heat_generator_channel) == 0.0
+    # Without a flow on the generator loops, the buffer passes none back.
+    idle = _build_buffer(seconds_per_timestep=60)
+    stsv_i, fakes_i = _wire_standalone_inputs(idle)
+    idle.i_prepare_simulation()
+    idle.i_save_state()
+    idle.i_restore_state()
+    _set_buffer_inputs(stsv_i, fakes_i, hds_flow_kg_per_s=0.2, hds_temp_c=30.0)
+    idle.i_simulate(0, stsv_i, False)
+    assert _output_value(stsv_i, idle.water_mass_flow_rate_to_heat_generator_channel) == 0.0
     # Fine step (60 s): Without... outputs repeat T_end.
-    t_end_s = _output_value(stsv_s, series_buf.water_temperature_at_end_of_step_channel)
-    for wo_ch in series_buf.water_temperature_at_end_of_step_without_circuit_channels:
-        assert _output_value(stsv_s, wo_ch) == t_end_s
+    t_end_i = _output_value(stsv_i, idle.water_temperature_at_end_of_step_channel)
+    for wo_ch in idle.water_temperature_at_end_of_step_without_circuit_channels:
+        assert _output_value(stsv_i, wo_ch) == t_end_i
 
     # i_doublecheck covers the coldest layer, the hottest one and a NaN between them.
     checked = _build_buffer(number_of_layers=4)

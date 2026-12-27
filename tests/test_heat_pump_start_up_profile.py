@@ -16,7 +16,7 @@ from typing import ClassVar, Dict
 import pytest
 
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, StartUpLossEnergyByMode, StartUpPhaseState, StartUpProfile
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from tests.test_heat_pump_flow_booking import SingleStep, flow_thermal_power_in_watt
 
@@ -259,7 +259,7 @@ class TestHeatPumpComponentStartUpProfile:
     @staticmethod
     def off_heat_pump(seconds_per_timestep: int = 60, control: CompressorControl = CompressorControl.INVERTER) -> MoreAdvancedHeatPumpHPLib:
         """Build a heat pump initialized in off state so its first running step starts the compressor."""
-        hp = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep)
+        hp = SingleStep.heat_pump(seconds_per_timestep)
         hp.compressor_control = control
         idle_track = OperatingTrack.idle(600)
         hp.state = dataclasses.replace(

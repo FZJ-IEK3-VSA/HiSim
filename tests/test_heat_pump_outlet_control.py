@@ -24,7 +24,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpStepConditions, OperatingTrack
 from hisim.config import ComponentID, SizingContext, concrete, describe_config
 from hisim.contracts.setup_kind import SetupKind
@@ -55,7 +55,7 @@ class OutletControlCase:
     @staticmethod
     def config() -> MoreAdvancedHeatPumpHPLibConfig:
         """Return the configuration of :class:`SingleStep`'s machine, for a test to state other fields on."""
-        config = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL).config
+        config = SingleStep.heat_pump().config
         assert isinstance(config, MoreAdvancedHeatPumpHPLibConfig)
         return config
 
@@ -74,7 +74,7 @@ class OutletControlCase:
         Returns:
             The heat pump.
         """
-        heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep)
+        heat_pump = SingleStep.heat_pump(seconds_per_timestep)
         if compressor_control == CompressorControl.ON_OFF:
             config = cls.config()
             config.compressor_control = CompressorControl.ON_OFF
@@ -374,7 +374,6 @@ class TestTheSpaceHeatingOutletLimit:
     def test_what_the_rod_cannot_cover_is_not_delivered(self) -> None:
         """A 1 kW rod above the 60 °C limit delivers compressor plus rod only, below the 70 °C set point, balance closed."""
         heat_pump = SingleStep.heat_pump(
-            PositionHotWaterStorageInSystemSetup.PARALLEL,
             heating_rod_rated_electrical_power_in_watt=1000.0,
         )
         heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, OutletControlCase.STARTED_UP_IN_SECONDS)
@@ -480,14 +479,11 @@ class TestTheHeatingBandAtTheSupplyLimit:
 
 
 class TestTheSetPointWiring:
-    """The set point ``SetHeatingTemperatureSH`` in every arrangement, from the space-heating controller's target."""
+    """The set point ``SetHeatingTemperatureSH``, from the space-heating controller's target."""
 
-    @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
-    def test_every_arrangement_reads_the_controller_s_target_as_its_set_point(
-        self, position: PositionHotWaterStorageInSystemSetup
-    ) -> None:
-        """Catches an arrangement without the set point, or one wired to anything but the controller's target."""
-        heat_pump = SingleStep.heat_pump(position)
+    def test_the_controller_s_target_is_the_set_point(self) -> None:
+        """Catches a machine without the set point, or one wired to anything but the controller's target."""
+        heat_pump = SingleStep.heat_pump()
         controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.get_classname()
         assert (
             ComponentConnection(
@@ -501,16 +497,13 @@ class TestTheSetPointWiring:
         assert set_point.field_name == MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH
         assert set_point.is_mandatory
 
-    @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
-    def test_every_arrangement_reads_both_unraised_set_points_from_their_controllers(
-        self, position: PositionHotWaterStorageInSystemSetup
-    ) -> None:
+    def test_both_unraised_set_points_come_from_their_controllers(self) -> None:
         """Catches a heat pump that would have to read the energy manager's modifier to know its rod's shortfall.
 
         Both inputs are mandatory, so a system that leaves one unwired is refused at build instead of running the rod
         on the raise again.
         """
-        heat_pump = SingleStep.heat_pump(position)
+        heat_pump = SingleStep.heat_pump()
         space_heating_controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.get_classname()
         hot_water_controller = MoreAdvancedHeatPumpHPLibControllerDHW.get_classname()
         assert (
@@ -534,7 +527,7 @@ class TestTheSetPointWiring:
 
     def test_every_arrangement_reads_the_configured_space_heating_limit_from_the_heat_pump(self) -> None:
         """Catches a space-heating controller without the heat pump's configured supply limit."""
-        heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+        heat_pump = SingleStep.heat_pump()
         limit_input = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.MaximalSpaceHeatingSupplyTemperatureInCelsius
         assert limit_input == MoreAdvancedHeatPumpHPLib.MaximalSpaceHeatingSupplyTemperatureInCelsius
         assert (
@@ -600,7 +593,7 @@ class TestAnUnwiredSetPointIsRefused:
     def test_a_heat_pump_without_an_unraised_set_point_is_refused(self, unwired_input: str) -> None:
         """Catches an optional unraised set point: unwired, it reads 0 °C and the rod silently stops covering a shortfall."""
         with pytest.raises(SetupRuleViolation, match=f"{unwired_input} .*is not connected"):
-            WiredBuild.build(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL), left_out=(unwired_input,))
+            WiredBuild.build(SingleStep.heat_pump(), left_out=(unwired_input,))
 
     def test_a_hot_water_controller_without_the_heat_pumps_limit_is_refused(self) -> None:
         """Catches an optional limit: unwired, it reads 0 °C and every raised charge silently ends at the unraised 58 °C."""
@@ -614,7 +607,7 @@ class TestAnUnwiredSetPointIsRefused:
 
     def test_a_heat_pump_wired_on_every_input_builds(self) -> None:
         """Catches a refusal that comes from the harness, not from the input left out."""
-        WiredBuild.build(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL))
+        WiredBuild.build(SingleStep.heat_pump())
 
 
 class TestTheSizedFields:

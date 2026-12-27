@@ -706,20 +706,6 @@ class StratifiedDHWStorage(SimpleWaterStorage):
         """
         return StratifiedLayers.weighted_temperature(layer_temperatures_in_celsius, self.charge_control_weights)
 
-    def i_prepare_simulation(self) -> None:
-        """Refuse a charging coil that is wired by half, before the first step.
-
-        Raises:
-            CoilWiredByHalfError: If only one of a coil's two inputs is wired.
-        """
-        for mass_flow_input, temperature_input in (
-            (self.water_mass_flow_rate_heat_generator_input_channel, self.water_temperature_heat_generator_input_channel),
-            (self.water_mass_flow_rate_secondary_heat_generator_input_channel, self.water_temperature_secondary_heat_generator_input_channel),
-        ):
-            self.refuse_a_coil_wired_by_half(
-                component_name=self.component_name, mass_flow_input=mass_flow_input, temperature_input=temperature_input
-            )
-
     def write_to_report(self) -> List[str]:
         """Write a report."""
         return self.config.get_string_dict()

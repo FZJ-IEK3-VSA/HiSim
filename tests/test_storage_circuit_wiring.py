@@ -1,20 +1,20 @@
-"""The storages refuse a charging circuit wired by half, and the hot-water generators read no flow of the tank.
+"""The storages always offer every connection and refuse one made by half, and the hot-water generators read no flow of the tank.
 
-A storage books each charging circuit from two inputs, the circuit's mass flow (kg/s) and its supply temperature
-(°C); an input that is not wired reads 0. With the temperature wired and the flow not, the generator books heat the
-storage never receives. These tests check, through the ``ComponentWrapper`` the ``Simulator`` uses (declare the
-wires, prepare, resolve the wires):
+A storage books each fluid loop from two inputs, the loop's mass flow (kg/s) and its supply temperature (°C); an input
+that is not wired reads 0. With the temperature wired and the flow not, the generator books heat the storage never
+receives. These tests check, through the ``ComponentWrapper`` the ``Simulator`` uses (declare the wires, prepare,
+resolve the wires):
 
-* the space-heating buffer refuses a build in which its generator's or its heat distribution system's temperature is
-  wired and the matching flow is not, since both flows are mandatory wherever their temperature is;
-* the buffer and the hot-water tank refuse a secondary circuit with only its flow or only its temperature wired, and
-  accept it with both or with neither; the mixed and the layered hot-water tank do the same with their primary coil;
+* the mixed and the layered buffer offer the connections of two heat generators and of a heat distribution system, all
+  optional, and run on a generator on either connection;
+* every storage refuses a loop with only its flow or only its temperature wired, and accepts it with both or with
+  neither; a buffer without any heat generator is refused;
 * the district-heating substation and the electric heater no longer declare the tank-flow input they never read, and
   their default connections from the tank bring only the tank's return temperature.
 """
 
 import dataclasses
-from typing import List, Sequence, Union
+from typing import List, Sequence, Tuple, Union
 
 import pytest
 
@@ -23,10 +23,12 @@ from hisim.component_system import BuiltSystem
 from hisim.component_wrapper import ComponentWrapper
 from hisim.components.generic_district_heating import DistrictHeating, DistrictHeatingConfig
 from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
-from hisim.components.simple_water_storage import CoilWiredByHalfError, SimpleDHWStorage, SimpleDHWStorageConfig, SimpleHotWaterStorage, SimpleHotWaterStorageConfig
+from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig, SimpleHotWaterStorage, SimpleHotWaterStorageConfig
 from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, StratifiedDHWStorageConfig
+from hisim.components.stratified_hot_water_storage import StratifiedHotWaterStorage, StratifiedHotWaterStorageConfig
 from hisim.config import ComponentID
 from hisim.contracts.setup_kind import SetupKind
+from hisim.fluid_loops import LoopConnectedByHalfError, NoHeatGeneratorConnectedError
 from hisim.setup_rules.components import MandatoryInputConnected
 from hisim.setup_rules.rule import RuleStage
 from hisim.simulationparameters import SimulationParameters
@@ -54,7 +56,7 @@ class StorageWiring:
 
     @classmethod
     def buffer(cls) -> SimpleHotWaterStorage:
-        """Return a 200 l space-heating buffer parallel to its heat source, with nothing wired.
+        """Return a 200 l space-heating buffer with nothing wired.
 
         Returns:
             The buffer.
@@ -64,6 +66,21 @@ class StorageWiring:
         )
         # The constructor is wrapped by a timing decorator that mypy reads as returning Any.
         buffer: SimpleHotWaterStorage = SimpleHotWaterStorage(cls.parameters(), config)
+        return buffer
+
+    @classmethod
+    def layered_buffer(cls) -> StratifiedHotWaterStorage:
+        """Return a 200 l space-heating buffer of ten layers with nothing wired; its inputs are those of :meth:`buffer`.
+
+        Returns:
+            The buffer.
+        """
+        config = dataclasses.replace(
+            StratifiedHotWaterStorageConfig.preset_buffer("Buffer"),
+            volume_heating_water_storage_in_liter=200.0,
+            installation_location=lt.InstallationLocation.UNHEATED_SPACE,
+        )
+        buffer: StratifiedHotWaterStorage = StratifiedHotWaterStorage(cls.parameters(), config)
         return buffer
 
     @classmethod
@@ -106,7 +123,8 @@ class StorageWiring:
             wired_field_names: The field names of the inputs to wire.
 
         Raises:
-            CoilWiredByHalfError: If the component refuses a secondary circuit wired by half while it is prepared.
+            LoopConnectedByHalfError: If the component refuses a loop wired by half while it is prepared.
+            NoHeatGeneratorConnectedError: If a buffer without a heat generator is refused while it is prepared.
             ValueError: If a mandatory input is left unwired when the inputs are resolved (the setup rule CB-06).
         """
         inputs_by_name = {component_input.field_name: component_input for component_input in component.inputs}
@@ -161,115 +179,82 @@ class StorageWiring:
         ]
 
 
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ["temperature_input", "unwired_flow_input"],
-    [
-        (SimpleHotWaterStorage.WaterTemperatureFromHeatGenerator, SimpleHotWaterStorage.WaterMassFlowRateFromHeatGenerator),
-        (SimpleHotWaterStorage.WaterTemperatureFromHeatDistribution, SimpleHotWaterStorage.WaterMassFlowRateFromHeatDistributionSystem),
-    ],
-)
-def test_the_buffer_refuses_a_temperature_wired_without_its_flow(temperature_input: str, unwired_flow_input: str) -> None:
-    """A buffer with a circuit's supply temperature wired and its flow not is refused before the first step.
+class StorageLoops:
+    """The two inputs of every fluid loop of the storages, the temperature first, and the inputs that are no loop's."""
 
-    Fails if the generator's or the heat distribution system's mass flow is optional again: the unwired flow would
-    then read 0 kg/s, and the generator would book heat that the buffer never receives.
-    """
-    buffer = StorageWiring.buffer()
-    wired = [name for name in StorageWiring.buffer_primary_inputs() if name != unwired_flow_input]
-    assert temperature_input in wired
-    with pytest.raises(ValueError, match=f"{unwired_flow_input} .*is not connected"):
-        StorageWiring.build(buffer, wired)
+    #: The loops of a buffer; those of a hot-water tank are the first two.
+    PRIMARY: Tuple[str, str] = ("WaterTemperatureFromHeatGenerator", "WaterMassFlowRateFromHeatGenerator")
+    SECONDARY: Tuple[str, str] = ("WaterTemperatureFromSecondaryHeatGenerator", "WaterMassFlowRateFromSecondaryHeatGenerator")
+    DISTRIBUTION: Tuple[str, str] = ("WaterTemperatureFromHeatDistribution", "WaterMassFlowRateFromHeatDistributionSystem")
 
+    @classmethod
+    def of_every_storage(cls) -> List[Tuple[str, Tuple[str, str]]]:
+        """Return each loop's inputs beside the kind of storage that has it, the name of a method of :class:`StorageWiring`."""
+        buffers = [(kind, loop) for kind in ("buffer", "layered_buffer") for loop in (cls.PRIMARY, cls.SECONDARY, cls.DISTRIBUTION)]
+        return buffers + [(kind, loop) for kind in ("tank", "layered_tank") for loop in (cls.PRIMARY, cls.SECONDARY)]
 
-@pytest.mark.base
-def test_the_buffer_flows_are_mandatory_for_the_energy_system_loader() -> None:
-    """Both of the buffer's primary flow inputs are mandatory, which the energy-system loader's wiring check reads.
-
-    Fails if either flow is optional, so that an energy-system file listing a temperature without its flow would load.
-    """
-    buffer = StorageWiring.buffer()
-    assert buffer.water_mass_flow_rate_heat_generator_input_channel.is_mandatory
-    assert buffer.water_mass_flow_rate_heat_distribution_system_input_channel.is_mandatory
+    @staticmethod
+    def other_inputs(storage_kind: str) -> List[str]:
+        """Return the inputs of a storage that belong to no loop: its surrounding temperatures and a tank's tap demand."""
+        inputs = StorageWiring.tank_primary_inputs() if "tank" in storage_kind else StorageWiring.buffer_primary_inputs()
+        loops = (*StorageLoops.PRIMARY, *StorageLoops.SECONDARY, *StorageLoops.DISTRIBUTION)
+        return [name for name in inputs if name not in loops]
 
 
 @pytest.mark.base
-def test_a_buffer_wired_completely_builds() -> None:
-    """A buffer with both primary circuits wired and no secondary generator builds.
-
-    Fails if the build refuses a buffer that has no secondary generator at all.
-    """
-    StorageWiring.build(StorageWiring.buffer(), StorageWiring.buffer_primary_inputs())
+@pytest.mark.parametrize("storage_kind", ["buffer", "layered_buffer"])
+def test_a_buffer_always_offers_every_connection(storage_kind: str) -> None:
+    """Catches a connection of a buffer that depends on its configuration, or that a house without it could not leave open."""
+    inputs = {channel.field_name: channel for channel in getattr(StorageWiring, storage_kind)().inputs}
+    for name in (*StorageLoops.PRIMARY, *StorageLoops.SECONDARY, *StorageLoops.DISTRIBUTION):
+        assert not inputs[name].is_mandatory
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("storage_kind", ["buffer", "tank"])
-@pytest.mark.parametrize(
-    ["wired_secondary_input", "unwired_secondary_input"],
-    [
-        ("WaterTemperatureFromSecondaryHeatGenerator", "WaterMassFlowRateFromSecondaryHeatGenerator"),
-        ("WaterMassFlowRateFromSecondaryHeatGenerator", "WaterTemperatureFromSecondaryHeatGenerator"),
-    ],
-)
-def test_a_secondary_circuit_wired_by_half_is_refused(storage_kind: str, wired_secondary_input: str, unwired_secondary_input: str) -> None:
-    """A buffer or a tank with only one of its secondary circuit's two inputs wired is refused when it is prepared.
+@pytest.mark.parametrize("wired", [0, 1])
+@pytest.mark.parametrize(("storage_kind", "loop"), StorageLoops.of_every_storage())
+def test_a_loop_connected_by_half_is_refused(storage_kind: str, loop: Tuple[str, str], wired: int) -> None:
+    """Catches a storage that runs on half a connection: heat booked into no storage, or water of 0 °C mixed in.
 
-    The message names the storage, both inputs and what to wire. Fails if a secondary coil with only its supply
-    temperature wired could run, booking the generator's heat into no storage, or if only its flow wired could run,
-    mixing in water at 0 °C.
+    Every other loop is connected whole, so nothing else is wrong. The message names the storage, both inputs and what
+    to connect.
     """
-    if storage_kind == "buffer":
-        storage: cp.Component = StorageWiring.buffer()
-        primary_inputs = StorageWiring.buffer_primary_inputs()
-    else:
-        storage = StorageWiring.tank()
-        primary_inputs = StorageWiring.tank_primary_inputs()
-    with pytest.raises(CoilWiredByHalfError) as refusal:
-        StorageWiring.build(storage, [*primary_inputs, wired_secondary_input])
+    storage = getattr(StorageWiring, storage_kind)()
+    others = [name for kind, other in StorageLoops.of_every_storage() if kind == storage_kind and other != loop for name in other]
+    with pytest.raises(LoopConnectedByHalfError) as refusal:
+        StorageWiring.build(storage, [*StorageLoops.other_inputs(storage_kind), *others, loop[wired]])
     message = str(refusal.value)
-    assert f"'{storage.component_name}'" in message
-    assert f"'{wired_secondary_input}' wired to '{StorageWiring.SOURCE_NAME}.{wired_secondary_input}'" in message
-    assert f"wire '{unwired_secondary_input}' to the same generator's matching output, or wire neither" in message
+    assert message.startswith(f"{storage.component_name}.")
+    assert f"{loop[wired]} reads {StorageWiring.SOURCE_NAME}.{loop[wired]}, but {loop[1 - wired]} is not connected" in message
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("storage_kind", ["tank", "layered_tank"])
-@pytest.mark.parametrize(
-    ["unwired_input", "wired_input"],
-    [
-        (SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator, SimpleDHWStorage.WaterTemperatureFromHeatGenerator),
-        (SimpleDHWStorage.WaterTemperatureFromHeatGenerator, SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator),
-    ],
-)
-def test_a_primary_coil_of_a_tank_wired_by_half_is_refused(storage_kind: str, unwired_input: str, wired_input: str) -> None:
-    """A tank with only one of its primary coil's two inputs wired is refused; one with neither builds.
-
-    A tank may leave its primary coil open, when a collector alone charges it, so no rule of mandatory inputs stops a
-    coil of which one wire was forgotten.
-    """
-    wired = [name for name in StorageWiring.tank_primary_inputs() if name != unwired_input]
-    with pytest.raises(CoilWiredByHalfError, match=f"wire '{unwired_input}'"):
-        StorageWiring.build(getattr(StorageWiring, storage_kind)(), wired)
-    StorageWiring.build(getattr(StorageWiring, storage_kind)(), [name for name in wired if name != wired_input])
+@pytest.mark.parametrize("storage_kind", ["buffer", "layered_buffer", "tank", "layered_tank"])
+@pytest.mark.parametrize("loops", [(StorageLoops.PRIMARY,), (StorageLoops.SECONDARY,), (StorageLoops.PRIMARY, StorageLoops.SECONDARY)])
+def test_a_storage_builds_with_a_heat_generator_on_either_connection_or_on_both(storage_kind: str, loops: Sequence[Tuple[str, str]]) -> None:
+    """Catches a storage that asks for a primary heat generator where only the secondary connection is used, or the reverse."""
+    StorageWiring.build(getattr(StorageWiring, storage_kind)(), [*StorageLoops.other_inputs(storage_kind), *(name for loop in loops for name in loop)])
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("storage_kind", ["buffer", "tank"])
-@pytest.mark.parametrize("secondary_is_wired", [True, False])
-def test_a_secondary_circuit_wired_whole_or_not_at_all_builds(storage_kind: str, secondary_is_wired: bool) -> None:
-    """A buffer or a tank whose secondary circuit has both inputs wired, or neither, builds.
+@pytest.mark.parametrize("storage_kind", ["buffer", "layered_buffer"])
+def test_a_buffer_without_a_heat_generator_is_refused(storage_kind: str) -> None:
+    """Catches a buffer that only cools down, because both connections of a heat generator were forgotten."""
+    with pytest.raises(NoHeatGeneratorConnectedError, match="Buffer is connected to no heat generator") as refusal:
+        StorageWiring.build(getattr(StorageWiring, storage_kind)(), [*StorageLoops.other_inputs(storage_kind), *StorageLoops.DISTRIBUTION])
+    assert all(name in str(refusal.value) for name in (*StorageLoops.PRIMARY, *StorageLoops.SECONDARY))
+    assert "HeatDistribution" not in str(refusal.value)
 
-    Fails if the both-or-neither check refused a complete secondary circuit, such as a tank's solar coil, or a storage
-    without a secondary generator.
-    """
-    secondary_inputs = ["WaterTemperatureFromSecondaryHeatGenerator", "WaterMassFlowRateFromSecondaryHeatGenerator"]
-    if storage_kind == "buffer":
-        storage: cp.Component = StorageWiring.buffer()
-        primary_inputs = StorageWiring.buffer_primary_inputs()
-    else:
-        storage = StorageWiring.tank()
-        primary_inputs = StorageWiring.tank_primary_inputs()
-    StorageWiring.build(storage, [*primary_inputs, *(secondary_inputs if secondary_is_wired else [])])
+
+@pytest.mark.base
+@pytest.mark.parametrize("storage_kind", ["buffer", "layered_buffer"])
+def test_a_heat_generator_heats_the_buffer_alike_on_either_connection(storage_kind: str) -> None:
+    """Catches a buffer that takes in less heat, or none, from a generator on its secondary connection."""
+    ends_in_celsius = []
+    for temperature, flow in (StorageLoops.PRIMARY, StorageLoops.SECONDARY):
+        outputs = AllInputsRig.step_once(getattr(StorageWiring, storage_kind)(), {temperature: 60.0, flow: 0.3})
+        ends_in_celsius.append(outputs[SimpleHotWaterStorage.WaterTemperatureAtEndOfStepInCelsius])
+    assert ends_in_celsius[0] == ends_in_celsius[1] > SimpleHotWaterStorage.INITIAL_TEMPERATURE_IN_CELSIUS
 
 
 @pytest.mark.base

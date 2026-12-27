@@ -19,7 +19,7 @@ import pytest
 
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump, CarnotEfficiencyCop, HeatSourceType
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, En14825Cycling, PartLoadRating, StartUpLossEnergyByMode, StartUpProfile
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, OperatingTrack
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop
 from tests.test_heat_pump_flow_booking import SingleStep, flow_thermal_power_in_watt
@@ -119,7 +119,7 @@ class TestThePublishedStep:
 
     def test_a_hot_water_start_from_off_stays_within_full_load_and_has_zero_carry_over_after_stop(self) -> None:
         """A hot-water start from off ramps heat while drawing commanded/hold power <= full load; stopping clears state."""
-        heat_pump = self.started_from_off(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, 60))
+        heat_pump = self.started_from_off(SingleStep.heat_pump(60))
         outputs = SingleStep.step(heat_pump, self.HOT_WATER_STEP)
         assert outputs[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 1
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
@@ -137,7 +137,7 @@ class TestThePublishedStep:
 
     def test_an_active_cooling_start_from_off_ramps_cooling_and_stops_cleanly(self) -> None:
         """An air/water active cooling start from off books start-up excess <= full load and resets on stop."""
-        heat_pump = self.started_from_off(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, 60))
+        heat_pump = self.started_from_off(SingleStep.heat_pump(60))
         outputs = SingleStep.step(
             heat_pump,
             {
@@ -163,7 +163,7 @@ class TestThePublishedStep:
 
     def test_the_declared_ports_close_the_components_energy_balance(self) -> None:
         """Electricity and ambient heat in equal the circuit's heat, the heat rejected and both losses out."""
-        heat_pump = self.started_from_off(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, 60))
+        heat_pump = self.started_from_off(SingleStep.heat_pump(60))
         outputs = SingleStep.step(heat_pump, self.HEATING_STEP)
         assert outputs[MoreAdvancedHeatPumpHPLib.StartUpLossPowerInWatt] > 0.0
         delivered_heat_in_watt = flow_thermal_power_in_watt(
@@ -195,7 +195,7 @@ class TestThePublishedStep:
 
     def test_a_repeated_pass_of_a_step_books_its_start_once(self) -> None:
         """Saving the state, running a step's pass, restoring and running again advances elapsed time once."""
-        heat_pump = self.started_from_off(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, 60))
+        heat_pump = self.started_from_off(SingleStep.heat_pump(60))
         heat_pump.i_save_state()
         first = SingleStep.step(heat_pump, self.HEATING_STEP)
         heat_pump.i_restore_state()
@@ -244,7 +244,7 @@ class TestTheSteppedEnergyTotals:
         self, loss: StartUpLossEnergyByMode, expected_space_heating_in_watt_hour: float, expected_hot_water_in_watt_hour: float
     ) -> None:
         """2,000 W of the step and 900 kJ (250 Wh) of start-up excess over 900 s give 750 Wh in the total."""
-        state = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL).state
+        state = SingleStep.heat_pump().state
         state = dataclasses.replace(
             state,
             cumulative_electrical_energy_tot_in_watt_hour=100.0,
@@ -264,7 +264,7 @@ class TestTheSteppedEnergyTotals:
 
     def test_without_a_loss_the_total_is_the_steps_electricity(self) -> None:
         """No start-up excess in the step: the electrical total is the 2,000 W of the step alone, 500 Wh over 900 s."""
-        state = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL).state
+        state = SingleStep.heat_pump().state
         totals = MoreAdvancedHeatPumpHPLib.stepped_energy_totals(
             operation=self.operation(), state=state, seconds_per_timestep=900, start_up_loss=StartUpLossEnergyByMode()
         )

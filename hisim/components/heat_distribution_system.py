@@ -17,6 +17,7 @@ from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.explicit_state_controller import ExplicitStateController
+from hisim.fluid_loops import LoopConnections
 from hisim.hydronics import UnitConversion, Water
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
 from hisim.physics_constants import PhysicsConfig
@@ -25,10 +26,6 @@ from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.emitters import EmitterDesign
 from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
 from hisim.subcomponents.pumps import ConstantFlowPump
-
-
-class NoHeatGeneratorConnectedError(ValueError):
-    """A heat distribution system whose connection to its heat generator or buffer is missing or made by half."""
 
 
 class EmitterLawDidNotConvergeError(ArithmeticError):
@@ -490,7 +487,7 @@ class HeatDistribution(cp.PhysicsComponent):
         self.valve_opening_channel: cp.ComponentInput = self.add_input(self.component_name, self.ValveOpening, lt.LoadTypes.ANY, lt.Units.FRACTION, True)
 
         # The connection to the heat generator or buffer, the supply's temperature and flow. Both are declared optional,
-        # and the system refuses a missing or half connection itself (refuse_a_missing_or_half_generator_connection).
+        # and the system refuses a missing or half connection itself (i_prepare_simulation).
         self.water_temperature_input_channel: cp.ComponentInput = self.add_input(
             self.component_name,
             self.WaterTemperatureInput,
@@ -701,29 +698,19 @@ class HeatDistribution(cp.PhysicsComponent):
         return connections
 
     def i_prepare_simulation(self) -> None:
-        """Refuse a circuit without a heat generator or buffer, or with one connected by half, before the first step."""
-        self.refuse_a_missing_or_half_generator_connection()
-
-    def refuse_a_missing_or_half_generator_connection(self) -> None:
-        """Refuse a circuit whose supply is not connected with both its temperature and its flow.
+        """Refuse a circuit without a heat generator or buffer, or with one connected by half, before the first step.
 
         An input that is not connected reads 0: a circuit without a supply temperature would run on water of 0 °C, and
         one without the flow could not close its water loop. For example, a boiler's supply temperature connected to
         ``WaterTemperatureInput`` with ``WaterMassFlowInput`` left open is refused.
 
         Raises:
-            NoHeatGeneratorConnectedError: If one or both of the two inputs are not connected, naming them.
+            LoopConnectedByHalfError: If only one of the two inputs is connected.
+            NoHeatGeneratorConnectedError: If neither is.
         """
-        connection = (self.water_temperature_input_channel, self.water_mass_flow_rate_hp_in_kg_per_second_channel)
-        open_inputs = [channel.field_name for channel in connection if channel.src_object_name is None]
-        if not open_inputs:
-            return
-        found = "is connected to no heat generator" if len(open_inputs) == len(connection) else "is connected to its heat generator by half"
-        raise NoHeatGeneratorConnectedError(
-            f"The heat distribution system '{self.component_name}' {found}: {' and '.join(open_inputs)} not connected. Connect "
-            f"{self.WaterTemperatureInput} and {self.WaterMassFlowInput} to the supply temperature and the mass flow of the same "
-            "buffer or heat generator."
-        )
+        connections = LoopConnections(self.port_sets())
+        connections.refuse_a_loop_connected_by_half()
+        connections.refuse_a_missing_heat_generator()
 
     def i_save_state(self) -> None:
         """Save the current state."""

@@ -41,7 +41,7 @@ import yaml
 from hisim import hydronics, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.component import Component, ComponentInput, ComponentOutput
-from hisim.components.simple_water_storage import CoilWiredByHalfError, SimpleDHWStorage, SimpleDHWStorageConfig
+from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig
 from hisim.components.solar_thermal_system import SolarThermalSystem, SolarThermalSystemConfig, SolarThermalSystemController, SolarThermalSystemControllerConfig
 from hisim.components.stratified_dhw_storage import (
     ConductionStabilityError,
@@ -61,6 +61,7 @@ from hisim.energy_system.executor import BuiltEnergySystem, EnergySystemExecutor
 from hisim.energy_system.groups import ExpansionRecord
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile
+from hisim.fluid_loops import LoopConnectedByHalfError
 from hisim.simulationparameters import SimulationParameters
 from tests.component_sweep import BuiltComponent, ComponentSweep
 from tests.hot_water_cylinder_rig import build_layered_cylinder, build_mixed_cylinder, output_value, set_inputs, wire_inputs
@@ -531,7 +532,7 @@ def test_t13_build_time_refusals_and_preset_sizing() -> None:
     half_wired = build_layered_cylinder()
     half_wired.water_temperature_secondary_heat_generator_input_channel.src_object_name = "SolarThermalSystem"
     half_wired.water_temperature_secondary_heat_generator_input_channel.src_field_name = "WaterTemperatureOutput"
-    with pytest.raises(CoilWiredByHalfError):
+    with pytest.raises(LoopConnectedByHalfError):
         half_wired.i_prepare_simulation()
 
     # Temperature check (i_doublecheck) covers both coldest and hottest layers (§4.6).

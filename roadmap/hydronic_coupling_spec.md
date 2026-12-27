@@ -213,8 +213,8 @@ like every other output.
 
 On the fully mixed path `SimpleHotWaterStorage` becomes a node with up to two charging circuits and one
 distribution circuit. It publishes `T̄` as the return to each generator and the supply to the HDS, `T_end` as its
-state and `T0` for controllers; `PositionHotWaterStorageInSystemSetup` (`simple_water_storage.py:62-72`) stays a
-wiring choice.
+state and `T0` for controllers. *(The enum for the buffer's position in the system went with stage 3 of
+`roadmap/fluid_loops_spec.md`: the buffer always offers all its connections.)*
 
 ### 4.5 Stratification path
 

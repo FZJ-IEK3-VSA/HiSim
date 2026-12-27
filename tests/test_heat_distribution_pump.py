@@ -7,15 +7,16 @@ the valve shut the circuit now moves no water and returns its standing pipe wate
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import ClassVar, Dict, List, Mapping, Optional, Tuple, Type
 
 import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.components import heat_distribution_system
-from hisim.components.heat_distribution_system import HeatDistribution, HeatDistributionConfig, NoHeatGeneratorConnectedError
+from hisim.components.heat_distribution_system import HeatDistribution, HeatDistributionConfig
 from hisim.config import ComponentID
 from hisim.contracts.energy_ports import EnergyPort, LoopQuantity
+from hisim.fluid_loops import LoopConnectedByHalfError, NoHeatGeneratorConnectedError
 from hisim.hydronics import Water
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters
@@ -186,15 +187,17 @@ def test_a_circuit_that_pumps_its_own_design_flow_refuses_a_design_flow_of_zero(
 @pytest.mark.base
 @pytest.mark.parametrize("pumps", [True, False])
 @pytest.mark.parametrize(
-    ("connected", "message"),
+    ("connected", "error", "message"),
     [
-        ([], "is connected to no heat generator: WaterTemperatureInput and WaterMassFlowInput not connected"),
-        (["WaterTemperatureInput"], "by half: WaterMassFlowInput not connected"),
-        (["WaterMassFlowInput"], "by half: WaterTemperatureInput not connected"),
-        (["WaterTemperatureInput", "WaterMassFlowInput"], None),
+        ([], NoHeatGeneratorConnectedError, "is connected to no heat generator. Connect WaterTemperatureInput and WaterMassFlowInput"),
+        (["WaterTemperatureInput"], LoopConnectedByHalfError, "WaterMassFlowInput is not connected"),
+        (["WaterMassFlowInput"], LoopConnectedByHalfError, "WaterTemperatureInput is not connected"),
+        (["WaterTemperatureInput", "WaterMassFlowInput"], None, ""),
     ],
 )
-def test_a_circuit_without_a_whole_connection_to_its_heat_generator_is_refused(pumps: bool, connected: List[str], message: Optional[str]) -> None:
+def test_a_circuit_without_a_whole_connection_to_its_heat_generator_is_refused(
+    pumps: bool, connected: List[str], error: Optional[Type[ValueError]], message: str
+) -> None:
     """Catches a circuit that runs on water of 0 °C because nobody, or only half a generator, is connected to it.
 
     Both inputs are always there and optional, whoever pumps; the circuit asks for both when it is prepared.
@@ -216,10 +219,10 @@ def test_a_circuit_without_a_whole_connection_to_its_heat_generator_is_refused(p
         assert not inputs[name].is_mandatory
     for name in connected:
         hds.connect_input(name, "Boiler", name)
-    if message is None:
+    if error is None:
         hds.i_prepare_simulation()
     else:
-        with pytest.raises(NoHeatGeneratorConnectedError, match=message):
+        with pytest.raises(error, match=message):
             hds.i_prepare_simulation()
 
 

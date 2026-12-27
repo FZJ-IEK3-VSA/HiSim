@@ -89,7 +89,7 @@ groups:
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, simulator, setup_rules, preparation]
   cli:
     description: the entry points
-    modules: [hisim.cli, hisim.cli_exit, hisim.cli_render, hisim.cli_setup_rules, hisim.hisim_main, hisim.hisim_with_profiler, hisim.project_code_overview_generator]
+    modules: [hisim.cli, hisim.cli_exit, hisim.cli_render, hisim.cli_setup_rules, hisim.component_declarations, hisim.component_record, hisim.hisim_main, hisim.hisim_with_profiler, hisim.project_code_overview_generator]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, simulator, energy_system, setup_rules, postprocessing, economics]
   renovisor:
     description: the RenoVisor translation layer; nothing else imports it
@@ -108,6 +108,9 @@ registries:
   hisim.cli:
     may_load: [components]
     reason: "`hisim energy-system describe <class>` imports the class it is asked about"
+  hisim.component_record:
+    may_load: [components]
+    reason: "`hisim component-record write|check` imports the component class named on the command line or in a record's Class header"
   hisim.config.base:
     may_load: [components]
     reason: a configuration resolves its component class from MAIN_CLASS, a dotted path

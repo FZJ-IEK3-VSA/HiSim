@@ -302,3 +302,6 @@ the session fixtures `verification_report`, `capability_document` or `translatio
 4. Add a test in `tests/test_my_component.py`; use `SimulationParameters.full_year(year=2021, seconds_per_timestep=60)` for a minimal test setup.
 5. `hisim energy-system describe hisim.components.my_component.MyComponent` prints what the class now
    offers — its presets, what each sets, and the law behind every sizable field.
+6. Run `hisim component-record write hisim.components.my_component.MyComponent` to create or refresh
+   `RECORD_MyComponent.md` beside the module (its interface, configuration and state tables are checked
+   in CI by `hisim component-record check`, and its acceptance-criterion slugs by `python scripts/check_criteria.py`).

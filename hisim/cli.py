@@ -19,6 +19,8 @@ A second noun reads what a run wrote: ``hisim kpis list`` prints the address, va
 every KPI of one ``all_kpis.json``, filtered by building, tag, name, source, import or instance.
 A third, ``hisim setup-rules``, lists the rules every setup obeys and the kinds that waive them,
 explains one rule, and checks a file against them without simulating (:mod:`hisim.cli_setup_rules`).
+A fourth, ``hisim component-record``, generates and checks the code-derived interface, configuration
+and state tables of ``RECORD_<ClassName>.md`` component records (:mod:`hisim.component_record`).
 
 Two conventions hold throughout. Nothing here decides anything: every command asks the same code
 the executor asks, so a command can never report something a run would contradict. And a failure
@@ -39,6 +41,7 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, TextIO
 from hisim import log
 from hisim.cli_exit import ExitCodes
 from hisim.cli_setup_rules import SetupRuleCommands, Verb
+from hisim.component_record import ComponentRecordCommands
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.repository import RepositoryLayout
 from hisim.setup_rules.rule import SetupRuleViolation
@@ -312,6 +315,7 @@ def build_parser() -> argparse.ArgumentParser:
     sankey.add_argument("--graph", action="store_true", help="print the drawn graph instead of drawing")
 
     SetupRuleCommands.add_parser(nouns)
+    ComponentRecordCommands.add_parser(nouns)
 
     kpis = nouns.add_parser("kpis", help="read a run's all_kpis.json by address")
     kpi_verbs = kpis.add_subparsers(dest="verb")
@@ -366,6 +370,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         },
         "kpis": {"list": KpiCommands.list},
         "setup-rules": SetupRuleCommands.verbs(),
+        "component-record": ComponentRecordCommands.verbs(),
     }
     verb = verbs_by_noun.get(arguments.noun or "", {}).get(getattr(arguments, "verb", None) or "")
     if verb is None:

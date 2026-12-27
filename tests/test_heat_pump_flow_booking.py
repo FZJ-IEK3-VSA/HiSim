@@ -370,15 +370,14 @@ class SingleStep:
         return heat_pump
 
     @staticmethod
-    def after_running(heat_pump: MoreAdvancedHeatPumpHPLib, on_off: int, seconds: int = 86400) -> MoreAdvancedHeatPumpHPLib:
-        """Return ``heat_pump`` with the state of a machine that has run in one mode for a time.
+    def after_running(heat_pump: MoreAdvancedHeatPumpHPLib, on_off: int) -> MoreAdvancedHeatPumpHPLib:
+        """Return ``heat_pump`` with the state of a machine that has run in one mode for a day, long enough for a start-up to be over.
 
         Args:
             heat_pump: The heat pump.
             on_off: The mode: 1 space heating, 2 hot water, -1 cooling, 0 off.
-            seconds: How long it has run in it, in s; the default day is long enough for a start-up to be over.
         """
-        heating, cooling, off = (seconds if ran else 0 for ran in (on_off > 0, on_off < 0, on_off == 0))
+        heating, cooling, off = (86400 if ran else 0 for ran in (on_off > 0, on_off < 0, on_off == 0))
         heat_pump.state = dataclasses.replace(
             heat_pump.state,
             on_off_previous=on_off, published_on_off_previous=on_off,
@@ -675,6 +674,29 @@ def test_a_negative_lift_is_refused_by_the_nominal_flow_operating_point() -> Non
             minimal_thermal_power_in_watt=1800.0,
             started_up_share=1.0,
         )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("started_up_share", [-0.1, 1.1, float("nan")])
+def test_a_share_outside_0_to_1_is_refused_by_the_nominal_flow_operating_point(started_up_share: float) -> None:
+    """A percentage or a NaN would scale the heat to an outlet no machine reaches."""
+    with pytest.raises(ValueError, match="from 0 to 1"):
+        MoreAdvancedHeatPumpHPLib.nominal_flow_operating_point(
+            pump=ConstantFlowPump(design_mass_flow_in_kg_per_second=0.333), return_temperature_in_celsius=40.0, lift_in_kelvin=5.0,
+            minimal_thermal_power_in_watt=1800.0, started_up_share=started_up_share,
+        )
+
+
+@pytest.mark.base
+def test_the_aimed_power_is_the_nominal_flow_over_the_lift_and_at_least_the_minimum() -> None:
+    """0.3723 kg/s carry 3112.4 W over 2 K; over 1 K the 1945 W minimum is more."""
+    pump = ConstantFlowPump(design_mass_flow_in_kg_per_second=0.3723)
+    aimed_in_watt = [
+        MoreAdvancedHeatPumpHPLib.aimed_thermal_power_in_watt(pump=pump, lift_in_kelvin=lift, minimal_thermal_power_in_watt=1945.0) for lift in (2.0, 1.0)
+    ]
+    assert aimed_in_watt == pytest.approx([3112.428, 1945.0])
+    with pytest.raises(ValueError, match="lift of 0 K or more"):
+        MoreAdvancedHeatPumpHPLib.aimed_thermal_power_in_watt(pump=pump, lift_in_kelvin=float("nan"), minimal_thermal_power_in_watt=1945.0)
 
 
 @pytest.mark.base

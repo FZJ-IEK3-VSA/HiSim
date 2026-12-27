@@ -1,4 +1,4 @@
-"""The meter rules after the run: each meter publishes what it reads, and every bought carrier passes a meter.
+"""The meter rules after the run: each meter publishes what it reads, and every bought carrier but a car's diesel passes a meter.
 
 A meter that declares what it meters (:meth:`hisim.component.Component.metered_exchanges`) is a node of the energy
 balance between its carrier's boundary node and the devices whose metered ports it reads (owner decision Q-J of
@@ -64,14 +64,15 @@ class MeterBalanceAgrees(EnergyBalanceRule):
 
 
 class MeteredPortHasAMeter(EnergyBalanceRule):
-    """What it checks: every metered energy port (electricity, a bought carrier) passes a meter or hands its flow to a component, while nothing is undeclared.
+    """What it checks: every metered energy port (not a car's diesel) passes a meter or hands its flow to a component, while nothing is undeclared.
 
     A metered port's peer is a meter that reads it, directly or through exempt controllers, or a component that moves
     energy, whose own metered ports pass a meter in turn. A port whose peer is a boundary node or nobody passes no
     meter. While a component of the run declares no port, an unmetered port is only reported (owner decision Q-H).
 
-    Why: every bought carrier's flow passes a meter (owner decision Q-J); a boiler's gas bought past the meter is
-    missing from the bill, the KPIs and the grid's balance.
+    Why: every bought carrier's flow passes a meter (owner decision Q-J), except a car's diesel, which comes from a
+    filling station (Q-R); a boiler's gas bought past the meter is missing from the bill, the KPIs and the grid's
+    balance.
 
     Example of a fault: ``port Boiler.GasIn (consumption, natural_gas, 1 kWh) passes no meter: its peer is natural gas
     supply``.

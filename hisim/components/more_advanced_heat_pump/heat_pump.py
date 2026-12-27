@@ -566,7 +566,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     the part-load threshold, and above it the fraction of the step that ends the cylinder at the controller's charge
     end. Below 1 the heat pump publishes the averaged flow ``r m`` at the full-load (capped) outlet, books the heat that
     flow carries and the compressor's electricity for it, ``r`` times the full-load electricity at that operating
-    point. It reports the actual ratio (``ActualPartLoadRatioDhw``): the requested ratio, 1 for a hot-water step it
+    point. Above the threshold the COP of a step that warms the cylinder is not the one of that single outlet but follows
+    the cylinder from its start to its end temperature (:meth:`ScopCalibration.cop_while_the_tank_warms`).
+    It reports the actual ratio (``ActualPartLoadRatioDhw``): the requested ratio, 1 for a hot-water step it
     keeps running on its own (its minimum running time), 0 in any other mode (:meth:`hot_water_actual_ratio`).
 
     The heat pump keeps two tracks of its mode and run timers. The control track is the mode its controllers command
@@ -1126,11 +1128,20 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 mandatory=False,
                 fluid_loop=self.hot_water_loop.flow_in,
             )
+            # Mandatory in long steps, where the COP follows the tank: unwired, it would silently be taken at one temperature.
             self.t_in_secondary_dhw_start_channel: ComponentInput = self.add_input(
-                self.component_name, self.DHWStorageTemperatureAtStartOfStepInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, False
+                object_name=self.component_name,
+                field_name=self.DHWStorageTemperatureAtStartOfStepInCelsius,
+                load_type=LoadTypes.TEMPERATURE,
+                unit=Units.CELSIUS,
+                mandatory=self.my_simulation_parameters.runs_part_load(),
             )
             self.t_in_secondary_dhw_end_channel: ComponentInput = self.add_input(
-                self.component_name, self.DHWStorageTemperatureAtEndOfStepInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, False
+                object_name=self.component_name,
+                field_name=self.DHWStorageTemperatureAtEndOfStepInCelsius,
+                load_type=LoadTypes.TEMPERATURE,
+                unit=Units.CELSIUS,
+                mandatory=self.my_simulation_parameters.runs_part_load(),
             )
 
             self.supply_temperature_set_for_dhw_in_celsius_channel: ComponentInput = self.add_input(
@@ -1926,20 +1937,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         pass
 
     def i_prepare_simulation(self) -> None:
-        """Refuse a run with long steps whose hot-water tank does not tell the machine how far it warms in a step.
-
-        Raises:
-            ValueError: If the steps are long enough for part load and the tank's two temperatures are not connected.
-        """
-        if not self.with_domestic_hot_water_preparation or not self.my_simulation_parameters.runs_part_load():
-            return
-        for channel in (self.t_in_secondary_dhw_start_channel, self.t_in_secondary_dhw_end_channel):
-            if channel.src_object_name is None:
-                raise ValueError(
-                    f"{self.component_name}: the input {channel.field_name} is not connected. With steps of "
-                    f"{self.my_simulation_parameters.seconds_per_timestep} s the machine needs the hot-water tank's temperature at the "
-                    "start and at the end of the step for its COP; connect both to the tank's outputs."
-                )
+        """Prepare simulation."""
+        pass
 
     def rod_assisted_heating(
         self,
@@ -3023,7 +3022,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         The outlet follows from the target power at the nominal flow (:meth:`nominal_flow_operating_point`) and is
         capped at the lower of the maximal hot-water supply and the controller's raised set temperature; the unraised
         set temperature gets the same cap. The compressor's capacity and COP are evaluated at that capped outlet
-        (:meth:`compressor_result`). The compressor and the backup rod deliver the raised outlet
+        (:meth:`compressor_result`); above the part-load threshold a step that warms the tank, at an outlet the compressor
+        reaches alone, takes the COP along the tank's rise instead (:meth:`ScopCalibration.cop_while_the_tank_warms`).
+        The compressor and the backup rod deliver the raised outlet
         (:meth:`rod_assisted_heating`) for the part-load ratio's share of the step, the rod only for a shortfall
         against the unraised one, and the heat pump books the heat the averaged flow carries.
 

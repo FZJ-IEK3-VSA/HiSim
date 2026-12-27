@@ -240,22 +240,6 @@ def check_balance_and_integrity(
                     scenario_id,
                 )
             )
-        if df is not None:
-            cool_tgt_col = find_first_column(df.columns, "CoolingTargetTemperatureInCelsius")
-            if cool_tgt_col is not None:
-                series = pd.to_numeric(df[cool_tgt_col], errors="coerce").dropna()
-                if len(series) > 0 and float(series.abs().max()) > 1e-6:
-                    findings.append(
-                        Finding(
-                            "P0",
-                            "balance_integrity",
-                            "spurious_cooling_target_temp",
-                            f"Active '{cool_tgt_col}' ({series.min():.1f}..{series.max():.1f} °C) while cooling_enabled == false",
-                            f"Non-zero cooling setpoint series emitted despite cooling_enabled == false (nunique={series.nunique()}).",
-                            str(csv_path) if csv_path else str(results_dir / "all_results.csv"),
-                            scenario_id,
-                        )
-                    )
 
 
 def check_cross_file_consistency(

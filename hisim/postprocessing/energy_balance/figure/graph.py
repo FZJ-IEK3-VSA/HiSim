@@ -15,7 +15,7 @@ from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs, ViewLink
-from hisim.postprocessing.energy_balance.sankey import EdgeKind, NodeKind
+from hisim.postprocessing.energy_balance.sankey import EdgeKind, NodeKind, SankeyDiagram
 
 
 @enum.unique
@@ -339,12 +339,7 @@ class Roles:
             (Role.PV, carrier.SOLAR.value in consumes and carrier.ELECTRICITY.value in link_out),
             (Role.SOLAR_COLLECTOR, carrier.SOLAR.value in consumes and (bool(link_out & heat) or dhw in stored)),
             (Role.VEHICLE_STORAGE, carrier.VEHICLE_ELECTRICITY.value in {f.carrier for f in outs}),
-            (
-                Role.VEHICLE,
-                carrier.VEHICLE_ELECTRICITY.value in consumes
-                or carrier.VEHICLE_DIESEL.value in consumes
-                or carrier.DRIVING.value in boundary_out,
-            ),
+            (Role.VEHICLE, bool(SankeyDiagram.VEHICLE_CARRIERS.intersection(consumes))),
             (Role.ELECTRIC_STORAGE, bool(stored) and Roles.exchanges_electricity_with_one_node(node)),
             (Role.HOUSEHOLD, carrier.ELECTRICITY.value in consumes and carrier.ROOM_HEAT.value in link_out),
             (Role.COOLER, carrier.COOLING.value in link_in and carrier.AMBIENT_HEAT.value in boundary_out),
@@ -373,7 +368,9 @@ class Chains:
         lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value,
         lt.EnergyBalanceCarrier.ROOM_HEAT.value,
     )
-    #: An input link below this share of the node's largest input link is negligible: it never decides the chain.
+    #: An input link below this share of the node's largest input link is negligible: it never decides the chain. The value is a
+    #: choice of layout, not a physical one: it lies between the 0.2 % that standing pipe water gives in a July week and the
+    #: shares of a real heat supply. It only moves devices in the figure; every link is drawn with its energy either way.
     NEGLIGIBLE_SHARE: ClassVar[float] = 0.05
 
     @staticmethod

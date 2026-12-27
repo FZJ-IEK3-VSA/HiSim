@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Dict, Final, Iterator, List, Mapping, Optional, Sequence, Tuple, cast
+from typing import Any, ClassVar, Dict, Final, Iterator, List, Mapping, Optional, Sequence, Tuple, cast
 
 import matplotlib
 import numpy as np
@@ -22,6 +22,11 @@ import pandas as pd
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
+from hisim import log
+from hisim.contracts.chartbase import SavedChartResolution
+from hisim.contracts.kpi_structure import KpiTagEnumClass
+from hisim.contracts.run_record import ComponentRunRecord
+from hisim.loadtypes import StatisticRole
 from hisim.postprocessing.overview_charts.columns import (
     HeatPumpSeries,
     ParsedColumn,
@@ -32,7 +37,6 @@ from hisim.postprocessing.overview_charts.columns import (
     first_series,
     get_battery_soc_in_percent,
     get_building_heat_delivered_in_kw,
-    get_daily_net_grid_in_kwh,
     get_dhw_draw_in_liter,
     get_dhw_tank_temp_in_celsius,
     get_dhw_unmet_in_wh,
@@ -53,6 +57,7 @@ from hisim.postprocessing.overview_charts.columns import (
     parse_column_name,
     sum_series,
 )
+from hisim.simulation_day import SimulationDay
 
 __all__ = [
     "CarpetGrid",
@@ -73,12 +78,11 @@ __all__ = [
     "convert_energy_to_kwh",
     "convert_power_to_kw",
     "create_figure",
-    "ensure_datetime_index",
+    "design_supply_temp_in_celsius",
     "find_columns",
     "first_series",
     "get_battery_soc_in_percent",
     "get_building_heat_delivered_in_kw",
-    "get_daily_net_grid_in_kwh",
     "get_dhw_draw_in_liter",
     "get_dhw_tank_temp_in_celsius",
     "get_dhw_unmet_in_wh",
@@ -98,15 +102,17 @@ __all__ = [
     "get_thermal_generator_series",
     "humanize_component_name",
     "load_lifecycle_jsons",
+    "months_of_run",
     "overview_style",
     "parse_column_name",
+    "rated_heat_pump_power_in_kw",
     "reshape_to_carpet",
     "save_figure",
     "sum_series",
 ]
 
 MONTH_NAMES: Final[Tuple[str, ...]] = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-DEFAULT_DPI: Final[int] = 150
+DEFAULT_DPI: Final[int] = SavedChartResolution.DPI
 DEFAULT_FORMATS: Final[Tuple[str, ...]] = ("png",)
 OVERVIEW_SUBDIR: Final[str] = "overview_charts"
 MIN_DAYS_FOR_CARPET: Final[int] = 28
@@ -132,44 +138,29 @@ OVERVIEW_RC_PARAMS: Final[Mapping[str, Any]] = MappingProxyType(
 
 _EMPTY_MAPPING: Final[Mapping[str, Any]] = MappingProxyType({})
 
-_HUMAN_LABEL_MAP: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "pv": "PV System",
-        "pvsystem": "PV System",
-        "heatpump": "Heat Pump",
-        "buffer": "Space Heating Buffer",
-        "spaceheatingstorage": "Space Heating Buffer",
-        "dhwstorage": "DHW Tank",
-        "domestichotwaterstorage": "DHW Tank",
-        "heatdistributionsystem": "Heat Distribution",
-        "floorheating": "Floor Heating",
-        "radiator": "Radiators",
-        "electricitymeter": "Electricity Meter",
-        "battery": "Battery Storage",
-        "ems": "Energy Management System",
-        "energymanagementsystem": "Energy Management System",
-        "gasheater": "Gas Boiler",
-        "gasboiler": "Gas Boiler",
-        "districtheating": "District Heating",
-        "solarthermal": "Solar Thermal",
-        "chp": "CHP Unit",
-    }
-)
-
 
 @dataclass(frozen=True)
 class OverviewChartResult:
-    """Outcome of rendering one overview chart."""
+    """Outcome of rendering one overview chart: either the written files or the reason why there are none."""
 
     chart_id: str
     stem: str
     paths: Tuple[Path, ...] = ()
     skipped_reason: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        """Refuse a result with both files and a reason, or with neither.
+
+        Raises:
+            ValueError: If the two do not exclude each other.
+        """
+        if bool(self.paths) == bool(self.skipped_reason):
+            raise ValueError(f"The chart {self.chart_id!r} needs either files or a reason why it has none, got {self.paths} and {self.skipped_reason!r}.")
+
     @property
     def rendered(self) -> bool:
         """Return True when at least one output file was written."""
-        return bool(self.paths) and self.skipped_reason is None
+        return bool(self.paths)
 
 
 @dataclass(frozen=True)
@@ -192,7 +183,19 @@ class OverviewPackResult:
 
 @dataclass(frozen=True)
 class OverviewChartContext:
-    """Immutable inputs shared by all overview chart generators."""
+    """Immutable inputs shared by all overview chart generators.
+
+    Attributes:
+        results: The result columns, with one row per step at regular times; empty for a chart that reads only costs.
+        output_dir: The directory the charts are written to.
+        formats: The file formats without a dot, for example ``("png", "pdf")``.
+        dpi: The resolution of the charts in dots per inch.
+        lifecycle_costs: The content of ``lifecycle_costs.json``, or None.
+        component_costs: The content of ``component_costs.json``, or None.
+        metadata: Values of the run that no result column holds, by name; ``design_supply_temp_in_celsius`` is the
+            design supply temperature of the emitters, ``rated_heating_power_in_kw`` the rated heat output of the heat
+            pumps. A name is absent where the run does not tell the value.
+    """
 
     results: pd.DataFrame
     output_dir: Path
@@ -202,17 +205,34 @@ class OverviewChartContext:
     component_costs: Optional[Mapping[str, Any]] = None
     metadata: Mapping[str, Any] = field(default_factory=lambda: _EMPTY_MAPPING)
 
+    def __post_init__(self) -> None:
+        """Refuse results without regular times and formats Matplotlib cannot write.
+
+        Raises:
+            TypeError: If the results have rows but no ``DatetimeIndex``.
+            ValueError: If the steps differ in length or do not go forward, or if a format is unknown or none is named.
+        """
+        unknown = [name for name in self.formats if name not in FigureCanvasAgg.get_supported_filetypes()]
+        if unknown or not self.formats:
+            raise ValueError(f"The overview charts need at least one format Matplotlib can write, got {self.formats}.")
+        if len(self.results) == 0:
+            return
+        if not isinstance(self.results.index, pd.DatetimeIndex):
+            raise TypeError(f"The overview charts need results over time, got a {type(self.results.index).__name__} as index.")
+        steps = np.diff(self.results.index.to_numpy())
+        if steps.size and (steps[0] <= np.timedelta64(0, "ns") or (steps != steps[0]).any()):
+            raise ValueError("The overview charts need results at regular times, but the steps of the index differ or do not go forward.")
+
     @property
     def timestep_in_seconds(self) -> float:
-        """Return the simulation step length in seconds inferred from the index or metadata."""
-        meta_step = self.metadata.get("seconds_per_timestep")
-        if isinstance(meta_step, (int, float)) and meta_step > 0:
-            return float(meta_step)
-        if isinstance(self.results.index, pd.DatetimeIndex) and len(self.results.index) >= 2:
-            delta_s = float((self.results.index[1] - self.results.index[0]).total_seconds())
-            if delta_s > 0:
-                return delta_s
-        return 900.0
+        """Return the step length in seconds, the distance of the first two rows.
+
+        Raises:
+            ValueError: If the results have fewer than two rows.
+        """
+        if len(self.results) < 2:
+            raise ValueError(f"The step length cannot be read from results with {len(self.results)} rows.")
+        return float((self.results.index[1] - self.results.index[0]).total_seconds())
 
     @property
     def timestep_in_hours(self) -> float:
@@ -221,15 +241,15 @@ class OverviewChartContext:
 
     @property
     def steps_per_day(self) -> int:
-        """Return the integer number of simulation steps per 24-hour day."""
-        return max(1, int(round(86400.0 / self.timestep_in_seconds)))
+        """Return the number of steps per day; a step that does not divide a day raises ``ValueError``."""
+        return SimulationDay.timesteps_per_day(self.timestep_in_seconds)
 
     @property
     def number_of_days(self) -> float:
         """Return the total simulated duration in days."""
         if len(self.results) == 0:
             return 0.0
-        return float(len(self.results)) / float(self.steps_per_day)
+        return len(self.results) * self.timestep_in_seconds / SimulationDay.SECONDS_PER_DAY
 
 
 @dataclass(frozen=True)
@@ -269,9 +289,8 @@ def save_figure(
     """Save a Matplotlib figure in each requested format and release its canvas memory."""
     output_dir.mkdir(parents=True, exist_ok=True)
     written: List[Path] = []
-    normalized_formats = tuple(fmt.lstrip(".").lower() for fmt in formats if fmt.strip()) or DEFAULT_FORMATS
     try:
-        for fmt in normalized_formats:
+        for fmt in formats:
             target = output_dir / f"{stem}.{fmt}"
             fig.savefig(target, dpi=dpi, bbox_inches="tight", format=fmt)
             written.append(target)
@@ -280,29 +299,24 @@ def save_figure(
     return tuple(written)
 
 
-def ensure_datetime_index(df: pd.DataFrame) -> pd.DataFrame:
-    """Return a view/copy of *df* with a ``DatetimeIndex`` when its index can be parsed."""
-    if isinstance(df.index, pd.DatetimeIndex) or len(df) == 0:
-        return df
-    try:
-        parsed = pd.to_datetime(df.index)
-    except (ValueError, TypeError):
-        return df
-    copied = df.copy()
-    copied.index = parsed
-    return copied
-
-
 def reshape_to_carpet(series: pd.Series, steps_per_day: int) -> Optional[CarpetGrid]:
-    """Reshape a regular time-indexed series into a ``(steps_per_day, n_days)`` carpet grid."""
-    if not isinstance(series.index, pd.DatetimeIndex):
+    """Reshape a series into a carpet: one column per day, one row per step of the day, midnight at the bottom.
+
+    Args:
+        series: The values, indexed by time.
+        steps_per_day: The number of steps per day.
+
+    Returns:
+        The carpet, or None if the series is not made of whole days of equal steps that begin at midnight.
+    """
+    if not isinstance(series.index, pd.DatetimeIndex) or len(series) == 0 or len(series) % steps_per_day != 0:
+        return None
+    first = series.index[0].normalize()
+    if not series.index.equals(pd.date_range(first, periods=len(series), freq=pd.Timedelta(days=1) / steps_per_day)):
         return None
     n_days = len(series) // steps_per_day
-    if n_days < 1:
-        return None
-    trimmed = series.iloc[: n_days * steps_per_day]
-    matrix = trimmed.to_numpy(dtype=float).reshape(n_days, steps_per_day).T
-    day_dates = trimmed.index[::steps_per_day]
+    matrix = series.to_numpy(dtype=float).reshape(n_days, steps_per_day).T
+    day_dates = series.index[::steps_per_day]
 
     month_starts_list: List[int] = [0]
     for day_idx in range(1, n_days):
@@ -321,29 +335,114 @@ def reshape_to_carpet(series: pd.Series, steps_per_day: int) -> Optional[CarpetG
     )
 
 
+def months_of_run(times: pd.DatetimeIndex) -> Tuple[np.ndarray, List[str]]:
+    """Return which month of the run each step is in, and the names of the months.
+
+    Args:
+        times: The time of each step, in order and without a missing month.
+
+    Returns:
+        For each step the number of its month, from 0 for the first one, and the names in the same order. A name has the
+        year if the run touches more than one: a run from December 2021 to January 2022 gives "Dec 2021" and "Jan 2022".
+    """
+    months_since_year_0 = times.year.to_numpy() * 12 + times.month.to_numpy() - 1
+    first, last = int(months_since_year_0[0]), int(months_since_year_0[-1])
+    several_years = first // 12 != last // 12
+    names = [f"{MONTH_NAMES[month % 12]} {month // 12}" if several_years else MONTH_NAMES[month % 12] for month in range(first, last + 1)]
+    return months_since_year_0 - first, names
+
+
+def design_supply_temp_in_celsius(components: Sequence[ComponentRunRecord]) -> Optional[float]:
+    """Return the design supply temperature of the emitters, as their loops declare it.
+
+    Args:
+        components: The components of the run.
+
+    Returns:
+        The temperature in °C, for example 35.0 for a floor heating; None if no loop declares one or if they differ,
+        since a chart draws one limit.
+    """
+    limits = {
+        port_set.loop.design_supply_temperature_in_celsius
+        for component in components
+        for port_set in component.port_sets + component.balance_port_sets
+        if port_set.loop.design_supply_temperature_in_celsius is not None
+    }
+    if len(limits) > 1:
+        log.warning(f"Overview charts: the emitters have different design supply temperatures, {sorted(limits)} °C, so none is drawn.")
+    return limits.pop() if len(limits) == 1 else None
+
+
+def rated_heat_pump_power_in_kw(components: Sequence[ComponentRunRecord]) -> Optional[float]:
+    """Return the rated heat output of the heat pumps whose output :func:`get_hp_series` returns, summed like it.
+
+    Args:
+        components: The components of the run.
+
+    Returns:
+        The power in kW, for example 8.2; None if the run has no such heat pump.
+    """
+    ratings_in_watt = [
+        output.statistic.rated_in_watt
+        for component in components
+        if any(output.field_name == "ThermalOutputPowerSH" for output in component.outputs)
+        for output in component.outputs
+        if output.statistic is not None and output.statistic.role == StatisticRole.THERMAL_OUTPUT_POWER and output.statistic.rated_in_watt is not None
+    ]
+    return sum(ratings_in_watt) / 1000.0 if ratings_in_watt else None
+
+
+class ComponentLabels:
+    """The names the overview charts show for components."""
+
+    #: By KPI tag, where the tag itself is too long for a chart.
+    BY_KPI_TAG: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER.value: "Heat Pump",
+            KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING.value: "Space Heating Buffer",
+            KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER.value: "DHW Tank",
+            KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM.value: "Heat Distribution",
+        }
+    )
+    #: By asset class, or by the last part of a component's name, in lower case.
+    BY_CLASS_OR_NAME: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            "pv": "PV System",
+            "pvsystem": "PV System",
+            "heatpump": "Heat Pump",
+            "buffer": "Space Heating Buffer",
+            "spaceheatingstorage": "Space Heating Buffer",
+            "dhwstorage": "DHW Tank",
+            "domestichotwaterstorage": "DHW Tank",
+            "heatdistributionsystem": "Heat Distribution",
+            "floorheating": "Floor Heating",
+            "radiator": "Radiators",
+            "electricitymeter": "Electricity Meter",
+            "battery": "Battery Storage",
+            "ems": "Energy Management System",
+            "energymanagementsystem": "Energy Management System",
+            "gasheater": "Gas Boiler",
+            "gasboiler": "Gas Boiler",
+            "districtheating": "District Heating",
+            "solarthermal": "Solar Thermal",
+            "chp": "CHP Unit",
+        }
+    )
+
+
 def humanize_component_name(raw_name: str, entry: Optional[Mapping[str, Any]] = None) -> str:
     """Convert raw HiSim component identifiers into concise publication-ready display labels."""
     if entry is not None:
         kpi_tag = entry.get("kpi_tag")
         if isinstance(kpi_tag, str) and kpi_tag.strip():
-            cleaned = kpi_tag.strip()
-            replacements = (
-                ("Heat Pump For SH and DHW", "Heat Pump"),
-                ("Storage For Space Heating Hot Water", "Space Heating Buffer"),
-                ("Storage For Domestic Hot Water", "DHW Tank"),
-                ("Heat Distribution System", "Heat Distribution"),
-            )
-            for old, new in replacements:
-                if cleaned == old:
-                    return new
-            return cleaned
+            return ComponentLabels.BY_KPI_TAG.get(kpi_tag.strip(), kpi_tag.strip())
         asset_class = entry.get("asset_class")
         if isinstance(asset_class, str) and asset_class.strip():
-            mapped = _HUMAN_LABEL_MAP.get(asset_class.strip().lower())
+            mapped = ComponentLabels.BY_CLASS_OR_NAME.get(asset_class.strip().lower())
             if mapped:
                 return mapped
     tail = raw_name.rsplit("-", maxsplit=1)[-1]
-    mapped_tail = _HUMAN_LABEL_MAP.get(tail.lower())
+    mapped_tail = ComponentLabels.BY_CLASS_OR_NAME.get(tail.lower())
     if mapped_tail:
         return mapped_tail
     spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", tail).replace("_", " ").strip()
@@ -351,7 +450,10 @@ def humanize_component_name(raw_name: str, entry: Optional[Mapping[str, Any]] = 
 
 
 def load_lifecycle_jsons(results_dir: Path) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
-    """Load ``lifecycle_costs.json`` and ``component_costs.json`` from *results_dir* if present."""
+    """Load ``lifecycle_costs.json`` and ``component_costs.json`` from *results_dir*, None for a file that is absent.
+
+    A file that is there but is not JSON raises ``json.JSONDecodeError``: the cost engine wrote it broken.
+    """
     lc_path = results_dir / "lifecycle_costs.json"
     cc_path = results_dir / "component_costs.json"
     lifecycle_costs: Optional[Dict[str, Any]] = None

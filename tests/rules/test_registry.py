@@ -8,6 +8,7 @@ registry's own functions on sample rules.
 
 import subprocess
 import sys
+from types import ModuleType
 
 import pytest
 
@@ -18,7 +19,7 @@ from hisim.energy_system.rules import ALL_RULES, DOCUMENT_RULES
 from hisim.energy_system.rules.subjects import BuiltDocument, LoadedDocument
 from hisim.setup_rules.catalogue import CORE_RULES
 from hisim.setup_rules.inventory import Inventory
-from hisim.setup_rules.registry import SetupRuleRegistry
+from hisim.setup_rules.registry import RuleCatalogue, SetupRuleRegistry
 from hisim.setup_rules.rule import RuleCodes, RuleStage, UndeclaredSetupKindError
 from hisim.setup_rules.subjects import RunResults
 from tests.rules.sample_rules import Finding, SampleRules
@@ -74,6 +75,21 @@ class TestThePackage:
     def test_the_document_catalogue_misses_no_rule_module(self) -> None:
         """Catches a rule module of the energy-system files that ``DOCUMENT_RULES`` does not list, whose rules would never run."""
         assert SetupRuleRegistry.discover(hisim.energy_system.rules) == DOCUMENT_RULES.rules
+
+    def test_the_whole_catalogue_is_in_code_order(self) -> None:
+        """Catches two catalogues added one after the other, so that a reader of ``ALL_RULES`` meets the codes out of order."""
+        codes = [rule.CODE for rule in ALL_RULES.rules]
+
+        assert codes == sorted(codes)
+
+    def test_a_catalogue_takes_a_rule_only_from_the_module_that_defines_it(self) -> None:
+        """Catches a rule collected twice because a second rule module imports it."""
+        rule = SampleRules.rule("EP-01", "sample")
+        home, importer = ModuleType(rule.__module__), ModuleType("tests.rules.importer")
+        for module in (home, importer):
+            vars(module)["Sample"] = rule
+
+        assert RuleCatalogue.from_modules(importer, home).rules == (rule,)
 
     def test_the_package_imports_no_component(self) -> None:
         """Catches a rule importing a component module: the rules read their subject and nothing else.

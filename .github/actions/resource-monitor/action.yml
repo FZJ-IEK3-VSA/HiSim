@@ -1,6 +1,7 @@
 name: CI resource monitor
 description: >
-  Measures how much of a runner a job actually used -- wall time, real CPU time and peak memory --
+  Measures how much of a runner a job actually used -- wall time, real CPU time and peak memory -- and
+  how much free disk space it leaves on the server,
   and leaves the numbers in the job summary and in an artifact the hourly ci-usage report collects.
   Called twice, exactly like the hisim-cache action next to it: 'start' right after checkout, 'report'
   at the end of the job under if: always().

@@ -13,15 +13,16 @@ loop's specific heat from :class:`Water` and :class:`Brine`, and ``hisim/energy_
 The module imports nothing from HiSim.
 
 The functions refuse, with a :class:`HydronicsError` subclass (a ``ValueError``), the values that would give a
-wrong but finite result: a negative mass flow, a negative relaxation exponent, a hot-water set temperature above the
-generator's maximum supply. A node's constants (its loss coefficient, its heat capacity and the step length) are
-checked once, when the component that owns the node is built (:meth:`MixedNode.check_constants`), not on every
-step. Nothing is clipped.
+wrong but finite result: a negative mass flow or hot-water demand, a negative relaxation exponent, a hot-water set
+temperature above the generator's maximum supply, a tap temperature that is not above the mains temperature. A node's
+constants (its loss coefficient, its heat capacity and the step length) are checked once, when the component that owns
+the node is built (:meth:`MixedNode.check_constants`), not on every step. Nothing is clipped.
 
 The functions do not check that their values are finite. They run on every pass of every time step, and a NaN or
 an infinity passes through their arithmetic into the outputs that publish the result; the simulator's check of
 every result column after the run (the setup rule ``AR-01``, :mod:`hisim.setup_rules.results`) then names the column and its first
-bad step.
+bad step. The tap valve (:func:`mixing_valve_draw`) is the exception: a NaN tank would read as a cold one that
+delivers nothing, a finite result, so the valve's own comparisons refuse a NaN.
 
 Names keep this module's short unit suffixes: ``_w`` (W), ``_c`` (°C), ``_j`` (J), ``_s`` (s),
 ``_kg_per_s`` (kg/s), ``_w_per_k`` (W/K), ``_j_per_k`` (J/K).
@@ -192,7 +193,7 @@ class ValveTemperatureOrderError(HydronicsError):
 
 class NegativeDemandError(HydronicsError):
 
-    """A hot-water demand is negative.
+    """A hot-water demand is negative or NaN.
 
     A demand is the warm water the household asks for, which is never negative.
     """
@@ -204,7 +205,7 @@ class ValveDraw(NamedTuple):
 
     ``hot_water_kg_per_s`` is the tank water the valve lets out, which the same mass of mains water refills;
     ``unmet_fraction`` is the share of the demand's heat the valve cannot deliver because the tank is too cold. A
-    tank builds one or more of these in every pass of every step, so the type is a named tuple, which is cheap to
+    tank may build many of these in every pass of a step, so the type is a named tuple, which is cheap to
     build; it is built with keywords, so the flow and the fraction are not swapped.
     """
 
@@ -239,11 +240,11 @@ def mixing_valve_draw(*, t_tank_c: float, t_warm_c: float, t_cold_c: float, dema
         The hot water let out and the unmet fraction.
 
     Raises:
-        ValveTemperatureOrderError: If ``t_warm_c <= t_cold_c``.
+        ValveTemperatureOrderError: If ``t_warm_c`` is not above ``t_cold_c`` or either is NaN.
         NegativeDemandError: If ``demand_kg_per_s`` is negative or NaN.
         HydronicsError: If ``t_tank_c`` is NaN, which would otherwise read as a cold tank that delivers nothing.
     """
-    if t_warm_c <= t_cold_c:
+    if not t_warm_c > t_cold_c:
         raise ValveTemperatureOrderError(
             f"A mixing valve's warm temperature must be above its cold one, got t_warm_c={t_warm_c!r}, "
             f"t_cold_c={t_cold_c!r}."

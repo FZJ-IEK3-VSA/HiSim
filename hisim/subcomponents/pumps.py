@@ -76,7 +76,7 @@ class PumpedWater:
     def check_mass_flow_bounds(*, minimal_mass_flow_in_kg_per_second: float, maximal_mass_flow_in_kg_per_second: float, pump_name: str) -> None:
         """Refuse bounds a pump cannot keep its flow between: ``0 <= m_min <= m_max``, ``m_max > 0``, both in kg/s.
 
-        For example, 5 to 40 kg/(m² h) on 4 m² (0.0056 to 0.0444 kg/s) is accepted; a smallest flow of -0.1 kg/s, a
+        For example, 10 to 40 kg/(m² h) on 4 m² (0.0111 to 0.0444 kg/s) is accepted; a smallest flow of -0.1 kg/s, a
         largest of 0 kg/s or a smallest above the largest is refused. A largest flow of infinity is a pump without an
         upper bound.
 

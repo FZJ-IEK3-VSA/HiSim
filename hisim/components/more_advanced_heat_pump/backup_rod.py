@@ -55,25 +55,23 @@ def next_backup_rod_release(
       still starts below the switch-on point on the next step (900 s >= 600 s) is the rod released.
 
     Why a delay: a hot-water charge leaves the buffer cold, and the compressor gets the delay's time to warm it again
-    before the rod may help. A buffer that is still too cold after it gets the rod, also when hot water was the cause.
+    before the rod may help. If the buffer is still too cold when the delay is over, the rod is released, also when hot
+    water was the cause.
 
     Args:
         shortfall_time_in_seconds: Elapsed shortfall time committed at the start of the step, in s, 0 or more.
         heating_without_raise: Whether the controller is heating on its own unraised need (excludes PV-only raises).
-        heat_pump_heating_space: Whether the heat pump is actually running space heating (not DHW or idle lockout).
+        heat_pump_heating_space: Whether the heat pump reports a run on the space-heating circuit; False while it charges
+            hot water or waits out its idle time. A cooling run its minimum running time still holds counts too.
         water_temperature_in_celsius: Buffer temperature at the start of the step, in °C.
         unraised_switch_on_in_celsius: Space-heating switch-on temperature without any energy-manager raise, in °C.
-        release_delay_in_seconds: How long the shortfall lasts before the rod is released, in s, above 0.
+        release_delay_in_seconds: How long the shortfall lasts before the rod is released, in s, above 0; the controller
+            checks it once, when it is built.
         seconds_per_timestep: Simulation step length, in s, above 0.
 
     Returns:
         The next shortfall timer and release signal.
-
-    Raises:
-        ValueError: If the release delay is not above 0 s, which would release the rod in the first step of a shortfall.
     """
-    if not release_delay_in_seconds > 0.0:
-        raise ValueError(f"The backup rod's release delay must be above 0 s, got {release_delay_in_seconds!r} s.")
     if not (
         heating_without_raise
         and heat_pump_heating_space

@@ -33,7 +33,7 @@ one filter per carrier, every edge of each, and, when the run has cooling, the e
 ambient-heat rejections of every cooling device beside the ``COOLING`` links while the ``cooling`` key stays the
 pure ``COOLING`` filter, and, when the run has hydrogen or CHP devices, the explicit multi-carrier
 ``hydrogen_subsystem`` view of :meth:`~.sankey.SankeyDiagram.hydrogen_links`, which keeps electricity, fuel, hydrogen
-storage, heat and conversion losses of those devices while the ``hydrogen`` key stays the pure ``HYDROGEN`` filter)
+storage, heat, losses and residuals of those devices while the ``hydrogen`` key stays the pure ``HYDROGEN`` filter)
 and one plotly HTML per per-carrier or subsystem view with a flow to draw, which share one
 ``plotly.min.js``. The ``overall`` view is drawn as a matplotlib figure (``overall.png``, ``overall.pdf``,
 ``overall.svg``, ``overall.layout.json``) under ``PLOT_SANKEY`` (owner decision D13 of

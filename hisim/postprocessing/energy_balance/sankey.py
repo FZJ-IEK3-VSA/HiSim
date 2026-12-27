@@ -27,13 +27,13 @@ So every declared component node and every meter that fails its balance carries 
 carriers once its red residual edge is drawn, and one that closes does so up to its within-tolerance residual.
 ``overall`` is the one connected graph in which energy changes carrier along the chain (D2); each carrier's view
 keeps the edges of that carrier only, so a converting node there shows one side, and a converter's residual, which
-has no carrier, appears only in ``overall``. ``cooling`` stays the pure ``COOLING``-carrier filter; beside it, a run
+has no carrier, appears in ``overall`` and in ``hydrogen_subsystem`` alone. ``cooling`` stays the pure ``COOLING``-carrier filter; beside it, a run
 with cooling gets ``cooling_subsystem`` (owner decision of 2026-12-17, bead hisim-i7yq): all ``COOLING`` links plus
 the ambient-heat rejection links and the explicitly marked cooling electricity of every cooling device, so the
 device's seasonal EER is readable from the flow widths without repurposing a carrier key. Likewise, ``hydrogen``
 stays the pure ``HYDROGEN``-carrier filter, and a run with hydrogen or combined heat and power (CHP) devices gets
 ``hydrogen_subsystem`` (bead hisim-svh4): all ``HYDROGEN`` links plus every link incident to hydrogen and CHP
-devices (electricity in, hydrogen storage, fuel in, electricity and heat out, and conversion/storage losses), so
+devices (electricity in, hydrogen storage, fuel in, electricity and heat out, losses, and a residual), so
 stage and round-trip efficiencies are readable from the flow widths. Links are coloured by
 carrier with the colour-blind-safe Okabe-Ito palette; the renderer is plotly (D4).
 
@@ -470,9 +470,7 @@ class SankeyDiagram:
         return selected_links
 
     @classmethod
-    def hydrogen_links(
-        cls, links: Sequence[SankeyLink], kinds: Optional[Mapping[str, NodeKind]] = None
-    ) -> List[SankeyLink]:
+    def hydrogen_links(cls, links: Sequence[SankeyLink], kinds: Mapping[str, NodeKind]) -> List[SankeyLink]:
         """The edges of the hydrogen/CHP subsystem: electricity, fuel, hydrogen, heat and conversion losses.
 
         Keeps every ``HYDROGEN`` link and every link incident to a hydrogen or combined heat and power (CHP) device,
@@ -488,9 +486,8 @@ class SankeyDiagram:
 
         Args:
             links: Every edge of the run, in view order.
-            kinds: The kind of every node, so that meters, loss nodes, storage nodes and boundaries are never taken
-                for hydrogen or CHP devices; without it, non-device nodes are inferred from edge kinds and boundary
-                names.
+            kinds: The kind of every node the edges name, which tells a device from a meter, a loss node, a storage
+                node or a boundary.
 
         Returns:
             The selected edges in the order of ``links``; empty when the run has neither a ``HYDROGEN`` link nor a
@@ -500,46 +497,10 @@ class SankeyDiagram:
         electricity = lt.EnergyBalanceCarrier.ELECTRICITY.value
         selected = {index for index, link in enumerate(links) if link.carrier == hydrogen}
 
-        if kinds is not None:
-            device_kinds = (NodeKind.COMPONENT, NodeKind.UNDECLARED)
+        def is_device(node: str) -> bool:
+            return kinds[node] in (NodeKind.COMPONENT, NodeKind.UNDECLARED)
 
-            def is_device(node: str) -> bool:
-                return kinds.get(node) in device_kinds
-
-        else:
-            non_devices: Set[str] = {SankeyNodes.UNACCOUNTED, Peer.unlinked().name}
-            non_devices.update(boundary.value for boundary in lt.EnvironmentNode)
-            for link in links:
-                if link.kind == EdgeKind.METER_BOUNDARY:
-                    non_devices.add(link.source)
-                    non_devices.add(link.target)
-                elif link.kind == EdgeKind.LOSS:
-                    if Peer.NODE_SEPARATOR in link.source:
-                        non_devices.add(link.source)
-                        non_devices.add(link.target)
-                    elif Peer.NODE_SEPARATOR in link.target:
-                        non_devices.add(link.target)
-                elif link.kind == EdgeKind.STORAGE:
-                    if Peer.NODE_SEPARATOR in link.source:
-                        non_devices.add(link.source)
-                    if Peer.NODE_SEPARATOR in link.target:
-                        non_devices.add(link.target)
-
-            def is_device(node: str) -> bool:
-                return (
-                    node not in non_devices
-                    and Peer.NODE_SEPARATOR not in node
-                    and not node.endswith((" supply", " export"))
-                )
-
-        devices: Set[str] = set()
-        for index in selected:
-            link = links[index]
-            if is_device(link.source):
-                devices.add(link.source)
-            if is_device(link.target):
-                devices.add(link.target)
-
+        devices = {node for index in selected for node in (links[index].source, links[index].target) if is_device(node)}
         non_transfer_kinds = (EdgeKind.LOSS, EdgeKind.STORAGE, EdgeKind.RESIDUAL)
         fuel_consumers = {
             link.target
@@ -560,20 +521,10 @@ class SankeyDiagram:
         if not selected and not devices:
             return []
 
-        loss_nodes: Set[str] = set()
-        for index, link in enumerate(links):
-            if link.source in devices or link.target in devices:
-                selected.add(index)
-                if link.kind == EdgeKind.LOSS:
-                    if link.source in devices:
-                        loss_nodes.add(link.target)
-                    if link.target in devices:
-                        loss_nodes.add(link.source)
-
-        for index, link in enumerate(links):
-            if link.kind == EdgeKind.LOSS and (link.source in loss_nodes or link.target in loss_nodes):
-                selected.add(index)
-
+        # a loss runs from the device to a loss node of its own and from there to where the heat goes
+        loss_nodes = {link.target for link in links if link.kind == EdgeKind.LOSS and link.source in devices}
+        kept_nodes = devices | loss_nodes
+        selected.update(index for index, link in enumerate(links) if link.source in kept_nodes or link.target in kept_nodes)
         return [link for index, link in enumerate(links) if index in selected]
 
     @classmethod
@@ -581,7 +532,7 @@ class SankeyDiagram:
         """``overall``, the one connected graph (D2), one filter per carrier, then subsystem views if any.
 
         A carrier's view keeps the edges of that carrier; a converter's residual, which has no carrier, is only in
-        ``overall`` (and in a subsystem view that includes the converter). The ``cooling`` key stays that pure carrier
+        ``overall`` (and, for a hydrogen or CHP device, in ``hydrogen_subsystem``). The ``cooling`` key stays that pure carrier
         filter; the explicit multi-carrier cooling-subsystem view is emitted beside it as ``cooling_subsystem`` by
         :meth:`cooling_links` when the run has a ``COOLING`` link (owner decision of 2026-12-17, bead hisim-i7yq).
         Likewise, the ``hydrogen`` key stays the pure ``HYDROGEN`` carrier filter, while ``hydrogen_subsystem`` is

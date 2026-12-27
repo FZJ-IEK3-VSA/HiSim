@@ -54,7 +54,7 @@ class CostRelevance(str, enum.Enum):
     Every `Component` subclass declares it as a `ClassVar`, so a forgotten `get_cost_facts` cannot silently drop a
     component from the cost results: an `UNDECLARED` component, or a `PRICED` one whose facts do not build, aborts a
     lifecycle-cost run before the first timestep. `UNDECLARED` is only the base-class default and is never accepted.
-    `adapter.effective_cost_relevance` reports the declaration without inferring anything, and
+    `hisim.economics.adapter.effective_cost_relevance` reports the declaration without inferring anything, and
     ``tests/test_economics_adapter_contract.py`` requires every component class to declare it in its own body.
     """
 
@@ -129,7 +129,7 @@ def missing_meter_column_error(component_name: str, field_name: str, role: str) 
     )
 
 
-def _coerce_uncertain(
+def coerce_uncertain(
     value: Optional[Union[float, int, UncertainValue]],
 ) -> Optional[UncertainValue]:
     """Turn a plain number into an exact band; None stays None.
@@ -157,7 +157,7 @@ class ComponentCostFacts:
     of the request as a request value. A field without a statement is the setup's own (CONFIG_OVERRIDE).
 
     Envelope measures (insulation, windows, doors, ventilation) use the same type, sized in m², wrapped in
-    `evaluator.SubjectCostFacts` and injected into `EvaluationInputs` directly.
+    `hisim.economics.evaluator.SubjectCostFacts` and injected into `EvaluationInputs` directly.
     """
 
     #: Size units the cost database can price against.
@@ -198,7 +198,8 @@ class ComponentCostFacts:
     price_is_unknown: bool = False
     # True for an old part of the house whose renewal may be priced like the part a plan replaces it with, when nobody
     # states a price for the renewal: windows, a roof covering. False for the insulation of a facade, a roof or a floor,
-    # since a plan that adds it does not renew an old one. Only the staged evaluation knows both parts (`staged_renewal_prices.RenewalPrices`).
+    # since a plan that adds it does not renew an old one. Only the staged evaluation knows both parts
+    # (`hisim.economics.staged_renewal_prices.RenewalPrices`).
     renewal_priced_by_successor: bool = False
     # The asset class whose service life this subject is renewed on, when it is part of another subject's
     # system rather than a device with a life of its own: the battery's energy-management controller is renewed
@@ -281,11 +282,11 @@ class ComponentCostFacts:
                 `stated_provenance` names a field outside `STATABLE_FIELDS` or holds something else than a
                 `StatedProvenance`.
         """
-        self.investment_cost_override_in_euro = _coerce_uncertain(self.investment_cost_override_in_euro)
-        self.installation_cost_override_in_euro = _coerce_uncertain(self.installation_cost_override_in_euro)
-        self.purchase_cost_override_in_euro = _coerce_uncertain(self.purchase_cost_override_in_euro)
-        self.maintenance_rate_override = _coerce_uncertain(self.maintenance_rate_override)
-        self.fixed_operation_cost_override_in_euro_per_year = _coerce_uncertain(
+        self.investment_cost_override_in_euro = coerce_uncertain(self.investment_cost_override_in_euro)
+        self.installation_cost_override_in_euro = coerce_uncertain(self.installation_cost_override_in_euro)
+        self.purchase_cost_override_in_euro = coerce_uncertain(self.purchase_cost_override_in_euro)
+        self.maintenance_rate_override = coerce_uncertain(self.maintenance_rate_override)
+        self.fixed_operation_cost_override_in_euro_per_year = coerce_uncertain(
             self.fixed_operation_cost_override_in_euro_per_year
         )
         if not isinstance(self.asset_class, ComponentType):

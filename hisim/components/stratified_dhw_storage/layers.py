@@ -11,9 +11,9 @@ are held constant across all ``n`` sub-steps. The sub-step count ``n`` follows t
 * otherwise ``n = max(ceil(dt_s / 60 s), ceil(max_k Co_k), n_max)``, where ``Co_k`` is layer ``k``'s worst-case
   Courant number over the full step and ``n_max`` is the largest ``n`` used by an earlier pass of the same step.
 
-This module is pure arithmetic built only on the standard library and :mod:`hisim.hydronics`; it holds no component
-class and no mutable state. The solver is a :class:`~hisim.subcomponents.base.Subcomponent`: the tank's component builds
-one from its configuration and calls :meth:`StratifiedLayers.step` in every pass.
+This module is pure arithmetic on the standard library and :mod:`hisim.hydronics`; it holds no component class and no
+mutable state. The solver is a :class:`~hisim.subcomponents.base.Subcomponent`: the tank's component builds one from its
+configuration and calls :meth:`StratifiedLayers.step` in every pass.
 """
 
 from __future__ import annotations
@@ -431,7 +431,20 @@ class StratifiedLayers(Subcomponent):
 
         Implements §4.3:
         ``C_k (T*_k - T_k) = sum_s m_s c (T_s - T_k) tau + UA_cond (T_{k+1} - T_k) tau + UA_cond (T_{k-1} - T_k) tau
-        - UA_k (T_k - T_amb) tau``.
+        - UA_k (T_k - T_amb) tau``. A term of a neighbour that does not exist, below layer 1 or above layer ``N``, is left out.
+
+        Args:
+            temperatures_c: Layer temperatures at the start of the sub-step, bottom to top, in °C.
+            coil_ports: Inlet and outlet layer of each coil.
+            coil_streams: Supply stream of each coil, in the order of ``coil_ports``.
+            tap_draw_kg_per_s: Hot water the tap lets out, which mains water refills at the bottom, in kg/s, at least 0.
+            mains_water_temperature_c: Temperature of that refill, in °C.
+            through_flows_kg_per_s: Net upward flow across each of the ``N - 1`` boundaries (:meth:`through_flows`), in kg/s.
+            layer_loss_coefficients_w_per_k: Standby loss coefficient of each layer, in W/K.
+            interlayer_conductance_w_per_k: Conductance between two neighbouring layers, in W/K.
+            t_amb_c: Temperature of the tank's surroundings, in °C.
+            substep_dt_s: Length of the sub-step, in s.
+            layer_heat_capacity_j_per_k: Heat capacity of one layer, in J/K.
 
         Returns:
             Tuple of length ``N`` with pre-merge temperatures ``T*_1 .. T*_N``, in °C.
@@ -539,7 +552,8 @@ class StratifiedLayers(Subcomponent):
             demand_kg_per_s: The household's warm-water demand, in kg/s, at least 0.
 
         Returns:
-            The largest number of layer masses that leave one layer over the step; 0 if and only if no water moves.
+            The largest number of layer masses that leave one layer over the step; 0 if and only if every coil flow and
+            the demand are 0. A demand counts in full, also when the tank is too cold for the valve to let water out.
 
         Raises:
             ValueError: If there is not one flow per coil.
@@ -569,7 +583,7 @@ class StratifiedLayers(Subcomponent):
     def number_of_substeps(self, *, max_courant_number: float, largest_earlier_number_of_substeps: int = 1) -> int:
         """Return the sub-step count ``n`` of the combined rule (§4.4, D1).
 
-        * ``n = 1`` if no water moves, i.e. ``max_courant_number == 0`` (a flow-free pass ignores ``n_max``).
+        * ``n = 1`` if every coil flow and the demand are 0, i.e. ``max_courant_number == 0`` (such a pass ignores ``n_max``).
         * Otherwise ``n = max(ceil(dt_s / 60 s), ceil(max_k Co_k), largest_earlier_number_of_substeps)``.
 
         For example, 13.4 layer masses over 900 s give 15 sub-steps, 18.1 give 19.

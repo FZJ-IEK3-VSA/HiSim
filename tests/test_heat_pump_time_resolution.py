@@ -122,11 +122,9 @@ class HeatPumpResolutionRuns:
             "lowest_room_temperature_in_celsius": float(column("Building", "TemperatureIndoorAir").min()),
         }
 
-    #: The energies the 900 s run is held to. The hot-water electricity missed the 1 % while the hot-water charge ran
-    #: whole steps above the threshold (2026-11-27: 95.63 kWh at 900 s against 94.43 kWh at 60 s, +1.27 %), since a
-    #: 900 s charge ended the cylinder past its charge end at a lower COP. Since the charge runs the part-load fraction
-    #: that ends the cylinder at its charge end (bead hisim-heat-pump-model-rework-fpqz.9), measured on 2026-11-28:
-    #: 95.34 kWh against 94.43 kWh (+0.97 %); 3600 s 103.16 kWh (+9.2 %), recorded only.
+    #: The energies the 900 s run is held to. In long steps the hot-water charge runs the part-load fraction that ends the
+    #: cylinder at its charge end, at a COP that follows the warming cylinder. The hot-water electricity is 95.15 kWh at
+    #: 60 s, 94.90 kWh at 900 s (-0.3 %) and 94.13 kWh at 3600 s (-1.1 %); 3600 s is recorded only.
     ASSERTED: ClassVar[Tuple[str, ...]] = (
         "delivered_heat_in_kwh",
         "space_heating_electricity_in_kwh",

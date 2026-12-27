@@ -113,7 +113,7 @@ With `β` limited to `[0.3, 1]` and the return `T` to `[30, 60]` °C:
   linear between the two test returns; Fig. 2 bends at the dew point (oil about 46 °C, gas about 52 °C), so the line
   lies up to 2 points above the figure between them.
 - The curve passes through both test points. Below 30 % load it keeps the 30 % value (no lower test point; cycling
-  losses are hisim-3y10). Outside the two test returns the gain stays constant.
+  losses are hisim-boiler-cycling-below-30-percent-k5n8). Outside the two test returns the gain stays constant.
 - Worked example, current gas condensing at half load and a 40 °C return:
   `0.877 + 0.011 · 0.5 / 0.7 + 0.0030 · 20 = 0.945`.
 - The boiler reads its own return temperature, `WaterInputTemperatureSh` or `WaterInputTemperatureDhw` of the circuit
@@ -294,7 +294,7 @@ the translator wrote `eff_th_max 0.9`, `eff_th_min 0.6`; after, `seasonal_effici
 | hisim-renovisor-translator-epc.29 | the `eff_th_min > eff_th_max` inversion; gone with the single field, closed |
 | hisim-ef6u | part 2 (boiler efficiency at the part-load power) is unblocked |
 | hisim-component-physics-4g9.29 | the power field is the fuel input; §4.7 |
-| hisim-3y10 | cycling losses below 30 % load, on top of this law |
+| hisim-boiler-cycling-below-30-percent-k5n8 | cycling losses below 30 % load, on top of this law |
 | hisim-hydrogen-boiler-curve-d6hc (new, P4) | hydrogen takes the gas curve as an estimate; replace it when a hydrogen boiler's fiche or test exists |
 | hisim-boiler-auxiliary-losses-pbda (new, P3) | the boiler has no auxiliary electricity and no standby loss; a stated `η_s` adds back only F(1), a bias of 1 (gas) to 4 (oil) points of fuel |
 | hisim-boiler-floor-small-vgpn (new, P3, owner-decision) | below about 8 kW the IWU 1990s gas condensing full-load point is below the 92/42 floor by more than the tolerance |

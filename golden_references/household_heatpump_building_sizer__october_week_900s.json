@@ -1192,7 +1192,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "h",
-    "value": 55.56241647052627
+    "value": 54.6903794272192
   },
   "BUI1.Heat Pump For Space Heating.Heating output energy of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",

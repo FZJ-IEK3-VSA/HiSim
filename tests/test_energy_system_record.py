@@ -282,7 +282,7 @@ components:
     class: hisim.components.heat_distribution_system.HeatDistribution
     preset: building_derived
     config:
-      position_hot_water_storage_in_system: NO_STORAGE_MASS_FLOW_FIX
+      is_behind_buffer: false
     inputs:
       - building
       - hds_controller
@@ -555,7 +555,7 @@ def test_every_sized_value_carries_a_provenance_comment(chain: List[Path]) -> No
             assert "#" in line, line
     assert "# built from preset: condensing_gas" in text
     assert "# sized from self.maximal_thermal_power_in_watt=" in text
-    assert "# overrides preset default PARALLEL" in text
+    assert "# overrides preset default True" in text
     assert "# unique provider, written for re-execution" in text
 
 

@@ -62,7 +62,7 @@ components:
     class: hisim.components.heat_distribution_system.HeatDistribution
     preset: building_derived
     config:
-      position_hot_water_storage_in_system: NO_STORAGE_MASS_FLOW_FIX   # no buffer: the hds pumps its design flow
+      is_behind_buffer: false               # the boiler feeds the circuit directly
     inputs:
       - building
       - hds_controller

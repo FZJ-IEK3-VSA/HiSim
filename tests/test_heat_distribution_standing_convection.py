@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from hisim.calculation_scope import CalculationScope
-from hisim.components.heat_distribution_system import HeatDistribution, PositionHotWaterStorageInSystemSetup
+from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 from hisim.hydronics import NegativeHeatLossCoefficientError, UnitConversion
@@ -132,7 +132,7 @@ def test_standing_step_respects_allow_cooling_and_refuses_invalid_inputs() -> No
 @pytest.mark.base
 def test_bufferless_hds_emits_stored_pipe_heat_monotonically_while_pump_stands_and_closes_balance() -> None:
     """After heating warms the pipe water, shutting the valve emits decaying heat through ThermalPowerDelivered."""
-    rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX, seconds_per_timestep=900)
+    rig = HdsRig(False, seconds_per_timestep=900)
     # Warm the pipe water above room temperature with a heating step.
     warm = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert warm[HeatDistribution.WaterMassFlowHDS] > 0.0
@@ -161,7 +161,7 @@ def test_bufferless_hds_emits_stored_pipe_heat_monotonically_while_pump_stands_a
 @pytest.mark.base
 def test_non_pumping_bufferless_hds_decays_when_generator_flow_stops() -> None:
     """A bufferless circuit whose generator stops pumping also emits standing pipe heat and closes per step."""
-    rig = NonPumpingRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR)
+    rig = NonPumpingRig()
     rig.step(supply_in_celsius=35.0, flow_in_kg_per_second=0.27, timestep=0)
     t_after_heat = rig.hds.state.pipe_water_temperature_in_celsius
     assert t_after_heat > 25.0
@@ -176,8 +176,8 @@ def test_non_pumping_bufferless_hds_decays_when_generator_flow_stops() -> None:
 
 @pytest.mark.base
 def test_buffered_hds_is_unaffected_while_pump_stands() -> None:
-    """A buffered (PARALLEL) circuit has no pipe-water node and emits 0 W when the valve is shut."""
-    rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=900)
+    """A circuit behind a buffer has no pipe-water node and emits 0 W when the valve is shut."""
+    rig = HdsRig(True, seconds_per_timestep=900)
     rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
     stand = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert stand[HeatDistribution.WaterMassFlowHDS] == 0.0

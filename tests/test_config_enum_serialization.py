@@ -73,7 +73,6 @@ class ConfigEnumSerializationCases:
     STRING_NAMED_ENUMS: Tuple[Type[enum.Enum], ...] = (
         weather.WeatherDataSourceEnum,
         HeatDistributionSystemType,
-        heat_distribution_system.PositionHotWaterStorageInSystemSetup,
         PositionHotWaterStorageInSystemSetup,
         simple_water_storage.PositionHotWaterStorageInSystemSetup,
         simple_water_storage.HotWaterStorageSizingEnum,

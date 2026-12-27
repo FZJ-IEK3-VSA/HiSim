@@ -814,6 +814,8 @@ Its own small PR right after 1a and before the building branch opens as a PR.
   decided, went with pnw7's pipe-water node. The heat pump's fixed flow without a buffer stays its own configuration until it gets a
   heater-on-flow mode.
 - **Results:** bit-identical. Re-recorded: the 6 files, the setup and the two assembly files.
+- **Status:** built for the HDS: its enum is gone and its flow follows from `pumps_the_distribution_loop`. The heat pump's
+  and the water storages' enums remain (bead hisim-fluid-loop-enums-go-8dtc).
 - **Tests:** every test that named an enum rewritten against the pumping flag; the 6 recorded lines gone.
 - **Depends on:** stage 2 and hisim-pnw7 merged.
 

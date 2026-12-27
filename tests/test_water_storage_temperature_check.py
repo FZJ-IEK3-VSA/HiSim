@@ -77,7 +77,7 @@ def test_an_intermediate_iterate_above_the_range_does_not_abort_the_run() -> Non
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("converged_temperature", [93.25, -0.5])
+@pytest.mark.parametrize("converged_temperature", [93.25, -0.5, float("nan")])
 def test_a_converged_temperature_outside_the_range_still_fails(converged_temperature: float) -> None:
     """The check is kept, only moved: a converged value outside 0..90 degC fails the timestep."""
     storage, stsv = dhw_storage_with_fake_inputs(900)

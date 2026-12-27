@@ -17,6 +17,7 @@ from typing import Any, ClassVar, Dict, Set, Tuple
 import pytest
 
 from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.tariffs import FeedIn, FeedInKind
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting
 from hisim.economics.calculators.escalation import RecordedRate
@@ -26,7 +27,6 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.results import LifecycleCostResult
-from hisim.economics.tariffs import FeedIn, FeedInKind
 from hisim.economics.timeline import CostCategory
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES, make_inputs
 from tests.test_economics_stated_provenance import _flat_contract

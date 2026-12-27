@@ -542,10 +542,11 @@ def run_energy_system_file(path: Path, params: SimulationParameters) -> None:
     """
     # Imported here so the pure helpers stay importable without the HiSim execution stack.
     from hisim.calculation_scope import CalculationScope
+    from hisim.economics.tariffs import DatabaseTariffResolver
     from hisim.energy_system.executor import simulate_energy_system
 
     with CalculationScope.open(label=str(path)):
-        simulate_energy_system(str(path), params)
+        simulate_energy_system(str(path), params, tariff_resolver=DatabaseTariffResolver())
 
 
 def read_layout_faults(result_directory: Path) -> list[str]:
@@ -612,6 +613,7 @@ def run_one(
         rename: Optional[Mapping[str, str]] = None
         with shorter_wait_for_the_lpg_service():
             if mode in ("yaml", "composed"):
+                from hisim.economics.tariffs import DatabaseTariffResolver
                 from hisim.energy_system.executor import build_energy_system
 
                 if mode == "composed":
@@ -619,7 +621,7 @@ def run_one(
                     rename = composed.rename
                 else:
                     path = resolve_twin_path(setup, repo_root)
-                built = build_energy_system(str(path), params)
+                built = build_energy_system(str(path), params, tariff_resolver=DatabaseTariffResolver())
                 built.simulator.run_all_timesteps()
             else:
                 run_energy_system_file(resolve_setup_path(setup, repo_root), params)

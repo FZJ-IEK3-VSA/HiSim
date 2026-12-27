@@ -13,6 +13,18 @@ import re
 from typing import Any, ClassVar, Dict, List, Tuple
 
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.tariffs import (
+    CapacityCharge,
+    CapacityChargeKind,
+    ControllabilityDiscount,
+    ControllabilityKind,
+    FeedIn,
+    FeedInKind,
+    SupplyKind,
+    TariffContract,
+    TariffSupply,
+    TimeOfUseBand,
+)
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
@@ -33,19 +45,7 @@ from hisim.economics.subsidies import (
     parse_benefit,
     solve_cumulation,
 )
-from hisim.economics.tariffs import (
-    CapacityCharge,
-    CapacityChargeKind,
-    ControllabilityDiscount,
-    ControllabilityKind,
-    FeedIn,
-    FeedInKind,
-    SupplyKind,
-    TariffContract,
-    TariffSupply,
-    TimeOfUseBand,
-    apply_tariff,
-)
+from hisim.economics.tariffs import apply_tariff
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.loadtypes import ComponentType, Units
 

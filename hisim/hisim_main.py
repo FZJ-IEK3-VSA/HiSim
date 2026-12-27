@@ -8,8 +8,9 @@ from dotenv import load_dotenv
 
 try:
     from hisim import log
+    from hisim.economics.tariffs import DatabaseTariffResolver
     from hisim.energy_system.executor import SimulationParametersReader, run_energy_system
-except ModuleNotFoundError:
+except ModuleNotFoundError as error:
     raise ModuleNotFoundError(
         "Could not import HiSim modules. "
         "It may not be installed in the current Python environment.\n\n"
@@ -18,7 +19,7 @@ except ModuleNotFoundError:
         "If you recently updated the repository via 'git pull', new dependencies "
         "may have been added. Try re-running 'pip install -e .' from the HiSim "
         "root directory to install any missing packages."
-    ) from None
+    ) from error
 
 load_dotenv()
 
@@ -154,7 +155,7 @@ def main_cli() -> None:
     energy_system = get_required_config_value(config, "energy_system")
     simulation = get_required_config_value(config, "simulation")
     log.information(f"Running energy system {energy_system} with simulation parameters {simulation}")
-    run_energy_system(energy_system, simulation)
+    run_energy_system(energy_system, simulation, tariff_resolver=DatabaseTariffResolver())
 
 
 if __name__ == "__main__":

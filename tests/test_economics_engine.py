@@ -647,7 +647,7 @@ class TestNegativeFlexibilityValue:
         controller optimizing the wrong signal produces, and the bill it yields looks entirely
         ordinary — which is why nothing but an explicit check finds it.
         """
-        from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply
+        from hisim.contracts.tariffs import SupplyKind, TariffContract, TariffSupply
 
         contract = TariffContract(
             id="TEST_DYNAMIC",

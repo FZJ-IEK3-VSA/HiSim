@@ -13,6 +13,7 @@ from typing import List, Set
 import pytest
 
 from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.tariffs import CapacityCharge, CapacityChargeKind
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.aggregation import DeliveredHeatRecords
 from hisim.economics.calculators.annualization import SimulatedEnergyRecords
@@ -31,7 +32,6 @@ from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.staged_years import StageYears
 from hisim.economics.subsidies import BenefitKind, OperationalBenefit, SubsidyCatalog
-from hisim.economics.tariffs import CapacityCharge, CapacityChargeKind
 from hisim.economics.timeline import CostCategory
 from tests.economics.ledger_completeness import LedgerCompleteness
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, heat_pump_stage, write_database

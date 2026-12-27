@@ -43,6 +43,7 @@ import yaml
 from hisim import log, simulator as sim
 from hisim.calculation_progress import ProgressCallback
 from hisim.calculation_scope import CalculationScope
+from hisim.contracts.tariffs import TariffResolver
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
@@ -326,6 +327,7 @@ class EnergySystemExecutor:
         assembly_resolver: Optional[AssemblyResolver] = None,
         source_lines: Optional[LineIndex] = None,
         document: Optional[Mapping[str, Any]] = None,
+        tariff_resolver: Optional[TariffResolver] = None,
     ) -> None:
         """Prepares an executor for one loaded energy system.
 
@@ -345,6 +347,9 @@ class EnergySystemExecutor:
             source_lines: The file's line index, which the source maps of its imports cite.
             document: The top-level mapping the reader built the model from, which the structural rules may point
                 into; ``None`` when the caller holds none.
+            tariff_resolver: Optional resolver injected by the driver/CLI/RenoVisor layer so
+                tariff-consuming components receive resolved contracts without ``hisim.energy_system``
+                or ``hisim.components`` importing ``hisim.economics``.
         """
         self.model = model
         self.simulation_parameters = simulation_parameters
@@ -357,6 +362,7 @@ class EnergySystemExecutor:
         self.assembly_resolver = assembly_resolver
         self.source_lines = source_lines
         self.document = document
+        self.tariff_resolver = tariff_resolver
         #: The calculation's prepared series. It is created with the executor, before anything is prepared or sized;
         #: the preparation phase fills it and the sizing reads it (``configure_energy_system``), and the simulator gets
         #: it, so the run has this one store from its preparation to its last step.
@@ -442,6 +448,7 @@ class EnergySystemExecutor:
                 # a record expands nothing and lands nothing; its record states every output to check.
                 consuming=imports.consuming or ImportRecord.consuming_of(self.model.metadata),
                 selection=imports.selection if imports.selection else None,
+                tariff_resolver=self.tariff_resolver,
             )
             expanded = self.with_selected_feeds(expanded, wired)
         except EnergySystemCatalogueError as error:
@@ -620,6 +627,7 @@ def build_energy_system(
     rerun: bool = False,
     simulation_parameters_path: Any = "",
     assembly_resolver: Optional[AssemblyResolver] = None,
+    tariff_resolver: Optional[TariffResolver] = None,
 ) -> BuiltEnergySystem:
     """Loads an energy-system file and builds everything it describes, without running it.
 
@@ -640,6 +648,8 @@ def build_energy_system(
             down, and nothing else uses it.
         assembly_resolver: Finds the assemblies the file imports; this machine's search path
             when omitted.
+        tariff_resolver: Optional resolver turning tariff contract ids into resolved contracts
+            and hourly spot series for tariff-consuming components.
 
     Returns:
         The built system, its simulator registered and wired.
@@ -668,6 +678,7 @@ def build_energy_system(
         assembly_resolver=assembly_resolver,
         source_lines=source_lines,
         document=document,
+        tariff_resolver=tariff_resolver,
     )
     return executor.build()
 
@@ -755,6 +766,7 @@ def simulate_energy_system(
     assembly_resolver: Optional[AssemblyResolver] = None,
     record_directory: Optional[str] = None,
     progress_callbacks: Sequence[ProgressCallback] = (),
+    tariff_resolver: Optional[TariffResolver] = None,
 ) -> BuiltEnergySystem:
     """Builds an energy-system file against parameters in hand, writes its run records and simulates it.
 
@@ -776,6 +788,8 @@ def simulate_energy_system(
             calculation it lies in a directory the calculation may write to, for example the one it was opened
             with (RenoVisor's output directory); the write guard refuses any other when the records are written.
         progress_callbacks: Registered on the simulator before the time loop starts.
+        tariff_resolver: Optional resolver turning tariff contract ids into resolved contracts
+            and hourly spot series for tariff-consuming components.
 
     Returns:
         The built system, after the simulation has finished; its simulator's parameters carry the result
@@ -794,6 +808,7 @@ def simulate_energy_system(
         rerun=rerun,
         simulation_parameters_path=simulation_parameters_path,
         assembly_resolver=assembly_resolver,
+        tariff_resolver=tariff_resolver,
     )
     write_records(
         built,
@@ -817,6 +832,7 @@ def run_energy_system(
     rerun: bool = False,
     assembly_resolver: Optional[AssemblyResolver] = None,
     progress_callbacks: Sequence[ProgressCallback] = (),
+    tariff_resolver: Optional[TariffResolver] = None,
 ) -> BuiltEnergySystem:
     """Runs one energy-system file over one simulation period and writes its results.
 
@@ -836,6 +852,8 @@ def run_energy_system(
         assembly_resolver: Finds the assemblies the file imports; this machine's search path
             when omitted (the assembly test harness hands in the library under test).
         progress_callbacks: Registered on the simulator before the time loop starts.
+        tariff_resolver: Optional resolver turning tariff contract ids into resolved contracts
+            and hourly spot series for tariff-consuming components.
 
     Returns:
         The built system, after the simulation has finished; its simulator's parameters carry
@@ -864,4 +882,5 @@ def run_energy_system(
             simulation_parameters_path=simulation_parameters_path,
             assembly_resolver=assembly_resolver,
             progress_callbacks=progress_callbacks,
+            tariff_resolver=tariff_resolver,
         )

@@ -153,6 +153,7 @@ class EnergySystemCommands:
     @classmethod
     def run(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Runs one energy-system file over one simulation period."""
+        from hisim.economics.tariffs import DatabaseTariffResolver  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.executor import run_energy_system  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         del error_stream  # every command shares one signature; failures propagate as exceptions
@@ -161,6 +162,7 @@ class EnergySystemCommands:
             arguments.simulation_parameters,
             result_directory=arguments.result_dir,
             rerun=arguments.rerun,
+            tariff_resolver=DatabaseTariffResolver(),
         )
         directory = built.simulator.get_simulation_parameters().result_directory
         log.console(f"Results of '{built.model.name}' are in {directory}.", stream=out)

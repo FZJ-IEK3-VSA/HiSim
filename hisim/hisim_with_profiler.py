@@ -7,6 +7,7 @@ import pstats
 from collections.abc import Callable
 from pathlib import Path
 
+from hisim.economics.tariffs import DatabaseTariffResolver
 from hisim.energy_system.executor import run_energy_system
 
 
@@ -16,6 +17,7 @@ def run_default_simulation() -> None:
     run_energy_system(
         repo_root / "energy_systems" / "basic_household.energy_system.yaml",
         repo_root / "simulation_parameters" / "one_day_15min_export.simulation.yaml",
+        tariff_resolver=DatabaseTariffResolver(),
     )
 
 

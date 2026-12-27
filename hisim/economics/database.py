@@ -21,6 +21,7 @@ from hisim import log
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.evidence_vocabulary import PriceScope
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.tariffs import FeedInKind
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import (
@@ -30,7 +31,6 @@ from hisim.economics.catalog_entries import (
     EnergyContent,
     EnergyPriceEntry,
     EscalationDefaults,
-    FeedInKind,
     ResolvedDeviceEntry,
     ResolvedPriceEntry,
     _uncertainty_band,

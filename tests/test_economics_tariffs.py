@@ -18,12 +18,11 @@ determinants into the wrong year-1 bill — isolated from pricing data by the sy
 contracts.
 """
 
+from dataclasses import replace
+
 import pytest
 
-from hisim.contracts.uncertainty import UncertainValue
-from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import BillingDeterminants
-from hisim.economics.tariffs import (
+from hisim.contracts.tariffs import (
     CapacityCharge,
     CapacityChargeKind,
     FeedIn,
@@ -31,11 +30,13 @@ from hisim.economics.tariffs import (
     SupplyKind,
     TariffContract,
     TariffSupply,
-    apply_tariff,
     synthetic_reference_spot_series,
-    tariff_counterfactual,
     validate_billing_interval,
 )
+from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.facts import BillingDeterminants
+from hisim.economics.tariffs import apply_tariff, tariff_counterfactual
 from hisim.economics.timeline import CostCategory
 
 pytestmark = pytest.mark.base
@@ -165,7 +166,7 @@ class TestTariffEngine:
         )
         revenue = apply_tariff(determinants, contract).by_category[CostCategory.FEED_IN_REVENUE]
         assert revenue.best_estimate == pytest.approx(-(100.0 * 0.8 + 500.0 * 0.01))
-        contract.feed_in.spot_factor = 1.0
+        contract.feed_in = replace(contract.feed_in, spot_factor=1.0)
         unscaled = apply_tariff(determinants, contract).by_category[CostCategory.FEED_IN_REVENUE]
         assert unscaled.best_estimate == pytest.approx(-(100.0 + 500.0 * 0.01))
 

@@ -17,12 +17,12 @@ from typing import TYPE_CHECKING, ClassVar, Dict, List, Mapping, Optional, Seque
 
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.provenance import ParameterProvenance
+from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
 from hisim.economics.subsidies import SubsidyDecision
-from hisim.economics.tariffs import FeedInKind, TariffContract
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind, discount_factor
 from hisim.loadtypes import ComponentType
 

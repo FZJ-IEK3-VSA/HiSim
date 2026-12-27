@@ -39,6 +39,7 @@ import yaml
 from hisim import log
 from hisim.calculation_progress import Phase, ProgressCallback, ProgressWriter
 from hisim.calculation_scope import CalculationScope
+from hisim.economics.tariffs import DatabaseTariffResolver
 from hisim.energy_system.executor import simulate_energy_system
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import apply
@@ -193,6 +194,7 @@ class EnergySystemSimulationRunner:
             parameters,
             record_directory=str(record_directory),
             progress_callbacks=self._progress_callbacks,
+            tariff_resolver=DatabaseTariffResolver(),
         )
 
 

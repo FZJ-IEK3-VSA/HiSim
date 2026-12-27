@@ -253,7 +253,7 @@ def test_a_miss_is_computed_and_filed_once_and_a_hit_gives_the_same_values(monke
 
     assert cold.solar_gain_through_windows_in_watt.max() > 100.0 and cold.solar_gain_through_opaque_elements_in_watt.max() > 10.0
     for name in ("solar_gain_through_windows_in_watt", "solar_gain_through_opaque_elements_in_watt"):
-        assert list(getattr(warm, name)) == pytest.approx(list(getattr(cold, name)), rel=1e-15), name
+        assert np.array_equal(getattr(warm, name).view(np.uint64), getattr(cold, name).view(np.uint64)), name
 
 
 def test_the_series_is_read_only_and_a_frame_of_another_length_is_refused() -> None:

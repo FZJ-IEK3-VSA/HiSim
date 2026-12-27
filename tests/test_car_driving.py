@@ -236,9 +236,9 @@ def test_the_series_are_filed_once_and_read_back_unchanged(tmp_path: Path, monke
     [cold] = PreparedDiskCache.resolve(step, [request], parameters)
     [warm] = PreparedDiskCache.resolve(step, [request], parameters)
     assert len(computed) == 1
-    assert warm.driven_distance_in_meter.tolist() == cold.driven_distance_in_meter.tolist()
+    assert warm.driven_distance_in_meter.tobytes() == cold.driven_distance_in_meter.tobytes()
     assert awkward in warm.driven_distance_in_meter
-    assert warm.location_code.tolist() == cold.location_code.tolist()
+    assert warm.location_code.tobytes() == cold.location_code.tobytes()
 
     one, other = (House.prepared(tmp_path, CarDrivingConfig.for_car(name, Generator.CARS[0], "FlatA")) for name in ("One", "Other"))
     keys = {store.prepared_results_for(name, PreparedKind.CAR_DRIVING_SERIES)[0].key for store, name in ((one, "One"), (other, "Other"))}

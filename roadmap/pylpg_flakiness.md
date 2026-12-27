@@ -760,23 +760,42 @@ with no warning whatsoever.
 
 and parallel local runs should set `HISIM_LOCAL_LPG_CALC_INDEX` to a distinct value per process.
 
-## 13. Every component that caches, not just this one → hisim-caching-hi1.2
+## 13. Every component that caches, not just this one — RESOLVED → hisim-caching-hi1.2
 
 The worst fault here (§6) is a **caching pattern**: a key taken from what the caller asked for, contents
 produced by what the code actually did. Nothing about it is specific to load profiles, so the verification
-protocol of §8 belongs to every cached component, and each needs its own answer to one question — *can this
+protocol of §10 belongs to every cached component, and each needs its own answer to one question — *can this
 cache ever be filled with something other than what its key describes?*
 
-Six components use the shared helper `hisim.utils.get_cache_file`:
+`hisim.utils.get_cache_file` has been retired (`hisim-caching-hi1.11`) and every disk-cached series now runs
+through `PreparationPhase` + `PreparedDiskCache` (`hisim/preparation/disk_cache.py`), which enforces
+producer-code + third-party + DTO keying (`CacheKey.for_producer`), atomic writes, per-entry locking, and
+companion `.meta` verification (`CacheEntryMetadata.describes`).
 
-| Component | Cached | Notes |
-|---|---|---|
-| `loadprofilegenerator_utsp_connector.py` | occupancy profiles | Faults A–D above (cached as JSON). The only one that rewrites its own configuration. |
-| `generic_pv_system/` | a year of AC/DC/solar power ratios | **Resolved** (`hisim-caching-hi1.3`): binary structured `.npy` in `calculation.py`, bit-exact round trip. |
-| `weather.py` | weather series | Feeds nearly every setup; CSV cache (tracked in `hisim-caching-hi1.2`). |
-| `building/building.py` | building physics | CSV cache (tracked in `hisim-caching-hi1.2`). |
-| `solar_thermal_system.py` | *(no longer caches)* | Removed its cache. |
-| `generic_car.py` | car profiles | CSV cache (tracked in `hisim-caching-hi1.2`). Its data originates from the occupancy, so Fault D can reach it second-hand. |
+### Sweep results across all six original components / five disk-cached kinds (2026-12-27)
+
+Verified permanently in `tests/preparation/test_cold_vs_cached_protocol.py` (`@pytest.mark.base`, pandas 3.1.2,
+NumPy 2.4.6):
+
+| Original component → current module | `PreparedKind` & format | Cold vs cached (raw bits) | Key complete & tamper-checked? |
+|---|---|---|---|
+| `loadprofilegenerator_utsp_connector.py` → `hisim/components/lpg_household.py` + `hisim/lpg/store.py` | `LPG_HOUSEHOLD_RESULT` (JSON); `HOUSEHOLD_RUN_SERIES` (in-memory only) | **Bit-exact** (values, `int`/`float` types, `-0.0`, cars, flexibility events, derived run series) | **Yes**: `LpgCalcSpec` (incl. `lpg_release`, seed, calendar year) + `hisim.lpg.result_files` code fingerprint + `.meta`; no silent downgrade, shipped profiles bypass disk cache. |
+| `generic_pv_system/` | `PV_POWER_RATIO_SERIES` (binary structured `.npy`) | **Bit-exact** (`hisim-caching-hi1.3`, raw `uint64` bits incl. awkward float64s) | **Yes**: `PvSeriesInputs` (incl. `weather_artifact_key`, content hashes of DBs, geometry/loss) + `calculation.py` closure + `.meta`. |
+| `weather.py` → `hisim/components/weather/` | `WEATHER_SERIES` (CSV) | **Bit-exact** across all 13 float64 columns and `standard_time_labels` (`datetime64[us]`), verified at 60 s / 900 s / 3600 s and across DWD_TRY, NSRDB, NSRDB_15MIN, OPEN_METEO, EPW, plus awkward float64s | **Yes**: `WeatherSeriesInputs` (data source, file content hash, year, `weather_year`, timestep, coordinates; path is payload-only) + `calculation.py` closure + `.meta`. |
+| `building/building.py` → `hisim/components/building/` | `BUILDING_SOLAR_GAIN_SERIES` (CSV) | **Bit-exact** on both window and opaque solar-gain float64 columns, plus awkward float64s | **Yes**: `SolarGainsInputs` (`weather_artifact_key`, window/opaque geometries, span, `window_start`; weather arrays are payload-only) + `solar_gains.py` + `window.py` closure + `.meta`. |
+| `solar_thermal_system.py` | *(none — no longer caches)* | **N/A** (`PREPARATION_STEPS == ()`) | **N/A**: cache removed; reads sun position from `Weather` outputs and computes irradiance and collector efficiency per step from live storage temperature (no Fault F feedback loop). |
+| `generic_car.py` → `hisim/components/car_driving.py` | `CAR_DRIVING_SERIES` (CSV) | **Bit-exact** on `location_code` (`int64`) and `driven_distance_in_meter` (`float64`), plus awkward float64s | **Yes**: `CarProfileInputs` (`lpg_result_key`, `car_name`, `profile_start`, `window_start`, timestep, span; minute series are payload-only) + `generic_car_profile.py` + `local_time.py` closure + `.meta`. |
+
+### Why all three CSV caches round-trip bit-for-bit
+
+Under pandas 3.1+, `pd.read_csv` uses exact shortest-representation round-trip float64 parsing by default
+(the old `float_precision="round_trip"` option is deprecated because it is now the default). All three CSV
+codecs (`WeatherSeriesStep`, `SolarGainsStep`, `CarDrivingStep`), the binary `.npy` codec (`PvSeriesStep`),
+and the JSON codec (`LpgProfileStore`) preserve raw IEEE 754 float64 bit patterns — including `-0.0`,
+subnormals, extreme magnitudes, and binary/decimal rounding boundaries — with zero drift and zero golden
+KPI changes. `tests/preparation/test_cold_vs_cached_protocol.py` pins this permanently across all five
+disk-cached kinds, their awkward-float64 codec round-trips, tampered-metadata rejection, config immutability,
+and end-to-end component `i_simulate` outputs.
 
 ### The PV cache does not round-trip exactly — RESOLVED → hisim-caching-hi1.3
 
@@ -786,16 +805,7 @@ as a single structured NumPy `.npy` array inside `hisim/components/generic_pv_sy
 (`serialize_pv_series` / `deserialize_pv_series`, loaded with `allow_pickle=False`), so cold and cached
 runs agree bit for bit (pinned by `tests/test_pv_cache_round_trip.py`). Because the codec lives in the
 producer module, `CacheKey.for_producer` hashes it into the code fingerprint automatically and retired
-CSV entries are never read back. The four remaining text caches (`weather.py`, `building.py`,
-`generic_car.py` CSV; `loadprofilegenerator_utsp_connector.py` JSON) remain under `hisim-caching-hi1.2`.
-
-### What the sweep should produce
-
-For each of the six, in the order above: run the protocol, and record whether run 1 and run 2 agree bit for
-bit. Where they differ, establish which of the two is right — the cached or the computed value — because
-that decides whether the fix is in the writer or the reader. Then answer, per component, whether every input
-that changes the result is part of the key. A cache whose key omits a relevant input is Fault D wearing a
-different hat.
+CSV entries are never read back.
 
 ## 14. Open questions
 

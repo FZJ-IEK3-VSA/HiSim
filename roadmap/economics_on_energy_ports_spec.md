@@ -226,8 +226,8 @@ resolved there, `negated` and the supplier's sign of a loop, so no reader repeat
 - `PortEnergies`: the three tuples.
 
 `EnergyBalanceReport.port_energies()` (`postprocessing/energy_balance/export.py`) builds it from the balance the setup
-rules after the run already judged. `PostProcessor.compute_lifecycle_costs` passes it to
-`hisim.economics.bridge.compute_lifecycle_costs`, which sets it on `EvaluationInputs.port_energies`;
+rules after the run already judged. `Simulator.freeze_economics_input` puts it into the
+`EconomicsInput` that `hisim.economics.bridge.compute_lifecycle_costs` prices, which sets it on `EvaluationInputs.port_energies`;
 `economic_inputs.json` carries it as the key `port_energies` (totals; an older file loads with `None`). Carriers, roles,
 environments and peer kinds are spelled there by their member names (`ELECTRICITY`, `CONSUMPTION`), the spelling D4
 gives every published carrier.

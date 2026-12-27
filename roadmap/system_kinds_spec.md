@@ -24,7 +24,7 @@ batteries, two fuel-cell CHPs, an energy management system, an electricity and a
 test fixture `tests/energy_systems/two_pv_arrays.energy_system.yaml` (the same shape, two PV arrays), a dispatch
 test, an assembly-crossing test, and the isolation runs of the assembly harness that place the occupancy partner
 beside an energy manager or a grid meter without the building partner
-(`hisim/energy_system/assemblies/testing/isolation.py`; the `Building` partner requires `UTSPConnector`, not the
+(`tests/assemblies/isolation.py`; the `Building` partner requires `UTSPConnector`, not the
 other way round, `energy_systems/assemblies/test_partners.yaml`). PR #1211 would refuse all of them, so the owner
 held it (2026-11-06) until a setup can say what it is and a rule can say where it applies.
 
@@ -34,7 +34,7 @@ contracts, and 14 check a recording against its run. Twenty-one of them encode a
 thirteen any heated building), and none of them says so. Examples: a heat distribution system has mandatory
 inputs only a `Building` can feed (`HeatDistribution.__init__`, `hisim/components/heat_distribution_system.py`),
 the assembly contract `check_room_heated` requires the day-mean room air of every building within 1 K of its
-heating set point (`hisim/energy_system/assemblies/testing/checks.py`), the assembly binding EF-7L requires exactly
+heating set point (`tests/assemblies/checks.py`), the assembly binding EF-7L requires exactly
 one provider per carrier (one site, one supply), the sizing vocabulary is the house's (`SizingContext`,
 `hisim/config/context.py`: heating load, apartments, residents, roof area), and the recorder refuses a component
 whose identity names a building or a unit (EF-R2), so a district cannot be recorded at all. Every new rule faces
@@ -506,7 +506,7 @@ not a rule: a rule is what the kind decides to run, so it cannot be the thing th
   once with the new key.
 - **Fixtures and the harness**: the test fixtures state their kind in the file; the assembly harness declares
   `demo` for every isolation system it builds (`isolation_document`,
-  `hisim/energy_system/assemblies/testing/isolation.py`), since an isolation system is a rig by construction; its
+  `tests/assemblies/isolation.py`), since an isolation system is a rig by construction; its
   own contracts (`check_room_heated`, `check_heat_delivered`) keep running, they are the harness's, not the
   registry's. The composed twins and `uc1.realized` state `residential`.
 - **RenoVisor**: the translator writes `setup_kind: residential` into every file it builds (its bases are the
@@ -830,10 +830,10 @@ LPG and car profile resolution; the meters' carriers; the `NaN` fall-through bra
 | DHW and buffer twins | every file with a tank closes it; both loop ends agree; the forced-step share is bounded | `tests/test_dhw_chain_twins.py`, `test_space_heating_buffer_twins.py`, `test_part_load_twins.py` | B (files with a tank) |
 | sizing scalability | components scale ×5 with the floor area | `tests/test_sizing_energy_systems.py` | R |
 | assembly library | EF-75 on every library file | `tests/assemblies/test_assembly_library.py` | L |
-| assembly contracts: run, balance, finite, bounds, expect, monotone, member contract | per sample | `tests/assemblies/test_library_contracts.py`; `es/assemblies/testing/checks.py` | L |
+| assembly contracts: run, balance, finite, bounds, expect, monotone, member contract | per sample | `tests/assemblies/test_library_contracts.py`; `tests/assemblies/checks.py` | L |
 | assembly contract: heat delivered | no `HEATING` input left unconnected when a default connection serves it | `checks.py:HeatDelivery.lost`, `check_heat_delivered` | B |
 | assembly contract: room heated | every heated building's day-mean air within 1 K (`Building.UNDERHEATING_TOLERANCE_IN_KELVIN`) of its set point | `checks.py:check_room_heated` | B (a heated building) |
-| isolation harness | every carrier moved through a metered port gets a meter partner; a port with no partner refuses the build | `es/assemblies/testing/isolation.py`, `partners.py` | the isolation system is `demo` |
+| isolation harness | every carrier moved through a metered port gets a meter partner; a port with no partner refuses the build | `tests/assemblies/isolation.py`, `partners.py` | the isolation system is `demo` |
 | composed-twin gates | every composed file equals its twin outside the neutral swaps | `tests/assemblies/test_twin_gates.py`, `test_composed_twins.py` | every kind |
 | layering lints | nothing outside `hisim/renovisor` imports it; subcomponents import only the kernel; a component imports no file format | `tests/test_renovisor_import_lint.py`, `test_subcomponent_import_lint.py`, `test_energy_system_layering.py` | L; the rules package joins the layering test (imports no component) |
 | semgrep | no file write outside the allowlist; no `print` | `.semgrep/file_writes.yml`, `no_print.yml`; `quality.yml` | L |

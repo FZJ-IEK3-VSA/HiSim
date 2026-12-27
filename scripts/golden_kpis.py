@@ -2,7 +2,7 @@
 
 HiSim writes ``all_kpis.json`` as a nested structure ``{building: {tag: {key: entry}}}``.
 :func:`golden_leaves` turns that into the golden form: one **leaf** per KPI, keyed by its
-dotted address (:attr:`~hisim.postprocessing.kpi_computation.kpi_address.KpiAddress.dotted`)
+dotted address (:attr:`~hisim.contracts.kpi_address.KpiAddress.dotted`)
 and carrying the address's fields beside the value and the unit::
 
     "BUI1.Building.Conditioned floor area (Building)": {

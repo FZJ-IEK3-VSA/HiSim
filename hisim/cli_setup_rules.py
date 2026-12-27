@@ -7,7 +7,7 @@ four headings every refusal points to. ``hisim setup-rules check FILE [--stage l
 runs the rules of the ``LOAD`` and ``BUILD`` stages on an energy-system file without simulating and prints every
 fault and skip, exiting non-zero when an enforced rule found a fault.
 
-Every command reads the registry it is given, which the command line collects from the rules package, so the
+Every command reads the registry it is given, which the command line builds from ``ALL_RULES``, so the
 overview cannot disagree with the code: there is no committed page of the rules or their waivers.
 """
 
@@ -37,7 +37,7 @@ class SetupRuleCommands:
     """The four verbs of the ``setup-rules`` noun, each answered from one registry.
 
     The registry is handed in rather than collected here, so that a test drives a verb on rules of its own; the
-    command line hands in the registry of every rule of the package (:meth:`verbs`).
+    command line hands in the registry of every rule (:meth:`verbs`).
     """
 
     #: The year of the one-day simulation parameters ``check`` builds a file's components with.
@@ -49,7 +49,7 @@ class SetupRuleCommands:
 
     @classmethod
     def verbs(cls) -> Dict[str, Verb]:
-        """Return the verbs by name, each answered from the registry of the rules package collected when it runs."""
+        """Return the verbs by name, each answered from the registry of every rule, built when it runs."""
 
         def _dispatch(method_name: str) -> Verb:
             def _run(arguments: argparse.Namespace, out: TextIO, error: TextIO) -> int:

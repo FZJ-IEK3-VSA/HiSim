@@ -6,7 +6,7 @@ Example of a fault / How to fix", and a pure ``check`` method that returns every
 (``RuleStage``) are ``LOAD`` (an energy-system document: as the reader built it, and in a run both
 as declared before expansion and again after its imports and groups were expanded), ``BUILD`` (a file's imports during their expansion, its bound, configured and built
 documents, and the simulator's components as added and after connection, before the first step) and
-``AFTER_RUN`` (the result table, in the post-processing). The subjects of the stages are in
+``AFTER_RUN`` (the result table, before the post-processing). The subjects of the stages are in
 ``hisim/component_system.py`` (the components), ``subjects.py`` (the results) and
 ``hisim/energy_system/rules/subjects.py`` (the document).
 
@@ -33,7 +33,8 @@ the order a calculation meets them:
   (``BuiltDocument``), the last three in stage ``BUILD``;
 - the simulator on its components as added (``AddedSystem``) and after they are connected (``BuiltSystem``), both
   stage ``BUILD``, before the first step;
-- the post-processing on the run's results (``RunResults``, stage ``AFTER_RUN``).
+- the simulator on the run's results (``RunResults``, stage ``AFTER_RUN``), before the post-processing. It reaches
+  the rules through the hooks its driver installs (``hooks.py``, ``SimulationHooks``).
 
 The registry refuses a setup that declares no kind, runs every applicable rule of the stage, logs the faults of the
 rules that only log, and raises one ``SetupRuleViolation`` with every fault of the enforced rules, in code order,

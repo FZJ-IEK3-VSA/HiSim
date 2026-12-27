@@ -339,7 +339,7 @@ class SetupRuleRegistry:
         (``LoadedDocument``); the expansion of imports on ``ImportedAssemblies`` and ``ExpandedImports``; the
         declarative build on ``BoundDocument``, ``ConfiguredDocument`` and ``BuiltDocument``; the simulator
         on the components as added (``AddedSystem``) and after connection (``BuiltSystem``), before the
-        first step; and the post-processing on the run's results (``RunResults``).
+        first step, and on the run's results (``RunResults``) after the last, before the post-processing.
 
         Args:
             stage: The stage to run.

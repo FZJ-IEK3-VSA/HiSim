@@ -77,7 +77,8 @@ class Simulator:
             prepared_series: The calculation's prepared series, which every added component shares
                 (:meth:`add_component`). An energy-system run prepares them before it sizes and hands the store in;
                 ``None`` creates an empty one, which :meth:`prepare_series` and :meth:`prepare_calculation` fill.
-            hooks: What other layers do before and after the run, such as the post-processing; ``None`` takes the usual ones.
+            hooks: The checks before and after the run, which its driver installs, such as the setup rules
+                (:meth:`hisim.setup_rules.hooks.RuleHooks.for_catalogue`). With ``None`` a run is refused.
         """
 
         # When set, the simulation parameters used for this run always log component
@@ -134,19 +135,14 @@ class Simulator:
         self._progress_callbacks: List[ProgressCallback] = []
         #: The wrapped components in the order a pass evaluates them (:meth:`evaluation_plan`).
         self._evaluation_plan: Optional[List[ComponentWrapper]] = None
-        #: Neutral lifecycle hooks installed by the driver (:meth:`set_hooks`); ``None`` falls back to
-        #: :meth:`default_hooks`, which refuses an unchecked run unless a driver or test harness installed hooks.
+        #: The lifecycle hooks the driver handed over; ``None`` takes :meth:`default_hooks`, which has none, so the run is refused.
         self._hooks: Optional[SimulationHooks] = hooks
-
-    def set_hooks(self, hooks: SimulationHooks) -> None:
-        """Install neutral lifecycle hooks for this simulator run."""
-        self._hooks = hooks
 
     @staticmethod
     def default_hooks() -> Optional[SimulationHooks]:
         """Return fallback lifecycle hooks when none were passed to ``Simulator``; ``None`` by default.
 
-        Drivers install hooks explicitly via ``hooks=`` or :meth:`set_hooks`; ``tests/conftest.py`` overrides
+        Drivers install hooks explicitly via ``hooks=``; ``tests/conftest.py`` overrides
         this method for direct-``Simulator`` unit tests so they remain checked without importing
         ``hisim.setup_rules`` from ``hisim.simulator``.
         """
@@ -601,6 +597,7 @@ class Simulator:
 
         Raises:
             ValueError: If simulation parameters are not initialized, or post-processing data transfer is None.
+            RuntimeError: If no driver installed lifecycle hooks, first thing.
             UndeclaredSetupKindError: If the setup declared no kind (:meth:`declare_setup_kind`), first thing.
             SetupRuleViolation: Listing every fault of the rules of the components as added, first thing: no
                 component or no output, a class without one kind, a name added twice, and, when lifecycle costs were
@@ -787,7 +784,7 @@ class Simulator:
         """
         log.information("Preparing post processing")
         # Prepares the results from the simulation for the post processing. A table without one row per step is
-        # refused by the setup rule AR-02 (hisim/setup_rules/results.py), first thing in the post-processing.
+        # refused by the setup rule AR-02 (hisim/setup_rules/results.py), before the post-processing starts.
         colum_names = []
         if self.setup_function is None:
             raise ValueError("No setup function was set")

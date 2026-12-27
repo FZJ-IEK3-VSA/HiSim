@@ -28,10 +28,11 @@ def test_cycling_hydronics_renders_all_three_panels(tmp_path: Path) -> None:
         {
             "heating-HeatPump - ThermalOutputPowerSH [Heating - W]": np.where(sh_on, 5000.0, 0.0),
             "heating-HeatPump - ThermalOutputPowerDHW [Heating - W]": np.where(dhw_on, 4200.0, 0.0),
-            "HeatDistributionSystem - WaterTemperatureInlet [Temperature - °C]": t_sup,
+            "HeatDistributionSystem - EffectiveSupplyTemperatureInCelsius [Temperature - °C]": t_sup,
             "HeatDistributionSystem - WaterTemperatureOutput [Temperature - °C]": t_ret,
             "HeatDistributionSystem - WaterMassFlowHDS [WarmWater - kg/s]": np.where(sh_on, 0.25, 0.0),
             "battery-Battery - StateOfCharge [Any - -]": soc,
+            "battery-Battery - ChargingPower [Electricity - W]": np.zeros(n),
         },
         index=index,
     )
@@ -44,6 +45,6 @@ def test_cycling_hydronics_renders_all_three_panels(tmp_path: Path) -> None:
 def test_cycling_hydronics_handles_constant_battery_without_hp(tmp_path: Path) -> None:
     """Battery-only run with constant SOC renders safely without violinplot LinAlgError."""
     index = pd.date_range("2021-01-01", periods=35 * 24, freq="60min")
-    df = pd.DataFrame({"battery-Battery - StateOfCharge [Any - -]": np.full(len(index), 0.5)}, index=index)
+    df = pd.DataFrame({"battery-Battery - StateOfCharge [Any - -]": 0.5, "battery-Battery - ChargingPower [Electricity - W]": 0.0}, index=index)
     outcome = render_cycling_hydronics(OverviewChartContext(results=df, output_dir=tmp_path))
     assert outcome.rendered

@@ -172,7 +172,7 @@ def test_rule_and_context_rules(house: DrawnGraph) -> None:
 
 
 def test_waste_heat_leaves_and_enters_on_the_side_of_its_source() -> None:
-    """The heat of tank and buffer enters the building from the north, the PV system's, battery's and household's from the south.
+    """The heat of tank and buffer enters the building from the north, the PV system's and the household's from the south.
 
     Catches a tank's or a buffer's heat led under the row to the south side, and a heat that leaves its device at the head.
     """
@@ -409,12 +409,16 @@ def test_the_outermost_waste_heat_enters_the_building_nearest_the_trunk(system: 
 
 
 def test_the_heat_of_the_tank_enters_the_building_outside_the_buffers() -> None:
-    """The tank stands before the buffer in the row, so its band runs outside the buffer's, whichever of the two is larger."""
+    """The tank hangs above the heat pump, left of the buffer, so its band runs outside the buffer's, whichever is larger."""
     inputs = SankeySystems.worked_example_dhw_waste_heat()
-    larger = {"Building.HeatToHeatedZoneInWattFromDHWStorage": 22.0, "Building.HeatToHeatedZoneInWattFromBuffer": 2.0}
+    larger = {
+        "Building.HeatToHeatedZoneInWattFromDHWStorage": 22.0, "DHWStorage.loop": 83.9,
+        "Building.HeatToHeatedZoneInWattFromBuffer": 2.0, "Buffer.loop": 723.0,
+    }
     changed = dataclasses.replace(inputs, links=tuple(dataclasses.replace(k, value_kwh=larger.get(k.label, k.value_kwh)) for k in inputs.links))
     for system in (inputs, changed):
         layout = PlacementSearch.run(system)
+        assert layout.graph.residual_kwh_of == {}
         building = layout.parameters.diagram("Building")
         order = ParameterBuilder.wanted_order(layout.graph, layout.graph.node("Building"), building.flows, building.connect)
         tank, buffer = (f"Building|Building.HeatToHeatedZoneInWattFrom{name}" for name in ("DHWStorage", "Buffer"))

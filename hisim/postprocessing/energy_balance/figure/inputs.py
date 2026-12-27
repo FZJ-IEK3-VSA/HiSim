@@ -72,8 +72,8 @@ class SankeyInputs:
         peak_power_in_watt: The configured ``power_in_watt`` of every component whose realized configuration has
             one, by component name; the PV's peak power is read from it. Empty without a realized record.
         title: The run's name for the figure title (the energy system's name, else the directory's).
-        statistics: The report's ``statistics``: ``loops`` by loop and ``states`` by component and output. Empty for a
-            report without them.
+        statistics: The report's ``statistics``: ``loops`` by loop, ``states`` by component and output, and ``site`` with
+            the coldest day. Empty for a report without them.
         realized_meta: The building code and the household of the realized configuration
             (:meth:`extract_realized_meta`). Empty without a realized record.
     """
@@ -198,7 +198,8 @@ class SankeyInputs:
     def extract_realized_meta(realized: Mapping[str, Any]) -> Dict[str, str]:
         """Return the two facts of a realized record the data panel shows: the buildings' codes and the households.
 
-        A building described by its elements names its TABULA code at the start of the description's source. Example:
+        A building described by its elements names its TABULA code at the start of the description's source; one with
+        another source has no code. Example:
         ``{"building_code": "DE.N.SFH.05.Gen.ReEx.001.002", "profile_name": "CHR01 Couple both at Work"}``. Several
         different ones are joined by commas; a fact no component states is missing.
         """
@@ -207,7 +208,8 @@ class SankeyInputs:
         for spec in (realized.get("components") or {}).values():
             config = (spec or {}).get("config") or {}
             if "building_code" in config:
-                described = str((config.get("description") or {}).get("source", "")).split(",", maxsplit=1)[0].removeprefix("TABULA ")
+                source = str((config.get("description") or {}).get("source", "")).split(",", maxsplit=1)[0]
+                described = source.removeprefix("TABULA ") if source.startswith("TABULA ") else ""
                 codes.append(str(config["building_code"] or described))
             if config.get("data_acquisition_mode") == "USE_PREDEFINED_PROFILE":
                 households.append(str(config.get("name_of_predefined_loadprofile") or ""))

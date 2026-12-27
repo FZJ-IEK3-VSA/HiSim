@@ -345,11 +345,13 @@ def test_the_start_kpis_count_every_start_and_the_space_heating_starts_whatever_
             heatpump.HeatPumpOnOffState: published_modes,
             heatpump.CounterOnOff: counter,
             heatpump.TimeOnHeating: [60 if mode in (1, 2) else 0 for mode in published_modes],
+            heatpump.ThermalOutputPowerSH: [4000.0 if mode == 1 else 0.0 for mode in published_modes],
+            heatpump.ActualPartLoadRatioSh: [1.0 if mode == 1 else 0.0 for mode in published_modes],
         }
     )
 
     kpi_entries = heatpump.get_component_kpi_entries(
-        all_outputs=[heatpump.heatpump_state, heatpump.counter_on_off_channel, heatpump.time_on_heating],
+        all_outputs=[output for name in postprocessing_results for output in heatpump.outputs if output.field_name == name],
         postprocessing_results=postprocessing_results,
     )
 
@@ -382,7 +384,7 @@ def _running_streak_counter(is_active_profile: list, seconds_per_timestep: int) 
 def test_get_component_kpi_entries_heating_and_cooling_hours_match_active_time(is_active_profile: list) -> None:
     """Heating/cooling hours must equal the actual time the heat pump was on.
 
-    At 60 s a step the published state shows heating is a whole step of heating time; cooling counts the steps of its
+    A step at a part-load ratio of 1 is a whole step of heating time; cooling counts the steps of its
     running ``TimeOnCooling`` streak.
     """
     simpars = SimulationParameters.one_day_only(2017, 60)
@@ -390,15 +392,19 @@ def test_get_component_kpi_entries_heating_and_cooling_hours_match_active_time(i
     heatpump = MoreAdvancedHeatPumpHPLib(config=config, my_simulation_parameters=simpars)
 
     streak = _running_streak_counter(is_active_profile, simpars.seconds_per_timestep)
-    # The component's own output objects, so the test cannot drift from how they are declared.
-    state_output = heatpump.heatpump_state
-    cooling_output = heatpump.time_on_cooling
     postprocessing_results = pd.DataFrame(
-        {heatpump.HeatPumpOnOffState: [1 if active else 0 for active in is_active_profile], heatpump.TimeOnCooling: streak}
+        {
+            heatpump.HeatPumpOnOffState: [1 if active else 0 for active in is_active_profile],
+            heatpump.TimeOnCooling: streak,
+            heatpump.ThermalOutputPowerSH: [4000.0 * active for active in is_active_profile],
+            heatpump.ActualPartLoadRatioSh: [float(active) for active in is_active_profile],
+        }
     )
 
     kpi_entries = heatpump.get_component_kpi_entries(
-        all_outputs=[state_output, cooling_output], postprocessing_results=postprocessing_results
+        # The component's own output objects, so the test cannot drift from how they are declared.
+        all_outputs=[output for name in postprocessing_results for output in heatpump.outputs if output.field_name == name],
+        postprocessing_results=postprocessing_results,
     )
     heating_hours = next(e for e in kpi_entries if e.name == "Heating hours of SH heat pump").value
     cooling_hours = next(e for e in kpi_entries if e.name == "Cooling hours of SH heat pump").value

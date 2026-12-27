@@ -205,36 +205,82 @@ class Size:
     rather than by dynamic class construction, so type checkers see every term.
     """
 
-    HEATING_LOAD_IN_WATT: ClassVar[_FactTerm] = _FactTerm("heating_load_in_watt")
+    HEATING_LOAD_IN_WATT: ClassVar[_FactTerm] = _FactTerm(
+        "heating_load_in_watt", "building heating load (W)"
+    )
     HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm(
-        "heating_reference_temperature_in_celsius")
-    NUMBER_OF_APARTMENTS: ClassVar[_FactTerm] = _FactTerm("number_of_apartments")
-    CONDITIONED_FLOOR_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm("conditioned_floor_area_in_m2")
+        "heating_reference_temperature_in_celsius", "outside design temperature (°C)"
+    )
+    NUMBER_OF_APARTMENTS: ClassVar[_FactTerm] = _FactTerm(
+        "number_of_apartments", "number of apartments"
+    )
+    CONDITIONED_FLOOR_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm(
+        "conditioned_floor_area_in_m2", "conditioned floor area (m²)"
+    )
     WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND: ClassVar[_FactTerm] = _FactTerm(
-        "water_mass_flow_rate_in_kg_per_second")
-    EMITTER_DESIGN_LOAD_IN_WATT: ClassVar[_FactTerm] = _FactTerm("emitter_design_load_in_watt")
-    HEAT_DISTRIBUTION_SYSTEM_TYPE: ClassVar[_FactTerm] = _FactTerm("heat_distribution_system_type")
+        "water_mass_flow_rate_in_kg_per_second", "design water mass flow rate (kg/s)"
+    )
+    EMITTER_DESIGN_LOAD_IN_WATT: ClassVar[_FactTerm] = _FactTerm(
+        "emitter_design_load_in_watt", "emitter design load (W)"
+    )
+    HEAT_DISTRIBUTION_SYSTEM_TYPE: ClassVar[_FactTerm] = _FactTerm(
+        "heat_distribution_system_type", "heat distribution system type"
+    )
     EMITTER_DESIGN_SUPPLY_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm(
-        "emitter_design_supply_temperature_in_celsius")
+        "emitter_design_supply_temperature_in_celsius", "emitter design supply temperature (°C)"
+    )
     EMITTER_DESIGN_RETURN_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm(
-        "emitter_design_return_temperature_in_celsius")
-    HEAT_DISTRIBUTION_COOLING_ENABLED: ClassVar[_FactTerm] = _FactTerm("heat_distribution_cooling_enabled")
-    NUMBER_OF_RESIDENTS: ClassVar[_FactTerm] = _FactTerm("number_of_residents")
+        "emitter_design_return_temperature_in_celsius", "emitter design return temperature (°C)"
+    )
+    HEAT_DISTRIBUTION_COOLING_ENABLED: ClassVar[_FactTerm] = _FactTerm(
+        "heat_distribution_cooling_enabled", "heat distribution cooling enabled"
+    )
+    NUMBER_OF_RESIDENTS: ClassVar[_FactTerm] = _FactTerm(
+        "number_of_residents", "number of residents"
+    )
     HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR: ClassVar[_FactTerm] = _FactTerm(
-        "household_electricity_consumption_in_kwh_per_year")
-    MAXIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("maximal_thermal_power_in_watt")
-    MINIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("minimal_thermal_power_in_watt")
-    SET_HEATING_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm("set_heating_temperature_in_celsius")
-    ROOF_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm("roof_area_in_m2")
-    PV_PEAK_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("pv_peak_power_in_watt")
+        "household_electricity_consumption_in_kwh_per_year",
+        "annual household electricity consumption (kWh/yr)",
+    )
+    MAXIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm(
+        "maximal_thermal_power_in_watt", "generator maximal thermal power (W)"
+    )
+    MINIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm(
+        "minimal_thermal_power_in_watt", "generator minimal thermal power (W)"
+    )
+    SET_HEATING_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm(
+        "set_heating_temperature_in_celsius", "room heating set temperature (°C)"
+    )
+    ROOF_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm(
+        "roof_area_in_m2", "building roof area (m²)"
+    )
+    PV_PEAK_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm(
+        "pv_peak_power_in_watt", "PV peak power (W)"
+    )
     STORAGE_HEAT_CAPACITY_IN_JOULE_PER_KELVIN: ClassVar[_FactTerm] = _FactTerm(
-        "storage_heat_capacity_in_joule_per_kelvin")
-    MINIMUM_RUNNING_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm("minimum_running_time_in_seconds")
-    MINIMUM_IDLE_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm("minimum_idle_time_in_seconds")
-    GENERATOR_DESIGN_SUPPLY_CLASS: ClassVar[_FactTerm] = _FactTerm("generator_design_supply_class")
-    TECHNICAL_ROOM_LOCATION: ClassVar[_FactTerm] = _FactTerm("technical_room_location")
-    ENERGY_CARRIER: ClassVar[_FactTerm] = _FactTerm("energy_carrier")
+        "storage_heat_capacity_in_joule_per_kelvin", "buffer storage heat capacity (J/K)"
+    )
+    MINIMUM_RUNNING_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm(
+        "minimum_running_time_in_seconds", "generator minimum running time (s)"
+    )
+    MINIMUM_IDLE_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm(
+        "minimum_idle_time_in_seconds", "generator minimum idle time (s)"
+    )
+    GENERATOR_DESIGN_SUPPLY_CLASS: ClassVar[_FactTerm] = _FactTerm(
+        "generator_design_supply_class", "generator design supply class"
+    )
+    TECHNICAL_ROOM_LOCATION: ClassVar[_FactTerm] = _FactTerm(
+        "technical_room_location", "building technical room location"
+    )
+    ENERGY_CARRIER: ClassVar[_FactTerm] = _FactTerm(
+        "energy_carrier", "generator energy carrier"
+    )
     HEATING_VALUE_OF_FUEL_IN_KWH_PER_LITER: ClassVar[_FactTerm] = _FactTerm(
-        "heating_value_of_fuel_in_kwh_per_liter")
-    FUEL_DENSITY_IN_KG_PER_M3: ClassVar[_FactTerm] = _FactTerm("fuel_density_in_kg_per_m3")
-    SIMULATION_YEAR: ClassVar[_FactTerm] = _FactTerm("simulation_year")
+        "heating_value_of_fuel_in_kwh_per_liter", "fuel heating value (kWh/L)"
+    )
+    FUEL_DENSITY_IN_KG_PER_M3: ClassVar[_FactTerm] = _FactTerm(
+        "fuel_density_in_kg_per_m3", "fuel density (kg/m³)"
+    )
+    SIMULATION_YEAR: ClassVar[_FactTerm] = _FactTerm(
+        "simulation_year", "simulation year"
+    )

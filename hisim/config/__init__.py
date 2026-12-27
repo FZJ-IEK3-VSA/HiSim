@@ -19,6 +19,8 @@ the other way round:
       ``Self`` sibling term, the ``Many`` read over every provider and its aggregation ``Sum``)
       and the sizing errors:
       *how* a sized value derives from the surrounding system.
+    - :mod:`hisim.config.law_formatter` — ``SizingLawFormatter``: deterministic rendering of
+      live ``SizingLaw`` ASTs into readable developer-English sentences for the realized audit.
     - :mod:`hisim.config.context` — the ``SizingContext`` fact snapshot and the
       ``Size`` term vocabulary over exactly its fields: *what* laws may read.
     - :mod:`hisim.config.contributions` — ``FactContribution``: what a config class
@@ -37,8 +39,8 @@ the other way round:
 
 The submodules are listed in dependency order; the imports below are sorted by name, which
 changes nothing, since each module imports what it needs itself: ``names``, ``presets``, ``laws`` and ``report`` are leaves, ``context`` builds its
-``Size`` terms from ``laws``, ``sizing`` uses ``laws`` and ``presets`` (to normalize field
-rules and carry the preset stamp onto a resolved copy), ``base`` uses ``context``,
+``Size`` terms from ``laws``, ``law_formatter`` reads ``laws``, ``sizing`` uses ``laws``, ``law_formatter`` and
+``presets`` (to normalize field rules, word them for the audit and carry the preset stamp onto a resolved copy), ``base`` uses ``context``,
 ``sizing`` and ``presets`` (whose builder-name check it runs from
 ``ConfigBase.__init_subclass__``), ``engine`` uses all three sizing modules plus the
 report, and ``introspection`` reads all of the declaration modules without being read by
@@ -96,6 +98,7 @@ from hisim.config.context import ContributionContext, Size, SizingContext
 from hisim.config.contributions import FactContribution, declared_facts_of
 from hisim.config.engine import SizingFactEngine, resolve_all
 from hisim.config.introspection import ConfigDescription, ConstructorInfo, FieldInfo, ParameterInfo, PresetInfo, SizableFieldInfo, SizableFieldKind, describe_config
+from hisim.config.law_formatter import SizingLawFormatter
 from hisim.config.laws import Cardinality, ConfigSizingError, Many, Min, NothingToSizeError, Self, SizingError, SizingLaw, Sum, law
 from hisim.config.names import NameSyntax
 from hisim.config.presets import (
@@ -172,6 +175,7 @@ __all__ = [
     "SizingError",
     "SizingFactEngine",
     "SizingLaw",
+    "SizingLawFormatter",
     "SizingRecordEntry",
     "Sum",
     "auto_fields",

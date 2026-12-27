@@ -161,7 +161,7 @@ class GenericBoilerConfig(ConfigBase):
         lambda ctx: GenericBoilerConfig.scale_thermal_power(ctx.heating_load_in_watt, ctx.number_of_apartments),
         reads=("heating_load_in_watt", "number_of_apartments"),
         description=(
-            "max(Size.HEATING_LOAD_IN_WATT, 2500 * Size.NUMBER_OF_APARTMENTS)," " times 1.1 when both are above zero"
+            f"max({Size.HEATING_LOAD_IN_WATT.label}, 2500 * {Size.NUMBER_OF_APARTMENTS.label}), times 1.1 when both are above zero"
         ),
     )
 

@@ -335,8 +335,9 @@ through the wire that carries the fuel (owner, 2026-10-28):
   (`EnergyPort.MASS_FLOW_FUELS`): hydrogen, natural gas, heating oil, pellets and wood chips. The balance converts the
   column with that value, `kg/s × dt × LHV`, read from `PhysicsConfig.get_properties_for_energy_carrier`, the one
   source; no component keeps a constant of its own for it. Any other carrier in kg/s is refused when the channel is
-  declared (`EnergyPort.validate_unit`, which names the rule). Diesel has no stated value yet; a fuel joins with a
-  `PhysicsConfig` entry that names its source and a line in `MASS_FLOW_FUELS`.
+  declared (`EnergyPort.validate_unit`, which names the rule). Diesel has a value per litre only, so a car's diesel
+  is booked in W (Q-R); a fuel joins with a `PhysicsConfig` entry that gives its value per kilogram and names its source,
+  and a line in `MASS_FLOW_FUELS`.
 - **Inputs of a bought carrier.** A metered carrier is booked on the output its meter reads (Q-J), so an input port
   of one is refused, except on a mass flow (`EnergyPort.check_fits_an_input`): a fuel handed over between two
   components passes no meter. The receiver's input port has the sender as its peer; the sender's output port, which

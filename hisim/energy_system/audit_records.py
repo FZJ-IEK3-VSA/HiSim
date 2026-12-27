@@ -13,6 +13,9 @@ its fields did a law compute, from which law, reading which value from which com
 an aggregator, which participants it ended up with, including the port names resolution derived
 that appear in no file at all.
 
+The audit as a whole adds what a law's input was computed from, where the input is a number another
+component computed from its own configuration (:attr:`AuditRecord.computed_facts`).
+
 Every one of them renders itself into plain data. The audit is machine-facing above all — a
 diff, a reviewer's script — so nothing in it is prose that has to be parsed back.
 """
@@ -74,7 +77,8 @@ class SizedField:
 
     ``kind`` separates a real derivation from an author's constant written as a law, so that a
     reader is never told that a hard-coded default was computed from the system. ``sentence`` says
-    what ``law`` says, without the names of the code.
+    what ``law`` says in words; a law written as a function has its description for both, and a
+    field of the same configuration stands in the sentence under its field name.
     """
 
     field: str
@@ -226,7 +230,9 @@ class AuditRecord:
     resolved_feeds: Tuple[Tuple[str, Tuple[FeedAudit, ...]], ...]
     warnings: Tuple[str, ...]
     resolution: Dict[str, Any]
-    computed_facts: Tuple[Tuple[str, Tuple[Tuple[str, Any], ...]], ...] = ()
+    #: The facts sized fields read, each with the ``(source, value)`` pairs it was computed from; a fact that is a
+    #: configuration field of the same name is left out.
+    computed_facts: Tuple[Tuple[str, Tuple[Tuple[str, Any], ...]], ...]
 
     def component(self, name: str) -> Optional[ComponentAudit]:
         """Returns the audit of one component, or ``None`` when the run had none of that name.
@@ -246,9 +252,8 @@ class AuditRecord:
         """Renders the whole audit as the nested mapping the file carries.
 
         Returns:
-            The document, with the components keyed by name, the one-step provenance of every
-            computed fact read by a sized field under ``computed_facts``, and everything else in
-            the order the audit is read in.
+            The document, with the components and the computed facts keyed by name and everything
+            else in the order the audit is read in.
         """
         return {
             "system": self.system,

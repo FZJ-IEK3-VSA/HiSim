@@ -337,7 +337,7 @@ class Roles:
             (Role.ELECTRICITY_METER, is_meter and any(f.carrier == carrier.ELECTRICITY.value for f in node.flows)),
             (Role.FUEL_METER, is_meter),
             (Role.PV, carrier.SOLAR.value in consumes and carrier.ELECTRICITY.value in link_out),
-            (Role.SOLAR_COLLECTOR, carrier.SOLAR.value in consumes and bool(link_out & heat)),
+            (Role.SOLAR_COLLECTOR, carrier.SOLAR.value in consumes and (bool(link_out & heat) or dhw in stored)),
             (Role.VEHICLE_STORAGE, carrier.VEHICLE_ELECTRICITY.value in {f.carrier for f in outs}),
             (
                 Role.VEHICLE,

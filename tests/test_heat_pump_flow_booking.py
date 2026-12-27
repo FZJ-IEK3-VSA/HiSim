@@ -808,7 +808,7 @@ def test_a_hot_water_outlet_above_the_controllers_set_temperature_stops_at_it() 
 def test_passive_cooling_books_the_heat_its_flow_draws_and_only_the_brine_pump_s_electricity() -> None:
     """Passive cooling through the brine runs no compressor; booking compressor electricity or another heat would fail.
 
-    A 25 °C return cooled towards a 20 °C set temperature at the nominal 0.333 kg/s: the circuit draws
+    A 25 °C return cooled by 5 K at the nominal 0.333 kg/s: the circuit draws
     ``0.333 * 4180 * 5`` W, its supply is 20 °C, and only the brine pump's 100 W is electricity. Entering
     cooling from off counts as a start of the machine, but its compressor stays off, so the step books no start-up
     loss: a passive-cooling start is no compressor start.

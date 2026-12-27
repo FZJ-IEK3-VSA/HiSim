@@ -18,6 +18,7 @@ from typing import Dict, List, Optional, Set, Tuple, Union
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
 from hisim.contracts.provenance import ParameterProvenance
+from hisim.contracts.tariffs import ResolvedTariff, SupplyKind
 from hisim.economics.actors import DE2024Ruleset
 from hisim.economics.catalog_entries import DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase, SourceRegistry
@@ -34,7 +35,7 @@ from hisim.economics.subsidies import (
     question_targets,
     scheme_context_fields,
 )
-from hisim.economics.tariffs import DEFAULT_TARIFFS_PATH, contract_from_json
+from hisim.economics.tariffs import DEFAULT_TARIFFS_PATH, contract_from_json, load_spot_series
 
 
 class ValidationConstants:
@@ -324,9 +325,9 @@ def validate_tariff_contracts(
 
     Per file: the JSON parses through `contract_from_json` (catalog schema, mandatory source ids) and states its
     evidence (`sources.RowEvidence`), the contract id equals the file name (contracts are looked up by file name), a
-    DYNAMIC contract's `spot_series` exists, and every source id resolves against the registry and can back the
-    file's evidence class. ``inline:<citation>`` sources are an error in a file; they are allowed
-    only for contracts built in memory (see `tariffs.py`).
+    DYNAMIC contract's `spot_series` exists and is one year of hourly EUR/kWh (`ResolvedTariff`), and every source id
+    resolves against the registry and can back the file's evidence class. ``inline:<citation>`` sources are an error in
+    a file; they are allowed only for contracts built in memory (see `tariffs.py`).
     """
     report = ValidationReport()
     path = base_path or DEFAULT_TARIFFS_PATH
@@ -358,6 +359,11 @@ def validate_tariff_contracts(
                 f"Tariff contract {contract.id}: references spot series "
                 f"{contract.supply.spot_series!r}, which does not exist in {series_path}."
             )
+        elif contract.supply.kind == SupplyKind.DYNAMIC and contract.supply.spot_series:
+            try:
+                ResolvedTariff(contract, tuple(load_spot_series(contract.supply.spot_series, series_path)))
+            except CostDataError as err:
+                report.errors.append(f"Tariff contract {contract.id}: {err}")
         inline = [source_id for source_id in contract.source_ids if source_id.startswith("inline:")]
         registry_ids = tuple(
             source_id for source_id in contract.source_ids if not source_id.startswith("inline:")

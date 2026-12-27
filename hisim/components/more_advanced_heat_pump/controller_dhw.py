@@ -192,11 +192,12 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
     Above the part-load threshold (``SimulationParameters.part_load_above_seconds``) a step is longer than the end of a
     charge, so the controller commands the fraction of the step the charge runs (``RequestedPartLoadRatioDhw``), the
     way the boiler's controller commands its hot-water charge: :class:`hisim.part_load.PartLoadControl` sets it from
-    the actual ratio the heat pump reports (``ActualPartLoadRatioDhw``), the end-of-step temperature of the tank
-    sensor the controller is wired to (``WaterTemperatureAtEndOfStepFromDHWStorageInCelsius``) and the one the tank would
-    have without the heat pump (``WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius``), so that the tank ends
+    the actual ratio the heat pump reports (``ActualPartLoadRatioDhw``), the tank's charge-control temperature at the end
+    of the step (``WaterTemperatureAtEndOfStepFromDHWStorageInCelsius``) and the one the tank would have without the heat
+    pump (``WaterTemperatureAtEndOfStepWithoutHeatPumpFromDHWStorageInCelsius``), so that this temperature ends
     the step at the charge end, the supply set temperature less ``charge_end_below_target_in_kelvin``
-    (``TargetTemperatureDhwInCelsius``), and the charge ends on the next step as it would at 60 s. The priority limit
+    (``TargetTemperatureDhwInCelsius``). The tank's sensor is then at least as warm, so the charge ends on the next step as
+    it would at 60 s. The priority limit
     counts that fraction of the step as charge time. At and below the threshold the ratio is exactly 1 for every
     charge, so a fine-step run is unchanged.
     """

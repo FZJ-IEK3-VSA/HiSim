@@ -186,7 +186,8 @@ class StratifiedDHWStorage(SimpleWaterStorage):
     ChargeControlTemperatureAtStartOfStepInCelsius = "ChargeControlTemperatureAtStartOfStepInCelsius"
     #: End-of-step mean temperature of the same zone, read by the backups' part-load controls.
     ChargeControlTemperatureAtEndOfStepInCelsius = "ChargeControlTemperatureAtEndOfStepInCelsius"
-    #: End-of-step mean temperature of the same zone without the primary charging circuit, for the same controls.
+    #: Mean end-of-step temperature of the same zone without the primary charging circuit, for the same controls. At and below
+    #: the part-load threshold, where no controller reads it, it is the mean at the end of the step itself.
     ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = (
         "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
     )
@@ -425,7 +426,7 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             lt.Units.CELSIUS,
             output_description=(
                 "End-of-step mean temperature of the backup's charge-control zone with the primary charging circuit at 0 "
-                "flow."
+                "flow, in °C; the mean at the end of the step itself without part load."
             ),
         )
         self.water_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
@@ -611,7 +612,9 @@ class StratifiedDHWStorage(SimpleWaterStorage):
         Raises:
             InvertedSensorPocketsError: If the upper sensor pocket lies below the lower one. The backup would then read
                 the cold bottom and the collector the hot top. Or if it lies below the outlet of the primary coil: the
-                backup would then never warm the sensor that ends its charge.
+                backup would then never warm the sensor that ends its charge. This holds for a tank without a backup too,
+                since the charge-control temperature that every tank publishes is the mean between the two. The heights
+                are compared as configured, so that the number of layers does not decide which tank is refused.
             StratifiedTankConfigError: If a layer count, a height or the conduction is refused by the layers.
             HydronicsError: If the volume, the wall or the conductivity is refused by the layers.
         """
@@ -643,7 +646,8 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             raise InvertedSensorPocketsError(
                 f"The hot-water tank {self.component_name} has its upper sensor pocket at "
                 f"{cfg.upper_sensor_height_as_fraction_of_height!r} of its height, below the outlet of its primary coil at "
-                f"{cfg.primary_coil_outlet_height_as_fraction_of_height!r}: the backup would never warm its own sensor."
+                f"{cfg.primary_coil_outlet_height_as_fraction_of_height!r}: a backup would never warm its own sensor. If the "
+                "tank has no backup, set the outlet at or below the sensor."
             )
         self.upper_sensor_weights: LayerWeights = StratifiedLayers.height_weights(
             cfg.upper_sensor_height_as_fraction_of_height, self.layers.number_of_layers

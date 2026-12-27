@@ -947,7 +947,8 @@ def operation_with_defrost(
 ) -> HeatPumpOperation:
     """Return a heat pump step with its defrost share blended into its circuits, powers and outlets.
 
-    The heating operation keeps ``1 - share_of_running_time`` of its heat, electricity and flows. The reverse cycle
+    The heating operation keeps ``1 - share_of_running_time`` of its heat, electricity and flows. Cooling in the rest of
+    a long hot-water step keeps all of its own, since the machine defrosts only while it heats. The reverse cycle
     runs ``share_of_step`` of the step: its space-heating loop carries the melt heat out of the water at the nominal
     flow, and its compressor electricity sits on the space-heating electricity, beside the heat it moves, in a
     space-heating and in a hot-water step alike (decision 3 of the heat-pump model rework: the defrost heat comes from
@@ -981,23 +982,32 @@ def operation_with_defrost(
     if share == 0.0:
         return operation
     heating_share = 1.0 - contribution.share_of_running_time
-    thermal_space_heating_in_watt = heating_share * operation.thermal_power_space_heating_in_watt - contribution.heat_drawn_from_circuit_in_watt
+    space_heating_circuit_share = 1.0 if operation.cools else heating_share
+    thermal_space_heating_in_watt = (
+        space_heating_circuit_share * operation.thermal_power_space_heating_in_watt - contribution.heat_drawn_from_circuit_in_watt
+    )
     thermal_hot_water_in_watt = heating_share * operation.thermal_power_hot_water_in_watt
-    mass_flow_space_heating = heating_share * operation.mass_flow_space_heating_in_kg_per_second + share * nominal_mass_flow_in_kg_per_second
+    mass_flow_space_heating = (
+        space_heating_circuit_share * operation.mass_flow_space_heating_in_kg_per_second + share * nominal_mass_flow_in_kg_per_second
+    )
     mass_flow_hot_water = heating_share * operation.mass_flow_hot_water_in_kg_per_second
     electrical_space_heating = heating_share * operation.electrical_power_space_heating_in_watt + contribution.electrical_power_in_watt
     electrical_hot_water = heating_share * operation.electrical_power_hot_water_in_watt
     electrical_heating_rod = heating_share * operation.electrical_power_heating_rod_in_watt
     heating_electricity_in_watt = electrical_space_heating + electrical_hot_water + electrical_heating_rod
     net_heat_in_watt = thermal_space_heating_in_watt + thermal_hot_water_in_watt
+    if operation.cools:
+        net_heat_in_watt -= operation.thermal_power_space_heating_in_watt
+    brine_pump_for_cooling_in_watt = operation.brine_pump_electrical_power_for_cooling_in_watt
     return dataclasses.replace(
         operation,
         thermal_power_space_heating_in_watt=thermal_space_heating_in_watt,
         thermal_power_hot_water_in_watt=thermal_hot_water_in_watt,
         electrical_power_space_heating_in_watt=electrical_space_heating,
         electrical_power_hot_water_in_watt=electrical_hot_water,
-        electrical_power_cooling_in_watt=heating_share * operation.electrical_power_cooling_in_watt,
-        electrical_power_brine_pump_in_watt=heating_share * operation.electrical_power_brine_pump_in_watt,
+        electrical_power_brine_pump_in_watt=(
+            heating_share * (operation.electrical_power_brine_pump_in_watt - brine_pump_for_cooling_in_watt) + brine_pump_for_cooling_in_watt
+        ),
         electrical_power_heating_rod_in_watt=electrical_heating_rod,
         cop=net_heat_in_watt / heating_electricity_in_watt if heating_electricity_in_watt > 0.0 and net_heat_in_watt > 0.0 else 0.0,
         outlet_temperature_space_heating_in_celsius=_outlet_temperature_in_celsius(

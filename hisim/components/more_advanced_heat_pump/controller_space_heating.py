@@ -372,6 +372,11 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     #: charge end of the hot-water controller, which meets the same effect.
     SWITCH_OFF_BELOW_MAXIMAL_SUPPLY_IN_KELVIN: ClassVar[float] = 2.0
 
+    #: How long the buffer stays below the unraised switch-on point before the backup rod is released if the heat pump
+    #: states no minimum running time, in s. The same 600 s as the heat pump's default minimum running time: without a
+    #: delay the rod would take over every ordinary warm-up of the buffer.
+    RELEASE_DELAY_WITHOUT_MINIMUM_RUNNING_TIME_IN_SECONDS: ClassVar[float] = 600.0
+
     def __init__(
         self,
         my_simulation_parameters: SimulationParameters,
@@ -401,6 +406,10 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         #: The heat pump's minimum running and idle times, in s, which floor the phases of an estimated cycle.
         self.heat_pump_minimum_running_time_in_seconds: float = float(
             concrete(self.heatpump_controller_config.heat_pump_minimum_running_time_in_seconds) or 0.0
+        )
+        #: How long the buffer stays below the unraised switch-on point before the backup rod is released, in s.
+        self.backup_rod_release_delay_in_seconds: float = (
+            self.heat_pump_minimum_running_time_in_seconds or self.RELEASE_DELAY_WITHOUT_MINIMUM_RUNNING_TIME_IN_SECONDS
         )
         self.heat_pump_minimum_idle_time_in_seconds: float = float(
             concrete(self.heatpump_controller_config.heat_pump_minimum_idle_time_in_seconds) or 0.0
@@ -453,6 +462,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             device_description="the heat pump's space-heating charge",
             target_output_name=self.TargetTemperatureShInCelsius,
         )
+        # Unwired, it would read 0, no space heating, and the backup rod would silently never be released.
+        self.space_heating_part_load.actual_ratio_channel.is_mandatory = True
 
         self.target_temperature_without_raise_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -468,7 +479,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         )
 
         # PV mode: the energy manager's target, and the heat pump's full load the target and the own need are
-        # measured against. Signals, no energy ports. Both are optional, like ActualPartLoadRatioSh: a controller
+        # measured against. Signals, no energy ports. Both are optional: a controller
         # whose heat pump is not wired (an assembly's isolation run) reads a full load of 0 W, so its own need is 0
         # and, without a target, it keeps its own ratio; a target with no full load still fails loudly
         # (pv_mode_part_load_ratio).
@@ -501,7 +512,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         )
 
         # The cycle estimate above the part-load threshold: the heat pump's delivered space-heating heat and its minimum
-        # output, read as signals. Optional, like ActualPartLoadRatioSh: unwired they read 0 W and nothing is estimated.
+        # output, read as signals. Optional: unwired they read 0 W and nothing is estimated.
         self.delivered_thermal_power_channel: ComponentInput = self.add_input(
             self.component_name,
             self.DeliveredThermalPowerSpaceHeatingInWatt,
@@ -545,10 +556,11 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             self.component_name, self.BackupRodReleased, LoadTypes.ANY, Units.BINARY,
             output_description=(
                 "Binary L1 signal (0 or 1) releasing the heat pump's backup heating rod to cover a capacity shortfall "
-                "after the buffer has stayed below the unraised switch-on point longer than the minimum running time "
-                "while heating; resets to 0 once the buffer reaches the unraised switch-on point or heating ends."
+                "once the buffer has stayed below the unraised switch-on point for the heat pump's minimum running time "
+                "while it heated space; 0 again once the buffer reaches that point, heating ends, or the heat pump "
+                "charges hot water or idles. Released, the rod runs only if the compressor falls short."
             ),
-            aggregation=OutputAggregation.NONE,
+            aggregation=OutputAggregation.MEAN,
         )
 
         self.add_default_connections(self.get_default_connections_from_heating_curve())
@@ -834,21 +846,15 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         starts = self.estimated_compressor_starts(
             stsv, accumulated_starts=state.cycle_starts_accumulated, heating_band=band
         )
-        heat_pump_heating_space = (
-            stsv.get_input_value(self.space_heating_part_load.actual_ratio_channel) > 0.0
-            if self.space_heating_part_load.actual_ratio_channel.source_output is not None
-            else True
-        )
         rod_release = next_backup_rod_release(
             shortfall_time_in_seconds=state.shortfall_time_in_seconds,
-            backup_rod_released=state.backup_rod_released,
             heating_without_raise=(
                 mode == HeatPumpSpaceHeatingMode.HEATING and mode_without_raise == HeatPumpSpaceHeatingMode.HEATING
             ),
-            heat_pump_heating_space=heat_pump_heating_space,
+            heat_pump_heating_space=stsv.get_input_value(self.space_heating_part_load.actual_ratio_channel) > 0.0,
             water_temperature_in_celsius=stsv.get_input_value(self.water_temperature_input_channel),
             unraised_switch_on_in_celsius=band_without_raise.switch_on_in_celsius,
-            minimum_running_time_in_seconds=self.heat_pump_minimum_running_time_in_seconds,
+            release_delay_in_seconds=self.backup_rod_release_delay_in_seconds,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
         return HeatPumpSpaceHeatingControllerState(

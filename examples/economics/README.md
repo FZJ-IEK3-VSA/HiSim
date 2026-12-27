@@ -60,8 +60,9 @@ saying out loud:
 | `BillingPeriodPeakSoFar`, `CapacityChargeMarginal` | **nothing in this house.** They are the peak-shaving signal a rule-based EMS would react to |
 
 The example uses the `SYNTHETIC_TEST` contract, whose spot profile is a closed formula: real
-day-ahead series cannot be shipped for licensing reasons. Swap `tariff_contract_id` for a
-contract in `hisim/cost_database/tariffs/` to price against a shipped one.
+day-ahead series cannot be shipped for licensing reasons. To price against a contract in
+`hisim/cost_database/tariffs/`, set `config.tariff_contract_id` to its file name in
+`attach_tariff_provider`; the example resolves the id there.
 
 The `TariffProvider` is the only price source in the library.
 

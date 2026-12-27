@@ -440,7 +440,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   `maximal_flow_temperature_in_celsius`, with `cannot_reach_design_day_supply`. Both are read from the
   realized record. The flag is true where the design day needs more than that limit, which is where the
   backup rod has to add lift, up to its rated power. A house that needs between 60 and 75 °C is not flagged:
-  the model's compressor heats it alone. Between about 70 and 75 °C the supply then stays a few kelvin below the
+  the model's compressor reaches that supply alone, and the rod runs only where the compressor's power falls short for
+  longer than its minimum running time. Between about 70 and 75 °C the supply then stays a few kelvin below the
   curve, since a charge ends at the latest 2 K below the limit so that the heat pump switches off (at 70.5 °C in
   time steps of more than 10 minutes); (b) counts those hours. A real unit with a refrigerant other than propane may stop at
   about 60 °C, which the flag does not show. Beside them it holds

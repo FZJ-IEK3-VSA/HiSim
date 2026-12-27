@@ -1796,7 +1796,7 @@ class LoopRecords:
             {cls.KEY: np.array([0.5, 0.0])},
             {cls.KEY: values},
             {cls.KEY: ends},
-            {cls.COLUMNS.key: cls.LIMIT} if with_limit else {},
+            {cls.COLUMNS.key: cls.LIMIT} if with_limit else {}, 0.0,
         )
 
 
@@ -1841,7 +1841,7 @@ def test_a_loop_whose_heat_was_refused_gets_no_record() -> None:
         {LoopRecords.KEY: None},
         {LoopRecords.KEY: (np.array([-0.1]), np.array([40.0]), np.array([30.0]))},
         {LoopRecords.KEY: [("Boiler", LoopRecords.boiler_end(), "Tank")]},
-        {LoopRecords.COLUMNS.key: LoopRecords.LIMIT},
+        {LoopRecords.COLUMNS.key: LoopRecords.LIMIT}, 0.0,
     )
     assert not records
 

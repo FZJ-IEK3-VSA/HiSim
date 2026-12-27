@@ -17,12 +17,7 @@ from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.categories import EngineCategoryRules, nominal_support_from_entries
 from hisim.economics.calculators.heat_cost import HeatCostAttribution, HeatCostBasis, HeatCostNpvResult
 from hisim.economics.facts import BillingDeterminants
-from hisim.economics.result_records import (
-    AnnualEnergyQuantities,
-    ComponentCostBreakdown,
-    LifecycleCo2Result,
-    SubjectMetadata,
-)
+from hisim.economics.result_records import AnnualEnergyQuantities, ComponentCostBreakdown, LifecycleCo2Result, SubjectMetadata
 from hisim.economics.timeline import CashFlowTimeline, CostCategory, SubjectKind
 
 

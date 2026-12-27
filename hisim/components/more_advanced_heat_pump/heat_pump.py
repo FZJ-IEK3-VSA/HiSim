@@ -574,7 +574,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     condensation floor the controller sends (``CoolingSupplyTemperatureFloorInCelsius``), and a return already below
     it gets no lift, so a cooling step cannot heat; where hplib would supply colder water the machine delivers less
     cooling at the floor temperature. A cooling step at ratio 0 runs nothing and is idle, as a space-heating step at
-    ratio 0 is (:meth:`published_mode`). Passive brine cooling runs the same ratio and the same floor.
+    ratio 0 is (:meth:`published_mode`). Passive brine cooling runs the same ratio and the same floor. Above the
+    part-load threshold a hot-water charge that leaves part of the step free is followed by the requested cooling in the
+    rest of it. Such a step is published as hot water (``OnOffStateHeatpump`` 2, no ``TimeOnCooling``), and its cooling
+    is read from ``ActualPartLoadRatioSh``, ``ThermalPowerDrawnForCooling`` and ``ElectricalInputPowerForCooling``.
 
     A hot-water charge its hot-water controller commands runs the requested part-load ratio that controller sends
     (``RequestedPartLoadRatioDhw``) the same way, through the same law (:meth:`rod_assisted_heating`): 1 at and below
@@ -760,11 +763,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ElectricalEnergyDHW = "ElectricalEnergyDHW"  # Wh
     #: The heat taken from the source minus the electricity, signed (W); the balance books its three parts below.
     ThermalPowerFromEnvironment = "ThermalPowerInputFromEnvironment"  # W
-    #: The heat taken from the source in a step that does not cool, >= 0 (W).
+    #: The heat taken from the source while heating, >= 0 (W).
     HeatFromAmbientInWatt = "HeatFromAmbientInWatt"
     #: The heat rejected to the source while cooling, the drawn heat plus the electricity, >= 0 (W).
     HeatToAmbientInWatt = "HeatToAmbientInWatt"
-    #: The electricity beyond the heat delivered in a step that does not cool, at a COP below 1, >= 0 (W).
+    #: The electricity beyond the heat delivered while heating at a COP below 1, >= 0 (W).
     ElectricityLostInWatt = "ElectricityLostInWatt"
     #: The space-heating part of ThermalOutputPowerSH, its positive part: heat delivered to the circuit (W).
     ThermalPowerDeliveredForSpaceHeating = "ThermalPowerDeliveredForSpaceHeating"
@@ -1244,7 +1247,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             object_name=self.component_name, field_name=self.ElectricalPowerBrinePumpForCoolingInWatt, load_type=LoadTypes.ELECTRICITY, unit=Units.WATT,
             output_description=(
                 f"The cooling part of {self.ElectricalInputPowerBrinePump}, in W, >= 0: the brine pump's electricity "
-                "in a step that cools, else 0. Unported: the shared brine-pump port already books it in the balance "
+                "while it cools, else 0. Unported: the shared brine-pump port already books it in the balance "
                 "and the meter, and this output only gives the cooling-subsystem Sankey its cooling electricity."
             ),
         )
@@ -1306,7 +1309,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         self.heatpump_state: ComponentOutput = self.add_output(
             object_name=self.component_name, field_name=self.HeatPumpOnOffState, load_type=LoadTypes.ANY, unit=Units.ANY,
-            output_description="OnOffState", aggregation=OutputAggregation.NONE,
+            output_description="Mode of the step: 1 space heating, 2 hot water (a long step may also cool), -1 cooling, 0 off", aggregation=OutputAggregation.NONE,
         )
 
         self.t_in_space_heating: ComponentOutput = self.add_output(
@@ -1349,7 +1352,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             field_name=self.TimeOnCooling,
             load_type=LoadTypes.TIME,
             unit=Units.SECONDS,
-            output_description="Time turned on for cooling",
+            output_description="Time turned on for cooling in steps without hot water",
             aggregation=OutputAggregation.NONE,
         )
 
@@ -1369,7 +1372,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             unit=Units.WATT,
             output_description=(
                 "Heat taken from the source minus the electricity that becomes heat in W, signed: negative while "
-                "cooling and at a coefficient of performance below 1. The start-up loss electricity is not part of "
+                "cooling and at a coefficient of performance below 1, and the net of both in a long step that charges "
+                "hot water and cools. The start-up loss electricity is not part of "
                 "it, because it becomes no heat. The energy balance books its parts "
                 f"{self.HeatFromAmbientInWatt}, {self.HeatToAmbientInWatt} and {self.ElectricityLostInWatt}. The heat a "
                 f"reverse-cycle defrost draws from the water and rejects outdoors is booked on {self.DefrostHeatToAmbientInWatt} "
@@ -1385,8 +1389,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             load_type=LoadTypes.HEATING,
             unit=Units.WATT,
             output_description=(
-                f"Heat the machine takes from its source in W, >= 0: {self.ThermalPowerFromEnvironment} in a step that "
-                "does not cool and in which it is positive, else 0."
+                f"Heat the machine takes from its source in W, >= 0: {self.ThermalPowerFromEnvironment} where it is "
+                "positive in a step that does not cool, the hot-water charge's part of it in a step that also cools, else 0."
             ),
             energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.AMBIENT_HEAT),
         )
@@ -1397,7 +1401,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             unit=Units.WATT,
             output_description=(
                 f"Heat the machine rejects to its source while it cools in W, >= 0: {self.ThermalPowerDrawnForCooling} "
-                f"plus the electricity, minus {self.ThermalPowerFromEnvironment} in a cooling step, else 0."
+                "plus the electricity of cooling, else 0."
             ),
             energy_port=EnergyPort(EnergyRole.PRODUCTION, EnergyBalanceCarrier.AMBIENT_HEAT),
         )
@@ -1407,8 +1411,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             load_type=LoadTypes.ELECTRICITY,
             unit=Units.WATT,
             output_description=(
-                "Electricity beyond the heat delivered in a step that does not cool in W, >= 0: at a coefficient of "
-                f"performance below 1, minus {self.ThermalPowerFromEnvironment}, else 0. Booked to 'heat loss to "
+                "Electricity beyond the heat delivered while heating in W, >= 0, at a coefficient of performance "
+                "below 1, else 0. Booked to 'heat loss to "
                 "outdoors'. A start's loss has its own port, StartUpLossPowerInWatt."
             ),
             energy_port=EnergyPort(EnergyRole.LOSS, EnergyBalanceCarrier.ELECTRICITY),
@@ -1438,9 +1442,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             load_type=LoadTypes.COOLING,
             unit=Units.WATT,
             output_description=(
-                "Heat drawn from the space-heating circuit in cooling mode in W: minus ThermalOutputPowerSH when "
-                "negative in a cooling step, 0 in every other step. It leaves, with the electricity, to the environment. "
-                "The heat a reverse-cycle defrost draws in a heating step is not cooling: it is "
+                "Heat drawn from the space-heating circuit to cool the building in W, 0 or more, also in a long step that "
+                "charges hot water first (OnOffStateHeatpump 2). It leaves, with the electricity, to the environment. "
+                "The heat a reverse-cycle defrost draws is not cooling: it is "
                 "DefrostHeatFromCircuitInWatt."
             ),
         )
@@ -2676,7 +2680,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         return share_of_full_load * full_load_electrical_power_in_watt
 
     def space_heating_actual_ratio(
-        self, stsv: SingleTimeStepValues, *, on_off: float, on_off_space_heating: float, hot_water_ratio: float = 0.0
+        self, stsv: SingleTimeStepValues, *, on_off: float, on_off_space_heating: float, hot_water_ratio: float
     ) -> float:
         """Return the actual ratio, the fraction of the step the space-heating or cooling charge runs.
 
@@ -2684,15 +2688,27 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         running against its controller (its minimum running time) runs the whole step, 1. Above the part-load threshold,
         when a partial hot-water charge (``on_off == 2``, ``hot_water_ratio < 1``) leaves part of the step free and the
         space-heating controller requests cooling (``on_off_space_heating == -1``), cooling runs up to the remaining
-        share ``1 - hot_water_ratio`` sequentially inside the same coarse step. Any other mode runs 0.
+        share ``1 - hot_water_ratio`` sequentially inside the same coarse step. Any other mode runs 0. For example, a
+        request of 0.8 beside a hot-water charge of 0.4 cools for 0.6 of the step.
+
+        Args:
+            stsv: The step's values, to read the requested ratio from.
+            on_off: The mode the heat pump runs after its minimum times: 1 space heating, 2 hot water, -1 cooling, 0 off.
+            on_off_space_heating: The space-heating controller's signal, 1 for heating, -1 for cooling.
+            hot_water_ratio: The fraction of the step the hot-water charge runs (:meth:`hot_water_actual_ratio`).
+
+        Returns:
+            The actual ratio, from 0 to 1.
+
+        Raises:
+            ValueError: If the controller sent a ratio outside [0, 1].
         """
         if on_off == 1:
             return self.space_heating_part_load_command.requested_ratio(stsv) if on_off_space_heating == 1 else 1.0
         if on_off == -1:
             return self.space_heating_part_load_command.requested_ratio(stsv) if on_off_space_heating == -1 else 1.0
         if on_off == 2 and on_off_space_heating == -1 and self.my_simulation_parameters.runs_part_load():
-            remaining = max(0.0, 1.0 - hot_water_ratio)
-            return min(self.space_heating_part_load_command.requested_ratio(stsv), remaining) if remaining > 0.0 else 0.0
+            return min(self.space_heating_part_load_command.requested_ratio(stsv), 1.0 - hot_water_ratio)
         return 0.0
 
     def hot_water_actual_ratio(self, stsv: SingleTimeStepValues, *, on_off: float, on_off_dhw: float) -> float:
@@ -2813,8 +2829,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         """Return the heat pump's powers, outlets and flows for one step in the mode ``on_off`` selects.
 
         1 heats the building, holding the space-heating set point for the space-heating ratio's share of the step, 2
-        charges the hot water for the hot-water ratio's share of the step, -1 cools the building (passively through the
-        brine, or actively) for the space-heating ratio's share of the step and is idle at ratio 0, 0 is off.
+        charges the hot water for the hot-water ratio's share of the step and, above the part-load threshold, cools for
+        the space-heating ratio's share of the same step if that ratio is above 0 (:meth:`space_heating_actual_ratio`),
+        -1 cools the building (passively through the brine, or actively) for the space-heating ratio's share of the step
+        and is idle at ratio 0, 0 is off.
 
         Raises:
             ValueError: If ``on_off`` is no known mode.
@@ -3305,8 +3323,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ) -> None:
         """Publish the brine or water source circuit of a machine with a primary circuit of its own.
 
-        The source circuit carries the heat taken from the environment at a fixed 5 K difference; while the machine
-        is off it moves nothing. ``on_off`` is the published mode (:meth:`published_mode`), so a space-heating step at
+        The source circuit carries the heat taken from the environment at a fixed 5 K difference, or, where the step
+        rejects more heat than it takes, the heat rejected at -5 K: the flow is never negative, and the outlet is then
+        warmer than the inlet. A step that charges hot water and cools publishes the net of both. While the machine is
+        off the circuit moves nothing. ``on_off`` is the published mode (:meth:`published_mode`), so a space-heating step at
         a part-load ratio of 0, which runs nothing, publishes the source circuit idle as well: no flow and 0 K.
 
         Raises:
@@ -3314,7 +3334,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         """
         if self.specific_heat_capacity_of_primary_fluid is None:
             raise ValueError("specific heat capacity on primary side has to be a value not none!")
-        temperature_difference_primary_side = self.PRIMARY_SIDE_TEMPERATURE_DIFFERENCE_IN_KELVIN
+        temperature_difference_primary_side = math.copysign(
+            self.PRIMARY_SIDE_TEMPERATURE_DIFFERENCE_IN_KELVIN, operation.thermal_power_from_environment_in_watt
+        )
         m_dot_water_primary = operation.thermal_power_from_environment_in_watt / (
             self.specific_heat_capacity_of_primary_fluid * temperature_difference_primary_side
         )
@@ -3450,7 +3472,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
         stsv.set_output_value(
             self.thermal_power_drawn_for_cooling,
-            max(-operation.thermal_power_space_heating_in_watt, 0.0) if operation.cools else 0.0,
+            max(-operation.thermal_power_space_heating_in_watt - defrost.heat_drawn_from_circuit_in_watt, 0.0) if operation.cools else 0.0,
         )
         stsv.set_output_value(self.thermal_energy_hp_tot_channel, totals.thermal_total_in_watt_hour)
         stsv.set_output_value(self.thermal_energy_hp_space_heating_channel, totals.thermal_space_heating_in_watt_hour)
@@ -3635,13 +3657,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                         )
                     )
 
-                elif output.field_name == self.TimeOnCooling:
-                    # Same running-counter caveat as TimeOnHeating above.
-                    cooling_time_in_seconds = (
-                        postprocessing_results.iloc[:, index] > 0
-                    ).sum() * self.my_simulation_parameters.seconds_per_timestep
-                    cooling_time_in_hours = cooling_time_in_seconds / 3600
-
                 elif output.field_name == self.TemperatureOutputSH:
                     flow_temperature_list_in_celsius = postprocessing_results.iloc[:, index]
 
@@ -3660,9 +3675,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                     space_heating_thermal_power_in_watt=space_heating_thermal_power_in_watt.to_numpy(dtype=float),
                     on_off_state=on_off_state.to_numpy(dtype=float),
                     seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
-                    cooling_power_drawn_in_watt=(
-                        cooling_power_drawn_in_watt.to_numpy(dtype=float) if not cooling_power_drawn_in_watt.empty else None
-                    ),
+                    cooling_power_drawn_in_watt=cooling_power_drawn_in_watt.to_numpy(dtype=float),
                 )
             )
         if not counter_on_off.empty:
@@ -3672,6 +3685,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                     counter_on_off=counter_on_off.to_numpy(dtype=float), on_off_state=on_off_state.to_numpy(dtype=float)
                 )
         if not on_off_state.empty:
+            # a long step may charge hot water and cool; its mode says hot water, its cooling heat that it cooled
+            cools = (on_off_state == -1) | (cooling_power_drawn_in_watt > 0.0)
+            cooling_time_in_hours = float(cools.sum()) * self.my_simulation_parameters.seconds_per_timestep / 3600
             heating_time_in_hours = CompressorRunningTime.heating_time_in_hours(
                 on_off_state=on_off_state.to_numpy(dtype=float),
                 space_heating_thermal_power_in_watt=space_heating_thermal_power_in_watt.to_numpy(dtype=float),
@@ -4020,7 +4036,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         space_heating_thermal_power_in_watt: np.ndarray,
         on_off_state: np.ndarray,
         seconds_per_timestep: float,
-        cooling_power_drawn_in_watt: Optional[np.ndarray] = None,
+        cooling_power_drawn_in_watt: np.ndarray,
     ) -> Tuple[float, float]:
         """Return the space-heating circuit's net heating energy and its cooling energy over the run, in kWh.
 
@@ -4035,23 +4051,21 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             space_heating_thermal_power_in_watt: The published ``ThermalOutputPowerSH`` per step, in W.
             on_off_state: The published ``OnOffStateHeatpump`` per step: 1 space heating, 2 hot water, -1 cooling, 0 off.
             seconds_per_timestep: The step length, in s.
-            cooling_power_drawn_in_watt: The published ``ThermalPowerDrawnForCooling`` per step, in W; ``None`` when the heat
-                pump does not publish it.
+            cooling_power_drawn_in_watt: The published ``ThermalPowerDrawnForCooling`` per step, in W.
 
         Returns:
             The net heating energy and the cooling energy, in kWh, the second 0 or more.
 
         Raises:
-            ValueError: If the two series differ in length.
+            ValueError: If the three series differ in length.
         """
-        if space_heating_thermal_power_in_watt.shape != on_off_state.shape:
+        if not space_heating_thermal_power_in_watt.shape == on_off_state.shape == cooling_power_drawn_in_watt.shape:
             raise ValueError(
                 "The heating and cooling energies read the mode of every step of the space-heating heat, got "
-                f"{space_heating_thermal_power_in_watt.shape[0]} heat values for {on_off_state.shape[0]} modes."
+                f"{space_heating_thermal_power_in_watt.shape[0]} heat values for {on_off_state.shape[0]} modes and "
+                f"{cooling_power_drawn_in_watt.shape[0]} values of the heat drawn for cooling."
             )
-        cooling = on_off_state == -1
-        if cooling_power_drawn_in_watt is not None:
-            cooling = cooling | (cooling_power_drawn_in_watt > 0.0)
+        cooling = (on_off_state == -1) | (cooling_power_drawn_in_watt > 0.0)
         watt_hours_per_kilowatt_hour = 1000.0 * hydronics.UnitConversion.JOULES_PER_WATT_HOUR
         heating_in_kilowatt_hour = float(space_heating_thermal_power_in_watt[~cooling].sum()) * seconds_per_timestep / watt_hours_per_kilowatt_hour
         cooling_in_kilowatt_hour = 0.0 - float(space_heating_thermal_power_in_watt[cooling].sum()) * seconds_per_timestep / watt_hours_per_kilowatt_hour

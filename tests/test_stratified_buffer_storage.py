@@ -210,7 +210,6 @@ def _set_buffer_inputs(
         StratifiedHotWaterStorage.IndoorAirTemperatureInCelsius: ambient_temp_c,
         StratifiedHotWaterStorage.UnheatedCellarTemperatureInCelsius: ambient_temp_c,
         StratifiedHotWaterStorage.OutsideAirTemperatureInCelsius: ambient_temp_c,
-        StratifiedHotWaterStorage.State: 0.0,
     }
     for field_name, value in values.items():
         if field_name in fakes:

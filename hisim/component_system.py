@@ -65,6 +65,8 @@ class SimulationHooks:
 
     on_system_added: Callable[[AddedSystem, Optional[SetupKind]], None]
     on_system_built: Callable[[BuiltSystem, Optional[SetupKind]], None]
+    #: Takes the ``PostProcessingDataTransfer`` and returns an ``Optional[EnergyBalanceReport]``; written as ``Any``
+    #: because this module lies below the post-processing and may not name its types.
     on_results_ready: Callable[[Any], Any]
 
     @classmethod

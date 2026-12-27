@@ -13,6 +13,7 @@ from hisim.component import ComponentInput, ComponentOutput, L1ControllerCompone
 from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -115,12 +116,14 @@ class ElectrolyzerCommand(NamedTuple):
 class ElectrolyzerControllerState(NamedTuple):
     """Complete immutable state of :class:`ElectrolyzerController` across timesteps.
 
-    Held as one ``NamedTuple`` memento so ``i_save_state`` and ``i_restore_state`` are single reference
-    assignments with no per-pass frozen-dataclass allocation overhead.
+    It also carries the command decided for the step, so a forced pass publishes the decision of the last unforced
+    pass. A ``NamedTuple`` is cheap to build in every pass.
     """
 
     #: Current state of the explicit state machine (phase or timed start-up variant).
     machine_state: ElectrolyzerMachineState
+    #: Distributed load and mode signal decided for the step.
+    command: ElectrolyzerCommand
     #: Cumulative number of shutdown cycles entered from ``ON``.
     off_count: int = 0
     #: Cumulative number of standby cycles entered from ``ON``.
@@ -283,15 +286,15 @@ class ElectrolyzerControllerConfig(ConfigBase):
         )
 
 
-class ElectrolyzerController(L1ControllerComponent):
+class ElectrolyzerController(ExplicitStateController[ElectrolyzerControllerState], L1ControllerComponent):
     """L1 state-machine controller that drives one electrolyzer across off, standby, start-up, and load-following modes.
 
     State-machine pattern: :meth:`evaluate_load` classifies the offered electrical load into an
     :class:`ElectrolyzerTargetMode` and computes curtailed load in kW; :meth:`next_state` advances
     :data:`ElectrolyzerMachineState` via exhaustive ``match`` / ``assert_never``; :meth:`command_for_state` maps
-    the resulting state to its published distributed load and activation mode. Memento pattern: :attr:`state` and
-    :attr:`previous_state` hold the single immutable :class:`ElectrolyzerControllerState` saved and restored across
-    convergence iterations.
+    the resulting state to its published distributed load and activation mode. The memory is the immutable
+    :class:`ElectrolyzerControllerState`; :class:`~hisim.explicit_state_controller.ExplicitStateController` saves and
+    restores it and holds the decision in forced passes.
 
     Transition table (``cold`` = ``cold_start_time * min_load / nom_load``,
     ``warm`` = ``warm_start_time * min_load / nom_load``, ``dt`` = ``seconds_per_timestep``):
@@ -438,8 +441,12 @@ class ElectrolyzerController(L1ControllerComponent):
             aggregation=lt.OutputAggregation.LAST,
         )
 
-        self.state: ElectrolyzerControllerState = ElectrolyzerControllerState(machine_state=ElectrolyzerPhase.OFF)
-        self.previous_state: ElectrolyzerControllerState = self.state
+    def initial_state(self) -> ElectrolyzerControllerState:
+        """Return the state before the first step: the electrolyzer is off and every counter is zero."""
+        return ElectrolyzerControllerState(
+            machine_state=ElectrolyzerPhase.OFF,
+            command=ElectrolyzerCommand(distributed_load_in_kilowatt=0.0, mode_signal=self.MODE_OFF),
+        )
 
     @staticmethod
     def evaluate_load(
@@ -685,19 +692,19 @@ class ElectrolyzerController(L1ControllerComponent):
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
 
-    def i_save_state(self) -> None:
-        """Commit the current controller state as the starting state of the next timestep."""
-        self.previous_state = self.state
+    def decide(
+        self, *, timestep: int, stsv: SingleTimeStepValues, state: ElectrolyzerControllerState
+    ) -> ElectrolyzerControllerState:
+        """Evaluate the offered electrical load and return the next machine state, its command and the advanced counters.
 
-    def i_restore_state(self) -> None:
-        """Restore the controller state to the last committed timestep state."""
-        self.state = self.previous_state
+        Args:
+            timestep: The step; not used.
+            stsv: The values of the pass, with the offered load in W.
+            state: The state at the start of the step.
 
-    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Evaluate the offered electrical load, advance the explicit state machine, and publish outputs."""
-        if force_convergence:
-            return
-
+        Returns:
+            The state of this pass.
+        """
         evaluation = self.evaluate_load(
             offered_load_in_kilowatt=stsv.get_input_value(self.load_input) / self.WATTS_PER_KILOWATT,
             min_load_in_kilowatt=self.min_load,
@@ -705,36 +712,40 @@ class ElectrolyzerController(L1ControllerComponent):
             standby_load_in_kilowatt=self.standby_load,
         )
         transition = self.next_state(
-            previous_state=self.state.machine_state,
+            previous_state=state.machine_state,
             target_mode=evaluation.target_mode,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
             cold_start_time_to_min_in_seconds=self.cold_start_time_to_min_in_seconds,
             warm_start_time_to_min_in_seconds=self.warm_start_time_to_min_in_seconds,
         )
-        self.state = ElectrolyzerControllerState(
-            machine_state=transition.machine_state,
-            off_count=self.state.off_count + transition.off_count_increment,
-            standby_count=self.state.standby_count + transition.standby_count_increment,
-            curtailed_load_in_kilowatt=self.state.curtailed_load_in_kilowatt + evaluation.curtailed_load_in_kilowatt,
-        )
         command = self.command_for_state(
-            machine_state=self.state.machine_state,
+            machine_state=transition.machine_state,
             target_load_in_kilowatt=evaluation.target_load_in_kilowatt,
             min_load_in_kilowatt=self.min_load,
             standby_power_in_kilowatt=self.standby_power_in_kilowatt,
         )
+        return ElectrolyzerControllerState(
+            machine_state=transition.machine_state,
+            command=command,
+            off_count=state.off_count + transition.off_count_increment,
+            standby_count=state.standby_count + transition.standby_count_increment,
+            curtailed_load_in_kilowatt=state.curtailed_load_in_kilowatt + evaluation.curtailed_load_in_kilowatt,
+        )
 
-        stsv.set_output_value(self.distributed_load, command.distributed_load_in_kilowatt)
-        stsv.set_output_value(self.current_mode_electrolyzer, command.mode_signal)
-        stsv.set_output_value(self.curtailed_load, self.state.curtailed_load_in_kilowatt)
-        stsv.set_output_value(self.total_off_count, self.state.off_count)
-        stsv.set_output_value(self.standby_count_total, self.state.standby_count)
+    def publish(self, *, stsv: SingleTimeStepValues, state: ElectrolyzerControllerState) -> None:
+        """Write the command and the counters of the state."""
+        stsv.set_output_value(self.distributed_load, state.command.distributed_load_in_kilowatt)
+        stsv.set_output_value(self.current_mode_electrolyzer, state.command.mode_signal)
+        stsv.set_output_value(self.curtailed_load, state.curtailed_load_in_kilowatt)
+        stsv.set_output_value(self.total_off_count, state.off_count)
+        stsv.set_output_value(self.standby_count_total, state.standby_count)
 
     def write_to_report(self) -> list[str]:
         """Return report summary lines for the electrolyzer controller."""
+        final_state = self.state_of_last_free_pass
         lines = list(self.controllerconfig.get_string_dict())
         lines.append(f"Component Name{self.component_name}")
-        lines.append(f"Total curtailed load: {self.state.curtailed_load_in_kilowatt} [kW]")
-        lines.append(f"Number of times the system was switched off: {self.state.off_count} [#]")
-        lines.append(f"Number of times the system was switched to standby mode: {self.state.standby_count} [#]")
+        lines.append(f"Total curtailed load: {final_state.curtailed_load_in_kilowatt} [kW]")
+        lines.append(f"Number of times the system was switched off: {final_state.off_count} [#]")
+        lines.append(f"Number of times the system was switched to standby mode: {final_state.standby_count} [#]")
         return lines

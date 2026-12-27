@@ -78,6 +78,9 @@ component whose class inherits none or more than one.
    the wiring (`roadmap/fluid_loops_spec.md`).
 5. **Components are safe to iterate.** `i_simulate` is a function of the inputs and the saved state; the state
    advances only in `i_save_state`. A converged step does not depend on the order the components are evaluated in.
+   In a forced pass (`force_convergence`, once ten passes have not settled the step) a controller holds the decision and
+   the state of its last unforced pass, which `ExplicitStateController` does for it, and physics calculates as in every
+   other pass. A component that returned early after its restore would keep its outputs but lose the state of the step.
 6. **The step length is the component's own business.** A component behaves the same at every step length. A
    coarse-step adaptation stays inside the component, switches on above `part_load_above_seconds`, and 60 s is
    the reference without any adaptation.

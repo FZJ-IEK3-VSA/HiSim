@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=../../hisim/energy_system_v3.schema.json
+# Hand-written test fixture of tests/test_explicit_state_controllers.py: the three hydrogen controllers that no recorded
+# energy system names. The PtX controller splits a wind profile; the same profile, scaled down, is the demand the XtP
+# controller passes on to the L1 controller of a fuel cell. No device is needed, because none of the three reads one.
+schema_version: 6
+name: hydrogen_controllers
+setup_kind: demo
+description: The PtX controller on a wind profile, and a fuel cell controller behind the XtP controller.
+components:
+  Wind:
+    class: hisim.components.csvloader.CSVLoader
+    config:
+      csv_filename: wind_generated_power_1_min.csv
+      column: 1
+      loadtype: ELECTRICITY
+      unit: KILOWATT
+      column_name: generated_power
+      time_column: 0
+  PtXController:
+    class: hisim.components.controller_l2_ptx_energy_management_system.PTXController
+    config:
+      nom_load: 987.0
+      min_load: 205.462
+      max_load: 1028.225
+      standby_load: 41.225
+      operation_mode: StandbyandOffLoad
+    inputs:
+      - input: RESLoad
+        from: Wind.CSVProfile
+  Demand:
+    class: hisim.components.csvloader.CSVLoader
+    config:
+      csv_filename: wind_generated_power_1_min.csv
+      column: 1
+      loadtype: ELECTRICITY
+      unit: WATT
+      column_name: demand
+      multiplier: 50.0
+      time_column: 0
+  XtPController:
+    class: hisim.components.controller_l2_xtp_fuel_cell_ems.XTPController
+    preset: standard
+    config:
+      operation_mode: StandbyandOffLoad
+    inputs:
+      - input: DemandLoad
+        from: Demand.CSVProfile
+  FuelCellController:
+    class: hisim.components.controller_l1_fuel_cell.FuelCellController
+    preset: pem
+    inputs:
+      - input: DemandProfile
+        from: XtPController.DemandToSystem

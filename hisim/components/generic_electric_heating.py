@@ -476,13 +476,11 @@ class ElectricHeating(PhysicsComponent):
         """Heat the rooms and the hot water as the controller's mode asks, and publish the heat and electricity.
 
         A direct electric heater turns its electricity into heat one to one, so every heat it publishes is also its
-        electricity. Under ``force_convergence`` the outputs of the iteration before stay.
+        electricity. It calculates in forced passes too.
 
         Raises:
             ValueError: If the mode is unknown, or the hot water takes the whole maximal power in parallel mode.
         """
-        if force_convergence:
-            return
         heating_mode = HeatingMode(stsv.get_input_value(self.heating_mode_channel))
         if heating_mode in DiverterValve.CHARGING_MODES:
             hot_water = self.hot_water_circuit_of_step(stsv, timestep)

@@ -18,7 +18,7 @@ from dataclasses_json import dataclass_json
 from hisim import component as cp, loadtypes as lt, log
 from hisim.components import example_component
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 

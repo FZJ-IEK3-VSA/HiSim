@@ -18,8 +18,8 @@ import hisim.component as cp
 from hisim import loadtypes as lt, utils
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, is_auto, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.kpi_structure import KpiEntry
-from hisim.energy_port import EnergyPort
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory

@@ -15,7 +15,7 @@ from hisim import component as cp, loadtypes as lt
 from hisim.components import heat_distribution_system
 from hisim.components.heat_distribution_system import HeatDistribution, HeatDistributionConfig, NoHeatGeneratorConnectedError
 from hisim.config import ComponentID
-from hisim.energy_port import EnergyPort, LoopQuantity
+from hisim.contracts.energy_ports import EnergyPort, LoopQuantity
 from hisim.hydronics import Water
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters

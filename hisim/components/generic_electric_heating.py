@@ -12,8 +12,8 @@ from hisim import hydronics, loadtypes as lt
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, is_auto, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, HeatingMode, InandOutputType, LoadTypes, OutputAggregation, StatisticRole, Units
 from hisim.simulationparameters import SimulationParameters

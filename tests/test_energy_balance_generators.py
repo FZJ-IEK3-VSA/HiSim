@@ -22,7 +22,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.calculation_scope import CalculationScope
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.executor import BuiltEnergySystem, EnergySystemExecutor, SimulationParametersReader, run_energy_system
 from hisim.energy_system.groups import ExpansionRecord

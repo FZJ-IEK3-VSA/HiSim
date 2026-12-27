@@ -5,7 +5,7 @@ from typing import Any, ClassVar, List
 from hisim import component as cp, loadtypes as lt
 from hisim.components.building import Building
 from hisim.config import ComponentID
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 
 
 class RoomAirDevice:

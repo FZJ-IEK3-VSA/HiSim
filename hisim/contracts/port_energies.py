@@ -9,7 +9,7 @@ the ones the balance check vouched for.
 
 Terms:
 
-- **Port**: an output or input that declares an :class:`~hisim.energy_port.EnergyPort`, or one end of a fluid loop.
+- **Port**: an output or input that declares an :class:`~hisim.contracts.energy_ports.EnergyPort`, or one end of a fluid loop.
 - **Peer**: the other side of a port: another component, a meter, a boundary node such as "natural gas supply", the
   component's own store, or nobody (:class:`PeerKind`).
 - **Simulated period**: the run from its first to its last step; a one-day run's totals are one day's energy.

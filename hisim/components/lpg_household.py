@@ -15,8 +15,8 @@ from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, constructor, preset
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.energy_ports import EnergyPort, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.lpg import result_files, run_series
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
 from hisim.lpg.household_result import LpgHouseholdResult

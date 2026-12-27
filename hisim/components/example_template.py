@@ -55,7 +55,7 @@ Steps to build a component, in the order they appear below:
 
 6. Declare the **energy ports**: every output that carries energy into, out of or within the
    device states what it is in the device's energy balance, ``add_output(...,
-   energy_port=EnergyPort(role, carrier))`` (``hisim/energy_port.py``). The balance check runs
+   energy_port=EnergyPort(role, carrier))`` (``hisim/contracts/energy_ports.py``). The balance check runs
    in every simulation and fails the run when the ports of one component do not close in a
    step: what comes in equals what goes out, plus the losses, plus the change of what it
    holds. So a device declares every port at once, never one of them. The template draws
@@ -83,7 +83,7 @@ from hisim import loadtypes
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.simulationparameters import SimulationParameters
 
 

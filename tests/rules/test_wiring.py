@@ -14,8 +14,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Type
 import pytest
 
 from hisim import loadtypes as lt
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.setup_kind import SetupKind
-from hisim.energy_port import EnergyPort
 from hisim.energy_system.assemblies.record import SourceLocation, SourceMap, SourceMapEntry
 from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemWiringError, WiringRefusal

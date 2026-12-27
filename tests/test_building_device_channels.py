@@ -10,7 +10,7 @@ from hisim import component as cp, loadtypes as lt
 from hisim.components.building import Building
 from hisim.components.building.device_channels import DeviceHeatChannels, DeviceHeatInputs
 from hisim.config import ComponentID
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from tests import functions_for_testing as fft
 from tests.room_air_device import RoomAirDevice
 from tests.test_building_one_day_snapshot import OneDaySnapshot

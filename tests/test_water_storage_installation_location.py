@@ -30,7 +30,7 @@ from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, Strati
 from hisim.components.stratified_hot_water_storage import StratifiedHotWaterStorage, StratifiedHotWaterStorageConfig
 from hisim.components.weather import Weather
 from hisim.config import ComponentID, ConfigSizingError, SizingContext
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from tests.part_load_rigs import AllInputsRig, Parameters
 from tests.test_energy_balance_generators import ConfigOverrideExecutor
 

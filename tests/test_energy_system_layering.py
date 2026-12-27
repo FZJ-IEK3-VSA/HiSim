@@ -132,8 +132,8 @@ def test_component_output_and_energy_port_satisfy_config_channel_protocols() -> 
     from hisim.component import Component, ComponentOutput
     from hisim.config import ComponentID, DisplayConfig
     from hisim.config.channels import ChannelEnergyPort, DispatchRule, DynamicConnectionChannel, FeedSourceComponent, FeedSourcePort
+    from hisim.contracts.energy_ports import EnergyPort
     from hisim.dynamic_component import DynamicComponent
-    from hisim.energy_port import EnergyPort
     from hisim.simulationparameters import SimulationParameters
     from tests import functions_for_testing as fft
 

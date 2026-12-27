@@ -1,6 +1,6 @@
 """The loop walk: the build finds every fluid loop of a run from the wiring and names it after its pump owner.
 
-A component tags the channels of each fluid loop it is a member of (:class:`hisim.energy_port.FluidLoop`); grouped by
+A component tags the channels of each fluid loop it is a member of (:class:`hisim.contracts.energy_ports.FluidLoop`); grouped by
 loop they are its port sets (:meth:`hisim.component.Component.port_sets`), four channels each: the flow and the
 temperature of the fluid arriving (inputs) and of the fluid leaving (outputs). Nothing declares which port sets form
 one loop: the build follows the wiring (§3.3 of ``roadmap/fluid_loops_spec.md``, D7). From a port set, its
@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from hisim.component import FluidLoopPortSet
-from hisim.energy_port import FluidLoopChannel, LoopQuantity
+from hisim.contracts.energy_ports import FluidLoopChannel, LoopQuantity
 
 
 @dataclass(frozen=True)

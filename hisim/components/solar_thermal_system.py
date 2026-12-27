@@ -16,8 +16,8 @@ from hisim.component import ComponentConnection, ComponentInput, ComponentOutput
 from hisim.components.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode, collector_operating_point
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.part_load import OperatingTimeAndStartsOutputs, PartLoadCommand, PartLoadControl, PartLoadRunTimeEstimator
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint

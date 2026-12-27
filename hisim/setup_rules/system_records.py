@@ -504,7 +504,7 @@ class SystemRecords:
         ),
         RuleRecord(
             rule_id="house.loop_carriers", nature=RuleNature.COMPONENT, when="declaration", enforcement="E",
-            checks="the loop carriers: SPACE_HEATING_HEAT, DOMESTIC_HOT_WATER_HEAT, AMBIENT_HEAT", lives="hisim/energy_port.py:FluidLoop.LOOP_CARRIERS",
+            checks="the loop carriers: SPACE_HEATING_HEAT, DOMESTIC_HOT_WATER_HEAT, AMBIENT_HEAT", lives="hisim/contracts/energy_ports.py:FluidLoop.LOOP_CARRIERS",
             note="a process-heat loop needs a carrier",
         ),
     )

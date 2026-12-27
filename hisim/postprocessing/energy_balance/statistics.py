@@ -300,7 +300,7 @@ class StorageTemperatureThresholds:
 
 
 class StateStatistics:
-    """Computes the statistics of the outputs the components tagged with a :class:`~hisim.energy_port.StatisticTag`.
+    """Computes the statistics of the outputs the components tagged with a :class:`~hisim.contracts.energy_ports.StatisticTag`.
 
     One function per :class:`~hisim.loadtypes.StatisticRole`, each on one result column with one value per step. The
     tag has checked the ratings, the capacity and the module area before, so the functions take them as finite and

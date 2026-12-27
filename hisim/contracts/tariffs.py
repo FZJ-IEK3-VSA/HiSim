@@ -1,8 +1,8 @@
 """Pure tariff contract schema, enums, protocols, and price-selection helpers.
 
-One :class:`TariffContract` per energy carrier is the single price source shared by both the
-simulation-side price provider (:mod:`hisim.components.tariff_provider`) and the post-processing
-billing engine (:mod:`hisim.economics.tariffs`). Keeping the data schema, pure price-selection
+One :class:`TariffContract` states the prices of one energy carrier, for both the simulation-side
+price provider (:mod:`hisim.components.tariff_provider`) and the post-processing billing engine
+(:mod:`hisim.economics.tariffs`). Keeping the data schema, pure price-selection
 rules, and narrow resolution protocol in :mod:`hisim.contracts` allows components, the
 energy-system builder, and the economics engine to exchange tariff contracts without importing
 one another. Catalog file readers (``cost_database/tariffs/*.json``,
@@ -24,9 +24,6 @@ from hisim.contracts.uncertainty import UncertainValue
 
 #: Reserved contract id resolved in memory to the deterministic synthetic dynamic tariff (spec Q16).
 SYNTHETIC_TEST_CONTRACT_ID: str = "SYNTHETIC_TEST"
-
-#: Sentinel spot-series id resolved in memory to :func:`synthetic_reference_spot_series`.
-SYNTHETIC_SPOT_SERIES_ID: str = "__synthetic__"
 
 
 class SupplyKind(str, enum.Enum):
@@ -149,7 +146,7 @@ class ContractEvidence(Protocol):
         """Serialize the evidence statement to its catalog-row keys."""
 
 
-@dataclass
+@dataclass(frozen=True)
 class TimeOfUseBand:
     """One time-of-use band: a named set of weekday/hour masks with its own working price.
 
@@ -158,13 +155,26 @@ class TimeOfUseBand:
     (:func:`time_of_use_band_for`), so a catch-all band declared last expresses "everything else".
     """
 
+    DAYS_OF_A_WEEK: ClassVar[int] = 7
+    HOURS_OF_A_DAY: ClassVar[int] = 24
+
     name: str  # must match the key the meter reports energy under
     price_in_euro_per_kwh: UncertainValue  # energy-only; the additive components are added on top
     weekdays: List[int] = field(default_factory=lambda: list(range(7)))  # 0 = Monday
     hours: List[int] = field(default_factory=lambda: list(range(24)))  # hour of the day on the run's clock (standard time)
 
+    def __post_init__(self) -> None:
+        """Refuse a mask that is empty or names a day or an hour that does not exist, such as hour 24.
 
-@dataclass
+        Raises:
+            CostDataError: If `weekdays` is empty or leaves 0..6, or `hours` is empty or leaves 0..23.
+        """
+        for mask, values, size in (("weekdays", self.weekdays, self.DAYS_OF_A_WEEK), ("hours", self.hours, self.HOURS_OF_A_DAY)):
+            if not values or not set(values) <= set(range(size)):
+                raise CostDataError(f"Time-of-use band {self.name!r}: {mask} {list(values)} must be some of 0 to {size - 1}.")
+
+
+@dataclass(frozen=True)
 class TariffSupply:
     """Supply side of a contract: what one purchased kWh costs.
 
@@ -174,7 +184,8 @@ class TariffSupply:
     macroeconomic view strips taxes via the price entry's ``tax_and_levy_share``, not via these fields.
 
     The price source must fit the kind: TIME_OF_USE needs bands and is the only kind that has them, and DYNAMIC needs a
-    spot series.
+    spot series. The bands have different names, because the meter reports the energy by name, and together they price
+    every hour of the week.
     """
 
     kind: SupplyKind
@@ -192,18 +203,40 @@ class TariffSupply:
         """Coerce a plain string kind to `SupplyKind` and check that the price source of that kind is stated.
 
         Raises:
-            CostDataError: If a TIME_OF_USE supply has no bands, another kind has some, or a DYNAMIC supply names no
-                spot series.
+            CostDataError: If a TIME_OF_USE supply has no bands, two of one name or none for some hour of the week,
+                another kind has some, or a DYNAMIC supply names no spot series.
             ValueError: If the kind names no `SupplyKind` member.
         """
-        self.kind = SupplyKind(self.kind)
+        object.__setattr__(self, "kind", SupplyKind(self.kind))
+        object.__setattr__(self, "bands", list(self.bands))  # the caller's list may change later
         if (self.kind == SupplyKind.TIME_OF_USE) != bool(self.bands):
             raise CostDataError(f"A {self.kind.value} supply with {len(self.bands)} bands: TIME_OF_USE needs at least one, no other kind has any.")
         if self.kind == SupplyKind.DYNAMIC and not self.spot_series:
             raise CostDataError("A DYNAMIC supply needs a spot_series to take its prices from.")
+        if self.bands:
+            self._check_bands()
+
+    def _check_bands(self) -> None:
+        """Refuse two bands of one name, whose energy would be billed twice, and an hour of the week without a band.
+
+        Example: a contract with a band for 8 to 18 o'clock only has no price for Monday 0 o'clock.
+
+        Raises:
+            CostDataError: If a name occurs twice or an hour has no band.
+        """
+        names = [band.name for band in self.bands]
+        if len(set(names)) < len(names):
+            raise CostDataError(f"The time-of-use bands {names} need different names.")
+        priced = {(weekday, hour) for band in self.bands for weekday in band.weekdays for hour in band.hours}
+        for weekday in range(TimeOfUseBand.DAYS_OF_A_WEEK):
+            for hour in range(TimeOfUseBand.HOURS_OF_A_DAY):
+                if (weekday, hour) not in priced:
+                    raise CostDataError(
+                        f"No time-of-use band of {names} prices weekday {weekday} (0 = Monday), hour {hour}; declare a band for all other hours last."
+                    )
 
 
-@dataclass
+@dataclass(frozen=True)
 class CapacityCharge:
     """Capacity charge terms: a price per kW applied to the measured peaks.
 
@@ -225,7 +258,7 @@ class CapacityCharge:
             CostDataError: If the billing interval is zero or negative.
             ValueError: If the kind names no `CapacityChargeKind` member.
         """
-        self.kind = CapacityChargeKind(self.kind)
+        object.__setattr__(self, "kind", CapacityChargeKind(self.kind))
         if not self.billing_interval_in_minutes > 0:
             raise CostDataError(f"A capacity charge needs a positive billing interval, not {self.billing_interval_in_minutes} min.")
 
@@ -249,14 +282,14 @@ class CapacityCharge:
         return sum(determinants.peak_per_billing_period_in_kw)
 
 
-@dataclass
+@dataclass(frozen=True)
 class FeedIn:
     """Feed-in remuneration terms: what each sold kWh earns, for how long, and on what basis.
 
     Under ``FIXED_TARIFF`` and ``MARKET_LINKED`` every kWh sold earns `rate_in_euro_per_kwh`; the two differ in how
-    `calculators/energy.py` projects the rate (see `FeedInKind`). Under ``SPOT_REFERENCED`` the payment is `spot_factor`
-    times the natively integrated spot revenue plus `markup_in_euro_per_kwh` per kWh sold. The factor is the share of
-    the spot proceeds the direct marketer passes on (1.0 = all) and applies to the spot term only.
+    `hisim/economics/calculators/energy.py` projects the rate (see `FeedInKind`). Under ``SPOT_REFERENCED`` the payment
+    is `spot_factor` times the natively integrated spot revenue plus `markup_in_euro_per_kwh` per kWh sold. The factor
+    is the share of the spot proceeds the direct marketer passes on (1.0 = all) and applies to the spot term only.
     """
 
     kind: FeedInKind = FeedInKind.NONE
@@ -271,7 +304,7 @@ class FeedIn:
         Raises:
             ValueError: If the kind names no `FeedInKind` member.
         """
-        self.kind = FeedInKind(self.kind)
+        object.__setattr__(self, "kind", FeedInKind(self.kind))
 
     @property
     def fixed_period_in_years(self) -> int:
@@ -286,7 +319,7 @@ class FeedIn:
         return self.duration_in_years
 
 
-@dataclass
+@dataclass(frozen=True)
 class ControllabilityDiscount:
     """Grid-fee discount for dimmable devices under §14a EnWG, money side only.
 
@@ -300,12 +333,15 @@ class ControllabilityDiscount:
     grid_fee_reduction_share: float = 0.0  # GRID_FEE_SHARE: fraction taken off the grid fee
 
     def __post_init__(self) -> None:
-        """Coerce a plain string kind such as ``"GRID_FEE_SHARE"`` to `ControllabilityKind`.
+        """Coerce a plain string kind such as ``"GRID_FEE_SHARE"`` to `ControllabilityKind` and check the share.
 
         Raises:
+            CostDataError: If the share is outside 0..1; a negative one would raise the grid fee.
             ValueError: If the kind names no `ControllabilityKind` member.
         """
-        self.kind = ControllabilityKind(self.kind)
+        object.__setattr__(self, "kind", ControllabilityKind(self.kind))
+        if not 0.0 <= self.grid_fee_reduction_share <= 1.0:
+            raise CostDataError(f"The share taken off the grid fee must lie between 0 and 1, not at {self.grid_fee_reduction_share}.")
 
 
 @dataclass
@@ -313,12 +349,12 @@ class TariffContract:
     """One tariff contract for one energy carrier, referenced by id.
 
     Holds the supply price structure, standing charge, capacity charge, feed-in terms and any controllability discount;
-    both the simulation and the billing engine read the same object. Contracts come from
+    both the simulation and the billing engine read this type. Contracts come from
     ``cost_database/tariffs/<id>.json`` (the file name is the id), from in-memory construction in tests and examples,
-    or, for a carrier without a contract, from ``calculators/energy.default_contract``, which builds a flat contract
-    from the price entries and sets ``is_default_contract``. `evidence` is the evidence statement a catalog file states
-    beside its `source_ids` (`sources.RowEvidence`), which the ledger records the contract's terms with; a contract
-    built in memory has none.
+    or, for a carrier without a contract, from ``default_contract`` in ``hisim/economics/calculators/energy.py``, which
+    builds a flat contract from the price entries and sets ``is_default_contract``. `evidence` is the evidence statement
+    a catalog file states beside its `source_ids` (``RowEvidence`` in ``hisim/economics/sources.py``), which the ledger
+    records the contract's terms with; a contract built in memory has none.
     """
 
     #: Infix reserved for the ids of contracts synthesized from the price entries. A catalog
@@ -339,12 +375,21 @@ class TariffContract:
     is_default_contract: bool = False  # generated from the §3.5 price entries
     evidence: Optional[ContractEvidence] = None
 
+    def __post_init__(self) -> None:
+        """Check that the evidence statement rates the sources the contract cites.
+
+        Raises:
+            CostDataError: If `evidence` names other source ids than `source_ids`.
+        """
+        if self.evidence is not None and tuple(self.evidence.source_ids) != tuple(self.source_ids):
+            raise CostDataError(f"Tariff {self.id}: its evidence rates the sources {self.evidence.source_ids}, but it cites {self.source_ids}.")
+
     @classmethod
     def default_contract_id(cls, country: str, carrier: EnergyCarrier, year: int) -> str:
         """Return the id of a contract synthesized from the price entries.
 
-        `calculators/energy.contract_from_price_entry` mints it and `serialization.contracts_from_json` recognizes it
-        in an archived file, so the format lives in one place.
+        ``contract_from_price_entry`` in ``hisim/economics/calculators/energy.py`` mints it and ``contracts_from_json``
+        in ``hisim/economics/serialization.py`` recognizes it in an archived file, so the format lives in one place.
 
         Args:
             country: Country code the price entries were read for.
@@ -399,6 +444,10 @@ class ResolvedTariff:
     or 8784 for a leap year. Another number of values is another resolution or a part of a year, and a value beyond
     ``PRICE_LIMIT_IN_EURO_PER_KWH`` another unit; both are refused, because the run would be priced wrongly without a
     sign of it.
+
+    A run in a leap year may use 8760 values too. They are laid onto its days one after the other, as every profile of
+    365 days is (:mod:`hisim.window_offset`), so that the prices stay beside the same day of the weather and the
+    household: 29 February reads the 60th day, and a run that reaches 31 December is refused.
     """
 
     #: Hours of a common and of a leap year, the two lengths an hourly series of one year can have.
@@ -412,7 +461,7 @@ class ResolvedTariff:
     hourly_spot_prices_in_euro_per_kwh: Optional[Tuple[float, ...]] = None
 
     def __post_init__(self) -> None:
-        """Check that the spot prices fit the contract's supply kind and are one year of hourly EUR/kWh.
+        """Check that the spot prices fit the contract's supply kind and are one year of hourly EUR/kWh, and keep a tuple of them.
 
         Raises:
             CostDataError: If a DYNAMIC contract comes without prices, another kind with some, or the prices have
@@ -423,6 +472,8 @@ class ResolvedTariff:
             raise CostDataError(f"Tariff {self.contract.id}: DYNAMIC supply, and no other, comes with hourly spot prices.")
         if prices is None:
             return
+        prices = tuple(prices)  # a list could change after the check
+        object.__setattr__(self, "hourly_spot_prices_in_euro_per_kwh", prices)
         if len(prices) not in self.HOURS_OF_A_YEAR:
             raise CostDataError(
                 f"Tariff {self.contract.id}: {len(prices)} spot prices, but one year of hourly prices has "
@@ -458,7 +509,7 @@ def synthetic_reference_spot_series(mean_price: float = 0.08, amplitude: float =
     """Return a synthetic hourly spot price profile for tests: a daily sine with morning and evening structure.
 
     It backs the shipped ``DE_DYNAMIC_SYNTHETIC_2024`` contract, the price provider's ``SYNTHETIC_TEST`` contract
-    (series id ``"__synthetic__"``) and the dynamic-tariff tests. It is a deterministic fixture, not data, and must not
+    and the dynamic-tariff tests. It is a deterministic fixture, not data, and must not
     back a published result.
 
     Args:
@@ -482,12 +533,12 @@ def synthetic_test_tariff_contract() -> TariffContract:
     """Return the deterministic in-memory ``SYNTHETIC_TEST`` dynamic electricity tariff contract (spec Q16).
 
     Built in memory rather than shipped as a catalog file because real day-ahead series cannot be
-    shipped for licensing reasons; its sentinel spot series ``"__synthetic__"`` resolves to
-    :func:`synthetic_reference_spot_series`. Its ``inline:`` source id is the documented convention
-    for in-memory contracts without a ``sources.json`` registry behind them.
+    shipped for licensing reasons; :func:`synthetic_test_resolved_tariff` hands its prices over with
+    it. Its ``inline:`` source id is the documented convention for in-memory contracts without a
+    ``sources.json`` registry behind them.
 
     The numbers are illustrative, a plausible German household composition (spot markup, grid fee, taxes and levies,
-    VAT, standing charge), and exact bands: a fixture must not introduce uncertainty of its own.
+    VAT, standing charge), and stated without a range: a fixture must not introduce uncertainty of its own.
     """
     return TariffContract(
         id=SYNTHETIC_TEST_CONTRACT_ID,
@@ -497,7 +548,7 @@ def synthetic_test_tariff_contract() -> TariffContract:
         valid_from_year=0,
         supply=TariffSupply(
             kind=SupplyKind.DYNAMIC,
-            spot_series=SYNTHETIC_SPOT_SERIES_ID,
+            spot_series="__synthetic__",  # names no file; the prices come with the contract
             markup_in_euro_per_kwh=UncertainValue.exact(0.017),
             grid_fee_in_euro_per_kwh=UncertainValue.exact(0.094),
             taxes_and_levies_in_euro_per_kwh=UncertainValue.exact(0.051),
@@ -540,9 +591,8 @@ def time_of_use_band_for(
 ) -> TimeOfUseBand:
     """Return the time-of-use band that prices one moment.
 
-    The first declared match wins. When nothing matches, or the moment is unknown, the first band applies;
-    ``apply_tariff`` uses the same rule for energy the meter assigned to no band, so the controller's price and the
-    billed price agree. A TIME_OF_USE supply always has bands (:class:`TariffSupply`).
+    The first declared match wins, and every hour of the week has one (:class:`TariffSupply`). When the moment is
+    unknown, the first band applies: ``apply_tariff`` bills energy at it that the meter assigned to no band.
     """
     if weekday is not None and hour is not None:
         for band in supply.bands:

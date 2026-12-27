@@ -339,12 +339,7 @@ class Roles:
             (Role.PV, carrier.SOLAR.value in consumes and carrier.ELECTRICITY.value in link_out),
             (Role.SOLAR_COLLECTOR, carrier.SOLAR.value in consumes and (bool(link_out & heat) or dhw in stored)),
             (Role.VEHICLE_STORAGE, carrier.VEHICLE_ELECTRICITY.value in {f.carrier for f in outs}),
-            (
-                Role.VEHICLE,
-                carrier.VEHICLE_ELECTRICITY.value in consumes
-                or carrier.VEHICLE_DIESEL.value in consumes
-                or carrier.DRIVING.value in boundary_out,
-            ),
+            (Role.VEHICLE, bool(consumes & {carrier.VEHICLE_ELECTRICITY.value, carrier.VEHICLE_DIESEL.value})),
             (Role.ELECTRIC_STORAGE, bool(stored) and Roles.exchanges_electricity_with_one_node(node)),
             (Role.HOUSEHOLD, carrier.ELECTRICITY.value in consumes and carrier.ROOM_HEAT.value in link_out),
             (Role.COOLER, carrier.COOLING.value in link_in and carrier.AMBIENT_HEAT.value in boundary_out),

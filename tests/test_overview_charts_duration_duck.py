@@ -178,21 +178,21 @@ def test_what_an_idle_battery_draws_is_a_load() -> None:
 
 
 def test_the_loss_of_the_battery_is_what_it_neither_stores_nor_gives_back() -> None:
-    """In steps of half an hour: 2 kW stored as 0.9 kWh lose 0.2 kW, 1 kW from 0.6 kWh loses 0.2 kW, and the car's battery does not count."""
+    """In steps of half an hour: 2 kW stored as 0.9 kWh lose 0.2 kW, 1 kW from 0.6 kWh loses 0.2 kW, and the car's battery, whose name holds the other's, does not count."""
     frame = pd.DataFrame(
         {
-            "home-Battery - ChargingPower [Electricity - W]": [2000.0, 0.0, 10.0],
-            "home-Battery - StandbyPowerInWatt [Electricity - W]": [0.0, 0.0, 10.0],
-            "home-Battery - DischargingPower [Electricity - W]": [0.0, -1000.0, 0.0],
-            "home-Battery - StoredEnergyIncreaseInWattHour [Electricity - Wh]": [900.0, -600.0, 0.0],
-            "car-CarBattery - StoredEnergyIncreaseInWattHour [Electricity - Wh]": [500.0, 500.0, 500.0],
+            "Battery - ChargingPower [Electricity - W]": [2000.0, 0.0, 10.0],
+            "Battery - StandbyPowerInWatt [Electricity - W]": [0.0, 0.0, 10.0],
+            "Battery - DischargingPower [Electricity - W]": [0.0, -1000.0, 0.0],
+            "Battery - StoredEnergyIncreaseInWattHour [Electricity - Wh]": [900.0, -600.0, 0.0],
+            "CarBattery - StoredEnergyIncreaseInWattHour [Electricity - Wh]": [500.0, 500.0, 500.0],
         }
     )
     loss_in_kw = get_battery_loss_in_kw(frame, 0.5)
     assert loss_in_kw is not None
     np.testing.assert_allclose(loss_in_kw, [0.2, 0.2, 0.0], atol=1e-12)
     assert get_battery_loss_in_kw(frame.filter(regex="CarBattery"), 0.5) is None
-    with pytest.raises(ValueError, match="home-Battery publishes no DischargingPower or no StoredEnergyIncreaseInWattHour"):
+    with pytest.raises(ValueError, match="Battery publishes no DischargingPower or no StoredEnergyIncreaseInWattHour"):
         get_battery_loss_in_kw(frame.filter(regex="Power"), 0.5)
 
 

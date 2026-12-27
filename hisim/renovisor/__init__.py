@@ -176,15 +176,16 @@ the translator's own build rather than a user's request.
 #: to 35 °C is below 1 is refused at any temperature, no longer only at the one nearest 35 °C.
 #: ``7.11.0`` an air conditioner is more efficient at part load than at full power, by the ratio of a common split unit of its
 #: size, and a cooling point rated at part load holds at its own power. Such a point of ``cooling_points`` has a ``power_share``.
-#: ``7.12.0`` a planned measure that states only its ``condition``, with or without an ``installation_year``, is refused
-#: (``measure.option.missing`` at the measure's ``options``): it can mean servicing the device, which HiSim does not calculate,
+#: ``7.12.0`` a planned measure that states only its ``condition``, with or without an ``installation_year`` or a battery's
+#: ``state_of_health_in_percent``, is refused (``measure.option.missing`` at the measure's ``options``), and so is a planned
+#: collector whose ``faces`` state nothing else: it can mean servicing the device, which HiSim does not calculate,
 #: or buying a new one. ``facade_surface``, a repair itself, still may.
 #: ``7.13.0`` in the heating season the occupants no longer air out the heat that the energy manager stored in the house: they
 #: air down to the closing temperature, 22 °C unless stated, or to 1 K above the highest heating set temperature of the season,
 #: whichever is higher. Before, that 1 K counted from the set temperature of the moment.
 #: ``7.14.0`` a heating control that is an energy management system (``temperature_control_system``), planned or in place, is
-#: simulated in a house with a heat pump and photovoltaics: it runs the heat pump on surplus solar power. Before, only its
-#: price counted. The names and the price of the measure are unchanged.
+#: simulated in a house with a heat pump and photovoltaics: it runs the heat pump on surplus solar power. Before, a planned one
+#: only cost its price, and one in place only spared the purchase of another energy manager. The price of the measure is unchanged.
 #: ``7.15.0`` a planned insulation measure the stated house contradicts is refused (``inventory.contradiction`` at
 #: ``package.measures[i].id``), as one already performed is: a basement stated as ``none`` beside the insulation of its ceiling.
 #: The fill of a cavity wall is refused beside ``cavity_wall_exists: false``, beside a ``wall_type`` without a cavity unless

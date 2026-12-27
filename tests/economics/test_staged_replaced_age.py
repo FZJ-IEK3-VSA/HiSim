@@ -26,12 +26,7 @@ from hisim.economics.staged import Stage, StagedEvaluator, StagedResult
 from hisim.economics.timeline import Actor, CostCategory
 from hisim.loadtypes import ComponentType, Units
 from tests.economics.ledger_completeness import LedgerCompleteness
-from tests.economics.synthetic_stages import (
-    brownfield_perspective,
-    engine_default_source,
-    entry_signature,
-    human_judgement_provenance,
-)
+from tests.economics.synthetic_stages import brownfield_perspective, engine_default_source, entry_signature, human_judgement_provenance
 
 pytestmark = pytest.mark.base
 

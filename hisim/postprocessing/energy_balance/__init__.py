@@ -6,7 +6,8 @@ also through the exempt controllers, or a component that moves energy, else the 
 computes each component's balance and each link between declared components (both sides must book it); ``meters``
 computes per step whether each meter publishes what it reads from the declared ports linked to it, and which
 metered ports pass no meter; ``statistics`` computes each resolved fluid loop's flow-weighted supply and return
-temperatures and its hours above the emitters' design supply; ``sankey`` draws the yearly flows as one connected
+temperatures and its hours above the emitters' design supply, and the statistics of the outputs the components
+tagged (a generator's full-load hours, a battery's cycles, a tank's temperatures); ``sankey`` draws the yearly flows as one connected
 graph with one filter per carrier, and makes each view readable for its HTML (solar losses netted in ``overall``,
 small nodes merged, one-line labels); ``export`` writes the report and the Sankeys into the result directory. The
 balance is computed in every simulation, and the setup rules after the run (``hisim/setup_rules/results.py``,
@@ -14,10 +15,10 @@ balance is computed in every simulation, and the setup rules after the run (``hi
 does not hold; :class:`~hisim.postprocessingoptions.PostProcessingOptions` ``EXPORT_ENERGY_BALANCE`` only writes the files.
 
 Coverage: the heat generators, the electricity devices and the occupancy declare their ports, the meters their
-published exchanges; the water storages and the heat distribution system behind a buffer tag their water circuits
-as fluid loops (:class:`~hisim.energy_port.FluidLoop`) on their channels, as the generators at the other end do (PR
-3 of the spec's §9, hydronic stage E, hisim-hydronics-fxix.6). The building and the rest follow in the other PRs of §9, the distribution system without a
-buffer with hisim-pnw7; until then they are drawn as undeclared nodes. The energy-port rules of
+published exchanges; the water storages and the heat distribution system tag their water circuits as fluid loops
+(:class:`~hisim.energy_port.FluidLoop`) on their channels, as the generators at the other end do (PR 3 of the spec's
+§9, hydronic stage E, hisim-hydronics-fxix.6). A component that declares no port and is not exempt is drawn as an
+undeclared node, and only a demo may run with one (``AR-10``). The energy-port rules of
 ``hisim/setup_rules/energy_ports.py`` refuse a wiring that breaks a rule of the ports before the run simulates.
 """
 

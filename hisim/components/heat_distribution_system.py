@@ -786,13 +786,13 @@ class HeatDistribution(cp.PhysicsComponent):
 
         Where the system pumps its own design flow (a buffer in front of it, or a boiler or district-heating
         substation without a pump), the pump stops while the controller's valve is shut: the circuit then moves no
-        water and returns its pipe water's temperature, which falls towards the room's while the water gives the rooms
-        its heat. Before, it went on pumping the design flow with the valve shut and returned the inlet cooled by a
-        hundredth of its difference to the room, so the buffer booked heat into a circuit that delivered none to the
-        building.
+        water and returns its pipe water's temperature: warmer than the room, the water cools towards it and gives the
+        rooms its heat; colder, it warms only where cooling is enabled. Before, the circuit went on pumping the design
+        flow with the valve shut and returned the inlet cooled by a hundredth of its difference to the room, so the
+        buffer booked heat into a circuit that delivered none to the building.
 
         The circuit publishes this step's heat and temperatures. The drawn flow runs through the pipe water
-        (:meth:`hisim.components.pipe_water_node.PipeWaterNode.step`): the circuit returns the water's step mean and
+        (:meth:`hisim.components.pipe_water_node.PipeWaterNode.advance`): the circuit returns the water's step mean and
         publishes what the water stores, and both ends book ``m_drawn c (T_in - T_ret)`` from the same values. Only a
         circuit with its own pump mixes; one without passes its generator's flow on at the inlet temperature
         (:meth:`refuse_an_unmixable_hot_inlet`). The heat follows

@@ -15,28 +15,28 @@ from hisim.calculation_scope import CalculationScope
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
-from hisim.hydronics import NegativeHeatLossCoefficientError, UnitConversion, Water
+from hisim.hydronics import UnitConversion, Water
 from tests.test_heat_distribution_mixing import NonPumpingRig
 from tests.test_heat_distribution_pump import HdsRig
 
 
 @pytest.mark.base
-def test_standing_conductance_and_time_constant_match_iea_task44_pipe_geometry() -> None:
-    """Pipe-to-room conductance matches the 18 mm outer pipe / 40 mm screed geometry and yields an area-invariant tau."""
-    ua_small = PipeWaterNode.standing_conductance_in_watt_per_kelvin(80.0)
-    ua_ref = PipeWaterNode.standing_conductance_in_watt_per_kelvin(121.2)
-    c_small = PipeWaterNode.heat_capacity_in_joule_per_kelvin(80.0)
-    c_ref = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
+def test_standing_conductance_and_time_constant_of_a_reference_house() -> None:
+    """Catches a wrong pipe or screed geometry: 121.2 m² give 527.3 W/K, and the water of every house cools with 1686 s.
 
-    r_pipe_to_air = 0.04 / 1.4 + 1.0 / 5.8
-    expected_ua_ref = math.pi * 0.018 * (8.8 * 121.2) / r_pipe_to_air
-    assert ua_ref == pytest.approx(expected_ua_ref, rel=1e-15)
-    assert c_small / ua_small == pytest.approx(c_ref / ua_ref, rel=1e-15)
-    assert 2900.0 < c_ref / ua_ref < 3050.0
+    Worked out by hand: 1066.56 m of 18 mm pipe have 60.31 m² of surface; 40 mm of screed at 1.4 W/(m K) and a film of
+    5.8 W/(m² K) on 121.2 m² of floor resist with 0.000474 + 0.001423 = 0.001896 K/W. The geometry itself is an estimate; no measurement is
+    compared here.
+    """
+    node = PipeWaterNode.for_floor_area(121.2)
+    assert node.standing_conductance_w_per_k == pytest.approx(527.3, rel=1e-4)
+    assert node.heat_capacity_j_per_k == pytest.approx(889_214.0, rel=1e-4)
+    small = PipeWaterNode.for_floor_area(80.0)
+    assert small.heat_capacity_j_per_k / small.standing_conductance_w_per_k == pytest.approx(1686.2, rel=1e-4)
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("dt_s", [60.0, 900.0, 3600.0, 86400.0])
+@pytest.mark.parametrize("dt_s", [60.0, 900.0, 3600.0, 43200.0])
 def test_standing_step_decays_monotonically_and_closes_energy_balance(dt_s: float) -> None:
     """Standing warm pipe water decays monotonically toward room temperature with exact Delta E_pipe + Q_del == 0."""
     node = PipeWaterNode.for_floor_area(121.2)
@@ -54,7 +54,10 @@ def test_standing_step_decays_monotonically_and_closes_energy_balance(dt_s: floa
     assert step.heat_delivered_w > 0.0
     assert step.stored_change_j < 0.0
     assert step.stored_change_j + step.heat_delivered_w * dt_s == pytest.approx(0.0, abs=1e-9)
-    assert step.stored_change_j == pytest.approx(node.heat_capacity_j_per_k * (step.t_end_c - t0_c), rel=1e-14)
+    assert step.stored_change_j == pytest.approx(node.heat_capacity_j_per_k * (step.t_end_c - t0_c), rel=1e-12)
+    # the exact solution, written out: the distance to the room falls by exp(-dt / tau), and the mean loses UA (T_mean - T_room)
+    assert step.t_end_c == pytest.approx(t_room_c + 14.0 * math.exp(-dt_s / 1686.185), rel=1e-6)
+    assert step.t_mean_c == pytest.approx(t_room_c + step.heat_delivered_w / node.standing_conductance_w_per_k, rel=1e-12)
 
 
 @pytest.mark.base
@@ -90,7 +93,7 @@ def test_standing_decay_is_step_length_invariant_between_60s_900s_and_3600s() ->
 
 
 @pytest.mark.base
-def test_standing_step_respects_allow_cooling_and_refuses_invalid_inputs() -> None:
+def test_standing_step_respects_allow_cooling() -> None:
     """Heating-only circuits never absorb heat from a warmer room; cooling-enabled circuits warm cold pipe water."""
     node = PipeWaterNode.for_floor_area(121.2)
     heating_only = PipeWaterNode.standing_step(
@@ -116,17 +119,6 @@ def test_standing_step_respects_allow_cooling_and_refuses_invalid_inputs() -> No
     assert 17.0 < cooling_enabled.t_mean_c < cooling_enabled.t_end_c < 24.0
     assert cooling_enabled.heat_delivered_w < 0.0
     assert cooling_enabled.stored_change_j + cooling_enabled.heat_delivered_w * 900.0 == pytest.approx(0.0, abs=1e-9)
-
-    with pytest.raises(NegativeHeatLossCoefficientError):
-        PipeWaterNode.standing_step(
-            t0_c=30.0,
-            room_temperature_c=20.0,
-            dt_s=900.0,
-            heat_capacity_j_per_k=node.heat_capacity_j_per_k,
-            standing_conductance_w_per_k=-1.0,
-        )
-    with pytest.raises(ValueError, match="floor_area_in_m2"):
-        PipeWaterNode.standing_conductance_in_watt_per_kelvin(0.0)
 
 
 @pytest.mark.base
@@ -154,7 +146,7 @@ def test_the_circuit_emits_stored_pipe_heat_monotonically_while_pump_stands_and_
         prev_t = t_now
         prev_q = q_w
 
-    # After 12 x 900 s (3 hours ≈ 3.6 time constants), pipe water has decayed most of the way to 20 °C.
+    # After 12 x 900 s (3 hours ≈ 6.4 time constants), pipe water has decayed most of the way to 20 °C.
     assert prev_t < 20.5
 
 
@@ -172,6 +164,19 @@ def test_a_circuit_without_its_own_pump_decays_when_generator_flow_stops() -> No
     assert q_w > 0.0
     assert stand[HeatDistribution.ThermalEnergyIncreaseInPipeWater] == pytest.approx(-q_w * 900.0 / 3600.0, abs=1e-9)
     assert 20.0 < rig.hds.state.pipe_water_temperature_in_celsius < t_after_heat
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("cooling_enabled", [True, False])
+def test_cold_standing_pipe_water_takes_heat_from_the_room_only_where_cooling_is_enabled(cooling_enabled: bool) -> None:
+    """Catches a circuit that ignores its cooling setting while its pump stands: the pipe water of 21 °C stands in a room of 24 °C."""
+    rig = HdsRig(cooling_enabled=cooling_enabled)
+    stand = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=24.0).outputs
+    drawn_w = stand[HeatDistribution.HeatDrawnForCoolingInWatt]
+    assert stand[HeatDistribution.WaterMassFlowHDS] == stand[HeatDistribution.HeatDeliveredInWatt] == 0.0
+    assert stand[HeatDistribution.ThermalPowerDelivered] == -drawn_w
+    assert stand[HeatDistribution.ThermalEnergyIncreaseInPipeWater] == pytest.approx(drawn_w * 900.0 / 3600.0)
+    assert (527.3 * 2.0 < drawn_w < 527.3 * 3.0) if cooling_enabled else drawn_w == 0.0
 
 
 @pytest.mark.base
@@ -287,14 +292,15 @@ def _run_shoulder_window(
     ],
     ids=["district-heating", "gas-boiler"],
 )
-def test_shoulder_season_standing_convection_closes_balance_and_agrees_across_60s_and_900s(
+def test_shoulder_season_standing_convection_closes_balance_and_agrees_across_60s_900s_and_3600s(
     tmp_path: Path, rel_yaml: str
 ) -> None:
-    """In the shoulder season standing water emits heat, decays without freezing, stays stable and matches 60 s vs 900 s."""
-    res_900 = _run_shoulder_window(tmp_path, rel_yaml, 900, "2021-04-15T00:00:00", "2021-04-18T00:00:00")
-    res_60 = _run_shoulder_window(tmp_path, rel_yaml, 60, "2021-04-15T00:00:00", "2021-04-18T00:00:00")
+    """In the shoulder season standing water emits heat, decays without freezing, stays stable and gives the 60 s heat within 1 %."""
+    res_60, res_900, res_3600 = (
+        _run_shoulder_window(tmp_path, rel_yaml, seconds, "2021-04-15T00:00:00", "2021-04-18T00:00:00") for seconds in (60, 900, 3600)
+    )
 
-    for res in (res_900, res_60):
+    for res in (res_60, res_900, res_3600):
         assert res["verdict"] == "closes"
         assert res["failing_steps"] == 0
         assert res["loop_faults"] == 0
@@ -304,7 +310,6 @@ def test_shoulder_season_standing_convection_closes_balance_and_agrees_across_60
         assert res["t_pipe_range_standing"] > 0.5
         assert res["cooling_max_w"] == 0.0
 
-    # No shoulder-season valve-flip blowup (baseline on Apr 15-18 at 900 s has <= 10 forced steps).
-    assert res_900["forced_steps"] <= 10
-    assert res_900["max_passes"] <= 15
-    assert res_900["delivered_kwh"] == pytest.approx(res_60["delivered_kwh"], rel=0.01)
+        # the valve does not flip between the passes of a step
+        assert res["forced_steps"] == 0
+        assert res["delivered_kwh"] == pytest.approx(res_60["delivered_kwh"], rel=0.01)

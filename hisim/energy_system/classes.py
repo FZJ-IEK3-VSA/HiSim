@@ -45,7 +45,7 @@ from hisim.energy_system.bindings import BindingFailure, ClassBinding, ClassBind
 from hisim.energy_system.errors import CatalogueRefusal, EnergySystemBindingError, EnergySystemErrorId, EnergySystemRuleError
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile
 from hisim.setup_rules.registry import SetupRuleRegistry
-from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
+from hisim.setup_rules.rule import RuleStage
 from hisim.setup_rules.subjects import BoundDocument
 
 if TYPE_CHECKING:
@@ -332,16 +332,9 @@ def validate_classes(model: EnergySystemFile, *, file: Optional[str] = None, sou
             not import, if one did not.
     """
     bindings = ClassBinder(model).bind()
-    try:
+    cause = next((refusal.cause for refusal in bindings.refusals if refusal.cause is not None), None)
+    with EnergySystemRuleError.wrapping_violations(cause):
         SetupRuleRegistry.collect().run(RuleStage.BUILD, BoundDocument(model=model, bindings=bindings, file=file, source_map=source_map), model.setup_kind)
-    except SetupRuleViolation as violation:
-        refusal = EnergySystemRuleError.wrap_if_needed(violation)
-        cause = next((item.cause for item in bindings.refusals if item.cause is not None), None)
-        if cause is None:
-            if refusal is violation:
-                raise
-            raise refusal from violation.__cause__
-        raise refusal from cause
     return bindings
 
 

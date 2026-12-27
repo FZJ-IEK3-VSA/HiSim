@@ -39,8 +39,8 @@ the other way round:
 
 The submodules are listed in dependency order; the imports below are sorted by name, which
 changes nothing, since each module imports what it needs itself: ``names``, ``presets``, ``laws`` and ``report`` are leaves, ``context`` builds its
-``Size`` terms from ``laws``, ``sizing`` uses ``laws`` and ``presets`` (to normalize field
-rules and carry the preset stamp onto a resolved copy), ``base`` uses ``context``,
+``Size`` terms from ``laws``, ``law_formatter`` reads ``laws``, ``sizing`` uses ``laws``, ``law_formatter`` and
+``presets`` (to normalize field rules, word them for the audit and carry the preset stamp onto a resolved copy), ``base`` uses ``context``,
 ``sizing`` and ``presets`` (whose builder-name check it runs from
 ``ConfigBase.__init_subclass__``), ``engine`` uses all three sizing modules plus the
 report, and ``introspection`` reads all of the declaration modules without being read by
@@ -85,12 +85,9 @@ fully-qualified path.
 from hisim.config.base import AddressStep, ComponentID, ConfigBase, ConfigurationRefusedError, DisplayConfig
 from hisim.config.channels import (
     ChannelDeclarationError,
-    ChannelEnergyPort,
     ConnectionTag,
     DispatchRule,
     DynamicConnectionChannel,
-    FeedSourceComponent,
-    FeedSourcePort,
     ResolvedDispatch,
     ResolvedDynamicConnection,
     ResolvedDynamicWire,
@@ -140,7 +137,6 @@ __all__ = [
     "BuilderKind",
     "Cardinality",
     "ChannelDeclarationError",
-    "ChannelEnergyPort",
     "ComponentID",
     "ConfigBase",
     "ConfigBuilder",
@@ -153,8 +149,6 @@ __all__ = [
     "DisplayConfig",
     "DynamicConnectionChannel",
     "FactContribution",
-    "FeedSourceComponent",
-    "FeedSourcePort",
     "declared_facts_of",
     "FieldInfo",
     "Many",

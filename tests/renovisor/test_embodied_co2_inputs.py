@@ -44,6 +44,7 @@ class _House:
     def __init__(self, areas: Dict[str, float]) -> None:
         """Store the stated areas by request element name."""
         self._areas = areas
+        self.building = types.SimpleNamespace(number_of_storeys=None)
 
     def element(self, name: str) -> types.SimpleNamespace:
         """The element block, carrying only its area."""
@@ -168,6 +169,20 @@ class TestResolvedStatements:
         assert statement is not None
         assert (statement.origin, statement.source_text) == (ParameterOrigin.SIMULATION_OUTPUT, None)
         assert "TABULA row IE.N.SFH.05.Gen.ReEx.001.001" in areas.source_of(ThermalElement.FACADE)
+
+    @pytest.mark.parametrize(
+        "requested_in_m2, origin, said",
+        [(120.0, ParameterOrigin.REQUEST, ""), (None, ParameterOrigin.SIMULATION_OUTPUT, "states none"), (140.0, ParameterOrigin.SIMULATION_OUTPUT, "states 140 m2")],
+    )
+    def test_an_area_of_a_description_says_what_the_request_states(self, requested_in_m2, origin, said):
+        """The run's facade has 120 m2: the request's number, or the Building's own beside a silent or a different request."""
+        elements = {name: {"area_in_m2": 120.0} for name in ElementAreas.DESCRIPTION_ELEMENTS.values()}
+        requested = {} if requested_in_m2 is None else {"facade": requested_in_m2}
+        areas = ElementAreas.resolve({"description": {"source": "the house", **elements}}, _house(requested))
+        statement = areas.statement_of(ThermalElement.FACADE)
+        assert statement is not None
+        assert (areas.area_of(ThermalElement.FACADE), statement.origin) == (120.0, origin)
+        assert "description.wall.area_in_m2" in areas.source_of(ThermalElement.FACADE) and said in areas.source_of(ThermalElement.FACADE)
 
     def test_without_a_building_the_request_area_is_read(self):
         """A record without an archetype falls back to the request; an element without an area has no statement."""

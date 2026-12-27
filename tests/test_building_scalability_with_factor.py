@@ -65,7 +65,7 @@ def test_building_scalability() -> None:
         config=my_residence_config,
         my_simulation_parameters=my_simulation_parameters,
     )
-    log.information(my_residence_config.building_code)
+    log.information(str(my_residence_config.building_code))
 
     # Set Occupancy
     my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")

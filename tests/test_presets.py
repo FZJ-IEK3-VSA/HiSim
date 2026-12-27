@@ -601,7 +601,7 @@ def test_describe_config_covers_the_other_pilots_and_rejects_a_non_dataclass():
 
     building = describe_config(BuildingConfig)
     assert [info.name for info in building.presets] == ["german_single_family_home"]
-    assert [info.name for info in building.constructors] == ["for_tabula_code"]
+    assert [info.name for info in building.constructors] == ["for_tabula_code", "for_description"]
     tabula = building.constructors[0]
     assert tabula.parameters[0].name == "building_code"
     assert tabula.parameters[0].default is dataclasses.MISSING

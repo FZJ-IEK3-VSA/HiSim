@@ -344,9 +344,16 @@ class TabulaBuildingDerivation:
 
         Raises:
             ZeroReferenceWindowAreaError: If the row's windows cannot be distributed over the directions.
-            ValueError: If the derived description is refused by its ranges; the message names the code.
+            ValueError: If the configuration names no TABULA code or one the table does not have, or the derived description is refused by its
+                ranges; the message names the code.
         """
+        if config.building_code is None or config.building_heat_capacity_class is None:
+            raise ValueError(
+                f"The building {config.component_id.name!r} names no TABULA code: an explicit building states its "
+                "description itself, and no TABULA building derivation replaces it."
+            )
         self.buildingconfig = config
+        self.buildingcode: str = config.building_code
         self.get_building_from_tabula()
         self.get_building_area_parameters()
         self.get_building_heat_transfer_parameters()
@@ -426,12 +433,19 @@ class TabulaBuildingDerivation:
     def get_building_from_tabula(
         self,
     ):
-        """Get the building code from a TABULA building."""
+        """Take the row the building code names from the TABULA table.
+
+        Raises:
+            ValueError: If no row has that code; the message names the building and the code.
+        """
         d_f = self.read_housing_reference_dataframe()
 
         # Gets parameters from chosen building (copied, so the shared cached frame stays untouched)
-        self.buildingdata_ref = d_f.loc[d_f["Code_BuildingVariant"] == self.buildingconfig.building_code].copy()
-        self.buildingcode = self.buildingconfig.building_code
+        self.buildingdata_ref = d_f.loc[d_f["Code_BuildingVariant"] == self.buildingcode].copy()
+        if self.buildingdata_ref.empty:
+            raise ValueError(
+                f"The building {self.buildingconfig.component_id.name!r} names the TABULA code {self.buildingcode!r}, which no row of the TABULA table has."
+            )
 
     def get_constants(
         self,
@@ -885,7 +899,7 @@ class TabulaBuildingDerivation:
         first, then the mean of all their variants, then
         :py:attr:`DEFAULT_ESTIMATED_DOOR_U_VALUE_IN_WATT_PER_M2_PER_KELVIN`.
         """
-        building_code = self.buildingconfig.building_code
+        building_code = self.buildingcode
         country_match = self.COUNTRY_CODE_PATTERN.match(building_code)
         country = country_match.group("country") if country_match is not None else None
         variant_match = self.VARIANT_CODE_PATTERN.search(building_code)

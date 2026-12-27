@@ -510,13 +510,12 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
     def test_the_embodied_carbon_uses_the_buildings_own_area_too(self) -> None:
         """hisim-2pw8: result.json's layers resolve their areas with the same rule, so the figure exists.
 
-        The realized ``Building`` config is what ``realized.energy_system.yaml`` records: every field,
-        the unstated areas ``None``. Both elements get 12 cm of XPS, whose 25.6837 kg/m2 hold for 11.67 cm.
+        ``realized.energy_system.yaml`` states the ``Building`` as its description, whose areas its TABULA row decided.
+        Both elements get 12 cm of XPS, whose 25.6837 kg/m2 hold for 11.67 cm.
         """
         document = _without_element_areas(_mockup())
         translated = _translated(document)
-        realized = _realized(translated.model, "Building")
-        record = {entry.name: getattr(realized, entry.name) for entry in dataclasses.fields(realized)}
+        record = _realized(translated.model, "Building").record_view().to_dict()
         assert record["facade_area_in_m2"] is None and record["floor_area_in_m2"] is None
         request = Request.parse(document)
         applied = apply(request, request.measures, Whitelist.load())
@@ -528,7 +527,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         assert not layers.unresolved()
         assert areas.area_of(ThermalElement.FACADE) == pytest.approx(building.facade_area_in_m2)
         assert areas.area_of(ThermalElement.FLOOR) == pytest.approx(building.floor_area_in_m2)
-        assert "TABULA row" in areas.source_of(ThermalElement.FACADE)
+        assert areas.source_of(ThermalElement.FACADE).startswith("realized.energy_system.yaml: Building.config.description.wall.area_in_m2, from TABULA ")
         assert layers.total_embodied_co2_in_kg() == pytest.approx(
             25.6837 * 12.0 / 11.666667 * (building.facade_area_in_m2 + building.floor_area_in_m2)
         )

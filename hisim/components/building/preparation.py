@@ -86,7 +86,7 @@ class SolarGainsStep:
     ) -> List[SolarGainsInputs]:
         """Return the request of a building: its windows, the run's window and the weather's key and series.
 
-        The windows follow from the TABULA row and the stated floor and window areas
+        The windows are those of the description, or follow from the TABULA row and the stated floor and window areas
         (:meth:`hisim.components.building.BuildingModelParameters.window_geometries_of`), none of which is sized. A window's
         U-value is not among their numbers: it decides what the windows lose, not what the sun brings in.
 

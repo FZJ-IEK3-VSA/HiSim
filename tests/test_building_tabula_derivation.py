@@ -122,7 +122,7 @@ def test_the_heat_capacity_class_decides_the_thermal_mass(
 @pytest.mark.base
 def test_an_unknown_heat_capacity_class_is_refused_by_name() -> None:
     """Fails if a typing error in the class passes or is refused without naming it."""
-    with pytest.raises(ValueError, match="'havy' is not a valid HeatCapacityClass"):
+    with pytest.raises(ValueError, match="building_heat_capacity_class 'havy', but a TABULA building needs one of"):
         TabulaBuildingDerivation(_config(building_heat_capacity_class="havy"))
 
 

@@ -175,6 +175,7 @@ class TestTheEstimatedDoorsUValue:
         row: pd.DataFrame = frame.loc[frame["Code_BuildingVariant"] == IRISH_ROW_WITHOUT_A_DOOR].copy()
         derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
         derivation.buildingconfig = _minimal_config("IE.N.TH.04.Gen.ReEx.001.099")
+        derivation.buildingcode = "IE.N.TH.04.Gen.ReEx.001.099"
         derivation.buildingdata_ref = row
         derivation.get_building_area_parameters()
         derivation.get_building_heat_transfer_parameters()

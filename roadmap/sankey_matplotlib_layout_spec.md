@@ -307,9 +307,10 @@ already sanctions.
 
 `EnergyBalanceReport` (`hisim/postprocessing/energy_balance/export.py`) has the result table and every loop's
 three columns (`LoopColumns`, `ports.py`); the statistics are computed there, once per run, and written under a
-new top-level key `statistics` of `balance_report.json`. Two schema steps: 6 adds `statistics.loops`, 7 adds
-`statistics.states`, `statistics.site` and the entry `cooling` of a loop. Both are additive; every reader of schema 5 keeps working (RenoVisor
-reads no balance report, and the Sankey figure's inputs read neither the schema string nor `statistics`).
+new top-level key `statistics` of `balance_report.json`. Three schema steps: 6 adds `statistics.loops`, 7 adds
+`statistics.states`, `statistics.site` and the entry `cooling` of a loop, 8 adds `maximum_occupants` to the occupants of
+`statistics.states`. All are additive; RenoVisor reads no balance report. The Sankey figure does not read the schema string: a
+report of schema 7 that states occupants is refused with an error that names the missing number.
 `REPORT_SCHEMA` moves accordingly, and `tests/test_energy_balance.py` pins the new keys on a hand-built table.
 
 ### 5.1 Loops (schema 6, `cooling` from 7 on)
@@ -384,7 +385,7 @@ module_area_in_square_metre=None)`:
 | `STATE_OF_CHARGE` | a battery's state of charge in [0, 1] with `capacity_in_kilowatt_hour` (`Battery.StateOfCharge`, `CarBattery`) | `mean_state_of_charge`, `equivalent_full_cycles` (Σ positive SOC increments: the charged energy of the cells over the capacity) |
 | `INDOOR_AIR_TEMPERATURE` | the building's `TemperatureIndoorAir` | `min_in_celsius`, `max_in_celsius` (the comfort K·h figures stay KPIs) |
 | `OUTDOOR_AIR_TEMPERATURE` | `Weather.TemperatureOutside` | `coldest_day`, `coldest_day_mean_in_celsius` (daily means over the run's calendar days) |
-| `OCCUPANTS` | `UtspLpgConnector.NumberOfResidents` | `mean_occupants` (the time mean), `maximum_occupants` (the most people at home at once: the size of the household in any run with a night) |
+| `OCCUPANTS` | `LpgHousehold.NumberOfResidents` | `mean_occupants` (the time mean), `maximum_occupants` (the largest number of any step, a step's number being the mean of its minutes, rounded down: the size of the household once all of them are at home for a whole step, such as in a night) |
 
 Written as `statistics.states[<component>][<output>] = {"role": ..., "rated_in_watt": ..., ...}` and
 `statistics.site = {"coldest_day": ..., "coldest_day_mean_outdoor_in_celsius": ...}`. A tag on an output whose
@@ -703,7 +704,9 @@ unconnected root sits at the origin until moved. Placement is therefore an itera
      (`Repair.is_shallower_sibling`) the child nearest the trunk stays when the parent feeds them (batteries), the one
      farthest from it when they feed the parent (PV systems, which stretch over the bands of the farther ones);
    - a connector without a route, both ends in the chain's tree: both ends are turned to one common side, then to the
-     other, but only in a round without two bands on each other, since separating them may open the way;
+     other, but only in a round without two bands on each other, since separating them may open the way. A connector to
+     or between further trees is turned the same way, at most twice (`Repair.MAXIMAL_TURNS`), once the tree has slid and
+     it still has no route (`Repair.is_turned`); after the turns the tree slides on;
    - a band of a further tree on anything, or a connector of it that found no route or found one only by ignoring
      the reserved label spots (a *blind* route, §6.7 rule 7): a tree's `at` slides away from the chain by `SLIDE`
      (0.5 u) along its quadrant's direction, the **source's** further tree first (the electricity meter's tree below
@@ -823,8 +826,9 @@ what remains goes to the search's repair moves (§6.6 step 4). The overlap check
 
 The canvas is the bounding box of every patch, connector and label plus `CANVAS_MARGIN` (1 u), set as the axes
 limits after `finish()` (the prototype's `canvas.xlim/ylim`, now computed). The figure's width is the canvas's
-width at `PX_PER_UNIT` (30 px/u, 110 dpi); its height is the canvas's height at the same scale plus a title line
-(0.55 in), the panel (§8.3, its height from its rows) and the caption (0.7 in). The caption reads: the data source
+width at `PX_PER_UNIT` (30 px/u, 110 dpi); where the data panel and the warnings box (§8.2) need more, the canvas is widened
+evenly on both sides. Its height is the canvas's height at the same scale plus a title line
+(0.55 in), the band with the panel and the warnings box (§8.2, as high as the taller of the two) and the caption (0.7 in). The caption reads: the data source
 ("yearly energy from the run's energy balance, overall view"), the scale ("band width: 1 u = 4 MWh"), the
 loop-temperature definition in one line, the marker legend, the PV note of D3, the balance verdict, the † note when
 a band is inflated, and a second line with the run's key results from the KPIs (grid import and export,
@@ -880,7 +884,7 @@ in the repository ships one in v1.
 
 The renderer takes a `Layout`, builds the `Sankey` as §6.6 step 2 describes on an `Agg` figure with equal aspect,
 draws the connectors, the residual styles (§6.3), the labels, the note blocks, the markers (⚠n in bold, red
-`#c62828` for errors, orange `#d35400` for plausibility), the unmet stub (§8.1), the panel and the caption (§8.3),
+`#c62828` for errors, orange `#d35400` for plausibility), the arrow on undelivered hot water (§8.1), the panel and the caption (§8.3),
 then saves PNG, PDF and SVG (D18). Fonts: DejaVu Sans, matplotlib's bundled default, pinned in an `rc_context`, so
 text widths are the same on every machine. Colours and titles come from one style table,
 `hisim/postprocessing/energy_balance/figure/sankey_style.yaml` (the prototype's `_style.yaml`), keyed by component
@@ -1002,7 +1006,7 @@ x, C(x) of its input x; "heat out" is the sum of the node's heat productions to 
 | loop temperatures (°C) | every link that is a loop | `supply_mean_flow_weighted` / `return_mean_flow_weighted` · "max" `supply_p99_flow_weighted`; a fourth line "n h above the d °C design supply" when the loop has a limit, red when n > 0 | on the band |
 | tank hours (h) | `HOT_WATER_TANK` with a `STORAGE_TEMPERATURE` tag | `hours_below_40_celsius`, `hours_at_or_above_60_celsius` | note block: "64 h < 40 °C · 3,498 h ≥ 60 °C" |
 | comfort (°C, K·h) | `BUILDING` | KPIs "Minimum building indoor air temperature reached" and "Degree-hours … more than 1.0 K below its heating set temperature" | note block: "min. air 18.3 °C · 1.3 K·h below" |
-| unmet hot water (kWh) | `HOT_WATER_TANK` | KPI "Unmet DHW heat demand" | a red stub (§8.1) |
+| unmet hot water (kWh) | `HOT_WATER_TANK` | KPI "Unmet DHW heat demand" | a red arrow above the tank (§8.1) |
 
 **No extrapolation.** A specific value per year (kWh/kWp, kWh/(m²a), kWh/(person·a), cycles per year) is given
 per year only when the run covers a year (`timesteps × seconds_per_timestep` ≥ 8,760 h within one step);

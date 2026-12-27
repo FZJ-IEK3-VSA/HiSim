@@ -1,10 +1,7 @@
-"""Tests for derived `LifecycleCostResult` aggregates, schema versioning and reload integrity.
+"""Tests for the KPIs `LifecycleCostResult` derives from its timeline, and for storing and reloading a result.
 
-Covers the invariants introduced by ``hisim-economics-engine-cyc.24.5``:
-- `LifecycleCostResult` holds timeline + context and derives every aggregate as a cached property.
-- `TimelineAggregation` is gone and one construction path backs evaluation, staging and reload.
-- Stored results carry `schema_version`, require ``cash_flow_timeline.csv`` on reload, verify stored aggregates
-  against values recomputed from the timeline, and round-trip every aggregate bit for bit.
+An evaluation, a one-stage plan and a reload give the same KPIs bit for bit. A stored evaluation of another schema
+version, without its ``cash_flow_timeline.csv``, or with KPIs its cash flows do not give is refused.
 """
 
 from __future__ import annotations
@@ -22,6 +19,7 @@ from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.__main__ import main
 from hisim.economics.calculators import aggregation
 from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.carriers import EnergyCarrier
@@ -31,30 +29,15 @@ from hisim.economics.exports import ExportFileNames, write_cash_flow_timeline, w
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.economics.results import EvaluationMatrix, LifecycleCo2Result, LifecycleCostResult, SubjectMetadata
-from hisim.economics.serialization import matrix_from_json, read_results, read_stored_parameters, result_from_json
+from hisim.economics.result_records import LifecycleCo2Result, SubjectMetadata
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult
+from hisim.economics.serialization import StoredFigures, matrix_from_json, read_results, read_stored_parameters, result_from_json, write_inputs
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 
 pytestmark = pytest.mark.base
-
-_AGGREGATE_ATTRS = (
-    "total_npv_in_euro",
-    "equivalent_annual_cost_in_euro",
-    "monthly_equivalent_cost_in_euro",
-    "npv_by_category",
-    "npv_by_component",
-    "npv_by_payer",
-    "component_breakdowns",
-    "annual_cost_series_nominal_in_euro",
-    "monthly_cost_year1_in_euro",
-    "heat_cost_npv_in_euro",
-    "levelized_cost_of_heat_in_euro_per_kwh",
-    "heat_cost_subjects",
-    "heat_subjects",
-)
 
 
 def _sample_inputs() -> EvaluationInputs:
@@ -113,17 +96,12 @@ def _sample_result() -> LifecycleCostResult:
 
 def _assert_aggregates_equal_bit_for_bit(left: LifecycleCostResult, right: LifecycleCostResult) -> None:
     """Assert every derived aggregate on `left` equals `right` with exact `==`, never approximate tolerance."""
-    for attr in _AGGREGATE_ATTRS:
+    for attr in LifecycleCostResult.DERIVED_AGGREGATE_KEYS:
         assert getattr(left, attr) == getattr(right, attr), f"Aggregate {attr!r} differed"
 
 
 class TestDerivedAggregatesAndOneConstructionPath:
-    """Aggregates are cached properties derived via one construction path; `TimelineAggregation` is gone."""
-
-    def test_timeline_aggregation_is_removed(self) -> None:
-        """Catch any accidental re-introduction of `TimelineAggregation` or `aggregate_timeline`."""
-        assert not hasattr(aggregation, "TimelineAggregation")
-        assert not hasattr(aggregation, "aggregate_timeline")
+    """Aggregates are cached properties derived via one construction path."""
 
     def test_result_is_frozen_and_replace_recomputes_aggregates(self) -> None:
         """A `LifecycleCostResult` refuses mutation, and `dataclasses.replace` drops any cached aggregate."""
@@ -250,10 +228,10 @@ class TestBitForBitRoundTrip:
 
 
 class TestSchemaVersionAndIntegrityRefusals:
-    """Old/unknown schema versions, missing timelines and tampered aggregates are refused by name."""
+    """Another schema version, a missing timeline and KPIs the cash flows do not give are refused by name."""
 
     def test_missing_schema_version_is_refused_by_name(self, tmp_path: Path) -> None:
-        """A pre-versioned ``lifecycle_costs.json`` is refused with the supported version and re-run remedy."""
+        """A file of an older HiSim is refused with the version this one reads and what to do."""
         result = _sample_result()
         matrix = EvaluationMatrix(results={result.perspective_id: result})
         write_lifecycle_costs_json(matrix, str(tmp_path))
@@ -264,21 +242,42 @@ class TestSchemaVersionAndIntegrityRefusals:
         del raw[EvaluationMatrix.SCHEMA_VERSION_KEY]
         path.write_text(json.dumps(raw), encoding="utf-8")
 
-        with pytest.raises(CostDataError, match="missing 'schema_version'.*schema_version 1.*Re-run"):
-            read_results(str(tmp_path))
-        with pytest.raises(CostDataError, match="missing 'schema_version'.*schema_version 1.*Re-run"):
-            read_stored_parameters(str(tmp_path))
-        with pytest.raises(CostDataError, match="missing 'schema_version'.*schema_version 1.*Re-run"):
+        for read in (read_results, read_stored_parameters):
+            with pytest.raises(CostDataError, match="schema_version is None, this HiSim reads 1.*evaluate <directory> --parameters"):
+                read(str(tmp_path))
+        with pytest.raises(CostDataError, match="schema_version is None"):
             matrix_from_json(raw, {result.perspective_id: result.timeline})
 
-        entry = result.to_json()
-        del entry[LifecycleCostResult.SCHEMA_VERSION_KEY]
-        with pytest.raises(CostDataError, match="missing 'schema_version'.*schema_version 1.*Re-run"):
-            result_from_json(entry, result.timeline)
+    def test_the_version_stands_once_at_the_top_of_the_file(self) -> None:
+        """Every other key is a perspective id, and a perspective's own entry has no version."""
+        result = _sample_result()
+        raw = EvaluationMatrix(results={result.perspective_id: result}).to_json()
+        assert list(raw) == [EvaluationMatrix.SCHEMA_VERSION_KEY, result.perspective_id]
+        assert EvaluationMatrix.SCHEMA_VERSION_KEY not in raw[result.perspective_id]
+
+    def test_an_old_directory_is_priced_again_as_the_refusal_says(self, tmp_path: Path) -> None:
+        """`evaluate` without a parameters file is refused, with one it rewrites the directory in the present version."""
+        write_inputs(_sample_inputs(), str(tmp_path))
+        (tmp_path / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(json.dumps({"greenfield_gross": {}}), encoding="utf-8")
+        parameters_path = tmp_path / "parameters.json"
+        parameters_path.write_text(json.dumps(EconomicParameters(country="DE", price_basis_year=2026).to_dict()), encoding="utf-8")
+        assert main(["evaluate", str(tmp_path)]) == 2
+        assert main(["evaluate", str(tmp_path), "--parameters", str(parameters_path)]) == 0
+        assert read_results(str(tmp_path)) is not None
+
+    def test_a_plan_over_an_old_stage_is_refused_with_a_problems_file(self, tmp_path: Path) -> None:
+        """The staged command promises a `problems.json` for a plan it refuses, also when a stage is of an older version."""
+        stage = tmp_path / "stage"
+        stage.mkdir()
+        write_inputs(_sample_inputs(), str(stage))
+        (stage / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(json.dumps({"greenfield_gross": {}}), encoding="utf-8")
+        assert main(["staged", "--stage", f"{stage}:0:today", "--out", str(tmp_path / "plan" / "economics_result.json")]) == 2
+        problems = json.loads((tmp_path / "plan" / "problems.json").read_text(encoding="utf-8"))["problems"]
+        assert len(problems) == 1 and "schema_version is None" in problems[0]["message"]
 
     @pytest.mark.parametrize("bad_version", [0, 2, 99, "1", True, None])
     def test_unsupported_schema_version_is_refused_by_name(self, tmp_path: Path, bad_version: Any) -> None:
-        """Any `schema_version` other than the supported integer is refused naming both versions and re-run."""
+        """Any `schema_version` other than the supported integer is refused naming both versions."""
         result = _sample_result()
         matrix = EvaluationMatrix(results={result.perspective_id: result})
         write_lifecycle_costs_json(matrix, str(tmp_path))
@@ -291,10 +290,7 @@ class TestSchemaVersionAndIntegrityRefusals:
 
         with pytest.raises(CostDataError) as exc_info:
             read_results(str(tmp_path))
-        message = str(exc_info.value)
-        assert repr(bad_version) in message
-        assert f"schema_version {LifecycleCostResult.SCHEMA_VERSION}" in message
-        assert "Re-run" in message
+        assert f"schema_version is {bad_version!r}, this HiSim reads {EvaluationMatrix.SCHEMA_VERSION}" in str(exc_info.value)
 
     def test_missing_cash_flow_timeline_csv_is_refused_by_name(self, tmp_path: Path) -> None:
         """A directory with ``lifecycle_costs.json`` but no ``cash_flow_timeline.csv`` is refused by file name."""
@@ -302,12 +298,8 @@ class TestSchemaVersionAndIntegrityRefusals:
         matrix = EvaluationMatrix(results={result.perspective_id: result})
         write_lifecycle_costs_json(matrix, str(tmp_path))
 
-        with pytest.raises(CostDataError, match=r"cash_flow_timeline\.csv.*Re-run"):
+        with pytest.raises(CostDataError, match=r"No cash_flow_timeline\.csv"):
             read_results(str(tmp_path))
-        with pytest.raises(CostDataError, match=r"cash_flow_timeline\.csv"):
-            result_from_json(result.to_json(), timeline=None)
-        with pytest.raises(CostDataError, match=r"cash_flow_timeline\.csv"):
-            matrix_from_json(matrix.to_json(), timelines=None)
 
     @pytest.mark.parametrize(
         "tampered_key, mutator",
@@ -349,7 +341,24 @@ class TestSchemaVersionAndIntegrityRefusals:
         message = str(exc_info.value)
         assert result.perspective_id in message
         assert tampered_key in message
-        assert "inconsistent" in message
+        assert "do not belong together" in message
+
+    @pytest.mark.parametrize("key", LifecycleCostResult.DERIVED_AGGREGATE_KEYS)
+    def test_a_missing_figure_is_refused_by_name(self, key: str) -> None:
+        """Every version 1 file has all of them, so a file without one is damaged."""
+        result = _sample_result()
+        raw = result.to_json()
+        del raw[key]
+        with pytest.raises(CostDataError, match=f"{key} is missing"):
+            result_from_json(raw, result.timeline)
+
+    def test_a_difference_in_the_last_digit_is_accepted(self) -> None:
+        """Another machine's power function may round differently; that is no other result."""
+        result = _sample_result()
+        raw = result.to_json()
+        raw["total_npv_in_euro"] = {slot: math.nextafter(value, math.inf) for slot, value in raw["total_npv_in_euro"].items()}
+        assert raw["total_npv_in_euro"] != result.to_json()["total_npv_in_euro"]
+        assert result_from_json(raw, result.timeline).total_npv_in_euro == result.total_npv_in_euro
 
     def test_tampered_timeline_csv_is_refused_as_inconsistent(self, tmp_path: Path) -> None:
         """Dropping a row from ``cash_flow_timeline.csv`` causes recomputed aggregates to disagree and fail."""
@@ -363,15 +372,43 @@ class TestSchemaVersionAndIntegrityRefusals:
         assert len(lines) > 2
         csv_path.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
 
-        with pytest.raises(CostDataError, match="inconsistent"):
+        with pytest.raises(CostDataError, match="do not belong together"):
             read_results(str(tmp_path))
+
+
+class TestFirstDifference:
+    """`StoredFigures.first_difference` compares two JSON values and names the place where they differ."""
+
+    @pytest.mark.parametrize(
+        "stored, calculated",
+        [(1.0, 1.0), (1.0e6, 1.0e6 + 1e-6), (0.0, 1e-9), (None, None), ("a", "a"), ([1.0, {"b": 2.0}], [1.0, {"b": 2.0}])],
+    )
+    def test_equal_values_and_rounding_are_no_difference(self, stored: Any, calculated: Any) -> None:
+        """Numbers agree within rounding, everything else has to be equal."""
+        assert StoredFigures.first_difference(stored, calculated, "npv") is None
+
+    @pytest.mark.parametrize(
+        "stored, calculated, place",
+        [
+            (1000.0, 1000.01, "npv: stored 1000.0, calculated 1000.01"),
+            (None, 1.0, "npv: stored None, calculated 1.0"),
+            ({"a": {"b": 1.0}}, {"a": {"b": 2.0}}, "npv.a.b: "),
+            ({"a": 1.0}, {"b": 1.0}, "npv: "),
+            ([1.0, 2.0], [1.0, 3.0], "npv[1]: "),
+            ([1.0], [1.0, 0.0], "npv: "),
+            (1.0, {"min": 0.0, "best_estimate": 1.0, "max": 2.0}, "npv: "),
+        ],
+    )
+    def test_the_first_difference_is_named_with_its_place(self, stored: Any, calculated: Any, place: str) -> None:
+        """A changed number, a missing key, a shorter list and an exact figure in place of a band are all found."""
+        assert (StoredFigures.first_difference(stored, calculated, "npv") or "").startswith(place)
 
 
 class TestPureAggregationHelpers:
     """Direct unit tests for the new pure helpers supporting derived aggregates."""
 
     def test_heat_cost_basis_round_trips_through_json(self) -> None:
-        """Known multi-year, unknown and None heat-cost bases serialize and parse back identically."""
+        """A known multi-year basis and an unknown one serialize and parse back identically."""
         known = HeatCostBasis(
             annual_heat_demand_in_kwh=14500.5,
             subject_weights_by_year=({"HeatPump": 1.0}, {"HeatPump": 0.75}),
@@ -383,7 +420,6 @@ class TestPureAggregationHelpers:
         unknown = HeatCostBasis.unknown(annual_heat_demand_in_kwh=10000.0)
         assert not unknown.is_known
         assert HeatCostBasis.from_json(json.loads(json.dumps(unknown.to_json()))) == unknown
-        assert HeatCostBasis.from_json(None) == HeatCostBasis.unknown()
 
     def test_subject_metadata_from_facts_map_extracts_asset_class_and_kpi_tag(self) -> None:
         """Maps each subject to its `ComponentType` and `KpiTagEnumClass` without retaining sizing data."""

@@ -596,10 +596,14 @@ class StagedCli:
                 them).
 
         Raises:
-            StagedEvaluationError: If a stage contradicts itself or two stages contradict each other about either fact.
+            StagedEvaluationError: If a stage's stored evaluation was written by an older HiSim, a stage contradicts
+                itself, or two stages contradict each other about either fact.
         """
         sources = [cls.inputs_directory(directory) or directory for directory in directories]
-        records = [(directory, read_stored_parameters(directory)) for directory in sources]
+        try:
+            records = [(directory, read_stored_parameters(directory)) for directory in sources]
+        except CostDataError as error:
+            raise StagedEvaluationError(str(error)) from error
         countries: List[Tuple[str, Any]] = []
         years: List[Tuple[str, Any]] = []
         for index, (directory, record) in enumerate(records):

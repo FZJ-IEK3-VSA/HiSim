@@ -33,7 +33,8 @@ from hisim.economics import views
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.presentation_style import PresentationStyle
-from hisim.economics.results import CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult, PaybackEnvelope, compare, cumulative_discounted_savings
+from hisim.economics.result_records import LifecycleCo2Result
+from hisim.economics.results import CashFlowTimeline, LifecycleCostResult, PaybackEnvelope, compare, cumulative_discounted_savings
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind, discount_factor
 from hisim.economics.views import _terminal_zero_crossings
 
@@ -83,8 +84,7 @@ def make_result(
 ) -> LifecycleCostResult:
     """A `LifecycleCostResult` built from a hand-written timeline, with consistent aggregates.
 
-    The KPIs are derived through `calculators.aggregation.aggregate_timeline`, i.e. through the
-    engine's own pivot rather than through hand-written totals: a fixture whose `total_npv_in_euro`
+    The result derives its KPIs from the timeline, i.e. through the engine's own pivot rather than through hand-written totals: a fixture whose `total_npv_in_euro`
     disagreed with its timeline would make every reconciliation test meaningless. Nothing else of
     the evaluator runs — no cost database, no subsidy catalog, no calculators — so the entries are
     exactly what the test wrote.

@@ -309,7 +309,7 @@ class TestSchemaVersionAndIntegrityRefusals:
             ("monthly_equivalent_cost_in_euro", lambda _: 999.0),
             ("npv_by_category", lambda value: {**value, "INVESTMENT": 1.0}),
             ("npv_by_component", lambda value: {**value, "HeatPump": 1.0}),
-            ("npv_by_payer", lambda value: {**value, "SYSTEM": 1.0}),
+            ("npv_by_payer", lambda value: dict.fromkeys(value, 1.0)),
             ("annual_cost_series_nominal_in_euro", lambda value: [999.0, *value[1:]]),
             ("monthly_cost_year1_in_euro", lambda _: 1.0),
             ("heat_cost_npv_in_euro", lambda _: 1.0),
@@ -349,7 +349,7 @@ class TestSchemaVersionAndIntegrityRefusals:
         result = _sample_result()
         raw = result.to_json()
         del raw[key]
-        with pytest.raises(CostDataError, match=f"{key} is missing"):
+        with pytest.raises(CostDataError, match=f"'{key}' is missing"):
             result_from_json(raw, result.timeline)
 
     def test_a_difference_in_the_last_digit_is_accepted(self) -> None:

@@ -154,12 +154,12 @@ class InputAuditReport:
 
 
 class _InputAuditCodecs:
-    """Declarative Pydantic v2 codecs for :class:`ResolvedInputRow` and :class:`InputAuditReport`."""
+    """How :class:`ResolvedInputRow` and :class:`InputAuditReport` stand in ``cost_audit.json``."""
 
-    ROW: ClassVar[DataclassCodec[ResolvedInputRow]] = DataclassCodec.for_dataclass(ResolvedInputRow)
-    REPORT: ClassVar[DataclassCodec[InputAuditReport]] = DataclassCodec.for_dataclass(
+    ROW: ClassVar[DataclassCodec[ResolvedInputRow]] = DataclassCodec(ResolvedInputRow)
+    REPORT: ClassVar[DataclassCodec[InputAuditReport]] = DataclassCodec(
         InputAuditReport,
-        nested_codecs={ResolvedInputRow: ROW, ResolvedSource: ProvenanceCodecs.RESOLVED_SOURCE},
+        nested={ResolvedInputRow: ROW.as_field(), ResolvedSource: ProvenanceCodecs.RESOLVED_SOURCE.as_field()},
     )
 
 

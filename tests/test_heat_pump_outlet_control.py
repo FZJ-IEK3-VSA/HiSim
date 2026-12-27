@@ -1,10 +1,11 @@
 """The heat pump holds its outlet at the set point its controller gives it, modulating down to its minimum output.
 
 In space heating the machine's secondary pump runs the nominal flow ``m`` and the compressor aims at ``P = max(m c
-(T_set - T_ret), P_min)``, up to its capacity at the outlet that power gives; the backup rod adds only the lift beyond
-the compressor's maximal outlet. The set point is the space-heating controller's target, wired by default in every
-arrangement. The tests check the law at its edges on single steps, the capacity looked up per outlet, the wiring, the
-sized fields (compressor control, minimum output, nominal flow), the start-up ramp and the refusals.
+(T_set - T_ret), P_min)``, up to its capacity at the outlet that power gives; the backup rod, unless its controller
+releases it (tests/test_heat_pump_backup_rod_release.py), adds only the lift beyond the compressor's maximal outlet.
+The set point is the space-heating controller's target, wired by default in every arrangement. The tests check the law at
+its edges on single steps, the capacity looked up per outlet, the wiring, the sized fields (compressor control, minimum
+output, nominal flow), the start-up ramp and the refusals.
 """
 
 import math

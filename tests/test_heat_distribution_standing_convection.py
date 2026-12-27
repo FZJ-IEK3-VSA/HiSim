@@ -191,10 +191,10 @@ def test_buffered_hds_is_unaffected_while_pump_stands() -> None:
     assert stand[HeatDistribution.HeatDrawnForCoolingInWatt] == 0.0
 
 
-def _run_shoulder_window(
+def run_twin_over_window(
     tmp_path: Path, rel_yaml: str, seconds_per_timestep: int, start_date: str, end_date: str
 ) -> Dict[str, Any]:
-    """Run a bufferless twin over a short window and return balance, convergence and standing-heat metrics."""
+    """Run a twin with the predefined occupancy over a window and return balance, convergence and standing-heat metrics."""
     root = Path(__file__).resolve().parents[1]
     doc = yaml.safe_load((root / rel_yaml).read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"))
     work = tmp_path / f"{Path(rel_yaml).stem}_{seconds_per_timestep}_{start_date[:10]}"
@@ -260,7 +260,7 @@ def test_shoulder_season_standing_convection_closes_balance_and_agrees_across_60
 ) -> None:
     """In the shoulder season standing water emits heat, decays without freezing, stays stable and gives the 60 s heat within 1 %."""
     res_60, res_900, res_3600 = (
-        _run_shoulder_window(tmp_path, rel_yaml, seconds, "2021-04-15T00:00:00", "2021-04-18T00:00:00") for seconds in (60, 900, 3600)
+        run_twin_over_window(tmp_path, rel_yaml, seconds, "2021-04-15T00:00:00", "2021-04-18T00:00:00") for seconds in (60, 900, 3600)
     )
 
     for res in (res_60, res_900, res_3600):

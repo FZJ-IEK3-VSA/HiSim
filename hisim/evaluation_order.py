@@ -23,7 +23,7 @@ class EvaluationOrder:
     A position is a component's index in the order the components were added. For example, a boiler added at
     position 1 and a tank added at position 0, with the boiler's controller at position 2, give the positions
     (2, 1, 0): the controller, the boiler, the tank. The same type holds the order of all components of a pass
-    (:meth:`hisim.simulator.Simulator.evaluation_positions`) and the order of one kind alone
+    (:func:`evaluation_positions`) and the order of one kind alone
     (:meth:`PhysicsOrder.ordered`, :meth:`L2Order.ordered`).
     """
 
@@ -265,6 +265,12 @@ def evaluation_positions(
     the two devices in their order. If the controller at 1 commands the device at 3 and reads the one at 0, the
     positions are (2, 1, 3, 0). The kinds (L2, L2) where the first reads the second give (1, 0).
 
+    Why: a controller evaluated after its device would pair the device's answer to its previous command with its
+    newer one, and one whose store is evaluated before its device pairs the device's report with the store's
+    answer of the pass before; an iteration that pairs them so can circle its fixed point instead of settling. An
+    L2 signal read by another L2 controller, such as the energy manager's raise the heating curve applies, reaches
+    the reader, and through it the L1 controllers, in the same pass.
+
     Args:
         kinds: The kind base class of every component (:meth:`hisim.component.ComponentKinds.of`), in the order
             the components were added.
@@ -273,6 +279,9 @@ def evaluation_positions(
     Returns:
         The positions into ``kinds`` in evaluation order, the physics positions whose constraints form a cycle
         and the L2 positions that read one another in a cycle, both of which keep the order they were added in.
+
+    Every kind must be one of :attr:`EvaluationOrder.KINDS`; a run refuses a component of another kind before
+    its first step (the setup rule ``CB-11``, ``hisim/setup_rules/components.py``).
 
     Raises:
         ValueError: If ``kinds`` and ``sources`` differ in length.

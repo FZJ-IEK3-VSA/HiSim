@@ -16,6 +16,7 @@ from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvanced
 from hisim.config import AUTO, ComponentID, SizingContext
 from hisim.loadtypes import LoadTypes, Units
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
+from hisim.subcomponents.solar_collector_node import FlatPlateCollectorCurve, flat_plate_collector_heat_w_m2
 from tests import functions_for_testing as fft
 from tests.part_load_rigs import AllInputsRig, CollectorRig, Parameters, SolarControllerRig
 
@@ -60,6 +61,7 @@ def test_solar_thermal_system() -> None:
     my_sts.part_load_command.requested_ratio_channel.source_output = state_controller
 
     my_sts.i_prepare_simulation()
+    my_sts.previous_state = solar_thermal_system.SolarThermalSystemState(collector_temperature_in_celsius=20.0)
 
     # Outputs
     number_of_outputs = fft.get_number_of_outputs([my_weather, my_sts, state_controller])
@@ -337,7 +339,7 @@ def test_the_fast_collector_equals_the_series_path(
     poa = solar_thermal_system.plane_of_array_irradiance_w_m2(
         config.tilt, config.azimuth, apparent_zenith, solar_azimuth, ghi, dhi
     )
-    fast = solar_thermal_system.flat_plate_collector_heat_w_m2(
+    fast = flat_plate_collector_heat_w_m2(
         config.eta_0,
         config.a_1_w_m2_k,
         config.a_2_w_m2_k,
@@ -399,6 +401,9 @@ def test_the_timestep_output_equals_the_series_path() -> None:
             my_weather.i_simulate(timestep, stsv, False)
             for inlet_deg_c in (20.0, 55.0, 35.5):
                 stsv.values[inlet.global_index] = inlet_deg_c
+                my_sts.previous_state = solar_thermal_system.SolarThermalSystemState(
+                    collector_temperature_in_celsius=inlet_deg_c + config.pump_target_lift_in_kelvin
+                )
                 my_sts.i_simulate(timestep, stsv, False)
                 reference = config.area_m2 * _collector_heat_the_series_way(
                     config,
@@ -431,13 +436,13 @@ def test_the_timestep_output_equals_the_series_path() -> None:
 
 
 @pytest.mark.base
-def test_the_collector_pumps_its_heat_over_the_target_lift_and_its_sensor_reads_the_stagnation_temperature() -> None:
+def test_the_collector_pumps_its_heat_over_the_target_lift_and_its_sensor_reads_its_temperature() -> None:
     """A collector circuit whose water carried another heat than the collector's would unbalance the tank.
 
     At noon on 2 July in Aachen, with the tank's step mean at 40 °C: the pump runs ``Q(40) / (c * 20 K)``, within
-    its flow bounds, and the supply is 60 °C, so the water carries ``Q(40)`` at the target lift. The sensor of a
-    collector whose pump stood in the previous step reads its stagnation temperature whether or not the pump runs now.
-    With the pump off the circuit moves no water and its supply is its return.
+    its flow bounds, and the supply is 60 °C, so the water carries ``Q(40)`` at the target lift. The sensor reads
+    the 60 °C the collector starts the step at, whether or not the pump runs. With the pump off the circuit moves no
+    water, its supply is its return, and the collector warms towards its stagnation temperature.
     """
 
     mysim = sim.SimulationParameters.full_year(year=2021, seconds_per_timestep=3600)
@@ -468,6 +473,7 @@ def test_the_collector_pumps_its_heat_over_the_target_lift_and_its_sensor_reads_
     my_weather.i_simulate(timestep, stsv, False)
     air_temperature_deg_c = stsv.values[my_weather.air_temperature_output.global_index]
     stsv.values[inlet.global_index] = 40.0
+    my_sts.previous_state = solar_thermal_system.SolarThermalSystemState(collector_temperature_in_celsius=60.0)
 
     def output(channel: Any) -> float:
         return float(stsv.values[channel.global_index])
@@ -484,23 +490,25 @@ def test_the_collector_pumps_its_heat_over_the_target_lift_and_its_sensor_reads_
     flow_kg_s = output(my_sts.water_mass_flow_kg_s_output_channel)
     assert flow_kg_s == pytest.approx(heat_w / (hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * 20.0), rel=1e-12)
     assert 5.0 * 4 / 3600 < flow_kg_s < 40.0 * 4 / 3600
-    assert output(my_sts.water_temperature_deg_c_output_channel) == 60.0
+    assert output(my_sts.water_temperature_deg_c_output_channel) == pytest.approx(60.0, rel=1e-12)
     assert output(my_sts.thermal_power_w_output_channel) == hydronics.circuit_power_w(
-        mass_flow_kg_per_s=flow_kg_s, t_supply_c=60.0, t_return_c=40.0
+        mass_flow_kg_per_s=flow_kg_s, t_supply_c=output(my_sts.water_temperature_deg_c_output_channel), t_return_c=40.0
     )
     assert output(my_sts.thermal_power_w_output_channel) == pytest.approx(heat_w, rel=1e-12)
     stagnation_c = my_sts.collector_curve.stagnation_temperature_in_celsius(
         ambient_temperature_in_celsius=air_temperature_deg_c, irradiance_in_watt_per_m2=irradiance_w_m2
     )
     sensor = my_sts.sensor_temperature_at_start_of_step_output_channel
-    assert output(sensor) == stagnation_c > 60.0
+    assert output(sensor) == 60.0
 
     stsv.values[control.global_index] = 0
     my_sts.i_simulate(timestep, stsv, False)
     assert output(my_sts.water_mass_flow_kg_s_output_channel) == 0.0
     assert output(my_sts.water_temperature_deg_c_output_channel) == 40.0
     assert output(my_sts.thermal_power_w_output_channel) == 0.0
-    assert output(sensor) == stagnation_c
+    assert output(sensor) == 60.0
+    assert my_sts.state.collector_temperature_in_celsius is not None
+    assert 60.0 < my_sts.state.collector_temperature_in_celsius < stagnation_c
 
 
 class CollectorPhysics:
@@ -510,7 +518,7 @@ class CollectorPhysics:
     CONFIG = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
 
     #: The preset's efficiency curve.
-    CURVE = solar_thermal_system.FlatPlateCollectorCurve(
+    CURVE = FlatPlateCollectorCurve(
         eta_0=CONFIG.eta_0,
         a_1_in_watt_per_m2_per_kelvin=CONFIG.a_1_w_m2_k,
         a_2_in_watt_per_m2_per_kelvin_squared=CONFIG.a_2_w_m2_k,
@@ -518,7 +526,7 @@ class CollectorPhysics:
 
     @classmethod
     def pump_for(cls, area_m2: float) -> FixedLiftPump:
-        """Return the preset's pump for a collector field: 20 K target lift, 5 to 40 kg/(m² h) times the area.
+        """Return the preset's pump for a collector field: 20 K target lift, 10 to 40 kg/(m² h) times the area.
 
         Args:
             area_m2: The collector area, in m².
@@ -594,7 +602,7 @@ class CollectorPhysics:
 @pytest.mark.parametrize("air_c", CollectorPhysics.AIRS_IN_CELSIUS)
 @pytest.mark.parametrize("irradiance_w_m2", CollectorPhysics.IRRADIANCES_IN_WATT_PER_M2)
 def test_the_stagnation_temperature_is_where_the_collector_gives_no_heat(air_c: float, irradiance_w_m2: float) -> None:
-    """A collector sensor that read another temperature than the one at zero heat would switch the pump on too early.
+    """A standing collector must warm to the temperature at which its loss equals the sun it absorbs, no further.
 
     At the stagnation temperature the curve gives no heat with the whole collector at that temperature, a kelvin
     below it gives heat, and without irradiance the collector is at the air temperature.
@@ -625,7 +633,7 @@ def test_the_stagnation_temperature_is_where_the_collector_gives_no_heat(air_c: 
 @pytest.mark.base
 def test_the_stagnation_temperature_of_a_linear_curve_is_the_absorbed_irradiance_over_its_loss() -> None:
     """A curve without the quadratic loss stagnates at ``eta_0 G / a_1`` above the air, not at a division by zero."""
-    curve = solar_thermal_system.FlatPlateCollectorCurve(
+    curve = FlatPlateCollectorCurve(
         eta_0=0.8, a_1_in_watt_per_m2_per_kelvin=4.0, a_2_in_watt_per_m2_per_kelvin_squared=0.0
     )
     assert curve.stagnation_temperature_in_celsius(
@@ -700,8 +708,8 @@ def test_a_collector_without_heat_at_the_target_lift_still_gives_heat_at_the_min
         irradiance_in_watt_per_m2=irradiance_w_m2,
         area_m2=4.0,
     )
-    assert point.mass_flow_in_kg_per_second == pytest.approx(5.0 * 4.0 / 3600, rel=1e-12)
-    assert 3.0 < point.supply_temperature_in_celsius - 45.0 < 9.0
+    assert point.mass_flow_in_kg_per_second == pytest.approx(10.0 * 4.0 / 3600, rel=1e-12)
+    assert 2.0 < point.supply_temperature_in_celsius - 45.0 < 9.0
     assert CollectorPhysics.heat_in_watt(point, 45.0) > 0.0
 
 
@@ -731,7 +739,7 @@ def test_a_constant_flow_pump_runs_one_flow_and_its_lift_follows_the_heat(irradi
 def test_the_collector_s_pump_has_its_bounds_per_m2_and_hour_for_the_whole_field() -> None:
     """A collector whose pump bounds ignored its area, or the hour, would run a 12 m² field at a 1 m² field's flow.
 
-    The flat-plate preset rates its pump at 5 to 40 kg/(m² h); on the 12 m² of three dwellings that is 0.0167 to
+    The flat-plate preset rates its pump at 10 to 40 kg/(m² h); on the 12 m² of three dwellings that is 0.0333 to
     0.1333 kg/s, at the configured 20 K target lift.
     """
     config = CollectorPhysics.CONFIG.resolve(SizingContext(number_of_apartments=3))
@@ -741,7 +749,7 @@ def test_the_collector_s_pump_has_its_bounds_per_m2_and_hour_for_the_whole_field
     assert collector.area_m2 == 12.0
     assert collector.pump == FixedLiftPump(
         target_lift_in_kelvin=20.0,
-        minimal_mass_flow_in_kg_per_second=5.0 * 12.0 / 3600.0,
+        minimal_mass_flow_in_kg_per_second=10.0 * 12.0 / 3600.0,
         maximal_mass_flow_in_kg_per_second=40.0 * 12.0 / 3600.0,
     )
 
@@ -775,14 +783,14 @@ def test_the_pump_runs_every_collector_area_alike_per_m2(tank_c: float, irradian
 @pytest.mark.base
 @pytest.mark.parametrize("tank_c", CollectorPhysics.TANKS_IN_CELSIUS)
 @pytest.mark.parametrize("air_c", CollectorPhysics.AIRS_IN_CELSIUS)
-def test_at_the_switch_on_difference_the_preset_pump_lifts_by_more_than_the_switch_off_difference(
+def test_at_the_switch_on_difference_the_preset_pump_still_carries_heat_into_the_tank(
     tank_c: float, air_c: float
 ) -> None:
-    """A pump switched on at 7 K of stagnation must read more than 3 K at its outlet, or it switches off at once.
+    """A pump switched on at 7 K of stagnation heats the tank, although its lift lies below the switch-off difference.
 
     With the sun just strong enough for the collector to stagnate 7 K above the tank, the preset pump's minimum flow
-    lifts the water by more than the switch-off difference. With a faster minimum flow the lift there falls below it,
-    and the pump switches on and off in alternate steps while the sun stands near the switch-on point.
+    lifts the water by about 2 K. That is heat for the tank, and less than the 3 K at which the pump switches off, so
+    the pump runs until the collector's stored heat is used.
     """
     controller = solar_thermal_system.SolarThermalSystemController
     excess_k = tank_c + controller.SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN - air_c
@@ -796,7 +804,7 @@ def test_at_the_switch_on_difference_the_preset_pump_lifts_by_more_than_the_swit
         irradiance_in_watt_per_m2=irradiance_w_m2,
         area_m2=4.0,
     )
-    assert point.supply_temperature_in_celsius - tank_c > controller.SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN
+    assert 1.5 < point.supply_temperature_in_celsius - tank_c < controller.SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN
 
 
 class PumpTransitions:
@@ -1010,30 +1018,6 @@ def test_the_full_storage_stop_sets_above_the_maximum_and_releases_three_kelvin_
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("heat_in_watt", "pump_runs", "expected_mass_flow_in_kg_per_second", "expected_supply_temperature_in_celsius"),
-    [(2090.0, True, 0.025, 60.0), (2090.0, False, 0.0, 40.0), (0.0, True, 0.0, 40.0)],
-)
-def test_the_collector_circuit_carries_its_heat_only_while_the_pump_runs_and_the_collector_has_heat(
-    heat_in_watt: float,
-    pump_runs: bool,
-    expected_mass_flow_in_kg_per_second: float,
-    expected_supply_temperature_in_celsius: float,
-) -> None:
-    """A circuit that moved water without heat, or with the pump off, would cool the tank or book phantom heat."""
-    if heat_in_watt > 0:
-        point = PumpOperatingPoint(mass_flow_in_kg_per_second=0.025, supply_temperature_in_celsius=60.0, flow_is_clamped=False)
-    else:
-        point = PumpOperatingPoint(mass_flow_in_kg_per_second=0.0, supply_temperature_in_celsius=40.0, flow_is_clamped=False)
-    circuit = solar_thermal_system.SolarThermalSystem.collector_circuit(
-        operating_point=point, inlet_temperature_in_celsius=40.0, pump_runs=pump_runs
-    )
-    assert circuit.mass_flow_kg_per_s == pytest.approx(expected_mass_flow_in_kg_per_second, rel=1e-12)
-    assert circuit.t_supply_c == expected_supply_temperature_in_celsius
-    assert circuit.power_w == pytest.approx(heat_in_watt if pump_runs else 0.0, rel=1e-12)
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
     ("pump_runs", "is_old_pump", "expected_power_in_watt"),
     [(True, False, 10.0), (True, True, 35.0), (False, False, 0.0), (False, True, 0.0)],
 )
@@ -1056,7 +1040,7 @@ def test_the_solar_pump_draws_its_kind_s_power_only_while_it_runs(
         ("pump_target_lift_in_kelvin", float("nan")),
         ("pump_minimum_mass_flow_in_kg_per_hour_per_m2", 0.0),
         ("pump_minimum_mass_flow_in_kg_per_hour_per_m2", float("inf")),
-        ("pump_maximum_mass_flow_in_kg_per_hour_per_m2", 4.0),
+        ("pump_maximum_mass_flow_in_kg_per_hour_per_m2", 9.0),
         ("pump_maximum_mass_flow_in_kg_per_hour_per_m2", float("nan")),
     ],
 )
@@ -1072,7 +1056,7 @@ def test_the_flat_plate_preset_has_a_valid_pump_and_a_constant_flow_pump_is_acce
     """The refusals must not refuse the preset's own pump, nor a constant-flow pump whose minimum equals its maximum."""
     config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
     assert config.pump_target_lift_in_kelvin == 20.0
-    assert config.pump_minimum_mass_flow_in_kg_per_hour_per_m2 == 5.0
+    assert config.pump_minimum_mass_flow_in_kg_per_hour_per_m2 == 10.0
     assert config.pump_maximum_mass_flow_in_kg_per_hour_per_m2 == 40.0
     solar_thermal_system.SolarThermalSystemConfig(
         component_id=ComponentID(name="SolarThermalSystem"),
@@ -1287,25 +1271,11 @@ def test_a_storage_above_the_backups_aim_keeps_the_sunny_pump_on_until_the_maxim
 
 
 @pytest.mark.base
-def test_the_collector_sensor_reads_the_stagnation_after_a_standing_step_and_the_outlet_after_a_run() -> None:
-    """The sensor the controller switches on comes from the start of the step and the pump's previous step.
-
-    After a step the pump stood the sensor reads the stagnation temperature, which neither the tank nor the pump
-    signal moves. After a step it ran the sensor reads the outlet at the tank's start-of-step temperature: the start
-    plus the lift there, not the step mean's supply. A sensor that read the step mean would let the pump's own heat
-    switch the pump off in the step it switches on; one that read the pump signal would switch on its own output.
-    """
-    sensor_name = solar_thermal_system.SolarThermalSystem.CollectorSensorTemperatureAtStartOfStepInCelsius
-    supply_name = solar_thermal_system.SolarThermalSystem.WaterTemperatureOutput
-    stood = CollectorRig.charge(900, requested_ratio=1.0, inlet_at_start_of_step_c=40.0)
-    stood_off = CollectorRig.charge(900, requested_ratio=0.0, control_signal=0.0, inlet_at_start_of_step_c=55.0)
-    assert stood[sensor_name] == stood_off[sensor_name] > 80.0
-
-    ran = CollectorRig.charge(900, requested_ratio=1.0, inlet_at_start_of_step_c=40.0, pump_ran_in_previous_step=True)
-    ran_off = CollectorRig.charge(
-        900, requested_ratio=0.0, control_signal=0.0, inlet_at_start_of_step_c=40.0, pump_ran_in_previous_step=True
-    )
-    assert ran[sensor_name] == ran_off[sensor_name] == 60.0  # the 20 K target lift on the 40 °C start
-    assert ran[supply_name] == 65.0  # the circuit itself runs at the 45 °C step mean
-    cooler = CollectorRig.charge(900, requested_ratio=1.0, inlet_at_start_of_step_c=35.0, pump_ran_in_previous_step=True)
-    assert cooler[sensor_name] == 55.0
+def test_the_collector_sensor_reads_the_saved_continuous_temperature_state() -> None:
+    """The sensor reads the saved continuous collector temperature (or outside air on step 0), unaffected by pump signal."""
+    sensor = solar_thermal_system.SolarThermalSystem.CollectorSensorTemperatureAtStartOfStepInCelsius
+    warm_on = CollectorRig.charge(900, requested_ratio=1.0, initial_collector_temperature_in_celsius=53.5)
+    warm_off = CollectorRig.charge(900, requested_ratio=0.0, control_signal=0.0, inlet_at_start_of_step_c=55.0, initial_collector_temperature_in_celsius=53.5)
+    assert warm_on[sensor] == warm_off[sensor] == 53.5
+    initial = CollectorRig.charge(900, requested_ratio=0.0, control_signal=0.0, initial_collector_temperature_in_celsius=None)
+    assert initial[sensor] == 20.0

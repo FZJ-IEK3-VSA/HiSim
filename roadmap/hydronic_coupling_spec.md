@@ -468,19 +468,22 @@ hysteresis band was about 12 K of tank temperature at 4 m² and 2 K at 24 m², a
   temperature in the next step and switched off again: about 26 switch-ons a day at 60 s against 2 at 900 s on a
   45 °C tank (probe on the 2021 Aachen weather).
 - **The sensors.** The collector publishes `CollectorSensorTemperatureAtStartOfStepInCelsius`, a start-of-step
-  quantity: after a step its pump stood (it ran a part-load ratio of 0), its stagnation temperature in the step's sun,
-  from `eta_0 G = a_1 (T − T_a) + a_2 (T − T_a)²`; after a step it ran, its outlet with the tank's start-of-step
-  temperature `T0` at the inlet. Whether the pump ran is the collector's saved state.
+  quantity: the temperature the collector starts the step at. The collector has a heat capacity per m²
+  (`heat_capacity_per_area_in_joule_per_m2_kelvin`, 7 kJ/(m² K)), and its temperature at the end of a step is its
+  saved state (`SolarCollectorThermalNode`). While its pump stands it approaches its stagnation temperature, from
+  `eta_0 G = a_1 (T − T_a) + a_2 (T − T_a)²`; while the pump runs, its steady outlet.
 - **The switching.** A pump that stood switches on when the sensor reads more than 7 K above `T0`, a pump that ran
   keeps running while it reads more than 3 K above `T0` (owner, 2026-10-14). The full-tank stop with its restart
   band, the start-of-step decision and the forced-pass rule (`pump_ran_as_reported`) are unchanged. In an unforced
-  pass the controller saves the pump as running only with a part-load ratio above 0, the state the collector
-  reports and a forced pass keeps.
-- **The minimum flow sets the switching.** At 5 kg/(m² h) a collector that stagnated 7 K above the tank lifts the
-  water by 3.3 to 4.3 K once the pump runs (tanks of 20 to 60 °C, air of −5 to 25 °C), above the 3 K switch-off
-  difference. At 10 kg/(m² h) the lift there is about 2 K: the pump switches on and off in alternate steps while the
-  sun stands near the switch-on point, about 7 switch-ons a day at 60 s against 1 at 900 s on a 45 °C tank. The real
-  collector's heat capacity, which keeps its outlet warm for minutes after the pump starts, is not modelled.
+  pass the controller saves the pump as running only with a requested part-load ratio above 0.
+- **The minimum flow sets the switching.** It is 10 kg/(m² h), because the same pump also runs 40 and pumps rarely go
+  below 30 % of full speed (owner, 2026-12-27; 5 before). At 5 kg/(m² h) a collector that stagnated 7 K above the tank
+  lifts the water by 3.3 to 4.3 K once the pump runs (tanks of 20 to 60 °C, air of −5 to 25 °C), above the 3 K
+  switch-off difference. At 10 kg/(m² h) the lift there is about 2 K. Over a year at 900 s, 10 instead of 5 gives
+  3.2 % (gas house) and 4.9 % (heat pump house) more collector heat and 6 to 8 % more pump starts. Before the collector had a heat capacity, the pump then
+  switched on and off in alternate steps while the sun stood near the switch-on point, about 7 switch-ons a day at
+  60 s against 1 at 900 s on a 45 °C tank; the capacity keeps the outlet warm for minutes after the pump starts, and
+  both step lengths give about 0.9.
 
 ### 5.4 District heating substation
 

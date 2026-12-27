@@ -1,7 +1,7 @@
 # Flat-plate solar thermal collectors with their differential-thermostat pump controller, charging a DHW cylinder
 # through its solar coil, the `solar_dhw` circuit. Control is hardcoded here (D21): the Controller starts the solar pump
 # when the collector's sensor reads 7 K above the cylinder's start-of-step temperature and stops it at 3 K. The
-# collector's speed-controlled pump runs 5 to 40 kg/(m² h). The energy manager ranks the pump's electricity
+# collector's speed-controlled pump runs 10 to 40 kg/(m² h). The energy manager ranks the pump's electricity
 # from its own declaration (SOLAR_THERMAL_SYSTEM, weight 4, dispatch {}) and has no modifier for it (rank-only, dry run
 # G18), so the assembly offers no `ems_modifier`.
 #
@@ -77,18 +77,22 @@ tests:
   # energies are those powers x 0.25 h. The new solar pump draws 10 W while it runs (an old one 35 W). The
   # Controller's pump signal is binary; its target and part-load ratio have bounds listed below.
   bounds:
-    - {output: Collector.ThermalPowerOutput, unit: WATT, min: 0, max: 100000}
-      # 100 m² x 1200 W/m² x 0.8 ≈ 96 kW; never negative: the collector clips its efficiency at zero
-    - {output: Collector.ThermalEnergyOutput, unit: WATT_HOUR, min: 0, max: 25000}       # the power band x 0.25 h
-    - {output: Collector.WaterTemperatureOutput, unit: CELSIUS, min: -30, max: 200}       # winter night to stagnation
+    - {output: Collector.ThermalPowerOutput, unit: WATT, min: 0, max: 280000}
+      # 100 m² x 1200 W/m² x 0.8 ≈ 96 kW, and 700 kJ/K that cool from about 205 °C to a cold tank within one step,
+      # about 150 kW; never negative: the pump moves no water while the collector is colder than the inlet
+    - {output: Collector.ThermalEnergyOutput, unit: WATT_HOUR, min: 0, max: 70000}       # the power band x 0.25 h
+    - {output: Collector.WaterTemperatureOutput, unit: CELSIUS, min: -30, max: 250}       # winter night to stagnation
     - {output: Collector.CollectorSensorTemperatureAtStartOfStepInCelsius, unit: CELSIUS, min: -30, max: 250}
       # the stagnation temperature of a standing pump: winter night air to about 205 °C at 1200 W/m² in 40 °C air
     - {output: Collector.ElectricityConsumptionOutput, unit: WATT, min: 0, max: 200}
       # the pump draws 10 W (new) or 35 W (old) while it runs; 200 W is margin
     - {output: Collector.SolarPowerOnCollector, unit: WATT, min: 0, max: 125000}          # 100 m² x 1200 W/m² = 120 kW, with margin
     - {output: Collector.CollectorHeatLoss, unit: WATT, min: -25000, max: 125000}
-      # the incident power minus the heat delivered: at most the incident power; negative when the collector fluid
-      # is colder than its surroundings and gains heat from them
+      # the incident power minus the heat delivered and stored: the optical loss and the heat lost to the air, which a
+      # hot collector loses without sun too; negative when the collector is colder than the air and gains heat from it
+    - {output: Collector.ThermalEnergyIncreaseInCollector, unit: WATT_HOUR, min: -55000, max: 30000}
+      # 700 kJ/K over 100 m²: warming at most by the 120 kW of sunlight x 0.25 h; cooling at most from the sensor's
+      # 250 °C bound to -30 °C, 54 kWh
     - {output: Collector.SolarPumpHeatLoss, unit: WATT, min: 0, max: 200}                 # at most the pump's electricity
     - {output: Controller.TargetTemperatureInCelsius, unit: CELSIUS, min: 40, max: 80}
       # the cylinder temperature above which the Controller stops the pump, its 80 °C maximum storage temperature

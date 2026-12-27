@@ -272,7 +272,7 @@ def test_the_fuel_cell_turns_hydrogen_into_electricity_and_loses_the_rest() -> N
 
 @pytest.mark.parametrize(("gas_type", "fuel_carrier"), [("Hydrogen", lt.EnergyBalanceCarrier.HYDROGEN), ("Methan", lt.EnergyBalanceCarrier.NATURAL_GAS)])
 def test_the_modulating_chp_burns_its_fuel_into_electricity_heat_and_loss(gas_type: str, fuel_carrier: lt.EnergyBalanceCarrier) -> None:
-    """At full load the hydrogen preset burns 7,000 W for 1,200 W of electricity and 2,200 W of heat, losing 3,600 W.
+    """At full load the hydrogen preset burns 7,368 W for 3,000 W of electricity and 4,000 W of heat, losing 368 W.
 
     The fuel port's carrier follows the configured gas, and it sits on the mass flow the CHP draws, ``GasDemandReal`` in
     kg/s. Catches a fuel port of the wrong carrier, a fuel counted by another heating value than the one the CHP
@@ -289,10 +289,10 @@ def test_the_modulating_chp_burns_its_fuel_into_electricity_heat_and_loss(gas_ty
         CHP.ConversionLossInWatt: (lt.EnergyRole.LOSS, fuel_carrier),
     }
     values = step.run({CHP.ControlSignal: 1.0, CHP.MassflowInputTemperature: 40.0}, timestep=100)
-    assert values[CHP.ElectricityOutput] == pytest.approx(1200.0, rel=1e-12)
-    assert values[CHP.ThermalOutputPower] == pytest.approx(2200.0, rel=1e-9)
-    assert values[CHP.GasDemandReal] * EnergyPort.lower_heating_value_in_joule_per_kg(fuel_carrier) == pytest.approx(7000.0, rel=1e-9)
-    assert values[CHP.ConversionLossInWatt] == pytest.approx(3600.0, rel=1e-9)
+    assert values[CHP.ElectricityOutput] == pytest.approx(3000.0, rel=1e-12)
+    assert values[CHP.ThermalOutputPower] == pytest.approx(4000.0, rel=1e-9)
+    assert values[CHP.GasDemandReal] * EnergyPort.lower_heating_value_in_joule_per_kg(fuel_carrier) == pytest.approx(7000.0 / 0.95, rel=1e-9)
+    assert values[CHP.ConversionLossInWatt] == pytest.approx(7000.0 / 0.95 - 7000.0, rel=1e-9)
     assert step.residual_in_watt(values) == pytest.approx(0.0, abs=1e-6)
 
 

@@ -435,7 +435,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):
   T_dd (`design_day_supply_temperature_in_celsius`) against the generator's reachable supply
   (`maximal_supply_temperature_in_celsius`), which is the heat pump's resolved
-  `maximal_space_heating_supply_temperature_in_celsius` (75 °C by default for a new or unstated R290 unit;
+  `maximal_space_heating_supply_temperature_in_celsius` (75 °C by default for a planned unit
+  and for an existing one without an `installation_year`;
   for an existing heat pump whose `installation_year` is stated, the translator infers `refrigerant` —
   `R410A` → 55 °C before 2019, `R32` → 60 °C for 2019–2022, `R290` → 75 °C from 2023 on — and the resolved
   limit follows it) or the boiler's

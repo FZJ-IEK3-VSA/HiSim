@@ -198,14 +198,14 @@ class NegativeDemandError(HydronicsError):
     """
 
 
-@dataclass(frozen=True)
-class ValveDraw:
+class ValveDraw(NamedTuple):
 
     """What a thermostatic tap valve lets out of a tank for one hot-water demand.
 
     ``hot_water_kg_per_s`` is the tank water the valve lets out, which the same mass of mains water refills;
     ``unmet_fraction`` is the share of the demand's heat the valve cannot deliver because the tank is too cold. A
-    value object, so the flow and the fraction cannot be swapped by position.
+    tank builds one or more of these in every pass of every step, so the type is a named tuple, which is cheap to
+    build; it is built with keywords, so the flow and the fraction are not swapped.
     """
 
     #: The tank water the valve lets out, in kg/s, between 0 and the demand.
@@ -240,21 +240,24 @@ def mixing_valve_draw(*, t_tank_c: float, t_warm_c: float, t_cold_c: float, dema
 
     Raises:
         ValveTemperatureOrderError: If ``t_warm_c <= t_cold_c``.
-        NegativeDemandError: If ``demand_kg_per_s`` is negative.
+        NegativeDemandError: If ``demand_kg_per_s`` is negative or NaN.
+        HydronicsError: If ``t_tank_c`` is NaN, which would otherwise read as a cold tank that delivers nothing.
     """
     if t_warm_c <= t_cold_c:
         raise ValveTemperatureOrderError(
             f"A mixing valve's warm temperature must be above its cold one, got t_warm_c={t_warm_c!r}, "
             f"t_cold_c={t_cold_c!r}."
         )
-    if demand_kg_per_s < 0.0:
+    if not demand_kg_per_s >= 0.0:
         raise NegativeDemandError(f"demand_kg_per_s must be >= 0, got {demand_kg_per_s!r}.")
     span = t_warm_c - t_cold_c
     if t_tank_c > t_warm_c:
         return ValveDraw(hot_water_kg_per_s=demand_kg_per_s * span / (t_tank_c - t_cold_c), unmet_fraction=0.0)
     if t_tank_c > t_cold_c:
         return ValveDraw(hot_water_kg_per_s=demand_kg_per_s, unmet_fraction=(t_warm_c - t_tank_c) / span)
-    return ValveDraw(hot_water_kg_per_s=0.0, unmet_fraction=1.0)
+    if t_tank_c <= t_cold_c:
+        return ValveDraw(hot_water_kg_per_s=0.0, unmet_fraction=1.0)
+    raise HydronicsError(f"The tank temperature a mixing valve sees must be a number, got {t_tank_c!r}.")
 
 
 def circuit_power_w(*, mass_flow_kg_per_s: float, t_supply_c: float, t_return_c: float) -> float:

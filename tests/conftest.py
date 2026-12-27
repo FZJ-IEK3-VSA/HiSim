@@ -21,7 +21,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional, Set
+from typing import TYPE_CHECKING, Optional, Set
 
 import pytest
 
@@ -30,6 +30,9 @@ from hisim.result_path_provider import ResultPathProvider
 from tests import ci_split
 from tests.job_markers import JobMarkerCheck
 from tests.lpg_session import LpgSession
+
+if TYPE_CHECKING:
+    from hisim.component_system import SimulationHooks
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 
@@ -349,7 +352,7 @@ def _record_result_dir(request: pytest.FixtureRequest) -> Iterator[None]:
     window.last_test = request.node.nodeid
 
 
-def _default_simulator_hooks() -> object:
+def _default_simulator_hooks() -> "SimulationHooks":
     """Return the default setup-rule hooks for direct-``Simulator`` tests without importing rules at startup."""
     from hisim.setup_rules.hooks import RuleHooks  # pylint: disable=import-outside-toplevel
 

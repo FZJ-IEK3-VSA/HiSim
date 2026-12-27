@@ -344,7 +344,7 @@ class TwinEquipment:
             return (self.component_class, *self.additional_component_classes)
 
         def all_measure_ids(self) -> Tuple[str, ...]:
-            """Return every measure that replaces the equipment, the one that comes first in a package first."""
+            """Return every measure that replaces the equipment. The first one a package has buys it, wherever it stands in the package."""
             return self.additional_measure_ids if self.measure_id is None else (*self.additional_measure_ids, self.measure_id)
 
         def replacing_measure(self, measure_ids: Collection[str]) -> Optional[str]:
@@ -367,7 +367,8 @@ class TwinEquipment:
         Equipment(component_class=EnergyManagement.COMPONENT_CLASS, measure_id=EnergyManagement.MEASURE, dated_by=None),
     )
 
-    #: Why a measure buys nothing when another one of the package buys the same equipment, by (that measure, the other one).
+    #: Why a measure buys nothing when another one of the package buys the same equipment, by (that measure, the other one). Every
+    #: two measures of one row need an entry.
     SUPERSEDED_MEASURE_NOTES: ClassVar[Dict[Tuple[str, str], str]] = {
         ("hot_water_system", "solar_thermal_system"): (
             "the package also carries solar_thermal_system, which installs the bivalent stratified "

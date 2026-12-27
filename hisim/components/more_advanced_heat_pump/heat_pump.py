@@ -15,7 +15,7 @@ the system (:class:`PositionHotWaterStorageInSystemSetup`).
 """
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import Enum, unique
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
@@ -622,9 +622,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     own. A hot-water charge that follows a cycling step finds the compressor standing still with the probability of that
     step's idle share, 1 less its running share (:class:`CompressorRunningTime`): the heat pump adds up these shares and
     counts a start in ``CounterOnOff`` whenever they reach a whole number. For example, eight charges after steps with an
-    idle share of 0.25 add two starts. Space heating within an hour after hot water gives no share
-    (:attr:`LONGEST_PAUSE_OF_A_HOT_WATER_CHARGE_IN_SECONDS`): there it is the pause of a charge, which goes on as
-    soon as space heating asks for no more heat, so the compressor runs through. The starts KPIs read
+    idle share of 0.25 add two starts. Space heating within two hours after hot water gives no share
+    (:attr:`LONGEST_PAUSE_OF_A_HOT_WATER_CHARGE_IN_SECONDS`): the heat pump takes it for the pause of a charge, which
+    goes on as soon as space heating asks for no more heat, so the compressor runs through. The starts KPIs read
     ``CounterOnOff`` (:meth:`heat_pump_starts`, :meth:`space_heating_starts`), and the heating-time KPI counts such a
     step at its running share (:meth:`CompressorRunningTime.heating_time_in_hours`). The heat pump publishes its
     minimum thermal output (``ThermalPowerAtMinimumLoadSpaceHeatingInWatt``) for its controller's estimate.
@@ -2125,8 +2125,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         derivation equates, and it follows the weather and the SCOP calibration. For example, a start of a compressor
         whose full load draws 1,237 W (t_start_loss 60 s) owes 74,220 J, 20.6 Wh, at any step length. Above the
         part-load threshold the starts inside and right after a cycling step are estimates, whose fractional counts
-        accumulate into whole starts (:meth:`switch_counters`). :class:`StartUpLossLedger` books the energy, never
-        above full load.
+        accumulate into whole starts before :meth:`switch_counters` adds them. :class:`StartUpLossLedger` books the
+        energy, never above full load.
 
         The existing start-up ramp is a different effect and stays: it withholds heat and electricity in the first
         minutes of a run at the law's COP, so it delays heat without losing any. This term is electricity with no
@@ -3348,9 +3348,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: The temperature difference across the source circuit of a brine or water source machine, in K.
     PRIMARY_SIDE_TEMPERATURE_DIFFERENCE_IN_KELVIN: ClassVar[float] = 5.0
 
-    #: How long after hot water the estimate of starts takes space heating for the pause of the same charge, in s: 1 h.
-    #: The hot-water controller pauses a charge for 15 min by default, real ones for 30 min; two charges mostly lie further apart.
-    LONGEST_PAUSE_OF_A_HOT_WATER_CHARGE_IN_SECONDS: ClassVar[int] = 3600
+    #: How long after hot water the estimate of starts takes space heating for the pause of the same charge, in s: 2 h.
+    #: The hot-water controller pauses a charge for 15 min by default, and 120 min is the longest pause the controllers
+    #: allow that :class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit` names with a range of their own.
+    #: A longer pause counts as the time between two charges, and a new charge within 2 h as the old one going on.
+    LONGEST_PAUSE_OF_A_HOT_WATER_CHARGE_IN_SECONDS: ClassVar[int] = 7200
 
     def publish_operation(
         self,
@@ -3395,7 +3397,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 changes for it.
             defrost_state: The ice and the running event at the end of the step.
         """
-        idle_share = self.state.idle_share_before_hot_water if published.on_off == 2 else 0.0
+        # a hot-water step at a ratio of 0 runs nothing, so it starts nothing either
+        charges_hot_water = published.on_off == 2 and operation.compressor_running_share > 0.0
+        idle_share = self.state.idle_share_before_hot_water if charges_hot_water else 0.0
         hot_water_starts, hot_water_start_fraction = divmod(self.state.hot_water_start_fraction + idle_share, 1.0)
         counters = self.switch_counters(
             on_off=published.on_off, control_on_off=control.on_off, state=self.state, commanded_starts=commanded_starts,
@@ -3524,9 +3528,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.state.time_on_cooling = control.timers.time_on_cooling_in_seconds
         self.state.time_off = control.timers.time_off_in_seconds
         self.state.on_off_previous = control.on_off
-        self.state.time_since_hot_water_in_seconds = (
-            0 if published.on_off == 2 else self.state.time_since_hot_water_in_seconds + seconds_per_timestep
-        )
+        time_since_hot_water_in_seconds = self.state.time_since_hot_water_in_seconds + seconds_per_timestep
+        self.state.time_since_hot_water_in_seconds = 0 if charges_hot_water else time_since_hot_water_in_seconds
         is_no_pause = self.state.time_since_hot_water_in_seconds > self.LONGEST_PAUSE_OF_A_HOT_WATER_CHARGE_IN_SECONDS
         may_cycle = published.on_off == 1 and is_no_pause and self.my_simulation_parameters.runs_part_load()
         self.state.idle_share_before_hot_water = 1.0 - operation.compressor_running_share if may_cycle else 0.0
@@ -3980,10 +3983,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         The counter grows by every start into space heating, hot water or cooling the heat pump counts from its own
         on/off state and, above the part-load threshold, by two estimates: the starts its space-heating controller
-        commands for the cycles inside a step, and the starts of hot-water charges that follow such a step
-        (:meth:`switch_counters`). The starts of the period are the counter's growth from the first step to the last, so
-        a start in the first step, which has no idle step before it, is not counted. For example, the counter 1, 1, 2, 2,
-        4 holds three starts.
+        commands for the cycles inside a step, and the starts of hot-water charges that follow such a step more than
+        two hours after the last hot water (:meth:`switch_counters`). The starts of the period are the counter's growth from the
+        first step to the last, so a start in the first step, which has no idle step before it, is not counted. For
+        example, the counter 1, 1, 2, 2, 4 holds three starts.
 
         Args:
             counter_on_off: The published ``CounterOnOff`` per step.
@@ -4154,11 +4157,12 @@ class MoreAdvancedHeatPumpHPLibState:
     #: how likely a hot-water charge that follows has to start it. 0 at and below the part-load threshold, after a
     #: step in any other mode and in the pause of a charge.
     idle_share_before_hot_water: float = 0.0
-    #: How long ago the last hot-water step ended, in s; from the start of the run before the first one.
-    time_since_hot_water_in_seconds: int = 0
+    #: How long ago the last step that charged hot water ended, in s. A run begins beyond the longest pause, since no
+    #: charge is under way.
+    time_since_hot_water_in_seconds: int = MoreAdvancedHeatPumpHPLib.LONGEST_PAUSE_OF_A_HOT_WATER_CHARGE_IN_SECONDS
     #: The fraction of a start the estimated hot-water starts carry on, from 0 to below 1.
     hot_water_start_fraction: float = 0.0
 
     def self_copy(self) -> "MoreAdvancedHeatPumpHPLibState":
         """Return a copy of the state with every field; a field that is an object itself is immutable and shared."""
-        return replace(self)
+        return MoreAdvancedHeatPumpHPLibState(**vars(self))  # runs in every pass; dataclasses.replace takes three times as long

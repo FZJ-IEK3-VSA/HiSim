@@ -92,8 +92,8 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
         measured_drift=0.1042,
         reason=(
             "Owner decisions of 2026-11-26 (roadmap/heat_pump_modulation_spec.md D13): the yearly starts are an "
-            "order-of-magnitude figure, so the 900 s hysteresis-cycle estimate and the start-up loss that follows "
-            "the starts are held to within 25 % of the 60 s count; the full-year golden space-heating starts "
+            "order-of-magnitude figure, so the 900 s estimate (hysteresis cycles, and hot-water charges after them) "
+            "and the start-up loss that follows the starts are held to within 25 % of the 60 s count; the full-year golden space-heating starts "
             "measure +10.4 % at 900 s and the live four-week start-up loss stays inside the same band."
         ),
     ),

@@ -13,6 +13,7 @@ problem of a file at once.
 
 from __future__ import annotations
 
+import datetime
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from hisim.energy_system.assemblies.model import (
@@ -252,11 +253,11 @@ class AssemblyReader:
 
     @classmethod
     def tests(cls, raw: Any, location: str) -> TestContract:
-        """Reads the test contract (§9.4): ``bounds``, ``monotone``, ``expect`` (at the defaults)."""
+        """Reads the test contract (§9.4): ``day``, ``partners``, ``bounds``, ``monotone``, ``expect`` (at the defaults)."""
         block = RawDocument.mapping(raw, location)
         ImportsReader.check_keys(block, location, TestContract.KEYS, "a test contract")
         entries: Dict[str, List[Mapping[str, Any]]] = {}
-        for key in TestContract.KEYS:
+        for key in TestContract.ENTRY_KEYS:
             items = block.get(key) or []
             if not isinstance(items, list):
                 raise RawDocument.malformed(f"{location}.{key}", items, "a list")
@@ -298,7 +299,37 @@ class AssemblyReader:
             ImportsReader.check_keys(item, where, ("kpi", "member", "min", "max"), "an expect entry")
             strings = cls._strings(item, where, "kpi", "member", required=("kpi",))
             expect.append(ExpectDeclaration.model_validate({**cls._band(item, where), **strings}))
-        return TestContract(bounds=tuple(bounds), monotone=tuple(monotone), expect=tuple(expect))
+        return TestContract(
+            day=cls.day(block["day"], f"{location}.day") if "day" in block else TestContract.DEFAULT_DAY,
+            partners=RawDocument.string_tuple(block.get("partners"), f"{location}.partners", required=False),
+            bounds=tuple(bounds),
+            monotone=tuple(monotone),
+            expect=tuple(expect),
+        )
+
+    @staticmethod
+    def day(value: Any, location: str) -> datetime.date:
+        """Read a day written as year, month and day, such as ``2021-07-05``, with or without quotation marks.
+
+        Args:
+            value: What the file holds; YAML reads the form without quotation marks as a date already.
+            location: The key path, for the message.
+
+        Returns:
+            The day.
+
+        Raises:
+            EnergySystemFormatError: If the value is no such day: another form, a time of day, or a day the calendar lacks.
+        """
+        # A datetime is a date too, but its text carries the time of day and is refused.
+        text = value.isoformat() if isinstance(value, datetime.date) else value
+        try:
+            day = datetime.datetime.strptime(text, "%Y-%m-%d").date()
+        except (TypeError, ValueError):
+            day = None
+        if day is None or day.isoformat() != text:
+            raise RawDocument.malformed(location, value, "a day of the calendar written as YYYY-MM-DD, such as 2021-07-05")
+        return day
 
     @classmethod
     def _band(cls, item: Mapping[str, Any], location: str) -> Dict[str, Optional[float]]:

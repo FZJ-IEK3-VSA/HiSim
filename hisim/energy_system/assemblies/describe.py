@@ -70,6 +70,8 @@ class AssemblyDescription:
             f"\ntest contract: {len(tests.bounds)} bounds, {len(tests.monotone)} monotone, {len(tests.expect)} expect",
             stream=out,
         )
+        beside = f", beside {', '.join(tests.partners)}" if tests.partners else ""
+        log.console(f"  day       {tests.day.isoformat()}{beside}", stream=out)
         for bounds in tests.bounds:
             subject = bounds.output or f"{bounds.kpi} of {bounds.member or 'the building (derived)'}"
             unit = f" [{bounds.unit}]" if bounds.unit else ""

@@ -288,7 +288,7 @@ unstatement; one stating two is refused, `EF-77`), `all_or_none_of` constraints 
 or none, as the battery's `capacity_in_kwh` and `power_in_watt`; an import stating some members and
 leaving others at `AUTO` or `none` is refused, `EF-77`, and nothing is filled in for it),
 internal variants a parameter selects (`selected_by`, `when:`), an interface of ports, and its test contract (`tests:` with `bounds`, `monotone` and `expect` at the
-defaults). A file imports assemblies under `imports:`, once or as named
+defaults, and optionally the `day` and further `partners` of its runs). A file imports assemblies under `imports:`, once or as named
 instances:
 
 ```yaml
@@ -419,6 +419,8 @@ runs it; nothing is written per assembly in Python:
 
 ```yaml
 tests:
+  day: "2021-03-15"    # optional: the day every run simulates; 2021-01-01 without it
+  partners: [HeatPump] # optional: partners of test_partners.yaml that join besides those the ports need
   bounds:     # an output in its unit, or a KPI of a member (without a member: the derived KPI of that name)
     - {output: PVSystem.ElectricityOutput, unit: WATT, min: 0, max: 20000}
     - {kpi: PV production, member: PVSystem, min: 0}
@@ -439,7 +441,8 @@ constraint unstated holds the others at their companion values — and runs each
 sample once in isolation: the assembly as one import beside a test partner for every active port whose
 binding changes what the assembly computes (optional ports included; a providing port gets none, except
 a consumer for a fuel it provides), and beside the provider of every sizing fact its members read from
-the site without a fact port (the engine's bare-fact rule, as in the importing system, D29), one day at 900 s, the energy balance and `i_doublecheck` on. One
+the site without a fact port (the engine's bare-fact rule, as in the importing system, D29), one day at 900 s (`day`, written as
+YYYY-MM-DD, or 1 January 2021), the energy balance and `i_doublecheck` on. One
 test per check kind reads that run: the run raised nothing (a failure names the innermost raising
 `file.py:line`), the balance closed, every result column is finite, the member contract holds (every
 energy or temperature output of a member has a `bounds` entry in its unit, every KPI named is one the
@@ -451,7 +454,9 @@ point set, within the golden gate's tolerance; an int parameter takes the neares
 so its sweep yields up to four distinct values across the range. An entry with `applies_when` (a
 conjunctive `{parameter: [values]}`, like a port's `required_when`; `none` and `AUTO` name an unstated
 parameter) sweeps only from the bases that meet it; from any other base its test is skipped, naming the
-unmet condition: the heat pumps sweep the W35 SCOP with `applies_when: {scop_en14825_w55: [none]}`. A failure is named by assembly,
+unmet condition: the heat pumps sweep the W35 SCOP with `applies_when: {scop_en14825_w55: [none]}`. An `increasing` or
+`decreasing` entry whose KPI stays the same from every deterministic sample fails, as it tests nothing: name a day or
+partners with which the parameter moves the KPI. A failure is named by assembly,
 sample, check and subject:
 `pv/array sample s003 bounds PVSystem.ElectricityOutput [WATT] in [-100, 33000]: …`. A run's directory (under pytest's `tmp_path`) holds its `isolation.energy_system.yaml` and
 parameters while its sample's checks run, and is deleted with the run once they are done.
@@ -492,7 +497,8 @@ real one cannot show (§9.3).
 `heating/hydrogen_boiler` (one assembly per fuel and boiler type, D21's amendment), `heating/district_heating`,
 `heating/electric_resistive`, `heating/solar_thermal` (the collectors and their pump controller, charging a
 cylinder's solar coil),
-`dhw/indirect_cylinder`, `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
+`dhw/indirect_cylinder` (one water temperature), `dhw/stratified_cylinder` (ten water layers, in the houses with a collector),
+`pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its

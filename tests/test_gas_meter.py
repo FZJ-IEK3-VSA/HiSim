@@ -459,6 +459,16 @@ def test_the_meter_passes_out_what_a_producer_gives_beyond_the_consumption() -> 
 
 
 @pytest.mark.base
+def test_hydrogen_out_of_an_lpg_tank_is_refused() -> None:
+    """A tank of liquefied petroleum gas holds no hydrogen, whose kilowatt hours would be billed as another gas."""
+    config = gas_meter.GasMeterConfig.preset_standard("GasMeter")
+    config.gas_loadtype = lt.LoadTypes.GREEN_HYDROGEN
+    config.gas_supply = lt.GasSupply.LPG_TANK
+    with pytest.raises(ValueError, match="cannot come from an LPG tank"):
+        gas_meter.GasMeter(my_simulation_parameters=SimulationParameters.one_day_only(2021, 900), config=config)
+
+
+@pytest.mark.base
 def test_a_mass_flow_fed_without_its_tag_is_refused() -> None:
     """A kg/s feed tagged only as consumption would be summed as watt-hours: the meter refuses it at its first step."""
     fixture = MassFlowFixtures([lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED])

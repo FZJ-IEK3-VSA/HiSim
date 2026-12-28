@@ -16,6 +16,7 @@ import json
 import os
 from typing import Any, Dict, Optional
 
+from hisim import log
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
 from hisim.contracts.port_energies import PortEnergies
@@ -813,6 +814,7 @@ def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimelin
                     payer=Actor(row["payer"]),
                     subsidy_scheme_id=row.get("subsidy_scheme_id") or None,
                     provenance_ids=provenance,
+                    heat_cost_share=float(row["heat_cost_share"]) if row.get("heat_cost_share") else None,
                 )
             )
     return timelines
@@ -907,6 +909,15 @@ def result_from_json(
         The reconstructed result, equivalent to what the evaluator produced.
     """
     co2 = raw.get("lifecycle_co2", {})
+    heat_cost_npv = UncertainValue.optional_from_json(raw.get("heat_cost_npv_in_euro"))
+    levelized_cost_of_heat = UncertainValue.optional_from_json(raw.get("levelized_cost_of_heat_in_euro_per_kwh"))
+    if heat_cost_npv is None and levelized_cost_of_heat is not None:
+        # An older file divided the whole net present value, windows and appliances included, by the heat.
+        log.warning(
+            f"The stored results of perspective {raw['perspective']!r} state a cost per kWh of heat that is not made of heat "
+            "costs alone, so it is left out. Evaluate the run again to get the levelized cost of heat."
+        )
+        levelized_cost_of_heat = None
     equivalent_annual_cost = UncertainValue.from_json(raw["equivalent_annual_cost_in_euro"])
     # Older files have no monthly equivalent; it is the annuity over the months the aggregation divides by, so
     # it is derived rather than missing.
@@ -936,11 +947,8 @@ def result_from_json(
             UncertainValue.from_json(value) for value in raw["annual_cost_series_nominal_in_euro"]
         ],
         monthly_cost_year1_in_euro=UncertainValue.optional_from_json(raw.get("monthly_cost_year1_in_euro")),
-        levelized_cost_of_heat_in_euro_per_kwh=UncertainValue.optional_from_json(
-            raw.get("levelized_cost_of_heat_in_euro_per_kwh")
-        ),
-        heat_cost_npv_in_euro=UncertainValue.optional_from_json(raw.get("heat_cost_npv_in_euro")),
-        heat_cost_subjects=tuple(str(subject) for subject in raw.get("heat_cost_subjects", ())),
+        levelized_cost_of_heat_in_euro_per_kwh=levelized_cost_of_heat,
+        heat_cost_npv_in_euro=heat_cost_npv,
         heat_subjects=frozenset(str(subject) for subject in raw.get("heat_subjects", ())),
         timeline=timeline if timeline is not None else CashFlowTimeline(),
         lifecycle_co2_result=LifecycleCo2Result(

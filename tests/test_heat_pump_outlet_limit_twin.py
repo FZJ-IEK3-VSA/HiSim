@@ -17,10 +17,11 @@ import yaml
 
 from hisim.calculation_scope import CalculationScope
 from hisim.components.building.building import Building
-from hisim.components.heat_distribution_system import EmitterDesign, HeatDistribution
+from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.room_thermostat import RoomThermostat
 from hisim.energy_system.executor import SimulationParametersReader
+from hisim.subcomponents.emitters import EmitterDesign
 from tests.test_energy_balance_generators import ConfigOverrideExecutor
 
 

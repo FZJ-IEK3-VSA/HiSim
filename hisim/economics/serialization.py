@@ -224,6 +224,9 @@ def inputs_to_json(inputs: EvaluationInputs) -> dict:
 def inputs_from_json(raw: Mapping[str, Any], source: str = SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME) -> EvaluationInputs:
     """Deserialize `EvaluationInputs` from the payload of an ``economic_inputs.json``.
 
+    ``simulated_period_fraction`` is the only trace of the run's length. A run of more than a year has to be refused when
+    its file is written: here, energy of two years stored with a fraction of 1.0 reads as that of one.
+
     Args:
         raw: The parsed payload, with or without the country and the price basis year `write_inputs` adds.
         source: The file, for the error messages.

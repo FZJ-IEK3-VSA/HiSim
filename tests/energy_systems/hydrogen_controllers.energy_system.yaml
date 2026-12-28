@@ -1,11 +1,13 @@
 # yaml-language-server: $schema=../../hisim/energy_system_v3.schema.json
-# Hand-written test fixture of tests/test_explicit_state_controllers.py: the three hydrogen controllers that no recorded
-# energy system names. The PtX controller splits a wind profile; the same profile, scaled down, is the demand the XtP
-# controller passes on to the L1 controller of a fuel cell. No device is needed, because none of the three reads one.
+# Hand-written test fixture of tests/test_explicit_state_controllers.py: the controllers that no recorded energy system
+# names. The PtX controller splits a wind profile; the same profile, scaled down, is the demand the XtP controller passes
+# on to the L1 controller of a fuel cell. The fuel cell's minimum output lies above its standby load, so the 15 January at
+# 900 s takes it through every phase. Beside them the example controller switches at random fill levels. No device is
+# needed, because none of the controllers reads one.
 schema_version: 6
 name: hydrogen_controllers
 setup_kind: demo
-description: The PtX controller on a wind profile, and a fuel cell controller behind the XtP controller.
+description: The PtX controller on a wind profile, a fuel cell controller behind the XtP controller, and the example controller.
 components:
   Wind:
     class: hisim.components.csvloader.CSVLoader
@@ -48,6 +50,20 @@ components:
   FuelCellController:
     class: hisim.components.controller_l1_fuel_cell.FuelCellController
     preset: pem
+    config:
+      min_output: 40.0
     inputs:
       - input: DemandProfile
         from: XtPController.DemandToSystem
+  FillLevel:
+    class: hisim.components.random_numbers.RandomNumbers
+    config:
+      minimum: 0.0
+      maximum: 1.1
+      seed: 1
+  ExampleController:
+    class: hisim.components.controller_l1_example_controller.SimpleController
+    preset: standard
+    inputs:
+      - input: FillLevelPercent
+        from: FillLevel.RandomNumbers

@@ -3,7 +3,8 @@
 import pytest
 
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from tests.test_heat_pump_defrost import SteadyAir
 from tests.test_heat_pump_flow_booking import SingleStep
 

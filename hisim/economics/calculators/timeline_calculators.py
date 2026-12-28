@@ -19,7 +19,7 @@ from hisim.economics.actors import ModernizationLevyBasis, ModernizationLevySubj
 from hisim.economics.calculators.co2 import accumulate_embodied_co2, accumulate_operational_emissions, build_co2_damage_entries, finalize_total_co2
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, resolve_device, resolve_replaced_asset
 from hisim.economics.calculators.energy import EnergyFlowResult, build_energy_flows
-from hisim.economics.calculators.escalation import EscalationRecords, RecordedRate, escalation_factor, resolve_investment_escalation_rate
+from hisim.economics.calculators.escalation import EscalationRecords, RecordedRate, resolve_investment_escalation_rate
 from hisim.economics.calculators.financing_application import LoanTermRecords, build_financing_flows, compute_year0_net_investment
 from hisim.economics.calculators.investment import InvestmentSchedule, build_investment_schedule
 from hisim.economics.calculators.maintenance import build_maintenance_entries
@@ -438,6 +438,7 @@ class ReplacedAssetCalculator:
             price_basis_year=context.price_basis_year,
             ledger=build.ledger,
             ageing_reference_year=context.ageing_reference_year,
+            stage_start=context.stage_start,
         )
         build.record_sunk_cost(subject, replaced_outcome.sunk_cost, replaced_outcome.sunk_cost_provenance_ids)
         credit_entry = replaced_outcome.credit_entry
@@ -449,14 +450,8 @@ class ReplacedAssetCalculator:
         ).rate
         like_for_like = replaced_outcome.credit_basis_kind == AnywayBasisKinds.LIKE_FOR_LIKE
         credit_factor = build.level.add_credit(subject, like_for_like=like_for_like, replaced_rate=replaced_rate)
-        # An avoided replacement escalates at the old asset's rate up to the stage's year; a share of the measure's cost
-        # is booked at the measure's price level. Both are 1.0 for a stage of year 0.
-        stage_start = context.stage_start
-        stage_level = escalation_factor(replaced_rate, stage_start.from_year) if like_for_like else stage_start.price_level(subject)
         # The avoided maintenance share is a deduction of the law, not a flow of the plan, so it is recorded either way.
-        build.record_avoided_maintenance(
-            subject, replaced_outcome.credit_amount.scale(credit_factor).scale(stage_level), credit_entry.provenance_ids
-        )
+        build.record_avoided_maintenance(subject, replaced_outcome.credit_amount.scale(credit_factor), credit_entry.provenance_ids)
         if not context.book_anyway_credit:
             return ()
         build.record_anyway_credit(

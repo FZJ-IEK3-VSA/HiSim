@@ -125,7 +125,7 @@ tests:
     - {output: Boiler.OperatingTimeInSeconds, unit: SECONDS, min: 0, max: 3600}
       # active burner operating time in the step, in s
     - {output: Boiler.NumberOfStarts, unit: ANY, min: 0, max: 10}
-      # burner starts in the step (exact off-to-on at <= 600 s, estimated above 600 s)
+      # burner starts in the step (off-to-on changes; an estimate, maybe a fraction, in steps above the part-load threshold)
     - {output: Buffer.WaterTemperatureToHeatDistribution, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureToHeatGenerator, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureToSecondaryHeatGenerator, unit: CELSIUS, min: 0, max: 100}

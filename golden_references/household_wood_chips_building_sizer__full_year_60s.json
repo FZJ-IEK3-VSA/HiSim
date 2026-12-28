@@ -231,7 +231,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 1684.572592086572
+    "value": 1671.6883342184472
   },
   "BUI1.Building.Solar energy gains (Building)": {
     "building": "BUI1",
@@ -628,14 +628,6 @@
     "tag": "General",
     "unit": "%",
     "value": 99.48644779389508
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 91.37819185532614
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -1073,6 +1065,36 @@
     "tag": "Wood Chip Boiler",
     "unit": "kWh",
     "value": 12915.0
+  },
+  "BUI1.Wood Chip Boiler.Number of starts (ConventionalWoodChipBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalWoodChipBoiler",
+      "name": "ConventionalWoodChipBoiler",
+      "path": []
+    },
+    "tag": "Wood Chip Boiler",
+    "unit": "-",
+    "value": 2059.0
+  },
+  "BUI1.Wood Chip Boiler.Operating hours (ConventionalWoodChipBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalWoodChipBoiler",
+      "name": "ConventionalWoodChipBoiler",
+      "path": []
+    },
+    "tag": "Wood Chip Boiler",
+    "unit": "h",
+    "value": 2071.1
   },
   "BUI1.Wood Chip Boiler.Thermal energy delivered for domestic hot water (ConventionalWoodChipBoiler)": {
     "building": "BUI1",

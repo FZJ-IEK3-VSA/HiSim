@@ -80,7 +80,7 @@ a mirrored Python module marks its twin stale (§4.4) and queues a re-conversion
 
 **D6 — A throwaway conversion of the heat pump by the local DeepSeek agents tests the process first** (owner,
 2026-11-25). The heat pump is the largest and most-changed twin, so it tests the agents on the hardest case; it is
-thrown away because the hydronic epic (`hisim-hydronics-fxix`) is still rewriting it. Consequence: the pilot runs
+thrown away because the hydronic epic (`hisim-hydronics-fxix`, closed on 2026-12-26) was still rewriting it. Consequence: the pilot runs
 the Rust heat pump inside the Python loop (§4.3, mixed mode) so D3's acceptance applies to it alone.
 
 **D7 — "The same results" is the goldens' own tolerance, rel 1e-9 and abs 1e-12, for the pilot** (owner,
@@ -331,7 +331,7 @@ local agents. Nothing is blocked (D8).
   test that runs real setups restores the variables the suite started with (`tests/test_rust_loop.py`). The suite's
   stray-file guard runs `git status`, so a container that runs the test suite needs the checkout's `.git`.
 - **Order**: the engine and the shared kernels first, one at a time; the components after them, in parallel up to
-  the eight sessions. The components of the hydronic chain wait for `hisim-hydronics-fxix` (§8, risks).
+  the eight sessions. The components of the hydronic chain waited for `hisim-hydronics-fxix`, closed on 2026-12-26 (§8, risks).
 - **The trace recorder** (Python, at the one choke point `ComponentWrapper.calculate_component`, off by default)
   is the agents' debugging tool: the goldens say *that* a run differs, the first diverging trace record says
   *where*. It also answers M5 and M6 of the simulator spec. What exists today is narrower: the post-processing
@@ -599,14 +599,14 @@ The time outside the loop, and why 2 s needs a run without Python, is §4.8.
   much as on a known one, the recommendation is to measure a cold run next and count it, unless the backend
   pre-warms the caches. Bead hisim-renovisor-rust-engine-4fhq.8 (`owner-decision`).
 
-Risks, not questions: the hydronic epic is rewriting exactly the components that hold about 60 % of the loop
-(`hisim-hydronics-fxix`, "Live RenoVisor results are wrong until this lands"), 75 commits on them since
-2026-09-01, so the production twins of the hydronic chain start after it lands or are re-converted repeatedly;
+Risks, not questions: the hydronic epic (`hisim-hydronics-fxix`) rewrote exactly the components that hold about 60 % of
+the loop, 75 commits on them from 2026-09-01 to the writing of this spec. It was closed on 2026-12-26, so the production
+twins of the hydronic chain no longer wait for it; the hot-water epic `hisim-dhw-cleanup-m4k8` still changes the boiler,
+district heating, the electric heater and the hot-water cylinders, whose twins would be converted again after it;
 the local agents' tool-call reliability under Pi has not been measured (the GLM deployment showed silent
-tool-call corruption until 2026-09-25); and the iteration count may change with the hydronic work in either
-direction, which moves §1's budget. With D14, the risk of the hydronic epic grows: whole components mean more Rust to
-re-convert per Python change, so the order of §4.8 puts the components of the hydronic chain after it lands where it
-can.
+tool-call corruption until 2026-09-25); and the iteration count may change with the hot-water work in either
+direction, which moves §1's budget. With D14 this risk grows: whole components mean more Rust to re-convert per Python
+change, so the order of §4.8 puts the components the hot-water epic changes after it where it can.
 
 ## 9. Beads
 

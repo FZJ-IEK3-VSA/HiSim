@@ -53,8 +53,8 @@ class Fit:
 
     #: The rating point of the target: 2 °C outdoor air, 84 % relative humidity, W35 outlet.
     OUTDOOR_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 2.0
-    RELATIVE_HUMIDITY_IN_PERCENT: ClassVar[float] = 84.0
-    PRESSURE_IN_PASCAL: ClassVar[float] = 101325.0
+    RELATIVE_HUMIDITY_IN_PERCENT: ClassVar[float] = AirSourceDefrost.DESIGN_RELATIVE_HUMIDITY_IN_PERCENT
+    PRESSURE_IN_PASCAL: ClassVar[float] = AirSourceDefrost.STANDARD_ATMOSPHERIC_PRESSURE_IN_PASCAL
     OUTLET_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 35.0
 
     #: The machine the target is measured on: an 8 kW air/water unit sized at -7 °C. The constants do not depend on

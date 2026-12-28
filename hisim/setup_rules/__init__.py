@@ -39,5 +39,5 @@ the order a calculation meets them:
 The registry refuses a setup that declares no kind, runs every applicable rule of the stage, logs the faults of the
 rules that only log, and raises one ``SetupRuleViolation`` with every fault of the enforced rules, in code order,
 and every rule it skipped. ``inventory.py`` lists every check HiSim applies, those that live here and those that
-stay elsewhere. The package imports no component and writes no file.
+stay elsewhere, from the records in ``document_records.py``, ``system_records.py`` and ``gate_records.py``. The package imports no component and writes no file.
 """

@@ -337,9 +337,9 @@ def test_the_distribution_loop_may_cool_exactly_where_the_configuration_enables_
 @pytest.mark.parametrize(
     ("heating_system", "design_supply_and_return_in_celsius", "source"),
     [
-        (HeatDistributionSystemType.FLOORHEATING, (35.0, 28.0), "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"),
-        (HeatDistributionSystemType.RADIATOR, (55.0, 45.0), "EmitterDesign.at(RADIATOR, 55.0, 45.0)"),
-        (HeatDistributionSystemType.RADIATOR, (70.0, 55.0), "EmitterDesign.at(RADIATOR, 70.0, 55.0)"),
+        (HeatDistributionSystemType.FLOORHEATING, (35.0, 28.0), "FLOORHEATING design point 35.0/28.0 °C"),
+        (HeatDistributionSystemType.RADIATOR, (55.0, 45.0), "RADIATOR design point 55.0/45.0 °C"),
+        (HeatDistributionSystemType.RADIATOR, (70.0, 55.0), "RADIATOR design point 70.0/55.0 °C"),
     ],
 )
 def test_the_distribution_loop_declares_the_configured_emitter_design_supply(
@@ -357,7 +357,7 @@ def test_the_distribution_loop_declares_the_configured_emitter_design_supply(
     ).hds
     design_supply_in_celsius, design_return_in_celsius = design_supply_and_return_in_celsius
     design = EmitterDesign.at(
-        heating_system,
+        heat_distribution_system_type=heating_system,
         maximal_supply_temperature_in_celsius=design_supply_in_celsius,
         maximal_return_temperature_in_celsius=design_return_in_celsius,
     )

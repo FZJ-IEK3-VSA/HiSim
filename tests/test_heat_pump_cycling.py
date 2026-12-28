@@ -20,6 +20,7 @@ from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, 
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from tests.test_heat_pump_flow_booking import SingleStep
 
 pytestmark = pytest.mark.base
@@ -41,24 +42,27 @@ class TestTheEnergiesByMode:
     @pytest.mark.parametrize(
         ("mode", "expected"),
         [
-            (1, StartUpLossEnergyByMode(15.0, 20.0, 30.0)),
-            (2, StartUpLossEnergyByMode(10.0, 25.0, 30.0)),
-            (-1, StartUpLossEnergyByMode(10.0, 20.0, 35.0)),
+            (HeatPumpMode.SPACE_HEATING, StartUpLossEnergyByMode(15.0, 20.0, 30.0)),
+            (HeatPumpMode.DHW, StartUpLossEnergyByMode(10.0, 25.0, 30.0)),
+            (HeatPumpMode.COOLING, StartUpLossEnergyByMode(10.0, 20.0, 35.0)),
         ],
     )
-    def test_an_energy_adds_to_its_modes_share(self, mode: float, expected: StartUpLossEnergyByMode) -> None:
+    def test_an_energy_adds_to_its_modes_share(self, mode: HeatPumpMode, expected: StartUpLossEnergyByMode) -> None:
         """10, 20 and 30 J of space heating, hot water and cooling plus 5 J of one mode add the 5 J there alone."""
         energies = StartUpLossEnergyByMode(10.0, 20.0, 30.0)
         assert energies.plus(mode=mode, energy_in_joule=5.0) == expected
         assert expected.total_in_joule == pytest.approx(65.0)
 
     def test_nothing_added_needs_no_mode(self) -> None:
-        """An off step adds 0 J under mode 0, and the energies stay as they are."""
+        """An off step adds 0 J under the off mode, and the energies stay as they are."""
         energies = StartUpLossEnergyByMode(10.0, 20.0, 30.0)
-        assert energies.plus(mode=0, energy_in_joule=0.0) is energies
+        assert energies.plus(mode=HeatPumpMode.OFF, energy_in_joule=0.0) is energies
 
-    @pytest.mark.parametrize(("mode", "energy", "message"), [(0, 5.0, "space heating"), (1, -1.0, "0 J or more"), (1, math.nan, "0 J or more")])
-    def test_an_energy_of_no_compressor_mode_or_below_zero_is_refused(self, mode: float, energy: float, message: str) -> None:
+    @pytest.mark.parametrize(
+        ("mode", "energy", "message"),
+        [(HeatPumpMode.OFF, 5.0, "space heating"), (HeatPumpMode.DHW, -1.0, "0 J or more"), (HeatPumpMode.DHW, math.nan, "0 J or more")],
+    )
+    def test_an_energy_of_no_compressor_mode_or_below_zero_is_refused(self, mode: HeatPumpMode, energy: float, message: str) -> None:
         """Energy under the off mode, a negative or a NaN energy would corrupt the run's split by mode."""
         with pytest.raises(ValueError, match=message):
             StartUpLossEnergyByMode().plus(mode=mode, energy_in_joule=energy)

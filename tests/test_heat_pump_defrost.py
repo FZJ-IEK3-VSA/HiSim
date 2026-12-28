@@ -18,9 +18,10 @@ from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, HeatSourceType
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir, DefrostContribution, DefrostState, FrostConditions, operation_with_defrost
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpOperation, HeatPumpStepConditions, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions, OperatingTrack
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication
 from hisim.config import ComponentID, SizingContext
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.simulationparameters import SimulationParameters
 from scripts.fit_heat_pump_defrost import Fit, duty_for_cop_ratio, fit, seasonal_share
 from tests import functions_for_testing as fft
@@ -798,8 +799,8 @@ class TestTheMachine:
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
         steady.values[MoreAdvancedHeatPumpHPLib.OnOffSwitchSH] = 0.0
         steady.publish_values()
-        steady.heat_pump.state.control = OperatingTrack.idle(3600)
-        steady.heat_pump.state.published = OperatingTrack.idle(0)
+        steady.heat_pump.state.control = OperatingTrack(HeatPumpMode.OFF, 3600)
+        steady.heat_pump.state.published = OperatingTrack.idle()
         steady.heat_pump.state.defrost = DefrostState(1.2, 60.0, 5e5)
         outputs = steady.step()
         assert outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] == 0.0
@@ -810,8 +811,8 @@ class TestTheMachine:
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0, outdoor_temperature_in_celsius=6.0)
         steady.values[MoreAdvancedHeatPumpHPLib.OnOffSwitchSH] = 0.0
         steady.publish_values()
-        steady.heat_pump.state.control = OperatingTrack.idle(3600)
-        steady.heat_pump.state.published = OperatingTrack.idle(0)
+        steady.heat_pump.state.control = OperatingTrack(HeatPumpMode.OFF, 3600)
+        steady.heat_pump.state.published = OperatingTrack.idle()
         steady.heat_pump.state.defrost = DefrostState(2.1, 180.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
         outputs = steady.step()
         assert outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] == 0.0

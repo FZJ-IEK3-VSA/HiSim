@@ -36,6 +36,7 @@ from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
+from tests.economics.synthetic_stages import StageReports
 
 pytestmark = pytest.mark.base
 
@@ -266,6 +267,7 @@ class TestSchemaVersionAndIntegrityRefusals:
         stage = tmp_path / "stage"
         stage.mkdir()
         write_inputs(_sample_inputs(), str(stage))
+        StageReports.write(stage)
         (stage / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(json.dumps({"greenfield_gross": {}}), encoding="utf-8")
         assert main(["staged", "--stage", f"{stage}:0:today", "--out", str(tmp_path / "plan" / "economics_result.json")]) == 2
         problems = json.loads((tmp_path / "plan" / "problems.json").read_text(encoding="utf-8"))["problems"]

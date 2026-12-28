@@ -381,7 +381,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 0.14564763074707407
+    "value": 0.14593713992816792
   },
   "BUI1.Electricity Meter.Mean power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -396,7 +396,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 4.488728090804773
+    "value": 4.487996400594384
   },
   "BUI1.Electricity Meter.Min power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -441,7 +441,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 24.468801965508444
+    "value": 24.51743950793221
   },
   "BUI1.Electricity Meter.Total energy to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -456,7 +456,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 754.1063192552018
+    "value": 753.9833952998565
   },
   "BUI1.General.Grid injection of electricity": {
     "building": "BUI1",
@@ -464,7 +464,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 754.1063192552018
+    "value": 753.9833952998566
   },
   "BUI1.General.PV production": {
     "building": "BUI1",
@@ -480,7 +480,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 24.468801965508444
+    "value": 24.51743950793221
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -496,7 +496,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 1009.266158894299
+    "value": 1007.1129711981384
   },
   "BUI1.General.Ratio between Windturbine production and total consumption": {
     "building": "BUI1",
@@ -512,7 +512,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 1009.266158894299
+    "value": 1007.1129711981384
   },
   "BUI1.General.Relative electricity demand from grid": {
     "building": "BUI1",
@@ -520,7 +520,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 30.492748863254505
+    "value": 30.48817730508983
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -528,7 +528,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 55.775855789813654
+    "value": 55.89877974515892
   },
   "BUI1.General.Self-consumption rate according to solar htw berlin": {
     "building": "BUI1",
@@ -536,7 +536,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 6.8869099121379636
+    "value": 6.902087916930879
   },
   "BUI1.General.Self-consumption rate of electricity": {
     "building": "BUI1",
@@ -544,7 +544,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 6.886909912137957
+    "value": 6.902087916930869
   },
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
@@ -552,7 +552,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 69.5072511367455
+    "value": 69.51182269491017
   },
   "BUI1.General.Self-sufficiency rate of electricity": {
     "building": "BUI1",
@@ -560,7 +560,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 69.50725113674551
+    "value": 69.51182269491017
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -568,7 +568,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 80.2446577553221
+    "value": 80.41621925309113
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",
@@ -892,7 +892,7 @@
     },
     "tag": "Heat Pump For Domestic Hot Water",
     "unit": "kWh",
-    "value": 15.661647273634143
+    "value": 15.833208771403177
   },
   "BUI1.Heat Pump For Domestic Hot Water.Heating output energy of DHW heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -997,7 +997,7 @@
     },
     "tag": "Heat Pump For SH and DHW",
     "unit": "kWh",
-    "value": 0.3524153964466451
+    "value": 0.52397689421568
   },
   "BUI1.Heat Pump For Space Heating.Cooling hours of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",

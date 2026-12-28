@@ -381,7 +381,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 0.3879683163592537
+    "value": 0.3879693084227458
   },
   "BUI1.Electricity Meter.Mean power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -441,7 +441,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 65.17867714835462
+    "value": 65.1788438150213
   },
   "BUI1.Electricity Meter.Total energy to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -660,7 +660,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 68.17867714835462
+    "value": 68.1788438150213
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -748,7 +748,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 65.17867714835462
+    "value": 65.1788438150213
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",
@@ -1132,7 +1132,7 @@
     },
     "tag": "Solar Thermal",
     "unit": "-",
-    "value": 24.0
+    "value": 22.0
   },
   "BUI1.Solar Thermal.Operating hours (SolarThermalSystem)": {
     "building": "BUI1",
@@ -1162,7 +1162,7 @@
     },
     "tag": "Solar Thermal",
     "unit": "kWh",
-    "value": 68.1
+    "value": 68.0
   },
   "BUI1.Solar Thermal.Total consumption (energy) (SolarThermalSystem)": {
     "building": "BUI1",
@@ -1192,7 +1192,7 @@
     },
     "tag": "Solar Thermal",
     "unit": "kWh",
-    "value": 68.1
+    "value": 68.0
   },
   "BUI1.Storage For Domestic Hot Water.Standby heat loss of DHW storage (DHWStorage)": {
     "building": "BUI1",

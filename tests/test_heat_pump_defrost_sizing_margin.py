@@ -21,7 +21,7 @@ from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost
 from hisim.components.more_advanced_heat_pump.defrost_sizing import DefrostSizing
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
-from hisim.config import ConfigurationRefusedError, SizingContext, concrete
+from hisim.config import ConfigurationRefusedError, OwnFields, SizingContext, concrete
 from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.energy_system.audit import build_audit
 from hisim.energy_system.executor import build_energy_system
@@ -147,6 +147,23 @@ class TestDefrostSizingMarginFormula:
         """Catches a rated power sized for SCOPs the heat pump itself refuses when it is built."""
         with pytest.raises(error, match=message):
             margin(w35=w35, w55=w55)
+
+    def test_a_refused_machine_is_named(self) -> None:
+        """Catches a refusal that leaves open which heat pump of the system it is about: the power is sized before the machine is built."""
+        config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("AtticHeatPump")
+        config.compressor_control = CompressorControl.INVERTER
+        config.standardized_scop_en14825_w35, config.standardized_scop_en14825_w55 = 3.0, 4.0
+        config.heating_reference_temperature_in_celsius = -7.0
+        with pytest.raises(ConfigurationRefusedError, match="^AtticHeatPump: the W55 SCOP 4.0 is above the W35 SCOP 3.0"):
+            DefrostSizing.rated_power_in_watt(heating_load_in_watt=8000.0, own=OwnFields(config, ()))
+
+    def test_the_rated_power_is_the_load_times_the_margin(self) -> None:
+        """At -3 °C and 45 °C water without a stated SCOP, 9,059 W cover a load of 9,059 W * 0.9059 = 8,206.5 W."""
+        config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("AtticHeatPump")
+        config.compressor_control = CompressorControl.INVERTER
+        config.heating_reference_temperature_in_celsius, config.flow_temperature_in_celsius = -3.0, 45.0
+        power_in_watt = DefrostSizing.rated_power_in_watt(heating_load_in_watt=8206.5, own=OwnFields(config, ()))
+        assert power_in_watt == pytest.approx(9059.0, rel=1e-4)
 
     def test_a_brine_machine_gets_none(self) -> None:
         """Its source does not frost, however cold the design temperature is, and its other values are not read."""

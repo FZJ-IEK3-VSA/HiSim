@@ -132,7 +132,9 @@ def test_a_burner_cycles_at_its_minimal_power_when_the_part_load_ratio_lies_belo
     burner = generic_boiler.BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(
+            efficiency_at_full_load=0.877, efficiency_at_part_load=0.978, condensing_gain_per_kelvin=0.0030
+        ),
     )
     assert burner.part_load_power_in_watt(commanded_power_in_watt=20000.0, part_load_ratio=0.25) == 5000.0
     assert burner.part_load_power_in_watt(commanded_power_in_watt=20000.0, part_load_ratio=0.05) == 2000.0

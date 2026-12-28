@@ -835,6 +835,7 @@ def test_a_schema_of_two_classes_carries_one_conditional_branch_each() -> None:
     assert len(entry["allOf"]) == 2
     assert entry["properties"]["class"]["enum"] == [
         "hisim.components.generic_boiler.GenericBoiler",
+        "hisim.components.generic_boiler.boiler.GenericBoiler",
         "hisim.components.weather.Weather",
     ]
     assert entry["allOf"][0]["then"]["properties"]["constructor"] is False

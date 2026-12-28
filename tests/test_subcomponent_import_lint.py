@@ -178,7 +178,7 @@ class SubcomponentLayering:
     def users_of(cls, module: str) -> List[str]:
         """Return the files under ``hisim/`` outside the package that import a subcomponent module, sorted.
 
-        For example, ``hisim.subcomponents.pumps`` is used by ``hisim/components/generic_boiler.py``, among others.
+        For example, ``hisim.subcomponents.pumps`` is used by ``hisim/components/generic_boiler/boiler.py``, among others.
 
         Args:
             module: The dotted name of a module of the package.

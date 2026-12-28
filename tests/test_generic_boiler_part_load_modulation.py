@@ -5,8 +5,9 @@ from typing import Callable
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components import generic_boiler, generic_boiler_burner
+from hisim.components import generic_boiler
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
+from hisim.components.generic_boiler.burner import BurnerModulation, CombustionEfficiencyCurve
 from hisim.config import DisplayConfig, SizingContext
 from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
@@ -129,10 +130,10 @@ def test_a_burner_cycles_at_its_minimal_power_when_the_part_load_ratio_lies_belo
     is the curve's at 2 kW, which the curve keeps at its 30 % value; the step's heat is still the ratio's share and
     its fuel the heat over that efficiency, 952 W / 0.963.
     """
-    burner = generic_boiler.BurnerModulation(
+    burner = BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+        efficiency_curve=CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
     )
     assert burner.part_load_power_in_watt(commanded_power_in_watt=20000.0, part_load_ratio=0.25) == 5000.0
     assert burner.part_load_power_in_watt(commanded_power_in_watt=20000.0, part_load_ratio=0.05) == 2000.0

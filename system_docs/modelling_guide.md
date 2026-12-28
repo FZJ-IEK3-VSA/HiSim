@@ -163,7 +163,7 @@ The rule, generalised from RenoVisor's "fail loudly, except for what is written 
   configured minimum run time shorter than one step, a feature not modelled -- is stated in the component's
   docstring and logged once with `log.warning` when it takes effect; a missing feature also has a bead.
   Example: the boiler warns that a minimum time of its burner shorter than one step has no effect at that resolution
-  (`GenericBoiler`, `hisim/components/generic_boiler.py`). RenoVisor's version of the rule is
+  (`GenericBoiler`, `hisim/components/generic_boiler/boiler.py`). RenoVisor's version of the rule is
   `hisim/renovisor/not_implemented_yet.yaml`, kept honest by `tests/renovisor/test_capabilities.py`.
 - **No silent clamp of an input or a result to make the numbers plausible**: a temperature forced into a range, a
   negative power set to 0, a fallback value when a lookup fails. A value outside its plausible range means that the

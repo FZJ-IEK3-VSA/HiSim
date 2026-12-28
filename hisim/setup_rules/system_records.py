@@ -409,8 +409,9 @@ class SystemRecords:
                 "controller reads it, because occupants leave the windows shut beside a cooling device only outside it"
             ),
             lives=(
-                "hisim/components/generic_boiler.py, generic_district_heating.py, generic_electric_heating.py, more_advanced_heat_pump/controller_space_heating.py, "
-                "heating_curve.py:HeatingCurveController.is_heating_season, weather/calculation.py:calculate_previous_three_days_average_outside_temperature, "
+                "hisim/components/generic_boiler/boiler.py, generic_district_heating.py, generic_electric_heating.py, "
+                "more_advanced_heat_pump/controller_space_heating.py, heating_curve.py:HeatingCurveController.is_heating_season, "
+                "weather/calculation.py:calculate_previous_three_days_average_outside_temperature, "
                 "building/building.py:Building.__init__, window_controller.py:WindowController.__init__"
             ),
             note="a process-heat boiler has no season; a commercial building has one",
@@ -450,7 +451,7 @@ class SystemRecords:
         RuleRecord(
             rule_id="house.per_apartment_sizing_laws", nature=RuleNature.RESIDENTIAL, when="build", enforcement="E",
             checks="per-apartment sizing laws: DHW tank 250 l per apartment; collector 4 m² per apartment; boiler floor 2,500 W per apartment",
-            lives="hisim/components/simple_water_storage.py:SimpleDHWStorageConfig.VOLUME_LAW; solar_thermal_system.py; generic_boiler.py",
+            lives="hisim/components/simple_water_storage.py:SimpleDHWStorageConfig.VOLUME_LAW; solar_thermal_system.py; generic_boiler/boiler.py",
             note="commercial laws per use",
         ),
         RuleRecord(

@@ -19,15 +19,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import hydronics, loadtypes as lt, log
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
-from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-import
-    BoilerEfficiencySources,
-    BoilerFiring,
-    BoilerType,
-    BurnerModulation,
-    BurnerState,
-    BurnerTimes,
-    InstallationYearBands,  # noqa: F401
-)
+from hisim.components.generic_boiler.burner import BoilerEfficiencySources, BoilerFiring, BoilerType, BurnerModulation, BurnerState, BurnerTimes
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Self, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, StatisticTag

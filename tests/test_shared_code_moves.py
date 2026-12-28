@@ -5,7 +5,7 @@ types live in :mod:`hisim.components.shared`. No old component module exposes th
 old standalone ``lpg_car_information`` and ``lpg_local_time`` modules are removed. The LPG helpers that moved on to
 :mod:`hisim.lpg` and the subcomponents of the dual-circuit generators that moved to :mod:`hisim.subcomponents` left
 nothing behind either, nor did ``PhysicsConfig``, which lives in :mod:`hisim.physics_constants`, nor the energy ports,
-which live in :mod:`hisim.contracts.energy_ports`.
+which live in :mod:`hisim.contracts.energy_ports`, nor the boiler's burner, which lives in :mod:`hisim.components.generic_boiler.burner`.
 """
 
 import importlib
@@ -45,6 +45,7 @@ def test_old_component_modules_no_longer_expose_moved_names(module: object, name
         "hisim.lpg.duplicate_seeding",
         "hisim.components.dual_circuit_system",
         "hisim.energy_port",
+        "hisim.components.generic_boiler_burner",
     ],
 )
 def test_old_shared_helper_modules_are_removed(module_name: str) -> None:

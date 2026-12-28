@@ -182,7 +182,7 @@ class ComponentSweep:
 
         A class is counted in the module that defines it, not in a module that imports it. For example,
         ``classes_defined_in_components(ConfigBase)`` returns ``GenericBoilerConfig`` once, from
-        ``hisim.components.generic_boiler``.
+        ``hisim.components.generic_boiler.boiler``.
 
         Args:
             base: The base class, ``ConfigBase`` or ``Component``.

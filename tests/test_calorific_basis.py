@@ -12,8 +12,8 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components import generic_boiler
-from hisim.components.generic_boiler import BoilerEfficiencySources, BoilerType, BurnerModulation, GenericBoilerConfig
-from hisim.components.generic_boiler_burner import CombustionEfficiencyCurve
+from hisim.components.generic_boiler import BoilerType, GenericBoilerConfig
+from hisim.components.generic_boiler.burner import BoilerEfficiencySources, BurnerModulation, CombustionEfficiencyCurve
 from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 

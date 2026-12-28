@@ -1,4 +1,4 @@
-"""The minimum firing time and minimum pause of gas, oil and hydrogen burners (:class:`hisim.components.generic_boiler_burner.BurnerTimes`).
+"""The minimum firing time and minimum pause of gas, oil and hydrogen burners (:class:`hisim.components.generic_boiler.burner.BurnerTimes`).
 
 The boiler keeps the times, its controller has none: the controller asks for heat as the stores need it. The times of
 the pellet and wood-chip burners are tested in ``test_generic_boiler.py``.
@@ -8,9 +8,9 @@ from typing import Callable, Dict, List
 
 import pytest
 
-from hisim import loadtypes as lt
-from hisim.components import generic_boiler
-from hisim.components.generic_boiler import BurnerTimes, GenericBoiler, GenericBoilerConfig, GenericBoilerController, GenericBoilerControllerConfig
+from hisim import loadtypes as lt, log
+from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig, GenericBoilerController, GenericBoilerControllerConfig
+from hisim.components.generic_boiler.burner import BurnerTimes
 from hisim.config import SizingContext
 from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
@@ -73,7 +73,7 @@ def test_at_coarse_steps_a_gas_burner_lights_and_stops_as_asked_and_the_boiler_s
 ) -> None:
     """Catches a 10-minute pause stretched to a whole step of 15 or 60 minutes, and one dropped without a warning."""
     warnings: List[str] = []
-    monkeypatch.setattr(generic_boiler.log, "warning", warnings.append)
+    monkeypatch.setattr(log, "warning", warnings.append)
     commands = [BurnerSequence.ASK_TO_BURN, BurnerSequence.ASK_TO_STOP] * 2 + [BurnerSequence.ASK_TO_BURN]
 
     _, fuel_in_watt, _, _ = BurnerSequence.fuel_burnt_per_step(GenericBoilerConfig.preset_condensing_gas, seconds_per_timestep, commands)

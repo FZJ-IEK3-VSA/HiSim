@@ -52,7 +52,7 @@ class SubcomponentCensus:
     def subcomponent_classes(cls) -> List[Type[Subcomponent]]:
         """Return every subclass of :class:`Subcomponent`, after importing every module of ``hisim.components``.
 
-        For example, the list holds ``BurnerModulation`` from ``hisim.components.generic_boiler``. Importing every module
+        For example, the list holds ``BurnerModulation`` from ``hisim.components.generic_boiler.burner``. Importing every module
         first makes the list complete: a class is a subclass only once its module has run.
 
         Returns:

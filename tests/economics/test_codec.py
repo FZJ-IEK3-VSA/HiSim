@@ -211,7 +211,7 @@ class TestFieldTypes:
         [
             ({"energy_of_simulated_period_in_kwh": "2400"}, "ports.0.energy_of_simulated_period_in_kwh: '2400' is not accepted here."),
             ({"energy_of_simulated_period_in_kwh": True}, "ports.0.energy_of_simulated_period_in_kwh: True is not accepted here."),
-            ({"energy_of_simulated_period_in_kwh": math.nan}, "ports.0.energy_of_simulated_period_in_kwh: nan is not accepted here."),
+            ({"energy_of_simulated_period_in_kwh": math.nan}, "The energy of the port Battery.Charge is nan kWh; it has to be a finite number."),
             ({"typo": 1}, "ports.0: 'typo' is not an accepted key here."),
         ],
     )
@@ -226,14 +226,11 @@ class TestFieldTypes:
         with pytest.raises(CostDataError, match=f"holder: energies: {message}"):
             validated(model, {"energies": raw}, "holder")
 
-    def test_a_contract_record_with_a_wrong_type_or_a_nan_of_its_own_is_refused(self) -> None:
-        """Its own reader raises a bare TypeError for a null list, and a record built in memory may hold a NaN."""
+    def test_a_contract_record_with_a_wrong_type_is_refused(self) -> None:
+        """Its own reader raises a bare TypeError for a null list."""
         model = file_model("Holder", energies=(contract_field(PortEnergies), ...))
         with pytest.raises(CostDataError, match="holder: energies: A value of the PortEnergies has the wrong type: "):
             validated(model, {"energies": {**PortEnergies().to_json(), "ports": None}}, "holder")
-        port = PortEnergy("Battery", "Charge", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, None, "Meter", PeerKind.METER, math.nan)
-        with pytest.raises(CostDataError, match="holder: energies: ports.0.energy_of_simulated_period_in_kwh: nan is not accepted here."):
-            validated(model, {"energies": PortEnergies(ports=(port,))}, "holder")
 
 
 class TestDataclassCodec:

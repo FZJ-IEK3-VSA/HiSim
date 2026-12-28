@@ -41,7 +41,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, effective_price_basis_year
-from hisim.economics.facts import ExistingAsset, InstallationYearOrigin, QuotedPurchase
+from hisim.economics.facts import ExistingAsset, InstallationYearOrigin, QuotedPurchase, StageStart
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective, SubsidyMode
@@ -56,7 +56,7 @@ from hisim.economics.results import (
     VariantComparison,
     compare,
 )
-from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
+from hisim.economics.service_life import ServiceLifeLookup, SubjectLife
 from hisim.economics.staged_charges import StageCharges
 from hisim.economics.staged_kept_layers import KeptLayers
 from hisim.economics.staged_levy import StagedLevy, StagePurchases
@@ -65,6 +65,7 @@ from hisim.economics.staged_parameters import EchoedPrice, EchoOrigin, EnergyEch
 from hisim.economics.staged_register import StagedRegister
 from hisim.economics.staged_shared_purchases import SharedPurchases
 from hisim.economics.staged_side_figures import PlanSideFigures
+from hisim.economics.staged_standing_units import StandingUnits
 from hisim.economics.staged_years import StageYears
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CategorySpecs, CostCategory, StagedSpliceSource
@@ -191,28 +192,6 @@ class _SpliceTerms:
     quoted_by_stage: Tuple[FrozenSet[str], ...] = ()
     financing: Optional[FinancingPlan] = None
     actor_scope: ActorScope = ActorScope.SYSTEM
-
-
-@dataclass(frozen=True)
-class SubjectLife:
-    """The lifetime and age one evaluation priced a cost subject with.
-
-    It lets a reader follow a replacement year in the document. The life is read by the engine's chain
-    (`ServiceLifeLookup.of_subject`); the year is the register entry a kept subject is aged from, or the start of the
-    stage that bought it.
-
-    Attributes:
-        service_life_years: The service life in years.
-        service_life_origin: Where it came from.
-        installation_year: The calendar year the subject counts as installed: a kept asset's register year, or plan
-            year 0 (`StagedEvaluator.plan_year_zero`) plus `from_year` of the buying stage.
-        installation_year_origin: Where that year came from; None for a register entry that does not say.
-    """
-
-    service_life_years: float
-    service_life_origin: LifeOrigin
-    installation_year: int
-    installation_year_origin: Optional[InstallationYearOrigin]
 
 
 class InvestmentOrigin(str, enum.Enum):
@@ -738,13 +717,14 @@ class StagedEvaluator:
                 # The quote is the stage's whole job, so the stage pays all of it; where the stage
                 # enlarges a subject, the quote already names the increment (`_quotes_on_increments`).
                 charged[override.main_subject] = 1.0
-            inputs = self._staged_inputs(ordered, index, charged_by_stage, year_zero)
+            units = StandingUnits.before_stage(per_stage, [item.from_year for item in ordered], charged_by_stage, lives_by_stage, years.installed)
+            inputs = self._staged_inputs(ordered, index, charged_by_stage, year_zero, units)
             inputs, purchases = self._quoted_inputs(inputs, quotes)
             charges = self._stage_charges(ordered, index, charged, evaluator, parameters, quoted_by_stage[index])
-            booked = charges.booked_price_levels(inputs.cost_facts, stage.from_year)
+            start = StageStart(stage.from_year, charges.booked_price_levels(inputs.cost_facts, stage.from_year))
             # A value read from the request points into this stage's request (`ParameterProvenance.request_stage`).
             with ledger.recording_stage(index):
-                per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, booked, stage.from_year))
+                per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, start))
                 lives_by_stage.append(
                     self._subject_lives(inputs, stage.from_year, index, charged, perspective, parameters, price_basis_year, year_zero, ledger)
                 )
@@ -787,8 +767,9 @@ class StagedEvaluator:
     def plan_year_zero(plan_start_year: Optional[int], price_basis_year: int) -> int:
         """Return the calendar year of the plan's year 0.
 
-        It is `plan_start_year` when the plan states one, else the price basis year. Every register asset is aged at
-        it, and a subject a stage buys counts as installed in `plan_year_zero + from_year` (also the published
+        It is `plan_start_year` when the plan states one, else the price basis year. The ages of the house's assets count
+        from it: a kept asset is priced at its age in year 0, one that a stage replaces at the age it has in the stage's
+        year. A subject a stage buys counts as installed in `plan_year_zero + from_year` (also the published
         `installation_year`). Prices are read at the price basis year and escalated from it to this year
         (`YearZeroPriceLevel`), so year 0 is in its own calendar year's money. The stages' simulation year
         and weather year date nothing, which is why `evaluate` refuses a plan that states neither year.
@@ -1580,6 +1561,7 @@ class StagedEvaluator:
         index: int,
         charged_by_stage: List[Dict[str, float]],
         plan_year_zero: int,
+        units: StandingUnits,
     ) -> EvaluationInputs:
         """Return stage `index`'s inputs with the register of every earlier stage's purchases merged in.
 
@@ -1595,6 +1577,7 @@ class StagedEvaluator:
             charged_by_stage: What every earlier stage charged, in stage order (exactly `index` entries).
             plan_year_zero: The calendar year of plan year 0 (`plan_year_zero`), at which the engine ages the register;
                 never the stages' simulation year or weather year.
+            units: The renewals and service lives of the parts in the house just before the stage.
 
         Returns:
             A copy of the stage's inputs with the merged register; the caller's record is not modified.
@@ -1609,6 +1592,7 @@ class StagedEvaluator:
             [*charged_by_stage, self._charged_subjects(stages, index)],
             self._newly_replaced_classes(stages, index),
             plan_year_zero,
+            units,
         )
         return replace(stage.inputs, existing_assets=register)
 
@@ -1708,12 +1692,7 @@ class StagedEvaluator:
         placed = [(owner, entry) for owner, entry in zip(owners, spliced, strict=True) if entry is not None]
         residuals = self._residual_entries(placed, stages, leaving, evaluator, parameters, ledger)
         reserve = replacement_reserve_amount(reserve_flows, parameters)
-        ledger = per_stage[0].ledger
-        discounting = (
-            [EngineDefaults.record(ledger, parameters, param) for param in EngineDefaults.DISCOUNTING_PARAMETERS]
-            if ledger is not None
-            else []
-        )
+        discounting = [EngineDefaults.record(ledger, parameters, param) for param in EngineDefaults.DISCOUNTING_PARAMETERS]
         reserve_ids = ProvenanceLedger.union_of_ids((*reserve_flow_ids, discounting))
         return replace(self._assemble(spliced, owners, residual_slots, residuals, reserve, reserve_ids), modernization_levy=levy.summary)
 
@@ -1750,13 +1729,11 @@ class StagedEvaluator:
         used: Set[str] = set()
         for position, entry in enumerate(spliced):
             if entry is None:
-                subject = next(
-                    (name for name, slot in residual_slots.items() if slot == position), None
-                )
+                subject = next((name for name, slot in residual_slots.items() if slot == position), None)
                 if subject is None or subject in used or subject not in residuals:
                     continue
                 timeline.add(residuals[subject][1])
-                stage_by_entry.append(owners[position])
+                stage_by_entry.append(residuals[subject][0])
                 used.add(subject)
                 continue
             final_entry = replace(entry, amount_in_euro=reserve, provenance_ids=reserve_ids) if entry.category is CostCategory.REPLACEMENT_RESERVE else entry
@@ -2220,23 +2197,32 @@ class StagedEvaluator:
         facts_by_subject = {item.subject: item.facts for stage in stages for item in stage.inputs.cost_facts}
         co2 = PlanSideFigures.splice_co2(per_stage, [stage.from_year for stage in stages], charged_by_stage, years)
         equivalent_heat = PlanSideFigures.equivalent_annual_heat([stage.inputs.annual_heat_demand() for stage in stages], active, parameters)
-        heat_basis = HeatCostBasis.for_staged_plan(
-            equivalent_heat, [stage.inputs.port_energies for stage in stages], active, years.installed,
-            [index for index, stage in enumerate(stages) if stage.from_year <= horizon],
-            {name: base for name in facts_by_subject if (base := IncrementSubjects.base_of(name)) is not None},
+        increment_bases = {name: base for name in facts_by_subject if (base := IncrementSubjects.base_of(name)) is not None}
+        aggregation = aggregate_timeline(
+            timeline=timeline,
+            actor_scope=perspective.actor_scope,
+            facts_by_subject=facts_by_subject,
+            co2_result=co2,
+            parameters=parameters,
+            heat=HeatCostBasis.for_staged_plan(equivalent_heat, [stage.inputs.port_energies for stage in stages], spliced.stage_by_entry, increment_bases),
         )
-        aggregation = aggregate_timeline(timeline, perspective.actor_scope, facts_by_subject, co2, parameters, heat_basis)
         anyway_credits: Dict[str, AnywayCredit] = {key: value for result in per_stage for key, value in result.anyway_credits.items()}
         return LifecycleCostResult(
-            perspective_id=perspective.id, parameters=per_stage[0].parameters,
-            total_npv_in_euro=aggregation.total_npv_in_euro, equivalent_annual_cost_in_euro=aggregation.equivalent_annual_cost_in_euro,
-            monthly_equivalent_cost_in_euro=aggregation.monthly_equivalent_cost_in_euro, npv_by_category=aggregation.npv_by_category,
-            npv_by_component=aggregation.npv_by_component, npv_by_payer=aggregation.npv_by_payer,
-            component_breakdowns=aggregation.component_breakdowns, annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
-            monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro, heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
+            perspective_id=perspective.id,
+            parameters=per_stage[0].parameters,
+            total_npv_in_euro=aggregation.total_npv_in_euro,
+            equivalent_annual_cost_in_euro=aggregation.equivalent_annual_cost_in_euro,
+            monthly_equivalent_cost_in_euro=aggregation.monthly_equivalent_cost_in_euro,
+            npv_by_category=aggregation.npv_by_category,
+            npv_by_component=aggregation.npv_by_component,
+            npv_by_payer=aggregation.npv_by_payer,
+            component_breakdowns=aggregation.component_breakdowns,
+            annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
+            monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
+            heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
             levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-            heat_cost_subjects=aggregation.heat_cost_subjects, heat_subjects=aggregation.heat_subjects,
-            timeline=timeline,
+            heat_subjects=aggregation.heat_subjects,
+            timeline=aggregation.timeline,
             lifecycle_co2_result=co2,
             subsidy_decisions=[decision for result in per_stage for decision in result.subsidy_decisions],
             # Each stage writes off what *it* tears out, and an asset an earlier stage removed is

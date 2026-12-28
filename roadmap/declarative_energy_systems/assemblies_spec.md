@@ -829,9 +829,11 @@ the registered provider of that carrier, its meter (every bought carrier passes 
 `roadmap/complete_energy_sankeys_spec.md`; `carriers_to_meter` in `testing/isolation.py` finds the carriers by
 building the system once without running it, since a component declares its energy ports when it is constructed:
 the residents beside a boiler, a PV array and a battery get the electricity meter); one simulated day at 900 s per step (an assembly declares no resolution), the energy-balance
-check and `i_doublecheck` on. The test partners are data, one `test_partners.yaml` per library: a site entry per partner class, circuit end, carrier,
+check and `i_doublecheck` on. The day is 1 January 2021 unless the test names another day of 2021 under `day`: a solar collector does
+not run on 1 January, and an air conditioner not before summer (owner, 2026-12-27). The test partners are data, one `test_partners.yaml` per library: a site entry per partner class, circuit end, carrier,
 consumer or fact, each naming the partners it requires; a requirement a member of the assembly has the class of is
-met by that member and does not join (D32). The run fails on an exception,
+met by that member and does not join (D32). A test that needs more than its ports ask for names further partners of that
+file under `partners`: the energy manager gets a PV array and a heat pump, without which it has nothing to control. The run fails on an exception,
 a NaN or infinity, an open balance (`EnergyBalanceError`) or a violated declaration below. The declared parameter box
 may contain combinations a member's component refuses at construction (`ConfigurationRefusedError`, such as a heat
 pump's W55 SCOP above its W35 SCOP, both in range); the harness counts such a refusal as handled, not failed, and drops
@@ -842,6 +844,8 @@ redrawn (owner, 2026-10-08).
 
 ```yaml
 tests:
+  day: "2021-03-15"                         # optional: the day every run simulates, 2021-01-01 without it
+  partners: [PVArray]                       # optional: partners of test_partners.yaml besides those the ports need
   bounds:                                   # over every sample; an output or a KPI stays in a physical band
     - {output: Tank.TemperatureMean, unit: CELSIUS, min: 5, max: 95}
     - {kpi: Seasonal performance factor of SH heat pump, member: HeatPump, min: 1.5, max: 7}
@@ -871,6 +875,10 @@ tests:
   physics makes only in part of the box: the heat pumps' W35 SCOP sweep holds where W55 is unstated, because with
   both ratings stated the calibrated COP near the W55 line's outlet temperatures does not move with W35 (the factor
   rises with W35 only below an outlet of about 38.5-39 °C, where the test day charges since #1083).
+  An `increasing` or `decreasing` entry whose KPI is the same at every point from every deterministic base fails, since it
+  would pass with the sign of the physics reversed (owner, 2026-12-26); from single bases a KPI may stay flat. The PR gate
+  sweeps from one base after the other until the KPI moves, in most entries once. An entry of any direction that no
+  deterministic base can test, because a member refuses the points, fails too.
 - `expect` pins the results at the defaults to a band (v1; per preset in the design, D26), like the goldens do
   exactly; a band is wider than a golden and states the modeller's plausibility judgement.
 - **Required (D24):** every parameter has a `default`; every numeric parameter has a `range`; every energy-carrying or
@@ -1370,7 +1378,9 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   stratified); an assembly without the contract is refused by the library test (§9.4). Rejected: a sibling test file
   (drifts) and hand-written Python tests per assembly
   (no generic harness, no `describe`). Amended (owner, 2026-10-19): the nightly tier runs daily at 02:00 UTC in its
-  own workflow, `assemblies-nightly.yml`, instead of as a job of `golden-year.yml` on every PR commit.
+  own workflow, `assemblies-nightly.yml`, instead of as a job of `golden-year.yml` on every PR commit. Amended (owner,
+  2026-12-26 and 2026-12-27): an `increasing` or `decreasing` entry that is flat from every deterministic base fails, and an assembly may
+  name the day of its runs and further test partners (`tests.day`, `tests.partners`).
 
 - **D25 — Buffer or no buffer is a different assembly, and the pump owner follows the circuit (owner, 2026-10-04):**
   `heating/air_source_heat_pump` (buffer inside) and `heating/air_source_heat_pump_direct` (the heat pump feeds the

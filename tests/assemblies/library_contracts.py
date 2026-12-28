@@ -59,12 +59,19 @@ class Case:
 
 @dataclass(frozen=True)
 class Sweep:
-    """One monotone declaration swept from one base sample."""
+    """One monotone declaration swept from one base sample.
+
+    ``other_bases`` belongs to the one sweep of a declaration that runs in the PR tier: the other deterministic samples
+    the declaration applies to. The test sweeps from them until one of them tests the declaration, and fails when none
+    does (:func:`~tests.assemblies.checks.evaluate_declaration`). It is ``None`` for a sweep of the nightly tier, which
+    may be flat or refused.
+    """
 
     library: str
     assembly: str
     declaration: MonotoneDeclaration
     base: Sample
+    other_bases: Optional[Tuple[Sample, ...]] = None
 
 
 @functools.cache
@@ -116,25 +123,25 @@ class ContractLibrary:
                 )
             for index, declaration in enumerate(assembly.model.tests.monotone if assembly.model.tests else ()):
                 # Only the first applicable deterministic sweep of each monotone declaration runs in the PR tier
-                # (proving parameter wiring and physical sign once per declaration); all remaining corner-sample
-                # and hypercube sweeps run in the nightly tier.
+                # (testing the declaration once), followed by the next ones only while none has tested it, as a flat
+                # sweep of a rising KPI; all remaining corner-sample and hypercube sweeps run in the nightly tier.
                 bases = [
                     base
                     for base in deterministic + hypercube
                     if declaration.member in (None,) + members[base.sample_id]
                 ]
-                pr_sweep_assigned = False
-                for base, _ in sweeps(space, bases, declaration):
-                    is_pr_sweep = (
-                        not pr_sweep_assigned
-                        and not base.nightly
-                        and declaration.unmet_condition(base.values, space.declarations) is None
-                    )
-                    if is_pr_sweep:
-                        pr_sweep_assigned = True
+                swept_bases = [base for base, _ in sweeps(space, bases, declaration)]
+                pr_bases = tuple(
+                    base
+                    for base in swept_bases
+                    if not base.nightly and declaration.unmet_condition(base.values, space.declarations) is None
+                )
+                pr_base = pr_bases[0] if pr_bases else None
+                for base in swept_bases:
+                    is_pr_sweep = base is pr_base
                     self.sweeps.append(
                         pytest.param(
-                            Sweep(self.directory, path, declaration, base),
+                            Sweep(self.directory, path, declaration, base, pr_bases[1:] if is_pr_sweep else None),
                             id=f"{path}:{base.sample_id}:monotone[{index}]",
                             marks=[
                                 pytest.mark.assemblies if is_pr_sweep else pytest.mark.nightly,
@@ -334,15 +341,23 @@ def test_expect(case: Case, declaration: ExpectDeclaration, runs: RunCache) -> N
 
 
 def test_monotone(sweep: Sweep, tmp_path: Path) -> None:
-    """One ``monotone`` entry holds over the sweep of its parameter from one base sample, refused points dropped."""
+    """One ``monotone`` entry holds over the sweep of its parameter from one base sample, refused points dropped.
+
+    The PR tier also fails an entry no base tests: an ``increasing`` or ``decreasing`` KPI has to move from one of them,
+    and a ``constant`` one has to be measured.
+    """
     resolver, registry = library_context(sweep.library)
     assembly = resolver.resolve(sweep.assembly, "the assembly test contracts")
 
     def run_point(index: int, values: Mapping[str, Any], label: str) -> IsolationRun:
-        """The isolation run of one sweep point, in its own directory."""
+        """The isolation run of one sweep point, in its own directory, which the run's release deletes."""
         return run_isolation(assembly, values, registry, resolver, tmp_path / f"point{index}", label)
 
+    space = ParameterSpace(assembly.model)
     try:
-        checks.evaluate_monotone(run_point, ParameterSpace(assembly.model), sweep.base, sweep.declaration)
+        if sweep.other_bases is None:
+            checks.evaluate_monotone(run_point, space, sweep.base, sweep.declaration)
+        else:
+            checks.evaluate_declaration(run_point, space, (sweep.base, *sweep.other_bases), sweep.declaration)
     except (checks.SampleRefused, checks.MonotoneNotApplicable) as reason:
         pytest.skip(str(reason))

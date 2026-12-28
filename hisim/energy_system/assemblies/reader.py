@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from pydantic import ValidationError
+
 from hisim.energy_system.assemblies.model import (
     NO_DEFAULT,
     AssemblyFile,
@@ -252,11 +254,11 @@ class AssemblyReader:
 
     @classmethod
     def tests(cls, raw: Any, location: str) -> TestContract:
-        """Reads the test contract (§9.4): ``bounds``, ``monotone``, ``expect`` (at the defaults)."""
+        """Reads the test contract (§9.4): ``day``, ``partners``, ``bounds``, ``monotone``, ``expect`` (at the defaults)."""
         block = RawDocument.mapping(raw, location)
         ImportsReader.check_keys(block, location, TestContract.KEYS, "a test contract")
         entries: Dict[str, List[Mapping[str, Any]]] = {}
-        for key in TestContract.KEYS:
+        for key in TestContract.ENTRY_KEYS:
             items = block.get(key) or []
             if not isinstance(items, list):
                 raise RawDocument.malformed(f"{location}.{key}", items, "a list")
@@ -298,7 +300,15 @@ class AssemblyReader:
             ImportsReader.check_keys(item, where, ("kpi", "member", "min", "max"), "an expect entry")
             strings = cls._strings(item, where, "kpi", "member", required=("kpi",))
             expect.append(ExpectDeclaration.model_validate({**cls._band(item, where), **strings}))
-        return TestContract(bounds=tuple(bounds), monotone=tuple(monotone), expect=tuple(expect))
+        conditions = {key: block[key] for key in ("day", "partners") if key in block}
+        try:
+            return TestContract.model_validate(
+                {**conditions, "bounds": tuple(bounds), "monotone": tuple(monotone), "expect": tuple(expect)}
+            )
+        except ValidationError as problem:
+            # The model holds the rule of both keys; each refuses with the text of what it expects.
+            refused = problem.errors()[0]
+            raise RawDocument.malformed(f"{location}.{refused['loc'][0]}", refused["input"], str(refused["ctx"]["error"])) from problem
 
     @classmethod
     def _band(cls, item: Mapping[str, Any], location: str) -> Dict[str, Optional[float]]:

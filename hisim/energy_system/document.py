@@ -2,17 +2,19 @@
 
 Everything in this module works on plain Python values — dicts, lists, strings — and
 knows nothing about components, groups or presets. It is the layer between the bytes on
-disk and the model: it decides which files may be read at all, parses them under two
+disk and the model: it decides which files may be read at all, parses them under three
 restrictions the plain safe loader does not impose, and offers the handful of typed
 accessors the model builder needs so that "this block must be a mapping" is spelled once
 rather than at every call site.
 
-The two restrictions are deliberate. Duplicate keys are rejected across the whole
+The three restrictions are deliberate. Duplicate keys are rejected across the whole
 document instead of following YAML's last-one-wins rule, because a pasted-twice block
 would otherwise change the simulated system silently. And the YAML 1.1 boolean spellings
 ``yes``, ``no``, ``on``, ``off``, ``y`` and ``n`` are demoted to plain strings, because
 configuration values in this codebase are upper-case enum member names and a member
-called ``ON`` must not arrive as ``True``.
+called ``ON`` must not arrive as ``True``. A date stays the text the file holds, with or without
+quotation marks: YAML 1.1 would make a date object of ``2021-07-05`` and fail without a key path on
+``2021-02-30``, while the JSON schema an editor checks the file against knows only text.
 
 Every rejection raised here carries the dotted key path of the offending value, which the
 model builder extends as it descends, so a message points at one line of a long file
@@ -30,25 +32,27 @@ import yaml
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
 
 
-def _strict_boolean_resolvers() -> Dict[Any, List[Tuple[str, Pattern[str]]]]:
-    """Builds an implicit-resolver table in which only ``true`` and ``false`` are boolean.
+def _strict_resolvers() -> Dict[Any, List[Tuple[str, Pattern[str]]]]:
+    """Builds an implicit-resolver table in which only ``true`` and ``false`` are boolean and a date is text.
 
     PyYAML implements YAML 1.1, which resolves six more spellings to booleans. Dropping
     the boolean resolver from every starting character and putting a strict one back for
     the spellings of ``true`` and ``false`` keeps ordinary flags working while leaving
-    every other bare word a string.
+    every other bare word a string. The resolver of dates and times is dropped without a
+    replacement, so ``2021-07-05`` stays a string too.
 
     The table is rebuilt from the safe loader's own table on each call rather than shared,
     so the loader class below owns a private copy that nothing else can mutate.
 
     Returns:
-        A resolver table shaped like PyYAML's, with the boolean entries restricted.
+        A resolver table shaped like PyYAML's, with the boolean entries restricted and the date entries left out.
     """
     boolean_tag = "tag:yaml.org,2002:bool"
+    dropped_tags = (boolean_tag, "tag:yaml.org,2002:timestamp")
     strict_pattern = re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$")
     table: Dict[Any, List[Tuple[str, Pattern[str]]]] = {}
     for first_character, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items():
-        kept = [(tag, pattern) for tag, pattern in resolvers if tag != boolean_tag]
+        kept = [(tag, pattern) for tag, pattern in resolvers if tag not in dropped_tags]
         if first_character in "tTfF":
             kept.append((boolean_tag, strict_pattern))
         table[first_character] = kept
@@ -56,12 +60,12 @@ def _strict_boolean_resolvers() -> Dict[Any, List[Tuple[str, Pattern[str]]]]:
 
 
 class StrictYamlLoader(yaml.SafeLoader):  # pylint: disable=too-many-ancestors  # PyYAML's own loader stack
-    """The safe YAML loader with YAML 1.1's surprising boolean spellings removed.
+    """The safe YAML loader without YAML 1.1's surprising boolean spellings and without its dates.
 
     Everything else about :class:`yaml.SafeLoader` is kept: no arbitrary Python object is
     ever constructed and no tag outside the core schema is honoured. The only change is
     the implicit-resolver table, which no longer turns ``yes``, ``no``, ``on``, ``off``,
-    ``y`` or ``n`` into booleans.
+    ``y`` or ``n`` into booleans, nor ``2021-07-05`` into a date.
 
     Duplicate keys are not handled here but by :class:`RawDocument`, which walks the
     composed node tree before values are constructed. PyYAML builds mappings bottom-up and
@@ -69,7 +73,7 @@ class StrictYamlLoader(yaml.SafeLoader):  # pylint: disable=too-many-ancestors  
     walk can name it exactly.
     """
 
-    yaml_implicit_resolvers = _strict_boolean_resolvers()
+    yaml_implicit_resolvers = _strict_resolvers()
 
 
 class RawDocument:

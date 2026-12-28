@@ -34,9 +34,13 @@ the occupancy, whose electricity no meter reads, so the system gets the registry
 carrier with no registered provider refuses the build by name, as a port does. The probe build is the one way to
 know the carriers, since a component declares its energy ports when it is constructed.
 
+**The test's own partners.** The test block of an assembly may name further partners under ``partners``
+(:class:`~hisim.energy_system.assemblies.model.TestContract`). Example: the energy manager's ports ask for no producer
+and no heat pump, and its test names a PV array and a heat pump, so that there is a surplus and something to control.
+
 **The run.** One calculation through :func:`~hisim.energy_system.executor.run_energy_system`, the
 entry point every run takes, in a fresh directory the caller names: the system file and its
-simulation parameters (one day at 900 s, the KPIs written as JSON) are written there first, so the
+simulation parameters (the day the test block names, 1 January without one, at 900 s, the KPIs written as JSON) are written there first, so the
 directory reproduces the run until :meth:`IsolationRun.release` deletes it with the run. The
 energy-balance check and every component's ``i_doublecheck`` run in every simulation. A run that
 raises is captured with its error, one finding about the sample the checks report (:mod:`.checks`),
@@ -53,6 +57,7 @@ range, their combination does not exist. The component raises
 
 from __future__ import annotations
 
+import datetime
 import json
 import shutil
 from dataclasses import dataclass, field
@@ -67,7 +72,7 @@ from hisim.component import Component
 from hisim.config import AddressStep, ComponentID, ConfigurationRefusedError
 from hisim.config.contributions import declared_facts_of
 from hisim.contracts.setup_kind import SetupKind
-from hisim.energy_system.assemblies.model import MemberTemplate
+from hisim.energy_system.assemblies.model import MemberTemplate, TestContract
 from hisim.energy_system.assemblies.parameters import select
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
 from hisim.energy_system.bindings import facts_read_by
@@ -81,16 +86,28 @@ from tests.assemblies.partners import ServedKey, TestPartner, TestPartnerRegistr
 #: The import key of the assembly under test in its isolation system.
 SUBJECT = "subject"
 
-#: The simulation parameters of every isolation run: one day at 900 s (an assembly declares no
-#: resolution), errors-only logging, and the KPIs the declarations are read from.
-SIMULATION_PARAMETERS: Mapping[str, Any] = {
-    "start_date": "2021-01-01T00:00:00",
-    "end_date": "2021-01-02T00:00:00",
-    "seconds_per_timestep": 900,
-    "country": "DE",
-    "logging_level": 1,
-    "post_processing_options": ["COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"],
-}
+
+def one_day(day: datetime.date) -> Dict[str, Any]:
+    """The simulation parameters of an isolation run on one day, from midnight to midnight.
+
+    The run has steps of 900 s (an assembly declares no resolution), errors-only logging, and the KPIs the declarations
+    are read from.
+
+    Args:
+        day: The day, :attr:`~hisim.energy_system.assemblies.model.TestContract.day` of the assembly.
+    """
+    return {
+        "start_date": f"{day.isoformat()}T00:00:00",
+        "end_date": f"{(day + datetime.timedelta(days=1)).isoformat()}T00:00:00",
+        "seconds_per_timestep": 900,
+        "country": "DE",
+        "logging_level": 1,
+        "post_processing_options": ["COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"],
+    }
+
+
+#: The simulation parameters of an isolation run whose assembly names no day.
+SIMULATION_PARAMETERS: Mapping[str, Any] = one_day(TestContract.DEFAULT_DAY)
 
 
 def partners_needed(  # pylint: disable=too-many-return-statements  # one return per kind of port
@@ -336,6 +353,11 @@ def isolation_document(
                 and not port.many
             ):
                 verbs["bind" if state == PortState.REQUIRED else "optional-bind"][name] = partner.name
+    # The partners the assembly's test names stand beside those its ports need (TestContract.partners).
+    for name in model.tests.partners if model.tests else ():
+        partner = registry.named(name, assembly.path)
+        if partner.name not in partners:
+            partners.append(partner.name)
     # An inactive fact port names nothing: its fact crosses by the bare-fact rule like any unported read.
     port_facts = [
         port.fact
@@ -508,11 +530,12 @@ def run_isolation(
         TestPartnerRegistryError: When the partners' site entries do not read.
     """
     document = isolation_document(assembly, values, registry)
+    day = assembly.model.tests.day if assembly.model.tests else TestContract.DEFAULT_DAY
     directory.mkdir(parents=True, exist_ok=False)
-    metered = carriers_to_meter(document, directory / "meter_probe", resolver)
+    metered = carriers_to_meter(document, directory / "meter_probe", resolver, day)
     if metered:
         document = isolation_document(assembly, values, registry, metered)
-    system, parameters = write_isolation_files(document, directory)
+    system, parameters = write_isolation_files(document, directory, day)
     run = IsolationRun(label=label, assembly=assembly.path, directory=directory)
     try:
         built = run_energy_system(system, parameters, result_directory=str(directory), assembly_resolver=resolver)
@@ -529,12 +552,13 @@ def run_isolation(
     return run
 
 
-def write_isolation_files(document: Mapping[str, Any], directory: Path) -> Tuple[Path, Path]:
+def write_isolation_files(document: Mapping[str, Any], directory: Path, day: datetime.date) -> Tuple[Path, Path]:
     """Writes an isolation system and the simulation parameters of its run into a directory.
 
     Args:
         document: The isolation system (:func:`isolation_document`).
         directory: Where both files go; it exists.
+        day: The day the run simulates.
 
     Returns:
         The paths of the system file and of the parameters file.
@@ -542,7 +566,7 @@ def write_isolation_files(document: Mapping[str, Any], directory: Path) -> Tuple
     system = directory / "isolation.energy_system.yaml"
     parameters = directory / "isolation.simulation.yaml"
     system.write_text(yaml.safe_dump(dict(document), sort_keys=False, allow_unicode=True), encoding="utf-8")
-    parameters.write_text(yaml.safe_dump(dict(SIMULATION_PARAMETERS), sort_keys=False), encoding="utf-8")
+    parameters.write_text(yaml.safe_dump(one_day(day), sort_keys=False), encoding="utf-8")
     return system, parameters
 
 
@@ -571,7 +595,9 @@ def unmetered_carriers(components: Iterable[Component]) -> List[str]:
     return sorted(moved - metered)
 
 
-def carriers_to_meter(document: Mapping[str, Any], directory: Path, resolver: AssemblyResolver) -> List[str]:
+def carriers_to_meter(
+    document: Mapping[str, Any], directory: Path, resolver: AssemblyResolver, day: datetime.date
+) -> List[str]:
     """The carriers an isolation system moves through a metered port and meters nowhere, found by building it once.
 
     The system is built in a calculation of its own in ``directory``, without running a step, and the directory is
@@ -583,13 +609,14 @@ def carriers_to_meter(document: Mapping[str, Any], directory: Path, resolver: As
         document: The isolation system without the meters (:func:`isolation_document`).
         directory: A directory that does not exist yet, for the build.
         resolver: The library the system's import resolves in.
+        day: The day of the run the system is built for.
 
     Returns:
         The carriers' values, sorted.
     """
     directory.mkdir(parents=True, exist_ok=False)
     try:
-        system, parameters_path = write_isolation_files(document, directory)
+        system, parameters_path = write_isolation_files(document, directory, day)
         with CalculationScope.open(label=f"the meter probe of {system}", run_directory=str(directory)):
             parameters = SimulationParametersReader.read(parameters_path)
             parameters.result_directory = str(directory)

@@ -659,6 +659,8 @@ class HeatCostNaming:
     The figure divides the net present value of the heat costs alone (`COUNTED`; `calculators.heat_cost` has the rule),
     annualized, by the annual heat. Every place a reader sees it uses these names: the KPI in `lifecycle_kpis.json`, the
     report KPI and perspectives tables, the plausibility row and its hint, the derivation caption and the glossary.
+    The field `LifecycleCostResult.levelized_cost_of_heat_in_euro_per_kwh` keeps its name because it is the
+    serialization key of stored results.
     """
 
     #: The published KPI name and the caption's lead-in.
@@ -669,8 +671,8 @@ class HeatCostNaming:
     CHECK_LABEL = "levelized cost of heat"
     #: What the numerator counts, the sentence every derivation caption and the glossary of the report state.
     COUNTED = (
-        "Heat costs are the heat generators', storages' and emitters' own cash flows, the fuels, and the heating "
-        "devices' proportional share of the net electricity bill (after PV self-consumption) and standing charge; "
+        "Heat costs are the heat generators', storages' and emitters' own cash flows and, of the net bill of every "
+        "energy bought (electricity after PV self-consumption), the heating devices' proportional share, standing charge included; "
         "a device that also cools or produces electricity counts with the share of heat in its useful output; "
         "appliance electricity, PV, a battery, feed-in revenue and the envelope are not"
     )
@@ -797,7 +799,7 @@ class LifecycleCostResult:
     @property
     def heat_cost_subjects(self) -> Tuple[str, ...]:
         """Return the components and carriers the levelized cost of heat counts, in timeline order."""
-        return tuple(dict.fromkeys(entry.subject for entry in HeatCosts.entries(self.scoped_timeline())))
+        return HeatCosts.subjects(self.scoped_timeline())
 
     # ------------------------------------------------------------------ provenance (§3.10)
 
@@ -806,10 +808,10 @@ class LifecycleCostResult:
 
         Accepted paths: ``total_npv_in_euro``, ``equivalent_annual_cost_in_euro``, ``npv_by_category[CATEGORY]``,
         ``npv_by_component[subject]``, ``npv_by_payer[actor]``, ``monthly_cost_year1_in_euro``, which has the NPV's
-        entries, and ``levelized_cost_of_heat_in_euro_per_kwh``, which has only the heat costs, each with the share of
-        its amount that counts (`ProvenanceReportEntry.counted_share`). The report goes from the value to the
-        contributing entries, to the `ParameterProvenance` records they were built from, to the resolved sources with
-        citation, URL and retrieval date. The records of the interest rate and the horizon, which discount every entry,
+        entries, and ``heat_cost_npv_in_euro`` and ``levelized_cost_of_heat_in_euro_per_kwh``, which have only the heat
+        costs, each with the share of its amount that counts (`ProvenanceReportEntry.counted_share`). The report goes
+        from the value to the contributing entries, to the `ParameterProvenance` records they were built from, to the
+        resolved sources with citation, URL and retrieval date. The records of the interest rate and the horizon, which discount every entry,
         are listed as its `discounting_parameters`; the levelized cost of heat also lists the heat it divides by as its
         `divisor_parameters` (`delivered_heat_provenance_ids`). It backs `python -m
         hisim.economics explain` and works on archived results, since ledger and result are stored together. A value
@@ -835,8 +837,8 @@ class LifecycleCostResult:
             discounting_parameters=EngineDefaults.discounting_records(self.ledger) if self.ledger is not None else [],
         )
         source_ids: List[str] = []
-        of_heat = value_path == "levelized_cost_of_heat_in_euro_per_kwh"
-        if of_heat and self.ledger is not None:
+        of_heat = value_path in ("heat_cost_npv_in_euro", "levelized_cost_of_heat_in_euro_per_kwh")
+        if value_path == "levelized_cost_of_heat_in_euro_per_kwh" and self.ledger is not None:
             report.divisor_parameters = [self.ledger.get(record_id) for record_id in self.delivered_heat_provenance_ids]
             source_ids.extend(source_id for record in report.divisor_parameters for source_id in record.source_ids)
         for entry in entries:
@@ -896,7 +898,7 @@ class LifecycleCostResult:
                 actor = Actor(key)
                 return [entry for entry in self.timeline.entries if entry.payer == actor]
             raise KeyError(f"Unknown result container {container!r} in {value_path!r}.")
-        if value_path == "levelized_cost_of_heat_in_euro_per_kwh":
+        if value_path in ("heat_cost_npv_in_euro", "levelized_cost_of_heat_in_euro_per_kwh"):
             return HeatCosts.entries(scoped)
         if value_path in ("total_npv_in_euro", "equivalent_annual_cost_in_euro", "monthly_cost_year1_in_euro"):
             return list(scoped.entries)

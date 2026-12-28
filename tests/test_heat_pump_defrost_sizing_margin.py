@@ -20,8 +20,9 @@ from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost
 from hisim.components.more_advanced_heat_pump.defrost_sizing import DefrostSizing
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.config import SizingContext, concrete
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.energy_system.audit import build_audit
 from hisim.energy_system.executor import build_energy_system
 from hisim.simulationparameters import SimulationParameters

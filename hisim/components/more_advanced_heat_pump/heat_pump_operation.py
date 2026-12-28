@@ -1,17 +1,16 @@
 """The typed values one step of the heat pump passes between its functions.
 
 :class:`HeatPumpOperation` and its companions (:class:`SpaceHeatingPowerRange`, :class:`HeatPumpStepConditions`,
-:class:`HeatPumpMode`, :class:`OperatingTrack`, :class:`HeatPumpSwitchCounters`,
-:class:`HeatPumpEnergyTotals`) carry one step's inputs, operating tracks, counters and running totals, so the
+:class:`OperatingTrack`, :class:`HeatPumpSwitchCounters`, :class:`HeatPumpEnergyTotals`) carry one step's inputs, operating tracks, counters and running totals, so the
 component's step is a chain of pure functions over them. Nothing here needs the component
 (:mod:`hisim.components.more_advanced_heat_pump.heat_pump`).
 """
 
 from dataclasses import dataclass
-from enum import Enum
 from typing import NamedTuple, Optional, assert_never
 
 from hisim.components.more_advanced_heat_pump.backup_rod import RodAssistedHeating
+from hisim.contracts.compressor_running_time import HeatPumpMode
 
 
 class SpaceHeatingPowerRange(NamedTuple):
@@ -101,136 +100,47 @@ class HeatPumpStepConditions:
         return self
 
 
-class HeatPumpMode(int, Enum):
-    """The operating modes of the heat pump, carrying the ``State`` signal values it reads and publishes.
-
-    The space-heating controller sends ``1`` (space heating), ``-1`` (cooling) or ``0`` (off); the hot-water
-    controller sends ``2`` (domestic hot water) or ``0`` (off). The heat pump publishes the same integer values on
-    ``State``.
-    """
-
-    #: Cooling the building through the space-heating circuit.
-    COOLING = -1
-    #: Off: neither heating nor cooling.
-    OFF = 0
-    #: Heating the building through the space-heating circuit.
-    SPACE_HEATING = 1
-    #: Heating the domestic hot-water tank.
-    DHW = 2
-
-    @classmethod
-    def from_signal(cls, signal: float) -> "HeatPumpMode":
-        """Return the :class:`HeatPumpMode` matching a controller or port signal value.
-
-        Args:
-            signal: Numeric mode signal (``1`` space heating, ``2`` DHW, ``-1`` cooling, ``0`` off).
-
-        Returns:
-            The matching :class:`HeatPumpMode` member.
-
-        Raises:
-            ValueError: If ``signal`` is a boolean or not one of ``-1``, ``0``, ``1`` or ``2``.
-        """
-        if isinstance(signal, cls):
-            return signal
-        if isinstance(signal, bool):
-            raise ValueError(
-                f"Unknown mode for Advanced HPLib On_Off: {signal!r}. "
-                "Expected -1 (cooling), 0 (off), 1 (space heating) or 2 (DHW)."
-            )
-        if signal == 0:
-            return cls.OFF
-        if signal == 1:
-            return cls.SPACE_HEATING
-        if signal == 2:
-            return cls.DHW
-        if signal == -1:
-            return cls.COOLING
-        raise ValueError(
-            f"Unknown mode for Advanced HPLib On_Off: {signal!r}. "
-            "Expected -1 (cooling), 0 (off), 1 (space heating) or 2 (DHW)."
-        )
-
-    @property
-    def is_heating(self) -> bool:
-        """Return whether this mode heats (space heating or domestic hot water)."""
-        return self is HeatPumpMode.SPACE_HEATING or self is HeatPumpMode.DHW
-
-
 class OperatingTrack(NamedTuple):
-    """One operating-mode track of the heat pump: the active mode and elapsed time in that regime, in s.
+    """The mode of the heat pump and how long it has been in it without a break, in s.
 
-    Replaces four coupled primitive fields (heating, cooling and off timers plus the previous numeric mode) with a
-    single immutable value object so mutually exclusive timers can never be non-zero together and mode/timer state
-    can never desynchronise. Space heating (:attr:`HeatPumpMode.SPACE_HEATING`) and domestic hot water
-    (:attr:`HeatPumpMode.DHW`) share the heating regime timer: switching between them carries
-    ``elapsed_time_in_seconds`` forward instead of resetting it.
+    Space heating and domestic hot water are one run of the compressor: a change between them carries the time on. The
+    time is therefore that of heating, of cooling or of standing still, and the two others are 0.
 
-    The heat pump carries two tracks: the control track (the mode after minimum running and idle times, feeding
-    minimum times and the start-up ramp) and the published track (what the machine ran, where a space-heating or
-    cooling step at a part-load ratio of 0 is :attr:`HeatPumpMode.OFF`). For example, at 900 s a space-heating step
-    at ratio 0 after 600 s of heating yields ``OperatingTrack(HeatPumpMode.SPACE_HEATING, 1500)`` on the control
-    track and ``OperatingTrack(HeatPumpMode.OFF, 900)`` on the published track.
+    The heat pump keeps two tracks. The control track holds the mode after the minimum running and idle times, which
+    these times and the start-up read. The published track holds what the machine ran, where a space-heating or cooling
+    step at a part-load ratio of 0 is off. For example, a 900 s step of space heating at ratio 0 after 600 s of heating
+    leaves the control track at ``OperatingTrack(HeatPumpMode.SPACE_HEATING, 1500)`` and the published track at
+    ``OperatingTrack(HeatPumpMode.OFF, 900)``.
 
-    Built as a ``NamedTuple`` rather than a frozen dataclass to keep per-pass ``i_simulate`` allocations lightweight.
+    A track is made twice in every pass of a step, so it is a ``NamedTuple``, which is cheaper to make than a frozen
+    dataclass, and it checks nothing: the heat pump refuses an unknown mode signal where it reads it and impossible
+    minimum times when it is built, and the simulation parameters refuse an impossible step length.
     """
 
-    #: Operating mode of this track.
-    mode: HeatPumpMode = HeatPumpMode.OFF
-    #: Cumulative time spent in the current regime (heating, cooling or off), in s (non-negative).
-    elapsed_time_in_seconds: int = 0
+    #: The operating mode.
+    mode: HeatPumpMode
+    #: How long the machine has heated, cooled or stood still, whichever ``mode`` says, in s, 0 or more.
+    elapsed_time_in_seconds: int
 
     @classmethod
-    def idle(cls, elapsed_time_in_seconds: int = 0) -> "OperatingTrack":
-        """Return an :attr:`HeatPumpMode.OFF` track that has been idle for ``elapsed_time_in_seconds``, in s.
-
-        Args:
-            elapsed_time_in_seconds: Cumulative idle duration, in s (0 or more).
-
-        Returns:
-            An idle :class:`OperatingTrack`.
-
-        Raises:
-            ValueError: If ``elapsed_time_in_seconds`` is a boolean or negative.
-        """
-        if isinstance(elapsed_time_in_seconds, bool) or elapsed_time_in_seconds < 0:
-            raise ValueError(
-                f"OperatingTrack elapsed_time_in_seconds must be a non-negative int, got {elapsed_time_in_seconds!r} s."
-            )
-        return cls(mode=HeatPumpMode.OFF, elapsed_time_in_seconds=elapsed_time_in_seconds)
+    def idle(cls) -> "OperatingTrack":
+        """Return the track of a machine that is off since this moment: a run begins with it, and a start-up at 0 s."""
+        return cls(HeatPumpMode.OFF, 0)
 
     @property
     def time_on_heating_in_seconds(self) -> int:
-        """Return how long this track has been heating (space heating or DHW), in s; 0 while cooling or off."""
-        match self.mode:
-            case HeatPumpMode.SPACE_HEATING | HeatPumpMode.DHW:
-                return self.elapsed_time_in_seconds
-            case HeatPumpMode.COOLING | HeatPumpMode.OFF:
-                return 0
-            case _:
-                assert_never(self.mode)
+        """Return how long the machine has heated, the rooms or the hot water, in s; 0 while it cools or is off."""
+        return self.elapsed_time_in_seconds if self.mode is HeatPumpMode.SPACE_HEATING or self.mode is HeatPumpMode.DHW else 0
 
     @property
     def time_on_cooling_in_seconds(self) -> int:
-        """Return how long this track has been cooling, in s; 0 while heating or off."""
-        match self.mode:
-            case HeatPumpMode.COOLING:
-                return self.elapsed_time_in_seconds
-            case HeatPumpMode.SPACE_HEATING | HeatPumpMode.DHW | HeatPumpMode.OFF:
-                return 0
-            case _:
-                assert_never(self.mode)
+        """Return how long the machine has cooled, in s; 0 while it heats or is off."""
+        return self.elapsed_time_in_seconds if self.mode is HeatPumpMode.COOLING else 0
 
     @property
     def time_off_in_seconds(self) -> int:
-        """Return how long this track has been off, in s; 0 while heating or cooling."""
-        match self.mode:
-            case HeatPumpMode.OFF:
-                return self.elapsed_time_in_seconds
-            case HeatPumpMode.SPACE_HEATING | HeatPumpMode.DHW | HeatPumpMode.COOLING:
-                return 0
-            case _:
-                assert_never(self.mode)
+        """Return how long the machine has been off, in s; 0 while it heats or cools."""
+        return self.elapsed_time_in_seconds if self.mode is HeatPumpMode.OFF else 0
 
     def running_time_in_seconds(self, *, cooling: bool) -> int:
         """Return how long the machine has cooled, or else heated, in s."""
@@ -243,97 +153,57 @@ class OperatingTrack(NamedTuple):
         minimum_running_time_in_seconds: float,
         minimum_idle_time_in_seconds: float,
     ) -> HeatPumpMode:
-        """Return the effective operating mode after enforcing minimum running and idle times in cycling mode.
+        """Return the mode the machine runs in after its minimum running and idle times, in cycling mode.
 
-        While heating (:attr:`HeatPumpMode.SPACE_HEATING` or :attr:`HeatPumpMode.DHW`) below
-        ``minimum_running_time_in_seconds``, only a stop request (:attr:`HeatPumpMode.OFF`) is held in the current
-        heating mode: switching between space heating and DHW is allowed while the compressor keeps running (and any
-        other non-off request passes through, preserving the historical heating-vs-cooling asymmetry). While
-        :attr:`HeatPumpMode.COOLING` below ``minimum_running_time_in_seconds``, every requested mode is held in
-        :attr:`HeatPumpMode.COOLING`. While :attr:`HeatPumpMode.OFF` below ``minimum_idle_time_in_seconds``, every
-        requested mode is held in :attr:`HeatPumpMode.OFF`.
-
-        For example, a machine that has heated space for 540 s with a 600 s minimum running time stays in
-        :attr:`HeatPumpMode.SPACE_HEATING` when asked for :attr:`HeatPumpMode.OFF`, but stops at 600 s.
+        A machine that is off for less than its minimum idle time stays off, and one that cools for less than its
+        minimum running time cools on, whatever is requested. One that heats for less than its minimum running time only
+        refuses to stop: a request for the other way of heating or for cooling, in which the compressor runs on, is
+        followed at once. For example, with a minimum running time of 600 s a machine that has heated the rooms for 540 s
+        heats on when it is asked to stop, and stops at 600 s; asked for hot water, it changes over at 540 s.
 
         Args:
-            requested_mode: Mode requested by the controllers for this step.
-            minimum_running_time_in_seconds: Minimum continuous running time before stopping, in s (0 or more).
-            minimum_idle_time_in_seconds: Minimum continuous idle time before starting, in s (0 or more).
+            requested_mode: The mode the controllers request for this step.
+            minimum_running_time_in_seconds: The minimum running time, in s, 0 or more.
+            minimum_idle_time_in_seconds: The minimum idle time, in s, 0 or more.
 
         Returns:
-            The effective :class:`HeatPumpMode` the machine runs on in this step.
-
-        Raises:
-            ValueError: If ``elapsed_time_in_seconds`` or either minimum time is negative, NaN, or boolean.
+            The mode of this step.
         """
-        if isinstance(self.elapsed_time_in_seconds, bool) or self.elapsed_time_in_seconds < 0:
-            raise ValueError(
-                f"OperatingTrack elapsed_time_in_seconds must be a non-negative int, got {self.elapsed_time_in_seconds!r} s."
-            )
-        if isinstance(minimum_running_time_in_seconds, bool) or not minimum_running_time_in_seconds >= 0.0:
-            raise ValueError(
-                f"Minimum running time must be a non-negative finite duration, got {minimum_running_time_in_seconds!r} s."
-            )
-        if isinstance(minimum_idle_time_in_seconds, bool) or not minimum_idle_time_in_seconds >= 0.0:
-            raise ValueError(
-                f"Minimum idle time must be a non-negative finite duration, got {minimum_idle_time_in_seconds!r} s."
-            )
         match self.mode:
             case HeatPumpMode.SPACE_HEATING | HeatPumpMode.DHW:
-                if self.elapsed_time_in_seconds < minimum_running_time_in_seconds and requested_mode is HeatPumpMode.OFF:
-                    return self.mode
-                return requested_mode
+                holds = requested_mode is HeatPumpMode.OFF and self.elapsed_time_in_seconds < minimum_running_time_in_seconds
             case HeatPumpMode.COOLING:
-                if self.elapsed_time_in_seconds < minimum_running_time_in_seconds:
-                    return HeatPumpMode.COOLING
-                return requested_mode
+                holds = self.elapsed_time_in_seconds < minimum_running_time_in_seconds
             case HeatPumpMode.OFF:
-                if self.elapsed_time_in_seconds < minimum_idle_time_in_seconds:
-                    return HeatPumpMode.OFF
-                return requested_mode
+                holds = self.elapsed_time_in_seconds < minimum_idle_time_in_seconds
             case _:
                 assert_never(self.mode)
+        return self.mode if holds else requested_mode
 
     def advance(self, *, next_mode: HeatPumpMode, seconds_per_timestep: int) -> "OperatingTrack":
-        """Return the track after running one step of ``seconds_per_timestep`` in ``next_mode``.
+        """Return the track after one step in ``next_mode``.
 
-        Staying within the same operating regime adds ``seconds_per_timestep`` to ``elapsed_time_in_seconds``;
-        switching to a different regime resets the timer to ``seconds_per_timestep``. Space heating and domestic
-        hot water share the heating regime, so switching between :attr:`HeatPumpMode.SPACE_HEATING` and
-        :attr:`HeatPumpMode.DHW` continues accumulating the heating timer.
-
-        For example, ``OperatingTrack(HeatPumpMode.SPACE_HEATING, 600).advance(next_mode=HeatPumpMode.DHW,
-        seconds_per_timestep=60)`` returns ``OperatingTrack(HeatPumpMode.DHW, 660)``.
+        The time grows by the step where the machine goes on heating, cooling or standing still, and begins anew with this
+        step where it changes between them. For example, 60 s of hot water after 600 s of space heating are 660 s of
+        heating, and 60 s of cooling after them are 60 s of cooling.
 
         Args:
-            next_mode: Operating mode active during this step.
-            seconds_per_timestep: Length of the step, in s (strictly positive integer).
+            next_mode: The mode of the step.
+            seconds_per_timestep: The step length, in s, above 0.
 
         Returns:
-            The updated :class:`OperatingTrack` at the end of the step.
-
-        Raises:
-            ValueError: If ``elapsed_time_in_seconds`` is negative or ``seconds_per_timestep`` is not a positive int.
+            The track at the end of the step.
         """
-        if isinstance(self.elapsed_time_in_seconds, bool) or self.elapsed_time_in_seconds < 0:
-            raise ValueError(
-                f"OperatingTrack elapsed_time_in_seconds must be a non-negative int, got {self.elapsed_time_in_seconds!r} s."
-            )
-        if isinstance(seconds_per_timestep, bool) or seconds_per_timestep <= 0:
-            raise ValueError(
-                f"Step length seconds_per_timestep must be a positive int, got {seconds_per_timestep!r} s."
-            )
         match next_mode:
             case HeatPumpMode.SPACE_HEATING | HeatPumpMode.DHW:
-                elapsed_before = self.time_on_heating_in_seconds
+                elapsed_before_in_seconds = self.time_on_heating_in_seconds
             case HeatPumpMode.COOLING:
-                elapsed_before = self.time_on_cooling_in_seconds
+                elapsed_before_in_seconds = self.time_on_cooling_in_seconds
             case HeatPumpMode.OFF:
-                elapsed_before = self.time_off_in_seconds
+                elapsed_before_in_seconds = self.time_off_in_seconds
             case _:
                 assert_never(next_mode)
-        return OperatingTrack(mode=next_mode, elapsed_time_in_seconds=elapsed_before + seconds_per_timestep)
+        return OperatingTrack(next_mode, elapsed_before_in_seconds + seconds_per_timestep)
 
 
 @dataclass(frozen=True)

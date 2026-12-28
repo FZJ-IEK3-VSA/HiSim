@@ -29,7 +29,7 @@ from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
 
 from hisim import log
-from hisim.contracts.compressor_running_time import CompressorRunningTime
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.postprocessing.overview_charts.columns import EnergyManagerRaiseOutputs, refuse_not_finite
 from hisim.postprocessing.overview_charts.common import (
     MIN_DAYS_FOR_CARPET,
@@ -206,10 +206,10 @@ class DeviceTimeline:
         rooms, hot_water, cooling, off = (
             state == value
             for value in (
-                CompressorRunningTime.SPACE_HEATING_STATE,
-                CompressorRunningTime.HOT_WATER_STATE,
-                CompressorRunningTime.COOLING_STATE,
-                CompressorRunningTime.OFF_STATE,
+                HeatPumpMode.SPACE_HEATING,
+                HeatPumpMode.DHW,
+                HeatPumpMode.COOLING,
+                HeatPumpMode.OFF,
             )
         )
         if not (rooms | hot_water | cooling | off).all():

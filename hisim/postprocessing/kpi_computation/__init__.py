@@ -41,13 +41,18 @@ an explicit ``unit`` field. The KPIs, grouped by their physical domain, are:
   - ``Total electricity production`` -- sum of the positive part of all
     electricity production.
   - ``PV production`` / ``Windturbine production`` / ``Building production``
-    -- production split by source.
+    -- production split by source. Each photovoltaic array reports its own
+    ``PV production`` as well.
   - ``Battery charging energy`` / ``Battery discharging energy`` / ``Battery
     losses`` -- battery charge, discharge, and the losses: charge minus
     discharge minus the increase of the stored energy over the run. None of
     them includes the battery's standby draw while it idles: it counts with
     the total consumption, and the battery reports it as ``Battery standby
     energy``, so discharge over charge is the round trip without standby.
+    Each battery reports its own three values as well. An entry of a component
+    carries its ``source``; the building's total of the same name has none, and
+    :class:`~hisim.postprocessing.kpi_computation.kpi_address.KpiFinder` finds it
+    with ``derived=True``.
   - ``Self-consumption of electricity`` -- on-site generation consumed
     locally.
   - ``Grid injection of electricity`` -- surplus generation fed into the
@@ -99,7 +104,7 @@ and the results are filtered per building before the KPIs are computed.
 The following energy-balance and conservation assumptions underpin the
 electricity KPIs (implemented in
 :meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_self_consumption_and_injection`,
-:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_battery_kpis`,
+:meth:`~hisim.contracts.kpi_structure.KpiHelperClass.battery_energies_in_kilowatt_hour`,
 :meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_relative_electricity_demand`
 and
 :meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_self_sufficiency_according_to_solar_htw_berlin`):

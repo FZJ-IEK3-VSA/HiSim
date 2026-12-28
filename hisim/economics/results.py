@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Annotated, ClassVar, Dict, FrozenSet, List, Ma
 
 from pydantic import BaseModel, BeforeValidator, Field
 
-from hisim.contracts.port_energies import PortEnergies
+from hisim.contracts.port_energies import AnnualPortEnergies
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
@@ -498,11 +498,11 @@ class LifecycleCostResult:
     #: year" and the fallback price basis of the degenerate-band note. Carried here so
     #: presentation needs no `EvaluationInputs`.
     simulation_year: Optional[int] = None
-    #: **Annualized** port energies of the run: every declared port, fluid-loop tag and metered
+    #: Port energies of the run per year: every declared port, fluid-loop tag and metered
     #: exchange scaled from the simulated period to kWh per year using the same divisor as
     #: `annual_energy_quantities_by_carrier`. None for inputs built without a port record; the household electricity balance skips itself
-    #: when absent or when fewer than two device electricity flows are present.
-    annual_port_energies: Optional[PortEnergies] = None
+    #: when absent or when fewer than two devices took or gave electricity.
+    annual_port_energies: Optional[AnnualPortEnergies] = None
     #: Per-carrier flexibility value of the year-1 bill *before* the clamp the projection
     #: applies (key = `EnergyCarrier.value`). Diagnostics, not a published figure: a negative
     #: entry means the load was timed worse than a flat profile and is what the plausibility
@@ -1102,7 +1102,7 @@ class ResultCodecs:
         reference_areas=(REFERENCE_AREAS.as_field(), ...),
         simulated_period_fraction=(FiniteFloat, ...),
         # The annualized port energies the household electricity balance reads.
-        annual_port_energies=(Optional[contract_field(PortEnergies)], ...),
+        annual_port_energies=(Optional[contract_field(AnnualPortEnergies)], ...),
         # The anyway credits as three objects by subject (`AnywayCredit.to_json_fields`).
         anyway_share_by_subject=(Dict[str, FiniteFloat], ...),
         anyway_basis_by_subject=(Dict[str, FiniteFloat], ...),

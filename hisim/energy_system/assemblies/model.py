@@ -4,7 +4,8 @@ An assembly (``assemblies_spec.md`` §2.1, §13.1) holds ordinary component entr
 local to it, parameters with units, descriptions, defaults and ranges, ``exactly_one_of`` and
 ``all_or_none_of`` constraints, parameter-selected internal variants, an interface of ports and its test contract
 (§9.4). The models hold exactly what the file says and know nothing about component classes; a value
-a parameter supplies is kept as the raw ``{$param: <name>}`` mapping the file wrote.
+a parameter or the import instance supplies is kept as the raw ``{$param: <name>}`` or ``{$derived: <name>}``
+mapping the file wrote.
 """
 
 from __future__ import annotations
@@ -141,8 +142,8 @@ class MemberTemplate(BaseModel):
 
     Attributes:
         entry: The entry as written; its ``inputs`` and ``sizing_sources`` name other members, its
-            ``config`` and constructor arguments may hold ``{$param: …}`` values, and its
-            ``placeholders`` mark where the needs that lower into it land.
+            ``config`` and constructor arguments may hold ``{$param: …}`` and ``{$derived: …}`` values, and
+            its ``placeholders`` mark where the needs that lower into it land.
         preset_parameter: When the preset is written ``{$param: <name>}``, the parameter naming it.
         display: The English display template over the parameters (§2.4), or ``None``.
         source_path: The key path of the member's block in its file, for its line.

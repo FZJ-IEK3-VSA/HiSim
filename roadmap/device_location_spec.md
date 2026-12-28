@@ -350,6 +350,10 @@ system and the field `AUTO` fails the sizing with the fact's name, as every unre
 device's wiring depends on the resolved value (D-h): the location decides which of three inputs the device reads
 and which of two outputs it fills, inside the device, every step.
 
+The car battery (bead .7) has a plain field instead, `installation_location: InstallationLocation = OUTDOORS`: a garage
+normally lies outside the envelope whatever the building's technical room is (D-d). The `mobility/electric_car` assembly
+offers it as `location`.
+
 **The three temperatures (D-h).** The tanks get three mandatory inputs, in °C, each with one static default
 connection, the same in every file and for every house:
 
@@ -375,7 +379,7 @@ all three. Why three static inputs and not one input wired by the location: a de
 configuration made the recorded wiring a function of the house the file was recorded on, which D-h found and
 forbids; two wires more per tank cost nothing, and a reader of the file sees every source the tank can read.
 
-The battery declares no temperature input: bslib's losses do not depend on temperature (D-d).
+The house battery and the car battery declare no temperature input: bslib's losses do not depend on temperature (D-d).
 
 **The two released-heat outputs (D-h).** Each located device gets two fixed outputs, in W, one per destination:
 
@@ -456,17 +460,17 @@ the twin lists its tanks under the building, and the tanks' `HeatToHeatedZoneInW
   `BuildingConfig.technical_room_location` and the sizing fact `technical_room_location`
   (`Size.TECHNICAL_ROOM_LOCATION`); the building's outputs `TemperatureUnheatedCellarInCelsius` and
   `HeatReleasedByDevicesInWatt` and its dynamic `ROOM_HEAT` inputs; `installation_location` on
-  `SimpleHotWaterStorageConfig`, `SimpleDHWStorageConfig` and `BatteryConfig`; the tanks' inputs
+  `SimpleHotWaterStorageConfig`, `SimpleDHWStorageConfig`, `BatteryConfig` and `CarBatteryConfig`; the tanks' inputs
   `IndoorAirTemperatureInCelsius`, `UnheatedCellarTemperatureInCelsius` and `OutsideAirTemperatureInCelsius` and
   their output `SurroundingTemperatureInCelsius`; the released-heat outputs `HeatToHeatedZoneInWatt` and
-  `HeatLossInWatt` on both tanks and the battery; `EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE`; the build rule
+  `HeatLossInWatt` on both tanks, the battery and the car battery; `EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE`; the build rule
   "room heat needs a receiver" (setup rule EP-06); `energy_port=` on
   `DynamicComponent.add_component_input_and_connect`; the boundary nodes `UNCONVERTED_SUNLIGHT` and
   `HEAT_LOSS_TO_OUTDOORS` in place of `OUTDOORS` (a `balance_report.json` and diagram label change). Removed from
   the first builds of PR 1 and PR 2 (D-h): `EnergyPort.for_heat_released`, the tanks' input
   `SurroundingTemperatureInCelsius` (the name returns as the output above). Removed with PR 2: the tanks'
-  `StandbyHeatLoss` (its KPIs stay, computed from the two channels). Without a port from now on: the battery's
-  `InverterLossInWatt` and `CellLossInWatt`. Renamed: nothing. Heads-up on
+  `StandbyHeatLoss` (its KPIs stay, computed from the two channels). Without a port from now on: the battery's and the
+  car battery's `InverterLossInWatt` and `CellLossInWatt`. Renamed: nothing. Heads-up on
   renovisorissues (`system_docs/results_and_interfaces.md` §5): every package's tank losses move with PR 2, and
   result.json's standby-loss KPIs with them.
 - **Goldens and twins.** Re-blessed through `golden-update.yml` with PR 2 and again with PR 3 (two small PRs
@@ -492,7 +496,7 @@ Pull requests, in this order, one bead each (AGENTS.md); PR 4 is independent of 
 | 4 | hisim-device-location-820d.4 (postprocessing, P2; #1212, open) | the two sinks of §4.6 in `lt.EnvironmentNode` and `default_boundary`; the Sankey spec's table revised; docstrings and tests | `default_boundary` of a `SOLAR` `LOSS` and of every other `LOSS`; a run's report naming no "outdoors" | labels only |
 | 5 | hisim-device-location-820d.5 (components, P2, owner 2026-11-08: right after PR 1) | the PV series' DC power column from pvlib's maximum power point in both performance models (the PV cache key changes; without an inverter DC equals AC); `installation_location` on the PV configuration, following the technical room, and `inverter_location` on the `pv/array` assembly (`none` follows it); `DcPowerInWatt` without a port, `ModuleLossInWatt` (`LOSS` of `SOLAR`, sun minus DC), the two released-heat outputs carrying the inverter loss (DC minus AC; `HeatLossInWatt` a `LOSS` of `ELECTRICITY`), whose sum is the inverter loss, with no output of its own (owner, 2026-11-08: one quantity, one output, as the tanks); `ModuleAndInverterLossInWatt` removed; no temperature inputs, unlike §4.5, since pvlib's inverter model does not depend on the surroundings (as the battery); the drawn `overall` view starts the PV at its DC power | sun ≥ DC ≥ AC per step in both models; sun = AC + module loss + inverter loss per step in all three locations, the other released-heat output 0; no inverter loss without an inverter; the building lists the array's heated-zone input in its ports | heat-pump sizer twin, 2021 at 900 s: sun 126,925 kWh, DC 27,129, AC 26,315 (unchanged), module loss 99,796, inverter loss 814 (3.0 % of DC); the inverter in the heated zone: space heating 11,639 → 11,165 kWh, heat-pump space-heating electricity 3,134 → 3,032 kWh, theoretical cooling demand 2,211 → 2,839 kWh, °C·h above 26 °C 251.5 → 272.5; only the air-conditioned house, whose technical room is in the heated zone, moves |
 | later | hisim-device-location-820d.6 (components, P4; after hisim-boiler-auxiliary-losses-pbda) | the boiler's casing loss follows its installation location; the flue loss stays outdoors | | |
-| later | hisim-device-location-820d.7 (components, P4) | the car battery's `installation_location`, default `outdoors` | | none by default |
+| 6 | hisim-device-location-820d.7 (components, P4; #1987) | the car battery's `installation_location`, default `outdoors`, and `location` on the `mobility/electric_car` assembly; its two released-heat outputs carrying the sum of its inverter and cell loss, the two loss outputs without ports | charging and discharging steps close in all three locations; in the heated zone the building books the losses as a gain | none by default; the balance report and the Sankeys show one loss of the car battery in place of two |
 | later | hisim-device-location-820d.8 (renovisor, P3, `external`; after hisim-envelope-geometry-4vho.1) | the translator writes `technical_room_location` from the request's basement condition (§4.7) | | RenoVisor packages with a stated basement condition |
 | decision | hisim-device-location-820d.9 (question, P3, closed) | Q1 of §10, decided as D-g: `NI` and `0` give the heated zone | | |
 
@@ -620,7 +624,7 @@ Epic hisim-device-location-820d (P2, `components`).
 | hisim-device-location-820d.4 (P2, postprocessing) | PR 4: the Sankey's two sinks (D-e) | #1212 (open) |
 | hisim-device-location-820d.5 (P4, components) | the PV system's module loss and inverter loss as two ports | – |
 | hisim-device-location-820d.6 (P4, components) | the boiler's casing loss follows the location, after hisim-boiler-auxiliary-losses-pbda | – |
-| hisim-device-location-820d.7 (P4, components) | the car battery's location, default outdoors | – |
+| hisim-device-location-820d.7 (P4, components) | the car battery's location, default outdoors | #1987 |
 | hisim-device-location-820d.8 (P3, renovisor, `external`) | the translator writes the location from the request's basement condition, after hisim-envelope-geometry-4vho.1 | – |
 | hisim-device-location-820d.9 (P3, question, closed) | Q1 of §10, decided as D-g | #1181 |
 | hisim-af8m (P3, closed) | absorbed by .2 | – |

@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import ClassVar, NamedTuple
 
-from hisim.hydronics import MixedNode, NegativeHeatLossCoefficientError, NegativeMassFlowError, NonPositiveHeatCapacityError, Water, circuit_power_w
+from hisim.hydronics import MixedNode, NegativeMassFlowError, Water, circuit_power_w
 from hisim.subcomponents.base import Subcomponent
 
 
@@ -52,6 +52,9 @@ class PipeWaterNode(Subcomponent):
     screed. They are used for radiator circuits as well, whose pipes and radiators may hold less water and give it off
     at another rate. ``UA`` decides how fast the standing water cools and hardly how much heat it gives, which is what it
     stores above the room's temperature. The time constant ``C / UA`` is 28 minutes for every floor area.
+
+    The node checks its two constants when it is built. No step checks its duration ``dt_s``: it is the run's step length,
+    which :class:`hisim.simulationparameters.SimulationParameters` refuses when it is not finite and above 0.
     """
 
     #: Inner diameter of the distribution pipes, in m (IEA SHC Task 44 / Annex 38).
@@ -80,15 +83,10 @@ class PipeWaterNode(Subcomponent):
         """Refuse a heat capacity or conductance the node cannot be integrated with, once, so that no step has to check them.
 
         Raises:
-            NonPositiveHeatCapacityError: If ``heat_capacity_j_per_k`` is not finite or not above 0.
             NegativeHeatLossCoefficientError: If ``standing_conductance_w_per_k`` is not finite or negative.
+            NonPositiveHeatCapacityError: If ``heat_capacity_j_per_k`` is not finite or not above 0.
         """
-        if not 0.0 < self.heat_capacity_j_per_k < math.inf:
-            raise NonPositiveHeatCapacityError(f"heat_capacity_j_per_k must be finite and > 0 J/K, got {self.heat_capacity_j_per_k!r}.")
-        if not 0.0 <= self.standing_conductance_w_per_k < math.inf:
-            raise NegativeHeatLossCoefficientError(
-                f"standing_conductance_w_per_k must be finite and >= 0 W/K, got {self.standing_conductance_w_per_k!r}."
-            )
+        MixedNode.check_loss_and_heat_capacity(ua_w_per_k=self.standing_conductance_w_per_k, heat_capacity_j_per_k=self.heat_capacity_j_per_k)
 
     @classmethod
     def for_floor_area(cls, floor_area_in_m2: float) -> "PipeWaterNode":
@@ -196,60 +194,36 @@ class PipeWaterNode(Subcomponent):
         if mass_flow_kg_per_s == 0.0:
             if heat_delivered_w != 0.0:
                 raise ValueError(f"heat_delivered_w must be 0 W without a mass flow, got {heat_delivered_w!r}.")
-            return self.standing_step(
-                t0_c=t0_c,
-                room_temperature_c=room_temperature_c,
-                dt_s=dt_s,
-                heat_capacity_j_per_k=self.heat_capacity_j_per_k,
-                standing_conductance_w_per_k=self.standing_conductance_w_per_k,
-                allow_cooling=allow_cooling,
-            )
-        return self.step(
-            t0_c=t0_c,
-            t_in_c=t_in_c,
-            mass_flow_kg_per_s=mass_flow_kg_per_s,
-            heat_delivered_w=heat_delivered_w,
-            dt_s=dt_s,
-            heat_capacity_j_per_k=self.heat_capacity_j_per_k,
-        )
+            return self.standing_step(t0_c=t0_c, room_temperature_c=room_temperature_c, dt_s=dt_s, allow_cooling=allow_cooling)
+        return self.step(t0_c=t0_c, t_in_c=t_in_c, mass_flow_kg_per_s=mass_flow_kg_per_s, heat_delivered_w=heat_delivered_w, dt_s=dt_s)
 
-    @staticmethod
-    def standing_step(
-        *,
-        t0_c: float,
-        room_temperature_c: float,
-        dt_s: float,
-        heat_capacity_j_per_k: float,
-        standing_conductance_w_per_k: float,
-        allow_cooling: bool = False,
-    ) -> PipeWaterStep:
+    def standing_step(self, *, t0_c: float, room_temperature_c: float, dt_s: float, allow_cooling: bool = False) -> PipeWaterStep:
         """Integrate standing pipe water toward room temperature by free convection without mass flow.
 
         This is :meth:`hisim.hydronics.MixedNode.step` without an inflow, so ``t_mean_c`` and ``t_end_c`` approach
         ``room_temperature_c`` monotonically at any step length and ``heat_delivered_w * dt_s + stored_change_j == 0``.
         For example, the 889 kJ/K of a 121.2 m² house at 34 °C with 527 W/K to a room at 20 °C cool to 28.2 °C in 900 s.
         When ``allow_cooling`` is False, water at or below room temperature exchanges nothing so a heating-only circuit
-        never books passive summer cooling. The constants are checked when the node is built.
+        never books passive summer cooling.
 
         Args:
             t0_c: Pipe water temperature at the start of the step, in °C.
             room_temperature_c: Start-of-step indoor air temperature, in °C.
             dt_s: Step duration, in s, above 0.
-            heat_capacity_j_per_k: Pipe-water heat capacity ``C = M * c``, in J/K, above 0.
-            standing_conductance_w_per_k: Free-convection conductance ``UA``, in W/K, at least 0.
             allow_cooling: Whether water cooler than the room may absorb heat from it.
 
         Returns:
             Step-mean temperature, end-of-step temperature, stored energy change, zero inflow heat and delivered power.
         """
-        exchanges_heat = allow_cooling or t0_c > room_temperature_c
+        if t0_c <= room_temperature_c and not allow_cooling:
+            return PipeWaterStep(t_mean_c=t0_c, t_end_c=t0_c, stored_change_j=0.0, heat_in_j=0.0, heat_delivered_w=0.0)
         node = MixedNode.step(
             t0_c=t0_c,
             inflows=(),
-            ua_w_per_k=standing_conductance_w_per_k if exchanges_heat else 0.0,
+            ua_w_per_k=self.standing_conductance_w_per_k,
             t_amb_c=room_temperature_c,
             dt_s=dt_s,
-            heat_capacity_j_per_k=heat_capacity_j_per_k,
+            heat_capacity_j_per_k=self.heat_capacity_j_per_k,
         )
         return PipeWaterStep(
             t_mean_c=node.t_mean_c,
@@ -259,16 +233,7 @@ class PipeWaterNode(Subcomponent):
             heat_delivered_w=node.loss_j / dt_s,
         )
 
-    @staticmethod
-    def step(
-        *,
-        t0_c: float,
-        t_in_c: float,
-        mass_flow_kg_per_s: float,
-        heat_delivered_w: float,
-        dt_s: float,
-        heat_capacity_j_per_k: float,
-    ) -> PipeWaterStep:
+    def step(self, *, t0_c: float, t_in_c: float, mass_flow_kg_per_s: float, heat_delivered_w: float, dt_s: float) -> PipeWaterStep:
         """Integrate the temperature of flowing pipe water analytically over one step.
 
         For example, water at 21 °C heated by 0.27 kg/s at 35 °C whose emitters give 7900 W moves towards an
@@ -280,7 +245,6 @@ class PipeWaterNode(Subcomponent):
             mass_flow_kg_per_s: Mass flow through the generator circuit, in kg/s, above 0.
             heat_delivered_w: Signed thermal power delivered to the building, in W (positive heating, negative cooling).
             dt_s: Step duration, in s, above 0.
-            heat_capacity_j_per_k: Pipe-water heat capacity ``C = M * c``, in J/K, above 0.
 
         Returns:
             Step-mean temperature, end-of-step temperature, stored energy change, circuit heat inflow and delivered heat.
@@ -291,14 +255,14 @@ class PipeWaterNode(Subcomponent):
         if not mass_flow_kg_per_s > 0.0:
             raise NegativeMassFlowError(f"mass_flow_kg_per_s of flowing pipe water must be > 0 kg/s, got {mass_flow_kg_per_s!r}.")
         mc_w_per_k = mass_flow_kg_per_s * Water.SPECIFIC_HEAT_J_PER_KG_K
-        a = mc_w_per_k * dt_s / heat_capacity_j_per_k
+        a = mc_w_per_k * dt_s / self.heat_capacity_j_per_k
         phi = MixedNode.relaxation_mean_factor(a)
         t_inf_c = t_in_c - heat_delivered_w / mc_w_per_k
         t_mean_c = t_inf_c + (t0_c - t_inf_c) * phi
         delta_t_c = (t_inf_c - t0_c) * a * phi
         t_end_c = t0_c + delta_t_c
         heat_in_j = circuit_power_w(mass_flow_kg_per_s=mass_flow_kg_per_s, t_supply_c=t_in_c, t_return_c=t_mean_c) * dt_s
-        stored_change_j = heat_capacity_j_per_k * delta_t_c
+        stored_change_j = self.heat_capacity_j_per_k * delta_t_c
         return PipeWaterStep(
             t_mean_c=t_mean_c,
             t_end_c=t_end_c,

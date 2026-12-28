@@ -1,9 +1,11 @@
-""" Controller for the generic_electrolyzer_h2 component. """
+"""L1 controller and explicit state machine for the generic hydrogen electrolyzer."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, ClassVar
+import math
+from dataclasses import dataclass, field
+from enum import Enum, IntEnum, unique
+from typing import Any, ClassVar, Mapping, NamedTuple, assert_never
 
 from dataclasses_json import dataclass_json
 
@@ -15,16 +17,57 @@ from hisim.contracts.cost_facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters
 
 
+@unique
+class ElectrolyzerTargetMode(IntEnum):
+    """What the offered load asks of the electrolyzer, and the signal the controller publishes as ``CurrentMode``."""
+
+    #: Asked for by an offer below ``standby_load``.
+    OFF = -1
+    #: Asked for by an offer from ``standby_load`` to below ``min_load``.
+    STANDBY = 0
+    #: Asked for by an offer of ``min_load`` or more.
+    ON = 1
+
+
+@unique
+class ElectrolyzerPhase(Enum):
+    """What the electrolyzer is doing during a step."""
+
+    OFF = "off"
+    STANDBY = "standby"
+    #: Starting from off; it draws nothing yet.
+    COLD_START = "cold start"
+    #: Starting from standby; it stays at the standby load meanwhile.
+    WARM_START = "warm start"
+    ON = "on"
+
+
+class ElectrolyzerControllerState(NamedTuple):
+    """The controller's whole memory: the phase and load it decided for a step, and its counters at the end of it."""
+
+    phase: ElectrolyzerPhase = ElectrolyzerPhase.OFF
+    #: What is left of a cold or warm start at the end of the step, in s; 0 in every other phase.
+    remaining_start_time_in_seconds: float = 0.0
+    #: The load the electrolyzer is given, in kW.
+    distributed_load_in_kilowatt: float = 0.0
+    #: How often the electrolyzer was switched from on to off.
+    off_count: int = 0
+    #: How often the electrolyzer was switched from on to standby.
+    standby_count: int = 0
+    #: The offered load the electrolyzer was not given, summed over the steps, in kW.
+    curtailed_load_in_kilowatt: float = 0.0
+
+
 @dataclass_json
 @dataclass
 class ElectrolyzerControllerConfig(ConfigBase):
     """Load band and start-up times the L1 controller drives one electrolyzer within.
 
-    The controller hands the machine whatever load it is offered, clipped into the band
-    ``min_load`` … ``max_load``, holds it at ``standby_load`` when the offer falls short and
-    counts the warm or cold start time off before it lets the machine produce again. Every
-    figure is a property of the machine rather than of the scenario, so a controller is
-    usually built from the same manufacturer-table row the electrolyzer itself is built from::
+    The controller gives the machine the load it is offered, up to ``max_load``. When the offer falls
+    below ``min_load``, it holds a machine that has run at ``standby_load``, and when it falls below
+    that as well, it switches the machine off. It waits out the warm or cold start before it lets the
+    machine produce again. Every figure is a property of the machine rather than of the scenario, so a
+    controller is usually built from the same manufacturer-table row the electrolyzer itself is built from::
 
         ElectrolyzerControllerConfig.for_device("L1ElectrolyzerController", "HTecME450")
 
@@ -35,27 +78,49 @@ class ElectrolyzerControllerConfig(ConfigBase):
 
     component_id: ComponentID
     #: Nominal electrical load of the controlled machine, in kW.
-    nom_load: float = 100.0
-    #: Lowest load the machine may be run at, in kW; below it the controller goes to standby.
-    min_load: float = 10.0
+    nom_load: float = field(default=100.0, metadata={"exclusiveMinimum": 0.0})
+    #: Lowest load the machine may be run at, in kW; below it a machine that runs goes to standby.
+    min_load: float = field(default=10.0, metadata={"exclusiveMinimum": 0.0})
     #: Highest load the controller hands over, in kW; anything above it is curtailed.
-    max_load: float = 110.0
-    #: Load the machine is held at while it is idle but not switched off, in kW.
-    standby_load: float = 5.0
-    #: Seconds a warm machine needs before it produces again.
-    warm_start_time: float = 70.0
-    #: Seconds a cold machine needs before it produces again.
-    cold_start_time: float = 1800.0
+    max_load: float = field(default=110.0, metadata={"exclusiveMinimum": 0.0})
+    #: Load the machine draws while it stands by, in kW; an offer below it switches the machine off.
+    standby_load: float = field(default=5.0, metadata={"exclusiveMinimum": 0.0})
+    #: Seconds a warm machine needs to reach its nominal load, at most ``cold_start_time``; see there.
+    warm_start_time: float = field(default=70.0, metadata={"minimum": 0.0})
+    #: Seconds a cold machine needs to reach its nominal load. The load is taken to rise evenly, so the machine reaches
+    #: ``min_load``, and with it the end of the start-up, after the share ``min_load / nom_load`` of this time:
+    #: 1800 s to 100 kW are 180 s to 10 kW.
+    cold_start_time: float = field(default=1800.0, metadata={"minimum": 0.0})
+
+    def __post_init__(self) -> None:
+        """Refuse a load band or start times no machine can have.
+
+        Raises:
+            ValueError: For a load or start time that is not known or not a finite number, and unless
+                ``0 < standby_load <= min_load <= nom_load <= max_load`` and ``0 <= warm_start_time <= cold_start_time``.
+        """
+        for field_name in self.TABLE_FIELDS:
+            value = getattr(self, field_name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError(f"{self.component_id.name}: the {field_name} of the electrolyzer is not known as a finite number, got {value!r}.")
+        if not 0.0 < self.standby_load <= self.min_load <= self.nom_load <= self.max_load:
+            raise ValueError(
+                f"{self.component_id.name}: the loads must be 0 < standby_load <= min_load <= nom_load <= max_load, got "
+                f"standby_load {self.standby_load}, min_load {self.min_load}, nom_load {self.nom_load} and max_load {self.max_load} kW."
+            )
+        if not 0.0 <= self.warm_start_time <= self.cold_start_time:
+            raise ValueError(
+                f"{self.component_id.name}: the start times must be 0 <= warm_start_time <= cold_start_time, got warm_start_time "
+                f"{self.warm_start_time} and cold_start_time {self.cold_start_time} s."
+            )
 
     @preset(note="a 100 kW machine between 10 and 110 kW")
     @classmethod
     def preset_standard(cls, name: str) -> "ElectrolyzerControllerConfig":
-        """The controller of a 100 kW electrolyzer running between 10 and 110 kW.
+        """The controller of the 100 kW electrolyzer the field defaults describe.
 
-        The field defaults are that band, a 5 kW standby load and start times of 30 s warm and
-        600 s cold. Nothing here names a technology or a manufacturer -- the band belongs to
-        the electrolyzer this controller is sized to, and the name would only repeat it -- so
-        the preset stays ``standard``.
+        They are an assumption: no data sheet or standard stands behind them. For a real machine
+        use :meth:`for_device`.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -65,7 +130,8 @@ class ElectrolyzerControllerConfig(ConfigBase):
         """
         return cls(component_id=ComponentID(name=name))
 
-    #: the manufacturer-table fields this controller is built from, checked before any is read.
+    #: The figures of the machine: the manufacturer-table fields this controller is built from, checked before any is
+    #: read, and the fields that have to hold finite numbers.
     TABLE_FIELDS: ClassVar[tuple[str, ...]] = (
         "nom_load",
         "min_load",
@@ -113,7 +179,8 @@ class ElectrolyzerControllerConfig(ConfigBase):
 
         Every field is read straight out of the row, which :meth:`read_config` has already
         checked carries all of them: a table entry missing one is an error naming the field
-        and the device, not a load of zero.
+        and the device, not a load of zero. Five of the nine rows do not know the standby load and
+        are refused; for such a device, state its six figures in the configuration itself.
 
         Args:
             name: Instance name of the controller; its ``ComponentID`` is built from it.
@@ -125,8 +192,9 @@ class ElectrolyzerControllerConfig(ConfigBase):
             any other instance.
 
         Raises:
-            ValueError: If no device of that name is in the table, or its row lacks one of the
-                six fields this controller reads.
+            ValueError: If no device of that name is in the table, its row lacks one of the six
+                fields this controller reads, or the configuration refuses the row
+                (:meth:`__post_init__`), for example because its standby load is not known.
         """
         row = cls.read_config(electrolyzer_name)
         log.information(f"Electrolyzer config: {row}")
@@ -142,9 +210,58 @@ class ElectrolyzerControllerConfig(ConfigBase):
 
 
 class ElectrolyzerController(L1ControllerComponent):
-    """Electrolyzer Controller class."""
+    """Switches one electrolyzer between off, standby and on so that it takes the load it is offered.
+
+    The offer of the present pass asks for a mode (:class:`ElectrolyzerTargetMode`), :attr:`NEXT_PHASE` gives the phase
+    that follows, and :meth:`next_state` adds the start-up time, the load and the counters.
+
+    An electrolyzer that is off stays off until the offer reaches ``min_load``: it is not started only to stand by. A
+    start-up lasts ``cold_start_time`` or ``warm_start_time`` times ``min_load / nom_load``, rounded to the nearest
+    whole number of steps: 125 s are two steps of 60 s and no step of 900 s, 600 s are ten steps and one. This keeps
+    a run at 900 s within 1 % of the run at 60 s; rounded up or down, the difference is larger. An offer that falls
+    below ``min_load`` ends the start-up, and the next one begins anew.
+
+    ``CurtailedLoad`` is the offered load above ``DistributedLoad``, also while the electrolyzer is off or starts.
+    """
 
     cost_relevance = CostRelevance.FREE_OF_COST
+
+    #: The phase that follows each phase for each mode the offer asks for. A start-up becomes ``ON`` when its time is up.
+    NEXT_PHASE: ClassVar[Mapping[ElectrolyzerPhase, Mapping[ElectrolyzerTargetMode, ElectrolyzerPhase]]] = {
+        ElectrolyzerPhase.OFF: {
+            ElectrolyzerTargetMode.OFF: ElectrolyzerPhase.OFF,
+            ElectrolyzerTargetMode.STANDBY: ElectrolyzerPhase.OFF,
+            ElectrolyzerTargetMode.ON: ElectrolyzerPhase.COLD_START,
+        },
+        ElectrolyzerPhase.COLD_START: {
+            ElectrolyzerTargetMode.OFF: ElectrolyzerPhase.OFF,
+            ElectrolyzerTargetMode.STANDBY: ElectrolyzerPhase.OFF,
+            ElectrolyzerTargetMode.ON: ElectrolyzerPhase.COLD_START,
+        },
+        ElectrolyzerPhase.STANDBY: {
+            ElectrolyzerTargetMode.OFF: ElectrolyzerPhase.OFF,
+            ElectrolyzerTargetMode.STANDBY: ElectrolyzerPhase.STANDBY,
+            ElectrolyzerTargetMode.ON: ElectrolyzerPhase.WARM_START,
+        },
+        ElectrolyzerPhase.WARM_START: {
+            ElectrolyzerTargetMode.OFF: ElectrolyzerPhase.OFF,
+            ElectrolyzerTargetMode.STANDBY: ElectrolyzerPhase.STANDBY,
+            ElectrolyzerTargetMode.ON: ElectrolyzerPhase.WARM_START,
+        },
+        ElectrolyzerPhase.ON: {
+            ElectrolyzerTargetMode.OFF: ElectrolyzerPhase.OFF,
+            ElectrolyzerTargetMode.STANDBY: ElectrolyzerPhase.STANDBY,
+            ElectrolyzerTargetMode.ON: ElectrolyzerPhase.ON,
+        },
+    }
+    #: The signal published in each phase: a starting electrolyzer keeps the signal of the phase it starts from.
+    MODE_OF_PHASE: ClassVar[Mapping[ElectrolyzerPhase, ElectrolyzerTargetMode]] = {
+        ElectrolyzerPhase.OFF: ElectrolyzerTargetMode.OFF,
+        ElectrolyzerPhase.COLD_START: ElectrolyzerTargetMode.OFF,
+        ElectrolyzerPhase.STANDBY: ElectrolyzerTargetMode.STANDBY,
+        ElectrolyzerPhase.WARM_START: ElectrolyzerTargetMode.STANDBY,
+        ElectrolyzerPhase.ON: ElectrolyzerTargetMode.ON,
+    }
 
     # Inputs
     #: The electrical power offered to the electrolyzer, in W; the controller's loads are in kW.
@@ -154,7 +271,6 @@ class ElectrolyzerController(L1ControllerComponent):
 
     # Outputs
     DistributedLoad: str = "DistributedLoad"
-    ShutdownCount: str = "ShutdownCount"
     StandbyCount: str = "StandbyCount"
     CurrentMode: str = "CurrentMode"
     CurtailedLoad: str = "CurtailedLoad"
@@ -172,18 +288,15 @@ class ElectrolyzerController(L1ControllerComponent):
         config: ElectrolyzerControllerConfig,
         my_display_config: DisplayConfig | None = None,
     ) -> None:
-        """Initialize the class."""
+        """Initialize the electrolyzer controller with its load band, channels, and initial ``OFF`` state.
+
+        Args:
+            my_simulation_parameters: Simulation timing parameters, providing ``seconds_per_timestep``.
+            config: Load band and start-up times of the controlled electrolyzer.
+            my_display_config: Display metadata for post-processing; defaults to an empty :class:`DisplayConfig`.
+        """
         if my_display_config is None:
             my_display_config = DisplayConfig()
-        self.controllerconfig: ElectrolyzerControllerConfig = config
-
-        self.nom_load: float = config.nom_load
-        self.min_load: float = config.min_load
-        self.max_load: float = config.max_load
-        self.standby_load: float = config.standby_load
-        self.warm_start_time: float = config.warm_start_time
-        self.cold_start_time: float = config.cold_start_time
-
         self.my_simulation_parameters: SimulationParameters = my_simulation_parameters
         self.config: ElectrolyzerControllerConfig = config
         component_name = self.get_component_name()
@@ -194,10 +307,6 @@ class ElectrolyzerController(L1ControllerComponent):
             my_display_config=my_display_config,
         )
 
-        # =================================================================================================================================
-        # Input channels
-
-        # Getting the load input
         self.load_input: ComponentInput = self.add_input(
             self.component_name,
             ElectrolyzerController.ProvidedLoadInWatt,
@@ -205,9 +314,6 @@ class ElectrolyzerController(L1ControllerComponent):
             lt.Units.WATT,
             True,
         )
-
-        # =================================================================================================================================
-        # Output channels
 
         self.standby_count_total: ComponentOutput = self.add_output(
             self.component_name,
@@ -240,7 +346,7 @@ class ElectrolyzerController(L1ControllerComponent):
             ElectrolyzerController.CurtailedLoad,
             lt.LoadTypes.ELECTRICITY,
             lt.Units.KILOWATT,
-            output_description="amount of curtailed load due to min and max load tresholds",
+            output_description="The offered load the electrolyzer is not given, summed over the steps",
         )
 
         self.total_off_count: ComponentOutput = self.add_output(
@@ -251,187 +357,114 @@ class ElectrolyzerController(L1ControllerComponent):
             output_description="Total count of switching off",
             aggregation=lt.OutputAggregation.LAST,
         )
-        # =================================================================================================================================
-        # Initialize variables
 
-        self.standby_count: float = 0.0
-        self.current_state: str = "OFF"  # standby
-        self.curtailed_load_count: float = 0.0
-        self.off_count: float = 0.0
-        self.activation_runtime: float = 0.0
+        self.state: ElectrolyzerControllerState = ElectrolyzerControllerState()
+        self.previous_state: ElectrolyzerControllerState = self.state
 
-        self.standby_count_previous: float = self.standby_count
-        self.current_state_previous: str = self.current_state
-        self.curtailed_load_count_previous: float = self.curtailed_load_count
-        self.off_count_previous: float = self.off_count
-        self.activation_runtime_previous: float = self.activation_runtime
+    @staticmethod
+    def next_state(
+        *,
+        state: ElectrolyzerControllerState,
+        offered_load_in_kilowatt: float,
+        config: ElectrolyzerControllerConfig,
+        seconds_per_timestep: float,
+    ) -> ElectrolyzerControllerState:
+        """Return the state of a step from the state at its start and the offered load.
 
-    def load_check(
-        self,
-        current_load: float | None,
-        min_load: float | None,
-        max_load: float | None,
-        standby_load: float | None,
-    ) -> tuple[float, str, float]:
-        """Load check."""
-        if current_load is None or min_load is None or max_load is None or standby_load is None:
-            raise ValueError(f"None type not accepted. {current_load}, {min_load}, {max_load}, {standby_load}")
-        if current_load > max_load:
-            current_load_to_system = max_load
-            self.curtailed_load_count += current_load - max_load
-            state = "ON"
+        For example, an electrolyzer that is off, with 180 s to its minimum load and an offer of 50 kW, is in its cold
+        start during a step of 60 s: 120 s are left at the end of the step, its load is 0 kW and 50 kW are curtailed.
 
-        elif min_load <= current_load <= max_load:
-            current_load_to_system = current_load
-            self.curtailed_load_count += 0.0
-            state = "ON"
+        Args:
+            state: The state at the start of the step.
+            offered_load_in_kilowatt: The offered electrical load.
+            config: The load band and start-up times.
+            seconds_per_timestep: The step length, in s.
 
-        elif standby_load <= current_load < min_load:
-            current_load_to_system = standby_load
-            self.curtailed_load_count += current_load - standby_load
-            state = "STANDBY"
+        Returns:
+            The state of the step.
 
+        Raises:
+            ValueError: If the offered load is negative or not finite: a source offers power, it never draws it here.
+        """
+        if not 0.0 <= offered_load_in_kilowatt < math.inf:
+            raise ValueError(f"The load offered to the electrolyzer must be finite and at least 0 kW, got {offered_load_in_kilowatt} kW.")
+        if offered_load_in_kilowatt >= config.min_load:
+            target_mode = ElectrolyzerTargetMode.ON
+        elif offered_load_in_kilowatt >= config.standby_load:
+            target_mode = ElectrolyzerTargetMode.STANDBY
         else:
-            current_load_to_system = 0.0
-            self.curtailed_load_count += current_load
-            state = "OFF"
+            target_mode = ElectrolyzerTargetMode.OFF
+        phase = ElectrolyzerController.NEXT_PHASE[state.phase][target_mode]
 
-        return current_load_to_system, state, self.curtailed_load_count
-
-    def state_check(
-        self,
-        target_state: str,
-        cold_start_time_to_min: float,
-        warm_start_time_to_min: float,
-    ) -> tuple[str, float]:
-        """State check."""
-        if target_state == "OFF":
-            # System switches OFF
-            if self.current_state == "ON":
-                self.current_state = "SwitchingOFF"
-                self.off_count += 1
+        remaining_start_time_in_seconds = 0.0
+        if phase in (ElectrolyzerPhase.COLD_START, ElectrolyzerPhase.WARM_START):
+            if phase is state.phase:
+                start_time_in_seconds = state.remaining_start_time_in_seconds
             else:
-                self.current_state = "OFF"
-
-        elif target_state == "STANDBY":
-            # System switches STANDY
-            if self.current_state in ("OFF", "StartingfromOFF"):
-                self.current_state = "OFF"
-                self.off_count += 1
-            if self.current_state == "ON":
-                self.current_state = "SwitchingSTANDBY"
-                self.standby_count += 1
+                full_start_time_in_seconds = config.cold_start_time if phase is ElectrolyzerPhase.COLD_START else config.warm_start_time
+                start_time_in_seconds = full_start_time_in_seconds * (config.min_load / config.nom_load)
+            # Another step of start-up only if at least half of it is needed: the time is rounded to the nearest whole step.
+            if start_time_in_seconds >= seconds_per_timestep / 2:
+                remaining_start_time_in_seconds = max(start_time_in_seconds - seconds_per_timestep, 0.0)
             else:
-                self.current_state = "STANDBY"
+                phase = ElectrolyzerPhase.ON
 
-        # Test start
-        elif self.current_state in ["StartingfromOFF", "StartingfromSTANDBY"]:
-            # pdb.set_trace()
-            if self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
-                self.current_state = "Startingtomin"
-                # pdb.set_trace()
-            else:
-                self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-                # pdb.set_trace()
-                # self.current_state = self.current_state
-                # starting to min auch unten aufnehmen um so min_load zu verteilen. "Starting to min" kann verwendet werden,
-                # da wenn wir wir durch die else: bedingungen da wieder raus kommen (theoretisch ;))
+        match phase:
+            case ElectrolyzerPhase.OFF | ElectrolyzerPhase.COLD_START:
+                distributed_load_in_kilowatt = 0.0
+            case ElectrolyzerPhase.STANDBY | ElectrolyzerPhase.WARM_START:
+                distributed_load_in_kilowatt = config.standby_load
+            case ElectrolyzerPhase.ON:
+                distributed_load_in_kilowatt = min(offered_load_in_kilowatt, config.max_load)
+            case _:
+                assert_never(phase)
 
-        # Test end
-        elif self.current_state == "OFF":
-            self.current_state = "StartingfromOFF"
-            self.activation_runtime = cold_start_time_to_min
-        elif self.current_state == "STANDBY":
-            self.current_state = "StartingfromSTANDBY"
-            self.activation_runtime = warm_start_time_to_min
-        elif self.activation_runtime > self.my_simulation_parameters.seconds_per_timestep:
-            self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-            # self.current_state = self.current_state
-        # elif self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
-        #    self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-        #    self.current_state = self.current_state
-        # elif self.activation_runtime <= 0.0:
-        else:
-            self.activation_runtime = 0.0
-            self.current_state = "ON"
-
-        return self.current_state, self.activation_runtime
+        was_on = state.phase is ElectrolyzerPhase.ON
+        return ElectrolyzerControllerState(
+            phase=phase,
+            remaining_start_time_in_seconds=remaining_start_time_in_seconds,
+            distributed_load_in_kilowatt=distributed_load_in_kilowatt,
+            off_count=state.off_count + (was_on and phase is ElectrolyzerPhase.OFF),
+            standby_count=state.standby_count + (was_on and phase is ElectrolyzerPhase.STANDBY),
+            curtailed_load_in_kilowatt=state.curtailed_load_in_kilowatt + offered_load_in_kilowatt - distributed_load_in_kilowatt,
+        )
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
-        pass
 
     def i_save_state(self) -> None:
-        """Saves the state."""
-        self.standby_count_previous = self.standby_count
-        self.current_state_previous = self.current_state
-        self.curtailed_load_count_previous = self.curtailed_load_count
-        self.off_count_previous = self.off_count
-        self.activation_runtime_previous = self.activation_runtime
+        """Keep the state of the last step as the one every pass of the new step starts from."""
+        self.previous_state = self.state
 
     def i_restore_state(self) -> None:
-        """Restores the state."""
-        self.standby_count = self.standby_count_previous
-        self.current_state = self.current_state_previous
-        self.curtailed_load_count = self.curtailed_load_count_previous
-        self.off_count = self.off_count_previous
-        self.activation_runtime = self.activation_runtime_previous
+        """Go back to the state at the start of the step."""
+        self.state = self.previous_state
 
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Simulate the component."""
+        """Decide from the offered load and the state at the start of the step, and publish the decision.
+
+        A forced pass does nothing: the outputs of the pass before stay, but the state goes back to the start of the step.
+        """
         if force_convergence:
             return
-        """
-        self.nom_load = config.nom_load
-        self.min_load = config.min_load
-        self.max_load = config.max_load
-        self.warm_start_time = config.warm_start_time
-        self.cold_start_time = config.cold_start_time
-        """
-        if self.nom_load == 0.0:
-            self.nom_load = 1.0
-        warm_start_time_to_min = self.warm_start_time * (self.min_load / self.nom_load)
-        cold_start_time_to_min = self.cold_start_time * (self.min_load / self.nom_load)
 
-        (current_load_to_system, state, self.curtailed_load_count) = self.load_check(
-            stsv.get_input_value(self.load_input) / self.WATTS_PER_KILOWATT,
-            self.min_load,
-            self.max_load,
-            self.standby_load,
-        )  # change standby time
-        # pdb.set_trace()
-        (self.current_state, self.activation_runtime) = self.state_check(
-            state, cold_start_time_to_min, warm_start_time_to_min
+        self.state = self.next_state(
+            state=self.state,
+            offered_load_in_kilowatt=stsv.get_input_value(self.load_input) / self.WATTS_PER_KILOWATT,
+            config=self.config,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
-
-        if self.current_state in ["OFF", "StartingfromOFF", "SwitchingOFF"]:
-            stsv.set_output_value(self.distributed_load, 0.0)
-            stsv.set_output_value(self.current_mode_electrolyzer, -1)
-        elif self.current_state in [
-            "STANDBY",
-            "StartingfromSTANDBY",
-            "SwitchingSTANDBY",
-        ]:
-            stsv.set_output_value(self.distributed_load, (self.nom_load * 0.05))
-            stsv.set_output_value(self.current_mode_electrolyzer, 0)
-        elif self.current_state == "Startingtomin":
-            # pdb.set_trace()
-            stsv.set_output_value(self.distributed_load, self.min_load)
-            stsv.set_output_value(self.current_mode_electrolyzer, 1)
-
-        else:
-            stsv.set_output_value(self.distributed_load, current_load_to_system)
-            stsv.set_output_value(self.current_mode_electrolyzer, 1)
-
-        stsv.set_output_value(self.curtailed_load, self.curtailed_load_count)
-        stsv.set_output_value(self.total_off_count, self.off_count)
-        stsv.set_output_value(self.standby_count_total, self.standby_count)
+        stsv.set_output_value(self.distributed_load, self.state.distributed_load_in_kilowatt)
+        stsv.set_output_value(self.current_mode_electrolyzer, self.MODE_OF_PHASE[self.state.phase])
+        stsv.set_output_value(self.curtailed_load, self.state.curtailed_load_in_kilowatt)
+        stsv.set_output_value(self.total_off_count, self.state.off_count)
+        stsv.set_output_value(self.standby_count_total, self.state.standby_count)
 
     def write_to_report(self) -> list[str]:
-        """Writes a report."""
-        lines = list(self.controllerconfig.get_string_dict())
+        """Return report summary lines for the electrolyzer controller."""
+        lines = list(self.config.get_string_dict())
         lines.append(f"Component Name{self.component_name}")
-        lines.append(f"Total curtailed load: {self.curtailed_load_count} [kW]")
-        lines.append(f"Number of times the system was switched off: {self.off_count} [#]")
-        lines.append(f"Number of times the system was switched to standby mode: {self.standby_count} [#]")
+        lines.append(f"Total curtailed load: {self.state.curtailed_load_in_kilowatt} [kW]")
+        lines.append(f"Number of times the system was switched off: {self.state.off_count} [#]")
+        lines.append(f"Number of times the system was switched to standby mode: {self.state.standby_count} [#]")
         return lines

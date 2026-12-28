@@ -141,7 +141,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 4149.37876999055
+    "value": 4149.378769990575
   },
   "BUI1.Building.Maximum building indoor air temperature reached (Building)": {
     "building": "BUI1",
@@ -549,14 +549,6 @@
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
     "name": "Self-sufficiency rate according to solar htw berlin",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 36.67773164985697
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
     "source": null,
     "tag": "General",
     "unit": "%",
@@ -1312,7 +1304,7 @@
     },
     "tag": "Residents",
     "unit": "kWh",
-    "value": 2972.2435082327497
+    "value": 2972.2435082327765
   },
   "BUI1.Residents.Residents' total warm water consumption (Household)": {
     "building": "BUI1",

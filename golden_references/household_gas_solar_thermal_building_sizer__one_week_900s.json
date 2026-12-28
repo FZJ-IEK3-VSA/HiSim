@@ -13,7 +13,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 36.36759582608686
+    "value": 36.36759586076883
   },
   "BUI1.Battery.Battery losses": {
     "building": "BUI1",
@@ -823,14 +823,6 @@
     "tag": "General",
     "unit": "%",
     "value": 91.3635851221912
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 81.90708699574013
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",

@@ -1,11 +1,11 @@
 """A forced pass keeps the decision of a step, and the physics still calculates and keeps the state of the step.
 
-The simulator restores every component before each pass. After ten passes it forces the step: a controller holds the
+The simulator restores every component before each pass. From the 13th pass on it forces the step: a controller holds the
 decision of the last unforced pass, and a device calculates as before. A component that returned early in a forced pass
 kept its outputs, but its state was the one from before the step: an electrolyzer published hydrogen that its total
 never counted, and a controller's start-up countdown stood still.
 
-Checked here for the hydrogen devices, the direct electric heater and the four hydrogen controllers:
+Checked here for the hydrogen devices, the direct electric heater, the four hydrogen controllers and the example controller:
 
 * a device gives the same outputs and keeps the same state in a forced pass as in an unforced one with the same inputs;
 * a controller publishes and keeps in a forced pass, whatever the inputs, what the last unforced pass decided;
@@ -18,9 +18,11 @@ from typing import Any, Callable, ClassVar, Dict, List, NamedTuple, Tuple
 
 import pytest
 from dataclasses_json import dataclass_json
+from scipy.interpolate import interp1d
 
 from hisim import component as cp, loadtypes as lt
 from hisim.components.controller_l1_electrolyzer_h2 import ElectrolyzerController, ElectrolyzerControllerConfig
+from hisim.components.controller_l1_example_controller import SimpleController, SimpleControllerConfig
 from hisim.components.controller_l1_fuel_cell import FuelCellController, FuelCellControllerConfig
 from hisim.components.controller_l2_ptx_energy_management_system import PTXController, PTXControllerConfig, PtxOperationMode
 from hisim.components.controller_l2_xtp_fuel_cell_ems import XTPController, XTPControllerConfig, XtpOperationMode
@@ -28,9 +30,11 @@ from hisim.components.generic_electric_heating import ElectricHeating, ElectricH
 from hisim.components.generic_electrolyzer_h2 import Electrolyzer, ElectrolyzerConfig
 from hisim.components.generic_fuel_cell import FuelCell, FuelCellConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
+from hisim.contracts.energy_ports import FluidLoop
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
+from hisim.subcomponents.pumps import ControllerLiftPump
 from tests.part_load_rigs import AllInputsRig
 
 pytestmark = pytest.mark.base
@@ -105,6 +109,11 @@ class Build:
         )
         return XTPController(my_simulation_parameters=cls.PARAMETERS, config=config)
 
+    @classmethod
+    def example_controller(cls) -> SimpleController:
+        """Return the example controller, which switches a heater at two fill levels."""
+        return SimpleController(cls.PARAMETERS, SimpleControllerConfig.preset_standard("SimpleController"))
+
 
 class Case(NamedTuple):
     """One component, the inputs of the steps before, and two different inputs of the step under test."""
@@ -120,6 +129,13 @@ class Passes:
 
     #: Types of the attributes that can hold a state: numbers, and the NamedTuples of the controllers.
     STATE_TYPES: ClassVar[Tuple[type, ...]] = (int, float, tuple)
+    #: Types of the attributes that are fixed for the run: names, wiring, settings, the curves and the pump of the devices.
+    FIXED_TYPES: ClassVar[Tuple[type, ...]] = (
+        str, type(None), cp.ComponentInput, cp.ComponentOutput, FluidLoop, ConfigBase, DisplayConfig, SimulationParameters, interp1d,
+        ControllerLiftPump,
+    )
+    #: What every output holds before a pass, so that an output the pass does not write shows.
+    NOT_WRITTEN: ClassVar[float] = -987654.0
 
     @classmethod
     def outcome(cls, case: Case, passes: List[Tuple[Inputs, bool]]) -> Tuple[Inputs, Dict[str, Any], Dict[str, Any]]:
@@ -133,6 +149,7 @@ class Passes:
             The outputs after the last pass, the state saved before the step and the state saved after it.
         """
         component = case.build()
+        component.i_prepare_simulation()
         stsv, fakes = AllInputsRig.build(component)
         for timestep, inputs in enumerate(case.before):
             component.i_save_state()
@@ -143,14 +160,29 @@ class Passes:
         outputs: Inputs = {}
         for inputs, forced in passes:
             component.i_restore_state()
+            for output in component.outputs:
+                stsv.values[output.global_index] = cls.NOT_WRITTEN
             outputs = AllInputsRig.step(component, stsv, fakes, inputs, timestep=len(case.before), force_convergence=forced)
         component.i_save_state()
         return outputs, before, cls.saved_state(component)
 
     @classmethod
     def saved_state(cls, component: Any) -> Dict[str, Any]:
-        """Return every attribute of the component that can hold a state, by name."""
-        return {name: value for name, value in vars(component).items() if isinstance(value, cls.STATE_TYPES)}
+        """Return every attribute of the component that can hold a state, by name.
+
+        An attribute that is neither of :attr:`STATE_TYPES` nor of :attr:`FIXED_TYPES`, nor a list or dictionary of the
+        latter, fails the test, so that no state is left out unseen.
+        """
+        state: Dict[str, Any] = {}
+        for name, value in vars(component).items():
+            if name == "default_connections":  # the declared wiring
+                continue
+            if isinstance(value, cls.STATE_TYPES):
+                state[name] = value
+                continue
+            items = value if isinstance(value, list) else list(value.values()) if isinstance(value, dict) else [value]
+            assert all(isinstance(item, cls.FIXED_TYPES) for item in items), f"is {name} of {type(component).__name__} a state?"
+        return state
 
 
 DEVICES: Dict[str, Case] = {
@@ -211,6 +243,12 @@ CONTROLLERS: Dict[str, Case] = {
         inputs={"DemandLoad": 400.0},
         other_inputs={"DemandLoad": 6000.0},
     ),
+    "SimpleController": Case(  # the heater runs, then the full storage switches it off
+        build=Build.example_controller,
+        before=[{"FillLevelPercent": 0.2}],
+        inputs={"FillLevelPercent": 1.0},
+        other_inputs={"FillLevelPercent": 0.5},
+    ),
 }
 
 
@@ -226,6 +264,21 @@ def test_a_device_calculates_in_a_forced_pass(name: str) -> None:
             assert expected[2] != expected[1], "the step must change the state, or the test shows nothing"
 
 
+@pytest.mark.parametrize("name", ["Electrolyzer", "FuelCell"])
+def test_no_pass_reads_a_file(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a pass that opens and parses the curve data again, which would dominate the time of the whole component."""
+    case = DEVICES[name]
+    component = case.build()
+    component.i_prepare_simulation()
+    stsv, fakes = AllInputsRig.build(component)
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("a pass opened a file")
+
+    monkeypatch.setattr(Path, "open", refuse)
+    assert max(AllInputsRig.step(component, stsv, fakes, case.inputs).values()) > 0.0
+
+
 @pytest.mark.parametrize("name", CONTROLLERS)
 def test_a_controller_holds_its_last_free_decision_and_the_state_with_it(name: str) -> None:
     """Catches a forced pass that decides anew, and one after which the step ends in the state it began with."""
@@ -237,6 +290,22 @@ def test_a_controller_holds_its_last_free_decision_and_the_state_with_it(name: s
     for forced_inputs in (case.inputs, case.other_inputs):
         passes = [(case.other_inputs, False), (case.inputs, False), (forced_inputs, True), (forced_inputs, True)]
         assert Passes.outcome(case, passes) == decided
+
+
+@pytest.mark.parametrize("name", CONTROLLERS)
+def test_a_controller_publishes_the_command_of_its_initial_state(name: str) -> None:
+    """Catches a first state whose phase and command disagree: standby must ask for the standby load from the start on."""
+    controller = CONTROLLERS[name].build()
+    stsv, fakes = AllInputsRig.build(controller)
+
+    published = AllInputsRig.step(controller, stsv, fakes, {}, force_convergence=True)
+
+    if isinstance(controller, PTXController):
+        assert (published["PowerToSystem"], published["PowerToBattery"]) == (41.225, -41.225)
+    elif isinstance(controller, XTPController):
+        assert (published["DemandToSystem"], published["PowerFromThird"]) == (1.0, -1000.0)
+    else:
+        assert max(published.values()) == 0.0
 
 
 @dataclass_json

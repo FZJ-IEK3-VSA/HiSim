@@ -40,7 +40,7 @@ from hisim.energy_system.assemblies.model import AssemblyFile, ConstraintKind, M
 from hisim.energy_system.assemblies.parameters import ParameterChecks
 from hisim.energy_system.assemblies.resolver import ResolvedAssembly
 from hisim.energy_system.errors import EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemImportsError, ImportRefusal
-from hisim.energy_system.imports_model import DerivedPlaceholder, DerivedReference, ImportEntry, ParameterReference, Port, PortKind
+from hisim.energy_system.imports_model import DerivedPlaceholder, ImportEntry, Port, PortKind, ValuePlaceholder
 from hisim.energy_system.rules.subjects import BuiltDocument, ExpandedImports, ImportedAssemblies
 from hisim.energy_system.rules.wiring import WiringRule
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule
@@ -275,7 +275,7 @@ class LibraryChecker:
                 )
 
     def _members(self) -> None:
-        """References between members, parameter references, units, presets and display templates."""
+        """References between members, parameter references, units of parameters and of the instance index, presets and display templates."""
         names = set(self.model.member_names())
         for member in self.model.all_members():
             entry, path = member.entry, member.source_path
@@ -296,9 +296,8 @@ class LibraryChecker:
                 "config": dict(entry.config),
                 "constructor": dict(entry.constructor.arguments) if entry.constructor else {},
             }
-            valid_derived = tuple(member.value for member in DerivedPlaceholder)
             for root, tree in trees.items():
-                for parameter, value_path in ParameterReference.walk(tree):
+                for parameter, value_path in ValuePlaceholder.parameters(tree):
                     if parameter not in self.model.parameters:
                         self.add(
                             path + (root,) + value_path,
@@ -308,18 +307,7 @@ class LibraryChecker:
                     self.uses[parameter].add("value")
                     if self.model.parameters[parameter].type.is_numeric:
                         self._unit(member, parameter, root, value_path)
-                for derived_name, value_path in DerivedReference.walk(tree):
-                    if derived_name is None:
-                        self.add(
-                            path + (root,) + value_path,
-                            f"'{member.name}' writes a malformed $derived placeholder; write {{$derived: <name>}}.",
-                        )
-                    elif derived_name not in valid_derived:
-                        self.add(
-                            path + (root,) + value_path,
-                            f"'{member.name}' refers to '{derived_name}', which is not a derived placeholder "
-                            f"({', '.join(valid_derived)}).",
-                        )
+            self._index_unit(member)
             if member.preset_parameter is not None:
                 declaration = self.model.parameters.get(member.preset_parameter)
                 if declaration is None or declaration.type not in (ParameterType.ENUM, ParameterType.STRING):
@@ -367,6 +355,20 @@ class LibraryChecker:
                 f"{self.model.parameters[parameter].unit}, but {config_class.__name__}.{field_name} (member "
                 f"'{member.name}') is in {unit.name}; a unit is never converted.",
             )
+
+    def _index_unit(self, member: MemberTemplate) -> None:
+        """Refuse the instance index, a count, on a config field in a physical unit such as a power in watt: ``EF-78``."""
+        for field_name, written in member.entry.config.items():
+            if ValuePlaceholder.read(written) != ValuePlaceholder(ValuePlaceholder.DERIVED, DerivedPlaceholder.INSTANCE_INDEX.value):
+                continue
+            config_class = self.config_class(member)
+            unit = declared_field_unit(config_class, field_name) if config_class is not None else None
+            if unit is not None and unit != lt.Units.ANY:
+                self.add(
+                    member.source_path + ("config", field_name),
+                    f"{EnergySystemErrorId.PARAMETER_UNIT_MISMATCH.value}: the instance index is a count, but '{field_name}' of "
+                    f"'{member.name}' is in {unit.name}.",
+                )
 
     def _display(self, member: MemberTemplate) -> None:
         """A ``display:`` template names declared parameters and formats each by a spec its type accepts (§2.4)."""
@@ -492,7 +494,7 @@ class LibraryChecker:
             return None
         defaults = {name: item.default for name, item in self.model.parameters.items()}
         for member in self.model.all_members():
-            for name, value_path in ParameterReference.walk(member.entry.config):
+            for name, value_path in ValuePlaceholder.parameters(member.entry.config):
                 if name != parameter:
                     continue
                 if len(value_path) != 1:

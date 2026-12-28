@@ -34,7 +34,6 @@ from hisim.economics.electricity_balance import (  # noqa: F401 # the report rea
 from hisim.economics.numerics import bisect_root
 from hisim.economics.results import (
     EvaluationMatrix,
-    HeatCostNaming,
     LifecycleCostResult,
     ModernizationLevySummary,
     PaybackEnvelope,
@@ -3530,10 +3529,10 @@ def economic_assumptions(results: Sequence[LifecycleCostResult]) -> List[Assumpt
         rows.append(AssumptionRow(AssumptionGroups.QUANTITIES, "heated floor area",
                                   areas.heated_floor_area_in_m2, configuration,
                                   AssumptionKinds.SQUARE_METERS, "m2"))
-    heat_demand = assumptions.annual_heat_demand_in_kwh if assumptions is not None else None
+    heat_demand = result.annual_heat_demand_in_kwh
     # `is not None`, not truthiness: a stored result may carry a declared zero demand, and dropping
     # the row would present that run as one that never declared a demand. For a staged plan the
-    # figure is the equivalent annual heat of the horizon (`EconomicAssumptions`).
+    # figure is the equivalent annual heat of the horizon.
     if heat_demand is not None:
         rows.append(AssumptionRow(AssumptionGroups.QUANTITIES, "annual heat demand",
                                   heat_demand, configuration,
@@ -3824,10 +3823,6 @@ class LevelizedHeatCostDerivation:
     levelized_cost_in_euro_per_kwh: float
     #: The subjects the heat-cost numerator covers, in timeline order.
     attributed_subjects: Tuple[str, ...] = ()
-    #: True when the result stored no heat demand and the denominator was divided back out of the
-    #: published figure instead. The division then reproduces the KPI by construction rather than
-    #: as a check, and the caption has to say so — see `levelized_heat_cost_derivation`.
-    demand_inferred_from_published: bool = False
 
     def stated_figures(self) -> Tuple[Any, ...]:
         """Return everything the caption states except the perspective's identity.
@@ -3843,7 +3838,6 @@ class LevelizedHeatCostDerivation:
             self.discounted_heat_in_kwh,
             self.levelized_cost_in_euro_per_kwh,
             self.attributed_subjects,
-            self.demand_inferred_from_published,
         )
 
 
@@ -3852,11 +3846,8 @@ def levelized_heat_cost_derivation(
 ) -> Optional[LevelizedHeatCostDerivation]:
     """Return the division behind the published levelized cost of heat, or None when the run publishes none.
 
-    The numerator is `heat_cost_npv_in_euro`, its annualization the equivalent annual heat cost, and the quotient is
-    checked against `levelized_cost_of_heat_in_euro_per_kwh`. A stored result without a recorded heat demand still gets
-    a derivation, with the demand divided back out of the published figure; it then sets
-    `demand_inferred_from_published`, skips the check (which would be circular), and the caption says where the
-    denominator came from.
+    The numerator is `heat_cost_npv_in_euro`, its annualization the equivalent annual heat cost, and the denominator the
+    `annual_heat_demand_in_kwh` the result itself divided by.
 
     Args:
         result: The perspective to explain.
@@ -3864,34 +3855,14 @@ def levelized_heat_cost_derivation(
     Returns:
         The derivation, or None when the perspective publishes no levelized cost of heat (no annual heat, or unknown
             heat shares).
-
-    Raises:
-        CostDataError: If the stated division does not reproduce the published figure.
     """
     published = result.levelized_cost_of_heat_in_euro_per_kwh
     heat_npv = result.heat_cost_npv_in_euro
-    if published is None or heat_npv is None:  # No figure is stated without its heat costs.
+    heat_demand = result.annual_heat_demand_in_kwh
+    if published is None or heat_npv is None or not heat_demand:  # No figure is stated without its heat costs and its heat.
         return None
     annuity = result.parameters.annuity_factor()
     equivalent_annual = heat_npv.best_estimate * annuity
-    recorded = result.assumptions.annual_heat_demand_in_kwh if result.assumptions is not None else None
-    inferred = not recorded
-    if recorded:
-        heat_demand = recorded
-        quotient = equivalent_annual / heat_demand
-        if abs(quotient - published.best_estimate) > ViewTolerances.RECONCILIATION_EPSILON:
-            raise CostDataError(
-                f"{HeatCostNaming.FULL} does not reconcile for perspective "
-                f"{result.perspective_id!r}: equivalent annual heat cost {equivalent_annual:,.2f} "
-                f"EUR/a / {heat_demand:,.0f} kWh = {quotient:.4f} EUR/kWh, but the published "
-                f"figure is {published.best_estimate:.4f} EUR/kWh."
-            )
-    else:
-        if not published.best_estimate:
-            return None
-        heat_demand = equivalent_annual / published.best_estimate
-    if not heat_demand:
-        return None
     return LevelizedHeatCostDerivation(
         perspective_id=result.perspective_id,
         heat_cost_npv_in_euro=heat_npv.best_estimate,
@@ -3904,7 +3875,6 @@ def levelized_heat_cost_derivation(
         discounted_heat_in_kwh=heat_demand / annuity,
         levelized_cost_in_euro_per_kwh=published.best_estimate,
         attributed_subjects=result.heat_cost_subjects,
-        demand_inferred_from_published=inferred,
     )
 
 

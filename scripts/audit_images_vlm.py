@@ -369,11 +369,11 @@ class GroundTruth:
         A perspective is one way to count the costs, ``operating`` for instance, and the last part of the file name. A
         chart of all perspectives gets the parts of the first, which the cost audit is made for. The overview chart of the
         costs draws the headline perspective without naming it in its file name, and sums the categories to bars, so its bars
-        and devices are there as well.
+        and devices are there as well. Costs that cannot be read are left out, and the reason stands in their place.
         """
         results = {} if self.run.costs is None else self.run.costs.results
         if self.run.costs is None or not results:
-            return {"perspectives": {}}
+            return {"perspectives": {}, "why_no_costs": self.run.why_no_costs or "the run evaluated no perspective"}
         stem = PurePosixPath(image).stem
         overview = cost_overview_of(self.run.costs) if stem == COST_CHART_STEM else None
         drawn: Optional[str]

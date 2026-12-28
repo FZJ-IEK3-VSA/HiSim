@@ -177,7 +177,8 @@ def build_breakdowns(
 
     Args:
         scoped: The timeline filtered to the perspective's payer scope.
-        subject_metadata: Per-subject asset class and KPI tag metadata; carriers and synthetic subjects are absent.
+        subject_metadata: Per-subject asset class and KPI tag metadata; carriers and synthetic subjects are absent. The
+            breakdown of a subject without an entry has neither.
         co2_result: Finished CO2 accounting, for each subject's lifecycle mass in kg.
         interest: Nominal discount rate as a fraction.
         annuity: The VDI 2067-1 annuity factor for this horizon and rate, in 1/a.

@@ -2226,12 +2226,5 @@ class StagedEvaluator:
             annual_port_energies=year_one.annual_port_energies,
             anyway_credits=anyway_credits,
             modernization_levy=spliced.modernization_levy,
-            # The plan's heat demand is the one its heat-cost figure divided by — the equivalent
-            # annual heat of the whole horizon, not the last stage's — so the published assumption
-            # and the heat-cost derivation that reads it state the division the KPI made.
-            assumptions=(
-                replace(last.assumptions, annual_heat_demand_in_kwh=equivalent_heat)
-                if last.assumptions is not None
-                else None
-            ),
+            assumptions=last.assumptions,
         )

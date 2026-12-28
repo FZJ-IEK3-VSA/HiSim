@@ -300,7 +300,9 @@ subsidy catalog included. The file states a `schema_version` at its top, beside 
 of another version (an older HiSim wrote none) is refused by every subcommand that reads it; the simulation has to run
 again, or `evaluate <dir> --parameters <file>` prices the stored inputs again. `report` calculates the figures from
 `cash_flow_timeline.csv`, which has to stand beside `lifecycle_costs.json`, and refuses the pair if the figures written
-in the JSON are others. A directory carrying neither a `--parameters` file nor a stored
+in the JSON are others, or if one of the two files is damaged. The context the figures need besides the cash flows, such as the
+annual heat (`annual_heat_demand_in_kwh`) and the asset class of each component (`subject_metadata`), stands in the JSON once
+per perspective. A directory carrying neither a `--parameters` file nor a stored
 evaluation is an error, never a run at the engine defaults. A `subsidy_catalog_path` that cannot
 be resolved is an error too, in the CLI and in the postprocessing bridge alike — a named catalog
 is never silently replaced by a run priced without subsidies.

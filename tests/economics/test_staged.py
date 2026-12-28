@@ -612,8 +612,7 @@ class TestThePlansHeatCostDividesByItsDiscountedHeat:
             )
         # The published assumption is the equivalent annual heat the KPI divided by, so the
         # heat-cost derivation (equivalent annual cost / this figure) states the same division.
-        assert plan.assumptions is not None
-        equivalent_heat = plan.assumptions.annual_heat_demand_in_kwh
+        equivalent_heat = plan.annual_heat_demand_in_kwh
         assert equivalent_heat == pytest.approx(parameters.annuity_factor() * heat_npv, rel=1e-12)
         assert equivalent_heat is not None
         assert self.RENOVATED_HEAT_IN_KWH < equivalent_heat < self.BASELINE_HEAT_IN_KWH
@@ -630,8 +629,7 @@ class TestThePlansHeatCostDividesByItsDiscountedHeat:
         assert plan.heat_cost_npv_in_euro is not None and plan.levelized_cost_of_heat_in_euro_per_kwh == plan.heat_cost_npv_in_euro.scale(
             parameters.annuity_factor() / self.RENOVATED_HEAT_IN_KWH
         )
-        assert plan.assumptions is not None
-        assert plan.assumptions.annual_heat_demand_in_kwh == self.RENOVATED_HEAT_IN_KWH
+        assert plan.annual_heat_demand_in_kwh == self.RENOVATED_HEAT_IN_KWH
 
     def test_an_active_stage_without_heat_leaves_the_plans_figure_out(self, database, parameters):
         """A horizon whose heat is known for some years only has no NPV of heat to divide by."""
@@ -653,8 +651,7 @@ class TestThePlansHeatCostDividesByItsDiscountedHeat:
 
         plan = StagedEvaluator(database).evaluate(stages, parameters, brownfield_perspective()).plan
 
-        assert plan.assumptions is not None
-        assert plan.assumptions.annual_heat_demand_in_kwh == self.RENOVATED_HEAT_IN_KWH
+        assert plan.annual_heat_demand_in_kwh == self.RENOVATED_HEAT_IN_KWH
 
 
 class TestAReplacedBufferIsBoughtWhole:

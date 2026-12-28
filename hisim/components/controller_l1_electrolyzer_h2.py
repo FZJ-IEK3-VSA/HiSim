@@ -11,7 +11,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt, log
 from hisim.component import ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
-from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
+from hisim.components.generic_electrolyzer_h2 import check_electrolyzer_load_band, read_electrolyzer_variant
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters
@@ -137,13 +137,13 @@ class ElectrolyzerControllerConfig(ConfigBase):
             ValueError: Unless ``0 < standby_load <= min_load <= nom_load <= max_load`` and both start times are at
                 least 0, all of them stated and finite.
         """
-        if self.standby_load is None:
-            raise ValueError(f"{self.component_id.name}: the standby_load of the electrolyzer is not known; state it in kW.")
-        if not 0.0 < self.standby_load <= self.min_load <= self.nom_load <= self.max_load < math.inf:
-            raise ValueError(
-                f"{self.component_id.name}: the loads must be 0 < standby_load <= min_load <= nom_load <= max_load, got "
-                f"standby_load {self.standby_load}, min_load {self.min_load}, nom_load {self.nom_load} and max_load {self.max_load} kW."
-            )
+        check_electrolyzer_load_band(
+            name=self.component_id.name,
+            standby_load_in_kilowatt=self.standby_load,
+            min_load_in_kilowatt=self.min_load,
+            nom_load_in_kilowatt=self.nom_load,
+            max_load_in_kilowatt=self.max_load,
+        )
         if not (0.0 <= self.warm_start_time < math.inf and 0.0 <= self.cold_start_time < math.inf):
             raise ValueError(
                 f"{self.component_id.name}: the start times must be at least 0 s and finite, got warm_start_time {self.warm_start_time} "

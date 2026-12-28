@@ -39,6 +39,7 @@ from typing import Optional
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.port_energies import PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.audit import build_input_audit
 from hisim.economics.carriers import EnergyCarrier
@@ -53,7 +54,7 @@ from hisim.economics.reporting import build_cost_summary_markdown, build_lifecyc
 from hisim.economics.results import EvaluationMatrix, compare
 from hisim.economics.scenarios import ScenarioSet, evaluate_cube
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
-from hisim.loadtypes import ComponentType, Units
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 
 pytestmark = pytest.mark.base
 
@@ -68,13 +69,13 @@ REPORT_GOLDEN = "lifecycle_report.html"
 PARAMETERS = EconomicParameters(country="DE", price_basis_year=2026)
 
 
-def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0) -> EvaluationInputs:
+def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0, gas_in_kwh: float = 0.0) -> EvaluationInputs:
     """A brownfield retrofit that exercises every report section.
 
     Banded heat-pump investment (whiskers), a second envelope subject (per-subject charts), an
     existing gas heater and old windows (removal, anyway credits, residual value), bought *and*
     sold electricity (feed-in in the year-1 bill), a subsidy context the DE catalog can price
-    (decision cards, awards table) and tenancy data (the §6.5 actor split).
+    (decision cards, awards table) and tenancy data (the §6.5 actor split). `gas_in_kwh` adds a gas bill for a stove.
     """
     heat_pump = ComponentCostFacts(
         asset_class=ComponentType.HEAT_PUMP,
@@ -120,8 +121,27 @@ def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0) -> Eval
                 carrier=EnergyCarrier.ELECTRICITY,
                 energy_bought_in_kwh=energy_kwh,
                 energy_sold_in_kwh=2500.0,
-            )
+            ),
+            *([BillingDeterminants(carrier=EnergyCarrier.NATURAL_GAS, energy_bought_in_kwh=gas_in_kwh)] if gas_in_kwh else []),
         ],
+        # The heat pump's declared ports beside the appliances': heat bears 70 % of the net electricity bill.
+        port_energies=PortEnergies(
+            ports=(
+                PortEnergy(
+                    "HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+                    None, "Building", PeerKind.COMPONENT, 15000.0,
+                ),
+                PortEnergy(
+                    "HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                    None, "ElectricityMeter", PeerKind.METER, 0.7 * energy_kwh,
+                ),
+                PortEnergy(
+                    "Occupancy", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                    None, "ElectricityMeter", PeerKind.METER, 0.3 * energy_kwh,
+                ),
+                PortEnergy("Stove", "GasDemand", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.NATURAL_GAS, None, "GasMeter", PeerKind.METER, gas_in_kwh),
+            ),
+        ),
         existing_assets=register,
         subsidy_context=SubsidyContext(
             applicant=ApplicantProfile(

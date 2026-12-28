@@ -185,7 +185,7 @@ author and the sources.
 
 | Document | Change | Version |
 |---|---|---|
-| `economics_result.json` | carries `input_values`, `input_sources`, `value_inputs` at top level, last; its existing `provenance` object (`cost_provenance`, `explain_command`) stays; `energy_effect_not_simulated` on every `by_subject` row and at top level, after `unpriced_investment` (§6.1) | `schema_version` 13 → **14** |
+| `economics_result.json` | carries `input_values`, `input_sources`, `value_inputs` at top level, last; its existing `provenance` object (`cost_provenance`, `explain_command`) stays; `energy_effect_not_simulated` on every `by_subject` row and at top level, after `unpriced_investment` (§6.1) | `schema_version` 13 → **14** (15 since 2026-12-26, with these sections unchanged) |
 | `result.json` | carries the same three keys at top level, last; `partial_reasons` on every KPI leaf (§6), with the reason `energy_effect_not_simulated` (§6.1); and `schema_version`, first; every existing key stays | `schema_version` **1**: the document stated none before. A reader refuses a version it does not know instead of testing for a key (D28) |
 
 `hisim/economics` may not import `hisim.renovisor`, so the engine validates
@@ -389,7 +389,7 @@ priced run of §7, reference / plan.
 | Pointer | What it covers | Ids |
 |---|---|---|
 | `/<e>/totals/npv_in_euro`, `.../equivalent_annual_cost_in_euro`, `.../monthly_equivalent_cost_in_euro` | each headline figure; every cash flow of the evaluation, plus every record of the interest rate and the horizon that discount them | 80 / 89 |
-| `/<e>/totals/levelized_cost_of_heat_in_euro_per_kwh` | as the net present value, plus the heat delivered per year it divides by (on the plan: of every stage the house is run in for some year) | |
+| `/<e>/totals/levelized_cost_of_heat_in_euro_per_kwh` | the heat costs only: the cash flows of the components that make, store or give off heat, and the energy bills they have a share in; plus the records of the interest rate and the horizon, and the annual heat it divides by, the declared demand, else the heat delivered (on the plan: of every stage the house is run in for some year) | |
 | `/<e>/totals/monthly_cost_year1_in_euro` | the cash flows of year 1 | |
 | `/<e>/totals/investment_year0_in_euro` | the purchases of year 0 | `[]` / 30 |
 | `/<e>/totals/sunk_cost_written_off_in_euro` | per replaced asset its price, size, number of units, service life and age: the installation year of a part of the house, and for one replaced after year 0 also its age in the year it is replaced ("age"), counted from its last renewal or, if the plan never renewed it, from its installation year; for a part the plan bought that age alone, counted from its last renewal or its purchase | `[]` / 18 |

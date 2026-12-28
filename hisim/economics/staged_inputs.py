@@ -22,6 +22,7 @@ from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Opti
 
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.economics.actors import TenancyFact
+from hisim.economics.calculators.heat_cost import HeatCosts
 from hisim.economics.carriers import bill_subjects
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.input_labels import InputLabels, InputNames, SubjectNaming
@@ -221,7 +222,10 @@ class StagedInputs:
         pointers: Dict[str, List[int]] = {}
         for key in self.DISCOUNTED_TOTALS:
             pointers[f"{prefix}/totals/{key}"] = self._discounted(scoped)
-        pointers[f"{prefix}/totals/levelized_cost_of_heat_in_euro_per_kwh"] = self._discounted(scoped, result.delivered_heat_provenance_ids)
+        # Always with the heat it divides by: a stated figure of 0 euro per kWh, for a payer who bears no heat costs, rests on it too.
+        pointers[f"{prefix}/totals/levelized_cost_of_heat_in_euro_per_kwh"] = self.ids_of(
+            HeatCosts.entries(result.scoped_timeline()), self._discounting, result.delivered_heat_provenance_ids
+        )
         pointers[f"{prefix}/totals/monthly_cost_year1_in_euro"] = self.ids_of(entry for entry in scoped if entry.year == 1)
         pointers[f"{prefix}/totals/investment_year0_in_euro"] = self.ids_of(
             entry for entry in full if entry.year == 0 and entry.category in self.INVESTMENT_CATEGORIES

@@ -30,6 +30,7 @@ from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import adapter, heat_flows
 from hisim.economics.audit import build_input_audit, write_cost_audit
 from hisim.economics.calculators.annualization import PricedPeriod
+from hisim.economics.calculators.heat_cost import HeatCostAttribution
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, UnresolvedSubject, effective_price_basis_year, require_resolvable_subjects
@@ -169,7 +170,7 @@ class EconomicContext:
     - `living_area_in_m2`, `heated_floor_area_in_m2`, `current_cold_rent_in_euro_per_m2_month`,
       `building_specific_emissions_in_kg_per_m2_a`: what the CO2 split and the modernization levy need to
       divide costs between landlord and tenant.
-    - `annual_heat_demand_in_kwh`: overrides the measured useful heat as the denominator of the cost per unit of heat;
+    - `annual_heat_demand_in_kwh`: overrides the measured useful heat as the denominator of the levelized cost of heat;
       must be positive.
     - `stated_origins`: where a value above comes from when it is not the setup's own statement, by field name, e.g.
       REQUEST for the floor area the RenoVisor translator reads from the request. The ledger records each value with
@@ -269,7 +270,7 @@ class EconomicContext:
         if heat is not None and not (math.isfinite(heat) and heat > 0):
             raise ValueError(
                 f"EconomicContext.annual_heat_demand_in_kwh={heat!r}: a declared heat demand is the "
-                "denominator of the system cost per unit of heat and must be a positive, finite "
+                "denominator of the levelized cost of heat and must be a positive, finite "
                 "number of kWh a year. Leave it unset to divide by the heat the simulation measured."
             )
 
@@ -723,10 +724,12 @@ def build_evaluation_inputs(
 
     These become an `UnresolvedSubject`, which later aborts the evaluation: energy-balance flows that cannot be placed;
     an `UNDECLARED` component; a recognized component whose facts cannot be built; a meter whose declared column
-    is missing; a not-installed component whose meter reported energy (`_non_zero_energy_flows`). A run with no
-    metered flows at all only warns. The useful heat the levelized cost of heat divides by is the delivered heat
-    read from `port_energies`. The simulated period becomes `simulated_period_fraction`; a run of more
-    than 366 days is refused, a leap year is not. Finally the setup's `EconomicContext`, if any, is merged in.
+    is missing; a meter that read another amount than the components declare on their energy ports
+    (`HeatCostAttribution.completeness_problems`); a not-installed component whose meter reported energy
+    (`_non_zero_energy_flows`). A run with no metered flows at all only warns. The useful heat the levelized cost of
+    heat divides by is the delivered heat read from `port_energies`. The simulated period becomes
+    `simulated_period_fraction`; a run of more than 366 days is refused, a leap year is not. Finally the setup's
+    `EconomicContext`, if any, is merged in.
 
     Args:
         wrapped_components: The run's frozen `EconomicsInput`, which holds everything the other arguments name, or a list of
@@ -842,6 +845,8 @@ def build_evaluation_inputs(
             # Configured at zero size and, per the check above, metering nothing: absent from the
             # cost model. A warning, because an asset leaving the cost model must be noticed.
             not_installed.append(f"{subject}: {extraction.not_installed_reason}")
+    # A meter that read another amount than the ports declare fails the cost run: no heat share can be known.
+    unresolved.extend(UnresolvedSubject(subject=meter, reason=reason) for meter, reason in HeatCostAttribution.completeness_problems(resolved_port_energies))
     # The heat the levelized cost of heat divides by, read from the delivered-heat ports of
     # the energy balance rather than from an ideal demand or a class-name table.
     heat_by_carrier = heat_flows.delivered_heat_by_carrier_in_kwh(resolved_port_energies)
@@ -889,7 +894,8 @@ def build_evaluation_inputs(
         useful_heat_of_simulated_period_in_kwh=measured_heat if measured_heat > 0 else None,
         useful_heat_of_simulated_period_by_kind_in_kwh=heat_by_carrier,
         component_sources=component_sources,
-        port_energies=resolved_port_energies,
+        # What a device with two useful outputs took for its heat needs the energy per step, which the file does not keep.
+        port_energies=HeatCostAttribution.with_heat_attribution(resolved_port_energies),
     )
     if context is not None:
         _merge_context(inputs, context)
@@ -898,7 +904,7 @@ def build_evaluation_inputs(
         # heat only. The plausibility panel carries the same statement into the report.
         log.warning(
             "Lifecycle cost engine: the run delivered room heat but no hot water to the taps, so "
-            "the system cost per unit of heat divides by the rooms' heat only and reads too high "
+            "the levelized cost of heat divides by the rooms' heat only and reads too high "
             "by the hot water's share."
         )
     return inputs

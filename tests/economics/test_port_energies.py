@@ -7,6 +7,7 @@ numbers can be read off the test: a heat pump and a PV system whose electricity 
 into as much electricity; the meter publishes 0.6 kWh imported and 0.6 kWh exported.
 """
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, Dict, Tuple
 from unittest import mock
@@ -229,3 +230,37 @@ class TestTheWayIn:
         passed = engine.call_args.args[0]
         assert isinstance(passed, EconomicsInput)
         assert passed.port_energies == balance.port_energies()
+
+
+class TestTheEnergyThatWentIntoHeating:
+    """The heat part of a port of a device with two useful outputs is a part of what the port consumed."""
+
+    @staticmethod
+    def port(role: lt.EnergyRole, heat_in_kwh: float) -> PortEnergy:
+        """A port with 17 kWh of electricity, `heat_in_kwh` of which went into heating."""
+        return PortEnergy(
+            "AirConditioner", "Power", role, ELECTRICITY, None, "Meter", PeerKind.METER, 17.0, heat_energy_of_simulated_period_in_kwh=heat_in_kwh
+        )
+
+    @pytest.mark.parametrize("heat_in_kwh", [0.0, 11.0, 17.0, 17.0 + 1e-9])
+    def test_a_part_of_the_consumption_is_kept_in_the_file(self, heat_in_kwh: float) -> None:
+        """From nothing to everything, with the rounding of a sum over a year."""
+        port = self.port(CONSUMPTION, heat_in_kwh)
+        assert PortEnergy.from_json(port.to_json()) == port
+
+    @pytest.mark.parametrize("role, heat_in_kwh", [(CONSUMPTION, 18.0), (CONSUMPTION, -1.0), (CONSUMPTION, float("nan")), (PRODUCTION, 5.0)])
+    def test_anything_else_is_refused(self, role: lt.EnergyRole, heat_in_kwh: float) -> None:
+        """More than was taken, less than nothing, no number, or a part of what the port gave out."""
+        with pytest.raises(ValueError, match="no part of the electricity or fuel it took"):
+            self.port(role, heat_in_kwh)
+
+    def test_a_part_of_heat_or_of_cooling_is_refused(self) -> None:
+        """Only what a meter bills is split between heating and the other output."""
+        with pytest.raises(ValueError, match="no part of the electricity or fuel it took"):
+            replace(self.port(CONSUMPTION, 5.0), carrier=lt.EnergyBalanceCarrier.COOLING)
+
+    @pytest.mark.parametrize("energy_in_kwh", [float("nan"), float("inf")])
+    def test_an_energy_that_is_no_number_is_refused(self, energy_in_kwh: float) -> None:
+        """A damaged file would otherwise share out a bill by it."""
+        with pytest.raises(ValueError, match="AirConditioner.Power is .* a finite number"):
+            replace(self.port(CONSUMPTION, 5.0), energy_of_simulated_period_in_kwh=energy_in_kwh)

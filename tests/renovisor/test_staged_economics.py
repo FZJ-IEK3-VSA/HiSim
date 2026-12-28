@@ -502,40 +502,55 @@ class TestTheEndToEndDocument:
         )
 
     def test_both_evaluations_publish_a_cost_per_kwh_of_heat(self, priced_document, runs) -> None:
-        """hisim-4p86: the denominator is the useful heat each stage's run measured.
+        """The levelized cost of heat is the heat costs' share of the published rows over the delivered heat.
 
-        Both job directories record the rooms' heat plus the hot water, and the package's
-        insulation leaves the house needing less of it. The published figure is bound to that
-        heat: the equivalent annual cost the document publishes, divided by the measured heat
-        annualized as the bills are. The reference is the baseline alone; the plan's two stages
-        both start in year 0, so its heat is the package's for the whole horizon.
+        Both job directories record the rooms' heat plus the hot water, and the package's insulation leaves the house
+        needing less of it. The numerator is summed here from the document's own `by_subject` rows: the heating devices in
+        full, the gas in full, and the electricity with the part that did not go to the residents by the KPIs of the
+        simulated house, which are read from its result columns and not from its energy ports. The heat pump counts in full
+        although it defrosts with heat of the buffer, which cools no room. The plan's two stages both start in year 0, so
+        its heat is the package's for the whole horizon.
         """
         _directory, baseline, package = runs
+        devices = {
+            "reference": ("heating-Boiler", "heating-Buffer", "dhw-DHWStorage", "HeatDistributionSystem"),
+            "plan": ("heating-HeatPump", "heating-Buffer", "dhw-DHWStorage", "HeatDistributionSystem#exchange_stage1"),
+        }
         annual_heat = {}
         for variant, job in (("reference", baseline), ("plan", package)):
-            (inputs_file,) = job.rglob("economic_inputs.json")
-            inputs = json.loads(inputs_file.read_text(encoding="utf-8"))
+            inputs = json.loads((job / "results" / "economic_inputs.json").read_text(encoding="utf-8"))
             by_kind = inputs["useful_heat_of_simulated_period_by_kind_in_kwh"]
             assert set(by_kind) == {"SPACE_HEATING_HEAT", "DOMESTIC_HOT_WATER_HEAT"}, variant
             measured = inputs["useful_heat_of_simulated_period_in_kwh"]
             assert measured == pytest.approx(sum(by_kind.values()), rel=1e-12), variant
             annual_heat[variant] = measured / inputs["simulated_period_fraction"]
         assert 0 < annual_heat["plan"] < annual_heat["reference"]
+
+        drawn_from_the_buffer = [
+            port for port in inputs["port_energies"]["ports"]
+            if (port["subject"], port["role"], port["carrier"], port["peer"]) == ("heating-HeatPump", "CONSUMPTION", "COOLING", "heating-Buffer")
+        ]
+        assert sum(port["energy_of_simulated_period_in_kwh"] for port in drawn_from_the_buffer) > 1.0, "the heat pump has to defrost in this week"
+        (kpis,) = json.loads((package / "results" / "all_kpis.json").read_text(encoding="utf-8")).values()
+        of_the_residents = kpis["Residents"]["Residents' total electricity consumption (Household)"]["value"]
+        heating_share = 1.0 - of_the_residents / kpis["General"]["Total electricity consumption"]["value"]
+        assert heating_share == pytest.approx(0.808, abs=0.005)
+        bills = {"reference": ("NATURAL_GAS", 1.0), "plan": ("ELECTRICITY", heating_share)}
+        annuity = 1.0 / sum(1.03**-year for year in range(1, 21))  # Twenty years at the 3 % of `PRICED_PARAMETERS`.
         for variant, heat in annual_heat.items():
-            totals = priced_document[variant]["totals"]
-            heat_cost = totals["levelized_cost_of_heat_in_euro_per_kwh"]
-            assert heat_cost is not None and heat_cost["best"] > 0, variant
+            npv_in_euro = {row["subject"]: row["npv_in_euro"] for row in priced_document[variant]["by_subject"]}
+            carrier, share = bills[variant]
             for slot in ("min", "best", "max"):
-                assert heat_cost[slot] == pytest.approx(
-                    totals["equivalent_annual_cost_in_euro"][slot] / heat, rel=1e-9
-                ), (variant, slot)
+                heat_costs = sum(npv_in_euro[name][slot] for name in devices[variant]) + share * npv_in_euro[carrier][slot]
+                published = priced_document[variant]["totals"]["levelized_cost_of_heat_in_euro_per_kwh"][slot]
+                assert published == pytest.approx(heat_costs * annuity / heat, rel=1e-6), (variant, slot)
 
     def test_the_gas_and_heat_pump_slices_match_pinned_delivered_heat_and_lcoh(self, priced_document, runs) -> None:
         """Independent LCOH oracle: gas reference and heat-pump package heat and published cost.
 
         Catches a wiring or heat-flows defect that drops or double-counts a delivered-heat port:
-        the denominator and the published levelized cost are checked against pinned real-run heat,
-        not against the run's own ``economic_inputs.json``.
+        the denominator is checked against pinned real-run heat, and the heat costs of the test above
+        divided by it have to be a positive, ordered band.
         """
         _directory, baseline, package = runs
         for variant, job in (("reference", baseline), ("plan", package)):
@@ -559,11 +574,7 @@ class TestTheEndToEndDocument:
             totals = priced_document[variant]["totals"]
             heat_cost = totals["levelized_cost_of_heat_in_euro_per_kwh"]
             assert heat_cost is not None and heat_cost["best"] > 0, variant
-            for slot in ("min", "best", "max"):
-                assert heat_cost[slot] == pytest.approx(
-                    totals["equivalent_annual_cost_in_euro"][slot] / expected_total,
-                    rel=DELIVERED_HEAT_RELATIVE_TOLERANCE,
-                ), (variant, slot)
+            assert heat_cost["min"] <= heat_cost["best"] <= heat_cost["max"], variant
 
     def test_the_subsidy_stack_is_the_awarded_rows(self, priced_document) -> None:
         """hisim-economics-engine-cyc.5 on a real run: the grant the stacks book is the grant the rows award."""

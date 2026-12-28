@@ -196,12 +196,13 @@ resolved there, `negated` and the supplier's sign of a loop, so no reader repeat
   heat subjects consume has share 1.
 - **Useful-output heat share** of a device with two useful outputs (D3): per step `t`, `s_t = H_t / (H_t + O_t)`, with
   `H_t` the useful heat the device gives out in kWh (its `PRODUCTION` ports of a heat carrier and the heat it supplies
-  on its heat loops) and `O_t` its other useful output in kWh (the electricity it produces, or the cooling it moves). Its
+  on its heat loops) and `O_t` its other useful output in kWh (the electricity it produces, or the
+  cooling it does: the heat it takes up at its `CONSUMPTION COOLING` ports, as far as it came out of the rooms). Its
   fuel and electricity of step `t` count as heat by `s_t`. Its own cash flows (investment, replacement, maintenance),
   which are not per step, count by the stage's share `Σ H_t / Σ (H_t + O_t)`, the per-step shares weighted by output.
-  A step without useful output (standby) counts by the stage's share; a device with no useful output in the whole stage
-  counts as heat (share 1), as a heat subject that never ran. These two edge cases are design choices of this spec,
-  for PR 3's review to confirm.
+  A step without useful output (standby) counts by the stage's share. A device with no useful output in the whole stage
+  counts as heat (share 1), except one that can cool while another generator of the same heat is there, which counts
+  with 0 (`cost_spec.md` §3.7, point 2).
 - **Completeness**: for every priced carrier with a meter, the meter's published import minus export equals the
   declared net consumption within the balance's tolerance (`MeterBalance` of `postprocessing/energy_balance/meters.py`).
   If not, a consumer is undeclared and no share can be known: the cost run fails with an unresolved subject, as
@@ -213,7 +214,8 @@ resolved there, `negated` and the supplier's sign of a loop, so no reader repeat
 
 ### 4.1 The record (PR 1)
 
-`hisim/contracts/port_energies.py` holds plain frozen dataclasses that import only `hisim.loadtypes` and numpy:
+`hisim/contracts/port_energies.py` holds plain frozen dataclasses that import only `hisim.loadtypes`, the vocabulary of
+`hisim/contracts/energy_ports.py` and numpy:
 
 - `PortEnergy`: subject (the component name), port (the channel, or the loop's label for a loop end), role
   (`EnergyRole`), carrier (`EnergyBalanceCarrier`), environment (`EnvironmentNode` or none), peer and peer kind

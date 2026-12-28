@@ -45,7 +45,7 @@ class CheckIds:
     CHECK_SUBSIDIES_BELOW_BASIS = "subsidies_below_basis"
     CHECK_EFFECTIVE_PRICE = "effective_price"
     CHECK_EAC_PER_M2 = "equivalent_annual_cost_per_m2"
-    # The check reads "system cost per unit of heat" (`results.HeatCostNaming`); the id keeps
+    # The check reads "levelized cost of heat" (`results.HeatCostNaming`); the id keeps
     # its spelling because ids are a contract and names are prose.
     CHECK_LEVELIZED_COST_OF_HEAT = "levelized_cost_of_heat"
     CHECK_MAINTENANCE_RATIO = "maintenance_to_investment_ratio"
@@ -417,7 +417,7 @@ def _magnitude_findings(
 ) -> List[PlausibilityFinding]:
     """Run the advisory range checks on the reference (first) perspective; each yields at most a WARN.
 
-    In panel order: each carrier's effective price, the equivalent annual cost per m², the system cost per unit of
+    In panel order: each carrier's effective price, the equivalent annual cost per m², the levelized cost of
     heat, the maintenance-to-investment ratio (a huge ratio means an absolute fee stored as a rate), the band width
     and the flexibility value. A check is skipped when its inputs are missing.
     """
@@ -495,7 +495,7 @@ def _extrapolation_findings(simulated_period_fraction: Optional[float]) -> List[
 def _heat_without_hot_water_findings(heat_without_hot_water_in_kwh: Optional[float]) -> List[PlausibilityFinding]:
     """Warn when the heat-cost figure divides by room heat only, without hot water.
 
-    The system cost per unit of heat divides by the delivered heat read from the energy balance's ports, rooms plus
+    The levelized cost of heat divides by the delivered heat read from the energy balance's ports, rooms plus
     hot water. If the run delivered room heat but no hot water to the taps, only room heat is measured while the
     costs still pay for hot water, so the figure reads too high.
 

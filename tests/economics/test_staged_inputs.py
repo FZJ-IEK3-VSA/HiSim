@@ -1,4 +1,4 @@
-"""`input_values`, `input_sources` and `value_inputs` of `economics_result.json` (schema 14, renovisorissues #145).
+"""`input_values`, `input_sources` and `value_inputs` of `economics_result.json` (renovisorissues #145).
 
 Every figure of the document lists the ledger records it was computed from, so a reader can open it and see its
 inputs. The checks here are the ones the frontend cannot make: every id is a record of `cost_provenance.json`, every
@@ -83,9 +83,9 @@ def _pointed(stage: Any) -> ParameterProvenance:
 class TestTheSections:
     """The document carries the three keys last, and they hold together."""
 
-    def test_the_keys_come_last_and_the_version_is_14(self, document):
+    def test_the_keys_come_last_and_the_version_is_15(self, document):
         """Only keys are added; the version says so."""
-        assert list(document)[-3:] == list(StagedInputs.KEYS) and document["schema_version"] == 14
+        assert list(document)[-3:] == list(StagedInputs.KEYS) and document["schema_version"] == 15
 
     def test_every_id_is_a_record_of_the_ledger(self, document, result):
         """An input's id is its record's index in `cost_provenance.json`, with the same parameter and value."""
@@ -130,6 +130,28 @@ class TestTheSections:
         assert all(document["value_inputs"][f"/plan/financing/loans/{index}"] for index in range(len(document["plan"]["financing"]["loans"])))
         awarded = [index for index, row in enumerate(document["plan"]["subsidies"]) if row["status"] == "awarded"]
         assert awarded and all(document["value_inputs"][f"/plan/subsidies/{index}"] for index in awarded)
+
+    def test_the_levelized_cost_of_heat_lists_its_heat_costs_and_its_heat(self, document, result):
+        """Its records are those of the heating devices and of the electricity, never those only the facade cites.
+
+        A payer who bears no heat costs is stated 0 euro per kWh; that figure still lists the heat and the interest rate.
+        """
+        pointer = "/plan/totals/levelized_cost_of_heat_in_euro_per_kwh"
+        plan = result.plan
+        cited = {
+            subject: {record_id for entry in plan.scoped_timeline().entries if entry.subject == subject for record_id in entry.provenance_ids}
+            for subject in (SyntheticPlan.BOILER_SUBJECT, SyntheticPlan.HEAT_PUMP_SUBJECT, SyntheticPlan.ENVELOPE_SUBJECT, "ELECTRICITY")
+        }
+        listed = set(document["value_inputs"][pointer])
+        heat = set(plan.delivered_heat_provenance_ids)
+        assert heat and cited["ELECTRICITY"]
+        assert cited[SyntheticPlan.BOILER_SUBJECT] | cited[SyntheticPlan.HEAT_PUMP_SUBJECT] | cited["ELECTRICITY"] | heat <= listed
+        only_the_facade = cited[SyntheticPlan.ENVELOPE_SUBJECT] - cited[SyntheticPlan.BOILER_SUBJECT] - cited[SyntheticPlan.HEAT_PUMP_SUBJECT] - cited["ELECTRICITY"]
+        assert only_the_facade and not only_the_facade & listed
+
+        unmarked = replace(plan.timeline, entries=[replace(entry, heat_cost_share=0.0) for entry in plan.timeline.entries])
+        without_costs = StagedInputs(replace(result, plan=replace(plan, timeline=unmarked)), Plan.MEASURE_IDS).sections(document)["value_inputs"][pointer]
+        assert heat < set(without_costs) < listed
 
     def test_a_null_figure_has_no_pointer(self, document, result):
         """A figure withheld over an unknown price lists no inputs."""

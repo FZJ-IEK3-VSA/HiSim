@@ -16,11 +16,13 @@ rates a test declares.
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiSource
+from hisim.contracts.port_energies import PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import DeviceEntry, EnergyPriceEntry
@@ -32,7 +34,7 @@ from hisim.economics.perspectives import InstallationContext, Perspective, Subsi
 from hisim.economics.sources import RowEvidence
 from hisim.economics.staged import Stage
 from hisim.economics.subsidies import Benefit, BenefitKind, Condition, EligibleCostSpec, LoanTermsBenefit, PayoutKind, ShareBenefit, SubsidyCatalog, SubsidyScheme
-from hisim.loadtypes import ComponentType, Units
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 from tests.fake_component_source import plain_component_source
 
 
@@ -432,6 +434,67 @@ def inventory_register() -> ExistingAssetRegister:
     )
 
 
+def _port_energies_for(
+    subjects: List[Tuple[str, ComponentType, float, float]],
+    electricity_in_kwh: float,
+) -> PortEnergies:
+    """Build declared ports matching the synthetic state's heating devices and electricity demand."""
+    ports: List[PortEnergy] = []
+    heat_pumps = [
+        subject for subject, asset_class, _, _ in subjects if asset_class is ComponentType.HEAT_PUMP
+    ]
+    for subject, asset_class, _, _ in subjects:
+        if asset_class in (ComponentType.GAS_HEATER, ComponentType.HEAT_PUMP, ComponentType.BUFFER):
+            ports.append(
+                PortEnergy(
+                    subject, "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+                    None, "Building", PeerKind.COMPONENT, 11000.0,
+                )
+            )
+    if heat_pumps and electricity_in_kwh > 0.0:
+        heat_share = 0.75 * electricity_in_kwh / len(heat_pumps)
+        for subject in heat_pumps:
+            ports.append(
+                PortEnergy(
+                    subject, "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                    None, "ElectricityMeter", PeerKind.METER, heat_share,
+                )
+            )
+        ports.append(
+            PortEnergy(
+                "Occupancy", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                None, "ElectricityMeter", PeerKind.METER, 0.25 * electricity_in_kwh,
+            )
+        )
+    elif electricity_in_kwh > 0.0:
+        ports.append(
+            PortEnergy(
+                "Occupancy", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                None, "ElectricityMeter", PeerKind.METER, electricity_in_kwh,
+            )
+        )
+    return PortEnergies(ports=tuple(ports))
+
+
+def burning(inputs: EvaluationInputs, fuel_in_kwh: Mapping[EnergyCarrier, float]) -> EvaluationInputs:
+    """Return the state with the boiler burning the given fuels, which are then all the house is billed for.
+
+    Args:
+        inputs: The state, with the synthetic boiler among its devices.
+        fuel_in_kwh: What the boiler burns, by carrier; the carrier's name on the bill is its name on the port.
+    """
+    assert inputs.port_energies is not None
+    made = tuple(port for port in inputs.port_energies.ports if port.role is EnergyRole.PRODUCTION)
+    burned = tuple(
+        PortEnergy(
+            SyntheticPlan.BOILER_SUBJECT, "FuelInput", EnergyRole.CONSUMPTION, EnergyBalanceCarrier[carrier.name], None, "FuelMeter", PeerKind.METER, energy_in_kwh
+        )
+        for carrier, energy_in_kwh in fuel_in_kwh.items()
+    )
+    billing = [BillingDeterminants(carrier=carrier, energy_bought_in_kwh=energy_in_kwh) for carrier, energy_in_kwh in fuel_in_kwh.items()]
+    return replace(inputs, billing=billing, port_energies=PortEnergies(ports=made + burned))
+
+
 def state_inputs(
     subjects: List[Tuple[str, ComponentType, float, float]],
     electricity_in_kwh: float,
@@ -472,6 +535,7 @@ def state_inputs(
             for subject, _, _, _ in subjects
             if subject in SyntheticPlan.COMPONENT_SUBJECTS
         },
+        port_energies=_port_energies_for(subjects, electricity_in_kwh),
     )
 
 

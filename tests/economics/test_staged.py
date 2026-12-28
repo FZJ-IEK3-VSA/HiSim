@@ -26,7 +26,7 @@ from hisim.economics.calculators.energy import StatedPriceError, StatedPrices
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, effective_price_basis_year
-from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.staged import IncrementSubjects, Stage, StagedEvaluationError, StagedEvaluator
@@ -40,6 +40,7 @@ from tests.economics.synthetic_stages import (
     SyntheticPlan,
     baseline_stage,
     brownfield_perspective,
+    burning,
     entry_signature,
     envelope_stage,
     flows_by_year,
@@ -605,10 +606,10 @@ class TestThePlansHeatCostDividesByItsDiscountedHeat:
             for year in range(1, SyntheticPlan.HORIZON + 1)
         )
         levelized = plan.levelized_cost_of_heat_in_euro_per_kwh
-        assert levelized is not None
+        assert levelized is not None and plan.heat_cost_npv_in_euro is not None
         for slot in ("minimum", "best_estimate", "maximum"):
             assert getattr(levelized, slot) == pytest.approx(
-                getattr(plan.total_npv_in_euro, slot) / heat_npv, rel=1e-12
+                getattr(plan.heat_cost_npv_in_euro, slot) / heat_npv, rel=1e-12
             )
         # The published assumption is the equivalent annual heat the KPI divided by, so the
         # heat-cost derivation (equivalent annual cost / this figure) states the same division.
@@ -627,7 +628,7 @@ class TestThePlansHeatCostDividesByItsDiscountedHeat:
 
         plan = StagedEvaluator(database).evaluate(stages, parameters, brownfield_perspective()).plan
 
-        assert plan.levelized_cost_of_heat_in_euro_per_kwh == plan.total_npv_in_euro.scale(
+        assert plan.heat_cost_npv_in_euro is not None and plan.levelized_cost_of_heat_in_euro_per_kwh == plan.heat_cost_npv_in_euro.scale(
             parameters.annuity_factor() / self.RENOVATED_HEAT_IN_KWH
         )
         assert plan.assumptions is not None
@@ -1148,16 +1149,8 @@ class TestStatedPricesAgainstTheCarbonPath:
     def _stage(self) -> Stage:
         """The baseline burning gas and oil instead of buying electricity."""
         stage = baseline_stage()
-        return replace(
-            stage,
-            inputs=replace(
-                stage.inputs,
-                billing=[
-                    BillingDeterminants(carrier=EnergyCarrier.NATURAL_GAS, energy_bought_in_kwh=self.GAS_IN_KWH),
-                    BillingDeterminants(carrier=EnergyCarrier.HEATING_OIL, energy_bought_in_kwh=self.OIL_IN_KWH),
-                ],
-            ),
-        )
+        fuel_in_kwh = {EnergyCarrier.NATURAL_GAS: self.GAS_IN_KWH, EnergyCarrier.HEATING_OIL: self.OIL_IN_KWH}
+        return replace(stage, inputs=burning(stage.inputs, fuel_in_kwh))
 
     def _co2_per_kwh(self, shipped: CostDatabase, carrier: EnergyCarrier, year: int) -> float:
         """The carbon price per kWh the engine books for one carrier in one calendar year."""

@@ -12,6 +12,7 @@ from dataclasses import replace
 from typing import ClassVar, Dict, List, Mapping, Sequence, Tuple, TypeVar
 
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.port_energies import PeerKind, PortEnergies
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import ExistingAssetRegister
 from hisim.economics.staged import Stage
@@ -85,10 +86,7 @@ class ExchangedSubjects:
 
     @classmethod
     def _in_inputs(cls, inputs: EvaluationInputs, names: Mapping[str, str]) -> EvaluationInputs:
-        """Return a stage's inputs with every field that names a cost subject renamed.
-
-        `port_energies` keeps the simulation's names: it is read for the house's heat as a whole and never by subject.
-        """
+        """Return a stage's inputs with every field that names a cost subject renamed, including `port_energies`."""
         register = inputs.existing_assets
         return replace(
             inputs,
@@ -98,6 +96,23 @@ class ExchangedSubjects:
                 assets=[asset if asset.subject is None else replace(asset, subject=names.get(asset.subject, asset.subject)) for asset in register.assets]
             ),
             component_sources=None if inputs.component_sources is None else cls._with_keys(inputs.component_sources, names),
+            port_energies=None if inputs.port_energies is None else cls._in_port_energies(inputs.port_energies, names),
+        )
+
+    @staticmethod
+    def _in_port_energies(port_energies: PortEnergies, names: Mapping[str, str]) -> PortEnergies:
+        """Return `port_energies` with renamed subjects on its ports, component peers and fluid-loop tags."""
+        return replace(
+            port_energies,
+            ports=tuple(
+                replace(
+                    port,
+                    subject=names.get(port.subject, port.subject),
+                    peer=names.get(port.peer, port.peer) if port.peer_kind is PeerKind.COMPONENT else port.peer,
+                )
+                for port in port_energies.ports
+            ),
+            loop_tags=tuple(replace(tag, subject=names.get(tag.subject, tag.subject)) for tag in port_energies.loop_tags),
         )
 
     @staticmethod

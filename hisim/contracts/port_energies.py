@@ -4,8 +4,9 @@ The energy balance (``hisim/postprocessing/energy_balance/``) reads every energy
 fluid loop they tag and every exchange a meter publishes, converts each to kWh per step and checks that each
 component's balance closes. :class:`PortEnergies` is what it hands on from that work: per port its role, carrier,
 peer and kWh; per component the fluid loops it tags; per meter what it published and whether that agrees with the
-ports it reads. The cost engine reads this record and never derives an energy itself, so the numbers it prices are
-the ones the balance check vouched for.
+ports it reads. The cost engine reads this record, so the energies it prices are the ones the balance check vouched for.
+It adds one figure, the part of a port's energy that went into heating
+(:attr:`PortEnergy.heat_energy_of_simulated_period_in_kwh`), because the file it writes keeps no steps to split later.
 
 Terms:
 
@@ -18,12 +19,14 @@ Terms:
 from __future__ import annotations
 
 import enum
+import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, Mapping, Optional, Tuple, Type, TypeVar
+from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple, Type, TypeVar
 
 import numpy as np
 
 from hisim import loadtypes as lt
+from hisim.contracts.energy_ports import EnergyPort
 
 EnumMember = TypeVar("EnumMember", bound=enum.Enum)
 
@@ -69,7 +72,19 @@ class PortEnergy:
         energy_per_step_in_kwh: The port's energy in each step, in kWh, as the balance computed it; None for a record
             read from a file, which keeps only the totals. Left out of equality, so a record read back equals the one
             written.
+        heat_energy_of_simulated_period_in_kwh: How much of the port's energy went into heating, in kWh, on the electricity
+            or fuel port of a device with two useful outputs. For example, an air conditioner that took 10 kWh to heat
+            in winter and 5 kWh to cool in summer states 10. The energy balance leaves it None; the cost engine
+            works it out from the energy per step (``HeatCostAttribution.with_heat_attribution``) before the record is
+            written, because the file keeps no steps. None on every other port.
+
+    Raises:
+        ValueError: If the port's energy is not a finite number, or a heat part is stated on a port that takes no
+            electricity or fuel, is negative, or exceeds the port's energy.
     """
+
+    #: How far a heat part may exceed the port's energy, in kWh: the rounding of a sum over the steps of a year.
+    ROUNDING_IN_KWH: ClassVar[float] = 1e-6
 
     subject: str
     port: str
@@ -80,10 +95,25 @@ class PortEnergy:
     peer_kind: PeerKind
     energy_of_simulated_period_in_kwh: float
     energy_per_step_in_kwh: Optional[np.ndarray] = field(default=None, compare=False, repr=False)
+    heat_energy_of_simulated_period_in_kwh: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        """Refuse an energy that is no finite number, and a heat part that is no part of the electricity or fuel the port took."""
+        if not math.isfinite(self.energy_of_simulated_period_in_kwh):
+            raise ValueError(f"The energy of the port {self.subject}.{self.port} is {self.energy_of_simulated_period_in_kwh!r} kWh; it has to be a finite number.")
+        heat = self.heat_energy_of_simulated_period_in_kwh
+        if heat is None:
+            return
+        takes_a_bought_carrier = self.role is lt.EnergyRole.CONSUMPTION and self.carrier in EnergyPort.METERED_CARRIERS
+        if not takes_a_bought_carrier or not 0.0 <= heat <= self.energy_of_simulated_period_in_kwh + self.ROUNDING_IN_KWH:
+            raise ValueError(
+                f"The port {self.subject}.{self.port} ({self.role.name} of {self.carrier.name}) states that {heat!r} kWh of its "
+                f"{self.energy_of_simulated_period_in_kwh!r} kWh went into heating; that is no part of the electricity or fuel it took."
+            )
 
     def to_json(self) -> Dict[str, Any]:
         """Return the port as ``economic_inputs.json`` stores it: its total, without the steps, enums by member name."""
-        return {
+        payload: Dict[str, Any] = {
             "subject": self.subject,
             "port": self.port,
             "role": self.role.name,
@@ -93,16 +123,20 @@ class PortEnergy:
             "peer_kind": self.peer_kind.name,
             "energy_of_simulated_period_in_kwh": self.energy_of_simulated_period_in_kwh,
         }
+        if self.heat_energy_of_simulated_period_in_kwh is not None:
+            payload["heat_energy_of_simulated_period_in_kwh"] = self.heat_energy_of_simulated_period_in_kwh
+        return payload
 
     @classmethod
     def from_json(cls, raw: Mapping[str, Any]) -> "PortEnergy":
         """Read a port written by :meth:`to_json`; its energy per step is None, since the file keeps only the total.
 
         Raises:
-            ValueError: If a role, carrier, environment or peer kind is not a member name of its enum.
+            ValueError: If a role, carrier, environment or peer kind is not a member name of its enum, or as the class.
             KeyError: If a field is missing.
         """
         environment = raw["environment"]
+        heat_energy = raw.get("heat_energy_of_simulated_period_in_kwh")
         return cls(
             subject=str(raw["subject"]),
             port=str(raw["port"]),
@@ -112,6 +146,7 @@ class PortEnergy:
             peer=str(raw["peer"]),
             peer_kind=PortEnergies.member_named(PeerKind, raw["peer_kind"]),
             energy_of_simulated_period_in_kwh=float(raw["energy_of_simulated_period_in_kwh"]),
+            heat_energy_of_simulated_period_in_kwh=None if heat_energy is None else float(heat_energy),
         )
 
 

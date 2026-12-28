@@ -71,8 +71,8 @@ class TestASingleEvaluation:
         renewed, once = schedule_of(costing), schedule_of(one_off(costing))
 
         assert once.year_zero_entries == renewed.year_zero_entries
-        assert once.replacement_entries == []
-        assert once.reserve_flows == []
+        assert not once.replacement_entries
+        assert not once.reserve_flows
 
     def test_a_one_off_purchase_earns_no_residual_value(self, costing):
         """A life that outlasts the horizon would earn a residual; a one-off purchase earns none.
@@ -89,7 +89,7 @@ class TestASingleEvaluation:
         kept = replace(one_off(costing), is_new_investment=False, first_replacement_year=2)
         schedule = schedule_of(kept)
 
-        assert (schedule.year_zero_entries, schedule.replacement_entries, schedule.residual_entry) == ([], [], None)
+        assert (schedule.year_zero_entries, schedule.replacement_entries, schedule.residual_entry) == ((), (), None)
 
 
 class TestAStagedPlan:

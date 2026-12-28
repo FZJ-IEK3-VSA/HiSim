@@ -73,7 +73,12 @@ def fixture_evaluate(tmp_path_factory):
 
 
 class TestStageYears:
-    """`StageYears.of_plan` on its own."""
+    """`StageYears` on its own."""
+
+    @pytest.mark.parametrize("from_years, number", [([0], 1), ([0, 0, 3, 4], 4), ([0, 4, 5], 2), ([0, 5, 5], 1)])
+    def test_the_stages_of_a_period_of_four_years(self, from_years: List[int], number: int) -> None:
+        """A stage of year 4 counts, one of year 5 does not."""
+        assert StageYears.number_in_period(from_years, 4) == number
 
     @pytest.mark.parametrize(
         "from_years, installed, active",

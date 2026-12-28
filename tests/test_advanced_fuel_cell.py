@@ -3,305 +3,238 @@
 import dataclasses
 import itertools
 import json
-from typing import Dict, NamedTuple
+import math
+from typing import Any, Dict, List
 
 import pandas as pd
 import pytest
 
-from hisim import component as cp, loadtypes as lt, log
-from hisim.components import advanced_fuel_cell
+from hisim import component as cp, loadtypes as lt
+from hisim.components.advanced_fuel_cell import CHP, CHPConfig, CHPFuel, CHPOperatingMode
 from hisim.config import ComponentID
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 
-class _ChpTestSetup(NamedTuple):
-    """A wired-up CHP system under test plus its fake input channels."""
+class ChpRig:
+    """The hydrogen preset, with some figures changed, and a source for each of its inputs."""
 
-    chp: advanced_fuel_cell.CHP
-    stsv: cp.SingleTimeStepValues
-    control_signal: cp.ComponentOutput
-    massflow_input_temperature: cp.ComponentOutput
-    electricity_target: cp.ComponentOutput
+    #: The machine may start in this step: its minimum idle time of 900 s has passed.
+    START: int = 100
 
+    def __init__(self, operating_mode: CHPOperatingMode, seconds_per_timestep: int = 60, **changes: Any) -> None:
+        """Build the machine and connect its inputs, with water entering at 50 °C and every other input at 0."""
+        config = dataclasses.replace(CHPConfig.preset_hydrogen("CHP"), operating_mode=operating_mode, **changes)
+        self.chp = CHP(SimulationParameters.one_day_only(2017, seconds_per_timestep), config)
+        self.sources = {
+            channel.field_name: cp.ComponentOutput("Source", channel.field_name, channel.loadtype, channel.unit, component_id=ComponentID("Source"))
+            for channel in self.chp.inputs
+        }
+        for channel in self.chp.inputs:
+            channel.source_output = self.sources[channel.field_name]
+        components: List[Any] = [*self.sources.values(), self.chp]
+        self.stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs(components))
+        fft.add_global_index_of_components(components)
+        self.stsv.values[self.sources[CHP.MassflowInputTemperature].global_index] = 50.0
 
-def build_chp_system(
-    operating_mode: str,
-    gas_type: str = "Hydrogen",
-    seconds_per_timestep: int = 60,
-) -> _ChpTestSetup:
-    """Build and wire a CHP system with fake control, mass-flow, and target inputs.
-
-    Constructs an ``advanced_fuel_cell.CHP`` from the hydrogen preset with the
-    requested ``operating_mode`` and ``gas_type``, connects three fake
-    ``ComponentOutput`` sources to its input channels, allocates a
-    ``SingleTimeStepValues`` buffer, and assigns global indices. The returned
-    fake outputs' ``global_index`` attributes can be used to inject input
-    values before calling ``chp.i_simulate``.
-    """
-    my_simulation_parameters = SimulationParameters.one_day_only(2017, seconds_per_timestep)
-
-    my_chp_system_config = advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP")
-    my_chp_system_config.operating_mode = operating_mode
-    my_chp_system_config.gas_type = gas_type
-
-    my_chp_system = advanced_fuel_cell.CHP(
-        config=my_chp_system_config, my_simulation_parameters=my_simulation_parameters
-    )
-
-    # Set Fake Outputs for CHP System
-    control_signal = cp.ComponentOutput(
-        "FakeControlSignal",
-        "ControlSignal",
-        lt.LoadTypes.ANY,
-        lt.Units.PERCENT,
-        component_id=ComponentID("FakeControlSignal"),
-    )
-    massflow_input_temperature = cp.ComponentOutput(
-        "FakeMassflowInputTemperature",
-        "MassflowInputTemperature",
-        lt.LoadTypes.WATER,
-        lt.Units.CELSIUS,
-        component_id=ComponentID("FakeMassflowInputTemperature"),
-    )
-    electricity_from_chp_target = cp.ComponentOutput(
-        "FakeElectricityFromCHPTarget",
-        "ElectricityFromCHPTarget",
-        lt.LoadTypes.ELECTRICITY,
-        lt.Units.WATT,
-        component_id=ComponentID("FakeElectricityFromCHPTarget"),
-    )
-
-    my_chp_system.control_signal_channel.source_output = control_signal
-    my_chp_system.mass_inp_temp_channel.source_output = massflow_input_temperature
-    my_chp_system.electricity_target_channel.source_output = electricity_from_chp_target
-
-    components = [
-        control_signal,
-        massflow_input_temperature,
-        electricity_from_chp_target,
-        my_chp_system,
-    ]
-    number_of_outputs = fft.get_number_of_outputs(components)
-    stsv: cp.SingleTimeStepValues = cp.SingleTimeStepValues(number_of_outputs)
-
-    # Add Global Index for fake Inputs
-    fft.add_global_index_of_components(components)
-
-    return _ChpTestSetup(
-        chp=my_chp_system,
-        stsv=stsv,
-        control_signal=control_signal,
-        massflow_input_temperature=massflow_input_temperature,
-        electricity_target=electricity_from_chp_target,
-    )
-
-
-@pytest.mark.base
-def test_chp_system() -> None:
-    """Test the advanced fuel cell CHP system simulation outputs.
-
-    Configures an advanced fuel cell CHP system with methane fuel, electricity-led
-    operating mode, and specific operational constraints (min operation time 3600 s,
-    min idle time 900 s, max electrical power 3 kW). Provides fake control, mass-flow
-    input temperature, and electricity-target signals, then simulates a single
-    timestep and asserts that mass flow, output temperature, gas demand, electrical
-    power, thermal power, and cycle count match expected values. The 300 W asked for
-    lie below the lowest power, so the machine delivers 500 W and 1,250 W from 2,500 W
-    of gas, and warms the water by the configured 10 K.
-    """
-    setup = build_chp_system(operating_mode="electricity", gas_type="Methan")
-
-    setup.stsv.values[setup.control_signal.global_index] = 0
-    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50
-    setup.stsv.values[setup.electricity_target.global_index] = 300
-
-    timestep = 100
-
-    # Simulate
-    setup.chp.i_simulate(timestep, setup.stsv, False)
-    log.information(str(setup.stsv.values))
-
-    # Check if the delivered electricity demand got produced by chp
-    #
-    gas_in_kilogram_per_second = 2500.0 / setup.chp.fuel_lower_heating_value_in_joule_per_kg
-    assert setup.stsv.values[setup.chp.mass_out_channel.global_index] == pytest.approx(1250.0 / (4182 * 10))
-    assert setup.stsv.values[setup.chp.mass_out_temp_channel.global_index] == 60.0
-    assert setup.stsv.values[setup.chp.gas_demand_target_channel.global_index] == pytest.approx(gas_in_kilogram_per_second)
-    assert setup.stsv.values[setup.chp.el_power_channel.global_index] == 500.0
-    assert setup.stsv.values[setup.chp.number_of_cycles_channel.global_index] == 1
-    assert setup.stsv.values[setup.chp.th_power_channel.global_index] == pytest.approx(1250.0)
-    assert setup.stsv.values[setup.chp.gas_demand_real_used_channel.global_index] == pytest.approx(gas_in_kilogram_per_second)
-
-
-@pytest.mark.base
-def test_chp_raises_value_error_for_out_of_range_control_signal() -> None:
-    """A control signal outside [0, 1] in heat-led mode raises ValueError.
-
-    In ``heat`` operating mode the control signal is taken verbatim from the
-    connected input channel (no clamping), so an out-of-range value must be
-    rejected with a specific, catchable exception rather than the bare
-    ``Exception`` base class.
-    """
-    setup = build_chp_system(operating_mode="heat")
-
-    setup.stsv.values[setup.control_signal.global_index] = 1.5  # out of range (> 1)
-    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50
-    setup.stsv.values[setup.electricity_target.global_index] = 300
-
-    with pytest.raises(ValueError, match="control signal between 0 and 1"):
-        setup.chp.i_simulate(100, setup.stsv, False)
+    def step(self, timestep: int, **inputs: float) -> Dict[str, float]:
+        """Set the named inputs, simulate one step, keep its state and return the outputs by name."""
+        for name, value in inputs.items():
+            self.stsv.values[self.sources[name].global_index] = value
+        self.chp.i_simulate(timestep, self.stsv, False)
+        self.chp.i_save_state()
+        return {output.field_name: float(self.stsv.values[output.global_index]) for output in self.chp.outputs}
 
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("target", "expected"),
+    ("gas_type", "target", "electricity_in_watt", "heat_in_watt", "fuel_in_watt", "fuel_in_kg_per_second", "water_in_kg_per_second"),
     [
-        # Below the shutdown threshold -> control signal 0.
-        (0.0, 0),
-        (29.0, 0),
-        # From there the share of the highest electrical power, 3,000 W, also below the lowest power.
-        (30.0, 0.01),
-        (300.0, 0.1),
-        (1500.0, 0.5),
-        # At and above the highest electrical power -> full output 1.
-        (3000.0, 1),
-        (5000.0, 1),
-    ],
-)
-def test_calculate_control_signal_branches(target: float, expected: float) -> None:
-    """Catches a signal that is not the requested share of the highest power, and a wrong stop or full-load limit."""
-    setup = build_chp_system(operating_mode="electricity")
-    setup.stsv.values[setup.electricity_target.global_index] = target
-    assert setup.chp.calculate_control_signal(setup.stsv) == pytest.approx(expected)
-
-
-@pytest.mark.base
-@pytest.mark.parametrize("target", [500.0, 800.0, 1750.0, 3000.0])
-def test_chp_tracks_an_electrical_offer_across_the_modulating_band(target: float) -> None:
-    """Catches a delivered power multiplied by an efficiency, and a lowest power that overrides the request.
-
-    In the default ``both`` mode with an idle control input, a cold CHP offered a
-    target across [500, 3000] W must produce that target rather than zero or
-    full power.
-    """
-    setup = build_chp_system(operating_mode="both")
-    setup.stsv.values[setup.control_signal.global_index] = 0.0
-    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
-    setup.stsv.values[setup.electricity_target.global_index] = target
-
-    setup.chp.i_simulate(100, setup.stsv, False)
-
-    produced_in_watt = setup.stsv.values[setup.chp.el_power_channel.global_index]
-    assert produced_in_watt == pytest.approx(target, abs=1e-6)
-
-
-@pytest.mark.base
-@pytest.mark.parametrize("target", [500.0, 700.0, 1750.0, 3000.0])
-def test_a_running_chp_follows_a_changed_request(target: float) -> None:
-    """Catches a lowest-power limit that differs between the step the machine starts in and the steps it runs in."""
-    setup = build_chp_system(operating_mode="both")
-    setup.stsv.values[setup.control_signal.global_index] = 0.0
-    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
-    setup.stsv.values[setup.electricity_target.global_index] = 900.0
-    setup.chp.i_simulate(100, setup.stsv, False)
-    setup.chp.i_save_state()
-
-    setup.stsv.values[setup.electricity_target.global_index] = target
-    setup.chp.i_simulate(101, setup.stsv, False)
-
-    assert setup.stsv.values[setup.chp.el_power_channel.global_index] == pytest.approx(target, abs=1e-6)
-    assert setup.stsv.values[setup.chp.number_of_cycles_channel.global_index] == 1
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ("target", "electricity_in_watt", "heat_in_watt", "fuel_in_watt", "water_in_kg_per_second"),
-    [
-        (100.0, 500.0, 1250.0, 2500.0, 0.02989),
-        (500.0, 500.0, 1250.0, 2500.0, 0.02989),
+        # A request below the lowest power: (500 + 1,250) W / (0.2 + 0.5). Hydrogen has 119.958 MJ/kg, natural gas 50.028 MJ/kg.
+        (CHPFuel.HYDROGEN, 100.0, 500.0, 1250.0, 2500.0, 2.08407e-5, 0.029904),
+        (CHPFuel.METHANE, 100.0, 500.0, 1250.0, 2500.0, 4.99721e-5, 0.029904),
         # Half way up the band: (1,750 + 2,625) W / (0.3 + 0.525).
-        (1750.0, 1750.0, 2625.0, 5303.03, 0.06277),
-        # (3,000 + 4,000) W / (0.4 + 0.55).
-        (3000.0, 3000.0, 4000.0, 7368.42, 0.09565),
+        (CHPFuel.HYDROGEN, 1750.0, 1750.0, 2625.0, 5303.03, 4.42075e-5, 0.062799),
+        # (3,000 + 4,000) W / (0.4 + 0.55); the water needs 4,000 W / (4,180 J/(kg K) x 10 K).
+        (CHPFuel.HYDROGEN, 3000.0, 3000.0, 4000.0, 7368.42, 6.14252e-5, 0.095694),
     ],
 )
-@pytest.mark.parametrize("gas_type", ["Hydrogen", "Methan"])
 def test_the_chp_burns_one_fuel_flow_for_its_electricity_and_its_heat(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    gas_type: str,
+    gas_type: CHPFuel,
     target: float,
     electricity_in_watt: float,
     heat_in_watt: float,
     fuel_in_watt: float,
+    fuel_in_kg_per_second: float,
     water_in_kg_per_second: float,
 ) -> None:
-    """Catches a fuel counted twice, a delivered power multiplied by an efficiency, and water heated by more than 10 K."""
-    setup = build_chp_system(operating_mode="electricity", gas_type=gas_type)
-    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
-    setup.stsv.values[setup.electricity_target.global_index] = target
+    """Catches a fuel counted twice or by the other fuel's heating value, and a power multiplied by an efficiency."""
+    values = ChpRig(CHPOperatingMode.ELECTRICITY, gas_type=gas_type).step(ChpRig.START, ElectricityFromCHPTarget=target)
+    assert values[CHP.ElectricityOutput] == pytest.approx(electricity_in_watt)
+    assert values[CHP.ThermalOutputPower] == pytest.approx(heat_in_watt)
+    assert values[CHP.GasDemandTarget] == pytest.approx(fuel_in_kg_per_second, rel=1e-5)
+    assert values[CHP.GasDemandReal] == pytest.approx(fuel_in_kg_per_second, rel=1e-5)
+    assert values[CHP.ConversionLossInWatt] == pytest.approx(fuel_in_watt - electricity_in_watt - heat_in_watt, abs=0.01)
+    assert values[CHP.MassflowOutput] == pytest.approx(water_in_kg_per_second, abs=1e-6)
+    assert values[CHP.MassflowOutputTemperature] == pytest.approx(60.0)
+    assert values[CHP.NumberofCycles] == 1
 
-    setup.chp.i_simulate(100, setup.stsv, False)
 
-    chp, values = setup.chp, setup.stsv.values
-    burnt_in_watt = values[chp.gas_demand_real_used_channel.global_index] * chp.fuel_lower_heating_value_in_joule_per_kg
-    assert values[chp.el_power_channel.global_index] == pytest.approx(electricity_in_watt)
-    assert values[chp.th_power_channel.global_index] == pytest.approx(heat_in_watt)
-    assert burnt_in_watt == pytest.approx(fuel_in_watt, abs=0.01)
-    assert values[chp.conversion_loss_channel.global_index] == pytest.approx(fuel_in_watt - electricity_in_watt - heat_in_watt, abs=0.01)
-    assert values[chp.mass_out_channel.global_index] == pytest.approx(water_in_kg_per_second, abs=1e-5)
-    assert values[chp.mass_out_temp_channel.global_index] == pytest.approx(60.0)
+@pytest.mark.base
+@pytest.mark.parametrize("inputs", [{"ControlSignal": 1.5}, {"ControlSignal": -0.1}, {"ControlSignal": math.nan}, {"ElectricityFromCHPTarget": math.nan}])
+def test_a_control_signal_outside_0_to_1_is_refused(inputs: Dict[str, float]) -> None:
+    """Catches a request that is no share of the highest power, or no number at all, reaching the outputs."""
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        ChpRig(CHPOperatingMode.BOTH).step(ChpRig.START, **inputs)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("target_in_watt", "expected"),
+    # Below 30 W the machine is asked to stop; from there the signal is the share of the 3,000 W, at most 1.
+    [(29.9, 0.0), (30.0, 0.01), (1500.0, 0.5), (3000.0, 1.0), (5000.0, 1.0)],
+)
+def test_the_control_signal_is_the_share_of_the_highest_electrical_power(target_in_watt: float, expected: float) -> None:
+    """Catches a signal that is not the requested share of the highest power, and a wrong stop or full-load limit."""
+    assert ChpRig(CHPOperatingMode.ELECTRICITY).chp.calculate_control_signal(target_in_watt) == pytest.approx(expected)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("operating_mode", "target_in_watt", "electricity_in_watt", "heat_in_watt"),
+    [
+        # The heat controller asks for half the electrical rating: 1,250 W + 1,000 / 2,500 x 2,750 W of heat.
+        (CHPOperatingMode.HEAT, 3000.0, 1500.0, 2350.0),
+        (CHPOperatingMode.ELECTRICITY, 500.0, 500.0, 1250.0),
+        (CHPOperatingMode.BOTH, 500.0, 1500.0, 2350.0),
+        (CHPOperatingMode.BOTH, 3000.0, 3000.0, 4000.0),
+    ],
+)
+def test_the_operating_mode_chooses_the_request_the_machine_follows(
+    operating_mode: CHPOperatingMode, target_in_watt: float, electricity_in_watt: float, heat_in_watt: float
+) -> None:
+    """Catches a mode that follows the other request, or a signal of 0.5 read as half the heat."""
+    values = ChpRig(operating_mode).step(ChpRig.START, ControlSignal=0.5, ElectricityFromCHPTarget=target_in_watt)
+    assert (values[CHP.ElectricityOutput], values[CHP.ThermalOutputPower]) == pytest.approx((electricity_in_watt, heat_in_watt))
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("target", [500.0, 1750.0, 3000.0])
+def test_a_running_chp_follows_a_changed_request(target: float) -> None:
+    """Catches a lowest-power limit that differs between the step the machine starts in and the steps it runs in."""
+    rig = ChpRig(CHPOperatingMode.BOTH)
+    rig.step(ChpRig.START, ElectricityFromCHPTarget=900.0)
+    values = rig.step(ChpRig.START + 1, ElectricityFromCHPTarget=target)
+    assert values[CHP.ElectricityOutput] == pytest.approx(target)
+    assert values[CHP.NumberofCycles] == 1
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("operating_mode", list(CHPOperatingMode))
+def test_a_machine_held_on_by_its_minimum_time_runs_at_its_lowest_power(operating_mode: CHPOperatingMode) -> None:
+    """Catches a machine that stops early or goes on at full load when it is asked to stop after one minute."""
+    rig = ChpRig(operating_mode)
+    rig.step(ChpRig.START, ControlSignal=1.0, ElectricityFromCHPTarget=3000.0)
+    values = rig.step(ChpRig.START + 1, ControlSignal=0.0, ElectricityFromCHPTarget=10.0)
+    assert (values[CHP.ElectricityOutput], values[CHP.ThermalOutputPower]) == pytest.approx((500.0, 1250.0))
+    # 2,500 W of hydrogen at 119.958 MJ/kg.
+    assert values[CHP.GasDemandReal] == pytest.approx(2.08407e-5, rel=1e-5)
+
+
+@pytest.mark.base
+def test_without_hydrogen_the_machine_stops_at_once_and_goes_on_asking() -> None:
+    """Catches electricity made without fuel, a request the tank no longer sees, and a start counted that never came."""
+    rig = ChpRig(CHPOperatingMode.ELECTRICITY)
+    never_started = rig.step(ChpRig.START, ElectricityFromCHPTarget=3000.0, HydrogenNotReleased=0.1)
+    assert never_started[CHP.NumberofCycles] == 0
+    assert rig.step(ChpRig.START + 15, HydrogenNotReleased=0.0)[CHP.ElectricityOutput] == pytest.approx(3000.0)
+
+    values = rig.step(ChpRig.START + 16, HydrogenNotReleased=0.1)
+    assert values.pop(CHP.GasDemandTarget) == pytest.approx(6.14252e-5, rel=1e-5)
+    assert values.pop(CHP.NumberofCycles) == 1
+    assert set(values.values()) == {0.0}, values
 
 
 @pytest.mark.base
 def test_more_electricity_never_needs_less_fuel_and_the_fuel_covers_both_products() -> None:
     """Catches a jump in the band: a fuel, heat or electricity that falls or stands still while the request rises."""
-    chp = build_chp_system(operating_mode="electricity").chp
-    points = [chp.operating_point_in_watt(500.0 / 3000.0 + step * 2500.0 / 3000.0 / 200) for step in range(201)]
+    chp = ChpRig(CHPOperatingMode.ELECTRICITY).chp
+    points = [chp.operating_point(watt / 3000.0, 50.0)[:3] for watt in range(500, 3001, 25)]
     for electricity_in_watt, heat_in_watt, fuel_in_watt in points:
         assert 0.7 - 1e-12 <= (electricity_in_watt + heat_in_watt) / fuel_in_watt <= 0.95 + 1e-12
     for lower, higher in itertools.pairwise(points):
-        assert all(0.0 < more - less < 50.0 for less, more in zip(lower, higher, strict=True)), (lower, higher)
+        assert all(0.0 < more - less < 100.0 for less, more in zip(lower, higher, strict=True)), (lower, higher)
 
 
 @pytest.mark.base
 def test_a_chp_without_a_power_band_always_runs_at_full_load() -> None:
     """Catches a division by zero for a machine whose lowest and highest powers are equal."""
-    config = dataclasses.replace(
-        advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP"), p_el_min=3000, p_th_min=4000, eff_el_min=0.4, eff_th_min=0.55
-    )
-    chp = advanced_fuel_cell.CHP(SimulationParameters.one_day_only(2017, 60), config)
-    assert chp.operating_point_in_watt(0.1) == pytest.approx((3000.0, 4000.0, 7000.0 / 0.95))
-
-
-@pytest.mark.base
-def test_the_fuel_is_the_sum_of_both_products_over_the_sum_of_both_efficiencies() -> None:
-    """Catches the fuel for the electricity added to the fuel for the heat: 500 W and 1,250 W need 2,500 W, not 5,000 W."""
-    assert advanced_fuel_cell.CHPConfig.fuel_power_in_watt(500.0, 1250.0, 0.2, 0.5) == pytest.approx(2500.0)
-    assert advanced_fuel_cell.CHPConfig.checked_fuel_power_in_watt("highest", 3000.0, 4000.0, 0.4, 0.55) == pytest.approx(7368.42, abs=0.01)
-    with pytest.raises(ValueError, match="at its highest power 3000.0 W of electricity at 0.4 need 7500 W .* need 1818 W"):
-        advanced_fuel_cell.CHPConfig.checked_fuel_power_in_watt("highest", 3000.0, 1000.0, 0.4, 0.55)
+    rig = ChpRig(CHPOperatingMode.ELECTRICITY, p_el_min=3000, p_th_min=4000, eff_el_min=0.4, eff_th_min=0.55)
+    # 7,000 W / 0.95 of fuel.
+    assert rig.chp.operating_point(0.1, 50.0)[:3] == pytest.approx((3000.0, 4000.0, 7368.42), abs=0.01)
 
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("wrong", "message"),
+    ("wrong", "named"),
     [
-        ({"p_el_min": 0.0}, "lowest electrical power must lie above 0 W"),
-        ({"p_el_min": 3500.0}, "lowest electrical power .* not above its highest"),
-        ({"p_th_min": 4500.0}, "lowest thermal power .* not above its highest"),
-        ({"eff_el_min": 0.0}, "efficiencies at its lowest power must lie above 0"),
-        ({"eff_el_max": 0.5}, "efficiencies at its highest power .* not exceed 1 together"),
-        # One rating raised alone: the electricity then needs far more fuel than the heat.
-        ({"p_el_max": 10_000.0}, "at its highest power .* need 25000 W of fuel"),
+        ({"gas_type": "Hydrogen"}, ["gas_type", "'Hydrogen'"]),
+        ({"operating_mode": "bogus"}, ["operating_mode", "'bogus'"]),
+        ({"p_el_max": -1.0}, ["p_el_max", "-1.0"]),
+        ({"p_el_max": math.inf, "p_th_max": math.inf}, ["p_el_max", "inf"]),
+        ({"p_th_max": math.nan}, ["p_th_max", "nan"]),
+        ({"p_th_min": 0.0}, ["p_th_min", "0.0"]),
+        ({"eff_th_min": 0.0}, ["eff_th_min", "0.0"]),
+        ({"mass_flow_max": 0.0}, ["mass_flow_max", "0.0"]),
+        ({"delta_temperature": -10.0}, ["delta_temperature", "-10.0"]),
+        ({"min_idle_time_in_seconds": -1.0}, ["min_idle_time_in_seconds", "-1.0"]),
+        ({"p_el_min": 3500.0}, ["p_el_min", "3500.0", "p_el_max", "3000"]),
+        ({"p_th_min": 4500.0}, ["p_th_min", "4500.0", "p_th_max", "4000"]),
+        # 29 W at 0.2 and 72.5 W at 0.5 fit together, but the machine stops below 30 W.
+        ({"p_el_min": 29.0, "p_th_min": 72.5}, ["p_el_min", "29.0", "30"]),
+        ({"p_el_min": 3000.0}, ["p_el_min", "p_th_min", "1250", "4000"]),
+        # 4,000 W / (4,180 J/(kg K) x 10 K) = 0.0957 kg/s.
+        ({"mass_flow_max": 0.0956}, ["mass_flow_max", "0.0956", "0.0957"]),
+        ({"eff_el_max": 0.5}, ["highest", "0.5", "0.55"]),
+        # 3,000 W / 0.4 = 7,500 W of fuel are 10.3 % more than 3,740 W / 0.55 = 6,800 W.
+        ({"p_th_max": 3740.0}, ["highest", "7500", "6800"]),
+        # 500 W / 0.2 = 2,500 W of fuel against 1,000 W / 0.5 = 2,000 W.
+        ({"p_th_min": 1000.0}, ["lowest", "2500", "2000"]),
         # 1,600 W at 0.2 and 4,000 W at 0.5 fit together, but need 8,000 W of fuel.
-        ({"p_el_min": 1600.0, "p_th_min": 4000.0}, "more fuel at its lowest power"),
+        ({"p_el_min": 1600.0, "p_th_min": 4000.0}, ["lowest", "8000", "highest", "7368"]),
     ],
 )
-def test_a_configuration_that_contradicts_itself_is_refused(wrong: Dict[str, float], message: str) -> None:
-    """Catches a machine that burns less than it delivers, or more at part load than at full load, reaching a run."""
-    with pytest.raises(ValueError, match=message):
-        dataclasses.replace(advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP"), **wrong)  # type: ignore[arg-type]
+def test_a_configuration_that_contradicts_itself_is_refused(wrong: Dict[str, Any], named: List[str]) -> None:
+    """Catches a machine that cannot exist reaching a run, and a refusal that does not name the values at fault."""
+    with pytest.raises(ValueError) as refusal:
+        dataclasses.replace(CHPConfig.preset_hydrogen("CHP"), **wrong)
+    assert [value for value in named if value not in str(refusal.value)] == [], str(refusal.value)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "allowed",
+    [
+        # 3,760 W / 0.55 = 6,836 W of fuel; the 7,500 W for the electricity are 9.7 % more.
+        {"p_th_max": 3760.0},
+        {"p_el_min": 30.0, "p_th_min": 75.0},
+        {"mass_flow_max": 0.0958},
+        {"min_operation_time_in_seconds": 0.0, "min_idle_time_in_seconds": 0.0},
+    ],
+)
+def test_a_configuration_just_inside_the_limits_is_accepted(allowed: Dict[str, Any]) -> None:
+    """Catches a limit that is stricter than stated."""
+    dataclasses.replace(CHPConfig.preset_hydrogen("CHP"), **allowed)
+
+
+@pytest.mark.base
+def test_a_configuration_changed_after_it_was_made_is_checked_again() -> None:
+    """Catches a contradiction that an assignment brings in behind the check of the configuration."""
+    config = CHPConfig.preset_hydrogen("CHP")
+    config.p_el_max = 10_000.0
+    with pytest.raises(ValueError, match="25000 W"):
+        CHP(SimulationParameters.one_day_only(2017, 60), config)
 
 
 @pytest.mark.base
@@ -321,7 +254,7 @@ def test_a_minimum_time_passes_after_its_seconds(
     minimum_time_in_seconds: float, timestep: int, seconds_per_timestep: int, expected: bool
 ) -> None:
     """Catches a minimum time counted in steps, or one that ends a step early; the state started in step 10."""
-    passed = advanced_fuel_cell.CHP.has_lasted(
+    passed = CHP.has_lasted(
         minimum_time_in_seconds, start_timestep=10, timestep=timestep, seconds_per_timestep=seconds_per_timestep
     )
     assert passed is expected
@@ -335,49 +268,17 @@ def test_the_minimum_times_do_not_depend_on_the_step_length(seconds_per_timestep
     The fuel cell is asked to run until its first start, which comes after a quarter of an hour, and then to stop: it
     runs for one hour. Asked again from then on, it first stays off for a quarter of an hour.
     """
-    setup = build_chp_system(operating_mode="heat", seconds_per_timestep=seconds_per_timestep)
-    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
+    rig = ChpRig(CHPOperatingMode.HEAT, seconds_per_timestep=seconds_per_timestep)
     seconds_on = []
     for timestep in range(3 * 3600 // seconds_per_timestep):
         seconds = timestep * seconds_per_timestep
-        setup.stsv.values[setup.control_signal.global_index] = 1.0 if seconds <= 900 or seconds > 4500 else 0.0
-        setup.chp.i_simulate(timestep, setup.stsv, False)
-        if setup.stsv.values[setup.chp.th_power_channel.global_index] > 0.0:
+        values = rig.step(timestep, ControlSignal=1.0 if seconds <= 900 or seconds > 4500 else 0.0)
+        if values[CHP.ThermalOutputPower] > 0.0:
             seconds_on.append(seconds)
     first_run = [seconds for seconds in seconds_on if seconds < 5000]
     second_run = [seconds for seconds in seconds_on if seconds >= 5000]
     assert (first_run[0], first_run[-1] + seconds_per_timestep) == (900, 4500)
     assert second_run[0] == 5400
-
-
-@pytest.mark.base
-def test_chp_state_defaults() -> None:
-    """Class CHPState initialises to zero-valued int fields when given no arguments.
-
-    The original untyped signature used ``None`` defaults for
-    ``start_timestep`` and ``cycle_number``.  These were changed to ``int``
-    defaults (0) because the fields participate in arithmetic and are
-    assigned to int counters without null checks, so ``None`` would raise
-    TypeError at runtime.  All production callers pass explicit values, but
-    CHPState is a module-level class that downstream code may instantiate
-    with no arguments, so the zero defaults must be verified.
-    """
-    state = advanced_fuel_cell.CHPState()
-    assert state.start_timestep == 0
-    assert state.electricity_output == 0.0
-    assert state.cycle_number == 0
-    assert state.activation == 0
-
-    # Positive electricity output activates the CHP.
-    active = advanced_fuel_cell.CHPState(start_timestep=5, electricity_output=400.0, cycle_number=2)
-    assert active.start_timestep == 5
-    assert active.electricity_output == 400.0
-    assert active.cycle_number == 2
-    assert active.activation == 1
-
-    # Negative electricity output is rejected.
-    with pytest.raises(ValueError, match="Impossible CHPState"):
-        advanced_fuel_cell.CHPState(electricity_output=-1.0)
 
 
 @pytest.mark.base
@@ -394,8 +295,7 @@ def test_chp_kpi_entries_integrate_the_period() -> None:
     from summing another device's power — a mutation dropping that filter must fail here, not in
     a live setup.
     """
-    setup = build_chp_system(operating_mode="electricity", gas_type="Methan")
-    chp = setup.chp
+    chp = ChpRig(CHPOperatingMode.ELECTRICITY, gas_type=CHPFuel.METHANE).chp
     foreign = cp.ComponentOutput(
         "PVSystem",
         "ElectricityOutput",
@@ -443,8 +343,7 @@ def test_chp_kpi_entries_refuse_a_missing_output() -> None:
     rename would update the matcher and the channel together — both read the same ClassVar — so a
     rename is not what this guards; absence is.)
     """
-    setup = build_chp_system(operating_mode="electricity", gas_type="Methan")
-    chp = setup.chp
+    chp = ChpRig(CHPOperatingMode.ELECTRICITY, gas_type=CHPFuel.METHANE).chp
 
     with pytest.raises(ValueError, match="Electrical energy produced"):
         chp.component_kpi_entries([chp.th_power_channel], pd.DataFrame({0: [4000.0]}))
@@ -459,8 +358,7 @@ def test_chp_kpi_entries_refuse_nan_instead_of_understating() -> None:
     missing-output guard exists to prevent, arriving through the values. Never reachable in a
     normal run (outputs initialize to 0.0), which is why it must be loud when it does happen.
     """
-    setup = build_chp_system(operating_mode="electricity", gas_type="Methan")
-    chp = setup.chp
+    chp = ChpRig(CHPOperatingMode.ELECTRICITY, gas_type=CHPFuel.METHANE).chp
     outputs = [
         chp.el_power_channel,
         chp.th_power_channel,
@@ -478,16 +376,3 @@ def test_chp_kpi_entries_refuse_nan_instead_of_understating() -> None:
 
     with pytest.raises(ValueError, match="Electrical energy produced"):
         chp.component_kpi_entries(outputs, frame)
-
-
-@pytest.mark.base
-def test_chp_config_refuses_a_non_positive_electrical_rating() -> None:
-    """A maximum electrical power of zero or less is refused at construction, by value.
-
-    The investment cost is that rating times a price per kilowatt, so an unrated machine would be
-    costed at zero euros and reported as an answer -- a device that reads as free rather than as
-    unsized. The configuration is where that stops.
-    """
-    for wrong in (0.0, -1.0):
-        with pytest.raises(ValueError, match="maximum electrical power"):
-            dataclasses.replace(advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP"), p_el_max=wrong)

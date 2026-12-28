@@ -584,6 +584,30 @@ def test_build_time_refusals_preset_sizing_series_mode_and_doublecheck() -> None
             checked.i_doublecheck(0, stsv_c)
 
 
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+@pytest.mark.parametrize("model", ["stratified", "mixed"])
+def test_both_buffers_pass_the_return_temperature_of_the_heat_distribution_on(model: str, seconds_per_timestep: int) -> None:
+    """With flow the port carries the radiators' 12 °C; without flow the temperature the generator reads, not their last one."""
+    storage: SimpleWaterStorage = _build_buffer(seconds_per_timestep=seconds_per_timestep)
+    if model == "mixed":
+        config = SimpleHotWaterStorageConfig.preset_buffer("Buffer")
+        config.volume_heating_water_storage_in_liter = 500.0
+        config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
+        parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=seconds_per_timestep)
+        storage = SimpleHotWaterStorage(my_simulation_parameters=parameters, config=config)
+    stsv, fakes = _wire_standalone_inputs(storage)
+    for flow_in_kg_per_second in (0.1, 0.0):
+        _set_buffer_inputs(
+            stsv, fakes, primary_flow_kg_per_s=0.1, primary_temp_c=55.0, hds_flow_kg_per_s=flow_in_kg_per_second, hds_temp_c=12.0
+        )
+        storage.i_simulate(0, stsv, False)
+        outputs = {output.field_name: _output_value(stsv, output) for output in storage.outputs}
+        generator_return_in_celsius = outputs[StratifiedHotWaterStorage.WaterTemperatureToHeatGenerator]
+        assert generator_return_in_celsius > 20.0
+        expected_in_celsius = 12.0 if flow_in_kg_per_second > 0.0 else generator_return_in_celsius
+        assert outputs[StratifiedHotWaterStorage.HeatDistributionReturnTemperatureInCelsius] == expected_in_celsius
+
+
 def test_whole_steps_above_600_seconds_are_refused() -> None:
     """A 900 s run whose threshold lets every circuit run whole steps is refused; with the default threshold it is built."""
     config = StratifiedHotWaterStorageConfig.preset_buffer("Buffer")
@@ -599,13 +623,14 @@ def test_whole_steps_above_600_seconds_are_refused() -> None:
 def test_the_circuits_and_the_sensors_of_the_preset_read_their_own_layers() -> None:
     """The preset's generators read the bottom layer, its heating circuit the top one, and each sensor pocket its own.
 
-    The pockets stand in the middle of the layers 8, 5 and 2, so each of them reads one layer and no mixture.
+    The upper and the lower pocket stand in the middle of the layers 8 and 2 and read that layer alone. The mid pocket at
+    0.5 stands between the layers 5 and 6 and reads both by half.
     """
     config = StratifiedHotWaterStorageConfig.preset_buffer("Buffer")
     config.volume_heating_water_storage_in_liter = 400.0
     config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     config.upper_sensor_height_as_fraction_of_height = 0.75
-    config.mid_sensor_height_as_fraction_of_height = 0.45
+    config.mid_sensor_height_as_fraction_of_height = 0.5
     config.lower_sensor_height_as_fraction_of_height = 0.15
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     buffer: StratifiedHotWaterStorage = StratifiedHotWaterStorage(my_simulation_parameters=parameters, config=config)
@@ -619,7 +644,7 @@ def test_the_circuits_and_the_sensors_of_the_preset_read_their_own_layers() -> N
         StratifiedHotWaterStorage.WaterTemperatureToSecondaryHeatGenerator: 1,
         StratifiedHotWaterStorage.WaterTemperatureToHeatDistribution: 10,
         StratifiedHotWaterStorage.UpperSensorWaterTemperatureAtStartOfStepInCelsius: 8,
-        StratifiedHotWaterStorage.MidSensorWaterTemperatureAtStartOfStepInCelsius: 5,
+        StratifiedHotWaterStorage.MidSensorWaterTemperatureAtStartOfStepInCelsius: 5.5,
         StratifiedHotWaterStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius: 2,
     }
     outputs = {output.field_name: _output_value(stsv, output) for output in buffer.outputs}

@@ -36,7 +36,7 @@ from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, Unres
 from hisim.economics.exports import write_cash_flow_timeline, write_component_costs, write_lifecycle_costs_json, write_provenance_ledger
 from hisim.economics.input_audit import InputAuditReport, read_input_audit, write_input_audit
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import Perspective, load_default_bundle, select_applicable
+from hisim.economics.perspectives import Perspective, headline_perspective_id, load_default_bundle, select_applicable
 from hisim.economics.results import EvaluationMatrix
 from hisim.economics.scenarios import ScenarioCube, ScenarioSet, evaluate_cube, export_cube_csv, export_cube_json
 from hisim.economics.serialization import read_inputs, read_results, read_stored_parameters
@@ -415,7 +415,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         if not shared:
             log.console("No shared perspective between the two result directories.", error=True)
             return 2
-        chosen = next((pid for pid in ("brownfield_net", "greenfield_net") if pid in shared), shared[0])
+        chosen = headline_perspective_id(shared)
         reference_result = reference_matrix.results[chosen]
         comparison = compare(
             reference_result, matrix.results[chosen], reference_id=args.compare, variant_id=args.results_dir

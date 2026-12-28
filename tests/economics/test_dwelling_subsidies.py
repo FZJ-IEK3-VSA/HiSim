@@ -16,6 +16,7 @@ from hisim.economics.calculators.subsidy_application import build_subsidy_flows
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.staged import Stage, StagedEvaluator, StagedResult
 from hisim.economics.subsidies import (
     Benefit,
@@ -392,4 +393,4 @@ class TestTheBooking:
         purchase: Any = SimpleNamespace(costing=SimpleNamespace(subject="roof"))
         run: Any = None
         with pytest.raises(ValueError, match="'wall' cannot be booked for 'roof'"):
-            build_subsidy_flows(purchase, SubsidyDecision(measure_subject="wall"), run)
+            build_subsidy_flows(purchase, SubsidyDecision(measure_subject="wall"), run, ProvenanceLedger())

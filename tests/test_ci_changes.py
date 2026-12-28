@@ -17,7 +17,7 @@ class TestGateSelection:
 
     def test_beads_only_skips_heavy_workflows(self) -> None:
         """Beads and agent-skill metadata PRs cannot affect code, tests, docs, or simulation results."""
-        for path in (".beads/issues.jsonl", ".agents/skills/pr-stack-roller/SKILL.md"):
+        for path in (".beads/issues.jsonl", ".agents/skills/pull-request-stack/SKILL.md"):
             gates = ci_changes.classify_paths([path])
             assert gates == ci_changes.GateSelection(
                 run_tests=False,

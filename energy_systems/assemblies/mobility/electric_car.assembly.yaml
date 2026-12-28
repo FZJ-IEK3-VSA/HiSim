@@ -5,8 +5,8 @@
 # Without an energy manager (the metered_directly shape), the controllable port is optional and the charger draws full
 # station power whenever the car is parked at home below battery_set_soc.
 # The three components of a car carry its position in the import as their source_weight, 1 for the first car. Every import
-# counts from 1, so the cars of two imports share weights. No component acts on the field: the energy manager takes the
-# weight of a feed from its inputs.
+# counts from 1, so the cars of two imports share weights. No component acts on the field: the energy manager has the
+# weight of a feed from its own table or from its inputs in the file.
 # The car battery stands outdoors unless an import states location; unlike the house battery it does not follow the
 # building's technical room. The Building selects its HeatToHeatedZoneInWatt through its HEAT_TO_BUILDING selector in
 # every location.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field as dataclass_field, replace
 from pathlib import Path
 from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 
@@ -63,6 +63,8 @@ class House:
     panel: str
     economics: Optional[EvaluationInputs]
     files: Tuple[str, ...] = ()
+    #: The KPIs of a second building, ``BUI2``; empty for the one house.
+    second_building_kpis: Dict[Tuple[str, str], Dict[str, Any]] = dataclass_field(default_factory=dict)
 
     def set_column(self, component: str, field: str, values: Any) -> None:
         """Replace one result column of the house."""
@@ -84,12 +86,13 @@ class House:
         (directory / "energy_sankeys").mkdir(parents=True)
         for name in self.files:
             (directory / name).write_text("", encoding="utf-8")
-        collection: Dict[str, Dict[str, Any]] = {}
-        for (name, source), entry in self.kpis.items():
-            key = f"{name} ({source})" if source else name
-            full = {"name": name, "nameOfSourceComponent": source or None, **entry}
-            collection.setdefault(str(entry["tag"]), {})[key] = full
-        (directory / "all_kpis.json").write_text(json.dumps({"BUI1": collection}), encoding="utf-8")
+        document: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        for building, kpis in (("BUI1", self.kpis), ("BUI2", self.second_building_kpis)):
+            for (name, source), entry in kpis.items():
+                key = f"{name} ({source})" if source else name
+                full = {"name": name, "nameOfSourceComponent": source or None, **entry}
+                document.setdefault(building, {}).setdefault(str(entry["tag"]), {})[key] = full
+        (directory / "all_kpis.json").write_text(json.dumps(document), encoding="utf-8")
         (directory / "balance_report.json").write_text(json.dumps(self.balance), encoding="utf-8")
         (directory / "energy_sankeys" / "energy_sankey.json").write_text(json.dumps({"overall": self.SANKEY}), encoding="utf-8")
         (directory / "energy_sankeys" / "overall.svg").write_text(self.panel, encoding="utf-8")
@@ -472,23 +475,64 @@ def test_a_run_without_a_file_skips_its_checks_with_the_reason(tmp_path: Path) -
     assert log.family_status()[Family.ECONOMICS] == "SKIP"
 
 
-@pytest.mark.base
-def test_the_losses_of_two_batteries_are_each_compared_with_their_own_balance(tmp_path: Path) -> None:
-    """Catches losses booked to the wrong one of two batteries, which leaves their total right."""
-    house = CleanHouse.build()
-    house.balance["components"].append(CleanHouse.balance_entry("SecondBattery", "Battery", 100.0, {}))
-    losses_and_standby = {"": (230.0, None), "Battery": (150.0, 50.0), "SecondBattery": (80.0, 20.0)}
-    for source, (loss, standby) in losses_and_standby.items():
-        house.kpis[("Battery losses", source)] = {"tag": "Battery", "unit": "kWh", "value": loss}
-        if standby is not None:
-            house.kpis[("Battery standby energy", source)] = {"tag": "Battery", "unit": "kWh", "value": standby}
-    assert not audit(house, tmp_path / "sound").findings
+class TestTheLossesOfTwoBatteries:
+    """The losses of a second battery, 80 kWh and 20 kWh of standby, beside the first one's 150 and 50 kWh."""
 
-    house.kpis[("Battery losses", "Battery")]["value"], house.kpis[("Battery losses", "SecondBattery")]["value"] = 80.0, 150.0
-    findings = audit(house, tmp_path / "swapped").findings
-    assert [(finding.check_id, finding.summary.split(" is ")[0]) for finding in findings] == [
-        (Checks.BATTERY_LOSS.check_id, "The loss of Battery"), (Checks.BATTERY_LOSS.check_id, "The loss of SecondBattery"),
-    ]
+    @staticmethod
+    def house() -> House:
+        """Return the sound house with a second battery in the same building."""
+        house = CleanHouse.build()
+        house.balance["components"].append(CleanHouse.balance_entry("SecondBattery", "Battery", 100.0, {}))
+        for name, source, value in (
+            ("Battery losses", "", 230.0), ("Battery losses", "SecondBattery", 80.0), ("Battery standby energy", "SecondBattery", 20.0),
+        ):
+            house.kpis[(name, source)] = {"tag": "Battery", "unit": "kWh", "value": value}
+        return house
+
+    @staticmethod
+    def subjects(house: House, directory: Path) -> List[Tuple[str, str]]:
+        """Return the check and the subject of every finding."""
+        return [(finding.check_id, finding.subject) for finding in audit(house, directory).findings]
+
+    @pytest.mark.base
+    def test_each_is_compared_with_its_own_balance(self, tmp_path: Path) -> None:
+        """Catches losses booked to the wrong one of two batteries, which leaves their total right."""
+        house = self.house()
+        assert not self.subjects(house, tmp_path / "sound")
+        house.kpis[("Battery losses", "Battery")]["value"], house.kpis[("Battery losses", "SecondBattery")]["value"] = 80.0, 150.0
+        check_id = Checks.BATTERY_LOSS.check_id
+        assert self.subjects(house, tmp_path / "swapped") == [(check_id, "Battery"), (check_id, "SecondBattery")]
+
+    @pytest.mark.base
+    def test_a_battery_that_only_one_side_knows_is_a_finding(self, tmp_path: Path) -> None:
+        """Catches a battery left out without a word: without a loss KPI, without a standby KPI, or without a balance."""
+        for name in ("Battery losses", "Battery standby energy"):
+            house = self.house()
+            del house.kpis[(name, "SecondBattery")]
+            assert (Checks.BATTERY_LOSS.check_id, "SecondBattery") in self.subjects(house, tmp_path / name)
+        house = self.house()
+        house.balance["components"].remove(house.entry("SecondBattery"))
+        assert (Checks.BATTERY_LOSS.check_id, "SecondBattery") in self.subjects(house, tmp_path / "balance")
+
+    @pytest.mark.base
+    def test_a_building_without_a_total_is_a_finding(self, tmp_path: Path) -> None:
+        """Catches the total of the building missing beside the losses of its batteries."""
+        house = self.house()
+        del house.kpis[("Battery losses", "")]
+        assert self.subjects(house, tmp_path / "house") == [(Checks.BATTERY_LOSS.check_id, "all batteries of BUI1")]
+
+    @pytest.mark.base
+    def test_the_totals_of_two_buildings_are_not_added_up(self, tmp_path: Path) -> None:
+        """Catches two buildings whose totals are swapped, 80 and 150 kWh, which leaves their sum right."""
+        house = self.house()
+        for name in ("Battery losses", "Battery standby energy"):
+            house.second_building_kpis[(name, "SecondBattery")] = house.kpis.pop((name, "SecondBattery"))
+        house.kpis[("Battery losses", "")]["value"] = 150.0
+        house.second_building_kpis[("Battery losses", "")] = {"tag": "Battery", "unit": "kWh", "value": 80.0}
+        assert not self.subjects(house, tmp_path / "sound")
+        house.kpis[("Battery losses", "")]["value"], house.second_building_kpis[("Battery losses", "")]["value"] = 80.0, 150.0
+        check_id = Checks.BATTERY_LOSS.check_id
+        assert self.subjects(house, tmp_path / "swapped") == [(check_id, "all batteries of BUI1"), (check_id, "all batteries of BUI2")]
 
 
 @pytest.mark.base

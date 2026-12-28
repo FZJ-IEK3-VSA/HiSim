@@ -1142,6 +1142,9 @@ Input: the set of schemes whose eligibility passed, per measure. Rules:
 - Schemes sharing a `cumulation.group` stack additively, capped by `combined_rate_cap`.
 - `excludes` lists define mutual exclusivity across groups.
 - An optional country-level `overall_cap` (EU state-aid ceiling) bounds total support per measure.
+- A scheme marked `once_per_dwelling` goes to one measure of the dwelling: within one stage to the one with which all
+  measures together get the most, across the stages of a plan to the first that gets it. `cumulation.not_after` names
+  schemes after which a later stage is not paid this one.
 
 The solver enumerates admissible combinations (the sets are small — typically < 10 schemes per
 measure) and picks the NPV-maximizing one *for the applicant*. The decision is made on the BEST_ESTIMATE

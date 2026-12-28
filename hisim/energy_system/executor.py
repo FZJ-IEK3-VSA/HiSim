@@ -159,7 +159,7 @@ class SimulationParametersReader:
 
         Raises:
             EnergySystemFormatError: ``EF-07`` if a date or an option cannot be interpreted, if
-                ``PLOT_SANKEY`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
+                ``PLOT_SANKEY`` or ``WRITE_KPIS_TO_JSON`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
                 (:meth:`SimulationParameters.validated_window`), if ``weather_year`` is not a year in
                 range, if ``part_load_above_seconds`` is not a step length, if a cache directory is not an absolute
                 path, if ``component_trace`` is not a valid :class:`ComponentTraceSettings` mapping, or if
@@ -170,7 +170,7 @@ class SimulationParametersReader:
             if isinstance(prepared.get(key), str):
                 prepared[key] = datetime.datetime.fromisoformat(prepared[key])
         prepared[cls.OPTIONS_KEY] = cls._options(prepared.get(cls.OPTIONS_KEY) or [], location)
-        cls.refuse_sankey_without_kpis(prepared[cls.OPTIONS_KEY], location)
+        cls.refuse_kpi_files_without_kpis(prepared[cls.OPTIONS_KEY], location)
         try:
             if prepared.get(cls.COMPONENT_TRACE_KEY) is not None:
                 prepared[cls.COMPONENT_TRACE_KEY] = ComponentTraceSettings.from_mapping(prepared[cls.COMPONENT_TRACE_KEY])
@@ -186,25 +186,29 @@ class SimulationParametersReader:
             ) from error
 
     @staticmethod
-    def refuse_sankey_without_kpis(options: List[PostProcessingOptions], location: str) -> None:
-        """Refuses ``PLOT_SANKEY`` without ``COMPUTE_KPIS``: the figure's values come from the run's KPIs.
+    def refuse_kpi_files_without_kpis(options: List[PostProcessingOptions], location: str) -> None:
+        """Refuses ``PLOT_SANKEY`` or ``WRITE_KPIS_TO_JSON`` without ``COMPUTE_KPIS``: both write the run's KPIs.
 
         ``PLOT_SANKEY`` draws the matplotlib Sankey figure, whose metrics (self-consumption, coefficients of
-        performance) are the KPIs of the run (the matplotlib Sankey spec, D14 and §4.3).
+        performance) are the KPIs of the run, and ``WRITE_KPIS_TO_JSON`` writes them to ``all_kpis.json``. Refused
+        here, the mistake costs no simulation: the post-processing would find it only after the run.
 
         Args:
             options: The decoded post-processing options.
             location: Path of the file, used in the message.
 
         Raises:
-            EnergySystemFormatError: ``EF-07`` if ``PLOT_SANKEY`` is set and ``COMPUTE_KPIS`` is not.
+            EnergySystemFormatError: ``EF-07`` if either option is set and ``COMPUTE_KPIS`` is not.
         """
-        if PostProcessingOptions.PLOT_SANKEY in options and PostProcessingOptions.COMPUTE_KPIS not in options:
-            raise EnergySystemFormatError(
-                EnergySystemErrorId.MALFORMED_BLOCK,
-                location,
-                "PLOT_SANKEY draws the Sankey figure from the run's KPIs, so it requires COMPUTE_KPIS; add COMPUTE_KPIS or drop PLOT_SANKEY.",
-            )
+        if PostProcessingOptions.COMPUTE_KPIS in options:
+            return
+        for option in (PostProcessingOptions.PLOT_SANKEY, PostProcessingOptions.WRITE_KPIS_TO_JSON):
+            if option in options:
+                raise EnergySystemFormatError(
+                    EnergySystemErrorId.MALFORMED_BLOCK,
+                    location,
+                    f"{option.name} writes the run's KPIs, so it requires COMPUTE_KPIS; add COMPUTE_KPIS or drop {option.name}.",
+                )
 
     @classmethod
     def _options(cls, written: Any, location: str) -> List[PostProcessingOptions]:

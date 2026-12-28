@@ -120,8 +120,11 @@ their internal ports bound before the assembly is offered to its importer); for 
 3. substitutes the parameters and derived values — `{$param: <name>}` and `{$derived: <name>}`. The derived names are
    `instance_index`, the position of the instance in its import counted from 1 in the order the file writes the
    instances (1 without `instances:`), and `instance_key`, the instance's key or the import's key without `instances:`.
-   An instance written above others moves their `instance_index`, and so the values derived from it; a value that has
-   to stay with its instance is a parameter or its `instance_key`. A placeholder stands for a value inside a member's
+   The index tells the instances of one import apart and promises no more: every import counts from 1, so two imports
+   without `instances:` both have 1, and an instance written above others moves their index, and so the values derived
+   from it. A value that has to stay with its instance is a parameter or its `instance_key`. The index is a count: it
+   feeds only a whole config field or constructor argument that takes a whole number and declares no unit, never a
+   place inside one, a power in watt or a share (`EF-78`). A placeholder stands for a value inside a member's
    `config` or of an argument of its `constructor`, and `$param` for its `preset` too; at every other place of an
    assembly file, a parameter's default among them, and everywhere in an energy-system file it is refused (`EF-70`).
    Not in v1 (D26): `{$switch: <selector>, <case>: <value>, …}`, the value of the case a parameter or an internal
@@ -129,9 +132,10 @@ their internal ports bound before the assembly is offered to its importer); for 
    options instead. The step gives every member its structured address (§2.4), rewriting internal references. A value,
    of a parameter or derived, substituted for a whole config field of a member writes no line when it equals the value
    the member's preset already gives that field (a member without a preset: the field's default; a member built by a
-   named constructor: always written, having no value to compare with before the build), and an `AUTO` or `none` writes
-   no line, the field staying with the preset or its law: the expansion writes only overrides, as the recorder does for
-   a twin (decided, owner, 2026-10-07, D28, G9). A value substituted deeper in a field is written with the field. A
+   named constructor: always written, having no value to compare with before the build), and a parameter's `AUTO`
+   or `none` writes no line, the field staying with the preset or its law (an `instance_key` spelled `AUTO` is
+   written like any other key, and `EF-1B` refuses it on a field without a law): the expansion writes only overrides, as
+   the recorder does for a twin (decided, owner, 2026-10-07, D28, G9). A value substituted deeper in a field is written with the field. A
    parameter feeding only such lines still does something for the library check (§2.6);
 4. binds every active port (§3.3) and lowers it to existing items — bare-name default inputs, explicit wires, dynamic
    input feeds, `sizing_sources` lines, config values (§3.2) — and resolves the selectors (§4);

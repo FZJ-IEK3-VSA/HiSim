@@ -20,7 +20,7 @@ from typing import Any, Callable, ClassVar, Dict, FrozenSet, List, Mapping, Opti
 import yaml
 
 from hisim import loadtypes as lt
-from hisim.contracts.kpi_names import ComfortKpiNames, ElectricityRateKpiNames
+from hisim.contracts.kpi_names import BatteryKpiNames, ComfortKpiNames, ElectricityRateKpiNames
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, DrawnNode, FlowKind, GraphBuilder, Role
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs
 
@@ -304,8 +304,6 @@ class Metrics:
     TRIVIAL_EFFICIENCY_PERCENT: ClassVar[float] = 99.95
     #: The name of the Building's KPI of its conditioned floor area, in m².
     FLOOR_AREA_KPI: ClassVar[str] = "Conditioned floor area"
-    #: The name of the Battery's KPI of its idle standby energy, in kWh.
-    BATTERY_STANDBY_KPI: ClassVar[str] = "Battery standby energy"
     #: The caption's energy KPIs over the run, in kWh, each with its label.
     GRID_KPIS: ClassVar[Tuple[Tuple[str, str], ...]] = (("Total energy from grid", "grid import"), ("Total energy to grid", "grid export"))
     #: The caption's rate KPIs, in %, each with its label.
@@ -394,7 +392,7 @@ class Metrics:
         run that wrote no KPIs the standby counts as a loss.
         """
         raw_charge = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK))
-        standby = inputs.kpi_of_component(Metrics.BATTERY_STANDBY_KPI, node.name) or 0.0
+        standby = inputs.kpi_of_component(BatteryKpiNames.STANDBY_ENERGY, node.name) or 0.0
         charge = max(0.0, raw_charge - standby)
         discharge = -sum(f.value_kwh for f in node.flows_where(is_input=False, kind=FlowKind.LINK))
         stored = sum(f.value_kwh for f in node.flows if f.kind is FlowKind.STORAGE)

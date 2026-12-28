@@ -11,7 +11,13 @@ import pandas as pd
 import pytest
 from matplotlib.figure import Figure
 
-from hisim.postprocessing.overview_charts.columns import get_battery_charging_in_kw, get_battery_loss_in_kw, get_house_load_in_kw
+from hisim.postprocessing.overview_charts.columns import (
+    get_battery_charging_in_kw,
+    get_battery_loss_in_kw,
+    get_battery_powers_in_kw,
+    get_house_load_in_kw,
+    house_batteries,
+)
 from hisim.postprocessing.overview_charts.common import OverviewChartContext
 from hisim.postprocessing.overview_charts.duration_duck import CHART_ID, LoadCurves, Seasons, draw_duration_duck, duration_curve, render_duration_duck
 from hisim.postprocessing.overview_charts.runner import generate_overview_charts
@@ -194,6 +200,29 @@ def test_the_loss_of_the_battery_is_what_it_neither_stores_nor_gives_back() -> N
     assert get_battery_loss_in_kw(frame.filter(regex="CarBattery"), 0.5) is None
     with pytest.raises(ValueError, match="Battery publishes no DischargingPower or no StoredEnergyIncreaseInWattHour"):
         get_battery_loss_in_kw(frame.filter(regex="Power"), 0.5)
+
+
+def test_the_powers_of_two_batteries_are_added_and_no_wrong_value_is_hidden() -> None:
+    """A gives back 1 kW and then charges with 2 kW, B idles with 10 W: 0 and 2 kW in, 1 and 0 kW out. A standby above the power is refused."""
+    frame = pd.DataFrame(
+        {
+            "A - ChargingPower [Electricity - W]": [0.0, 2000.0],
+            "A - DischargingPower [Electricity - W]": [-1000.0, 0.0],
+            "B - ChargingPower [Electricity - W]": [10.0, 10.0],
+            "B - DischargingPower [Electricity - W]": [0.0, 0.0],
+            "B - StandbyPowerInWatt [Electricity - W]": [10.0, 10.0],
+            "A - StoredEnergyIncreaseInWattHour [Electricity - Wh]": [-600.0, 900.0],
+        }
+    )
+    assert house_batteries(frame) == ("A", "B")
+    powers_in_kw = get_battery_powers_in_kw(frame)
+    assert powers_in_kw is not None
+    np.testing.assert_allclose(powers_in_kw, [[0.0, 2.0], [1.0, 0.0]], atol=1e-12)
+    assert get_battery_powers_in_kw(frame.filter(regex="Stored")) is None
+    with pytest.raises(ValueError, match="The battery B publishes no"):
+        get_battery_loss_in_kw(frame, 0.5)
+    with pytest.raises(ValueError, match="in step 1 it is 3000.0 W of 2010.0 W"):
+        get_battery_powers_in_kw(frame.assign(**{"B - StandbyPowerInWatt [Electricity - W]": [10.0, 3000.0]}))
 
 
 def test_the_chart_is_left_out_with_the_reason_and_a_gap_is_an_error(tmp_path: Path) -> None:

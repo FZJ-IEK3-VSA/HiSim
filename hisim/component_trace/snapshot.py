@@ -10,6 +10,9 @@ snapshot holds ``state.control.elapsed_time_in_seconds: 600``, the same under ``
 What it keeps, each restored to its type:
 
 - a scalar (``bool``, ``int``, ``float``, ``str``, ``None``, a numpy scalar; an enum as its value);
+- a ``NamedTuple`` or frozen dataclass: its class name at its own path and its fields below it. A state may therefore
+  hold an enum member at one time and a record at another, or records of different classes: ``state.phase: "off"`` in one
+  step, ``state.phase: {"__record__": "Starting"}`` with ``state.phase.remaining_time_in_seconds: 60.0`` in the next;
 - a list or tuple of scalars, a numpy array of a numeric dtype (bool, integer, float) and a dict of scalars whose keys
   are all ``str``, each with at most :attr:`StateSnapshot.MAXIMUM_CONTAINER_LENGTH` (4096) items.
 
@@ -30,6 +33,7 @@ bit, and a NaN or an infinity is written as a bare ``NaN`` or ``Infinity`` token
 
 import dataclasses
 import enum
+import typing
 from typing import Any, ClassVar, Dict, FrozenSet, Iterable, Optional
 
 Scalar = Any  # bool, int, float, str or None
@@ -73,6 +77,9 @@ class StateSnapshot:
     #: Attribute name endings that mark a cache of a pure computation, whose content no result depends on.
     SKIPPED_SUFFIXES: ClassVar[tuple] = ("_cache", "_memo")
 
+    #: The key under which a nested immutable record names its class.
+    RECORD_KEY: ClassVar[str] = "__record__"
+
     @classmethod
     def take(cls, component: Any) -> Dict[str, Scalar]:
         """Return the component's scalar state as ``{dotted.path: value}``, sorted by path.
@@ -97,7 +104,8 @@ class StateSnapshot:
             keys: Restore only these paths; all of the snapshot's by default.
 
         Raises:
-            KeyError: If a path does not lead to an attribute of the component.
+            KeyError: If a path does not lead to an attribute of the component, or the attribute is not declared to hold
+                the recorded class.
         """
         for key in snapshot if keys is None else keys:
             *parents, name = key.split(".")
@@ -107,7 +115,13 @@ class StateSnapshot:
             target = chain[-1]
             if not hasattr(target, name):
                 raise KeyError(f"The snapshot path {key!r} leads to no attribute of {type(component).__name__}.")
-            value = cls._typed_like(getattr(target, name), snapshot[key])
+            current = getattr(target, name)
+            if cls._names_a_record(snapshot[key]) and snapshot[key] == cls._record_mark(current):
+                continue  # the fields follow, each under its own path
+            if _is_immutable_record(current) or cls._names_a_record(snapshot[key]):
+                value = cls._declared_value(type(target), name, key, snapshot)
+            else:
+                value = cls._typed_like(current, snapshot[key])
             # A frozen dataclass is a value, possibly shared: it is replaced in its parent, never changed in place.
             for depth in range(len(chain) - 1, -1, -1):
                 holder = chain[depth]
@@ -117,6 +131,47 @@ class StateSnapshot:
                     continue
                 setattr(holder, name, value)
                 break
+
+    @classmethod
+    def _record_mark(cls, value: Any) -> Optional[Dict[str, str]]:
+        """What stands at the path of an immutable record, for example ``{"__record__": "Starting"}``; None for anything else."""
+        return {cls.RECORD_KEY: type(value).__name__} if _is_immutable_record(value) else None
+
+    @classmethod
+    def _names_a_record(cls, value: Any) -> bool:
+        """Whether a snapshot value is the mark of an immutable record."""
+        return isinstance(value, dict) and cls.RECORD_KEY in value
+
+    @classmethod
+    def _declared_value(cls, owner: type, name: str, key: str, snapshot: Dict[str, Scalar]) -> Any:
+        """A snapshot value as one of the types a class declares for an attribute that now holds another one.
+
+        For example, an attribute declared ``Union[Phase, Starting]`` that holds a ``Starting`` becomes the member of
+        ``Phase`` the snapshot names, and the other way round a new ``Starting`` with the fields of the snapshot.
+
+        Args:
+            owner: The class that declares the attribute.
+            name: The attribute.
+            key: The attribute's path in the snapshot.
+            snapshot: The snapshot, which also holds the fields of a record.
+
+        Returns:
+            The value.
+
+        Raises:
+            KeyError: If the class does not declare the record the snapshot names.
+        """
+        value = snapshot[key]
+        declaration = typing.get_type_hints(owner).get(name)
+        for declared in typing.get_args(declaration) or (declaration,):
+            if cls._names_a_record(value) and getattr(declared, "__name__", None) == value[cls.RECORD_KEY]:
+                fields = getattr(declared, "_fields", None) or [field.name for field in dataclasses.fields(declared)]
+                return declared(**{field: cls._declared_value(declared, field, f"{key}.{field}", snapshot) for field in fields})
+            if isinstance(declared, type) and issubclass(declared, enum.Enum) and value in [member.value for member in declared]:
+                return declared(value)
+        if cls._names_a_record(value):
+            raise KeyError(f"{owner.__name__}.{name} is not declared to hold the {value[cls.RECORD_KEY]} the snapshot names at {key!r}.")
+        return value
 
     @classmethod
     def _walk(cls, obj: Any, prefix: str, depth: int, found: Dict[str, Scalar], seen: set) -> None:
@@ -129,6 +184,9 @@ class StateSnapshot:
             if scalar is not cls._NOT_SCALAR:
                 found[path] = scalar
             elif depth < cls.MAXIMUM_DEPTH and cls._is_plain_object(value) and id(value) not in seen:
+                mark = cls._record_mark(value)
+                if mark is not None:
+                    found[path] = mark
                 cls._walk(value, path + ".", depth + 1, found, seen | {id(value)})
 
     _NOT_SCALAR: ClassVar[object] = object()

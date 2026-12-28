@@ -56,7 +56,8 @@ class ServiceLife:
 class SubjectLife:
     """The lifetime and age one evaluation priced a cost subject with.
 
-    It lets a reader follow a replacement year in the document. The life is read by the engine's chain
+    It lets a reader follow a replacement year in the document, and tells the next stage of a plan which parts are the
+    house's own and from which year (`staged_standing_units.StandingUnits`). The life is read by the engine's chain
     (`ServiceLifeLookup.of_subject`); the year is the register entry a kept subject is aged from, or the start of the
     stage that bought it.
 

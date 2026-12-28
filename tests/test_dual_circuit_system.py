@@ -159,11 +159,13 @@ class TestHotWaterReturn:
         """Return the published hot-water supply and heat of a 10 kW generator that is to lift a 47.5 °C tank by 5 K."""
         config: Union[ElectricHeatingConfig, DistrictHeatingConfig]
         if generator_class is ElectricHeating:
-            config = ElectricHeatingConfig.preset_resistive("Generator")
-            config.maximum_electric_power_w = 10_000.0
+            heater = ElectricHeatingConfig.preset_resistive("Generator")
+            heater.maximum_electric_power_w = 10_000.0
+            config = heater
         else:
-            config = DistrictHeatingConfig.preset_standard("Generator")
-            config.connected_load_in_w = 10_000.0
+            connection = DistrictHeatingConfig.preset_standard("Generator")
+            connection.connected_load_in_w = 10_000.0
+            config = connection
         config.with_domestic_hot_water_preparation = with_tank
         inputs = {generator_class.HeatingMode: float(mode.value), generator_class.DeltaTemperatureNeededForDHW: 5.0}
         if with_tank:

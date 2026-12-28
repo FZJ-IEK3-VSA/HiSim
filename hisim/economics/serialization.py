@@ -19,7 +19,7 @@ from typing import Any, Dict, Optional
 from hisim import log
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
-from hisim.contracts.port_energies import PortEnergies
+from hisim.contracts.port_energies import AnnualPortEnergies, PortEnergies
 from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.tariffs import TariffContract
 from hisim.contracts.uncertainty import PerSlot, UncertainValue
@@ -1000,7 +1000,7 @@ def result_from_json(
         simulation_year=raw.get("simulation_year"),
         # Optional key; older files lack it, and the household electricity balance then skips itself.
         annual_port_energies=(
-            None if raw.get("annual_port_energies") is None else PortEnergies.from_json(raw["annual_port_energies"])
+            None if raw.get("annual_port_energies") is None else AnnualPortEnergies.from_json(raw["annual_port_energies"])
         ),
         raw_flexibility_value_by_carrier=dict(raw.get("raw_flexibility_value_by_carrier", {})),
         # Rebuilds per-subject records from the three legacy JSON keys; older files without basis/kind keep share only.

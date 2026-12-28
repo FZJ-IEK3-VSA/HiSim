@@ -3,10 +3,11 @@
 Every chart of the V1-V15 set gets its numbers from a view function, and every one of those views
 either carries an invariant it validates at runtime or has a reconciliation a reviewer is expected
 to check by hand. This module is that promise for the second half of the set — the treemap, the
-swimlane, the funding statement, the subject flows, the household energy balance, the fixed-interest
-benchmark, the monthly burden and the equity build-up — on **hand-built timelines** rather than on
-evaluated runs, so that the expected figures are arithmetic a reader can redo on paper. The V1-V7
-half lives in `tests/test_economics_views_charts_a.py`; the two files share no state.
+swimlane, the funding statement, the subject flows, the fixed-interest benchmark, the monthly
+burden and the equity build-up — on **hand-built timelines** rather than on evaluated runs, so
+that the expected figures are arithmetic a reader can redo on paper. The V1-V7 half lives in
+`tests/test_economics_views_charts_a.py`, the household energy balance in
+`tests/economics/test_electricity_balance.py`; the files share no state.
 
 **Why hand-built.** `tests/test_economics_views.py` pins the older views against an evaluated
 result, which is the right shape for views that re-arrange a real evaluation. The chart views are
@@ -740,8 +741,8 @@ class TestAssetDebtSeries:
         """No third derivation: the gap is what the two lines leave between them."""
         series = views.asset_debt_series(self.make_financed_asset())
         for book, debt, equity in zip(
-            series.book_value_in_euro, series.debt_in_euro, series.equity_in_euro, strict=True
-        ):
+            series.book_value_in_euro, series.debt_in_euro, series.equity_in_euro
+        , strict=True):
             assert equity == pytest.approx(book - debt)
 
     def test_replacement_steps_the_book_value_back_up(self):
@@ -805,8 +806,8 @@ class TestAssetDebtSeries:
         assert series.debt_in_euro[1] == pytest.approx(3000.0)
         assert series.debt_in_euro[2] == 0.0
         for book, debt, equity in zip(
-            series.book_value_in_euro, series.debt_in_euro, series.equity_in_euro, strict=True
-        ):
+            series.book_value_in_euro, series.debt_in_euro, series.equity_in_euro
+        , strict=True):
             assert equity == pytest.approx(book - debt)
 
     def test_a_replacement_earlier_than_the_derived_life_still_lands_on_the_residual(self):

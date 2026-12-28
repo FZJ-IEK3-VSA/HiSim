@@ -826,7 +826,9 @@ class HeatDistribution(cp.PhysicsComponent):
         unchanged and delivers no heat. Behind a buffer the
         circuit runs the requested ratio, the fraction of the step its controller commands (``RequestedPartLoadRatio``):
         it publishes that fraction of the drawn flow and of its heat, and reports the actual ratio, the fraction it ran
-        (``ActualPartLoadRatio``).
+        (``ActualPartLoadRatio``). While the buffer is held at its floor and the circuit's power still changes between
+        passes, mostly because the valve moves, it runs the fraction that draws the power the controller allows instead
+        (:meth:`hisim.part_load.PartLoadCommand.requested_ratio_for_draw`).
 
         Raises:
             ValueError: If the controller commands cooling (``State`` -1) while the configuration does not enable it, or a
@@ -925,8 +927,16 @@ class HeatDistribution(cp.PhysicsComponent):
 
         actual_ratio = 1.0 if mass_flow_drawn_in_kg_per_second > 0 else 0.0
         if self.is_behind_buffer and mass_flow_drawn_in_kg_per_second > 0:
-            # the circuit runs the requested ratio its controller commands: the averaged drawn flow and its heat
-            actual_ratio = self.part_load_command.requested_ratio(stsv)
+            # the requested ratio, or with the buffer at its floor and a changed power the one that draws what the controller
+            # allows; until the outputs are set below they hold the previous pass
+            actual_ratio = self.part_load_command.requested_ratio_for_draw(
+                stsv=stsv, force_convergence=force_convergence,
+                whole_step_power_in_watt=thermal_power_delivered_in_watt,
+                previous_power_in_watt=stsv.get_output_value(self.thermal_power_delivered_channel),
+                previous_actual_ratio=stsv.get_output_value(self.part_load_command.actual_ratio_channel),
+                inlet_temperature_in_celsius=water_temperature_input_in_celsius,
+                previous_inlet_temperature_in_celsius=stsv.get_output_value(self.water_temperature_inlet_channel),
+            )
             mass_flow_drawn_in_kg_per_second *= actual_ratio
             thermal_power_delivered_in_watt *= actual_ratio
         self.part_load_command.publish_actual_ratio(stsv, actual_ratio)
@@ -947,23 +957,16 @@ class HeatDistribution(cp.PhysicsComponent):
             pipe_end_c = pipe_step.t_end_c
             thermal_power_delivered_in_watt = pipe_step.heat_delivered_w
             assert self.pipe_water_stored_energy_increase_channel is not None
-            stsv.set_output_value(
-                self.pipe_water_stored_energy_increase_channel,
-                pipe_step.stored_change_j / UnitConversion.JOULES_PER_WATT_HOUR,
-            )
+            stsv.set_output_value(self.pipe_water_stored_energy_increase_channel, pipe_step.stored_change_j / UnitConversion.JOULES_PER_WATT_HOUR)
 
         # Set outputs -----------------------------------------------------------------------------------------------------------
         stsv.set_output_value(self.water_temperature_inlet_channel, water_temperature_input_in_celsius)
         stsv.set_output_value(self.effective_supply_temperature_channel, effective_supply_temperature_in_celsius)
         stsv.set_output_value(self.water_temperature_outlet_channel, water_temperature_output_in_celsius)
         stsv.set_output_value(
-            self.water_temperature_start_of_step_channel,
-            self.previous_state.water_output_temperature_in_celsius if self.is_behind_buffer else pipe_t0_c,
+            self.water_temperature_start_of_step_channel, self.previous_state.water_output_temperature_in_celsius if self.is_behind_buffer else pipe_t0_c
         )
-        stsv.set_output_value(
-            self.water_temperature_difference_channel,
-            water_temperature_input_in_celsius - water_temperature_output_in_celsius,
-        )
+        stsv.set_output_value(self.water_temperature_difference_channel, water_temperature_input_in_celsius - water_temperature_output_in_celsius)
         stsv.set_output_value(self.thermal_power_delivered_channel, thermal_power_delivered_in_watt)
         stsv.set_output_value(self.heat_delivered_channel, max(0.0, thermal_power_delivered_in_watt))
         stsv.set_output_value(self.heat_drawn_for_cooling_channel, max(0.0, -thermal_power_delivered_in_watt))

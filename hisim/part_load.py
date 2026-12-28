@@ -59,10 +59,12 @@ Terms:
   publishes it as an output (for example ``RequestedPartLoadRatioDhw``) and the device reads it as an input.
 * **Actual ratio**: the part-load ratio the device actually ran with in a pass. The device publishes it as an output
   (for example ``ActualPartLoadRatioDhw``) and its controller reads it as an input. It is the requested ratio while
-  the device follows its controller, 1 when the device itself enforces a whole-step run against its controller (a
-  minimum running time kept inside the device), and 0 while it does not run. A minimum running time kept by the
-  controller, as the boiler's is, is not such a run: the controller keeps its device in the mode, and the rule's
-  requested ratio decides how much of the step it fires, 0 for a store that starts at or above the target.
+  the device follows its controller, the ratio that draws the power the controller allows in a pass in which the power of
+  a circuit whose store is held at its floor changed (:meth:`PartLoadCommand.requested_ratio_for_draw`), 1 when the device
+  itself enforces a whole-step run against its controller (a minimum running time kept inside the device), and 0 while
+  it does not run. A minimum running time kept by the controller, as the boiler's is, is not such a run: the
+  controller keeps its device in the mode, and the rule's requested ratio decides how much of the step it fires, 0 for
+  a store that starts at or above the target.
 * **Target band**: the end-of-step temperatures the rule accepts, from the target to the target plus
   :attr:`PartLoadRule.TARGET_BAND_IN_KELVIN`. Landing at or just above the target makes the controller end the charge
   on the next step, as a fine-step run does.
@@ -414,7 +416,8 @@ class PartLoadCommand:
     A device whose controller runs it reads the requested ratio and, below 1, runs only that fraction of the step at
     full load: it publishes the averaged flow and books the ratio times its full-load heat. It reports the actual ratio
     it ran with as an output, a port quantity its controller reads: the requested ratio while it follows its
-    controller, 1 for a run it enforces itself against its controller (a minimum running time kept inside the device,
+    controller, the ratio of :meth:`requested_ratio_for_draw` in a pass in which the power of a circuit whose store is
+    held at its floor changed, 1 for a run it enforces itself against its controller (a minimum running time kept inside the device,
     which runs the whole step), and 0 while it does not run. A minimum running time its controller keeps is not such a
     run: the controller requests the rule's ratio for it like for any other step.
 
@@ -488,6 +491,69 @@ class PartLoadCommand:
             self.actual_ratio_channel,
             PartLoadRule.validated_ratio(actual_ratio, f"{self.actual_ratio_channel.full_name} (actual ratio)"),
         )
+
+    def requested_ratio_for_draw(
+        self,
+        stsv: SingleTimeStepValues,
+        *,
+        whole_step_power_in_watt: float,
+        previous_power_in_watt: float,
+        previous_actual_ratio: float,
+        inlet_temperature_in_celsius: float,
+        previous_inlet_temperature_in_celsius: float,
+        force_convergence: bool,
+    ) -> float:
+        """Return the ratio a circuit runs that draws from a store held at its floor and whose power may have changed.
+
+        The controller finds a requested ratio between 0 and 1 from the store's fall in the previous pass, so the power
+        it allows is ``requested_ratio * previous_power / previous_actual_ratio``. A circuit that would now deliver
+        another power, usually because its valve moved, meets the allowed power with another ratio than the requested
+        one, and running that ratio at once saves the pass in which the controller would correct it. For example, a
+        circuit that delivered 3200 W with a ratio of 0.8 and is now asked for 0.75 may deliver 3000 W; if its valve
+        opened to 5000 W for the whole step, it runs 0.6 of the step. In a settled step nothing moved, and the ratio is
+        the requested one.
+
+        In the first pass of a step the previous pass is the last one of the step before, for the controller's request as
+        for the three previous values: all four describe the same draw, and the passes that follow replace them.
+
+        The requested ratio holds as it is
+
+        * at 0 and at 1: a ratio of 1 only says that the store allowed the whole previous draw, not how much more, so
+          the controller limits a larger draw in the next pass. Holding the previous draw instead would keep a circuit
+          that ran a fraction at it, also where the store now allows the whole step;
+        * in a forced pass, in which the valve is held and the controller still limits the ratio to the store's floor;
+        * when the inlet temperature moved since the previous pass by more than the simulator takes for unchanged
+          (:attr:`~hisim.component.SingleTimeStepValues.CONVERGENCE_THRESHOLD`), since the previous power then belongs to
+          another supply. A store whose supply temperature moves with the draw, as a layered tank's does, seldom gets
+          further;
+        * when the circuit delivers no heat to the building in this pass or delivered none in the previous one.
+
+        Args:
+            stsv: The step's values, to read the requested ratio from.
+            whole_step_power_in_watt: What the circuit would deliver in this pass if it ran the whole step, in W.
+            previous_power_in_watt: What the circuit delivered in the previous pass with its actual ratio, in W as a
+                mean over the step.
+            previous_actual_ratio: The ratio the circuit ran in the previous pass, from 0 to 1.
+            inlet_temperature_in_celsius: The circuit's inlet temperature in this pass, in °C.
+            previous_inlet_temperature_in_celsius: The circuit's inlet temperature in the previous pass, in °C.
+            force_convergence: Whether the simulator forces the step to converge.
+
+        Returns:
+            The ratio to run, from 0 to 1; NaN if a power is, which :meth:`publish_actual_ratio` refuses.
+
+        Raises:
+            ValueError: If the controller sent a ratio outside [0, 1].
+        """
+        requested_ratio = self.requested_ratio(stsv)
+        if force_convergence or not 0.0 < requested_ratio < 1.0:
+            return requested_ratio
+        inlet_change_in_kelvin = abs(inlet_temperature_in_celsius - previous_inlet_temperature_in_celsius)
+        if inlet_change_in_kelvin > SingleTimeStepValues.CONVERGENCE_THRESHOLD:
+            return requested_ratio
+        if whole_step_power_in_watt <= 0.0 or previous_power_in_watt <= 0.0 or previous_actual_ratio <= 0.0:
+            return requested_ratio
+        # the ratio comes first in min(), which returns its first argument when that is NaN
+        return min(requested_ratio * (previous_power_in_watt / previous_actual_ratio) / whole_step_power_in_watt, 1.0)
 
 
 class StartOfStepPartLoadRule:

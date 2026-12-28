@@ -439,6 +439,15 @@ class SingleTimeStepValues:
             return 0.0
         return self.values[component_input.source_output.global_index]
 
+    def get_output_value(self, output: ComponentOutput) -> float:
+        """Return what one of the component's own outputs holds: the previous pass's value until it is set in this pass.
+
+        In the first pass of a step that is the value the step before ended with. A component reads only its own outputs
+        here; another component's value reaches it through an input. The read does not count for
+        :attr:`ComponentOutput.is_read`, so an output read here has to be set in every pass.
+        """
+        return self.values[output.global_index]
+
     def set_output_value(self, output: ComponentOutput, value: float) -> None:
         """Set an output's value in this pass, as a float (``float(value)``; the class docstring says why)."""
         self.values[output.global_index] = float(value)

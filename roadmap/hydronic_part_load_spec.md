@@ -193,8 +193,13 @@ length nobody runs.
 - **Requested ratio**: the PLR the controller commands its device to run in a pass, published on the controller's
   `RequestedPartLoadRatio*` output. Under `force_convergence` that output carries the actual ratio instead (§4.1).
 - **Actual ratio** (`r_actual`): the PLR the device reports it ran with in a pass, on its `ActualPartLoadRatio*` output:
-  the requested ratio while it follows its controller, 1 for a whole step it runs on its own against its controller (a minimum running time kept inside the
-  device, as the parked heat pump's), 0 while it does not run. A minimum running time the controller keeps, as the
+  the requested ratio while it follows its controller; in a pass in which the distribution circuit's power changed, mostly
+  because its valve moved, while the buffer is held at its floor, the ratio that draws the power the controller allows
+  (`PartLoadCommand.requested_ratio_for_draw`; in a settled step and in a forced pass the requested ratio. Agreed by the
+  owner on 2026-12-27 for the `HeatDistribution` alone, as an exception to the rule that a device runs what its controller
+  requests. It needs a supply that does not move with the draw, so behind a layered buffer it seldom applies); 1 for a whole step the device
+  runs on its own against its controller (a minimum running time kept inside the
+  device, as the parked heat pump's); 0 while it does not run. A minimum running time the controller keeps, as the
   boiler's controller does, is not such a run: the step stays in the mode and gets the rule's ratio, 0 for a store
   that starts at or above the target, so the boiler does not fire on it while a 60 s run keeps firing (the gas twin's
   year at 900 s, §11, shows no effect worth a change).
@@ -218,7 +223,7 @@ length nobody runs.
 |---|---|
 | Store (physics) | Integrates its node with the inflows it receives and publishes `WaterTemperatureAtEndOfStepInCelsius` and, per charging circuit, the end temperature without that circuit, `T_wo`. |
 | L1 controller | Decides on/off and mode as before. Through a `PartLoadControl` it reads the store's end temperature, its end temperature without the device's circuit and the ratio its device ran, applies `PartLoadRule` and publishes the PLR and its target. |
-| Device (physics) | Reads the PLR through a `PartLoadCommand`. Below 1 it publishes `PLR · m_full` at the full-load supply temperature and books the heat that flow carries; fuel or electricity follow from its own law. It publishes the ratio it ran with. |
+| Device (physics) | Reads the PLR through a `PartLoadCommand`. Below 1 it publishes `PLR · m_full` at the full-load supply temperature and books the heat that flow carries; fuel or electricity follow from its own law. It publishes the ratio it ran with. The `HeatDistribution` may convert the PLR first (§3, "Actual ratio"). |
 
 `PartLoadControl` publishes, in every pass:
 
@@ -228,7 +233,8 @@ length nobody runs.
 - under `force_convergence`, above the threshold, the actual ratio (`publish_held`); at and below it the ratio keeps the
   value of the last unforced pass, as every other output of the controller does.
 
-Neither part keeps state; nothing is reset in `i_save_state`. A run that the device enforces itself against its
+Neither part keeps state; nothing is reset in `i_save_state`. For the conversion above the `HeatDistribution` reads its own
+outputs of the pass before, which a settled step does not depend on. A run that the device enforces itself against its
 controller (a minimum running time kept inside the device) runs the whole step and reports 1; a minimum running time
 kept by the controller is cut to the rule's ratio (§3, "Actual ratio").
 

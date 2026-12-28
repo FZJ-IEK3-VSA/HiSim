@@ -193,7 +193,7 @@ def test_buffered_hds_is_unaffected_while_pump_stands() -> None:
 def run_twin_over_window(
     tmp_path: Path, rel_yaml: str, seconds_per_timestep: int, start_date: str, end_date: str
 ) -> Dict[str, Any]:
-    """Run a bufferless twin over a short window and return balance, convergence and standing-heat metrics."""
+    """Run a twin with the predefined occupancy over a window and return balance, convergence and standing-heat metrics."""
     root = Path(__file__).resolve().parents[1]
     doc = yaml.safe_load((root / rel_yaml).read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"))
     work = tmp_path / f"{Path(rel_yaml).stem}_{seconds_per_timestep}_{start_date[:10]}"

@@ -1,16 +1,19 @@
 """The loop walk: the build finds every fluid loop of a run from the wiring and names it after its pump owner.
 
 A component tags the channels of each fluid loop it is a member of (:class:`hisim.contracts.energy_ports.FluidLoop`); grouped by
-loop they are its port sets (:meth:`hisim.component.Component.port_sets`), four channels each: the flow and the
-temperature of the fluid arriving (inputs) and of the fluid leaving (outputs). Nothing declares which port sets form
-one loop: the build follows the wiring (§3.3 of ``roadmap/fluid_loops_spec.md``, D7). From a port set, its
-``flow_out`` output is read by the ``flow_in`` input of the next member; follow it, and on, until the start is reached
-again. For example, in a house with a gas boiler and a buffer the boiler's ``space_heating`` set sends its flow to the
-buffer's ``generator`` set, which sends it back: one loop of two members, ``CondensingGasBoiler.space_heating``.
+loop they are its port sets (:meth:`hisim.component.Component.port_sets`): the flow and the temperature of the fluid
+arriving (inputs) and of the fluid leaving (outputs), and the heat the member books, if it tags that output; the walk
+does not read the heat. Nothing declares which port sets form one loop: the build follows the wiring (§3.3 of
+``roadmap/fluid_loops_spec.md``, D7). From a port set, its ``flow_out`` output is read by the ``flow_in`` input of the
+next member; follow it, and on, until the start is reached again. For example, in a house with a gas boiler and a
+buffer the boiler's ``space_heating`` set sends its flow to the buffer's ``generator`` set, which sends it
+back: one loop of two members, ``CondensingGasBoiler.space_heating``.
 
-:class:`FluidLoopWalk` indexes the wiring and walks it; :meth:`FluidLoopWalk.find_loops` names the loops. What a
-wiring that is no loop breaks is judged by the fluid-loop setup rules (``hisim/setup_rules/fluid_loops.py``, ``FL-01``
-to ``FL-08``), which read this walk and refuse such a run after the components are connected and before the first step
+:class:`FluidLoopWalk` indexes the wiring and walks it; :meth:`FluidLoopWalk.loops` names the loops. The rules after the
+run that compare what the members of a loop published (``hisim/setup_rules/results.py``) find them with the same walk,
+from the records of the run. What a wiring that is no loop breaks is judged by the fluid-loop setup rules
+(``hisim/setup_rules/fluid_loops.py``, ``FL-01`` to ``FL-08``), which read this walk and refuse such a run after the
+components are connected and before the first step
 (:meth:`hisim.simulator.Simulator.run_all_timesteps`): a loop tagged by half, a tagged flow read through or fed from an
 untagged channel, a flow read by two port sets, a loop that does not close, a port set wired by half, a temperature
 wire that does not follow the flow, members that disagree on the carrier or the fluid, and a loop with no or two pump
@@ -57,7 +60,7 @@ class FluidLoopWalk:
     """The connections of a run's tagged channels, and the walk that finds its fluid loops from them.
 
     Built from the components after their inputs are connected: every connected input is indexed by the output it
-    reads, every channel by the port set it belongs to. :meth:`find_loops` names the loops; the fluid-loop setup rules
+    reads, every channel by the port set it belongs to. :meth:`loops` names the loops; the fluid-loop setup rules
     (``hisim/setup_rules/fluid_loops.py``) read the same index to judge the wiring.
     """
 
@@ -100,39 +103,52 @@ class FluidLoopWalk:
     def loops(self) -> Tuple[FluidLoopWiring, ...]:
         """Return every closed fluid loop, each named after its pump owner and starting at it.
 
+        The walk reads a wiring the fluid-loop setup rules accepted; a flow that does not close to a loop is not listed.
         For example, a house whose boiler charges a buffer and whose buffer feeds a heat distribution system has the
         loops ``CondensingGasBoiler.space_heating`` and ``HeatDistributionSystem.distribution``.
+
+        Returns:
+            The loops, in the order of the run's port sets.
 
         Raises:
             FluidLoopError: If a loop has no or two pump owners, which the setup rule ``FL-08`` refuses first.
         """
         found: List[FluidLoopWiring] = []
         for members in self.closed_loops():
-            pumping = [member for member in members if member.loop.pumps]
-            if len(pumping) != 1:
-                raise FluidLoopError(f"The loop {self.members_label(members)} has {len(pumping)} pump owners; exactly one member pumps a loop.")
-            first = members.index(pumping[0])
-            found.append(FluidLoopWiring(pumping[0].label, tuple(members[first:] + members[:first])))
+            pump_owner_fault = self.pump_owner_fault(members)
+            if pump_owner_fault is not None:
+                raise FluidLoopError(pump_owner_fault)
+            first = next(position for position, member in enumerate(members) if member.loop.pumps)
+            found.append(FluidLoopWiring(members[first].label, tuple(members[first:] + members[:first])))
         return tuple(found)
 
-    @classmethod
-    def find_loops(cls, components: Sequence[Union[Component, ComponentRunRecord]]) -> Tuple[FluidLoopWiring, ...]:
-        """Find every fluid loop of a run from its wiring, each named after its pump owner.
+    @staticmethod
+    def pump_owner_fault(members: Sequence[FluidLoopEnd]) -> Optional[str]:
+        """Return why the members of a closed loop have no one pump owner, or None when exactly one of them pumps.
 
-        The walk (:meth:`loops`) reads a wiring the fluid-loop setup rules accepted
-        (``hisim/setup_rules/fluid_loops.py``); a flow that does not close to a loop is not listed.
+        For example, a boiler and a tank that both pump give ``the loop (Boiler.space_heating, Tank.generator) has 2
+        pumping port sets, Boiler.space_heating (Boiler.FlowOut) and Tank.generator (Tank.FlowOut); exactly one member
+        of a loop pumps (pumps=True)``.
 
         Args:
-            components: The components of the run, with their inputs connected.
+            members: The members of one closed loop.
 
         Returns:
-            The loops, in the order of the run's port sets.
-
-        Raises:
-            FluidLoopError: If a component tags a loop by half or a loop has no or two pump owners, which the setup
-                rules ``FL-01`` and ``FL-08`` refuse first.
+            The sentence, without a trailing full stop, or None.
         """
-        return cls(components).loops()
+        pumping = [member for member in members if member.loop.pumps]
+        if len(pumping) == 1:
+            return None
+        flow_out_of = {member.label: FluidLoopWalk.channel_name(member, LoopQuantity.FLOW_OUT) for member in members}
+        named = (
+            ", " + " and ".join(f"{member.label} ({flow_out_of[member.label]})" for member in pumping)
+            if pumping
+            else f" (flows {', '.join(flow_out_of.values())})"
+        )
+        return (
+            f"the loop {FluidLoopWalk.members_label(members)} has {len(pumping)} pumping port sets{named}; exactly one member "
+            "of a loop pumps (pumps=True)"
+        )
 
     def complete_port_sets(self) -> List[FluidLoopEnd]:
         """The port sets that can be members of a loop: all four channels connected and the flow out read by one flow in.
@@ -183,9 +199,21 @@ class FluidLoopWalk:
             if tag is not None and tag.quantity is LoopQuantity.FLOW_IN
         ]
 
-    def flow_source(self, port_set: FluidLoopEnd) -> Optional[Tuple[str, str]]:
-        """The output the ``flow_in`` input of ``port_set`` reads, as ``(component, output)``; None if not connected."""
-        return self.sources.get((port_set.component_name, port_set.channels[LoopQuantity.FLOW_IN].field_name))
+    def source_of(self, port_set: FluidLoopEnd, quantity: LoopQuantity) -> Optional[Tuple[str, str]]:
+        """The output that holds a quantity of ``port_set``, as ``(component, output)``; None for an input that is not connected.
+
+        What leaves the member it publishes itself; what arrives is the output its input reads. For example, the
+        ``FLOW_IN`` of a boiler behind a distribution system is the flow the distribution system publishes.
+
+        Args:
+            port_set: A component's port set.
+            quantity: A quantity the port set has a channel for.
+
+        Returns:
+            The output, or None.
+        """
+        channel = (port_set.component_name, port_set.channels[quantity].field_name)
+        return self.sources.get(channel) if quantity.is_input else channel
 
     def is_read_by_a_member(self, port_set: FluidLoopEnd, quantity: LoopQuantity, reading: LoopQuantity) -> bool:
         """Whether the output of ``quantity`` of ``port_set`` is read by an input tagged with ``reading``."""
@@ -225,7 +253,7 @@ class FluidLoopWalk:
         chain = [port_set]
         current = port_set
         while True:
-            source = self.flow_source(current)
+            source = self.source_of(current, LoopQuantity.FLOW_IN)
             previous = flow_out_of.get(source) if source is not None else None
             if previous is None or previous in chain:
                 break
@@ -252,15 +280,17 @@ class FluidLoopWalk:
             complete: The labels of the complete port sets (:meth:`complete_port_sets`).
         """
         members = [start]
+        labels = {start.label}
         current = start
         while True:
             readers = self.flow_readers(current)
             if len(readers) != 1 or readers[0].label not in complete:
                 return None
             following = readers[0]
-            if following == start:
+            if following.label == start.label:
                 return members
-            if following in members:
+            if following.label in labels:
                 return None
             members.append(following)
+            labels.add(following.label)
             current = following

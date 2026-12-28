@@ -20,7 +20,7 @@ from dataclasses_json import dataclass_json
 from hisim import hydronics, loadtypes as lt
 from hisim.component import ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
-from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, MeteredExchange
+from hisim.contracts.energy_ports import EnergyPort, FluidLoop, FluidLoopError, LoopFluid, LoopQuantity, MeteredExchange
 from hisim.contracts.setup_kind import SetupKind
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import LoopColumns
@@ -435,52 +435,51 @@ class TestComponentDeclared:
 
 
 class TestHeatingOnlyLoopNeverCools:
-    """``AR-11``: no supplier of a loop that may not cool removes heat from its water beyond the noise."""
+    """``AR-11``: no supplier of a loop that may not cool removes heat from its fluid beyond the noise."""
 
     @staticmethod
-    def boiler_cooling_the_tank(return_temperature_in_celsius: float, may_cool: bool) -> EnergyBalanceReport:
-        """The rig's boiler and tank, the tank's return at ``return_temperature_in_celsius`` against the 60 °C supply."""
-        return LoopRig.cooling(return_temperature_in_celsius, may_cool=may_cool)
-
-    def test_a_heating_only_loop_that_cools_is_a_fault_at_the_supplier_s_flow(self) -> None:
-        """Catches cooling booked on a loop whose members do not all allow it, as the hot-water loop showed (hisim-false-cooling-edge-7130)."""
-        (fault,) = HeatingOnlyLoopNeverCools().check(fft.AfterRunRules.subject(self.boiler_cooling_the_tank(70.0, may_cool=False)))
-
-        assert codes_and_places([fault]) == [("AR-11", "Boiler", "Flow")]
-        assert fault.message.startswith(
-            "the loop Boiler.space_heating heats only (Boiler.space_heating, Tank.space_heating say may_cool=False), and its "
-            "supplier Boiler removed heat from the water in 1 steps, first 4,180 W in step 0 (2021-01-01T00:00:00), up to 4,180 W"
+    def one_step(return_temperature_in_celsius: float, *, may_cool: bool = False, flow_may_be_non_finite: bool = False) -> RunResults:
+        """Return one step in which the boiler sends 0.1 kg/s at 60 °C to the distribution system, which returns it as given."""
+        return LoopConservationRig.subject(
+            hds_flows=[0.1], boiler_flows=[0.1], hds_returns=[return_temperature_in_celsius], boiler_supplies=[60.0],
+            boiler_may_cool=may_cool, hds_may_cool=may_cool, flow_may_be_non_finite=flow_may_be_non_finite,
         )
 
-    def test_a_loop_that_may_cool_or_noise_below_one_watt_is_no_fault(self) -> None:
-        """Catches a refused cooling loop, or convergence noise refused as cooling."""
-        assert not HeatingOnlyLoopNeverCools().check(fft.AfterRunRules.subject(self.boiler_cooling_the_tank(70.0, may_cool=True)))
-        # 0.1 kg/s over 2e-3 K is 0.836 W: noise
-        assert not HeatingOnlyLoopNeverCools().check(fft.AfterRunRules.subject(self.boiler_cooling_the_tank(60.002, may_cool=False)))
-
-    def test_its_faults_raise_fluid_loop_conservation_error_and_energy_balance_error(self) -> None:
-        """Catches a heating-only loop that cooled passing the run or missing either exception type."""
+    def test_a_heating_only_loop_that_cools_is_a_fault_at_the_supplier_s_flow(self) -> None:
+        """Catches cooling on a loop whose members do not all allow it, and a run that passes with it."""
         with pytest.raises(FluidLoopConservationError, match="AR-11") as raised:
-            fft.AfterRunRules.refuse(self.boiler_cooling_the_tank(70.0, may_cool=False))
+            SetupRuleRegistry.collect().run(RuleStage.AFTER_RUN, self.one_step(70.0), SetupKind.DEMO)
+
+        assert codes_and_places(raised.value.faults) == [("AR-11", "boiler", "FlowOut")]
         assert isinstance(raised.value, EnergyBalanceError)
         assert HeatingOnlyLoopNeverCools.ENFORCED and HeatingOnlyLoopNeverCools.REQUIRES == frozenset({"AR-03"})
 
     @pytest.mark.parametrize(
-        ("boiler_may_cool", "hds_may_cool", "forbidding"),
+        ("heat_removed_in_watt", "may_cool", "faults"), [(0.99, False, 0), (1.01, False, 1), (4180.0, True, 0), (math.inf, False, 1)]
+    )
+    def test_only_cooling_beyond_one_watt_that_the_loop_forbids_is_a_fault(self, heat_removed_in_watt: float, may_cool: bool, faults: int) -> None:
+        """Catches a refused cooling loop, convergence noise refused as cooling, and an infinite heat passed."""
+        subject = self.one_step(60.0 + heat_removed_in_watt / (0.1 * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K), may_cool=may_cool)
+
+        assert len(HeatingOnlyLoopNeverCools().check(subject)) == faults
+
+    @pytest.mark.parametrize(
+        ("with_pipe", "boiler_may_cool", "hds_may_cool", "pipe_may_cool", "forbidding"),
         [
-            (False, False, "hds.distribution, boiler.space_heating say"),
-            (True, False, "hds.distribution says"),
-            (False, True, "boiler.space_heating says"),
+            (False, False, False, True, "hds.distribution, boiler.space_heating say"),
+            (False, True, False, True, "hds.distribution says"),
+            (False, False, True, True, "boiler.space_heating says"),
+            (True, True, False, True, "hds.distribution says"),
+            (True, True, True, False, "pipe.series says"),
         ],
     )
-    @pytest.mark.parametrize("with_pipe", [False, True])
     def test_the_fault_names_the_loop_and_every_member_that_forbids_cooling(
-        self, with_pipe: bool, boiler_may_cool: bool, hds_may_cool: bool, forbidding: str
+        self, with_pipe: bool, boiler_may_cool: bool, hds_may_cool: bool, pipe_may_cool: bool, forbidding: str
     ) -> None:
-        """Catches a loop named after its supplier, and a member that is not asked: one end only, or not across a third member."""
+        """Catches a loop named after its supplier, and a member that is not asked, also one the balance does not book."""
         subject = LoopConservationRig.subject(
             hds_flows=[0.27, 0.27, 0.27], boiler_flows=[0.27, 0.27, 0.27], hds_returns=[45.0, 55.0, 65.0], boiler_supplies=[55.0, 45.0, 45.0],
-            boiler_may_cool=boiler_may_cool, hds_may_cool=hds_may_cool, with_pipe=with_pipe,
+            boiler_may_cool=boiler_may_cool, hds_may_cool=hds_may_cool, with_pipe=with_pipe, pipe_may_cool=pipe_may_cool,
         )
 
         with pytest.raises(FluidLoopConservationError) as raised:
@@ -490,7 +489,7 @@ class TestHeatingOnlyLoopNeverCools:
         assert (fault.code, fault.component) == ("AR-11", "boiler")
         assert fault.message.startswith(
             f"the loop hds.distribution heats only ({forbidding} may_cool=False), and its supplier boiler removed heat from the "
-            "water in 2 steps, first 11,286 W in step 1 (2021-01-01T00:15:00), up to 22,572 W"
+            "fluid in 2 steps, first 11,286 W in step 1 (2021-01-01T00:15:00), up to 22,572 W"
         )
 
     @pytest.mark.parametrize("with_pipe", [False, True])
@@ -610,6 +609,7 @@ class LoopConservationRig:
         boiler_may_cool: bool = False,
         hds_may_cool: bool = False,
         with_pipe: bool = False,
+        pipe_may_cool: bool = True,
         pipe_flows: Optional[Sequence[float]] = None,
         flow_may_be_non_finite: bool = False,
     ) -> RunResults:
@@ -628,7 +628,7 @@ class LoopConservationRig:
             "hds.FlowOut": hds_flows, "hds.TemperatureOut": hds_returns, "boiler.FlowOut": boiler_flows, "boiler.TemperatureOut": boiler_supplies,
         }
         if with_pipe:
-            pipe = Member.tag(Member.component("pipe"), FluidLoop("series", carrier=SH, fluid=fluid, supplies=False, may_cool=True, pumps=False))
+            pipe = Member.tag(Member.component("pipe"), FluidLoop("series", carrier=SH, fluid=fluid, supplies=False, may_cool=pipe_may_cool, pumps=False))
             pipe.port_sets_in_the_energy_balance = lambda: ()
             members.insert(1, pipe)
             data["pipe.FlowOut"] = pipe_flows or hds_flows
@@ -730,14 +730,33 @@ class TestFluidLoopMassConserved:
 
         assert [(fault.code, fault.component) for fault in raised.value.faults] == [("AR-04", "boiler"), ("AR-12", "boiler"), ("AR-12", "hds")]
 
-    @pytest.mark.parametrize(("boiler_flow_in_kg_per_second", "faults"), [(0.27009, 0), (0.26991, 0), (0.27011, 2), (0.26989, 2)])
+    @pytest.mark.parametrize(("boiler_flow_in_kg_per_second", "faults"), [(0.2701, 0), (0.2699, 0), (0.2701001, 2), (0.2698999, 2)])
     def test_the_tolerance_is_the_convergence_criterion(self, boiler_flow_in_kg_per_second: float, faults: int) -> None:
-        """Catches a tolerance other than 1e-4 kg/s, in either direction."""
+        """Catches a tolerance other than 1e-4 kg/s, and a difference of exactly that refused for its rounding in one direction."""
         subject = LoopConservationRig.subject(
             hds_flows=[0.0, 0.27], boiler_flows=[0.0, boiler_flow_in_kg_per_second], hds_returns=[45.0, 45.0], boiler_supplies=[45.0, 55.0],
         )
 
         assert len(FluidLoopMassConserved().check(subject)) == faults
+
+    @pytest.mark.parametrize(
+        ("pipe_flow_in_kg_per_second", "boiler_flow_in_kg_per_second", "places"),
+        [
+            (0.2701, 0.2702, []),
+            (0.2701, 0.27021, [("AR-12", "hds", "FlowOut"), ("AR-12", "boiler", "FlowOut")]),
+            (0.27015, 0.27015, [("AR-12", "pipe", "FlowOut")]),
+        ],
+    )
+    def test_the_pump_owner_is_allowed_the_last_change_of_every_other_member(
+        self, pipe_flow_in_kg_per_second: float, boiler_flow_in_kg_per_second: float, places: List[Any]
+    ) -> None:
+        """Catches a converged loop of three refused, whose flow comes back two passes old, and a pass-through allowed as much."""
+        subject = LoopConservationRig.subject(
+            hds_flows=[0.27], boiler_flows=[boiler_flow_in_kg_per_second], hds_returns=[45.0], boiler_supplies=[55.0],
+            with_pipe=True, pipe_flows=[pipe_flow_in_kg_per_second],
+        )
+
+        assert codes_and_places(FluidLoopMassConserved().check(subject)) == places
 
     def test_a_third_member_that_changes_the_flow_is_named_and_the_one_behind_it_is_not(self) -> None:
         """Catches a check of the pump owner alone: the pipe sends on 0.35 of 0.27 kg/s, and the boiler passes the 0.35 on."""
@@ -772,8 +791,56 @@ class TestFluidLoopMassConserved:
         assert {Skip("AR-12", ("AR-01",)), Skip("AR-13", ("AR-01",))} <= set(findings.skipped)
 
 
+class TestFluidLoopMemberRule:
+    """What the rules about the members of a loop share: a run they cannot read is a fault, and the heat a fluid carries."""
+
+    def test_a_loop_without_one_pump_owner_is_a_fault_of_every_rule(self) -> None:
+        """Catches a rule that raises, which would hide the faults of all other rules of the run."""
+        run = LoopConservationRig.subject(hds_flows=[0.27], boiler_flows=[0.27], hds_returns=[45.0], boiler_supplies=[55.0])
+        subject = RunResults(run.results, run.outputs, Member.generator_and_tank(generator_pumps=False), run.timesteps, run.read_energy_balance)
+
+        for rule in (HeatingOnlyLoopNeverCools(), FluidLoopMassConserved(), FluidLoopEnergyConserved()):
+            (fault,) = rule.check(subject)
+            assert "The fluid loops of the run cannot be checked: the loop (Boiler.space_heating, Tank.generator) has 0 pumping port sets" in fault.message
+
+    def test_a_channel_without_a_column_is_a_fault_at_its_member_and_the_others_are_judged(self) -> None:
+        """Catches a missing column that ends as a bare key error, or that hides the fault at another member."""
+        run = LoopConservationRig.subject(
+            hds_flows=[0.27], boiler_flows=[0.35], hds_returns=[45.0], boiler_supplies=[55.0], with_pipe=True, pipe_flows=[0.35],
+        )
+        kept = [column for column, output in enumerate(run.outputs) if (output.component_name, output.field_name) != ("hds", "FlowOut")]
+        subject = RunResults(run.results.iloc[:, kept], tuple(run.outputs[column] for column in kept), run.components, run.timesteps, run.read_energy_balance)
+
+        faults = FluidLoopMassConserved().check(subject)
+
+        assert [fault.component for fault in faults] == ["hds", "pipe"]
+        assert "the flow_out of hds.distribution is hds.FlowOut, an output the run does not have" in faults[0].message
+        assert "the flow_in of pipe.series is hds.FlowOut, an output the run does not have" in faults[1].message
+
+    def test_an_input_that_is_not_connected_has_no_column(self) -> None:
+        """Catches a member whose input reads nothing judged by the column of another."""
+        run = LoopConservationRig.subject(hds_flows=[0.27], boiler_flows=[0.27], hds_returns=[45.0], boiler_supplies=[55.0])
+        subject = RunResults(run.results, run.outputs, (Member.of("Boiler", loop_name="dhw", supplies=True, pumps=True),), 1, run.read_energy_balance)
+
+        with pytest.raises(FluidLoopError, match="the flow_in of Boiler.dhw is an input that is not connected"):
+            subject.loop_column(subject.fluid_loop_walk.port_sets[0], LoopQuantity.FLOW_IN)
+
+    def test_the_heat_a_member_carries_has_one_sign_at_both_ends(self) -> None:
+        """Catches the temperatures of a receiver taken like a supplier's."""
+        subject = LoopConservationRig.subject(hds_flows=[0.27] * 2, boiler_flows=[0.27] * 2, hds_returns=[45.0, 55.0], boiler_supplies=[55.0, 45.0])
+
+        for member in subject.fluid_loops[0].port_sets:
+            assert FluidLoopMassConserved.carried_heat_in_watt(subject, member).tolist() == pytest.approx([11286.0, -11286.0], rel=1e-12)
+
+    def test_a_step_is_named_with_its_time(self) -> None:
+        """Catches a step named by its number alone, or with the time of another step."""
+        subject = LoopConservationRig.subject(hds_flows=[0.27] * 2, boiler_flows=[0.27] * 2, hds_returns=[45.0] * 2, boiler_supplies=[55.0] * 2)
+
+        assert FluidLoopMassConserved.step_label(subject, 1) == "step 1 (2021-01-01T00:15:00)"
+
+
 class TestFluidLoopEnergyConserved:
-    """``AR-13``: the heat a member tags as booked is the heat its fluid carries, within the larger of 1 W and 0.1 %."""
+    """``AR-13``: the heat a member tags as booked is the heat its fluid carries, within the largest of 1 W, 0.1 % and 1e-4 K."""
 
     #: The heat 0.27 kg/s of water carry over 10 K, in W.
     CARRIED_IN_WATT: ClassVar[float] = 11286.0
@@ -826,18 +893,39 @@ class TestFluidLoopEnergyConserved:
         assert codes_and_places(FluidLoopEnergyConserved().check(subject)) == [("AR-13", "hds", "ThermalPowerDelivered")]
 
     @pytest.mark.parametrize(
-        ("flow_in_kg_per_second", "error_in_watt", "faults"),
-        [(0.0, 0.99, 0), (0.0, 1.01, 1), (0.0, -1.01, 1), (0.27, 11.2, 0), (0.27, 11.4, 1), (0.27, math.nan, 1)],
+        ("flow_in_kg_per_second", "difference_in_kelvin", "error_in_watt", "faults"),
+        [
+            (0.0, 10.0, 1.0, 0),
+            (0.0, 10.0, -1.001, 1),
+            (0.27, 10.0, 11.286, 0),
+            (0.27, 10.0, -11.287, 1),
+            # 10 kg/s over 1e-4 K are 4.18 W, more than the 1 W and than 0.1 % of nothing
+            (10.0, 0.0, 4.18, 0),
+            (10.0, 0.0, 4.181, 1),
+            (0.27, 10.0, math.nan, 1),
+        ],
     )
-    def test_the_tolerance_is_one_watt_or_a_thousandth_of_the_heat(self, flow_in_kg_per_second: float, error_in_watt: float, faults: int) -> None:
-        """Catches another floor than 1 W, another share than 0.1 % (11.29 W of 11,286 W), and NaN taken as within either."""
-        carried_in_watt = flow_in_kg_per_second * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * 10.0
+    def test_the_tolerance_is_the_largest_of_one_watt_a_thousandth_and_the_last_change_of_the_temperature(
+        self, flow_in_kg_per_second: float, difference_in_kelvin: float, error_in_watt: float, faults: int
+    ) -> None:
+        """Catches another tolerance, one of exactly that much refused, and NaN taken as within it."""
+        carried_in_watt = flow_in_kg_per_second * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * difference_in_kelvin
         subject = LoopConservationRig.subject(
-            hds_flows=[flow_in_kg_per_second], boiler_flows=[flow_in_kg_per_second], hds_returns=[50.0], boiler_supplies=[60.0],
+            hds_flows=[flow_in_kg_per_second], boiler_flows=[flow_in_kg_per_second], hds_returns=[50.0], boiler_supplies=[50.0 + difference_in_kelvin],
             boiler_booked_in_watt=[carried_in_watt + error_in_watt],
         )
 
         assert len(FluidLoopEnergyConserved().check(subject)) == faults
+
+    @pytest.mark.parametrize(("booked_in_watt", "supply_temperature_in_celsius"), [(0.0, math.inf), (math.inf, 60.0), (math.inf, math.inf)])
+    def test_an_infinite_heat_is_a_fault(self, booked_in_watt: float, supply_temperature_in_celsius: float) -> None:
+        """Catches any booked heat passed where the carried one is infinite, since 0.1 % of that is infinite too."""
+        subject = LoopConservationRig.subject(
+            hds_flows=[0.27], boiler_flows=[0.27], hds_returns=[50.0], boiler_supplies=[supply_temperature_in_celsius],
+            boiler_booked_in_watt=[booked_in_watt],
+        )
+
+        assert codes_and_places(FluidLoopEnergyConserved().check(subject)) == [("AR-13", "boiler", "ThermalOutputPowerSh")]
 
 
 class TestTheFamily:

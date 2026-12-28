@@ -185,7 +185,7 @@ def loop_report(
     tank_end = loop_end(
         "Tank",
         tank_loop,
-        {LoopQuantity.FLOW_IN: "Flow", LoopQuantity.FLOW_OUT: "FlowBack", LoopQuantity.TEMPERATURE_IN: "Supply", LoopQuantity.TEMPERATURE_OUT: "Return"},
+        {LoopQuantity.FLOW_IN: "Flow", LoopQuantity.TEMPERATURE_IN: "Supply", LoopQuantity.TEMPERATURE_OUT: "Return"},
     )
     inputs = {
         "Boiler": [wired_input("Return", "Tank", "Return")],

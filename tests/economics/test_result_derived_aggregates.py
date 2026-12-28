@@ -21,7 +21,7 @@ from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, P
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.__main__ import main
 from hisim.economics.calculators import aggregation
-from hisim.economics.calculators.heat_cost import HeatCostBasis
+from hisim.economics.calculators.heat_cost import HeatCostBasis, StageHeatAttribution
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -187,20 +187,16 @@ class TestBitForBitRoundTrip:
                 ),
             ]
         )
-        heat_basis = HeatCostBasis(
-            annual_heat_demand_in_kwh=12345.6789,
-            subject_weights_by_year=({"HeatPump": 1.0},) * 4,
-            carrier_shares_by_year=({"ELECTRICITY": 2.0 / 3.0},) * 4,
-            fallback_subject_weights={"HeatPump": 1.0},
-        )
+        heat = HeatCostBasis(stages=(StageHeatAttribution(subject_weights={"HeatPump": 1.0}, carrier_shares={"ELECTRICITY": 2.0 / 3.0}),))
         original = LifecycleCostResult(
             perspective_id="precise",
             parameters=parameters,
-            timeline=timeline,
+            timeline=heat.marked(timeline),
             lifecycle_co2_result=LifecycleCo2Result(),
             scope_payer=Actor.SYSTEM,
             subject_metadata={"HeatPump": SubjectMetadata(asset_class=ComponentType.HEAT_PUMP, kpi_tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING)},
-            heat_cost_basis=heat_basis,
+            annual_heat_demand_in_kwh=12345.6789,
+            heat_subjects=heat.heat_subjects,
         )
         matrix = EvaluationMatrix(results={"precise": original})
         write_lifecycle_costs_json(matrix, str(tmp_path))
@@ -315,7 +311,6 @@ class TestSchemaVersionAndIntegrityRefusals:
             ("heat_cost_npv_in_euro", lambda _: 1.0),
             ("levelized_cost_of_heat_in_euro_per_kwh", lambda _: 9.99),
             ("heat_cost_subjects", lambda _: ["TamperedSubject"]),
-            ("heat_subjects", lambda _: ["TamperedSubject"]),
             (
                 "component_breakdowns",
                 lambda value: {**value, "HeatPump": {**value["HeatPump"], "total_npv_in_euro": 1.0}},
@@ -375,6 +370,28 @@ class TestSchemaVersionAndIntegrityRefusals:
         with pytest.raises(CostDataError, match="do not belong together"):
             read_results(str(tmp_path))
 
+    def test_a_timeline_csv_without_the_heat_cost_shares_is_refused(self, tmp_path: Path) -> None:
+        """Without the column nobody knows the heat costs, so the stored figure is not one the cash flows give."""
+        result = _sample_result()
+        matrix = EvaluationMatrix(results={result.perspective_id: result})
+        write_lifecycle_costs_json(matrix, str(tmp_path))
+        write_cash_flow_timeline(matrix, str(tmp_path))
+
+        csv_path = tmp_path / ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME
+        lines = csv_path.read_text(encoding="utf-8").splitlines()
+        assert lines[0].endswith(";heat_cost_share")
+        csv_path.write_text("\n".join(line.rsplit(";", 1)[0] for line in lines) + "\n", encoding="utf-8")
+
+        with pytest.raises(CostDataError, match="levelized_cost_of_heat_in_euro_per_kwh: stored .*calculated None"):
+            read_results(str(tmp_path))
+
+    def test_the_heat_costs_and_the_annual_heat_are_stored_where_they_belong(self) -> None:
+        """The share of each cash flow stands in the CSV; the JSON has the annual heat and the heat subjects, nothing else."""
+        raw = _sample_result().to_json()
+        assert raw["annual_heat_demand_in_kwh"] == 12000.0
+        assert raw["heat_subjects"] == ["HeatPump"]
+        assert "heat_cost_basis" not in raw
+
 
 class TestFirstDifference:
     """`StoredFigures.first_difference` compares two JSON values and names the place where they differ."""
@@ -407,20 +424,6 @@ class TestFirstDifference:
 class TestPureAggregationHelpers:
     """Direct unit tests for the new pure helpers supporting derived aggregates."""
 
-    def test_heat_cost_basis_round_trips_through_json(self) -> None:
-        """A known multi-year basis and an unknown one serialize and parse back identically."""
-        known = HeatCostBasis(
-            annual_heat_demand_in_kwh=14500.5,
-            subject_weights_by_year=({"HeatPump": 1.0}, {"HeatPump": 0.75}),
-            carrier_shares_by_year=({"ELECTRICITY": 0.6}, {"ELECTRICITY": 0.55}),
-            fallback_subject_weights={"HeatPump": 0.75},
-        )
-        assert HeatCostBasis.from_json(json.loads(json.dumps(known.to_json()))) == known
-
-        unknown = HeatCostBasis.unknown(annual_heat_demand_in_kwh=10000.0)
-        assert not unknown.is_known
-        assert HeatCostBasis.from_json(json.loads(json.dumps(unknown.to_json()))) == unknown
-
     def test_subject_metadata_from_facts_map_extracts_asset_class_and_kpi_tag(self) -> None:
         """Maps each subject to its `ComponentType` and `KpiTagEnumClass` without retaining sizing data."""
         facts = {
@@ -442,30 +445,12 @@ class TestPureAggregationHelpers:
             "Boiler": SubjectMetadata(asset_class=ComponentType.GAS_HEATER, kpi_tag=None),
         }
 
-    def test_derive_heat_cost_and_levelized_cost_of_heat_handle_known_and_unknown_cases(self) -> None:
-        """Unknown attribution or zero/missing heat demand yields None; known inputs scale by annuity / demand."""
-        timeline = CashFlowTimeline()
-        timeline.extend(
-            [
-                CashFlowEntry(
-                    year=0, amount_in_euro=UncertainValue.exact(10000.0),
-                    category=CostCategory.INVESTMENT, subject="HeatPump", subject_kind=SubjectKind.COMPONENT,
-                )
-            ]
-        )
-        assert aggregation.derive_heat_cost(timeline, HeatCostBasis.unknown(10000.0), interest=0.0) is None
-        known = HeatCostBasis(
-            annual_heat_demand_in_kwh=10000.0,
-            subject_weights_by_year=({"HeatPump": 1.0},),
-            carrier_shares_by_year=({},),
-            fallback_subject_weights={"HeatPump": 1.0},
-        )
-        derived = aggregation.derive_heat_cost(timeline, known, interest=0.0)
-        assert derived is not None
-        assert derived.heat_cost_npv_in_euro == UncertainValue.exact(10000.0)
-        assert derived.counted_subjects == ("HeatPump",)
-        assert aggregation.levelized_cost_of_heat(derived.heat_cost_npv_in_euro, 10000.0, annuity=0.1) == UncertainValue.exact(0.1)
-        assert aggregation.levelized_cost_of_heat(derived.heat_cost_npv_in_euro, 0.0, annuity=0.1) is None
+    def test_the_levelized_cost_of_heat_is_the_annualized_heat_costs_per_kwh(self) -> None:
+        """10,000 EUR x 0.1 per year / 10,000 kWh per year = 0.1 EUR/kWh; without heat costs or heat there is no figure."""
+        heat_costs = UncertainValue.exact(10000.0)
+        assert aggregation.levelized_cost_of_heat(heat_costs, 10000.0, annuity=0.1) == UncertainValue.exact(0.1)
+        assert aggregation.levelized_cost_of_heat(heat_costs, 0.0, annuity=0.1) is None
+        assert aggregation.levelized_cost_of_heat(heat_costs, None, annuity=0.1) is None
         assert aggregation.levelized_cost_of_heat(None, 10000.0, annuity=0.1) is None
 
     def test_build_breakdowns_preserves_subject_order_metadata_and_co2(self) -> None:

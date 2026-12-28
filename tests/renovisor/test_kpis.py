@@ -22,6 +22,7 @@ import pytest
 
 from hisim.components.building.building import Building
 from hisim.config import ComponentID, DisplayConfig
+from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass, HumanCheck
 from hisim.contracts.kpi_address import KpiAddress
 from hisim.contracts.kpi_names import ElectricityRateKpiNames
@@ -561,6 +562,20 @@ def test_emissions_are_absent_without_the_engine() -> None:
     assert KpiField.EMISSIONS.value not in absent.values
     reasons = {entry.field: entry.reason for entry in absent.missing}
     assert "lifecycle_costs.json" in reasons[f"kpis.{KpiField.EMISSIONS.value}"]
+
+
+@pytest.mark.parametrize("version, refused", [({"schema_version": 1}, False), ({}, True), ({"schema_version": 2}, True), ({"schema_version": 1.0}, True)])
+def test_the_emissions_are_read_from_a_file_of_the_present_version_only(tmp_path: Path, version: Dict[str, Any], refused: bool) -> None:
+    """The CO2 of another version is refused with the words of the engine's own reader."""
+    perspective = {"lifecycle_co2": {"operational_co2_by_year_in_kg": [0.0, 1400.0]}}
+    (tmp_path / LifecycleCo2.FILE_NAME).write_text(json.dumps({**version, "brownfield_net": perspective}), encoding="utf-8")
+    (tmp_path / LifecycleCo2.PROVENANCE_FILE_NAME).write_text(json.dumps({"brownfield_net": ProvenanceLedger().to_json()}), encoding="utf-8")
+    if refused:
+        with pytest.raises(CostDataError, match="lifecycle_costs.json: schema_version is .*, this HiSim reads 1"):
+            LifecycleCo2.load(tmp_path)
+    else:
+        accounting = LifecycleCo2.load(tmp_path)
+        assert accounting is not None and accounting.annual_operational_in_kg() == 1400.0
 
 
 def comfort_document(below: float, above: float, unit: str = Building.DEGREE_HOURS_UNIT) -> KpiDocument:

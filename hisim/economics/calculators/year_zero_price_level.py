@@ -190,7 +190,7 @@ class YearZeroPriceLevel:
         elif category is CostCategory.ANYWAY_COST_CREDIT:
             factor = self.credit_factors[subject]
         elif category is CostCategory.SUBSIDY:
-            # Valued on the year-0 cost already (``build_subsidy_flows(cost_factor=...)``).
+            # Valued on the year-0 cost already (``SubsidizedPurchase.cost_factor``).
             factor = 1.0
         elif category in (CostCategory.MAINTENANCE, CostCategory.FIXED_OPERATION, CostCategory.ENERGY_STANDING):
             factor = self.factor(params.general_price_escalation_rate)

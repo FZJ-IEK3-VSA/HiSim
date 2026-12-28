@@ -40,7 +40,7 @@ from typing import Optional
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
+from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.audit import build_input_audit
 from hisim.economics.carriers import EnergyCarrier
@@ -206,42 +206,18 @@ PERSPECTIVES = [
 #: so that the two sides of the balance do *not* close by construction — 15,400 kWh/a in against
 #: 14,700 out — because the residual terminal the balance books for the difference is part of what
 #: the golden is there to pin.
-DEVICE_PORT_ENERGIES = PortEnergies(
+DEVICE_PORT_ENERGIES = AnnualPortEnergies(
     ports=(
-        PortEnergy(
-            "PVSystem", "ElectricityOutput", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY,
-            None, "ElectricityMeter", PeerKind.METER, 9000.0,
-        ),
-        PortEnergy(
-            "Battery", "ChargingPower", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
-            None, "ElectricityMeter", PeerKind.METER, 1400.0,
-        ),
-        PortEnergy(
-            "Battery", "DischargingPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY,
-            None, "ElectricityMeter", PeerKind.METER, 1200.0,
-        ),
-        PortEnergy(
-            "Battery", "StoredEnergyIncrease", EnergyRole.STORED_CHANGE, EnergyBalanceCarrier.ELECTRICITY,
-            None, "Battery", PeerKind.STORE, 0.0,
-        ),
-        PortEnergy(
-            "HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
-            None, "ElectricityMeter", PeerKind.METER, 6000.0,
-        ),
-        PortEnergy(
-            "HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT,
-            None, "Building", PeerKind.COMPONENT, 15000.0,
-        ),
-        PortEnergy(
-            "Household", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
-            None, "ElectricityMeter", PeerKind.METER, 4800.0,
-        ),
+        AnnualPortEnergy("PVSystem", "ElectricityOutput", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 9000.0),
+        AnnualPortEnergy("Battery", "ChargingPower", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 1400.0),
+        AnnualPortEnergy("Battery", "DischargingPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 1200.0),
+        AnnualPortEnergy("Battery", "StoredEnergyIncrease", EnergyRole.STORED_CHANGE, EnergyBalanceCarrier.ELECTRICITY, 0.0),
+        AnnualPortEnergy("HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 6000.0),
+        AnnualPortEnergy("HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT, 15000.0),
+        AnnualPortEnergy("Household", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 4800.0),
     ),
     meters=(
-        MeterEnergy(
-            "ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY,
-            "ElectricityFromGridInWatt", "ElectricityToGridInWatt", 5200.0, 2500.0, agrees=False,
-        ),
+        AnnualMeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, 5200.0, 2500.0),
     ),
 )
 
@@ -390,10 +366,10 @@ class TestFixtureIsRich:
         section that drifted back into the perspective-free chapter fails here rather than in a
         golden diff nobody reads line by line.
 
-        The energy balance used to be absent from it — its quantities come from the simulation's
-        own output columns, which `bridge.py` collects and no in-memory fixture produces, so the
+        The energy balance used to be absent from it — its quantities come from the energy
+        balance's port record of a run, which no in-memory fixture produces, so the
         section skipped itself here and the oracle pinned nothing about a diagram the report
-        draws for every real run. `DEVICE_ENERGY_FLOWS` supplies that record by hand instead,
+        draws for every real run. `DEVICE_PORT_ENERGIES` supplies that record by hand instead,
         reconciled against the fixture's own meter, and the balance is now asserted like every
         other section of its chapter.
 

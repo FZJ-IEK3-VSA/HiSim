@@ -118,7 +118,9 @@ class TestRenoVisorWeatherYearCompatibility:
             "source_path": config.source_path,
         }
         unset_frame = read_source_data(WeatherSeriesInputs(**common_kwargs, weather_year=None))
-        explicit_frame = read_source_data(
-            WeatherSeriesInputs(**common_kwargs, weather_year=SimulationSetup.WEATHER_YEAR)
-        )
+        explicit_kwargs = {
+            **common_kwargs,
+            "source_content_hash": WeatherSeriesInputs.hash_of_rows(content_hash, SimulationSetup.WEATHER_YEAR),
+        }
+        explicit_frame = read_source_data(WeatherSeriesInputs(**explicit_kwargs, weather_year=SimulationSetup.WEATHER_YEAR))
         pd.testing.assert_frame_equal(explicit_frame, unset_frame, check_exact=True)

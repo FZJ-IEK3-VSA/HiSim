@@ -130,8 +130,9 @@ class StagedCategories:
       stage active in the entry's year, which is the stage before in the year a stage starts (`StageYears`).
 
     Every stage's evaluation is already in the money of the plan's year 0 (`YearZeroPriceLevel`), so the splice only
-    escalates from year 0 to the stage's year. A later stage's subsidies and modernisation-levy basis are valued at the
-    price level the plan books its purchase at (`StageCharges.booked_price_levels`). `RESIDUAL_VALUE` is in no set:
+    escalates from year 0 to the stage's year. A later stage's subsidies and the purchases a rent increase is computed from
+    are valued at the price level the plan books them at (`StageCharges.booked_price_levels`); the replacement a rent increase
+    deducts is priced as `context_resolution.resolve_replaced_asset` says. `RESIDUAL_VALUE` is in no set:
     no stage's residual is taken, and the splice computes every residual itself (`StagedEvaluator._residual_entries`).
     """
 
@@ -706,6 +707,7 @@ class StagedEvaluator:
         per_stage: List[LifecycleCostResult] = []
         charged_by_stage: List[Dict[str, float]] = []
         lives_by_stage: List[Dict[str, SubjectLife]] = []
+        units = StandingUnits()
         quoted_by_stage = SharedPurchases.quoted_by_stage(overrides, len(ordered))
         bought = [[IncrementSubjects.base_of(name) or name for name in self._charged_subjects(ordered, index)] for index in range(len(ordered))]
         ordered = SharedPurchases.by_year(ordered, bought, [{IncrementSubjects.base_of(name) or name for name in quoted} for quoted in quoted_by_stage])
@@ -716,7 +718,6 @@ class StagedEvaluator:
                 # The quote is the stage's whole job, so the stage pays all of it; where the stage
                 # enlarges a subject, the quote already names the increment (`_quotes_on_increments`).
                 charged[override.main_subject] = 1.0
-            units = StandingUnits.before_stage(per_stage, [item.from_year for item in ordered], charged_by_stage, lives_by_stage, years.installed)
             inputs = self._staged_inputs(ordered, index, charged_by_stage, year_zero, units)
             inputs, purchases = self._quoted_inputs(inputs, quotes)
             charges = self._stage_charges(ordered, index, charged, evaluator, parameters, quoted_by_stage[index])
@@ -724,10 +725,9 @@ class StagedEvaluator:
             # A value read from the request points into this stage's request (`ParameterProvenance.request_stage`).
             with ledger.recording_stage(index):
                 per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, start))
-                lives_by_stage.append(
-                    self._subject_lives(inputs, stage.from_year, index, charged, perspective, parameters, price_basis_year, year_zero, ledger)
-                )
+                lives_by_stage.append(self._subject_lives(inputs, stage.from_year, perspective, parameters, price_basis_year, year_zero, ledger))
             charged_by_stage.append(charged)
+            units = units.after_stage(per_stage[-1], index, stage.from_year, charged, lives_by_stage[-1], years.installed)
 
         spliced = self._splice(
             ordered, tuple(per_stage), tuple(charged_by_stage), evaluator, parameters, years,
@@ -1581,7 +1581,7 @@ class StagedEvaluator:
             charged_by_stage: What every earlier stage charged, in stage order (exactly `index` entries).
             plan_year_zero: The calendar year of plan year 0 (`plan_year_zero`), at which the engine ages the register;
                 never the stages' simulation (weather) year.
-            units: The renewals and service lives of the parts in the house just before the stage.
+            units: The renewals and installation years of the parts in the house just before the stage.
 
         Returns:
             A copy of the stage's inputs with the merged register; the caller's record is not modified.
@@ -1881,8 +1881,6 @@ class StagedEvaluator:
         self,
         inputs: EvaluationInputs,
         from_year: int,
-        index: int,
-        charged: Mapping[str, float],
         perspective: Perspective,
         parameters: EconomicParameters,
         price_basis_year: int,
@@ -1891,15 +1889,13 @@ class StagedEvaluator:
     ) -> Dict[str, SubjectLife]:
         """Return the lifetime and installation year of every cost subject one stage is evaluated with.
 
-        The life is `ServiceLifeLookup.of_subject`'s, recorded in the plan's ledger. The installation year is the stage's start for a subject the stage buys
-        (charges, outside the reference); otherwise it is what `installation_verdict` says: a kept asset's register
-        year, or the stage's start for a subject the register does not hold.
+        The life is `ServiceLifeLookup.of_subject`'s, recorded in the plan's ledger. The installation year is what
+        `installation_verdict` says: a kept asset's register year, also for an asset of the house that only a later stage
+        lists, or the stage's start for a subject the stage buys.
 
         Args:
             inputs: The stage's inputs, with the register already merged in.
             from_year: The stage's start year, relative to the horizon.
-            index: The stage's index.
-            charged: What the stage pays for (`_charged_subjects`).
             perspective: For the installation context of the verdict.
             parameters: For the country the database is read for.
             price_basis_year: The plan's price basis year, for the service life.
@@ -1916,16 +1912,11 @@ class StagedEvaluator:
             facts = subject_facts.facts
             year: int = start
             year_origin: Optional[InstallationYearOrigin] = InstallationYearOrigin.STAGE
-            if index == 0 or subject_facts.subject not in charged:
-                kept = installation_verdict(
-                    facts.asset_class,
-                    perspective.installation_context,
-                    inputs.existing_assets,
-                    subject_facts.subject,
-                    facts.own_register_entry,
-                ).kept_asset
-                if kept is not None:
-                    year, year_origin = kept.installation_year, kept.installation_year_origin
+            kept = installation_verdict(
+                facts.asset_class, perspective.installation_context, inputs.existing_assets, subject_facts.subject, facts.own_register_entry
+            ).kept_asset
+            if kept is not None:
+                year, year_origin = kept.installation_year, kept.installation_year_origin
             life = ServiceLifeLookup.of_subject(self.database, subject_facts.subject, facts, price_basis_year, parameters.country, ledger)
             lives[subject_facts.subject] = SubjectLife(
                 service_life_years=float(life.years),

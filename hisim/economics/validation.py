@@ -466,6 +466,11 @@ def validate_subsidy_catalog(
                     f"Subsidy catalog {country}: scheme {scheme.id!r} excludes unknown scheme id "
                     f"{excluded!r} — the exclusion can never fire."
                 )
+        for earlier in scheme.not_after:
+            if earlier not in seen:
+                report.errors.append(
+                    f"Subsidy catalog {country}: scheme {scheme.id!r} is not paid after unknown scheme id {earlier!r} — the rule can never fire."
+                )
         benefit = scheme.benefit
         if cost_database is not None and isinstance(benefit, (PerUnitBenefit, TieredPerUnitBenefit)):
             for asset_class in scheme.asset_classes:

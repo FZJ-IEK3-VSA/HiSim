@@ -193,8 +193,8 @@ class CalorificBasis(str, enum.Enum):
         - Heating oil, pellets, wood chips and diesel: NCV. The cost database's rows of these fuels are published
           quotes per litre or tonne, converted to kWh with a net calorific value: 9.82167 kWh/l for heating oil
           (35.358 MJ/l, ``PhysicsConfig``), 5000 kWh/t for pellets (18 MJ/kg, "Heizwert Hi", ``PhysicsConfig``),
-          4333.3 kWh/t for wood chips (15.6 GJ/t, the UBA's lower heating value) and 9.8 kWh/l for diesel (the value
-          ``generic_car`` books diesel with).
+          4333.3 kWh/t for wood chips (15.6 GJ/t, the UBA's lower heating value) and 9.8 kWh/l for diesel
+          (``PhysicsConfig``), with which ``generic_car`` books its diesel.
 
         Args:
             fuel: The fuel.
@@ -297,10 +297,10 @@ class Units(str, enum.Enum):
 
 @enum.unique
 class OutputAggregation(str, enum.Enum):
-    """How the time steps of one output are combined into a monthly, daily or hourly value and a run total.
+    """How the time steps of one output are combined into a monthly value and a run total.
 
     Every component output has one of these (``ComponentOutput.aggregation``). Post-processing
-    reads it to form the monthly bar charts, the monthly, daily and hourly result tables, the run
+    reads it to form the monthly bar charts and result tables, the run
     totals and the values on the network chart. An output that declares nothing gets the rule of
     its unit (:meth:`of_unit`): a rate or a state such as W, °C or a fraction is averaged, an
     amount such as Wh is summed.
@@ -412,14 +412,14 @@ class EnergyBalanceCarrier(str, enum.Enum):
     the internal gains, of the building's losses and of its thermal mass, so that ``SPACE_HEATING_HEAT``
     stays the heat the heating system delivers up to the building (complete Sankey spec, Q-G).
     ``DRIVING`` is the energy a car's drive takes to move the car, whatever it runs on: an electric car
-    turns the electricity of its battery into it, a diesel car its fuel; it leaves the system at the
-    ``DRIVING`` environment node. ``VEHICLE_ELECTRICITY`` is the electricity a car battery gives its car's drive: it
-    flows from one component straight into the other, past every meter, so it is a carrier of its own, which no meter
-    reads and the KPIs do not count; the battery takes its charge as ``ELECTRICITY`` through the meter.
+    turns the electricity of its battery into it, a diesel car its fuel. The losses of the motor or the engine are part
+    of it; it leaves the system at the ``DRIVING`` environment node.
+    ``VEHICLE_ELECTRICITY`` is the electricity a car battery gives its car's drive: it flows from one component
+    straight into the other, past every meter, so it is a carrier of its own, which no meter reads and the KPIs do not
+    count; the battery takes its charge as ``ELECTRICITY`` through the meter.
     ``VEHICLE_DIESEL`` is the diesel a diesel car buys at a filling station and burns while driving: bought off-site
     past every meter of the house, so it is a carrier of its own that no meter reads and whose ``CONSUMPTION`` port
-    comes from the ``diesel supply`` boundary node (owner decision Q1, Option A of 2026-12-26 on bead
-    hisim-diesel-car-ports-q3v8).
+    comes from the ``diesel supply`` boundary node, as every other diesel does.
     ``WIND_ELECTRICITY`` is the electricity a wind turbine that the run does not model delivers at its terminals, read
     from a series: like the sun of a PV system it enters at a boundary node, ``WIND_TURBINE``, which the port of the
     component that reads the series names, and it is a carrier of its own because no meter reads it; the component

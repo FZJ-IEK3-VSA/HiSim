@@ -23,7 +23,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.component import Component
-from hisim.components.advanced_fuel_cell import CHP, CHPConfig, CHPFuel, CHPOperatingMode
+from hisim.components.advanced_fuel_cell import CHP, CHPConfig, CHPOperatingMode
 from hisim.components.generic_chp.chp import CHPConfig as SimpleCHPConfig, SimpleCHP
 from hisim.components.generic_electrolyzer_and_h2_storage import (
     AdvancedElectrolyzer,
@@ -272,8 +272,11 @@ def test_the_fuel_cell_turns_hydrogen_into_electricity_and_loses_the_rest() -> N
     assert step.residual_in_watt(values) == pytest.approx(0.0, abs=1e-6)
 
 
-@pytest.mark.parametrize(("gas_type", "fuel_carrier"), [(CHPFuel.HYDROGEN, lt.EnergyBalanceCarrier.HYDROGEN), (CHPFuel.METHANE, lt.EnergyBalanceCarrier.NATURAL_GAS)])
-def test_the_modulating_chp_burns_its_fuel_into_electricity_heat_and_loss(gas_type: CHPFuel, fuel_carrier: lt.EnergyBalanceCarrier) -> None:
+@pytest.mark.parametrize(
+    ("gas_type", "fuel_carrier"),
+    [(lt.LoadTypes.GREEN_HYDROGEN, lt.EnergyBalanceCarrier.HYDROGEN), (lt.LoadTypes.GAS, lt.EnergyBalanceCarrier.NATURAL_GAS)],
+)
+def test_the_modulating_chp_burns_its_fuel_into_electricity_heat_and_loss(gas_type: lt.LoadTypes, fuel_carrier: lt.EnergyBalanceCarrier) -> None:
     """At full load the hydrogen preset burns 7,368 W for 3,000 W of electricity and 4,000 W of heat, losing 368 W.
 
     The fuel port's carrier follows the configured gas, and it sits on the mass flow the CHP draws, ``GasDemandReal`` in

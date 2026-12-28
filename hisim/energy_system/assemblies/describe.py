@@ -77,9 +77,8 @@ class AssemblyDescription:
             unit = f" [{bounds.unit}]" if bounds.unit else ""
             log.console(f"  bounds    {subject}{unit}: {band(bounds.min, bounds.max)}", stream=out)
         for monotone in tests.monotone:
-            subject = f"{monotone.kpi} of {monotone.member or 'the building (derived)'}"
             condition = f" (applies when {cls._conditions(monotone.applies_when)})" if monotone.applies_when else ""
-            log.console(f"  monotone  {monotone.parameter} rises: {subject} {monotone.direction.value}{condition}", stream=out)
+            log.console(f"  monotone  {monotone.statement}{condition}", stream=out)
         for expect in tests.expect:
             subject = f"{expect.kpi} of {expect.member or 'the building (derived)'}"
             log.console(f"  expect    at the defaults: {subject} {band(expect.min, expect.max)}", stream=out)

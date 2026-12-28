@@ -172,6 +172,38 @@ def test_a_source_that_feeds_the_car_battery_directly_shows_with_that_link_only(
 
 
 @pytest.mark.base
+def test_a_building_warmed_by_the_car_battery_shows_with_that_link_only() -> None:
+    """A car battery in the heated zone hands its losses to the building, whose other flows stay outside the view."""
+    veh_el = lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY
+    room_heat = lt.EnergyBalanceCarrier.ROOM_HEAT
+    links = [
+        SankeyLink("Meter", "CarBattery", 6.0, ELECTRICITY.value, "CarBattery.In", EdgeKind.METERED),
+        SankeyLink("CarBattery", "Car", 5.0, veh_el.value, "Car.In", EdgeKind.TRANSFER),
+        SankeyLink("CarBattery", "Building", 1.0, room_heat.value, "CarBattery.Heat", EdgeKind.TRANSFER),
+        SankeyLink("Household", "Building", 3.0, room_heat.value, "Household.Heat", EdgeKind.TRANSFER),
+        SankeyLink("Building", "Building · Envelope", 4.0, room_heat.value, "Building.Loss", EdgeKind.LOSS),
+        SankeyLink("Building · Envelope", "heat loss to outdoors", 4.0, room_heat.value, "Building.Loss", EdgeKind.LOSS),
+        SankeyLink("Car", "driving", 5.0, lt.EnergyBalanceCarrier.DRIVING.value, "Car.Out", EdgeKind.BOUNDARY),
+    ]
+    kinds = {
+        "Meter": NodeKind.METER,
+        "CarBattery": NodeKind.COMPONENT,
+        "Car": NodeKind.COMPONENT,
+        "Household": NodeKind.COMPONENT,
+        "Building": NodeKind.COMPONENT,
+        "Building · Envelope": NodeKind.LOSS,
+        "heat loss to outdoors": NodeKind.BOUNDARY,
+        "driving": NodeKind.BOUNDARY,
+    }
+    assert [(link.source, link.target) for link in SankeyDiagram.mobility_links(links, kinds)] == [
+        ("Meter", "CarBattery"),
+        ("CarBattery", "Car"),
+        ("CarBattery", "Building"),
+        ("Car", "driving"),
+    ]
+
+
+@pytest.mark.base
 def test_diesel_car_mobility_view_shows_diesel_supply_losses_and_driving() -> None:
     """A diesel car writes ``mobility`` with diesel in, engine losses out, and driving out, closing every node."""
     diesel = lt.EnergyBalanceCarrier.VEHICLE_DIESEL
@@ -400,6 +432,52 @@ class DrivingStub(cp.DataSourceComponent):
         stsv.set_output_value(self.distance_channel, 5000.0 if driving else 0.0)
 
 
+@dataclass_json
+@dataclass
+class HeatedRoomStubConfig(ConfigBase):
+    """Minimal configuration for the room a car battery may heat."""
+
+    MAIN_CLASS = "tests.test_energy_balance_mobility_sankey.HeatedRoomStub"
+
+    component_id: ComponentID
+
+
+class HeatedRoomStub(cp.StatelessComponent, cp.PhysicsComponent):
+    """Stands for the building: it books the car battery's heat to the heated zone and loses it at once."""
+
+    HeatInWatt = "HeatInWatt"
+    HeatLossInWatt = "HeatLossInWatt"
+
+    def __init__(self, my_simulation_parameters: SimulationParameters, config: HeatedRoomStubConfig) -> None:
+        """Create the input for the car battery's heat and the output for its loss."""
+        super().__init__(
+            name=config.component_id.name,
+            my_simulation_parameters=my_simulation_parameters,
+            my_config=config,
+            my_display_config=DisplayConfig(),
+        )
+        self.heat_input = self.add_input(
+            self.component_name,
+            self.HeatInWatt,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            True,
+            energy_port=EnergyPort(CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT),
+        )
+        self.heat_loss_channel = self.add_output(
+            self.component_name,
+            self.HeatLossInWatt,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            output_description="The heat it took and loses, in W",
+            energy_port=EnergyPort(LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+        )
+
+    def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
+        """Lose the heat it takes."""
+        stsv.set_output_value(self.heat_loss_channel, stsv.get_input_value(self.heat_input))
+
+
 @pytest.mark.base
 def test_real_ev_components_write_mobility_view_and_html_with_zero_residual(tmp_path: Path) -> None:
     """Real ``Car``, ``CarBattery``, ``L1Controller`` and ``ElectricityMeter`` write ``mobility`` JSON & HTML closing to 0."""
@@ -442,8 +520,10 @@ def test_real_ev_components_write_mobility_view_and_html_with_zero_residual(tmp_
             L1Controller.ElectricityTargetToOrFromCarBattery,
         )
         meter.connect_with_dynamic_connections_list(meter.get_dynamic_default_connections(car_battery))
+        room = HeatedRoomStub(params, HeatedRoomStubConfig(component_id=ComponentID("Building")))
+        room.connect_input(HeatedRoomStub.HeatInWatt, car_battery.component_name, CarBattery.HeatToHeatedZoneInWatt)
 
-        for component in (driving, car, controller, car_battery, meter):
+        for component in (driving, car, controller, car_battery, meter, room):
             sim.add_component(component)
         sim.run_all_timesteps()
 
@@ -464,13 +544,11 @@ def test_real_ev_components_write_mobility_view_and_html_with_zero_residual(tmp_
         ("electricity", "ElectricityMeter", "CarBattery"),
         ("vehicle_electricity", "CarBattery", "Car"),
         ("driving", "Car", "driving"),
-        ("electricity", "CarBattery", "CarBattery · InverterLossInWatt"),
-        ("electricity", "CarBattery · InverterLossInWatt", "heat loss to outdoors"),
-        ("electricity", "CarBattery", "CarBattery · CellLossInWatt"),
-        ("electricity", "CarBattery · CellLossInWatt", "heat loss to outdoors"),
+        ("electricity", "CarBattery", "CarBattery · HeatLossInWatt"),
+        ("electricity", "CarBattery · HeatLossInWatt", "heat loss to outdoors"),
         ("electricity", "CarBattery", "CarBattery · stored"),
     } <= edges
-    assert not {"grid import", "grid export", "unaccounted", "L1EVChargeControl"} & set(names)
+    assert not {"grid import", "grid export", "unaccounted", "L1EVChargeControl", "Building"} & set(names)
     for name, residual in node_residuals(mobility).items():
         assert abs(residual) <= 1e-9, f"{name} residual {residual} kWh"
     # 8 steps * 5 km * 0.15 kWh/km = 6.0 kWh driving energy
@@ -508,10 +586,8 @@ def test_household_heatpump_car_writes_mobility_view_and_html_with_zero_residual
         ("electricity", "grid-ElectricityMeter", "car-CarBattery"),
         ("vehicle_electricity", "car-CarBattery", "car-Car"),
         ("driving", "car-Car", "driving"),
-        ("electricity", "car-CarBattery", "car-CarBattery · InverterLossInWatt"),
-        ("electricity", "car-CarBattery · InverterLossInWatt", "heat loss to outdoors"),
-        ("electricity", "car-CarBattery", "car-CarBattery · CellLossInWatt"),
-        ("electricity", "car-CarBattery · CellLossInWatt", "heat loss to outdoors"),
+        ("electricity", "car-CarBattery", "car-CarBattery · HeatLossInWatt"),
+        ("electricity", "car-CarBattery · HeatLossInWatt", "heat loss to outdoors"),
     }
     assert expected_edges <= edges
 

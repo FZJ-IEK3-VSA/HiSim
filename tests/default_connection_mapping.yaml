@@ -39,6 +39,7 @@ generated:
   Building:
     german_single_family_home:
       - [Battery, HeatToHeatedZoneInWatt, HEATING, WATT, [HEAT_TO_BUILDING], 999]
+      - [CarBattery, HeatToHeatedZoneInWatt, HEATING, WATT, [HEAT_TO_BUILDING], 999]
       - [AirConditioner, HeatDeliveredInWatt, HEATING, WATT, [HEATING_OF_ROOM_AIR], 999]
       - [AirConditioner, HeatDrawnForCoolingInWatt, COOLING, WATT, [COOLING_OF_ROOM_AIR], 999]
       - [PVSystem, HeatToHeatedZoneInWatt, HEATING, WATT, [HEAT_TO_BUILDING], 999]

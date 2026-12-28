@@ -498,7 +498,8 @@ cylinder's solar coil),
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
-wallbox) and `cooling/air_conditioner` (a split unit and its controller). 
+wallbox; the battery stands outdoors, and `location: HEATED_ZONE` puts it into an integral garage, where its charging
+losses heat the building) and `cooling/air_conditioner` (a split unit and its controller).
 **The composed houses.** Thirteen houses of this directory are composed of these assemblies and have golden references.
 `household_heatpump_building_sizer.composed.energy_system.yaml` is a site plus six imports: the heat pump with hot
 water, the cylinder, the array, the battery, the energy manager and the grid. The gas, oil, pellet, wood-chip and

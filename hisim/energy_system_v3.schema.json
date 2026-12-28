@@ -400,6 +400,13 @@
                   },
                   "e_bat_custom": {
                     "type": "number"
+                  },
+                  "installation_location": {
+                    "enum": [
+                      "HEATED_ZONE",
+                      "UNHEATED_SPACE",
+                      "OUTDOORS"
+                    ]
                   }
                 }
               },

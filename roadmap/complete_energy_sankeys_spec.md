@@ -309,6 +309,8 @@ while `cooling` remains the pure `COOLING` filter. In the same way, a run with h
 unit (CHP) gets `hydrogen_subsystem` (bead hisim-svh4) beside the `hydrogen` filter: every `HYDROGEN` link and every
 link of a hydrogen or CHP device, with its losses and its residual, so the efficiency of each stage can be read from
 the widths. A run with a car gets `mobility` (bead hisim-cw22): every link of the car and its battery.
+A partner that is no mobility device, such as the building that a car battery in the heated zone warms, shows with that
+one link, so its node does not balance in this view.
 
 ### 4.6 Signs
 
@@ -566,7 +568,7 @@ has ports after this epic; "exempt" means it is never a node.
 | Component (module) | Kind | Verdict | Carriers (in / out / loss / stored) or reason | PR |
 |---|---|---|---|---|
 | `Battery` (advanced_battery_bslib) | physics | declares | §5.3 | 2 |
-| `CarBattery` (advanced_ev_battery_bslib) | physics | declares | el in from its meter (`AcBatteryChargingPower`, which also takes the KPI consumption flag from the charge controller's copy), vehicle electricity out to the car (`AcBatteryDischargingPower`, carrier `VEHICLE_ELECTRICITY`, Q-K: the car reads it, no meter does), new `InverterLossInWatt` and `CellLossInWatt` (el), new `StoredEnergyIncreaseInWattHour` (el) (built in 5b) | 5b |
+| `CarBattery` (advanced_ev_battery_bslib) | physics | declares | el in from its meter (`AcBatteryChargingPower`, which also takes the KPI consumption flag from the charge controller's copy), vehicle electricity out to the car (`AcBatteryDischargingPower`, carrier `VEHICLE_ELECTRICITY`, Q-K: the car reads it, no meter does), new `StoredEnergyIncreaseInWattHour` (el) (built in 5b); the inverter and cell losses as `HeatToHeatedZoneInWatt` (`ROOM_HEAT`, to the building) or `HeatLossInWatt` (el, loss) by its installation location (`roadmap/device_location_spec.md`, D-h); `InverterLossInWatt` and `CellLossInWatt` tell the split without a port | 5b |
 | `CHP` (advanced_fuel_cell) | physics | declares | hydrogen or natural gas in (`GasDemandReal` in kg/s, by the fuel's lower heating value, §4.7; PR 5c's `FuelConsumptionInWatt` went with Q-P), el out (`ElectricityOutput`), SH heat out (`ThermalOutputPower`, an `EnergyPort`: its water circuit is wired in no setup, hisim-hydrogen-transfer-links-m4tx), new `ConversionLossInWatt` (fuel) (built in 5c) | 5c |
 | `AirConditioner` (air_conditioner) | physics | declares | el in (`ElectricalPowerConsumption`, to its meter; since hisim-i7yq its cooling share is the unported `ElectricalPowerConsumptionForCoolingInWatt`); heating: new `HeatFromAmbientInWatt` (ambient, from `ambient heat source`) in, new `HeatDeliveredInWatt` (SH heat) out to the building; cooling: new `HeatDrawnForCoolingInWatt` (`COOLING`) in from the building, new `HeatToAmbientInWatt` (ambient, the drawn heat plus the electricity, to `ambient heat sink`, Q-M) out; the signed `ThermalPowerDelivered` carries no port (D20) (built in 5a) | 5a |
 | `AirConditionerController` | L1 | exempt (kind) | controller | – |

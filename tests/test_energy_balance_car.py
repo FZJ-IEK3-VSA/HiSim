@@ -43,8 +43,8 @@ class Expected:
             "AcBatteryChargingPower": ("consumption", "electricity"),
             "AcBatteryDischargingPower": ("production", "vehicle_electricity"),
             "StoredEnergyIncreaseInWattHour": ("stored_change", "electricity"),
-            "InverterLossInWatt": ("loss", "electricity"),
-            "CellLossInWatt": ("loss", "electricity"),
+            "HeatToHeatedZoneInWatt": ("production", "room_heat"),
+            "HeatLossInWatt": ("loss", "electricity"),
         },
         CAR: {
             "ElectricityFromCarBatteryInWatt": ("consumption", "vehicle_electricity"),
@@ -56,8 +56,8 @@ class Expected:
     LINKS: ClassVar[Set[Tuple[str, str, str]]] = {
         ("electricity", "grid-ElectricityMeter", CAR_BATTERY),
         ("vehicle_electricity", CAR_BATTERY, CAR),
-        ("electricity", CAR_BATTERY, f"{CAR_BATTERY} · InverterLossInWatt"),
-        ("electricity", CAR_BATTERY, f"{CAR_BATTERY} · CellLossInWatt"),
+        ("electricity", CAR_BATTERY, f"{CAR_BATTERY} · HeatLossInWatt"),
+        ("electricity", f"{CAR_BATTERY} · HeatLossInWatt", "heat loss to outdoors"),
         ("driving", CAR, "driving"),
     }
 
@@ -85,7 +85,7 @@ def test_the_car_and_its_battery_declare_their_ports_and_close(results: Path, co
 
 @pytest.mark.extendedbase2
 def test_the_battery_gives_the_car_what_it_drives_with_and_loses_only_while_charging(results: Path) -> None:
-    """The battery's discharge is the car's electricity, the car's driving equals it, and both losses are positive.
+    """The battery's discharge is the car's electricity, the car's driving equals it, and its charging losses leave the house.
 
     Catches a car that drives on more than its battery gave it, a car input port that does not read the battery's
     discharge, a link only one side books, and a loss with the wrong sign.
@@ -100,7 +100,8 @@ def test_the_battery_gives_the_car_what_it_drives_with_and_loses_only_while_char
     assert received["reads"] == f"{Expected.CAR_BATTERY}.AcBatteryDischargingPower"
     assert received["peer"] == Expected.CAR_BATTERY
     assert battery["AcBatteryChargingPower"] > battery["AcBatteryDischargingPower"] > 1.0
-    assert battery["InverterLossInWatt"] > 0.0 and battery["CellLossInWatt"] > 0.0
+    # Outdoors by default, the combined inverter and cell losses leave the house and the heated zone gets none.
+    assert battery["HeatLossInWatt"] > 0.0 and battery["HeatToHeatedZoneInWatt"] == 0.0
     assert car["ElectricityFromCarBatteryInWatt"] == car["ElectricityOutput"] == battery["AcBatteryDischargingPower"]
 
 

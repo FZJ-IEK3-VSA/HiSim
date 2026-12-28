@@ -14,7 +14,7 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, StatisticTag
-from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, StatisticRole, Units
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, StatisticRole, Units
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -45,6 +45,11 @@ class CarBatteryConfig(ConfigBase):
     p_inv_custom: float = field(default=1e4, metadata={"unit": Units.WATT})
     #: The battery's capacity, in kWh, for a generic system such as SG1; a named system such as S2 has its own.
     e_bat_custom: float = field(default=30.0, metadata={"unit": Units.KWH})
+    #: Where the car battery stands, which decides where its charging losses go: into the building as an internal
+    #: gain in ``HEATED_ZONE`` (an integral garage), out of the house in ``UNHEATED_SPACE`` and ``OUTDOORS``. Unlike
+    #: the house battery it does not follow the building's technical room: the default is ``OUTDOORS``, because a
+    #: garage normally lies outside the thermal envelope.
+    installation_location: InstallationLocation = InstallationLocation.OUTDOORS
 
     @preset
     @classmethod
@@ -52,8 +57,8 @@ class CarBatteryConfig(ConfigBase):
         """The one car battery the fleet runs: a 30 kWh pack charging at 10 kW.
 
         The field defaults are that pack — bslib's ``SG1`` inverter characteristic, 10 kW of
-        charging and discharging power, 30 kWh of capacity — at source weight 1, which is the
-        single-car case. A second car overrides the weight after building.
+        charging and discharging power, 30 kWh of capacity — at source weight 1,
+        which is the single-car case. A second car overrides the weight after building.
 
         Args:
             name: Instance name of the battery in the simulation.
@@ -83,9 +88,13 @@ class CarBattery(PhysicsComponent):
 
     Its energy ports: the AC charging power is electricity the electricity meter reads (``CONSUMPTION``); the
     discharging power is electricity the car reads straight from the battery, past every meter (``PRODUCTION`` of
-    the carrier ``VEHICLE_ELECTRICITY``, which no meter reads); the inverter and the cells lose energy while it charges
-    (two ``LOSS`` ports) and the stored energy changes (``STORED_CHANGE``). The discharge is modelled without loss:
-    the car's consumption per kilometre already contains it.
+    the carrier ``VEHICLE_ELECTRICITY``, which no meter reads); the stored energy changes (``STORED_CHANGE``);
+    and the inverter and cell losses while charging go where the car battery stands via two fixed released-heat
+    outputs: :attr:`HeatToHeatedZoneInWatt` (``PRODUCTION`` of ``ROOM_HEAT``, read by the building as an internal
+    gain when installed in the heated zone) and :attr:`HeatLossInWatt` (a ``LOSS`` of electricity leaving the house
+    when installed in an unheated space or outdoors), with the other output 0 in every step.
+    :attr:`InverterLossInWatt` and :attr:`CellLossInWatt` keep reporting the two loss components without energy
+    ports. The discharge is modelled without loss: the car's consumption per kilometre already contains it.
 
     Components to connect to:
     (1) CarBattery controller (controller_l1_generic_ev_charge)
@@ -111,6 +120,12 @@ class CarBattery(PhysicsComponent):
     #: The cells' loss over the step, in W: the DC power into the cells minus the increase of the stored energy per
     #: second.
     CellLossInWatt = "CellLossInWatt"
+    #: The heat the car battery releases into the building's heated zone, in W: the sum of its inverter's and its
+    #: cells' loss when it stands in the heated zone, 0 elsewhere.
+    HeatToHeatedZoneInWatt = "HeatToHeatedZoneInWatt"
+    #: The heat the car battery loses out of the house, in W: the sum of its inverter's and its cells' loss when it
+    #: stands in an unheated space or outdoors, 0 in the heated zone.
+    HeatLossInWatt = "HeatLossInWatt"
 
     #: Watt hours per kilowatt hour: the configuration states the capacity in kWh, the stored energy is in Wh.
     WATT_HOURS_PER_KILOWATT_HOUR: ClassVar[float] = 1000.0
@@ -140,6 +155,8 @@ class CarBattery(PhysicsComponent):
         self.source_weight = self.battery_config.source_weight
 
         self.system_id = self.battery_config.system_id
+        #: Where the car battery stands, which decides where its charging losses go.
+        self.installation_location: InstallationLocation = self.battery_config.installation_location
 
         self.p_inv_custom = self.battery_config.p_inv_custom
 
@@ -242,7 +259,9 @@ class CarBattery(PhysicsComponent):
             energy_port=EnergyPort(EnergyRole.STORED_CHANGE, EnergyBalanceCarrier.ELECTRICITY),
         )
         # bslib is a black box that publishes the AC power, the DC power and the state of charge; the two losses are
-        # their differences, so the energy balance checks that the published flows agree with each other.
+        # their differences, so the energy balance checks that the published flows agree with each other. The two loss
+        # outputs tell which loss is which and carry no port; the two released-heat outputs below carry their sum to
+        # where the car battery stands.
         self.inverter_loss_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.InverterLossInWatt,
@@ -250,9 +269,10 @@ class CarBattery(PhysicsComponent):
             unit=Units.WATT,
             output_description=(
                 "The inverter's loss over the step, in W: the AC charging power minus the DC charging power. The "
-                "discharge is modelled without loss, so it is zero while the battery discharges."
+                "discharge is modelled without loss, so it is zero while the battery discharges. Its energy leaves "
+                f"the car battery through {self.HeatToHeatedZoneInWatt} or {self.HeatLossInWatt}, which carry the "
+                "sum of the losses."
             ),
-            energy_port=EnergyPort(EnergyRole.LOSS, EnergyBalanceCarrier.ELECTRICITY),
         )
         self.cell_loss_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -261,7 +281,34 @@ class CarBattery(PhysicsComponent):
             unit=Units.WATT,
             output_description=(
                 "The cells' loss over the step, in W: the DC power into the cells minus the increase of the stored "
-                "energy divided by the step's duration."
+                f"energy divided by the step's duration. Its energy leaves the car battery through "
+                f"{self.HeatToHeatedZoneInWatt} or {self.HeatLossInWatt}, which carry the sum of the losses."
+            ),
+        )
+        losses = (
+            f"The car battery's losses, in W: its {self.InverterLossInWatt} and its {self.CellLossInWatt}, "
+            "which end as heat where it stands."
+        )
+        self.heat_to_heated_zone_channel: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.HeatToHeatedZoneInWatt,
+            load_type=LoadTypes.HEATING,
+            unit=Units.WATT,
+            output_description=(
+                f"{losses} It carries the number when the car battery stands in the heated zone, where the heat "
+                "enters the building as an internal gain (PRODUCTION of ROOM_HEAT, read by the building), and is 0 "
+                "in every step elsewhere."
+            ),
+            energy_port=EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE,
+        )
+        self.heat_loss_channel: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.HeatLossInWatt,
+            load_type=LoadTypes.HEATING,
+            unit=Units.WATT,
+            output_description=(
+                f"{losses} It carries the number when the car battery stands in an unheated space or outdoors, "
+                "where the heat leaves the house (a LOSS of electricity), and is 0 in every step in the heated zone."
             ),
             energy_port=EnergyPort(EnergyRole.LOSS, EnergyBalanceCarrier.ELECTRICITY),
         )
@@ -329,7 +376,8 @@ class CarBattery(PhysicsComponent):
             stsv: Single-time-step values container used to read inputs and write
                 outputs (AcBatteryChargingPower, DcBatteryChargingPower,
                 StateOfCharge, StateOfChargeAtStartOfStep, AcBatteryDischargingPower,
-                StoredEnergyIncreaseInWattHour, InverterLossInWatt, CellLossInWatt).
+                StoredEnergyIncreaseInWattHour, InverterLossInWatt, CellLossInWatt,
+                HeatToHeatedZoneInWatt, HeatLossInWatt).
             force_convergence: Unused by this component.
         """
         # Parameters
@@ -380,6 +428,11 @@ class CarBattery(PhysicsComponent):
         )
         stsv.set_output_value(self.inverter_loss_channel, inverter_loss_in_watt)
         stsv.set_output_value(self.cell_loss_channel, cell_loss_in_watt)
+        heat_to_heated_zone_in_watt, heat_loss_in_watt = Battery.released_heat_in_watt(
+            self.installation_location, inverter_loss_in_watt + cell_loss_in_watt
+        )
+        stsv.set_output_value(self.heat_to_heated_zone_channel, heat_to_heated_zone_in_watt)
+        stsv.set_output_value(self.heat_loss_channel, heat_loss_in_watt)
 
         # write values to state
         self.state.soc = soc

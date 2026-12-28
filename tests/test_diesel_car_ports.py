@@ -27,7 +27,7 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests.test_energy_balance_cooling_subsystem import summed_flows
-from tests.test_energy_balance_mobility_sankey import DrivingStub, DrivingStubConfig, node_residuals
+from tests.test_energy_balance_mobility_sankey import DrivingStub, DrivingStubConfig, HeatedRoomStub, HeatedRoomStubConfig, node_residuals
 
 
 @pytest.mark.base
@@ -135,7 +135,11 @@ def test_simulator_run_with_diesel_car_closes_balance_and_writes_mobility_sankey
 
 @pytest.mark.base
 def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_electricity_meter(tmp_path: Path) -> None:
-    """A run with an electric car, whose charge a meter reads, and a diesel car, whose fuel none has to, closes."""
+    """A run with an electric car, whose charge a meter reads, and a diesel car, whose fuel none has to, closes.
+
+    The electric car stands in the heated zone, so the room takes its battery's charging losses; the view shows the
+    room with that one link.
+    """
     params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     params.post_processing_options = [PostProcessingOptions.EXPORT_ENERGY_BALANCE]
     params.result_directory = str(tmp_path / "results")
@@ -150,7 +154,9 @@ def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_elect
         sim.declare_setup_kind(SetupKind.RESIDENTIAL)
         driving = DrivingStub(params, DrivingStubConfig(component_id=ComponentID("CarDriving")))
         ev_car = Car(params, CarConfig.preset_electric("ElectricCar"))
-        car_battery = CarBattery(params, CarBatteryConfig.preset_standard("CarBattery"))
+        car_battery_config = CarBatteryConfig.preset_standard("CarBattery")
+        car_battery_config.installation_location = lt.InstallationLocation.HEATED_ZONE
+        car_battery = CarBattery(params, car_battery_config)
         controller = L1Controller(
             params,
             ChargingStationConfig.for_charging_station_set(
@@ -179,8 +185,10 @@ def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_elect
         )
         meter.connect_with_dynamic_connections_list(meter.get_dynamic_default_connections(car_battery))
         diesel_car.connect_input(Car.DrivenDistanceInMeter, driving.component_name, "DrivenDistanceInMeter")
+        room = HeatedRoomStub(params, HeatedRoomStubConfig(component_id=ComponentID("Building")))
+        room.connect_input(HeatedRoomStub.HeatInWatt, car_battery.component_name, CarBattery.HeatToHeatedZoneInWatt)
 
-        for component in (driving, ev_car, controller, car_battery, meter, diesel_car):
+        for component in (driving, ev_car, controller, car_battery, meter, diesel_car, room):
             sim.add_component(component)
         sim.run_all_timesteps()
 
@@ -189,7 +197,15 @@ def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_elect
     assert balance_report["verdict"] == "closes"
     assert not balance_report["undeclared"]
     assert not balance_report["unmetered"]["ports"]
+    assert not balance_report["unlinked"]
     assert balance_report["unmetered"]["enforced"] is True
+    totals = {
+        component["component"]: {port["output"]: port["total_kwh"] for port in component["ports"]}
+        for component in balance_report["components"]
+    }
+    released_in_kwh = totals["CarBattery"][CarBattery.HeatToHeatedZoneInWatt]
+    assert released_in_kwh > 0.0 and totals["CarBattery"][CarBattery.HeatLossInWatt] == 0.0
+    assert totals["Building"][HeatedRoomStub.HeatInWatt] == released_in_kwh
     (meter_entry,) = balance_report["meters"]
     assert meter_entry["verdict"] == "agrees" and meter_entry["enforced"] is True
 
@@ -206,5 +222,8 @@ def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_elect
         ("vehicle_diesel", "diesel supply", "DieselCar"),
         ("driving", "DieselCar", "driving"),
     } <= edges
-    for name, residual in node_residuals(mobility).items():
+    assert [edge for edge in edges if "Building" in edge] == [("room_heat", "CarBattery", "Building")]
+    residuals = node_residuals(mobility)
+    assert residuals.pop("Building") == pytest.approx(released_in_kwh, rel=1e-9)
+    for name, residual in residuals.items():
         assert abs(residual) <= 1e-9, f"{name} residual {residual} kWh"

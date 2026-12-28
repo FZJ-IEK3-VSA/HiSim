@@ -271,7 +271,8 @@ class GroundTruth:
     )
     #: The outputs behind the charts of the whole system.
     OVERVIEW_OUTPUTS: ClassVar[Tuple[str, ...]] = (
-        Building.TemperatureIndoorAir, Building.TemperatureInternalSurface, Building.SetHeatingTemperatureOfStepInCelsius, RoomThermostat.SetHeatingTemperatureInCelsius,
+        Building.TemperatureIndoorAir, Building.TemperatureInternalSurface, Building.RoomsHaveACoolingDevice,
+        Building.SetHeatingTemperatureOfStepInCelsius, RoomThermostat.SetHeatingTemperatureInCelsius,
         Weather.TemperatureOutside, HeatingCurveController.HeatingSeason,
         MoreAdvancedHeatPumpHPLib.COP, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerTotal,
         MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW,

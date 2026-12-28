@@ -42,6 +42,7 @@ class House:
     SURFACE = f"Building - {Building.TemperatureInternalSurface} [Temperature - °C]"
     OUTDOOR = f"Weather - {Weather.TemperatureOutside} [Temperature - °C]"
     SEASON = f"HeatingCurveController - {HeatingCurveController.HeatingSeason} [Any - binary]"
+    HAS_COOLING_DEVICE = f"Building - {Building.RoomsHaveACoolingDevice} [Any - binary]"
     COOLING = f"AirConditioner - {AirConditioner.HeatDrawnForCoolingInWatt} [Cooling - W]"
 
     OPERATIVE_IN_CELSIUS = (17.0, 17.0, 19.0, 19.0, 19.0, 20.5, 22.5, 22.5, 22.5, 26.5, 27.5, 28.5)
@@ -67,7 +68,8 @@ class House:
         operative = np.tile(cls.OPERATIVE_IN_CELSIUS, 4)
         index = pd.date_range("2021-04-01", periods=len(operative), freq="2h")
         season = np.where(index.day <= 2, 1.0, 0.0)
-        return pd.DataFrame({cls.AIR: operative + 0.7, cls.SURFACE: operative - 0.3, cls.OUTDOOR: 15.0, cls.SEASON: season}, index=index)
+        columns = {cls.AIR: operative + 0.7, cls.SURFACE: operative - 0.3, cls.OUTDOOR: 15.0, cls.SEASON: season, cls.HAS_COOLING_DEVICE: 0.0}
+        return pd.DataFrame(columns, index=index)
 
     @classmethod
     def temperatures(cls, results: pd.DataFrame) -> RoomTemperatures:
@@ -147,7 +149,8 @@ def test_the_running_mean_comes_from_the_means_of_the_days_and_bounds_the_areas(
     """
     index = pd.date_range("2021-04-01", periods=60, freq="2h")
     outdoor = np.repeat([2.0, 22.0, 22.0, 22.0, 22.0], 12) + np.tile([-9.0, 9.0], 30)
-    house = House.temperatures(pd.DataFrame({House.AIR: 21.0, House.SURFACE: 21.0, House.OUTDOOR: outdoor, House.SEASON: 0.0}, index=index))
+    columns = {House.AIR: 21.0, House.SURFACE: 21.0, House.OUTDOOR: outdoor, House.SEASON: 0.0, House.HAS_COOLING_DEVICE: 0.0}
+    house = House.temperatures(pd.DataFrame(columns, index=index))
     np.testing.assert_allclose(house.running_mean_in_celsius, np.repeat([2.0, 2.0, 6.0, 9.2, 11.76], 12))
     panel = list(draw_en16798_comfort(house).axes)[0]
     assert panel.get_title() == "Outside the heating season, no cooling:\n100 % of 24 rated hours in category I or II"
@@ -169,6 +172,12 @@ def test_each_season_has_its_own_limits() -> None:
     assert House.hours(cooled)[1] == House.HOURS_WITHOUT_COOLING
     cooled.iloc[-1, cooled.columns.get_loc(House.COOLING)] = 500.0
     assert House.hours(cooled) == [House.HOURS_HEATING, House.HOURS_COOLED]
+
+
+def test_a_cooling_device_that_never_runs_makes_a_cooled_house() -> None:
+    """The limits follow what is installed, so an air conditioner that stays off does not bring the milder ones."""
+    idle = House.results().assign(**{House.HAS_COOLING_DEVICE: 1.0, House.COOLING: 0.0})
+    assert House.hours(idle) == [House.HOURS_HEATING, House.HOURS_COOLED]
 
 
 @pytest.mark.parametrize(
@@ -205,7 +214,7 @@ def test_cooling_in_another_unit_counts_and_one_that_is_no_power_is_an_error() -
 def test_the_hours_do_not_depend_on_the_length_of_the_steps(step: str, days: int) -> None:
     """Four days are 96 hours at every step, also at one longer than an hour, and a single step of a day is 24 hours."""
     index = pd.date_range("2021-04-01", periods=int(pd.Timedelta(days=days) / pd.Timedelta(step)), freq=step)
-    results = pd.DataFrame({House.AIR: 22.0, House.SURFACE: 22.0, House.OUTDOOR: 15.0, House.SEASON: 1.0}, index=index)
+    results = pd.DataFrame({House.AIR: 22.0, House.SURFACE: 22.0, House.OUTDOOR: 15.0, House.SEASON: 1.0, House.HAS_COOLING_DEVICE: 0.0}, index=index)
     assert House.hours(results) == [[0.0, 0.0, 0.0, 24.0 * days, 0.0, 0.0, 0.0, 0.0]]
 
 
@@ -290,10 +299,15 @@ def test_a_value_that_is_not_finite_is_an_error(tmp_path: Path, fault: Tuple[str
         render_en16798_comfort(House.context(results, tmp_path))
 
 
-def test_a_building_without_surface_temperature_is_an_error(tmp_path: Path) -> None:
-    """Every building publishes it, so a missing one is a fault and no reason to leave the chart out."""
-    with pytest.raises(ValueError, match="'Building' publishes no TemperatureInternalSurface"):
-        render_en16798_comfort(House.context(House.results().drop(columns=[House.SURFACE]), tmp_path))
+@pytest.mark.parametrize(
+    "column, message",
+    [(House.SURFACE, "'Building' publishes no TemperatureInternalSurface"), (House.HAS_COOLING_DEVICE, "'Building' does not publish RoomsHaveACoolingDevice")],
+    ids=["surface", "cooling_device"],
+)
+def test_a_building_without_a_column_that_every_one_publishes_is_an_error(tmp_path: Path, column: str, message: str) -> None:
+    """A missing column is a fault and no reason to leave the chart out."""
+    with pytest.raises(ValueError, match=message):
+        render_en16798_comfort(House.context(House.results().drop(columns=[column]), tmp_path))
 
 
 def test_the_image_auditor_knows_every_column_of_the_chart() -> None:

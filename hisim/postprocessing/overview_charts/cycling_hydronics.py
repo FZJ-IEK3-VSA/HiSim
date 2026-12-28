@@ -45,6 +45,65 @@ CHART_STEM: Final[str] = "overview_08_cycling_hydronics_battery"
 
 
 @dataclass(frozen=True)
+class CompressorSteps:
+    """What a heat pump publishes about its compressor, step by step.
+
+    Attributes:
+        on_off_state: The operating mode, with the values :class:`CompressorRunningTime` names.
+        counter_on_off: The starts counted so far.
+        space_heating_ratio: The share of the step in which it heats or cools the rooms' circuit at full output, from 0 to 1.
+        heating_share: The share of the step in which the compressor heats, from 0 to 1.
+    """
+
+    on_off_state: np.ndarray
+    counter_on_off: np.ndarray
+    space_heating_ratio: np.ndarray
+    heating_share: np.ndarray
+
+    @staticmethod
+    def names_of_heat_pumps(context: OverviewChartContext) -> List[str]:
+        """Return the names of the heat pumps that publish their operating mode."""
+        return [parse_column_name(column).component_name for column in find_columns(context.results, field_names=("OnOffStateHeatpump",))]
+
+    @classmethod
+    def from_context(cls, context: OverviewChartContext, name: str) -> "CompressorSteps":
+        """Read the steps of one heat pump.
+
+        Args:
+            context: The results of the run.
+            name: The name of the heat pump.
+
+        Returns:
+            The steps.
+
+        Raises:
+            ValueError: If a value is not finite, or if the heat pump lacks an output that tells how long it runs.
+        """
+        outputs = ("OnOffStateHeatpump", "CounterOnOff", "ThermalOutputPowerSH", "ActualPartLoadRatioSh", "ThermalPowerAtMinimumLoadSpaceHeatingInWatt")
+        found = {field: first_series(context.results, field_names=(field,), component_names=(name,)) for field in outputs}
+        # A heat pump that heats no hot water does not publish this ratio.
+        hot_water_ratio = first_series(context.results, field_names=("ActualPartLoadRatioDhw",), component_names=(name,))
+        refuse_not_finite({**found, "ActualPartLoadRatioDhw": hot_water_ratio})
+        values = {field: series.to_numpy(dtype=float) for field, series in found.items() if series is not None}
+        missing = [field for field in outputs if field not in values]
+        if missing:
+            raise ValueError(f"The heat pump {name!r} publishes no {', '.join(missing)}.")
+        heating_share = CompressorRunningTime.share_of_each_step(
+            on_off_state=values["OnOffStateHeatpump"],
+            space_heating_thermal_power_in_watt=values["ThermalOutputPowerSH"],
+            space_heating_ratio=values["ActualPartLoadRatioSh"],
+            hot_water_ratio=None if hot_water_ratio is None else hot_water_ratio.to_numpy(dtype=float),
+            minimum_output_in_watt=values["ThermalPowerAtMinimumLoadSpaceHeatingInWatt"],
+        )
+        return cls(
+            on_off_state=values["OnOffStateHeatpump"],
+            counter_on_off=values["CounterOnOff"],
+            space_heating_ratio=values["ActualPartLoadRatioSh"],
+            heating_share=heating_share,
+        )
+
+
+@dataclass(frozen=True)
 class CompressorPanel:
     """How long the compressors of the heat pumps run from each start to the stop.
 
@@ -72,7 +131,7 @@ class CompressorPanel:
             ValueError: If a value is not finite, if a part-load ratio is not from 0 to 1, or if a heat pump lacks an
                 output that tells how long it runs.
         """
-        heat_pumps = [parse_column_name(column).component_name for column in find_columns(context.results, field_names=("OnOffStateHeatpump",))]
+        heat_pumps = CompressorSteps.names_of_heat_pumps(context)
         if not heat_pumps:
             return None, "no heat pump that publishes its operating mode"
         of_each = [cls.runs_of(context, name) for name in heat_pumps]
@@ -99,26 +158,11 @@ class CompressorPanel:
             ValueError: If a value is not finite, if a part-load ratio is not from 0 to 1, or if the heat pump lacks an
                 output that tells how long it runs.
         """
-        outputs = ("OnOffStateHeatpump", "CounterOnOff", "ThermalOutputPowerSH", "ActualPartLoadRatioSh", "ThermalPowerAtMinimumLoadSpaceHeatingInWatt")
-        found = {field: first_series(context.results, field_names=(field,), component_names=(name,)) for field in outputs}
-        # A heat pump that heats no hot water does not publish this ratio.
-        hot_water_ratio = first_series(context.results, field_names=("ActualPartLoadRatioDhw",), component_names=(name,))
-        refuse_not_finite({**found, "ActualPartLoadRatioDhw": hot_water_ratio})
-        values = {field: series.to_numpy(dtype=float) for field, series in found.items() if series is not None}
-        missing = [field for field in outputs if field not in values]
-        if missing:
-            raise ValueError(f"The heat pump {name!r} publishes no {', '.join(missing)}.")
-        shares = CompressorRunningTime.share_of_each_step(
-            on_off_state=values["OnOffStateHeatpump"],
-            space_heating_thermal_power_in_watt=values["ThermalOutputPowerSH"],
-            space_heating_ratio=values["ActualPartLoadRatioSh"],
-            hot_water_ratio=None if hot_water_ratio is None else hot_water_ratio.to_numpy(dtype=float),
-            minimum_output_in_watt=values["ThermalPowerAtMinimumLoadSpaceHeatingInWatt"],
-        )
+        steps = CompressorSteps.from_context(context, name)
         return CompressorRunningTime.heating_runs(
-            on_off_state=values["OnOffStateHeatpump"],
-            counter_on_off=values["CounterOnOff"],
-            running_minutes=shares * context.timestep_in_seconds / 60.0,
+            on_off_state=steps.on_off_state,
+            counter_on_off=steps.counter_on_off,
+            running_minutes=steps.heating_share * context.timestep_in_seconds / 60.0,
         )
 
     @property

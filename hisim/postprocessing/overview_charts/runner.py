@@ -24,6 +24,7 @@ from hisim.postprocessing.overview_charts import (
     en16798_comfort,
     hp_operating_map,
     monthly_ridgeline,
+    state_timeline,
     sync_carpets,
     worst_case_zooms,
 )
@@ -61,6 +62,7 @@ CHART_REGISTRY: Final[Tuple[ChartSpec, ...]] = (
     ChartSpec(worst_case_zooms.CHART_ID, worst_case_zooms.CHART_STEM, worst_case_zooms.render_worst_case_zooms),
     ChartSpec(cycling_hydronics.CHART_ID, cycling_hydronics.CHART_STEM, cycling_hydronics.render_cycling_hydronics),
     ChartSpec(en16798_comfort.CHART_ID, en16798_comfort.CHART_STEM, en16798_comfort.render_en16798_comfort),
+    ChartSpec(state_timeline.CHART_ID, state_timeline.CHART_STEM, state_timeline.render_state_timeline),
 )
 
 

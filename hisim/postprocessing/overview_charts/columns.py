@@ -400,6 +400,14 @@ def get_battery_soc_in_percent(df: pd.DataFrame) -> Optional[pd.Series]:
     return soc * percent_per_unit[unit]
 
 
+class EnergyManagerRaiseOutputs:
+    """The names of the outputs with which the energy manager raises a set temperature, in K above the one without surplus."""
+
+    SPACE_HEATING_STORAGE: ClassVar[str] = "SpaceHeatingWaterStorageTemperatureModifier"
+    HOT_WATER_STORAGE: ClassVar[str] = "DomesticHotWaterStorageTemperatureModifier"
+    ROOMS: ClassVar[str] = "BuildingTemperatureModifierInKelvin"
+
+
 def get_ems_temp_shift_in_kelvin(df: pd.DataFrame) -> Optional[pd.Series]:
     """Return by how much the energy manager raises the storages' set temperature, in K.
 
@@ -409,7 +417,7 @@ def get_ems_temp_shift_in_kelvin(df: pd.DataFrame) -> Optional[pd.Series]:
     """
     raises = [
         raise_in_kelvin
-        for field_name in ("SpaceHeatingWaterStorageTemperatureModifier", "DomesticHotWaterStorageTemperatureModifier")
+        for field_name in (EnergyManagerRaiseOutputs.SPACE_HEATING_STORAGE, EnergyManagerRaiseOutputs.HOT_WATER_STORAGE)
         if (raise_in_kelvin := first_series(df, field_names=(field_name,), units=("°C",))) is not None
     ]
     return functools.reduce(np.maximum, raises) if raises else None

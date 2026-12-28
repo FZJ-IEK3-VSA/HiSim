@@ -33,7 +33,10 @@ class CompressorRunningTime:
     runs at the full output for the part-load ratio's share of the step.
     """
 
-    #: The values of ``OnOffStateHeatpump`` in a step of space heating and in one of hot water.
+    #: The values of ``OnOffStateHeatpump``: cooling, off, space heating and hot water. A long step of hot water can cool
+    #: in the rest of its time.
+    COOLING_STATE: ClassVar[int] = -1
+    OFF_STATE: ClassVar[int] = 0
     SPACE_HEATING_STATE: ClassVar[int] = 1
     HOT_WATER_STATE: ClassVar[int] = 2
 

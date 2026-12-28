@@ -491,7 +491,7 @@
             },
             "sunk_cost_written_off_in_euro": {"$ref": "#/$defs/band"},
             "levelized_cost_of_heat_in_euro_per_kwh": {
-              "description": "Levelized cost of heat (LCOH): annualized NPV of heat costs only (heat subjects, heating fuels, and the heating devices' proportional share of the net electricity bill after PV self-consumption and electricity standing charge) divided by annual delivered heat. Null when delivered heat is zero, port attribution is unavailable/incomplete, or an unpriced heat subject is bought.",
+              "description": "Levelized cost of heat (LCOH): annualized NPV of heat costs only (heat subjects, heating fuels, and the heating devices' proportional share of the net electricity bill after PV self-consumption and electricity standing charge; a device that also cools or produces electricity counts with the share of heat in its useful output) divided by the annual heat: the one the setup declares, else the heat delivered to the rooms and the taps. Null when there is no annual heat, the run has no port record, nothing in the house makes heat, or an unpriced heat subject is bought. A meter that read another amount of energy than the components declare on their ports fails the cost run, so no document is written.",
               "$ref": "#/$defs/investmentDependentBand"
             }
           }

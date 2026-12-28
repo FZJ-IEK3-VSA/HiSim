@@ -18,7 +18,7 @@ import pandas as pd
 
 from hisim import loadtypes as lt
 from hisim.contracts.cost_facts import CostRelevance
-from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoopChannel, FluidLoopPortSetRecord, MeteredExchange, StatisticTag
+from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoopChannel, FluidLoopEnd, FluidLoopPortSetRecord, MeteredExchange, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry, KpiSource
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import FigureFormat, SimulationParameters
@@ -113,6 +113,21 @@ class ComponentRunRecord:
     balance_port_sets: Tuple[FluidLoopPortSetRecord, ...] = ()
     kpi_entries: Optional[Tuple[KpiEntry, ...]] = None
     kpi_source: Optional[KpiSource] = None
+
+    @staticmethod
+    def port_sets_of(component: Any) -> Tuple[FluidLoopEnd, ...]:
+        """Return every fluid-loop port set a component declares, also those the energy balance does not book.
+
+        The build reads them from the live component, the evaluation after the run from its record. For example, a
+        buffer between a boiler and a distribution system has two, ``generator`` and ``distribution``.
+
+        Args:
+            component: The record of a component, or the component itself, whose ``port_sets`` is a method.
+
+        Returns:
+            The port sets.
+        """
+        return component.port_sets if isinstance(component, ComponentRunRecord) else tuple(component.port_sets())
 
     @property
     def building_label(self) -> str:

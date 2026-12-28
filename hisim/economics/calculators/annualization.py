@@ -10,11 +10,13 @@ over a quarter year becomes 480 kWh/a. The energy bills of `calculators/energy.p
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import ClassVar, Optional
 
 from hisim import log
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.database import CostDataError
 from hisim.economics.facts import BillingDeterminants
 
 
@@ -26,6 +28,37 @@ class AnnualizationConstants:
 
     #: Lower bound the subsidy call site clamps the fraction to before dividing (see module docstring).
     ZERO_GUARD = 1e-9
+
+
+class PricedPeriod:
+    """How long a run with lifecycle costs may simulate: one year at most, a leap year included.
+
+    The limit counts days, not calendar years. The cost model takes 365 days as a full year and books a run of 366 days
+    as one year too, without scaling it down.
+    """
+
+    _LONGEST: ClassVar[timedelta] = timedelta(days=366)
+
+    @classmethod
+    def require(cls, duration: timedelta) -> None:
+        """Refuse a run longer than a year.
+
+        The cost model takes the energy of the run as the energy of one year and scales a shorter run up to it. It has
+        no rule for a second simulated year. For example, 730 days are refused, 366 days are not. ``SimulationParameters``
+        refuses every window beyond one calendar year, so only a caller with parameters of its own gets here with more.
+
+        Args:
+            duration: The time the run simulates.
+
+        Raises:
+            CostDataError: If the run simulates more than 366 days.
+        """
+        if duration > cls._LONGEST:
+            # 15 digits, because a run one second over the limit must not read as "366 days".
+            raise CostDataError(
+                f"The run simulates {duration / timedelta(days=1):.15g} days and asks for lifecycle costs, which are computed from the energy of "
+                f"one year ({cls._LONGEST.days} days at most). Shorten the simulated time to one calendar year at most."
+            )
 
 
 class SimulatedEnergyRecords:

@@ -769,7 +769,10 @@ class CashFlowEntry:
     `amount_in_euro` is a band (an `UncertainValue` with minimum, best estimate and maximum slots, one per evaluation
     world) in nominal euros of the entry's year: escalated, not discounted. Cost is positive, revenue and subsidy
     negative. `year` is used for discounting, `category` for perspective filters, `subject` and `subject_kind` for
-    per-component pivots, `payer` for the actor split, and `provenance_ids` for `explain`. The dataclass is
+    per-component pivots, `payer` for the actor split, and `provenance_ids` for `explain`. `heat_cost_share` is the
+    share of the amount, 0 to 1, that the levelized cost of heat counts, e.g. 0.667 for the electricity bill of a house
+    whose heat pump takes two thirds of it; None on a timeline the aggregation has not marked yet
+    (`calculators.heat_cost.HeatCostBasis.marked`) and when the shares are unknown. The dataclass is
     frozen; `with_payer` and `scaled` return copies.
     """
 
@@ -781,6 +784,7 @@ class CashFlowEntry:
     payer: Actor = Actor.SYSTEM
     subsidy_scheme_id: Optional[str] = None
     provenance_ids: Tuple[int, ...] = ()
+    heat_cost_share: Optional[float] = None
 
     def with_payer(self, payer: Actor) -> "CashFlowEntry":
         """Return a copy assigned to another payer.

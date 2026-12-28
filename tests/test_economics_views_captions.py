@@ -35,7 +35,7 @@ from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
 from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.calculators.heat_cost import HeatCostBasis
+from hisim.economics.calculators.heat_cost import HeatCostBasis, StageHeatAttribution
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.reporting.assembly import _one_assumption_text
@@ -94,9 +94,7 @@ def make_result(
         parameters=parameters,
         heat=HeatCostBasis(
             annual_heat_demand_in_kwh=heat_demand,
-            subject_weights_by_year=({"HeatPump": 1.0},) * (horizon + 1),
-            carrier_shares_by_year=({"NATURAL_GAS": 1.0, "ELECTRICITY": 0.0},) * (horizon + 1),
-            fallback_subject_weights={"HeatPump": 1.0},
+            stages=(StageHeatAttribution(subject_weights={"GasBoiler": 1.0}, carrier_shares={"NATURAL_GAS": 1.0, "ELECTRICITY": 0.0}),),
         ),
     )
     return LifecycleCostResult(
@@ -113,9 +111,8 @@ def make_result(
         monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
         heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
         levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-        heat_cost_subjects=aggregation.heat_cost_subjects,
         heat_subjects=aggregation.heat_subjects,
-        timeline=timeline,
+        timeline=aggregation.timeline,
         lifecycle_co2_result=LifecycleCo2Result(),
         scope_payer=aggregation.scope_payer,
     )
@@ -124,8 +121,8 @@ def make_result(
 class TestLevelizedHeatCostDerivation:
     """Q26 F6: the heat-cost KPI as a division a reader can redo, or a refusal."""
 
-    def heated_result(self, demand: float = 15000.0) -> LifecycleCostResult:
-        """Twenty years of gas, a heat carrier, priced per kWh of heat exactly as the engine does it.
+    def heated_result(self, demand: float = 15000.0, further_entries=()) -> LifecycleCostResult:
+        """Twenty years of gas, a heat carrier, and `further_entries`, priced per kWh of heat exactly as the engine does it.
 
         The heat demand goes into `aggregate_timeline`, so the published figure is the engine's
         own quotient and the reconciliation below is a real check rather than a restatement of a
@@ -136,7 +133,8 @@ class TestLevelizedHeatCostDerivation:
             [
                 entry(year, 1000.0, CostCategory.ENERGY_WORKING, subject="NATURAL_GAS", subject_kind=SubjectKind.CARRIER)
                 for year in range(1, 21)
-            ],
+            ]
+            + list(further_entries),
             heat_demand=demand,
         )
         result.assumptions = EconomicAssumptions(annual_heat_demand_in_kwh=demand)
@@ -171,19 +169,15 @@ class TestLevelizedHeatCostDerivation:
 
     def test_the_attribution_set_is_stated_truthfully(self):
         """The heat costs the numerator counts: the gas, not a photovoltaic array the perspective also books."""
-        result = self.heated_result()
-        result.timeline.extend(
-            [entry(0, 9000.0, CostCategory.INVESTMENT, subject="PhotovoltaicSystem")]
-        )
+        result = self.heated_result(further_entries=[entry(0, 9000.0, CostCategory.INVESTMENT, subject="PhotovoltaicSystem")])
         derivation = views.levelized_heat_cost_derivation(result)
         assert derivation is not None
         assert derivation.attributed_subjects == ("NATURAL_GAS",)
 
-    def test_a_result_without_a_heat_cost_numerator_publishes_no_derivation(self):
-        """A stored result from before the heat-only rule divided the whole NPV; it is not explained as heat costs."""
-        result = self.heated_result()
-        result.heat_cost_npv_in_euro = None
-        assert views.levelized_heat_cost_derivation(result) is None
+    def test_a_result_cannot_state_the_figure_without_its_heat_costs(self):
+        """A levelized cost of heat nobody can explain is refused where the result is made, not left out of the report."""
+        with pytest.raises(ValueError, match="not its heat costs"):
+            dataclasses.replace(self.heated_result(), heat_cost_npv_in_euro=None)
 
     def test_a_run_without_a_heat_demand_publishes_no_derivation(self):
         """No KPI, no caption: the section stays silent rather than inventing a denominator."""

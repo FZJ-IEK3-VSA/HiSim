@@ -490,11 +490,11 @@ class AirConditioner(cp.PhysicsComponent):
         )
 
         self.minimum_cooling_power_share_channel: cp.ComponentOutput = self.add_output(
-            self.component_name, self.MinimumCoolingPowerShare, LoadTypes.ANY, Units.FRACTION,
+            self.component_name, self.MinimumCoolingPowerShare, LoadTypes.COOLING, Units.FRACTION,
             output_description="The smallest share of its greatest cooling power at which the device runs without stopping.",
         )
         self.minimum_heating_power_share_channel: cp.ComponentOutput = self.add_output(
-            self.component_name, self.MinimumHeatingPowerShare, LoadTypes.ANY, Units.FRACTION,
+            self.component_name, self.MinimumHeatingPowerShare, LoadTypes.HEATING, Units.FRACTION,
             output_description="The smallest share of its greatest heating power at which the device runs without stopping; 0 for a device that only cools.",
         )
         self.part_load_command = PartLoadCommand(
@@ -597,18 +597,27 @@ class AirConditioner(cp.PhysicsComponent):
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
         """Publish the heat and the electricity of the pass, and the smallest power shares the controller decides within.
 
+        The unit refuses a share the compressor cannot hold, for example 0.3 where its smallest is 0.4, because less heat is only
+        possible by running for a part of the step.
+
         Args:
             timestep: The step.
             stsv: The values of the pass.
             force_convergence: Not read: the unit is physics and calculates in a forced pass as in any other.
 
         Raises:
-            ValueError: If the controller asks for more than the unit's full power, or for a ratio outside [0, 1].
+            ValueError: If the controller asks for more than the unit's full power, for less than its smallest without being off, or for
+                a ratio outside [0, 1].
         """
         outdoor_in_celsius = stsv.get_input_value(self.t_out_channel)
         indoor_in_celsius = stsv.get_input_value(self.indoor_air_temperature_channel)
         signal = stsv.get_input_value(self.modulating_power_signal_channel)
         PartLoadRule.validated_ratio(abs(signal), self.modulating_power_signal_channel.fullname)
+        minimum_power_share = concrete(self.config.minimum_heating_power_share if signal > 0.0 else self.config.minimum_cooling_power_share)
+        if 0.0 < abs(signal) < minimum_power_share:
+            raise ValueError(
+                f"{self.modulating_power_signal_channel.fullname}: the unit runs at {minimum_power_share} of its greatest power or more, not at {signal}."
+            )
         ratio = self.part_load_command.requested_ratio(stsv)
         greatest_power_in_watt = (self.heating_curve if signal > 0.0 else self.cooling_curve).capacity_in_watt_at(outdoor_in_celsius)
         # positive while the unit heats, negative while it cools
@@ -700,9 +709,11 @@ class AirConditionerControllerConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.air_conditioner.AirConditionerController"
 
     component_id: ComponentID
-    #: Shortest time the unit runs once it has started, in seconds; 0 means no minimum.
+    #: Shortest time the unit runs once it has started, in seconds; 0 means no minimum. Not read in steps longer than
+    #: ``part_load_above_seconds``.
     minimum_runtime_s: float = field(default=1800.0, metadata={"unit": Units.SECONDS})
-    #: Shortest time the unit rests once it has stopped, in seconds; 0 means no minimum.
+    #: Shortest time the unit rests once it has stopped, in seconds; 0 means no minimum. Not read in steps longer than
+    #: ``part_load_above_seconds``.
     minimum_idle_time_s: float = field(default=900.0, metadata={"unit": Units.SECONDS})
 
     def __post_init__(self) -> None:
@@ -737,22 +748,29 @@ class AirConditionerControllerMode(str, Enum):
 class AirConditionerControllerState(NamedTuple):
     """Everything the controller remembers from one time step to the next, and everything it publishes."""
 
-    #: Whether the unit heats, cools or is off.
-    mode: AirConditionerControllerMode
     #: The share of its greatest power the unit runs at, from its smallest share to 1; 0 when off.
     power_share: float
     #: The part of the step the unit runs at that share, from 0 to 1; 1 in steps short enough for run and idle times, 0 when off.
     part_load_ratio: float
     #: The time from the start of the step in which the mode last changed to the end of this one, in seconds.
     seconds_since_change: float
-    #: The step the state was decided in; -1 before the first.
-    timestep: int
-    #: Whether :attr:`integral` belongs to heating or to cooling; off before the first step.
-    direction: AirConditionerControllerMode
-    #: The integral part of the thermostat law the next step works with, dimensionless.
+    #: The integral part of the thermostat law the next step works with, dimensionless. It belongs to :attr:`direction`.
     integral: float
-    #: The memory of the solver that finds the power share within a step.
+    #: The memory of the solver that finds the power share within a step. Its ``timestep`` is the step the state was decided in, its
+    #: ``active_mode`` the direction the season asked for.
     solver: PiValveSecantMemory
+
+    @property
+    def direction(self) -> AirConditionerControllerMode:
+        """Return whether the season asked for heating or for cooling; off before the first step."""
+        if self.solver.active_mode == 0:
+            return AirConditionerControllerMode.OFF
+        return AirConditionerControllerMode.HEATING if self.solver.active_mode > 0 else AirConditionerControllerMode.COOLING
+
+    @property
+    def mode(self) -> AirConditionerControllerMode:
+        """Return whether the unit heats, cools or is off."""
+        return self.direction if self.power_share > 0.0 else AirConditionerControllerMode.OFF
 
 
 class AirConditionerController(ExplicitStateController[AirConditionerControllerState], cp.L1ControllerComponent):
@@ -765,11 +783,13 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
     inside it.
 
     A unit cannot run below its smallest power share. In steps of up to ``part_load_above_seconds`` it therefore starts and stops
-    (:meth:`next_power_share`). In longer steps, which are about as long as its run and idle times, it runs at the smallest share
-    for a part of the step.
+    (:meth:`next_power_share`). Longer steps are about as long as its run and idle times. There it gives the demand on average: a
+    demand of at least the smallest share for the whole step, a lower one with the smallest share for a part of the step.
 
-    The first pass of a step still reads the air of the step before, so it repeats what the unit did then. From the second pass on
-    the solver looks for the share at which the room, cooled with it, asks for the same share.
+    The first pass of a step still reads the air of the step before, so it repeats what the unit did then; only a unit that ran the
+    other way before a change of the season is off at once. From the second pass on the solver looks for the share at which the room,
+    heated or cooled with it, asks for the same share. There always is a second pass, because :attr:`SecondsSinceLastChange` changes
+    with every step.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -787,6 +807,7 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
     # Outputs
     ModulatingPowerSignal: ClassVar[str] = "ModulatingPowerSignal"
     RequestedPartLoadRatio: ClassVar[str] = "RequestedPartLoadRatio"
+    SecondsSinceLastChange: ClassVar[str] = "SecondsSinceLastChange"
 
     def __init__(
         self,
@@ -813,10 +834,10 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
         self.effective_set_heating_temperature_channel = temperature_input(self.EffectiveSetHeatingTemperatureInCelsius)
         self.effective_set_cooling_temperature_channel = temperature_input(self.EffectiveSetCoolingTemperatureInCelsius)
         self.minimum_cooling_power_share_channel = self.add_input(
-            self.component_name, self.MinimumCoolingPowerShare, LoadTypes.ANY, Units.FRACTION, True
+            self.component_name, self.MinimumCoolingPowerShare, LoadTypes.COOLING, Units.FRACTION, True
         )
         self.minimum_heating_power_share_channel = self.add_input(
-            self.component_name, self.MinimumHeatingPowerShare, LoadTypes.ANY, Units.FRACTION, True
+            self.component_name, self.MinimumHeatingPowerShare, LoadTypes.HEATING, Units.FRACTION, True
         )
         self.heating_season_channel = self.add_input(
             self.component_name, self.HeatingSeason, LoadTypes.ANY, Units.BINARY, True
@@ -831,6 +852,13 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
         self.requested_part_load_ratio_channel = self.add_output(
             self.component_name, self.RequestedPartLoadRatio, LoadTypes.ANY, Units.FRACTION,
             output_description="The part of the step the air conditioner is to run at that share, from 0 to 1; 0 when off.",
+        )
+        self.seconds_since_last_change_channel = self.add_output(
+            self.component_name, self.SecondsSinceLastChange, LoadTypes.TIME, Units.SECONDS,
+            output_description=(
+                "How long the unit has run, or rested, at the end of the step, in s. It changes in every step, so that no step ends "
+                "after the first pass, which reads the room of the step before and decides nothing."
+            ),
         )
         self.add_default_connections(self.get_default_connections_from_building())
         self.add_default_connections(self.get_default_connections_from_air_conditioner())
@@ -876,13 +904,15 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
         Unit    Condition                                                   Power share
         ======= =========================================================== ===============================
         off     idle time over, and the demand at least the smallest share  the smallest share
+        off     started by an earlier pass of this step                     the smallest share
         off     otherwise                                                   0
         running run time over, and a demand of 0 at the smallest share      0
+        running stopped by an earlier pass of this step                     0
         running otherwise                                                   the solved one, at least the smallest
         ======= =========================================================== ===============================
 
         "Off" and "running" mean the step *before*. A change made by one pass is kept by the later ones, because the room that a
-        started unit has cooled would stop it again.
+        started unit has moved towards the set temperature would stop it again.
 
         With a smallest share of 0.35, no integral part and a cooling set temperature of 24 °C the unit starts at 23.7 °C and stops
         at 23 °C.
@@ -904,8 +934,7 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
 
     def initial_state(self) -> AirConditionerControllerState:
         """Return a unit that is off and has rested long enough to start."""
-        off = AirConditionerControllerMode.OFF
-        return AirConditionerControllerState(off, 0.0, 0.0, math.inf, -1, off, 0.0, PiValveSecantMemory())
+        return AirConditionerControllerState(0.0, 0.0, self.config.minimum_idle_time_s, 0.0, PiValveSecantMemory())
 
     def decide(
         self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: AirConditionerControllerState
@@ -919,17 +948,21 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
             timestep: The step.
             stsv: The values of the pass.
             state: The state at the end of the step before.
+
+        Raises:
+            ValueError: If the smallest power share lies outside [0, 1].
         """
         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
         air_in_celsius = stsv.get_input_value(self.indoor_air_temperature_channel)
         if is_heating_season:
             direction = AirConditionerControllerMode.HEATING
             error_in_kelvin = stsv.get_input_value(self.effective_set_heating_temperature_channel) - air_in_celsius
-            minimum_power_share = stsv.get_input_value(self.minimum_heating_power_share_channel)
+            minimum_power_share_channel = self.minimum_heating_power_share_channel
         else:
             direction = AirConditionerControllerMode.COOLING
             error_in_kelvin = air_in_celsius - stsv.get_input_value(self.effective_set_cooling_temperature_channel)
-            minimum_power_share = stsv.get_input_value(self.minimum_cooling_power_share_channel)
+            minimum_power_share_channel = self.minimum_cooling_power_share_channel
+        minimum_power_share = PartLoadRule.validated_ratio(stsv.get_input_value(minimum_power_share_channel), minimum_power_share_channel.fullname)
         solver_direction = 1 if is_heating_season else -1
         runs_part_load = self.my_simulation_parameters.runs_part_load()
         ran_the_other_way = state.mode not in (direction, AirConditionerControllerMode.OFF)
@@ -937,13 +970,14 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
         last_pass = self.state_of_last_free_pass
 
         share, ratio = 0.0, 0.0
-        solver = PiValveSecantMemory(timestep=timestep, active_mode=solver_direction)
-        # No smallest share: the unit does not work in this direction, or no pass of the run has told its share yet.
-        if minimum_power_share <= 0.0:
-            integral = 0.0
-        elif last_pass.timestep != timestep:
-            if not ran_the_other_way:
+        # Smallest share 0: the unit does not work in this direction, or no pass of the run has told its share yet.
+        if minimum_power_share == 0.0 or last_pass.solver.timestep != timestep:
+            if minimum_power_share == 0.0:
+                integral = 0.0
+            elif not ran_the_other_way:
                 share, ratio = state.power_share, state.part_load_ratio
+            # The step is noted, so the solver takes the next pass for the second one and narrows its search from the first answer on.
+            solver = PiValveSecantMemory(timestep=timestep, active_mode=solver_direction)
         else:
             raw_demand = self.thermostat.raw_target_opening(error_in_kelvin=error_in_kelvin, integral=integral)
             demand = min(1.0, max(0.0, raw_demand))
@@ -973,26 +1007,17 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
             integral = self.thermostat.next_integral(
                 integral=integral,
                 error_in_kelvin=error_in_kelvin,
-                # A unit that has to run on cools a room that asks for nothing. If the integral part stood still then and only grew
-                # after the unit stopped, the room would be too cold on average.
+                # A unit that has to run on heats or cools a room that asks for nothing. If the integral part stood still then and only
+                # grew after the unit stopped, the room would be too warm, or too cold, on average.
                 opening=max(demand, mean_share_of_the_last_pass),
                 seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
             )
-        mode = direction if share > 0.0 else AirConditionerControllerMode.OFF
-        seconds_before_step = state.seconds_since_change if mode == state.mode else 0.0
-        return AirConditionerControllerState(
-            mode=mode,
-            power_share=share,
-            part_load_ratio=ratio,
-            seconds_since_change=seconds_before_step + self.my_simulation_parameters.seconds_per_timestep,
-            timestep=timestep,
-            direction=direction,
-            integral=integral,
-            solver=solver,
-        )
+        decided = AirConditionerControllerState(share, ratio, state.seconds_since_change, integral, solver)
+        seconds_before_step = state.seconds_since_change if decided.mode == state.mode else 0.0
+        return decided._replace(seconds_since_change=seconds_before_step + self.my_simulation_parameters.seconds_per_timestep)
 
     def publish(self, *, stsv: cp.SingleTimeStepValues, state: AirConditionerControllerState) -> None:
-        """Write the signed power share and the part of the step of a state.
+        """Write the signed power share, the part of the step and the time since the last change of a state.
 
         Args:
             stsv: The values of the pass.
@@ -1000,6 +1025,7 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
         """
         stsv.set_output_value(self.operation_modulating_signal_channel, self.signed_power_share(state))
         stsv.set_output_value(self.requested_part_load_ratio_channel, state.part_load_ratio)
+        stsv.set_output_value(self.seconds_since_last_change_channel, state.seconds_since_change)
 
     @staticmethod
     def signed_power_share(state: AirConditionerControllerState) -> float:

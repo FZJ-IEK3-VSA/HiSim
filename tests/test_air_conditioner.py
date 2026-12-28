@@ -117,6 +117,15 @@ def test_a_unit_that_runs_only_at_full_power_has_no_point_at_part_load(cooling_s
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("signal", [-0.64, 0.64, -0.01])
+def test_a_unit_refuses_less_than_its_smallest_power(signal: float) -> None:
+    """Catches a controller that asks a compressor for a power it cannot hold, which would deliver heat no real unit delivers."""
+    config = Units.with_points(heating_points=[AirConditionerRatingPoint(7.0, 2500.0, 4.0)])
+    with pytest.raises(ValueError, match="ModulatingPowerSignal: the unit runs at 0.65"):
+        Units.step(config, TemperatureOutside=20.0, TemperatureIndoorAir=24.0, ModulatingPowerSignal=signal)
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("can_heat", [True, False])
 @pytest.mark.parametrize(("position", "size_in_watt"), enumerate(TypicalSplitUnits.SIZES_IN_WATT))
 def test_a_generic_unit_has_the_usual_values_of_its_size(position: int, size_in_watt: float, can_heat: bool) -> None:

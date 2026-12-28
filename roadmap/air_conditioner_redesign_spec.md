@@ -10,9 +10,9 @@ Builds on: #1862 (the thermostat controller of the radiators), the building's ch
 
 The one air conditioner of #1873 is better than the two it replaced, but three parts of its design are wrong.
 
-1. **The building has inputs named after the air conditioner.** `HeatRemovedByAirConditionerInWatt` and
-   `HeatDeliveredByAirConditionerInWatt` take exactly one unit. A second unit, a fan coil or a stove needs another pair of inputs and
-   another branch in the building. A building with several zones would need them per zone.
+1. **The building had inputs named after the air conditioner.** `HeatRemovedByAirConditionerInWatt` and
+   `HeatDeliveredByAirConditionerInWatt` took exactly one unit. A second unit, a fan coil or a stove needed another pair of inputs and
+   another branch in the building. A building with several zones would have needed them per zone. PR 1 of §7 removed them.
 2. **The controller works out how far one watt moves the air.** It compares the passes of a step, derives kelvin per watt and
    divides by it. That assumes one room whose air answers linearly to this one device. With coupled zones, or a second device that
    reacts in the same step, the quotient mixes both effects. No real thermostat knows such a number.
@@ -50,7 +50,8 @@ single maker's product for a unit that is not that product.
 
 ### 4.1 The building's channels
 
-- Two new flows in `InandOutputType`: `HEATING_OF_ROOM_AIR` and `COOLING_OF_ROOM_AIR`, both in W and never negative.
+- Two new flows in `InandOutputType`: `HEATING_OF_ROOM_AIR` and `COOLING_OF_ROOM_AIR`, both in W and never negative. An output with both
+  tags, or whose port, load type or unit does not fit its channel, is refused, and so is a negative value.
 - The building declares one dynamic channel for each, beside the one for the waste heat of devices: `EnergyPort(CONSUMPTION,
   SPACE_HEATING_HEAT)` and `EnergyPort(PRODUCTION, COOLING)`. It adds up what arrives. An empty channel is allowed.
 - The unit's outputs `HeatDeliveredInWatt` and `HeatDrawnForCoolingInWatt` carry the tags.
@@ -62,35 +63,45 @@ single maker's product for a unit that is not that product.
 
 ### 4.2 The controller
 
-It stays an `ExplicitStateController`. Its state: the mode (heating, cooling, off), the time since the last change, the published share
-and run time of the step, the integral part and the solver's memory. `RoomReaction` and everything that serves it is deleted, and so are
+It stays an `ExplicitStateController`. Its state: the published share and run time of the step, the time since the last change, the
+integral part and the solver's memory, which also holds the step and the direction. Whether the unit heats, cools or is off follows from
+the share and the direction. `RoomReaction` and everything that serves it is deleted, and so are
 the inputs `ThermalPowerDelivered`, `GreatestCoolingPowerInWatt` and `GreatestHeatingPowerInWatt`.
 
 The unit publishes its smallest power share once per direction, `MinimumCoolingPowerShare` and `MinimumHeatingPowerShare`, and 0 where it
 does not work. Without that the controller of a unit that only cools would command it all winter and count its run times, now that it no
 longer reads the greatest heating power.
 
-Each pass calculates the demand `u` from the air temperature of the pass. The integral part changes once per step. It stands still only while the
+Each pass after the first calculates the demand `u` from the air temperature of the pass. The integral part changes once per step. It stands still only while the
 unit cannot follow it: at full power in a room on the wrong side, and switched off in a room that asks for nothing. **It keeps falling while a unit
 has to run on in a room that asks for nothing.** The radiator valve closes there, so its integral part stands still, and at first the same was built
-here. The integral part then rose between two runs and hardly fell during one. The room was up to 0.2 K colder than with longer steps, and the
-house in Aachen with a 3.5 kW unit took 6 % more cooling from May to September.
+here. The integral part then rose between two runs and hardly fell during one, and the room was too cold at 60 s. Measured on 2026-12-28 in the
+house of `energy_systems/air_conditioner_household_building_sizer.composed.energy_system.yaml` with a 3.5 kW unit (`m` = 0.37) from May to September
+2021: 599.9 kWh of cooling with the valve's rule and 564.9 kWh with this one, 6 % less. At 900 s it is 562.5 kWh with either.
 
 **In steps of up to 600 s**
 
 | Unit | Condition | Power share |
 |---|---|---|
 | off | idle time over and `u >= m` | `m` |
+| off | started by an earlier pass of the step | `m` |
 | off | otherwise | 0 |
 | on | run time over and `u = 0` in the room that `m` leads to | 0 |
+| on | stopped by an earlier pass of the step | 0 |
 | on | otherwise | `u`, at least `m` |
 
 So a unit starts when the room asks for at least the smallest power it has, and stops when the room is a whole half band on the right
 side. The distance between both is the hysteresis; the separate setting `hysteresis_in_kelvin` and the ramp time disappear.
 
-**Within one step the unit changes between on and off at most once.** Starting it cools the room in the next pass, which must not switch it
-off again: that would be a run shorter than a step. The first pass of a step still reads the room of the step before, so it repeats the
-state at the start of the step and decides nothing. A forced pass repeats the last free decision, as the base class does.
+"Off" and "on" mean the step before. **Within one step the unit changes between on and off at most once.** Starting it cools the room in the next
+pass, which must not switch it off again: that would be a run shorter than a step. The first pass of a step still reads the room of the step
+before, so it repeats the state at the start of the step and decides nothing. A forced pass repeats the last free decision, as the base class
+does.
+
+**A step never ends after the first pass.** The simulator ends a step when a pass changes no output, so in a room that stands still the first
+pass would be the only one: the unit would not start when its rest is over, and the integral part would not move. The controller therefore
+publishes how long the unit has run or rested, `SecondsSinceLastChange`, which changes in every step. In the two houses of
+§6.1 every step took at least two passes without it as well, so there it costs nothing and moves no result.
 
 - *A unit at high power goes down before it stops.* That the room is cold enough at a share of 0.9 says nothing about the share `m`, so only
   a pass whose room is the answer to `m` can stop the unit. The solver leads there within the step.
@@ -109,6 +120,8 @@ The heating season decides the direction, as before. The integral part is set to
 ### 4.3 The unit
 
 - Rating points, the Carnot law, the energy ports and the refusals stay as they are.
+- The unit refuses a power share above 0 and below its smallest one. A smallest share of 0 is no smallest share: it says that the unit does
+  not work in that direction, and the configuration refuses it.
 - `SplitUnitSizes` with the Daikin table is replaced by `TypicalSplitUnits`, a table per size class of the minimum share, the nominal
   efficiency and the ratio of the efficiency at minimum to that at nominal power, each for cooling and heating, and of the nominal
   heating over the nominal cooling power. Each entry holds the median, the lowest and highest value and the number of makers.
@@ -159,7 +172,7 @@ Both houses are the ones of `roadmap/air_conditioner_spec.md` §7, with the unit
 that only cool, May to September 2021. Seville: 3.2 kW that cool and heat, the whole of 2021. `m` is the smallest share. Set temperatures: 24 °C
 for cooling and 20 °C for heating. "Start" and "stop" are the air at the beginning of the step in which the unit changes, median and the
 range of 90 % of the changes. The average air is weighted with the heat the unit moves. "Too warm" counts the hours more than 0.5 K on the wrong side while the season asks for the unit, "too cool" those
-more than 1 K on the right side while it runs.
+more than 1 K on the right side while it runs. "Passes" is the mean number of passes per step.
 
 Steps of 60 s, the controller of #1873 first and the thermostat second:
 
@@ -188,17 +201,23 @@ Longer steps, the thermostat alone, as the difference from its own 60 s:
 What this shows:
 
 - **The unit does not cool a room far below the set temperature.** It stops 0.5 to 0.8 K below it (median), and at most 5 % of the stops lie more
-  than 1.4 K below. The room is closer to the set temperature than before, which is why the unit moves 3 to 14 % less heat: the old one cooled below it on
-  average.
-- **The room is warmer before the unit starts**, because the average is now the set temperature and no longer lies below it. With `m` = 0.65 half of
-  the starts lie more than 0.6 K above it, and the hours more than 0.5 K too warm double; when heating they are four times as many, and the median
-  start is at 18.8 °C. That is the swing of a unit whose smallest power is more than the house needs, around the right average. The old
-  controller had the same swing around an average that was 1.2 K too warm. The air of the building model has no heat capacity, so 2 kW move it by more
-  than 1 K at once; a real room swings less.
+  than 1.4 K below. That is why it moves 3 to 14 % less heat: when cooling the air is 0.14 to 0.46 K warmer than before while the unit moves its heat,
+  when heating 0.16 to 0.69 K colder.
+- **Over time the room is at the set temperature on average.** In Seville, on the days of 2021 on which the unit runs, the air lies 0.01 K (`m` = 0.65)
+  and 0.05 K (`m` = 0.37) below it when cooling and 0.04 K and 0.08 K above it when heating. "Air on average" in the table lies further off,
+  because it is weighted with the heat: a cooling unit moves most of it on hot afternoons at full power, when the room is too warm all the same,
+  and a heating one with a large `m` warms the room while it runs. In a hot week the average over time is off too: the week from 5 July
+  2021 lies 0.6 K above, because the unit runs at full power 43 % of the time.
+- **The room is further on the wrong side before the unit starts**: warmer when it cools, colder when it heats, because the average is now the set
+  temperature. With `m` = 0.65 half of the starts for cooling lie more than 0.6 K above it, and the hours more than 0.5 K too warm double. When heating
+  the hours more than 0.5 K too cold are four times as many (228 → 884), and the median start is at 18.8 °C. That is the swing of a unit whose
+  smallest power is more than the house needs, around the right average. The old controller had the same swing around an average that was 1.2 K
+  too warm when heating. The air of the building model has no heat capacity, so 2 kW move it by more than 1 K at once; a real room swings less.
 - **A unit with a small `m` starts more often than before.** Start and stop lie `2 K · m` apart, 0.6 K at `m` = 0.3, where the old hysteresis was
   1 K. Seven starts per heating day in Seville are far below what the run and idle times allow.
 - **Longer steps agree with 60 s to 1.2 %**, where the old controller missed by up to 5 %. All cases but one hold the 1 % of the modelling guide;
-  the last one is hisim-air-conditioner-one-percent-r2m8.
+  the last one is hisim-air-conditioner-one-percent-r2m8. In a single week it is more: 2.0 % at 900 s and 2.1 % at 3600 s from 2 to 8 August 2021 in the
+  composed house in Aachen, whose 2 kW unit has `m` = 0.65. `tests/time_resolution_tolerances.py` holds that exception.
 
 ### 6.2 Measured: the generic unit
 

@@ -10,8 +10,7 @@ returned :class:`ComponentTrace` when its loop ends or raises. Each traced compo
 
 - ``header``: the component's name and class, its input and output names in their order, the inputs the run left
   unconnected (``unconnected_inputs``; a call records 0.0 for them, which is what ``get_input_value`` returns), and the
-  state when tracing starts (``baseline``; every call records only the paths that differ from it, and
-  ``{"__absent__": true}`` for a path of the baseline that its state does not have);
+  state when tracing starts (``baseline``; every call records only the paths that differ from it);
 - ``save`` and ``restore``: the simulator saved or restored the component's state, with the timestep;
 - ``call``: one ``i_simulate`` — the timestep, the pass within it (0, 1, ...), ``force_convergence``, every input's
   value by name, the state before and after (:class:`~hisim.component_trace.snapshot.StateSnapshot`), every output's
@@ -55,7 +54,7 @@ import random
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, Iterable, Iterator, List, Optional, Sequence, Set
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Set
 
 from hisim import log
 from hisim.component_trace.snapshot import StateSnapshot
@@ -96,9 +95,6 @@ def state_of(component: Any) -> Dict[str, Any]:
 
 class TraceRecorder:
     """The recorder of one component, wrapped around its component wrapper (module docstring)."""
-
-    #: Recorded for a path of the baseline that the state of a call does not have, such as the timer of a start-up that ended.
-    ABSENT: ClassVar[Dict[str, bool]] = {"__absent__": True}
 
     def __init__(self, wrapper: Any, settings: ComponentTraceSettings, directory: Path, header_extra: Dict[str, Any]) -> None:
         """Open the component's trace file, write its header and wrap the wrapper's step, save and restore."""
@@ -190,14 +186,8 @@ class TraceRecorder:
         self.pass_index += 1
 
     def _delta(self, state: Dict[str, Any]) -> Dict[str, Any]:
-        """The paths of a state that differ from the baseline, those it lacks marked :attr:`ABSENT`."""
-        delta = {key: value for key, value in state.items() if key not in self.baseline or not agree(value, self.baseline[key])}
-        return {**delta, **{key: self.ABSENT for key in self.baseline if key not in state}}
-
-    @classmethod
-    def laid_over(cls, baseline: Dict[str, Any], delta: Dict[str, Any]) -> Dict[str, Any]:
-        """The state a call recorded: the baseline with the paths of :meth:`_delta` changed, added or taken out."""
-        return {key: value for key, value in {**baseline, **delta}.items() if value != cls.ABSENT}
+        """The paths of a state that differ from the baseline."""
+        return {key: value for key, value in state.items() if key not in self.baseline or not agree(value, self.baseline[key])}
 
     def close(self, complete: bool = True) -> None:
         """Write the end record and close the trace file; a second call does nothing.
@@ -350,8 +340,8 @@ def read(path: Path) -> Iterator[Dict[str, Any]]:
                 if record["event"] == "header":
                     baseline = record.get("baseline", {})
                 elif record["event"] == "call":
-                    record["state_before"] = TraceRecorder.laid_over(baseline, record["state_before"])
-                    record["state_after"] = TraceRecorder.laid_over(baseline, record["state_after"])
+                    record["state_before"] = {**baseline, **record["state_before"]}
+                    record["state_after"] = {**baseline, **record["state_after"]}
                 elif record["event"] == "end":
                     ended = True
                 yield record

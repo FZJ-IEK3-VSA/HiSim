@@ -45,7 +45,7 @@ class MissingEnergyEffect:
 
     Args:
         result: The priced plan.
-        measures_by_stage: Per stage, the measures of its package that change energy use without HiSim simulating it,
+        measures_by_stage: Per stage of `StagedResult.stages`, the measures of its package that change energy use without HiSim simulating it,
             as its economics stage record lists them. A stage's package repeats the measures of the stages before it.
             Empty when no stage has one.
 

@@ -60,8 +60,8 @@ class PlanSideFigures:
     ) -> Dict[str, int]:
         """Return how many times the plan installs each subject of one stage: its purchase plus its surviving replacements.
 
-        The stage's purchase counts when the stage pays for the subject and starts within the horizon; a subject the
-        stage keeps or inherits is not bought.
+        The stage's purchase counts when the stage pays for the subject; a subject the stage keeps or inherits is not
+        bought.
 
         Example: a heat pump bought in year 0 and living 16 years is installed twice in 20 years. The old gas boiler of
         the stage before is installed not at all when the heat pump comes in year 0.
@@ -81,7 +81,7 @@ class PlanSideFigures:
         counts: Dict[str, int] = {}
         for subject, basis in result.lifecycle_co2_result.embodied_basis_by_subject.items():
             purchases = basis.installations - own[subject]
-            bought = charged.get(subject, 0.0) > 0.0 and from_year < len(installed)
+            bought = charged.get(subject, 0.0) > 0.0
             counts[subject] = (purchases if bought else 0) + surviving[subject]
         return counts
 

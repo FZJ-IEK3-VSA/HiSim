@@ -14,7 +14,7 @@ from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.serialization import facts_from_json, facts_to_json
+from hisim.economics.serialization import InputCodecs
 from hisim.economics.staged import InvestmentOverride, Stage, StagedEvaluator, StagedResult
 from hisim.economics.staged_shared_purchases import SharedPurchases
 from hisim.economics.timeline import CostCategory
@@ -193,7 +193,7 @@ class TestTheFacts:
 
     def test_the_share_survives_the_stored_inputs(self) -> None:
         """The staged command reads the facts from `economic_inputs.json`."""
-        assert facts_from_json(facts_to_json(Facade.cladding())) == Facade.cladding()
+        assert InputCodecs.COST_FACTS.from_json(InputCodecs.COST_FACTS.as_json(Facade.cladding())) == Facade.cladding()
 
     @pytest.mark.parametrize("share", [-0.1, 1.1, float("nan")])
     def test_a_share_outside_its_range_is_refused(self, share: float) -> None:

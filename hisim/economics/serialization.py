@@ -16,9 +16,10 @@ import json
 import math
 import os
 from contextlib import contextmanager
-from typing import Annotated, Any, ClassVar, Dict, Iterator, List, Mapping, Optional
+from dataclasses import fields, replace
+from typing import Annotated, Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Type
 
-from pydantic import AfterValidator, BeforeValidator, PlainSerializer, PlainValidator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, PlainSerializer, PlainValidator, StrictInt
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts
@@ -27,13 +28,12 @@ from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.tariffs import TariffContract
 from hisim.contracts.uncertainty import UncertainValue
-from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.codec import DataclassCodec, EnumSpelling, FiniteFloat, contract_field, parse_enum, require_schema_version, validated
+from hisim.economics.codec import DataclassCodec, EnumSpelling, FiniteFloat, contract_field, file_model, require_schema_version, validated
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
 from hisim.economics.exports import CashFlowTimelineColumns, ExportFileNames
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.heat_flows import HeatFlowRules
-from hisim.economics.parameters import EconomicParameters
+from hisim.economics.parameters import EconomicParameters, ParameterCodecs
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import AnywayBasisKinds, AnywayCredit, EvaluationMatrix, LifecycleCostResult, ResultCodecs
 from hisim.economics.subsidies import ApplicantProfile, SubsidyBuildingContext, SubsidyContext
@@ -75,6 +75,8 @@ def _require_heat_carriers(by_carrier: Dict[str, float]) -> Dict[str, float]:
 def _read_component_sources(raw: Any) -> Dict[str, KpiSource]:
     """Read the KPI source of every simulated component, each filed under its own runtime name.
 
+    The sources of inputs about to be written are checked the same way, since the file could not be read back otherwise.
+
     Raises:
         ValueError: If `raw` is not an object, a source is invalid, or a source's ``name`` differs from its key.
     """
@@ -89,28 +91,26 @@ def _read_component_sources(raw: Any) -> Dict[str, KpiSource]:
     return sources
 
 
-def _read_contracts(raw: Any) -> Dict[EnergyCarrier, TariffContract]:
-    """Read the embedded tariff contracts, without the default ones.
+def _checked_contract(value: Any) -> TariffContract:
+    """Return a tariff contract read from its catalog form, or one built in memory once it is known to have such a form."""
+    if isinstance(value, TariffContract):
+        contract_to_json(value)
+        return value
+    return contract_from_json(value)
 
-    A default contract is built from the price entries. The evaluator builds it again at the price basis year, so a
-    scenario that changes the prices stays effective.
+
+class InputCodecs:
+    """How the records of ``economic_inputs.json`` stand in that file.
+
+    HiSim writes the file itself, with every key, so a missing one is refused at every depth. A default would answer for the
+    household: `ApplicantProfile` says by itself that the applicant lives in the house, on which grants depend. A question
+    nobody answered is written as null, which is undetermined in the condition language, not false.
     """
-    if not isinstance(raw, Mapping):
-        raise ValueError(f"{raw!r} is not an object.")
-    contracts: Dict[EnergyCarrier, TariffContract] = {}
-    for key, item in raw.items():
-        contract = item if isinstance(item, TariffContract) else contract_from_json(item)
-        if isinstance(item, TariffContract) or not contract.is_default_contract:
-            contracts[parse_enum(EnergyCarrier, EnumSpelling.VALUE, key)] = contract
-    return contracts
-
-
-class _InputCodecs:
-    """How the records of ``economic_inputs.json`` stand in that file."""
 
     STATED_PROVENANCE: ClassVar[Any] = contract_field(StatedProvenance)
     COST_FACTS: ClassVar[DataclassCodec[ComponentCostFacts]] = DataclassCodec(
         ComponentCostFacts,
+        requires_every_key=True,
         enum_spellings={
             "asset_class": EnumSpelling.NAME,
             "size_unit": EnumSpelling.NAME,
@@ -120,6 +120,7 @@ class _InputCodecs:
     )
     EXISTING_ASSET: ClassVar[DataclassCodec[ExistingAsset]] = DataclassCodec(
         ExistingAsset,
+        requires_every_key=True,
         enum_spellings={
             "asset_class": EnumSpelling.NAME,
             "size_unit": EnumSpelling.NAME,
@@ -129,23 +130,28 @@ class _InputCodecs:
     )
     SUBSIDY_CONTEXT: ClassVar[DataclassCodec[SubsidyContext]] = DataclassCodec(
         SubsidyContext,
+        requires_every_key=True,
         exclude_fields=("package",),
         nested={
-            # An unanswered question stays unanswered; the profile's own default would answer it with yes.
-            ApplicantProfile: DataclassCodec(ApplicantProfile, json_defaults={"main_residence": None}).as_field(),
-            SubsidyBuildingContext: DataclassCodec(SubsidyBuildingContext, nested={ExistingAsset: EXISTING_ASSET.as_field()}).as_field(),
+            ApplicantProfile: DataclassCodec(ApplicantProfile, requires_every_key=True).as_field(),
+            SubsidyBuildingContext: DataclassCodec(
+                SubsidyBuildingContext, requires_every_key=True, nested={ExistingAsset: EXISTING_ASSET.as_field()}
+            ).as_field(),
             StatedProvenance: STATED_PROVENANCE,
         },
     )
     EVALUATION_INPUTS: ClassVar[DataclassCodec[EvaluationInputs]] = DataclassCodec(
         EvaluationInputs,
+        requires_every_key=True,
         nested={
-            SubjectCostFacts: DataclassCodec(SubjectCostFacts, nested={ComponentCostFacts: COST_FACTS.as_field()}).as_field(),
-            BillingDeterminants: DataclassCodec(BillingDeterminants).as_field(),
-            UnresolvedSubject: DataclassCodec(UnresolvedSubject).as_field(),
+            SubjectCostFacts: DataclassCodec(SubjectCostFacts, requires_every_key=True, nested={ComponentCostFacts: COST_FACTS.as_field()}).as_field(),
+            BillingDeterminants: DataclassCodec(BillingDeterminants, requires_every_key=True).as_field(),
+            UnresolvedSubject: DataclassCodec(UnresolvedSubject, requires_every_key=True).as_field(),
             SubsidyContext: SUBSIDY_CONTEXT.as_field(),
             StatedProvenance: STATED_PROVENANCE,
             PortEnergies: contract_field(PortEnergies),
+            # The whole contracts, the default ones too, so that the file says what the run was billed with.
+            TariffContract: Annotated[TariffContract, PlainValidator(_checked_contract), PlainSerializer(contract_to_json, when_used="json")],
         },
         custom_fields={
             # None is a greenfield building, an empty list a brownfield one with nothing registered.
@@ -154,14 +160,8 @@ class _InputCodecs:
                     List[EXISTING_ASSET.as_field()],
                     BeforeValidator(lambda raw: raw.assets if isinstance(raw, ExistingAssetRegister) else raw),
                     AfterValidator(lambda assets: ExistingAssetRegister(assets=assets)),
-                    PlainSerializer(lambda register: [asset_to_json(asset) for asset in register.assets], when_used="json"),
+                    PlainSerializer(lambda register: [InputCodecs.EXISTING_ASSET.as_json(asset) for asset in register.assets], when_used="json"),
                 ]
-            ],
-            # The whole contracts, the default ones too, so that the file says what the run was billed with.
-            "tariff_contracts": Annotated[
-                Dict[EnergyCarrier, TariffContract],
-                PlainValidator(_read_contracts),
-                PlainSerializer(lambda contracts: {carrier.value: contract_to_json(item) for carrier, item in contracts.items()}, when_used="json"),
             ],
             "useful_heat_of_simulated_period_by_kind_in_kwh": Annotated[Dict[str, FiniteFloat], AfterValidator(_require_heat_carriers)],
             "component_sources": Optional[
@@ -172,43 +172,9 @@ class _InputCodecs:
                 ]
             ],
         },
-        # Without the key nobody knows which subjects are components; an empty object says that none is.
-        json_defaults={"component_sources": None},
     )
-
-
-def facts_to_json(facts: ComponentCostFacts) -> dict:
-    """Serialize `ComponentCostFacts`, including per-field overrides, `override_source` and the stated origins."""
-    return _InputCodecs.COST_FACTS.as_json(facts)
-
-
-def facts_from_json(raw: dict) -> ComponentCostFacts:
-    """Deserialize `ComponentCostFacts`, the inverse of `facts_to_json`."""
-    return _InputCodecs.COST_FACTS.from_json(raw)
-
-
-def asset_to_json(asset: ExistingAsset) -> dict:
-    """Serialize one existing asset, i.e. a piece of the building as it was before the measure."""
-    return _InputCodecs.EXISTING_ASSET.as_json(asset)
-
-
-def asset_from_json(item: dict) -> ExistingAsset:
-    """Deserialize one existing asset, the inverse of `asset_to_json`."""
-    return _InputCodecs.EXISTING_ASSET.from_json(item)
-
-
-def subsidy_context_to_json(context: SubsidyContext) -> dict:
-    """Serialize the subsidy context: the applicant and building answers the eligibility conditions read.
-
-    Every field is written even when None, because an unanswered field is undetermined in the condition language, not
-    false.
-    """
-    return _InputCodecs.SUBSIDY_CONTEXT.as_json(context)
-
-
-def subsidy_context_from_json(raw: dict) -> SubsidyContext:
-    """Deserialize the subsidy context; an empty dict yields an owner-occupier context with nothing answered."""
-    return _InputCodecs.SUBSIDY_CONTEXT.from_json(raw)
+    #: What the run was priced for, which `write_inputs` adds beside the inputs.
+    PRICED_FOR: ClassVar[Type[BaseModel]] = file_model("PricedFor", country=(Optional[str], None), price_basis_year=(Optional[StrictInt], None))
 
 
 def inputs_to_json(inputs: EvaluationInputs) -> dict:
@@ -218,11 +184,14 @@ def inputs_to_json(inputs: EvaluationInputs) -> dict:
     subjects the extraction could not describe travel with it, so re-pricing an archived run fails the same way as the
     original instead of pricing a smaller system. `write_inputs` adds the country and the resolved price basis year.
     """
-    return {EvaluationInputs.SCHEMA_VERSION_KEY: EvaluationInputs.SCHEMA_VERSION, **_InputCodecs.EVALUATION_INPUTS.as_json(inputs)}
+    return {EvaluationInputs.SCHEMA_VERSION_KEY: EvaluationInputs.SCHEMA_VERSION, **InputCodecs.EVALUATION_INPUTS.as_json(inputs)}
 
 
 def inputs_from_json(raw: Mapping[str, Any], source: str = SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME) -> EvaluationInputs:
-    """Deserialize `EvaluationInputs` from the payload of an ``economic_inputs.json``.
+    """Deserialize `EvaluationInputs` from the payload of an ``economic_inputs.json``, which has every key `inputs_to_json` writes.
+
+    A default tariff contract is left out: it is built from the price entries, and the evaluator builds it again at the
+    price basis year, so a scenario that changes the prices stays effective.
 
     ``simulated_period_fraction`` is the only trace of the run's length. A run of more than a year has to be refused when
     its file is written: here, energy of two years stored with a fraction of 1.0 reads as that of one.
@@ -240,7 +209,9 @@ def inputs_from_json(raw: Mapping[str, Any], source: str = SerializationFileName
     """
     require_schema_version(raw, expected=EvaluationInputs.SCHEMA_VERSION, source=source)
     beside = {EvaluationInputs.SCHEMA_VERSION_KEY, SerializationFileNames.COUNTRY_KEY, SerializationFileNames.PRICE_BASIS_YEAR_KEY}
-    return _InputCodecs.EVALUATION_INPUTS.from_json({key: value for key, value in raw.items() if key not in beside}, source)
+    inputs = InputCodecs.EVALUATION_INPUTS.from_json({key: value for key, value in raw.items() if key not in beside}, source)
+    billed = {carrier: contract for carrier, contract in inputs.tariff_contracts.items() if not contract.is_default_contract}
+    return replace(inputs, tariff_contracts=billed)
 
 
 def write_inputs(
@@ -269,36 +240,52 @@ def write_inputs(
     return path
 
 
+def _read_json(path: str) -> Any:
+    """Return the parsed content of a stored file.
+
+    Raises:
+        CostDataError: If the file is no JSON; the message names it, which the one of `json` does not.
+    """
+    with open(path, encoding="utf-8") as file:
+        try:
+            return json.load(file)
+        except ValueError as error:
+            raise CostDataError(f"{path} is damaged ({type(error).__name__}: {error}).") from error
+
+
+def _read_priced_for(result_directory: str) -> Any:
+    """Return what a stored extract was priced for as an `InputCodecs.PRICED_FOR`, both facts None without the file.
+
+    The model is built when the program runs, so a type checker does not know its fields.
+    """
+    path = os.path.join(result_directory, SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME)
+    if not os.path.isfile(path):
+        return InputCodecs.PRICED_FOR()
+    raw = _read_json(path)
+    require_schema_version(raw, expected=EvaluationInputs.SCHEMA_VERSION, source=path)
+    return validated(InputCodecs.PRICED_FOR, {key: raw[key] for key in InputCodecs.PRICED_FOR.model_fields if key in raw}, path)
+
+
 def read_stored_country(result_directory: str) -> Optional[str]:
     """Return the country a stored extract was priced for, or None when the file does not say.
 
     Raises:
-        CostDataError: If ``economic_inputs.json`` carries a missing or unsupported ``schema_version``.
+        CostDataError: If ``economic_inputs.json`` is damaged, carries a missing or unsupported ``schema_version``, or states
+            something else than a text.
     """
-    path = os.path.join(result_directory, SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME)
-    if not os.path.isfile(path):
-        return None
-    with open(path, encoding="utf-8") as file:
-        raw = json.load(file)
-    require_schema_version(raw, expected=EvaluationInputs.SCHEMA_VERSION, source=path)
-    country = raw.get(SerializationFileNames.COUNTRY_KEY)
-    return country if isinstance(country, str) else None
+    country: Optional[str] = _read_priced_for(result_directory).country
+    return country
 
 
 def read_stored_price_basis_year(result_directory: str) -> Optional[int]:
     """Return the price basis year a stored extract was priced at, or None when the file does not say.
 
     Raises:
-        CostDataError: If ``economic_inputs.json`` carries a missing or unsupported ``schema_version``.
+        CostDataError: If ``economic_inputs.json`` is damaged, carries a missing or unsupported ``schema_version``, or states
+            something else than a whole number.
     """
-    path = os.path.join(result_directory, SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME)
-    if not os.path.isfile(path):
-        return None
-    with open(path, encoding="utf-8") as file:
-        raw = json.load(file)
-    require_schema_version(raw, expected=EvaluationInputs.SCHEMA_VERSION, source=path)
-    year = raw.get(SerializationFileNames.PRICE_BASIS_YEAR_KEY)
-    return year if isinstance(year, int) and not isinstance(year, bool) else None
+    year: Optional[int] = _read_priced_for(result_directory).price_basis_year
+    return year
 
 
 def read_inputs(result_directory: str) -> EvaluationInputs:
@@ -309,8 +296,7 @@ def read_inputs(result_directory: str) -> EvaluationInputs:
         CostDataError: As :func:`inputs_from_json`.
     """
     path = os.path.join(result_directory, SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME)
-    with open(path, encoding="utf-8") as file:
-        return inputs_from_json(json.load(file), path)
+    return inputs_from_json(_read_json(path), path)
 
 
 # ---------------------------------------------------------------------- stored results
@@ -545,30 +531,9 @@ def _result_of(
         timeline: The perspective's cash flows.
         ledger: The perspective's provenance ledger, if there is one.
     """
-    return LifecycleCostResult(
-        perspective_id=parsed.perspective_id,
-        parameters=parsed.parameters,
-        timeline=timeline,
-        lifecycle_co2_result=parsed.lifecycle_co2_result,
-        subsidy_decisions=parsed.subsidy_decisions,
-        sunk_cost_written_off_in_euro=parsed.sunk_cost_written_off_in_euro,
-        sunk_cost_provenance_ids_by_subject=parsed.sunk_cost_provenance_ids_by_subject,
-        delivered_heat_provenance_ids=parsed.delivered_heat_provenance_ids,
-        ledger=ledger,
-        scope_payer=parsed.scope_payer,
-        subject_metadata=parsed.subject_metadata,
-        annual_heat_demand_in_kwh=parsed.annual_heat_demand_in_kwh,
-        heat_subjects=frozenset(parsed.heat_subjects),
-        annual_energy_quantities_by_carrier=parsed.annual_energy_quantities_by_carrier,
-        reference_areas=parsed.reference_areas,
-        simulated_period_fraction=parsed.simulated_period_fraction,
-        simulation_year=parsed.simulation_year,
-        annual_port_energies=parsed.annual_port_energies,
-        raw_flexibility_value_by_carrier=parsed.raw_flexibility_value_by_carrier,
-        anyway_credits=anyway_credits,
-        modernization_levy=parsed.modernization_levy,
-        assumptions=parsed.assumptions,
-    )
+    stored = {info.name: getattr(parsed, info.name) for info in fields(LifecycleCostResult) if info.name in ResultCodecs.PERSPECTIVE.model_fields}
+    stored["heat_subjects"] = frozenset(parsed.heat_subjects)
+    return LifecycleCostResult(**stored, timeline=timeline, ledger=ledger, anyway_credits=anyway_credits)
 
 
 def matrix_from_json(
@@ -600,8 +565,10 @@ def matrix_from_json(
     for perspective, item in raw.items():
         if perspective == EvaluationMatrix.SCHEMA_VERSION_KEY:
             continue
+        if not isinstance(item, Mapping):
+            raise CostDataError(f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME}, perspective {perspective!r}: {item!r} is not an object.")
         timeline = timelines.get(perspective)
-        if timeline is None and isinstance(item, Mapping) and item.get("npv_by_payer") == {}:
+        if timeline is None and item.get("npv_by_payer") == {}:
             timeline = CashFlowTimeline()
         matrix.results[perspective] = result_from_json(item, timeline, ledgers.get(perspective))
     return matrix
@@ -610,21 +577,22 @@ def matrix_from_json(
 def read_stored_parameters(result_directory: str) -> Optional[EconomicParameters]:
     """Return the economic parameters a stored run was priced under, or None if the directory has none.
 
+    The first perspective's parameters are returned; all perspectives of one matrix share them.
+
     Raises:
         CostDataError: If ``lifecycle_costs.json`` carries a missing or unsupported `schema_version` or is damaged.
     """
     path = os.path.join(result_directory, ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
     if not os.path.isfile(path):
         return None
-    with open(path, encoding="utf-8") as file:
-        raw = json.load(file)
+    raw = _read_json(path)
     require_schema_version(raw, expected=EvaluationMatrix.SCHEMA_VERSION, source=path)
     for key, item in raw.items():
         if key == EvaluationMatrix.SCHEMA_VERSION_KEY:
             continue
-        with _refusing_damage(f"{path}, perspective {key!r}"):
-            parameters: EconomicParameters = EconomicParameters.from_dict(item["parameters"])
-            return parameters
+        where = f"{path}, perspective {key!r}"
+        with _refusing_damage(where):
+            return ParameterCodecs.STORED_PARAMETERS.from_json(item["parameters"], f"{where}, parameters")
     return None
 
 
@@ -642,16 +610,13 @@ def read_results(result_directory: str) -> Optional[EvaluationMatrix]:
     path = os.path.join(result_directory, ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
     if not os.path.isfile(path):
         return None
-    with open(path, encoding="utf-8") as file:
-        raw = json.load(file)
+    raw = _read_json(path)
     require_schema_version(raw, expected=EvaluationMatrix.SCHEMA_VERSION, source=path)
     timelines = read_cash_flow_timelines(result_directory)
     ledgers: Dict[str, ProvenanceLedger] = {}
     ledger_path = os.path.join(result_directory, SerializationFileNames.PROVENANCE_FILE_NAME)
     if os.path.isfile(ledger_path):
-        with open(ledger_path, encoding="utf-8") as file, _refusing_damage(ledger_path):
-            ledgers = {
-                perspective: ProvenanceLedger.from_json(item)
-                for perspective, item in json.load(file).items()
-            }
+        stored_ledgers = _read_json(ledger_path)
+        with _refusing_damage(ledger_path):
+            ledgers = {perspective: ProvenanceLedger.from_json(item) for perspective, item in stored_ledgers.items()}
     return matrix_from_json(raw, timelines, ledgers)

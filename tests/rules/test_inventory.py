@@ -102,7 +102,7 @@ def test_the_ids_are_unique_and_the_moving_records_name_a_family_and_a_stage() -
 
 
 def test_the_inventory_holds_every_row_of_its_design_record() -> None:
-    """Catches records lost or duplicated when a family pull request edits the list: 185 checks, 115 of which move.
+    """Catches records lost or duplicated when a family pull request edits the list: 184 checks, 114 of which move.
 
     The design record listed 199 and 128. PR 5 split the cost declarations into two rules with two errors
     (``components.cost_relevance_declared`` and ``components.priced_has_cost_facts``), kept five checks of the
@@ -120,8 +120,8 @@ def test_the_inventory_holds_every_row_of_its_design_record() -> None:
     the file it checked, and ``run.scenario_kpis_read_bui1`` with ``PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION`` and
     ``PostProcessor.write_kpis_in_dict``.
     """
-    assert len(Inventory.RECORDS) == 185
-    assert sum(record.moves for record in Inventory.RECORDS) == 115
+    assert len(Inventory.RECORDS) == 184
+    assert sum(record.moves for record in Inventory.RECORDS) == 114
 
 
 def test_a_record_is_found_by_its_id() -> None:

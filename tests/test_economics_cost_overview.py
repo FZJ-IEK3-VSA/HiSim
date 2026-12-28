@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import List
 
 import pytest
 
+from hisim.contracts.cost_overview import CostOverview
 from hisim.contracts.kpi_structure import KpiTagEnumClass
-from hisim.economics.cost_overview import cost_overview_of, device_costs
+from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.cost_overview import cost_overview_of
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.perspectives import headline_perspective_id, load_default_bundle, select_applicable
 from hisim.economics.presentation_style import PresentationStyle, group_name
-from hisim.economics.results import EvaluationMatrix, LifecycleCostResult
+from hisim.economics.results import ComponentCostBreakdown, EvaluationMatrix
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import CostCategory, SubjectKind
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES, make_inputs
@@ -26,15 +29,34 @@ def fixture_matrix() -> EvaluationMatrix:
     return EconomicEvaluator(CostDatabase(), PARAMETERS, SubsidyCatalog.load("DE")).evaluate_matrix(make_inputs(), PERSPECTIVES)
 
 
-def result_with(matrix: EvaluationMatrix, **changes: object) -> LifecycleCostResult:
-    """Return the costs with subsidies, with some fields changed."""
-    return replace(matrix.results["brownfield_net"], **changes)  # type: ignore[arg-type]
+def overview_with(matrix: EvaluationMatrix, **changes: object) -> CostOverview:
+    """Return the overview of the costs with subsidies, with some fields of their result changed."""
+    return cost_overview_of(EvaluationMatrix(results={"brownfield_net": replace(matrix.results["brownfield_net"], **changes)}))  # type: ignore[arg-type]
+
+
+def names_with(matrix: EvaluationMatrix, *breakdowns: ComponentCostBreakdown) -> List[str]:
+    """Return how the devices are called if the house has these."""
+    return [device.name for device in overview_with(matrix, component_breakdowns={item.subject: item for item in breakdowns}).devices]
+
+
+@pytest.mark.parametrize("perspective", ["financed_net", "landlord"])
+def test_a_loan_and_a_levy_are_no_devices(matrix: EvaluationMatrix, perspective: str) -> None:
+    """Catches a bubble for a loan or a modernization levy, which the engine books like a component."""
+    overview = cost_overview_of(EvaluationMatrix(results={perspective: matrix.results[perspective]}))
+    assert overview.perspective == perspective and len(matrix.results[perspective].component_breakdowns) > 3
+    assert {device.name for device in overview.devices} == {"HeatPump", "Envelope.Windows"}
+
+
+def test_a_kind_of_cost_is_left_out_only_without_a_range(matrix: EvaluationMatrix) -> None:
+    """Catches a missing bar for costs that are 0 at best but not for certain, which the cost reports list too."""
+    amounts = {CostCategory.ENERGY_WORKING: UncertainValue(0.0, 0.0, 50.0), CostCategory.INVESTMENT: UncertainValue.exact(0.0)}
+    overview = overview_with(matrix, npv_by_category=amounts, total_npv_in_euro=UncertainValue(0.0, 0.0, 50.0))
+    assert [(part.name, part.npv_in_euro) for part in overview.parts] == [("Energy", 0.0)]
 
 
 def test_the_parts_are_the_groups_of_the_reports_and_sum_to_the_total(matrix: EvaluationMatrix) -> None:
     """Catches a category without a bar, another order or colour than in the reports, and a turned sign."""
     overview = cost_overview_of(matrix)
-    assert overview is not None
     result = matrix.results["brownfield_net"]
     assert (overview.perspective, overview.price_basis_year, overview.observation_period_in_years) == ("brownfield_net", 2026, 20)
     assert overview.npv_in_euro == result.total_npv_in_euro and not overview.npv_in_euro.is_exact()
@@ -51,7 +73,6 @@ def test_the_parts_are_the_groups_of_the_reports_and_sum_to_the_total(matrix: Ev
 def test_the_devices_and_the_energy_make_up_the_total(matrix: EvaluationMatrix) -> None:
     """Catches a cost that is in neither part of a device, and energy among the devices."""
     overview = cost_overview_of(matrix)
-    assert overview is not None
     result = matrix.results["brownfield_net"]
     assert overview.investment_name == "Investment & financing"
     assert {device.name for device in overview.devices} == {"HeatPump", "Envelope.Windows"}
@@ -62,25 +83,25 @@ def test_the_devices_and_the_energy_make_up_the_total(matrix: EvaluationMatrix) 
 
 
 def test_a_device_is_called_by_its_tag_if_no_other_has_it(matrix: EvaluationMatrix) -> None:
-    """Catches two devices under one name, and a device without costs."""
+    """Catches two devices under one name, a device without costs, and one without costs that takes another's name."""
     breakdowns = matrix.results["brownfield_net"].component_breakdowns
     heat_pump = replace(breakdowns["HeatPump"], kpi_tag=KpiTagEnumClass.ROOFTOP_PV)
     windows = breakdowns["Envelope.Windows"]
     free = replace(windows, subject="Free", npv_by_category={})
-    assert [device.name for device in device_costs(result_with(matrix, component_breakdowns={"a": heat_pump, "b": windows, "c": free}))] == [
-        KpiTagEnumClass.ROOFTOP_PV.value, "Envelope.Windows",
-    ]
-    second = replace(heat_pump, subject="Second")
-    assert [device.name for device in device_costs(result_with(matrix, component_breakdowns={"a": heat_pump, "b": second}))] == ["HeatPump", "Second"]
+    assert names_with(matrix, heat_pump, windows, free) == [KpiTagEnumClass.ROOFTOP_PV.value, "Envelope.Windows"]
+    assert names_with(matrix, heat_pump, replace(heat_pump, subject="Second")) == ["HeatPump", "Second"]
+    assert names_with(matrix, heat_pump, replace(free, kpi_tag=heat_pump.kpi_tag)) == [KpiTagEnumClass.ROOFTOP_PV.value]
+    assert names_with(matrix, windows) == ["Envelope.Windows"], "a lone device without a tag"
 
 
-def test_without_costs_there_is_no_overview(matrix: EvaluationMatrix) -> None:
-    """No calculation and no evaluated perspective give None; costs whose price year is unknown are refused."""
-    assert cost_overview_of(None) is None
-    assert cost_overview_of(EvaluationMatrix()) is None
-    undated = result_with(matrix, parameters=replace(PARAMETERS, price_basis_year=None))
+def test_costs_that_cannot_be_shown_are_refused(matrix: EvaluationMatrix) -> None:
+    """Catches bars that end beside the total, prices of an unknown year, and a matrix without a perspective."""
     with pytest.raises(CostDataError, match="year of their prices"):
-        cost_overview_of(EvaluationMatrix(results={"brownfield_net": undated}))
+        overview_with(matrix, parameters=replace(PARAMETERS, price_basis_year=None))
+    with pytest.raises(CostDataError, match="brownfield_net"):
+        overview_with(matrix, total_npv_in_euro=UncertainValue.exact(matrix.results["brownfield_net"].total_npv_in_euro.best_estimate + 0.01))
+    with pytest.raises(ValueError):
+        cost_overview_of(EvaluationMatrix())
 
 
 def test_the_headline_is_the_perspective_with_subsidies() -> None:
@@ -89,3 +110,4 @@ def test_the_headline_is_the_perspective_with_subsidies() -> None:
     evaluated = {has_register: [item.id for item in select_applicable(bundle, has_register)] for has_register in (True, False)}
     assert {has_register: headline_perspective_id(ids) for has_register, ids in evaluated.items()} == {True: "brownfield_net", False: "greenfield_net"}
     assert headline_perspective_id(["mine", "yours"]) == "mine"
+    assert headline_perspective_id(["greenfield_net", "brownfield_net"]) == "brownfield_net", "the order of the bundle does not matter"

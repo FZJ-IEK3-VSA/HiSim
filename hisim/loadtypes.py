@@ -297,10 +297,10 @@ class Units(str, enum.Enum):
 
 @enum.unique
 class OutputAggregation(str, enum.Enum):
-    """How the time steps of one output are combined into a monthly, daily or hourly value and a run total.
+    """How the time steps of one output are combined into a monthly value and a run total.
 
     Every component output has one of these (``ComponentOutput.aggregation``). Post-processing
-    reads it to form the monthly bar charts, the monthly, daily and hourly result tables, the run
+    reads it to form the monthly bar charts and result tables, the run
     totals and the values on the network chart. An output that declares nothing gets the rule of
     its unit (:meth:`of_unit`): a rate or a state such as W, °C or a fraction is averaged, an
     amount such as Wh is summed.

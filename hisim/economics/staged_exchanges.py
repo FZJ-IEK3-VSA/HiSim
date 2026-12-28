@@ -16,8 +16,8 @@ from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence,
 
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.port_energies import PeerKind, PortEnergies
-from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
+from hisim.economics.evaluator import EvaluationInputs
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, SubjectCostFacts
 from hisim.economics.staged import Stage, StagedEvaluationError
 from hisim.economics.staged_record import EconomicsStageRecord, StageDevice, StageDevices
 from hisim.loadtypes import ComponentType

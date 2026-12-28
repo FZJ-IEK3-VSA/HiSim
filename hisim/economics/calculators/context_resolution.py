@@ -257,7 +257,7 @@ class CostingInput(str, enum.Enum):
     ANYWAY_RULE = "anyway_rule"
 
 
-@dataclass
+@dataclass(frozen=True)
 class DeviceCosting:
     """The resolved year-0 cost building blocks of one subject, per slot.
 

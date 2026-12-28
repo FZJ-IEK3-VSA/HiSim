@@ -437,9 +437,9 @@ class HeatDistribution(cp.PhysicsComponent):
         self.emitter_law = EmitterLaw(
             emitter_design_load_in_watt=float(concrete(self.heat_distribution_system_config.emitter_design_load_in_watt)),
             emitter_design=EmitterDesign.at(
-                self.emitter_type,
-                maximal_supply_temperature_in_celsius=float(concrete(self.heat_distribution_system_config.emitter_design_supply_temperature_in_celsius)),
-                maximal_return_temperature_in_celsius=float(concrete(self.heat_distribution_system_config.emitter_design_return_temperature_in_celsius)),
+                heat_distribution_system_type=self.emitter_type,
+                maximal_supply_temperature_in_celsius=concrete(config.emitter_design_supply_temperature_in_celsius),
+                maximal_return_temperature_in_celsius=concrete(config.emitter_design_return_temperature_in_celsius),
             ),
         )
         #: The highest water temperature the emitters may see, in °C: their design supply plus the mixing margin.
@@ -473,9 +473,9 @@ class HeatDistribution(cp.PhysicsComponent):
             pumps=self.pumps_its_design_flow,
             design_supply_temperature_in_celsius=self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius,
             design_limit_source=(
-                f"EmitterDesign.at({self.emitter_type.name}, "
-                f"{self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius!r}, "
-                f"{self.emitter_law.emitter_design.maximal_return_temperature_in_celsius!r})"
+                f"{self.emitter_type.name} design point "
+                f"{self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius!r}/"
+                f"{self.emitter_law.emitter_design.maximal_return_temperature_in_celsius!r} °C"
             ),
         )
 
@@ -1412,7 +1412,9 @@ class HeatDistributionControllerConfig(ConfigBase):
         Raises:
             ValueError: If the room is not below the emitter's design return.
         """
-        return EmitterDesign.for_type_and_class(heating_system, emitter_design_supply_class).rating_for_room_in_watt(
+        return EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=heating_system, design_supply_class=emitter_design_supply_class
+        ).rating_for_room_in_watt(
             rating_in_watt=heating_load_of_building_in_watt * EmitterDesign.EMITTER_SIZING_MARGIN,
             rated_room_temperature_in_celsius=set_heating_temperature_for_building_in_celsius,
             room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS,
@@ -1463,9 +1465,7 @@ class HeatDistributionControllerConfig(ConfigBase):
     #: The room temperature the building is heated to, in °C, the room the emitters are sized for
     #: (:attr:`EMITTER_DESIGN_LOAD_LAW`) and the design flow is sized in (:class:`HeatDistributionControllerInformation`);
     #: left ``AUTO`` it is the building's set temperature.
-    set_heating_temperature_for_building_in_celsius: Sizable[float] = sized_field(
-        rule=Size.SET_HEATING_TEMPERATURE_IN_CELSIUS
-    )
+    set_heating_temperature_for_building_in_celsius: Sizable[float] = sized_field(rule=Size.SET_HEATING_TEMPERATURE_IN_CELSIUS)
     #: The emitters' rating at their design point, in W: the heat the radiators or the floor heating give a 20 °C room
     #: at their design supply and return temperatures (EN 442-2), those of their type and design-supply class. Left ``AUTO`` the emitters are new and
     #: sized to the house, to give :attr:`EmitterDesign.EMITTER_SIZING_MARGIN` times its heating load in its own room,
@@ -1864,7 +1864,9 @@ class HeatDistributionControllerInformation:
         self.heat_distribution_system_type: lt.HeatDistributionSystemType = config.heating_system
         #: The emitters' rating at their design point, in W.
         self.emitter_design_load_in_watt: float = float(concrete(config.emitter_design_load_in_watt))
-        emitter_design = EmitterDesign.for_type_and_class(config.heating_system, concrete(config.emitter_design_supply_class))
+        emitter_design = EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=config.heating_system, design_supply_class=concrete(config.emitter_design_supply_class)
+        )
         #: The supply temperature of the emitters' design point, in °C.
         self.emitter_design_supply_temperature_in_celsius: float = emitter_design.maximal_supply_temperature_in_celsius
         #: The return temperature of the emitters' design point, in °C.
@@ -1897,8 +1899,5 @@ class HeatDistributionControllerInformation:
         ).specific_heat_capacity_in_joule_per_kg_per_kelvin
         return heating_load_in_watt / (
             specific_heat_capacity_of_water_in_joule_per_kg_per_kelvin
-            * (
-                emitter_design.maximal_supply_temperature_in_celsius
-                - emitter_design.maximal_return_temperature_in_celsius
-            )
+            * (emitter_design.maximal_supply_temperature_in_celsius - emitter_design.maximal_return_temperature_in_celsius)
         )

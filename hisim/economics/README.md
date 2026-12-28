@@ -130,7 +130,7 @@ with exit 2.
 
 Each `--stage` directory carries the stage's `economic_inputs.json` and the `mapping_report.json`
 the translator wrote for it. `staged` reads one thing from the report: its `economics_stage` record
-(`staged_record.EconomicsStageRecord`, schema version 1) — the measures the stage carries out, which
+(`staged_record.EconomicsStageRecord`) — the measures the stage carries out, which
 measure created which cost subject, which subjects are unpriced or costless and why, which reference
 subjects each measure subject replaces, and the translator's measure tables a quote is checked
 against. The format belongs to this package and the translator writes it, so the engine imports
@@ -190,8 +190,12 @@ on its own schedule at the price its own stage paid. Per-kWh subsidies pay each 
 share of the energy sold (5/8 and 3/8), each at its own scheme's terms. The document gives the increment a `by_subject` row of its
 own under the enlarged subject's measure. A device of another kind in the place of the old one (a pellet boiler
 for the gas boiler, both `heating-Boiler` in the composed files) is a subject of its own too,
-`<subject>#exchange_stage<k>` (`staged_exchanges.ExchangedSubjects`), named so before anything is priced; a new
-device of the same kind keeps the name and the row. `escalation.energy` names a
+`<subject>#exchange_stage<k>` (`staged_exchanges.ExchangedSubjects`), named so before anything is priced.
+So is another device of the same kind (a ground-source heat pump for an air-source one, other solar modules on the same
+face, a battery with less capacity, or with the same capacity and another power), and a device that one stage takes away and a
+later one has again; each is paid in full. A battery that gains capacity and keeps at least its power is the same battery and
+pays the increment. Which device a stage has is stated in `economics_stage.devices` of its mapping report; a plan whose
+report leaves out a battery or a solar array is refused. `escalation.energy` names a
 per-carrier rate (`ELECTRICITY_FEED_IN` is refused: a fixed tariff is held for 20 years and
 then follows `escalation.feed_in`, and a market-linked one follows `ELECTRICITY`). `energy_prices` states what the household pays in year 1
 (renovisorissues #52), per carrier —
@@ -442,7 +446,7 @@ simulation).
 | `staged_levy.py` | `StagedLevy`: the rent increases of a staged plan. Each stage's purchases raise the rent from the year after the stage's start, for good or for the rule's duration, whatever stage is active later; the statutory caps hold for all increases that begin within the rule's `cap_window_in_years`. |
 | `staged_renewal_prices.py` | `RenewalPrices`: an old part whose renewal has no price (windows, doors, a roof covering, the external foundation insulation a house already has; not the insulation of a facade, a roof or a floor) is renewed at the price per unit of size the plan pays for the part that replaces it: the reader's quote, else the price the part states. |
 | `staged_years.py` | `StageYears`: which stage of a plan is installed (from its start year) and which is active (from the year after) in each year of the horizon. |
-| `staged_exchanges.py` | `ExchangedSubjects`: a subject of its own for a device that takes the place of another kind of device in a later stage, e.g. a pellet boiler for the gas boiler. |
+| `staged_exchanges.py` | `ExchangedSubjects`: a subject of its own for a device that takes the place of another one in a later stage (a pellet boiler for the gas boiler, a ground-source heat pump for an air-source one), or comes back after a stage without it. |
 | `staged_register.py` | `StagedRegister`: the register a later stage of a plan is evaluated with, every entry bound to the one part (subject) that is this asset or replaces it. |
 | `staged_standing_units.py` | `StandingUnits`: the last renewal and the service life of every part in the house just before a stage, and with them the age an old part has in the year it is replaced. |
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
@@ -457,6 +461,7 @@ simulation).
 | `estimate_rulings.py` | What a batch file may record beside two estimates: the correction of a factual error, and the owner's decision after a disagreement (§3.6). |
 | `reporting/` | Human-readable reports (option `LIFECYCLE_COST_REPORT`): plausibility panel, `cost_summary.md`, self-contained `lifecycle_report.html` with inline-SVG charts, told as the building / owner-occupied / rented-out / society chapters plus the comparison block. |
 | `report_plots.py` | Matplotlib PNG companions, same display groups and colors as the HTML. `write_report_plots` writes the report-side set **once per perspective**, as `lifecycle_<chart>_<perspective_id>.png` — `annual_cash_flows`, `investment_waterfall`, `component_costs`, `swimlane` (V9), `liquidity_fan` (V2), `sources_and_uses` (V10), `cost_treemap` (V8), `actor_flows` (V1), `monthly_burden` (V14) — plus the matrix-wide `lifecycle_perspective_costs.png`, which is drawn once. Only with a comparison reference, and only for the perspective that reference names: `lifecycle_payback_curve_<id>.png`, `lifecycle_comparison_bridge_<id>.png` (V4) and `lifecycle_wealth_benchmark_<id>.png` (V13); a reference whose perspective the matrix does not carry skips them rather than substituting another. `write_audit_plots` writes `cost_audit_timeline_heatmap.png` (V6) next to `cost_audit.csv`, only when the run opts in (`LIFECYCLE_COST_AUDIT_HEATMAP`, or `evaluate --audit-heatmap`); without it or the report, the cost path imports no matplotlib. A chart whose view has nothing to draw writes no file and returns a `SkippedPlot` (chart, perspective, reason); nothing here logs. The callers report: the bridge logs each skip and writes `lifecycle_plots_not_drawn.txt` beside the images, the CLI prints the same lines. |
+| `solar_faces.py`, `quantities.py` | Whether the modules on a roof face are kept, extended or exchanged (`SolarFaceRecords`, used by the translator and by `staged`), and whether two calculated quantities differ by more than a rounding error (`Quantities`). |
 | `staged_record.py` | The economics stage record a stage's mapping report carries (`EconomicsStageRecord`, `StageCatalogue`, `MainSubjectRule`): what `staged` reads about a stage beyond its stored inputs, as plain JSON with a schema version. |
 | `staged_cli.py` | `StagedCli`: the `staged` subcommand — reads the stage directories and their records, resolves parameters and quotes, prices the plan, writes the document and its ledger, and maps every refusal to exit 2 or 3. |
 | `__main__.py` | The `evaluate` / `explain` / `report` / `staged` / `validate` CLI; `staged` dispatches to `staged_cli.py`. |
@@ -894,7 +899,13 @@ Schemes (§5.2) with mandatory `legal_basis` and `url`, an eligibility condition
 (`all`/`any`/`not` over `{field, op, value}` leaves — no Python eval), a benefit
 (SHARE_OF_ELIGIBLE_COST, BONUS_SHARE, LUMP_SUM, PER_UNIT, TIERED_PER_UNIT, TAX_CREDIT, REDUCED_VAT,
 SOFT_LOAN, OPERATIONAL), eligible-cost caps per dwelling unit, residential-share proration, and cumulation
-rules (group + combined rate cap + excludes). The two per-unit kinds multiply the measure's
+rules (group + combined rate cap + excludes). `once_per_dwelling: true` marks a grant the dwelling gets once
+over all purchases and stages: within a stage the choice that brings the dwelling the most is taken, and
+between stages the first one keeps it, because it is paid when the work is done. Schemes marked so that
+exclude each other count as one grant. `aggregate_over_subjects_in_stage: true` shares one amount by size
+among what a stage buys of a class instead; a scheme can state only one of the two. `cumulation.not_after`
+lists schemes after which this one is not paid in a later stage. Unknown keys and flags other than `true`
+and `false` are refused. The two per-unit kinds multiply the measure's
 `ComponentCostFacts.size` and must name its unit: `PER_UNIT` is `{amount, size_unit}`,
 `TIERED_PER_UNIT` is `{tiers: [{up_to, amount_per_unit}, ...], size_unit, cap_in_euro?}` — ascending
 bands, only the last open (`up_to: null`), a closed last band only with a cap. `size_unit` is spelled

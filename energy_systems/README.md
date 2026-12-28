@@ -217,12 +217,14 @@ A house with more than one array — an east and a west roof, or a garage beside
   array, summing their peak power (`Sum(Many(...))`); a
   `sizing_sources: {pv_peak_power_in_watt: [PVSouth.pv_peak_power_in_watt]}` line sizes it to the
   arrays it names instead;
-- each array is a cost subject of its own, priced at its own power, and the lifecycle cost engine
-  carries each array's generation on its annualized energy ports (`component_breakdowns` and
-  `annual_port_energies` in `lifecycle_costs.json`);
+- each array is a cost subject of its own, priced at its own power (`component_breakdowns` in
+  `lifecycle_costs.json`), and its generation per year stands on its energy ports (`annual_port_energies`
+  in the same file);
 - the General KPIs (`PV production`, self-consumption, grid injection) are the building's totals
-  over all arrays; an array's own generation is in its result columns `ElectricityOutput` (power, W)
-  and `ElectricityEnergyOutput` (energy per step, Wh).
+  over all arrays; each array also reports its own `PV production` under the tag "Rooftop PV", with the array as
+  its `source`, and its generation per step is in its result columns `ElectricityOutput` (power, W) and
+  `ElectricityEnergyOutput` (energy per step, Wh). The batteries' charging energy, discharging energy and losses
+  come in the same two forms, both under the tag "Battery".
 
 A composed file imports `pv/array` once with one instance per array (`instances: {south: {...},
 west: {...}}`). `tests/energy_systems/two_pv_arrays.energy_system.yaml` (south 4 kWp, west 2 kWp)
@@ -490,7 +492,8 @@ assemblies, `$switch`/`$fact` (the value placeholders are `$param` and `$derived
 first real assemblies need, and a cut feature returns as its own change when a real assembly needs
 it. A member's `config` and `constructor` may hold `{$param: <parameter>}` and `{$derived: <name>}`: `instance_index` is
 the position of the instance in its import, counted from 1 in the order the file writes the instances, and
-`instance_key` its key. Anywhere else they are refused (`EF-70`); only a `preset` may be a `$param` too.
+`instance_key` its key. The position tells the instances of one import apart, not those of two: every import counts from 1.
+It feeds only a whole field or argument that takes a whole number and declares no unit (`EF-78`). Anywhere else they are refused (`EF-70`); only a `preset` may be a `$param` too.
 The spec is `roadmap/declarative_energy_systems/assemblies_spec.md` (§13.1). The tests run on the
 real library; the mock library, `tests/assemblies/mock_assemblies/library/`, keeps only the shapes the
 real one cannot show (§9.3).
@@ -522,7 +525,7 @@ generator charges the cylinder's primary coil, the collector its solar coil.
 `household_heatpump_car_building_sizer.composed.energy_system.yaml` is the heat-pump house with an electric car: the
 site names the car's driving in a `CarDriving` entry, and the energy manager charges the car on the surplus before the
 home battery. Two imported cars beside the imported `control/ems_self_consumption` are refused (`EF-7V`), with a home
-battery and without one: the second car would get weight 6, the battery's. An import has no place for a weight. A house
+battery and without one: the second car would get weight 6, the battery's. An import cannot state the weight of a device's feed to the manager. A house
 whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
 feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
 `air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site

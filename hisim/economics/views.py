@@ -24,7 +24,7 @@ from hisim.economics.calculators.aggregation import TimelineAggregation
 from hisim.economics.calculators.financing_application import FinancingConstants
 from hisim.economics.calculators.subsidy_application import nominal_support_from_entries
 from hisim.economics.carriers import EnergyCarrier, bill_subjects
-from hisim.economics.electricity_balance import (  # noqa: F401 # re-exported as part of the views API
+from hisim.economics.electricity_balance import (  # noqa: F401 # the report reads these through views, the one module it may import
     EnergyBalanceFlows,
     EnergyBalanceLayout,
     EnergyBalanceNode,
@@ -818,9 +818,6 @@ class ViewTolerances:
     #: Balance below this counts as repaid; guards `LoanAmortization.loan_free_year` against
     #: float residue.
     BALANCE_EPSILON = 0.01
-    #: Relative tolerance for the kWh attribution check of the energy balance, where quantities
-    #: are large enough that an absolute euro epsilon means nothing.
-    QUANTITY_RELATIVE_EPSILON = 1e-6
     #: Relative tolerance on "the replacement arrived exactly when the life ran out". The
     #: engine spaces replacements at the rounded service life and the depreciation life is
     #: recovered by inverting the residual formula, so the two agree to a few ulps and must be
@@ -2877,7 +2874,7 @@ def energy_balance_flows(result: LifecycleCostResult) -> EnergyBalanceFlows:
         The terminals, the house's electricity total, and the three derived figures the caption states.
 
     Raises:
-        CostDataError: If the result carries no usable device electricity flows, or if a grid node disagrees with the
+        CostDataError: If the result carries too little electricity to draw, or if a grid node disagrees with the
             metered quantity.
     """
     bills = carrier_year_one_bills(result)

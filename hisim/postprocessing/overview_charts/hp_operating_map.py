@@ -126,7 +126,7 @@ class HeatPumpOperation:
             "TemperatureOutputSH": hp.supply_temp_sh_in_celsius,
             "ElectricalInputPowerHeatingRod": hp.elec_rod_in_kw,
             "DefrostHeatFromCircuitInWatt": hp.defrost_heat_in_kw,
-            "DefrostTimeInSeconds": sum_series(results, field_names=("DefrostTimeInSeconds",), units=("s",)),
+            "DefrostTimeInSeconds": hp.defrost_time_in_seconds,
         }
         if hp.thermal_dhw_in_kw is not None:
             series["ThermalOutputPowerDHW"] = hp.thermal_dhw_in_kw

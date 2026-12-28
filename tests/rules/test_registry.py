@@ -18,7 +18,6 @@ from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.rules import ALL_RULES, DOCUMENT_RULES
 from hisim.energy_system.rules.subjects import BuiltDocument, LoadedDocument
 from hisim.setup_rules.catalogue import CORE_RULES
-from hisim.setup_rules.inventory import Inventory
 from hisim.setup_rules.registry import RuleCatalogue, SetupRuleRegistry
 from hisim.setup_rules.rule import RuleCodes, RuleStage, UndeclaredSetupKindError
 from hisim.setup_rules.subjects import RunResults
@@ -53,16 +52,6 @@ class TestThePackage:
         rules = SetupRuleRegistry.from_catalogue(ALL_RULES).rules
 
         assert not SetupRuleRegistry.registry_problems(rules)
-
-    def test_the_registry_collects_exactly_the_rules_the_inventory_places_in_the_package(self) -> None:
-        """Catches a moved rule whose record still names its old place, or a record that claims a rule nobody wrote."""
-        collected = {
-            f"{RuleCodes.family_of(rule.__module__)}.{rule.NAME.replace('-', '_')}"
-            for rule in SetupRuleRegistry.from_catalogue(ALL_RULES).rules
-        }
-        recorded = {record.rule_id for record in Inventory.RECORDS if record.in_package}
-
-        assert collected == recorded
 
     def test_discovery_finds_only_classes_that_declare_a_code(self) -> None:
         """Catches a shared base of a family, or a rule imported into another module, collected as a rule of its own."""

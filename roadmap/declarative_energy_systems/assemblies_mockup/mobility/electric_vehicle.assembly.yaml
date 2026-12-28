@@ -12,8 +12,8 @@
 #    Commuting Distance", the charging station "at Home with 11 kW"): the request's commuting distance and charging
 #    power choose them on the site's Occupancy, so they are no parameters here, and the twin's values stand below;
 #  - CarConfig.source_weight and the L1's source_weight are "what a charging station and a car battery bind to, so
-#    several cars in one system must not share it" (generic_car.py:122-124); v1 derives nothing from an instance
-#    (D26, no $derived), so a second car needs G12 first.
+#    several cars in one system must not share it" (generic_car.py:122-124); each takes the position of its instance,
+#    {$derived: instance_index} (spec §2.3).
 
 schema_version: 4
 kind: assembly
@@ -39,13 +39,15 @@ components:
       for_household:
         household_name: CHR01_Couple_both_at_Work_HH1      # † the occupancy's household, written by the setup today (G12)
         car_name: {$param: car_name}
-    # source_weight: the class default 1 (†, see above); occupancy_identity stays AUTO: Size.OCCUPANCY_IDENTITY from
+    config: {source_weight: {$derived: instance_index}}
+    # occupancy_identity stays AUTO: Size.OCCUPANCY_IDENTITY from
     # the site's LpgHousehold
     inputs:
       - {$port: usage}                                     # † see the port
   CarBattery:
     class: hisim.components.advanced_ev_battery_bslib.CarBattery
     preset: standard
+    config: {source_weight: {$derived: instance_index}}
     inputs: [ChargeController]                             # TargetPowerToOrFromBattery <- ElectricityTargetToOrFromCarBattery
   ChargeController:
     class: hisim.components.controller_l1_generic_ev_charge.L1Controller
@@ -54,7 +56,7 @@ components:
         Name: Charging At Home with 11 kW
         Guid: {StrVal: 78dae308-24c4-45cc-8bdf-b001d61f45c2}
       lower_threshold_charging_power_in_watt: 1100.0
-      source_weight: 1                                     # † one car per house until G12
+      source_weight: {$derived: instance_index}
       battery_set_soc: {$param: battery_set_soc}
     inputs: [CarBattery, Car]                              # StateOfChargeAtStartOfStep, AcBatteryChargingPower; ElectricityNeededByCar, CarLocation
 

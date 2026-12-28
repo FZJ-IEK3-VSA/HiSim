@@ -1,7 +1,8 @@
-"""L2 XtP fuel-cell energy management controller and explicit state machine."""
+"""L2 controller that serves an electrical demand from a fuel cell and holds the cell in standby from a battery."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum, unique
 from typing import ClassVar, NamedTuple, Union, assert_never
@@ -69,11 +70,10 @@ class XtpTimedStandby(NamedTuple):
     """Timed standby state tracking elapsed hold duration before shutdown.
 
     Entered only in :attr:`XtpOperationMode.STANDBY_AND_OFF_LOAD` while electrical demand lies
-    strictly below ``standby_load``. Built as a ``NamedTuple`` rather than a frozen dataclass to
-    keep per-pass ``i_simulate`` allocations small.
+    strictly below ``standby_load``.
     """
 
-    #: Cumulative time spent in timed standby during the current low-demand spell, in s (non-negative).
+    #: Time spent in standby since the demand fell below ``standby_load``, this step included, in s.
     elapsed_standby_time_in_seconds: float
 
 
@@ -107,12 +107,13 @@ class XTPControllerState(NamedTuple):
 @dataclass_json
 @dataclass
 class XTPControllerConfig(ConfigBase):
-    """Output band of an X-to-power fuel cell and the mode the L2 controller drives it in.
+    """The standby output of an X-to-power fuel cell and the mode the L2 controller drives it in.
 
-    The controller serves the electricity demand from the fuel cell as far as the band
-    ``min_output`` … ``max_output`` allows, takes the rest from a battery, and
-    :attr:`operation_mode` decides whether the cell is held at ``standby_load`` or switched
-    off once the demand is gone. :meth:`preset_standard` is the 10 kW cell::
+    The controller hands the whole demand to the fuel cell while it is at least ``standby_load``.
+    Below that, :attr:`operation_mode` decides whether the cell is held at ``standby_load`` from the
+    battery or is switched off after a while. The lowest and highest output of the cell are not its
+    concern: they belong to the cell's own L1 controller, which keeps to them and publishes the
+    demand it does not serve. :meth:`preset_standard` is a cell with 1 kW in standby::
 
         XTPControllerConfig.preset_standard("L2XTPController")
     """
@@ -120,28 +121,27 @@ class XTPControllerConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.controller_l2_xtp_fuel_cell_ems.XTPController"
 
     component_id: ComponentID
-    #: Nominal electrical output of the fuel cell, in kW.
-    nom_output: float = 10.0
-    #: Lowest output the cell may be run at, in kW; below it the controller goes to standby.
-    min_output: float = 2.0
-    #: Highest output the controller asks for, in kW.
-    max_output: float = 10.0
     #: Output the cell is held at while it is idle but not switched off, in kW.
     standby_load: float = 1.0
     #: Which of the two control laws of :class:`XtpOperationMode` the cell is driven by.
     operation_mode: XtpOperationMode = XtpOperationMode.STANDBY_LOAD
+    #: How long the battery holds the cell in standby before it is switched off, in s; only
+    #: :attr:`XtpOperationMode.STANDBY_AND_OFF_LOAD` reads it. An assumption: no data sheet or standard stands behind it.
+    standby_operation_time_in_seconds: float = 7200.0
 
     def __post_init__(self) -> None:
-        """Normalise the operation mode and validate that the output band is ordered and non-negative.
+        """Refuse a cell or a mode that cannot be, see :meth:`check`."""
+        self.check()
 
-        The mode is wire format: a configuration read from JSON, from HDF5 or written by
-        hand arrives carrying the plain string the field has always been serialized as,
-        while a caller in Python passes the member. Both are accepted here and both leave
-        as the member, so only one kind of value ever reaches the control law.
+    def check(self) -> None:
+        """Turn the operation mode into its enum member and refuse values no cell can have.
+
+        A configuration file spells the mode as a string, for example ``"StandbyLoad"``. :class:`XTPController` checks
+        again when it is built, because a configuration can be changed after it was made.
 
         Raises:
-            ValueError: If ``operation_mode`` is unknown, ``nom_output`` is not positive,
-                any output is negative, or ``standby_load <= min_output <= max_output`` does not hold.
+            ValueError: If the mode is unknown, ``standby_load`` is not above 0, ``standby_operation_time_in_seconds``
+                is negative, or one of the two is not finite.
         """
         try:
             self.operation_mode = XtpOperationMode(self.operation_mode)
@@ -150,29 +150,21 @@ class XTPControllerConfig(ConfigBase):
                 f"Unknown XtP controller operation mode {self.operation_mode!r}. "
                 f"Write one of {[mode.value for mode in XtpOperationMode]}."
             ) from None
-
-        if self.nom_output <= 0.0:
-            raise ValueError(f"nom_output must be positive, got {self.nom_output} kW.")
-        if self.standby_load < 0.0:
-            raise ValueError(f"standby_load must be non-negative, got {self.standby_load} kW.")
-        if self.min_output < self.standby_load:
+        if not 0.0 < self.standby_load < math.inf:
+            raise ValueError(f"{self.component_id.name}: standby_load must be above 0 kW and finite, got {self.standby_load} kW.")
+        if not 0.0 <= self.standby_operation_time_in_seconds < math.inf:
             raise ValueError(
-                f"min_output ({self.min_output} kW) must be >= standby_load ({self.standby_load} kW)."
-            )
-        if self.max_output < self.min_output:
-            raise ValueError(
-                f"max_output ({self.max_output} kW) must be >= min_output ({self.min_output} kW)."
+                f"{self.component_id.name}: standby_operation_time_in_seconds must be at least 0 s and finite, "
+                f"got {self.standby_operation_time_in_seconds} s."
             )
 
-    @preset(note="a 10 kW cell between 2 and 10 kW, held at standby")
+    @preset(note="a cell held at 1 kW in standby")
     @classmethod
     def preset_standard(cls, name: str) -> "XTPControllerConfig":
-        """The controller of a 10 kW fuel cell running between 2 and 10 kW.
+        """The controller of a fuel cell with a standby output of 1 kW, which idles rather than switching off.
 
-        The field defaults are that band with a 1 kW standby output, driven in
-        :attr:`XtpOperationMode.STANDBY_LOAD`, so the cell idles rather than switching off.
-        They are an assumption: no data sheet or standard stands behind them. For a real cell
-        set the band of its data sheet.
+        The values are an assumption: no data sheet or standard stands behind them. For a real cell
+        set the standby output of its data sheet.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -184,33 +176,23 @@ class XTPControllerConfig(ConfigBase):
 
 
 class XTPController(ExplicitStateController[XTPControllerState], L2ControllerComponent):
-    """L2 state-machine controller that dispatches electrical demand between a fuel cell and a buffer battery.
+    """Serves an electrical demand from a fuel cell and holds the cell in standby from a battery.
 
-    State-machine pattern: :meth:`classify_demand` maps the electrical demand magnitude in kW to an
-    :class:`XtpDemandRegime`; :meth:`next_state` advances :data:`XtpMachineState` via exhaustive
-    ``match`` / ``assert_never``; :meth:`command_for_state` maps the resulting state to the system
-    demand and battery power targets. The memory is the immutable :class:`XTPControllerState`;
-    :class:`~hisim.explicit_state_controller.ExplicitStateController` saves and restores it and holds the
-    decision in forced passes.
+    In each step :meth:`classify_demand` says whether the demand reaches the standby output, :meth:`next_state` what
+    the cell then does, and :meth:`command_for_state` what the cell and the battery are asked for.
 
-    Transition table (``dt`` = ``seconds_per_timestep``, ``T_max`` = ``STANDBY_OPERATION_TIME_IN_SECONDS``):
+    The memory is the immutable :class:`XTPControllerState`; :class:`~hisim.explicit_state_controller.ExplicitStateController`
+    saves and restores it and holds the decision in forced passes.
 
-    - ``STANDBY_LOAD`` + any state + ``AT_OR_ABOVE_STANDBY`` -> ``RUNNING``
-    - ``STANDBY_LOAD`` + any state + ``BELOW_STANDBY`` -> ``STANDBY``
-    - ``STANDBY_AND_OFF_LOAD`` + any state + ``AT_OR_ABOVE_STANDBY`` -> ``RUNNING``
-    - ``STANDBY_AND_OFF_LOAD`` + ``RUNNING | STANDBY`` + ``BELOW_STANDBY`` ->
-      ``OFF`` if ``T_max <= 0`` else ``XtpTimedStandby(dt)``
-    - ``STANDBY_AND_OFF_LOAD`` + ``XtpTimedStandby(elapsed)`` + ``BELOW_STANDBY`` ->
-      ``OFF`` if ``elapsed >= T_max`` else ``XtpTimedStandby(elapsed + dt)``
-    - ``STANDBY_AND_OFF_LOAD`` + ``OFF`` + ``BELOW_STANDBY`` -> ``OFF``
+    In :attr:`XtpOperationMode.STANDBY_AND_OFF_LOAD` the cell is held in standby from the battery for
+    ``standby_operation_time_in_seconds`` before it is switched off. The time is rounded up to whole steps: 7200 s are
+    120 steps of 60 s or 8 steps of 900 s.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
     #: Watts per kilowatt, converting the W demand input to kW and the kW battery output back to W.
     WATTS_PER_KILOWATT: ClassVar[float] = 1000.0
-    #: Maximum duration the fuel cell is held in timed standby before switching off, in s.
-    STANDBY_OPERATION_TIME_IN_SECONDS: ClassVar[float] = 7200.0
 
     # Inputs
     DemandLoad = "DemandLoad"
@@ -225,22 +207,24 @@ class XTPController(ExplicitStateController[XTPControllerState], L2ControllerCom
         config: XTPControllerConfig,
         my_display_config: DisplayConfig | None = None,
     ) -> None:
-        """Initialize the XtP L2 controller with its output band and channels.
+        """Initialize the XtP L2 controller with its channels.
 
         Args:
             my_simulation_parameters: Simulation timing parameters, providing ``seconds_per_timestep``.
-            config: Output-band and operating-mode configuration for the controlled fuel cell.
+            config: Standby output and operating mode of the controlled fuel cell.
             my_display_config: Display metadata for post-processing; defaults to a fresh :class:`DisplayConfig`.
+
+        Raises:
+            ValueError: If the configuration was changed after it was made and is not possible any more.
         """
+        config.check()
         if my_display_config is None:
             my_display_config = DisplayConfig()
         self.xtpcontrollerconfig = config
 
-        self.nom_output = config.nom_output
-        self.min_output = config.min_output
-        self.max_output = config.max_output
         self.standby_load = config.standby_load
         self.operation_mode = config.operation_mode
+        self.standby_operation_time_in_seconds = config.standby_operation_time_in_seconds
 
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
@@ -280,7 +264,7 @@ class XTPController(ExplicitStateController[XTPControllerState], L2ControllerCom
         """Return the state before the first step: standby.
 
         Starts in timerless :attr:`XtpOperatingPhase.STANDBY` (zero elapsed timed-standby duration) so
-        that ``STANDBY_AND_OFF_LOAD`` holds standby for the full :attr:`STANDBY_OPERATION_TIME_IN_SECONDS`
+        that ``STANDBY_AND_OFF_LOAD`` holds standby for the full ``standby_operation_time_in_seconds``
         before switching off if step 0 starts below ``standby_load``.
         """
         return XTPControllerState(machine_state=XtpOperatingPhase.STANDBY)
@@ -302,15 +286,7 @@ class XTPController(ExplicitStateController[XTPControllerState], L2ControllerCom
 
         Returns:
             The classified :class:`XtpDemandRegime`.
-
-        Raises:
-            ValueError: If ``demand_in_kilowatt`` or ``standby_load_in_kilowatt`` is negative.
         """
-        if demand_in_kilowatt < 0.0:
-            raise ValueError(f"demand_in_kilowatt must be non-negative, got {demand_in_kilowatt} kW.")
-        if standby_load_in_kilowatt < 0.0:
-            raise ValueError(f"standby_load_in_kilowatt must be non-negative, got {standby_load_in_kilowatt} kW.")
-
         if demand_in_kilowatt >= standby_load_in_kilowatt:
             return XtpDemandRegime.AT_OR_ABOVE_STANDBY
         return XtpDemandRegime.BELOW_STANDBY
@@ -324,92 +300,32 @@ class XTPController(ExplicitStateController[XTPControllerState], L2ControllerCom
         seconds_per_timestep: float,
         max_standby_time_in_seconds: float,
     ) -> XtpMachineState:
-        """Return the next XtP machine state from the previous state, operating mode, and demand regime.
+        """Return what the fuel cell does in a step, from what it did in the step before and the demand.
 
-        In ``STANDBY_LOAD`` the controller runs whenever demand is ``AT_OR_ABOVE_STANDBY`` and holds
-        timerless ``STANDBY`` otherwise. In ``STANDBY_AND_OFF_LOAD`` an ``AT_OR_ABOVE_STANDBY`` step
-        immediately resets any standby timer by moving to ``RUNNING``; a ``BELOW_STANDBY`` step enters
-        or advances :class:`XtpTimedStandby` by ``seconds_per_timestep`` until
-        ``elapsed_standby_time_in_seconds`` reaches ``max_standby_time_in_seconds``, after which the
-        following ``BELOW_STANDBY`` step switches to ``OFF``.
+        For example, with steps of 900 s and a longest standby of 7200 s, a running cell whose demand falls below the
+        standby output is ``XtpTimedStandby(900.0)`` in the first step, ``XtpTimedStandby(7200.0)`` in the eighth and
+        ``OFF`` in the ninth. With a longest standby of 0 s it is ``OFF`` in the first.
 
         Args:
-            previous_state: Machine state at the start of the step.
-            operation_mode: Configured L2 operating law.
-            demand_regime: Regime of the current electrical demand.
-            seconds_per_timestep: Simulation timestep duration, in s.
-            max_standby_time_in_seconds: Maximum timed-standby hold duration before shutdown, in s.
+            previous_state: What the cell did in the step before.
+            operation_mode: The configured control law.
+            demand_regime: Whether the demand reaches the standby output.
+            seconds_per_timestep: The step length, in s.
+            max_standby_time_in_seconds: How long the battery holds the cell in standby, in s.
 
         Returns:
-            The next :data:`XtpMachineState`.
-
-        Raises:
-            ValueError: If ``seconds_per_timestep`` is not positive, ``max_standby_time_in_seconds`` is
-                negative, or ``previous_state`` carries a negative elapsed standby time.
+            The state of the step.
         """
-        if seconds_per_timestep <= 0.0:
-            raise ValueError(f"seconds_per_timestep must be positive, got {seconds_per_timestep} s.")
-        if max_standby_time_in_seconds < 0.0:
-            raise ValueError(
-                f"max_standby_time_in_seconds must be non-negative, got {max_standby_time_in_seconds} s."
-            )
-        if isinstance(previous_state, XtpTimedStandby) and previous_state.elapsed_standby_time_in_seconds < 0.0:
-            raise ValueError(
-                "elapsed_standby_time_in_seconds must be non-negative, "
-                f"got {previous_state.elapsed_standby_time_in_seconds} s."
-            )
-
-        result: XtpMachineState
-        match operation_mode:
-            case XtpOperationMode.STANDBY_LOAD:
-                match demand_regime:
-                    case XtpDemandRegime.AT_OR_ABOVE_STANDBY:
-                        result = XtpOperatingPhase.RUNNING
-                    case XtpDemandRegime.BELOW_STANDBY:
-                        result = XtpOperatingPhase.STANDBY
-                    case _:
-                        assert_never(demand_regime)
-            case XtpOperationMode.STANDBY_AND_OFF_LOAD:
-                match previous_state:
-                    case XtpOperatingPhase.RUNNING | XtpOperatingPhase.STANDBY:
-                        match demand_regime:
-                            case XtpDemandRegime.AT_OR_ABOVE_STANDBY:
-                                result = XtpOperatingPhase.RUNNING
-                            case XtpDemandRegime.BELOW_STANDBY:
-                                result = (
-                                    XtpOperatingPhase.OFF
-                                    if max_standby_time_in_seconds <= 0.0
-                                    else XtpTimedStandby(elapsed_standby_time_in_seconds=seconds_per_timestep)
-                                )
-                            case _:
-                                assert_never(demand_regime)
-                    case XtpTimedStandby(elapsed_standby_time_in_seconds=elapsed):
-                        match demand_regime:
-                            case XtpDemandRegime.AT_OR_ABOVE_STANDBY:
-                                result = XtpOperatingPhase.RUNNING
-                            case XtpDemandRegime.BELOW_STANDBY:
-                                result = (
-                                    XtpOperatingPhase.OFF
-                                    if elapsed >= max_standby_time_in_seconds
-                                    else XtpTimedStandby(
-                                        elapsed_standby_time_in_seconds=elapsed + seconds_per_timestep
-                                    )
-                                )
-                            case _:
-                                assert_never(demand_regime)
-                    case XtpOperatingPhase.OFF:
-                        match demand_regime:
-                            case XtpDemandRegime.AT_OR_ABOVE_STANDBY:
-                                result = XtpOperatingPhase.RUNNING
-                            case XtpDemandRegime.BELOW_STANDBY:
-                                result = XtpOperatingPhase.OFF
-                            case _:
-                                assert_never(demand_regime)
-                    case _:
-                        assert_never(previous_state)
-            case _:
-                assert_never(operation_mode)
-        return result
+        if demand_regime is XtpDemandRegime.AT_OR_ABOVE_STANDBY:
+            return XtpOperatingPhase.RUNNING
+        if operation_mode is XtpOperationMode.STANDBY_LOAD:
+            return XtpOperatingPhase.STANDBY
+        if previous_state is XtpOperatingPhase.OFF:
+            return XtpOperatingPhase.OFF
+        elapsed_in_seconds = previous_state.elapsed_standby_time_in_seconds if isinstance(previous_state, XtpTimedStandby) else 0.0
+        if elapsed_in_seconds >= max_standby_time_in_seconds:
+            return XtpOperatingPhase.OFF
+        return XtpTimedStandby(elapsed_in_seconds + seconds_per_timestep)
 
     @staticmethod
     def command_for_state(
@@ -476,7 +392,7 @@ class XTPController(ExplicitStateController[XTPControllerState], L2ControllerCom
             operation_mode=self.operation_mode,
             demand_regime=demand_regime,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
-            max_standby_time_in_seconds=self.STANDBY_OPERATION_TIME_IN_SECONDS,
+            max_standby_time_in_seconds=self.standby_operation_time_in_seconds,
         )
         return XTPControllerState(machine_state=next_machine_state, demand_in_kilowatt=demand_in_kilowatt)
 

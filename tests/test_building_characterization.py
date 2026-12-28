@@ -252,20 +252,26 @@ class BuildingModelParametersCharacterization:
     OVERRIDE_VARIANT_SECTION: str = "config_override_variants"
     #: Separator between building code and variant name in an override key.
     OVERRIDE_KEY_SEPARATOR: str = "::"
-    #: Attribute names that are never part of a snapshot. ``buildingdata_ref`` is the
-    #: pandas reference row, ``tabula_facts`` is unpacked into its golden attributes below, and
+    #: Attribute names that are never part of a snapshot. ``tabula_facts`` is unpacked into its golden attributes below, and
     #: ``description`` is the building description the other attributes are computed from;
     #: the golden pins those, so its diff shows only the numbers that move.
     EXCLUDED_ATTRIBUTE_NAMES: Tuple[str, ...] = ("description", "tabula_facts")
-    #: Fields on :class:`TabulaBuildingFacts` that are not part of the flat golden row: the pandas
-    #: reference row itself, the origin/note metadata and element origins.
+    #: Fields on :class:`TabulaBuildingFacts` that are not part of the flat golden row: the description the
+    #: facts belong to, the row's room height and storeys, the origin/note metadata and element origins.
     EXCLUDED_TABULA_FACT_NAMES: Tuple[str, ...] = (
-        "buildingdata_ref",
+        "description",
+        "room_height_in_m",
+        "number_of_storeys_of_the_envelope",
         "door_area_origin",
         "door_u_value_origin",
         "sky_facing_surfaces_origin",
         "element_origins",
         "row_notes",
+    )
+    #: Fields on :class:`TabulaBuildingFacts` that list one value per heat capacity class; the golden holds a mapping.
+    VALUES_PER_HEAT_CAPACITY_CLASS: Tuple[str, ...] = (
+        "building_heat_capacity_class_f_a",
+        "building_heat_capacity_class_f_c_in_joule_per_m2_per_kelvin",
     )
 
     @classmethod
@@ -285,7 +291,8 @@ class BuildingModelParametersCharacterization:
             for attribute_name, attribute_value in vars(information.tabula_facts).items():
                 if attribute_name.startswith("_") or attribute_name in cls.EXCLUDED_TABULA_FACT_NAMES:
                     continue
-                snapshot[attribute_name] = golden_support.encode_value(attribute_value)
+                is_mapping = attribute_name in cls.VALUES_PER_HEAT_CAPACITY_CLASS
+                snapshot[attribute_name] = golden_support.encode_value(dict(attribute_value) if is_mapping else attribute_value)
         return snapshot
 
     @classmethod

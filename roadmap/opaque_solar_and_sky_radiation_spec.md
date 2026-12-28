@@ -155,7 +155,7 @@ vertical and 0.8 for horizontal surfaces in every German row, and the windows ap
 irradiance today. 11.4.6 states its F_r for unshaded surfaces; applying 0.5 to a wall whose F_sh of 0.6 says it has
 obstacles is our choice, like the 0.854 of D5: obstacles would lower the sky term of the walls, and neither standard
 gives a value for it. A surface of an explicit building states its own shading factor. Consequence: one more column of
-the row is read, `F_sh_hor` (`TabulaBuildingDerivation.get_constants` read `F_sh_vert` only before); no new
+the row is read, `F_sh_hor` (`TabulaBuildingDerivation.derive_constants` read `F_sh_vert` only before); no new
 configuration field. Observation, not changed here: the TABULA windows apply `F_sh_vert` to a horizontal window too
 (`TabulaBuildingDerivation._solar_windows`), where `F_sh_hor` is the row's value; 48 German rows have such a window.
 
@@ -167,7 +167,7 @@ ignored (except sunspaces). The floor never counts (ground or cellar). In the Ge
 wall sub-area of 24 rows (b 0.5 or 0) and no roof sub-area; in the whole catalogue 13 roof sub-areas have b = 0 (nine
 Austrian, four Irish rows) and are excluded too. Consequence: the transmission keeps its own rule, the
 U-value-times-area-weighted mean of the row's `b_Transmission_*` over its positive-area sub-elements for the whole
-element (`TabulaBuildingDerivation.EnvelopeElement`), so a wall sub-area with b < 1 can count in the transmission and
+element (`TabulaBuildingDerivation.derive_heat_transfer`), so a wall sub-area with b < 1 can count in the transmission and
 not here; the two uses of the row differ there on purpose. The transmission uses the fixed 0.5 for a configured floor
 U-value and 1 for a configured wall or roof U-value; the roof's share stays D12's.
 

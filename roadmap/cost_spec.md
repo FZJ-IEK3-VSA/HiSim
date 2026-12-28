@@ -557,8 +557,9 @@ bands would (renovisorissues #95). Per-stage bills are not stated yet.
 #### Levelized cost of heat (heat costs only)
 
 `levelized_cost_of_heat_in_euro_per_kwh` is the net present value of the evaluation's heat costs alone
-(`heat_cost_npv_in_euro`), annualized with the VDI 2067-1 annuity factor and divided by the annual delivered
-heat (rooms plus hot water; for a staged plan the equivalent annual heat of its horizon). By owner decisions
+(`heat_cost_npv_in_euro`), annualized with the VDI 2067-1 annuity factor and divided by the annual heat: the
+`annual_heat_demand_in_kwh` the setup declares, else the heat delivered (rooms plus hot water); for a staged
+plan the equivalent annual heat of its horizon. By owner decisions
 of 2026-11-13, 2026-11-25 (`roadmap/economics_on_energy_ports_spec.md` D1–D3) and 2026-12-26 (Option B on
 `hisim-lcoh-heat-costs-only-9f07`, renovisorissues #107), it counts heat costs only and the former
 whole-household figure is dropped. The rule (`hisim/economics/calculators/heat_cost.py`,
@@ -569,7 +570,9 @@ whole-household figure is dropped. The rule (`hisim/economics/calculators/heat_c
    `DOMESTIC_HOT_WATER_HEAT`) or tags a fluid loop of a heat carrier (either end). Every cash flow of a pure
    heat subject counts in full (investment, planning, removal, replacements, maintenance, fixed operation,
    residual value, subsidies and the anyway credit). Over a staged plan, heat subjects are the union across
-   every stage starting within the horizon.
+   every stage starting within the horizon, and each cash flow counts with the shares of the stage that booked
+   it: a purchase, its subsidies and its residual value with those of the stage that bought, a year's
+   maintenance and energy bills with those of the stage running in that year.
 2. **Multi-output devices split by useful output (D3, 2026-11-25).** For a device with a second useful output
    beside heat — a CHP producing electricity or a reversible heat pump / air conditioner providing cooling —
    each step `t` gets the useful-output heat share `s_t = H_t / (H_t + O_t)` (with standby steps where
@@ -582,7 +585,8 @@ whole-household figure is dropped. The rule (`hisim/economics/calculators/heat_c
    only consumers (`net > 0`, so PV, CHPs and fuel cells are producers, a home battery counts its losses, and
    an EV battery counts its charge). The carrier heat share of stage `k` is
    `heat_consumers_kwh / total_consumers_kwh`, applied in every year stage `k` is active to the carrier's
-   working, standing, capacity and CO2-price charges. Fuels consumed only by heat subjects (gas, oil, pellets,
+   working, standing, capacity and CO2-price charges. LPG is burned at a port that declares natural gas and
+   takes that port's share. Fuels consumed only by devices whose one useful output is heat (gas, oil, pellets,
    wood chips, district heat) therefore get share 1.0; carriers no heat subject consumes get share 0.0.
 4. **Shared electricity, standing charge, PV and battery (Option B, owner decision 2026-12-26).** Net
    electricity purchase costs (after PV self-consumption) and the electricity standing charge (as well as
@@ -595,10 +599,11 @@ whole-household figure is dropped. The rule (`hisim/economics/calculators/heat_c
 5. **Everything else is excluded**: appliances, EV charging, cooling-only devices, the building envelope (its
    effect enters the denominator through lower delivered heat), meters, loan flows, replacement reserve and
    macroeconomic CO2 damage.
-6. **Completeness and withholding.** If no port record is present or a priced-carrier meter disagrees with the
-   declared ports (an undeclared consumer or producer moved energy), the carrier heat share is unknown and
-   LCOH is `None` (and the bridge records an `UnresolvedSubject` for the disagreeing meter). Zero delivered
-   heat also yields `None`. In `economics_result.json` (schema version 15), an unpriced subject withholds LCOH
+6. **Completeness and withholding.** If a priced-carrier meter disagrees with the
+   declared ports (an undeclared consumer or producer moved energy), the heat shares cannot be known: the
+   bridge records an `UnresolvedSubject` for the meter and the cost run fails, and so does an evaluation of
+   stored inputs. LCOH is `None` when the inputs hold no port record, nothing in the house makes heat, or the
+   annual heat is zero. In `economics_result.json` (schema version 15), an unpriced subject withholds LCOH
    only when it is a heat subject; unpriced envelope or PV measures leave LCOH stated.
 
 #### An unpriced purchase withholds every figure its investment enters
@@ -1395,7 +1400,7 @@ column groups in CSV, §3.9):
 - `component_costs.json` / `component_costs.csv` — the per-component breakdown for frontend
   visualization (§7.4).
 - `cash_flow_timeline.csv` — long format: year, category, subject, payer, perspective, nominal,
-  discounted (each as min/best_estimate/max).
+  discounted (each as min/best_estimate/max), and the share of the amount the levelized cost of heat counts.
 - `cost_provenance.json` — the provenance ledger (§3.10); rows of the CSV exports carry their
   timeline-entry ids, so every exported number stays explainable offline from the archived result
   directory.

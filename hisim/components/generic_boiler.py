@@ -1763,7 +1763,7 @@ class GenericBoilerControllerConfig(ConfigBase):
         5 K are accepted, -1 K is refused.
 
         The hot-water priority times are checked by
-        :meth:`~hisim.subcomponents.priority.HotWaterPriorityLimit.require_valid_times`.
+        :class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`.
 
         Raises:
             ValueError: If ``minimum_runtime_in_seconds`` or ``minimum_resting_time_in_seconds`` is not a finite
@@ -1785,10 +1785,13 @@ class GenericBoilerControllerConfig(ConfigBase):
                 "The boiler's controller needs buffer_charge_offset_above_heating_curve_in_kelvin to be a finite offset "
                 f"of at least 0 K, got {offset_in_kelvin!r} K: a negative offset charges the buffer below the heating curve."
             )
-        HotWaterPriorityLimit.require_valid_times(
-            maximum_priority_time_in_seconds=self.maximum_hot_water_priority_time_in_seconds,
-            space_heating_interval_in_seconds=self.space_heating_interval_after_hot_water_priority_in_seconds,
-            controller_description="The boiler's controller",
+        self.hot_water_priority_limit()  # building it refuses invalid times
+
+    def hot_water_priority_limit(self) -> HotWaterPriorityLimit:
+        """Return the priority limit of the two configured times, which refuses invalid ones."""
+        return HotWaterPriorityLimit(
+            maximum_hot_water_priority_time_in_seconds=self.maximum_hot_water_priority_time_in_seconds,
+            space_heating_interval_after_hot_water_priority_in_seconds=self.space_heating_interval_after_hot_water_priority_in_seconds,
         )
 
     @preset
@@ -1980,12 +1983,11 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         # warm water should always have at least 55°C, should be 60°C when leaving heat generator, see source below
         # https://www.umweltbundesamt.de/umwelttipps-fuer-den-alltag/heizen-bauen/warmwasser#undefined
         self.warm_water_temperature_aim_in_celsius: float = 60.0
-        DiverterValve.require_valid_hysteresis(
+        self.diverter_valve = DiverterValve(
+            dhw_set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
             hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
-            set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
-            field_name="hysteresis_water_temperature_offset",
-            controller_description="The boiler's controller",
         )
+        self.hot_water_priority_limit = self.config.hot_water_priority_limit()
         # the supply temperature a hot-water charge aims at: the warm-water aim plus the hysteresis
         self.hot_water_supply_temperature_set_in_celsius: float = (
             self.warm_water_temperature_aim_in_celsius + self.config.hysteresis_water_temperature_offset
@@ -2611,27 +2613,19 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             The mode and the timer.
         """
         timer = state.hot_water_priority_timer
-        requested_mode = DiverterValve.determine_operating_mode(
-            with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
+        space_heating_requested = self.diverter_valve.space_heating_needed(
+            is_heating_season=is_heating_season,
+            water_temperature_in_celsius=buffer_start_temperature_in_celsius,
+            set_temperature_in_celsius=supply_temperature_set_in_celsius,
+        )
+        requested_mode = self.diverter_valve.determine_operating_mode(
             # an interrupted charge stays latched while space heating has the boiler, so it resumes after the interval
             current_controller_mode=HeatingMode.DOMESTIC_HOT_WATER if timer.charge_interrupted else state.mode,
-            is_heating_season=is_heating_season,
-            space_heating_water_temperature_in_celsius=buffer_start_temperature_in_celsius,
-            space_heating_set_temperature_in_celsius=supply_temperature_set_in_celsius,
+            space_heating_requested=space_heating_requested,
             dhw_storage_temperature_in_celsius=tank_start_temperature_in_celsius,
-            dhw_set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
-            hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
-            parallel_space_heating_and_dhw_option=False,
         )
         mode, timer = self.limit_hot_water_priority(
-            timer,
-            requested_mode=requested_mode,
-            space_heating_requested=DiverterValve.space_heating_needed(
-                is_heating_season=is_heating_season,
-                water_temperature_in_celsius=buffer_start_temperature_in_celsius,
-                set_temperature_in_celsius=supply_temperature_set_in_celsius,
-                hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
-            ),
+            timer, requested_mode=requested_mode, space_heating_requested=space_heating_requested
         )
         return self.enforce_minimum_run_and_idle_times(state, mode, timestep), timer
 
@@ -2709,12 +2703,10 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         Returns:
             The mode after the limit and the timer at the end of the step.
         """
-        charges, timer = HotWaterPriorityLimit.decide(
+        charges, timer = self.hot_water_priority_limit.decide(
             timer=timer,
             charge_requested=requested_mode == HeatingMode.DOMESTIC_HOT_WATER,
             space_heating_requested=space_heating_requested,
-            maximum_priority_time_in_seconds=self.config.maximum_hot_water_priority_time_in_seconds,
-            space_heating_interval_in_seconds=self.config.space_heating_interval_after_hot_water_priority_in_seconds,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
             # whole steps: the boiler's controller sets its hot-water ratio after the mode, which this limit decides
             charged_share_of_step=1.0,

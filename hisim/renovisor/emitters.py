@@ -38,6 +38,8 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Mapping, NamedTuple, Optional
 
 from hisim.components.heat_distribution_system import HeatDistributionControllerConfig
+
+# from the heating curve, which uses it: system_docs/module_graph.yaml lets RenoVisor import components, not subcomponents
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
 from hisim.config import SizingContext, concrete
 from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType

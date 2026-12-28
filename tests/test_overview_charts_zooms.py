@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Optional
+from typing import List
+from unittest import mock
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
 from matplotlib.axes import Axes
+from matplotlib.collections import PolyCollection
 from matplotlib.figure import Figure
 
 from hisim.components.building import Building
@@ -20,17 +22,11 @@ from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.room_thermostat import RoomThermostat
 from hisim.components.simple_water_storage import SimpleDHWStorage
 from hisim.components.weather import Weather
-from hisim.postprocessing.overview_charts.common import OverviewChartContext
+from hisim.postprocessing.overview_charts import worst_case_zooms
+from hisim.postprocessing.overview_charts.common import OverviewChartContext, create_figure
 from hisim.postprocessing.overview_charts.runner import generate_overview_charts
-from hisim.postprocessing.overview_charts.worst_case_zooms import (
-    CHART_ID,
-    ColdestDayZoom,
-    HotWaterZoom,
-    RoomZoom,
-    ZoomWindow,
-    draw_worst_case_zooms,
-    render_worst_case_zooms,
-)
+from hisim.postprocessing.overview_charts.worst_case_zooms import CHART_ID, ColdestDayZoom, RoomZoom, ZoomWindow, draw_worst_case_zooms, render_worst_case_zooms
+from scripts.audit_images_vlm import GroundTruth
 
 pytestmark = pytest.mark.base
 
@@ -53,6 +49,7 @@ class House:
     HEAT_ROOMS = f"heating-HeatPump - {MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH} [Heating - W]"
     HEAT_HOT_WATER = f"heating-HeatPump - {MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW} [Heating - W]"
     DEFROSTING = f"heating-HeatPump - {MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt} [Heating - W]"
+    COOLING = f"heating-HeatPump - {MoreAdvancedHeatPumpHPLib.ThermalPowerDrawnForCooling} [Cooling - W]"
     DEFROST_TIME = f"heating-HeatPump - {MoreAdvancedHeatPumpHPLib.DefrostTimeInSeconds} [Time - s]"
     TANK = f"dhw-DHWStorage - {SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius} [Temperature - °C]"
     UNMET = f"dhw-DHWStorage - {SimpleDHWStorage.ThermalEnergyUnmetDHWInWattHour} [Heating - Wh]"
@@ -73,6 +70,7 @@ class House:
                 cls.HEAT_ROOMS: 5000.0,
                 cls.HEAT_HOT_WATER: np.where(index.hour == 6, 3000.0, 0.0),
                 cls.DEFROSTING: 500.0,
+                cls.COOLING: 0.0,
                 cls.DEFROST_TIME: 360.0 * np.arange(1, len(index) + 1),
                 cls.TANK: 55.0,
                 cls.UNMET: 0.0,
@@ -86,9 +84,12 @@ class House:
 
     @classmethod
     def draw(cls, results: pd.DataFrame) -> Figure:
-        """Draw the panels the results have values for, without writing them."""
-        found: List[Optional[RoomZoom | ColdestDayZoom | HotWaterZoom]] = [kind.from_results(results)[0] for kind in (RoomZoom, ColdestDayZoom, HotWaterZoom)]
-        return draw_worst_case_zooms([panel for panel in found if panel is not None])
+        """Return the figure the chart would write."""
+        with mock.patch.object(worst_case_zooms, "save_figure", return_value=(Path("not_written.png"),)) as save_figure:
+            render_worst_case_zooms(OverviewChartContext(results=results, output_dir=Path("not_written")))
+        figure = save_figure.call_args.args[0]
+        assert isinstance(figure, Figure)
+        return figure
 
 
 def _legend(ax: Axes) -> List[str]:
@@ -127,7 +128,7 @@ def test_the_panels_show_the_days_in_which_something_went_wrong() -> None:
     assert [_legend(ax) for ax in axes] == [
         ["Room", "Worst step", "Outdoor air", "1 K below the heating set temperature", "Outside the heating season"],
         ["For the rooms", "For the hot water", "Taken for defrosting (7.2 h)", "Outdoor air", "Supply of the emitters", "Room"],
-        ["Tank", "Worst step", "Too cold for a warm tap below 40 °C", "Water colder than asked for (0.12 kWh missing)", "Warm water drawn"],
+        ["Tank at the end of the step", "Worst step", "Too cold for a warm tap below 40 °C", "Water colder than asked for (0.12 kWh missing)", "Warm water drawn"],
     ]
 
 
@@ -142,12 +143,50 @@ def test_a_window_stays_in_the_run() -> None:
     short = ZoomWindow.from_index(index[:30], pd.Timestamp("2021-01-01"), length)
     assert str(short) == "30 h from 2021-01-01 12:00"
     assert short.cut_if_present(None) is None
+    long_steps = pd.date_range("2021-01-01", periods=30, freq="8h")
+    assert str(ZoomWindow.from_index(long_steps, pd.Timestamp("2021-01-03 14:00"), length)) == "72 h from 2021-01-03 08:00"
+
+
+def test_the_areas_cover_whole_steps() -> None:
+    """An area has the height of its step from the start to the end of it; only the steps that are True are shaded."""
+    index = pd.date_range("2021-01-01", periods=3, freq="8h")
+    window = ZoomWindow(index[0], index[0] + pd.Timedelta(days=1))
+    ax = create_figure((4.0, 3.0)).subplots()
+    window.draw_steps(ax, pd.Series(0.0, index=index), pd.Series([1.0, 2.0, 3.0], index=index), color="blue", label="Power")
+    window.shade(ax, pd.Series([False, True, False], index=index), color="red", label="Shaded")
+    window.shade(ax, pd.Series([False, False, True], index=index), color="red", label="Shaded to the end")
+    window.shade(ax, pd.Series(False, index=index), color="red", label="Never")
+    assert ax.get_legend_handles_labels()[1] == ["Power", "Shaded", "Shaded to the end"]
+    midnight = (index[0] - pd.Timestamp("1970-01-01")) / pd.Timedelta(days=1)
+    areas = [area.get_paths()[0].vertices for area in ax.collections if isinstance(area, PolyCollection)]
+    corners = [{(round((time - midnight) * 24.0), value) for time, value in np.asarray(area).tolist()} for area in areas]
+    assert corners[0] >= {(0, 1.0), (8, 1.0), (8, 2.0), (16, 2.0), (16, 3.0), (24, 3.0)}
+    shaded = [{hour for hour, height in area if height == 1.0} for area in corners[1:]]
+    assert [(min(hours), max(hours)) for hours in shaded] == [(8, 16), (16, 24)]
+
+
+def test_the_lines_and_shades_follow_the_values_and_the_step_length() -> None:
+    """The limit lies 1 K below the set temperature; what does not occur has no shade; the water is per step of 15 min."""
+    results = House.results().resample("15min").ffill()
+    results.loc["2021-01-04 12:15":"2021-01-04 12:45", [House.UNMET, House.DRAWN]] = 0.0  # type: ignore[misc]
+    axes = list(House.draw(results).axes)
+    limit = next(line for line in axes[0].get_lines() if line.get_label() == "1 K below the heating set temperature")
+    assert set(np.asarray(limit.get_ydata()).tolist()) == {19.0}
+    assert "Outside the heating season" in _legend(axes[0])
+    assert axes[-1].get_ylabel() == "Warm water drawn [L per 15 min]"
+    shade = next(area for area in axes[2].collections if str(area.get_label()).startswith("Water colder"))
+    corners = np.asarray(shade.get_paths()[0].vertices)
+    times = corners[corners[:, 1] == 1.0, 0]
+    assert round((times.max() - times.min()) * 24.0 * 60.0) == 15
+    axes = list(House.draw(results.assign(**{House.UNMET: 0.0, House.SEASON: 1.0})).axes)
+    assert not [name for ax in axes for name in _legend(ax) if name.startswith(("Outside", "Water colder"))]
 
 
 def test_a_run_that_begins_at_noon_on_its_coldest_day_gets_the_whole_window() -> None:
     """The day begins before the run does, and the panel has its 72 h nevertheless."""
     results = House.results().loc["2021-01-11 12:00":]  # type: ignore[misc]
     assert str(_coldest_day(results).window) == "72 h from 2021-01-11 12:00"
+    assert str(_coldest_day(results.tz_localize("UTC")).window) == "72 h from 2021-01-11 12:00"
 
 
 def test_the_room_is_compared_with_the_set_temperature_of_the_step() -> None:
@@ -169,14 +208,16 @@ def test_defrosting_and_cooling_are_apart_from_the_heat() -> None:
     """The heat is that before defrosting; a negative output beyond defrosting is cooling, and the axis has room for all of it."""
     results = House.results()
     results.loc["2021-01-11 03:00", [House.HEAT_ROOMS, House.DEFROSTING]] = [-2500.0, 2500.0]
-    results.loc["2021-01-11 04:00", [House.HEAT_ROOMS, House.DEFROSTING]] = [-3000.0, 0.0]
+    results.loc["2021-01-11 04:00", [House.HEAT_ROOMS, House.COOLING, House.DEFROSTING]] = [-3500.0, 3000.0, 500.0]
     panel = _coldest_day(results)
     hours = ["2021-01-11 02:00", "2021-01-11 03:00", "2021-01-11 04:00"]
     assert panel.delivered_in_kw["For the rooms"][hours].tolist() == [5.5, 0.0, 0.0]
-    assert panel.taken_in_kw["Taken for defrosting"][hours].tolist() == [0.5, 2.5, 0.0]
+    assert panel.taken_in_kw["Taken for defrosting"][hours].tolist() == [0.5, 2.5, 0.5]
     assert panel.taken_in_kw["Cooling"][hours].tolist() == [0.0, 0.0, 3.0]
     lowest, highest = list(House.draw(results).axes)[1].get_ylim()
-    assert lowest < -3.0 and highest > 8.5
+    assert lowest < -3.5 and highest > 8.5
+    only_hot_water = _coldest_day(results.drop(columns=[House.HEAT_ROOMS]))
+    assert list(only_hot_water.delivered_in_kw) == ["For the hot water"] and "Taken for defrosting" in only_hot_water.taken_in_kw
 
 
 def test_the_defrosting_time_is_that_of_the_window() -> None:
@@ -200,12 +241,19 @@ def test_no_heat_is_drawn_twice(columns: List[str], names: List[str]) -> None:
     panel = _coldest_day(House.results()[[House.OUTDOOR]].assign(**dict.fromkeys(columns, 3000.0)))
     assert list(panel.delivered_in_kw) == names and not panel.taken_in_kw and panel.defrost_hours is None
     assert all((power == 3.0).all() for power in panel.delivered_in_kw.values())
+    assert _legend(list(draw_worst_case_zooms([panel]).axes)[0]) == [*names, "Outdoor air"]
 
 
-def test_a_house_gets_the_panels_it_has() -> None:
-    """A run of two days with only a building has one panel over the whole run."""
+def test_a_house_gets_the_panels_it_has(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run of two days with only a building has one panel over the whole run, and the log says what the others lack."""
+    messages: List[str] = []
+    monkeypatch.setattr(worst_case_zooms.log, "information", messages.append)
     figure = House.draw(House.results()[[House.ROOM]].iloc[:48])
     assert [ax.get_title() for ax in list(figure.axes)] == ["Room: 21.0 °C on Jan 01 00:00, its lowest temperature (48 h from 2021-01-01 00:00)"]
+    assert messages == [
+        "The overview chart 'worst_case_zooms' has 1 of 3 panels. "
+        "The run has no outdoor temperature, no heat generator that publishes its output, no hot-water tank that publishes its temperature."
+    ]
     assert [ax.get_ylabel() for ax in list(House.draw(House.results()[[House.TANK]]).axes)] == ["Temperature [°C]"]
 
 
@@ -239,3 +287,9 @@ def test_a_value_that_is_not_finite_is_an_error(tmp_path: Path, column: str) -> 
     results.iloc[-1, results.columns.get_loc(column)] = np.nan
     with pytest.raises(ValueError, match="not finite in"):
         render_worst_case_zooms(OverviewChartContext(results=results, output_dir=tmp_path))
+
+
+def test_the_image_auditor_knows_every_column_of_the_chart() -> None:
+    """The auditor gets the numbers of all columns the chart reads, those of the other heat generators included."""
+    read = {column.split(" - ")[1].split(" [")[0] for column in House.results().columns}
+    assert read | {"ThermalOutputPowerSh", "ThermalOutputPowerDhw", "ThermalOutputPower"} <= set(GroundTruth.OVERVIEW_OUTPUTS)

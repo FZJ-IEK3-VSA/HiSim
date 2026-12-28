@@ -92,6 +92,7 @@ def test_electrolyzer() -> None:
     stsv.values[input_state.global_index] = 1
 
     # Simulate
+    my_electrolyzer.i_prepare_simulation()
     my_electrolyzer.i_restore_state()
     my_electrolyzer.i_simulate(timestep, stsv, False)
     log.information(str(stsv.values))
@@ -234,3 +235,45 @@ def test_electrolyzer_config_refuses_a_maximum_load_below_the_nominal_one() -> N
     with pytest.raises(ValueError, match="maximum load"):
         # _build_config pins max_load at 1028.225 kW, so a nominal load above that inverts the two.
         _build_config(nom_load=2000.0)
+
+
+@pytest.mark.base
+def test_the_production_curves_go_through_the_nominal_point() -> None:
+    """Catches curves scaled to another point than the nominal one, and two curves that disagree.
+
+    At the nominal 2 A/cm² the PEM cell has 1.875 V, so the stack needs 1.875 V * 2 * 96485 C/mol / 2.01588 g/mol / 3600 s/h
+    / 0.999 = 49.906 kWh/kg, which is 941.99 kW at 18.875 kg/h. The 45.01 kW left of the 987 kW are the auxiliary power,
+    and the curve gives the nominal flow at the nominal load plus that power.
+    """
+    flow, flow_per_electricity = generic_electrolyzer_h2.Electrolyzer.hydrogen_production_curves(
+        electrolyzer_type="PEM",
+        nominal_load_in_kilowatt=987.0,
+        nominal_hydrogen_flow_in_kilogram_per_hour=18.875,
+        faraday_efficiency=0.999,
+        nominal_current_density_in_ampere_per_cm2=2.0,
+    )
+
+    assert float(flow(1032.012013595)) == pytest.approx(18.875, rel=1e-9)
+    assert float(flow_per_electricity(1032.012013595)) == pytest.approx(18.875 / 1032.012013595, rel=1e-9)
+
+
+@pytest.mark.base
+def test_a_technology_without_a_curve_is_refused() -> None:
+    """Catches a mistyped technology that runs on another one's curve."""
+    with pytest.raises(ValueError, match="Steam is invalid technology.*PEM"):
+        generic_electrolyzer_h2.Electrolyzer.read_curve_data(
+            generic_electrolyzer_h2.Electrolyzer.POLARIZATION_CURVE_FILE_NAME, "Steam"
+        )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(("state", "efficiency", "hydrogen_in_kilogram_per_hour"), [(1, 0.75, 1.125112511), (0, 0.0, 0.0), (-1, 0.0, 0.0)])
+def test_the_solid_oxide_machine_follows_its_efficiency_curve(
+    state: int, efficiency: float, hydrogen_in_kilogram_per_hour: float
+) -> None:
+    """Catches a wrong share of the load: 50 kW of 100 kW lie halfway between 70 and 80 %, and 37.5 kW are 1.125 kg/h."""
+    curve = {"load_perc": [0.0, 1.0], "sys_eff": [0.7, 0.8]}
+
+    result = generic_electrolyzer_h2.Electrolyzer.soec_efficiency(curve, current_load_in_kilowatt=50.0, max_load_in_kilowatt=100.0, state=state)
+
+    assert result == pytest.approx((efficiency, hydrogen_in_kilogram_per_hour), rel=1e-9)

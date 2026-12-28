@@ -1,8 +1,10 @@
-"""Tests for the occupancy's cache of the LoadProfileGenerator's minute profile, through the profile store.
+"""Tests for the occupancy's cache of the LoadProfileGenerator's minute profile, through its preparation step.
 
 The occupancy describes each household the LoadProfileGenerator computes by a calcspec
-(:meth:`LpgHouseholdConfig.calcspecs_of_the_households`) and asks the profile store (:class:`hisim.lpg.store.LpgProfileStore`)
-for their minute profiles: the whole requested year, one value per wall-clock minute. Every run cuts its window and
+(:meth:`LpgHouseholdConfig.calcspecs_of_the_households`). The disk cache
+(:class:`hisim.preparation.disk_cache.PreparedDiskCache`) answers them with their minute profiles, the whole requested
+year with one value per wall-clock minute, and has the profile store (:class:`hisim.lpg.store.LpgProfileStore`) compute
+those it does not hold. Every run cuts its window and
 timestep from the profile when it reads it, so the generator runs once per calcspec, not once per window and
 resolution. These tests pin that the generator runs once, that a profile served from the cache gives the same series
 as one just computed, what the calcspec names and what it does not, which seeds duplicated households get, that each

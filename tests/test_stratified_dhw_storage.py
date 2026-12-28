@@ -778,7 +778,7 @@ def test_t11_solar_warms_a_cold_lower_half_until_the_upper_half_passes_the_maxim
             if stsv.is_close_enough_to_previous(previous_pass):
                 break
         else:
-            pytest.fail(f"Step {timestep} did not converge within 10 passes, after which the simulator forces it.")
+            pytest.fail(f"Step {timestep} did not converge within 10 passes.")
 
     lower_t0_step1 = stsv.get_input_value(controller.storage_temperature_at_start_deg_c_input_channel)
     assert lower_t0_step1 < 25.0

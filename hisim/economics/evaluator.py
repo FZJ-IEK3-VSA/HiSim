@@ -175,11 +175,12 @@ class EvaluationInputs:
     #: Component name -> KPI source of every component the run simulated; tells a subject that is
     #: a HiSim component from one that is not (envelope measure, carrier, synthetic subject).
     #: ``{}`` means no simulated components (inputs built in code), so every subject is a
-    #: non-component. ``None`` means unknown: the ``economic_inputs.json`` states no such
-    #: key, and a reader that needs the sources (``StagedDocument``) refuses it.
+    #: non-component. ``None`` means unknown: the ``economic_inputs.json`` states the key as
+    #: null, and a reader that needs the sources (``StagedDocument``) refuses it.
     component_sources: Optional[Dict[str, KpiSource]] = field(default_factory=dict)
     #: The energy of every declared port of the run, the fluid loops the components tag and every meter's exchange,
-    #: as the run's energy balance computed them. None for inputs built in code without a run. Drives delivered heat, heat-cost attribution, and the annualized
+    #: as the run's energy balance computed them. None for inputs built in code without a run, and for a file that
+    #: states the key as null. Drives delivered heat, heat-cost attribution, and the annualized
     #: port record carried onto `LifecycleCostResult` for the household electricity balance.
     port_energies: Optional[PortEnergies] = None
     #: The calendar year of the weather data the run was simulated with, for example 2019 in a run of the calendar

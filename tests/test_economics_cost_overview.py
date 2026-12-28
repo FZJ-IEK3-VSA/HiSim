@@ -15,7 +15,8 @@ from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.perspectives import headline_perspective_id, load_default_bundle, select_applicable
 from hisim.economics.presentation_style import PresentationStyle, group_name
-from hisim.economics.results import ComponentCostBreakdown, EvaluationMatrix, LifecycleCostResult
+from hisim.economics.result_records import ComponentCostBreakdown
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import CostCategory, SubjectKind
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES, make_inputs

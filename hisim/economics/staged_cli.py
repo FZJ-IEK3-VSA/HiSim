@@ -94,9 +94,10 @@ class StagedCli:
     Exit codes: 0 with the document; 2 with a `problems.json` beside `--out` when the plan is refused (missing input, a
     mapping report without a readable economics stage record, years running backwards, stages priced under different
     conditions or translated with different measure tables, unknown perspective, country without data, refused
-    parameter key, unreadable `--parameters` file); 3 with one line on stderr when the engine refuses (an unresolvable
-    cost subject, a quote whose main subject cannot be determined). A 2 is fixable by sending a different plan; a 3 is
-    not. An `--out` without a directory is refused with exit 2 and a message only, since there is nowhere to write.
+    parameter key, unreadable `--parameters` file, a stage whose stored evaluation is of an older HiSim or damaged); 3
+    with one line on stderr when the engine refuses (an unresolvable cost subject, a quote whose main subject cannot be
+    determined). A 2 is fixable by sending a different plan; a 3 is not. An `--out` without a directory is refused with
+    exit 2 and a message only, since there is nowhere to write.
 
     The `--parameters` file is the document's own `parameters` block (`staged_parameters.StagedParameters`), not an
     `EconomicParameters` record. The country and the price basis year are always the stages' own; a value in the file
@@ -562,8 +563,8 @@ class StagedCli:
                 them).
 
         Raises:
-            StagedEvaluationError: If a stage's stored evaluation was written by an older HiSim, a stage contradicts
-                itself, or two stages contradict each other about either fact.
+            StagedEvaluationError: If a stage's stored evaluation was written by an older HiSim or is damaged, a stage
+                contradicts itself, or two stages contradict each other about either fact.
         """
         sources = [cls.inputs_directory(directory) or directory for directory in directories]
         try:

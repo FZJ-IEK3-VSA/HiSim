@@ -36,6 +36,22 @@ class SubjectMetadata:
             for subject, facts in facts_by_subject.items()
         }
 
+    def to_json(self) -> Dict[str, Optional[str]]:
+        """Serialize for lifecycle_costs.json."""
+        return {
+            "asset_class": self.asset_class.value if self.asset_class else None,
+            "kpi_tag": self.kpi_tag.value if self.kpi_tag else None,
+        }
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, Optional[str]]) -> "SubjectMetadata":
+        """Inverse of `to_json`."""
+        asset_class, kpi_tag = raw["asset_class"], raw["kpi_tag"]
+        return cls(
+            asset_class=ComponentType(asset_class) if asset_class is not None else None,
+            kpi_tag=KpiTagEnumClass(kpi_tag) if kpi_tag is not None else None,
+        )
+
 
 @dataclass
 class ComponentCostBreakdown:

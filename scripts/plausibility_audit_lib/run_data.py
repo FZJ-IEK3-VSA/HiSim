@@ -12,6 +12,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 import pandas as pd
 
 from hisim.components.building import Building
+from hisim.contracts.cost_errors import CostDataError
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.results import EvaluationMatrix
 from hisim.economics.serialization import read_results
@@ -139,10 +140,22 @@ class RunData:
 
     @cached_property
     def costs(self) -> Optional[EvaluationMatrix]:
-        """The lifecycle costs of the run by perspective; None when it wrote none, or when the file of their cash flows is missing."""
-        if not (self.results_dir / ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME).is_file():
-            return None
-        return read_results(str(self.results_dir))
+        """The lifecycle costs of the run by perspective; None when it has none to read, and `why_no_costs` says why."""
+        return self._stored_costs[0]
+
+    @property
+    def why_no_costs(self) -> Optional[str]:
+        """Why `costs` is None: the run wrote none, or the reader's own words for an older, incomplete or damaged evaluation."""
+        return self._stored_costs[1]
+
+    @cached_property
+    def _stored_costs(self) -> Tuple[Optional[EvaluationMatrix], Optional[str]]:
+        """The stored lifecycle costs, or the reason why there are none."""
+        try:
+            matrix = read_results(str(self.results_dir))
+        except CostDataError as error:
+            return None, str(error)
+        return matrix, None if matrix is not None else f"the run wrote no {ExportFileNames.LIFECYCLE_COSTS_FILE_NAME}"
 
     @cached_property
     def columns(self) -> Mapping[Tuple[str, str], str]:

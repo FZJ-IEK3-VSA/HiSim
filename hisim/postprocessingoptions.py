@@ -35,11 +35,11 @@ class RemovedPostProcessingOptions:
             "nothing reads the file it wrote. Every run writes realized.energy_system.yaml; delete the option"
         ),
         "WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER": (
-            "the building-sizer program that read its file is gone. Delete the option, and use WRITE_KPIS_TO_JSON for the KPIs of the run"
+            "the building-sizer program that read its file is gone. Delete the option, and use COMPUTE_KPIS with WRITE_KPIS_TO_JSON for the KPIs of the run"
         ),
         "PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION": (
             "the scenario-evaluation reader is gone and nothing reads its CSVs. Delete the option, "
-            "and use WRITE_KPIS_TO_JSON or EXPORT_TO_CSV for the results of the run"
+            "and use COMPUTE_KPIS with WRITE_KPIS_TO_JSON, or EXPORT_TO_CSV, for the results of the run"
         ),
     }
 

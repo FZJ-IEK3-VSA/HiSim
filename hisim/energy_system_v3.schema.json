@@ -513,8 +513,7 @@
             "properties": {
               "preset": {
                 "enum": [
-                  "samsung_ac120",
-                  "cooling_only_split"
+                  "generic_split"
                 ]
               },
               "constructor": {
@@ -523,11 +522,27 @@
                 "maxProperties": 1,
                 "propertyNames": {
                   "enum": [
-                    "for_device",
-                    "for_building_load"
+                    "for_generic_split",
+                    "for_device"
                   ]
                 },
                 "properties": {
+                  "for_generic_split": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "nominal_cooling_power_in_watt",
+                      "can_heat"
+                    ],
+                    "properties": {
+                      "nominal_cooling_power_in_watt": {
+                        "type": "number"
+                      },
+                      "can_heat": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
                   "for_device": {
                     "type": "object",
                     "additionalProperties": false,
@@ -541,25 +556,6 @@
                       },
                       "model_name": {
                         "type": "string"
-                      },
-                      "scale_factor": {
-                        "type": "number"
-                      }
-                    }
-                  },
-                  "for_building_load": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "heating_load_in_watt",
-                      "heating_reference_temperature_in_celsius"
-                    ],
-                    "properties": {
-                      "heating_load_in_watt": {
-                        "type": "number"
-                      },
-                      "heating_reference_temperature_in_celsius": {
-                        "type": "number"
                       }
                     }
                   }
@@ -595,7 +591,17 @@
                       ]
                     }
                   },
-                  "minimum_power_share": {
+                  "minimum_cooling_power_share": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "minimum_heating_power_share": {
                     "anyOf": [
                       {
                         "type": "number"

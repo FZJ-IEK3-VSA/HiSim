@@ -11,11 +11,11 @@ description: >-
 
 parameters:
   cooling_points:
-    {type: records, default: [{outdoor_temperature_in_celsius: 35.0, capacity_in_watt: 2000.0, efficiency: 3.75}],
+    {type: records, default: [{outdoor_temperature_in_celsius: 35.0, capacity_in_watt: 2000.0, efficiency: 4.099}],
      description: "Cooling capacity in W and efficiency (cooling over electrical power) at full power, one record per outdoor temperature in °C, coldest first. An efficiency measured at part load has its power_share beside it."}
   minimum_power_share:
     {type: float, unit: FRACTION, default: AUTO, range: {min: 0.1, max: 1.0},
-     description: "The smallest share of its greatest power the unit runs at without stopping. AUTO takes that of a common split unit of the size of cooling_points."}
+     description: "The smallest share of its greatest power the unit runs at without stopping. AUTO takes the usual one of split units of the size of cooling_points."}
   air_conditioner_type:
     {type: enum, values: [SPLIT, MULTI_SPLIT, VRF], default: SPLIT,
      description: The kind of unit. It decides the price; every kind is simulated as one unit that cools the whole house.}
@@ -23,10 +23,11 @@ parameters:
 components:
   AirConditioner:
     class: hisim.components.air_conditioner.AirConditioner
-    preset: cooling_only_split
+    preset: generic_split
     config:
+      heating_points: []                                   # it only cools
       cooling_points: {$param: cooling_points}
-      minimum_power_share: {$param: minimum_power_share}
+      minimum_cooling_power_share: {$param: minimum_power_share}
       air_conditioner_type: {$param: air_conditioner_type}
     inputs:
       - AirConditionerController

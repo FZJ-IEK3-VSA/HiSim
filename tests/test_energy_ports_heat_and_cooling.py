@@ -23,6 +23,7 @@ from hisim.components.air_conditioner import AirConditioner, AirConditionerConfi
 from hisim.components.generic_heat_pump import GenericHeatPump, GenericHeatPumpConfig
 from hisim.components.idealized_electric_heater import IdealizedElectricHeater, IdealizedHeaterConfig
 from hisim.components.simple_heat_source import SimpleHeatSource, SimpleHeatSourceConfig
+from hisim.config import SizingContext
 from hisim.energy_port import LoopFluid, LoopQuantity
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
@@ -98,7 +99,7 @@ def test_the_air_conditioner_books_both_directions_and_the_air(signal: float, ou
 
     Catches the signed ThermalPowerDelivered split into the wrong output, and cooling rejected without its electricity.
     """
-    conditioner = OneStep(AirConditioner(OneStep.parameters(), AirConditionerConfig.preset_samsung_ac120("AirConditioner")))
+    conditioner = OneStep(AirConditioner(OneStep.parameters(), AirConditionerConfig.preset_generic_split("AirConditioner").resolve(SizingContext())))
     assert conditioner.ports() == {
         AirConditioner.ElectricalPowerConsumption: Roles.ELECTRICITY_IN,
         AirConditioner.HeatDeliveredInWatt: Roles.SPACE_HEATING_OUT,
@@ -202,7 +203,7 @@ def test_the_simple_heat_source_gives_the_brine_loop_the_heat_it_takes_from_the_
             {"HeatFromAmbientInWatt": "ambient heat source", "HeatToAmbientInWatt": "ambient heat sink"},
         ),
         (
-            lambda: AirConditioner(OneStep.parameters(), AirConditionerConfig.preset_samsung_ac120("AirConditioner")),
+            lambda: AirConditioner(OneStep.parameters(), AirConditionerConfig.preset_generic_split("AirConditioner").resolve(SizingContext())),
             {"HeatFromAmbientInWatt": "ambient heat source", "HeatToAmbientInWatt": "ambient heat sink"},
         ),
         (

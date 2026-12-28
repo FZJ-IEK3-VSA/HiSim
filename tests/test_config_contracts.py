@@ -58,14 +58,9 @@ class ComponentConfigScan:
     #: Rule 2's one sanctioned exception, as ``"<ConfigClass>.<preset>"``: a preset named
     #: after a real catalogue device carries that device's designation, digits and all, and
     #: no rating suffix can spell it. ``vitocal_300_a`` is Viessmann's Vitocal 300-A, the one
-    #: machine the generic heat pump's device database is keyed to in the fleet, and
-    #: ``samsung_ac120`` is Samsung's AC120HBHFKH/SA - AC120HCAFKH/SA out of the smart-devices
-    #: catalogue. Listing the exemption here is what keeps rule 2 strict: a number that is a
+    #: machine the generic heat pump's device database is keyed to in the fleet. Listing the exemption here is what keeps rule 2 strict: a number that is a
     #: *value* still fails, because it will not be in this tuple.
-    CATALOGUE_DEVICE_PRESETS: Tuple[str, ...] = (
-        "GenericHeatPumpConfig.vitocal_300_a",
-        "AirConditionerConfig.samsung_ac120",
-    )
+    CATALOGUE_DEVICE_PRESETS: Tuple[str, ...] = ("GenericHeatPumpConfig.vitocal_300_a",)
 
     #: Rule 5 (with amendment A1 of the naming supplement): ``standard`` is reserved for a
     #: class with exactly one defensible preset, and survives a second one only when that
@@ -210,7 +205,7 @@ class PilotWireFormat:
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig": ("standard",),
         "MoreAdvancedHeatPumpHPLibControllerDHWConfig": ("standard",),
         "DistrictHeatingControllerConfig": ("standard",),
-        "AirConditionerConfig": ("samsung_ac120", "cooling_only_split"),
+        "AirConditionerConfig": ("generic_split",),
         "AirConditionerControllerConfig": ("standard",),
         "SolarThermalSystemConfig": ("flat_plate",),
         "SolarThermalSystemControllerConfig": ("standard",),
@@ -278,7 +273,7 @@ class PilotWireFormat:
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig": (),
         "MoreAdvancedHeatPumpHPLibControllerDHWConfig": (),
         "DistrictHeatingControllerConfig": (),
-        "AirConditionerConfig": ("for_device", "for_building_load"),
+        "AirConditionerConfig": ("for_generic_split", "for_device"),
         "AirConditionerControllerConfig": (),
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),

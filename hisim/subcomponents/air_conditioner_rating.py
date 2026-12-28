@@ -27,62 +27,100 @@ class AirConditionerRatingPoint:
     power_share: float = 1.0
 
 
-class SplitUnitSize(NamedTuple):
-    """One size of a common split unit: its heat and its electrical power at nominal and at minimum power, all in W."""
+class TypicalValue(NamedTuple):
+    """What the data sheets of one size class state about a quantity, dimensionless."""
 
-    nominal_cooling_power_in_watt: float
-    minimum_cooling_power_in_watt: float
-    nominal_electrical_power_for_cooling_in_watt: float
-    minimum_electrical_power_for_cooling_in_watt: float
-    nominal_heating_power_in_watt: float
-    minimum_heating_power_in_watt: float
-    nominal_electrical_power_for_heating_in_watt: float
-    minimum_electrical_power_for_heating_in_watt: float
-
-    @property
-    def minimum_power_share(self) -> float:
-        """Return the minimum over the nominal cooling power, e.g. 1300 W / 3500 W = 0.37."""
-        return self.minimum_cooling_power_in_watt / self.nominal_cooling_power_in_watt
-
-    @property
-    def cooling_efficiency_ratio_at_minimum_power(self) -> float:
-        """Return the cooling efficiency at minimum over that at nominal power, e.g. 4.48 / 3.27 = 1.37 for 3.5 kW."""
-        minimum = self.minimum_cooling_power_in_watt / self.minimum_electrical_power_for_cooling_in_watt
-        return minimum / (self.nominal_cooling_power_in_watt / self.nominal_electrical_power_for_cooling_in_watt)
-
-    @property
-    def heating_efficiency_ratio_at_minimum_power(self) -> float:
-        """Return the heating efficiency at minimum over that at nominal power, e.g. 4.48 / 4.04 = 1.11 for 3.5 kW."""
-        minimum = self.minimum_heating_power_in_watt / self.minimum_electrical_power_for_heating_in_watt
-        return minimum / (self.nominal_heating_power_in_watt / self.nominal_electrical_power_for_heating_in_watt)
+    median: float
+    lowest: float
+    highest: float
+    #: How many makers' data sheets state the quantity.
+    number_of_makers: int
 
 
-class SplitUnitSizes:
-    """The sizes of a common split unit, from which a unit takes what its own data sheet does not state."""
+class TypicalSplitUnits:
+    """What is usual among wall split units, for a unit whose own data sheet does not state it.
 
-    #: The six sizes of Daikin's FTXP-N + RXP-N split units, "Product flyer" ECPEN23-046 (01/2023),
-    #: https://www.daikin.eu/content/dam/document-library/catalogues/ac/split/FTXP-N,%20RXP-N_Product%20flyer_ECPEN23-046_English.pdf
-    ALL: ClassVar[Tuple[SplitUnitSize, ...]] = (
-        SplitUnitSize(2000.0, 1300.0, 530.0, 310.0, 2500.0, 1300.0, 520.0, 250.0),
-        SplitUnitSize(2500.0, 1300.0, 660.0, 310.0, 3000.0, 1300.0, 690.0, 250.0),
-        SplitUnitSize(3500.0, 1300.0, 1070.0, 290.0, 4000.0, 1300.0, 990.0, 290.0),
-        SplitUnitSize(5000.0, 1700.0, 1385.0, 320.0, 6000.0, 1700.0, 1579.0, 440.0),
-        SplitUnitSize(6000.0, 1700.0, 1824.0, 332.0, 7000.0, 1700.0, 1928.0, 456.0),
-        SplitUnitSize(7100.0, 2300.0, 2689.0, 449.0, 8200.0, 2300.0, 2571.0, 617.0),
+    The values are the medians of ``hisim/inputs/split_unit_data_sheets.csv``, which holds one unit of each maker per size class with
+    its source; ``tests/test_split_unit_data_sheets.py`` fails when the two differ. LG and Mitsubishi Electric, and Mitsubishi Heavy
+    Industries for 7.1 kW, state no electrical power at the smallest power, so fewer makers stand behind the two ratios of efficiencies.
+
+    A median of so few units gives the order of size of a usual one and says little about a particular one: a unit's efficiency at full
+    power lies up to 22 % beside the median of its class, and its ratio of efficiencies between half and twice of it. The makers count
+    alike, however much they sell. No multi-split and no VRF system is among them.
+    """
+
+    #: The nominal cooling powers of the size classes, in W. Each table below has one value per class.
+    SIZES_IN_WATT: ClassVar[Tuple[float, ...]] = (2500.0, 3500.0, 5000.0, 7100.0)
+    NUMBER_OF_UNITS: ClassVar[int] = 32
+    NUMBER_OF_MAKERS: ClassVar[int] = 8
+    #: Whose medians the values are, for reports.
+    SOURCE: ClassVar[str] = f"{NUMBER_OF_UNITS} split units of {NUMBER_OF_MAKERS} makers"
+
+    #: The smallest power at which the compressor runs without stopping, over the nominal power.
+    MINIMUM_COOLING_POWER_SHARE: ClassVar[Tuple[TypicalValue, ...]] = (
+        TypicalValue(0.360, 0.340, 0.520, 8),
+        TypicalValue(0.261, 0.243, 0.371, 8),
+        TypicalValue(0.250, 0.173, 0.340, 8),
+        TypicalValue(0.229, 0.127, 0.324, 8),
+    )
+    MINIMUM_HEATING_POWER_SHARE: ClassVar[Tuple[TypicalValue, ...]] = (
+        TypicalValue(0.281, 0.235, 0.433, 8),
+        TypicalValue(0.232, 0.200, 0.325, 8),
+        TypicalValue(0.200, 0.143, 0.283, 8),
+        TypicalValue(0.187, 0.113, 0.280, 8),
+    )
+    #: Heat over electrical power at nominal power, at 35 °C outdoors for cooling and 7 °C for heating.
+    COOLING_EFFICIENCY: ClassVar[Tuple[TypicalValue, ...]] = (
+        TypicalValue(4.099, 3.571, 4.808, 8),
+        TypicalValue(3.694, 2.869, 4.070, 8),
+        TypicalValue(3.572, 3.201, 3.741, 8),
+        TypicalValue(3.303, 2.640, 3.679, 8),
+    )
+    HEATING_EFFICIENCY: ClassVar[Tuple[TypicalValue, ...]] = (
+        TypicalValue(4.424, 3.810, 4.789, 8),
+        TypicalValue(4.069, 3.723, 4.348, 8),
+        TypicalValue(3.746, 3.529, 4.038, 8),
+        TypicalValue(3.532, 3.149, 4.188, 8),
+    )
+    #: The efficiency at the smallest over that at the nominal power, at the same outdoor temperature.
+    COOLING_EFFICIENCY_RATIO_AT_MINIMUM_POWER: ClassVar[Tuple[TypicalValue, ...]] = (
+        TypicalValue(1.059, 0.737, 1.200, 6),
+        TypicalValue(1.187, 0.870, 1.494, 6),
+        TypicalValue(1.300, 0.974, 2.673, 6),
+        TypicalValue(1.400, 0.713, 1.940, 5),
+    )
+    HEATING_EFFICIENCY_RATIO_AT_MINIMUM_POWER: ClassVar[Tuple[TypicalValue, ...]] = (
+        TypicalValue(1.111, 0.797, 1.230, 6),
+        TypicalValue(1.111, 0.864, 1.286, 6),
+        TypicalValue(1.265, 0.716, 2.476, 6),
+        TypicalValue(1.411, 0.669, 1.722, 5),
+    )
+    #: How many of the makers stand behind the two ratios above, the fewest and the most of a size class.
+    MAKERS_BEHIND_THE_RATIOS: ClassVar[Tuple[int, int]] = (
+        min(value.number_of_makers for value in (*COOLING_EFFICIENCY_RATIO_AT_MINIMUM_POWER, *HEATING_EFFICIENCY_RATIO_AT_MINIMUM_POWER)),
+        max(value.number_of_makers for value in (*COOLING_EFFICIENCY_RATIO_AT_MINIMUM_POWER, *HEATING_EFFICIENCY_RATIO_AT_MINIMUM_POWER)),
+    )
+    #: The nominal heating over the nominal cooling power.
+    HEATING_OVER_COOLING_POWER: ClassVar[Tuple[TypicalValue, ...]] = (
+        TypicalValue(1.280, 1.120, 1.360, 8),
+        TypicalValue(1.143, 1.000, 1.200, 8),
+        TypicalValue(1.180, 1.160, 1.212, 8),
+        TypicalValue(1.137, 1.127, 1.211, 8),
     )
 
     @classmethod
-    def nearest_to(cls, nominal_cooling_power_in_watt: float) -> SplitUnitSize:
-        """Return the common split unit of the nearest size, for a unit whose own smallest power is not known.
+    def at(cls, values: Sequence[TypicalValue], nominal_cooling_power_in_watt: float) -> float:
+        """Return the median for a unit of any size: on the straight line between two size classes, that of the outer class beyond them.
 
-        For example, a 3.4 kW unit takes that of the 3.5 kW size and one of 12 kW that of the largest size, 7.1 kW. Several units
-        simulated as one all run at the same share, so the caller passes the size of the largest single unit, not their sum.
-        Between two sizes equally near, the smaller one counts.
+        For example, the smallest cooling share is 0.261 at 3.5 kW, 0.250 at 5 kW and 0.2555 at 4.25 kW; it is 0.360 for a unit of 2 kW,
+        like at 2.5 kW, and 0.229 for one of 12 kW, like at 7.1 kW.
 
         Args:
-            nominal_cooling_power_in_watt: The nominal cooling power of one unit, in W.
+            values: One of the tables of this class.
+            nominal_cooling_power_in_watt: The nominal cooling power of the simulated unit, in W. Several small units simulated as one
+                have the larger smallest share of a small unit, which their configuration has to state.
         """
-        return min(cls.ALL, key=lambda size: abs(size.nominal_cooling_power_in_watt - nominal_cooling_power_in_watt))
+        return float(np.interp(nominal_cooling_power_in_watt, cls.SIZES_IN_WATT, [value.median for value in values]))
 
 
 class RatingCurve(NamedTuple):

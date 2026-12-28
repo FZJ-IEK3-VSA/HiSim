@@ -6,7 +6,7 @@ are ones in which a rule for long steps that holds another air temperature devia
 """
 
 from pathlib import Path
-from typing import Any, ClassVar, Dict, NamedTuple, Optional
+from typing import Any, ClassVar, Dict, NamedTuple
 
 import pytest
 import yaml
@@ -14,7 +14,7 @@ import yaml
 from hisim.calculation_scope import CalculationScope
 from hisim.components.air_conditioner import AirConditioner
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
-from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE, RELAXED_TOLERANCES
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
 
 class Week(NamedTuple):
@@ -25,10 +25,6 @@ class Week(NamedTuple):
     end_date: str
     #: The output that carries the heat the unit moves in this week.
     heat_output: str
-    #: The rating point of the unit; ``None`` keeps the one the house states.
-    cooling_point: Optional[Dict[str, float]] = None
-    #: How far a long step may lie from 60 s.
-    relative_tolerance: float = COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
 
 class WeekRun:
@@ -38,8 +34,6 @@ class WeekRun:
     #: The step length every other one is compared with, in s.
     REFERENCE_SECONDS: ClassVar[int] = 60
     LONG_STEPS_IN_SECONDS: ClassVar[tuple[int, ...]] = (900, 3600)
-    #: A 3.5 kW unit, whose smallest power is 37 % of it; the house in Aachen has one of 2 kW otherwise, which runs at 65 % or more.
-    LARGER_UNIT: ClassVar[Dict[str, float]] = {"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 3500.0, "efficiency": 3.27}
     WEEKS: ClassVar[Dict[str, Week]] = {
         "cooling in Seville": Week(
             "air_conditioned_house.energy_system.yaml", "2021-07-05", "2021-07-12", AirConditioner.HeatDrawnForCoolingInWatt
@@ -49,11 +43,7 @@ class WeekRun:
         ),
         "cooling in Aachen": Week(
             "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-08-02", "2021-08-09",
-            AirConditioner.HeatDrawnForCoolingInWatt, LARGER_UNIT,
-        ),
-        "cooling in Aachen with the unit of the house": Week(
-            "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-08-02", "2021-08-09",
-            AirConditioner.HeatDrawnForCoolingInWatt, None, RELAXED_TOLERANCES["air_conditioner_with_a_large_smallest_power"].tolerance,
+            AirConditioner.HeatDrawnForCoolingInWatt,
         ),
     }
 
@@ -69,8 +59,6 @@ class WeekRun:
         model = yaml.safe_load((cls.ROOT / "energy_systems" / week.file_name).read_text(encoding="utf-8"))
         # the profile that lies in the repository, so that no load profile has to be calculated
         model["components"]["Household"].setdefault("config", {})["data_acquisition_mode"] = "USE_PREDEFINED_PROFILE"
-        if week.cooling_point is not None:
-            model["imports"]["cooling"]["parameters"] = {"cooling_points": [dict(week.cooling_point)]}
         work.mkdir()
         energy_system = work / week.file_name
         energy_system.write_text(yaml.safe_dump(model, sort_keys=False), encoding="utf-8")
@@ -101,9 +89,9 @@ class WeekRun:
 @pytest.mark.base
 @pytest.mark.parametrize("name", WeekRun.WEEKS)
 def test_long_steps_need_the_energy_of_one_minute_steps(name: str, tmp_path: Path) -> None:
-    """The heat moved and the electricity of a week agree within 1 %, or within the registered tolerance of the week."""
+    """The heat moved and the electricity of a week agree within 1 %."""
     week = WeekRun.WEEKS[name]
     reference = WeekRun.energies_in_kwh(week, WeekRun.REFERENCE_SECONDS, tmp_path / "reference")
     assert reference[week.heat_output] > 20.0  # with little heat a single run of the unit would decide the comparison
     for seconds in WeekRun.LONG_STEPS_IN_SECONDS:
-        assert WeekRun.energies_in_kwh(week, seconds, tmp_path / str(seconds)) == pytest.approx(reference, rel=week.relative_tolerance), seconds
+        assert WeekRun.energies_in_kwh(week, seconds, tmp_path / str(seconds)) == pytest.approx(reference, rel=COARSE_STEP_ENERGY_RELATIVE_TOLERANCE), seconds

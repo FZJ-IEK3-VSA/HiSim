@@ -36,6 +36,7 @@ from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 import pytest
 
 from hisim.component import Component
+from hisim.components.air_conditioner import TypicalSplitUnits
 from hisim.components.heat_distribution_system import HeatDistributionConfig
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
@@ -112,13 +113,18 @@ class AdapterContractScan:
         # 20 l/kW. The extractor reads it as the litres it prices.
         "SimpleHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
         "StratifiedHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
-        # The lowest power of a common split unit of 3.5 kW, as a share of that size. The extractor does not read it, but the
-        # sweep resolves the whole configuration.
-        "AirConditionerConfig.minimum_power_share": 0.37,
+        # The smallest shares and the efficiency ratios usual for a split unit of 3.5 kW. The extractor does not read them, but
+        # the sweep resolves the whole configuration.
+        "AirConditionerConfig.minimum_cooling_power_share": TypicalSplitUnits.at(TypicalSplitUnits.MINIMUM_COOLING_POWER_SHARE, 3500.0),
+        "AirConditionerConfig.minimum_heating_power_share": TypicalSplitUnits.at(TypicalSplitUnits.MINIMUM_HEATING_POWER_SHARE, 3500.0),
+        "AirConditionerConfig.cooling_efficiency_ratio_at_minimum_power": TypicalSplitUnits.at(
+            TypicalSplitUnits.COOLING_EFFICIENCY_RATIO_AT_MINIMUM_POWER, 3500.0
+        ),
+        "AirConditionerConfig.heating_efficiency_ratio_at_minimum_power": TypicalSplitUnits.at(
+            TypicalSplitUnits.HEATING_EFFICIENCY_RATIO_AT_MINIMUM_POWER, 3500.0
+        ),
         # The highest supply of a propane heat pump. The extractor does not read it.
         "MoreAdvancedHeatPumpHPLibConfig.maximal_space_heating_supply_temperature_in_celsius": 75.0,
-        "AirConditionerConfig.cooling_efficiency_ratio_at_minimum_power": 1.37,
-        "AirConditionerConfig.heating_efficiency_ratio_at_minimum_power": 1.11,
         # The vessel the apartment law gives the single apartment of a single-family house.
         # The extractor reads it as the litres it prices.
         "SimpleDHWStorageConfig.volume_heating_water_storage_in_liter": 250.0,

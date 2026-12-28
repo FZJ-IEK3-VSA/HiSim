@@ -633,12 +633,13 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   the point nearest 35 °C. A colder point with less capacity than that is a rating at part load, as EU data sheets state it: the
   unit is simulated with its size there. The stated efficiency counts for the stated capacity and is lower at more power. The points are reported `approximated`. So are they when
   another point than the one nearest 35 °C has an efficiency above that of a loss-free refrigerant cycle (19.2 at 20 °C, 14.4 at
-  25 °C), which is lowered to it. No request states the smallest power at which the unit runs without stopping. It is the share of
-  a common split unit of the nearest size: 1300 W of 3500 W (37 %), 1700 W of 5000 W (34 %) or of 6000 W (28 %), and 32 % from
-  7.1 kW on. A multi-split or VRF system counts as one outdoor unit. A unit without
+  25 °C), which is lowered to it. No request states the smallest power at which the unit runs without stopping. It is the share that is
+  typical of 32 split units of 8 makers for the unit's size, for example 26 % for 3.5 kW and 23 % from 7.1 kW on. The efficiency at that
+  power is the stated one at full power times a ratio typical of the size, which 5 to 6 of these makers state: 1.19 for 3.5 kW. A multi-split or
+  VRF system counts as one outdoor unit with the same shares, although none is among the 32. A unit without
   cooling points, also one that states heating points, is sized for its house and reported `defaulted`: the cooling the
   house needs at its set point on all but the three days of the weather year with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0 or
-  7.1 kW, above that to the next 0.5 kW up to 50 kW, with an efficiency of 3.75 at 35 °C. Example: a Dutch terraced house of 110 m2 as
+  7.1 kW, above that to the next 0.5 kW up to 50 kW, with the efficiency at 35 °C that is typical of the size, for example 3.7 for 3.5 kW. Example: a Dutch terraced house of 110 m2 as
   built needs 3887 W at 25 °C and gets 5.0 kW. A planned unit is sized for the house after the package, one the house has
   already for the house before it. The price is that of the
   simulated component, its type and its size, in the house before the package as in the one after it. A unit without a

@@ -44,6 +44,8 @@ class Passes:
     """
 
     MINIMUM_SHARE: ClassVar[float] = 0.4
+    #: The smallest share of the direction the season does not ask for: a controller that reads it starts and stops elsewhere.
+    SHARE_OF_THE_OTHER_DIRECTION: ClassVar[float] = 0.9
 
     def __init__(
         self, state: AirConditionerControllerState, is_heating_season: bool, seconds_per_timestep: int = 60, **minimum_times_in_s: float
@@ -68,8 +70,8 @@ class Passes:
         """
         inputs = {
             AirConditionerController.TemperatureIndoorAir: 20.0 - error_in_kelvin if self.is_heating_season else 24.0 + error_in_kelvin,
-            AirConditionerController.MinimumCoolingPowerShare: self.MINIMUM_SHARE,
-            AirConditionerController.MinimumHeatingPowerShare: self.MINIMUM_SHARE,
+            AirConditionerController.MinimumCoolingPowerShare: self.SHARE_OF_THE_OTHER_DIRECTION if self.is_heating_season else self.MINIMUM_SHARE,
+            AirConditionerController.MinimumHeatingPowerShare: self.MINIMUM_SHARE if self.is_heating_season else self.SHARE_OF_THE_OTHER_DIRECTION,
             AirConditionerController.EffectiveSetHeatingTemperatureInCelsius: 20.0,
             AirConditionerController.EffectiveSetCoolingTemperatureInCelsius: 24.0,
             AirConditionerController.HeatingSeason: float(self.is_heating_season),
@@ -445,7 +447,8 @@ class SolvedStep:
             component_id=ComponentID(name="AirConditioner"),
             cooling_points=[AirConditionerRatingPoint(35.0, 2000.0, 3.75)],
             heating_points=[AirConditionerRatingPoint(7.0, 2500.0, 3.75)],
-            minimum_power_share=0.4,
+            minimum_cooling_power_share=0.4,
+            minimum_heating_power_share=0.3,
         ).resolve(SizingContext())
         parameters = aired.building.my_simulation_parameters
         self.unit = AirConditioner(parameters, unit_config)
@@ -480,8 +483,8 @@ class SolvedStep:
         stsv.values[:] = [first_guess] * len(stsv.values)
         for name, source in self.sources.items():
             stsv.values[source.global_index] = self.held_values[name]
-        for channel in (self.unit.minimum_cooling_power_share_channel, self.unit.minimum_heating_power_share_channel):
-            stsv.values[channel.global_index] = 0.4
+        stsv.values[self.unit.minimum_cooling_power_share_channel.global_index] = self.unit.minimum_cooling_power_share
+        stsv.values[self.unit.minimum_heating_power_share_channel.global_index] = self.unit.minimum_heating_power_share
         self.controller.state_of_last_free_pass = self.controller.state_at_step_start  # nothing left from an earlier first guess
         before: List[float] = []
         for _ in range(self.MOST_PASSES):

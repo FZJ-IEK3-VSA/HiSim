@@ -3,11 +3,12 @@
 It iterates over all components in each timestep until convergence and loops over all time steps.
 """
 import datetime
+import functools
 import math
 import os
 import time
 import traceback
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -19,6 +20,7 @@ from hisim.calculation_progress import ProgressCallback, ProgressEvent, Simulati
 from hisim.component_system import AddedSystem, BuiltSystem, SimulationHooks
 from hisim.component_wrapper import ComponentWrapper
 from hisim.contracts.cost_errors import CostDataError, LifecycleCostEngineError, LifecycleCostStep
+from hisim.contracts.cost_overview import CostOverview
 from hisim.contracts.economics_input import EconomicsInput
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
@@ -575,14 +577,13 @@ class Simulator:
 
         Example: a setup that added a weather and a building gives both components, their registered outputs and the
         post-processing options of the parameters, for instance ``COMPUTE_LIFECYCLE_COSTS``, which the cost rules
-        ``CB-08`` and ``CB-09`` read.
+        ``CB-08``, ``CB-09`` and ``CB-15`` read, and the simulated time, which ``CB-15`` reads.
         """
-        options = self._simulation_parameters.post_processing_options if self._simulation_parameters is not None else []
         return AddedSystem(
             components=tuple(wrapped.my_component for wrapped in self.wrapped_components),
             outputs=tuple(self.all_outputs),
-            post_processing_options=tuple(options),
-            duration=self._simulation_parameters.duration if self._simulation_parameters is not None else datetime.timedelta(0),
+            duration=self._simulation_parameters.duration,
+            post_processing_options=tuple(self._simulation_parameters.post_processing_options),
         )
 
     def built_system(self) -> BuiltSystem:
@@ -615,7 +616,8 @@ class Simulator:
             SetupRuleViolation: Listing every fault of the rules of the components as added, first thing: no
                 component or no output, a class without one kind, a name added twice, and, when lifecycle costs were
                 requested, a class that declares no ``cost_relevance`` (an ``UndeclaredCostRelevanceError`` when only
-                that rule found faults) or a ``PRICED`` class nothing can describe (an ``UnpriceableComponentError``).
+                that rule found faults), a ``PRICED`` class nothing can describe (an ``UnpriceableComponentError``)
+                or a run of more than 366 days.
                 Then, before the first step, listing every fault of the build rules of the connected system; a
                 ``FluidLoopWiringError`` when only the fluid-loop rules found faults, an ``EnergyPortWiringError`` when
                 only the energy-port rules did.
@@ -713,10 +715,14 @@ class Simulator:
             else:
                 costs = self.compute_lifecycle_costs(economics_input)
         if postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in self._simulation_parameters.post_processing_options:
-            from hisim.economics.cost_overview import cost_overview_of  # pylint: disable=import-outside-toplevel
-            from hisim.postprocessing.overview_charts.runner import generate_cost_chart_from_ppdt  # pylint: disable=import-outside-toplevel
+            from hisim.postprocessing.overview_charts import generate_cost_chart_from_ppdt  # pylint: disable=import-outside-toplevel
 
-            generate_cost_chart_from_ppdt(postprocessing_datatransfer, cost_overview_of(costs))
+            sum_costs: Optional[Callable[[], CostOverview]] = None
+            if costs is not None:
+                from hisim.economics.cost_overview import cost_overview_of  # pylint: disable=import-outside-toplevel
+
+                sum_costs = functools.partial(cost_overview_of, costs)
+            generate_cost_chart_from_ppdt(postprocessing_datatransfer, sum_costs)
         for wrapped_component in self.wrapped_components:
             wrapped_component.clear()
         del all_result_lines

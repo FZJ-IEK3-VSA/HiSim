@@ -327,8 +327,8 @@ class ComponentCostFacts:
             )
         if self.purchase_cost_override_in_euro is not None and self.purchase_cost_override_in_euro.minimum < 0:
             raise ValueError("purchase_cost_override_in_euro must be non-negative in every slot.")
-        if self.lifetime_override_in_years is not None and self.lifetime_override_in_years <= 0:
-            raise ValueError("lifetime_override_in_years must be > 0.")
+        if self.lifetime_override_in_years is not None and not 0.0 < self.lifetime_override_in_years < math.inf:
+            raise ValueError(f"lifetime_override_in_years must be finite and > 0, got {self.lifetime_override_in_years!r}.")
         if self.lifetime_of_asset_class is not None and not isinstance(self.lifetime_of_asset_class, ComponentType):
             raise ValueError(f"lifetime_of_asset_class must be a ComponentType, got {self.lifetime_of_asset_class!r}.")
         if not 0.0 < self.share_of_energy_sold <= 1.0:

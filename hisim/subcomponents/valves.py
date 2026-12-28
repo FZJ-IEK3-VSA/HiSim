@@ -27,6 +27,7 @@ class DiverterValve(Subcomponent):
         dhw_set_temperature_in_celsius: The warm-water temperature a charge ends at, in °C.
         hysteresis_in_kelvin: How far below the set temperature a charge starts, in K, and how far above its own set
             temperature the space-heating water still asks for heat.
+        with_domestic_hot_water_preparation: Whether the generator has a hot-water tank. Without one no charge ever runs.
         parallel_space_heating_and_dhw_option: Whether both circuits may be heated at once.
     """
 
@@ -39,10 +40,11 @@ class DiverterValve(Subcomponent):
 
     dhw_set_temperature_in_celsius: float
     hysteresis_in_kelvin: float
+    with_domestic_hot_water_preparation: bool
     parallel_space_heating_and_dhw_option: bool = False
 
     def __post_init__(self) -> None:
-        """Refuse a hysteresis outside ``0 < hysteresis < set temperature``, naming the value.
+        """Refuse an impossible set temperature, or a hysteresis outside ``0 < hysteresis < set temperature``, naming the value.
 
         The switch-on point of a hot-water charge is the set temperature less the hysteresis
         (:meth:`hot_water_charge_needed`). A negative hysteresis moves it above the set temperature, so a 60 °C tank
@@ -52,12 +54,19 @@ class DiverterValve(Subcomponent):
         60 K are refused.
 
         Raises:
-            ValueError: If the hysteresis is not a finite number above 0 K and below the set temperature.
+            ValueError: If the set temperature is not a finite number above 0 °C, or the hysteresis is not above 0 K and
+                below the set temperature. The message names the hysteresis as the controllers' configurations do.
         """
-        if not math.isfinite(self.hysteresis_in_kelvin) or not 0.0 < self.hysteresis_in_kelvin < self.dhw_set_temperature_in_celsius:
+        if not 0.0 < self.dhw_set_temperature_in_celsius < math.inf:
             raise ValueError(
-                f"A dual-circuit controller needs a hysteresis above 0 K and below its {self.dhw_set_temperature_in_celsius} °C "
-                f"warm-water set temperature, got {self.hysteresis_in_kelvin!r} K: a hot-water charge starts at the set "
+                "A diverter valve needs a finite dhw_set_temperature_in_celsius above 0 °C, "
+                f"got {self.dhw_set_temperature_in_celsius!r} °C."
+            )
+        if not 0.0 < self.hysteresis_in_kelvin < self.dhw_set_temperature_in_celsius:
+            raise ValueError(
+                "A dual-circuit controller needs hysteresis_water_temperature_offset above 0 K and below its "
+                f"{self.dhw_set_temperature_in_celsius} °C warm-water set temperature, got "
+                f"{self.hysteresis_in_kelvin!r} K: a hot-water charge starts at the set "
                 "temperature less this hysteresis, so a negative value charges above the set temperature, 0 starts "
                 "and ends a charge at one point, and a value at or above the set temperature never starts one."
             )
@@ -82,30 +91,30 @@ class DiverterValve(Subcomponent):
         Args:
             current_controller_mode: The controller's mode at the start of the step.
             space_heating_requested: Whether the space-heating circuit asks for heat in this step.
-            dhw_storage_temperature_in_celsius: The hot-water tank's temperature, in °C; None for a generator without
-                a tank, which never charges one.
+            dhw_storage_temperature_in_celsius: The hot-water tank's temperature, in °C; None exactly for a generator
+                without a tank.
 
         Returns:
             The mode for this step.
+
+        Raises:
+            ValueError: If the temperature of a tank is missing, or one is given without a tank. Without this a missing
+                temperature would switch the hot water off without a word.
         """
+        if (dhw_storage_temperature_in_celsius is None) == self.with_domestic_hot_water_preparation:
+            raise ValueError(
+                "The diverter valve needs the hot-water tank's temperature with a tank and None without one, got "
+                f"{dhw_storage_temperature_in_celsius!r} with "
+                f"with_domestic_hot_water_preparation={self.with_domestic_hot_water_preparation!r}."
+            )
         needs_dhw_heating = dhw_storage_temperature_in_celsius is not None and self.hot_water_charge_needed(
             controller_mode=current_controller_mode, storage_temperature_in_celsius=dhw_storage_temperature_in_celsius
         )
-        mode = lt.HeatingMode.OFF
-
-        if not self.parallel_space_heating_and_dhw_option:
-            if needs_dhw_heating:
-                mode = lt.HeatingMode.DOMESTIC_HOT_WATER  # DHW has priority
-            elif space_heating_requested:
-                mode = lt.HeatingMode.SPACE_HEATING
-        elif needs_dhw_heating and space_heating_requested:
-            mode = lt.HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL
-        elif needs_dhw_heating:
-            mode = lt.HeatingMode.DOMESTIC_HOT_WATER
-        elif space_heating_requested:
-            mode = lt.HeatingMode.SPACE_HEATING
-
-        return mode
+        if needs_dhw_heating:
+            if space_heating_requested and self.parallel_space_heating_and_dhw_option:
+                return lt.HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL
+            return lt.HeatingMode.DOMESTIC_HOT_WATER  # hot water has priority
+        return lt.HeatingMode.SPACE_HEATING if space_heating_requested else lt.HeatingMode.OFF
 
     def space_heating_needed(
         self, *, is_heating_season: bool, water_temperature_in_celsius: float, set_temperature_in_celsius: float

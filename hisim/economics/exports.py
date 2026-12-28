@@ -159,8 +159,10 @@ def write_cash_flow_timeline(matrix: EvaluationMatrix, result_directory: str) ->
                 "discounted_best_estimate",
                 "discounted_max",
                 "provenance_ids",
-                # Last column, so anything reading this file positionally is unaffected.
+                # New columns come last, so anything reading this file positionally is unaffected.
                 "subject_kind",
+                # The share of the amount the levelized cost of heat counts; empty when it is unknown.
+                "heat_cost_share",
             ]
         )
         for perspective, result in matrix.results.items():
@@ -184,6 +186,7 @@ def write_cash_flow_timeline(matrix: EvaluationMatrix, result_directory: str) ->
                         discounted.maximum,
                         " ".join(str(record_id) for record_id in entry.provenance_ids),
                         entry.subject_kind.value,
+                        "" if entry.heat_cost_share is None else entry.heat_cost_share,
                     ]
                 )
     return path

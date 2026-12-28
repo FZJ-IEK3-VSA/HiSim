@@ -577,13 +577,13 @@ class Simulator:
 
         Example: a setup that added a weather and a building gives both components, their registered outputs and the
         post-processing options of the parameters, for instance ``COMPUTE_LIFECYCLE_COSTS``, which the cost rules
-        ``CB-08``, ``CB-09`` and ``CB-15`` read, and the simulated time, which ``CB-15`` reads.
+        ``CB-08`` and ``CB-09`` read.
         """
+        options = self._simulation_parameters.post_processing_options if self._simulation_parameters is not None else []
         return AddedSystem(
             components=tuple(wrapped.my_component for wrapped in self.wrapped_components),
             outputs=tuple(self.all_outputs),
-            duration=self._simulation_parameters.duration,
-            post_processing_options=tuple(self._simulation_parameters.post_processing_options),
+            post_processing_options=tuple(options),
         )
 
     def built_system(self) -> BuiltSystem:
@@ -616,8 +616,7 @@ class Simulator:
             SetupRuleViolation: Listing every fault of the rules of the components as added, first thing: no
                 component or no output, a class without one kind, a name added twice, and, when lifecycle costs were
                 requested, a class that declares no ``cost_relevance`` (an ``UndeclaredCostRelevanceError`` when only
-                that rule found faults), a ``PRICED`` class nothing can describe (an ``UnpriceableComponentError``)
-                or a run of more than 366 days.
+                that rule found faults) or a ``PRICED`` class nothing can describe (an ``UnpriceableComponentError``).
                 Then, before the first step, listing every fault of the build rules of the connected system; a
                 ``FluidLoopWiringError`` when only the fluid-loop rules found faults, an ``EnergyPortWiringError`` when
                 only the energy-port rules did.
@@ -961,9 +960,7 @@ class Simulator:
         return EconomicsInput(
             results=run_record.results,
             outputs=run_record.outputs,
-            components=tuple(
-                wrapped.economics_record(self.all_outputs, run_record.results) for wrapped in self.wrapped_components
-            ),
+            components=tuple(wrapped.economics_record() for wrapped in self.wrapped_components),
             run_parameters=run_record.run_parameters,
             port_energies=port_energies,
             economic_parameters=getattr(params, "economic_parameters", None),

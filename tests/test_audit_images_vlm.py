@@ -147,7 +147,11 @@ def test_the_overview_of_the_costs_is_compared_with_the_headline_perspective(tmp
     write_lifecycle_costs_json(matrix, str(directory))
     sidecar = GroundTruth(RunData.load(directory)).sidecar("overview_charts/overview_09_economics_waterfall_bubbles.png")
     assert (sidecar["drawn_perspective"], sidecar["perspective_of_the_parts"]) == ("greenfield_net", "greenfield_net")
-    assert sidecar["npv_by_category_in_euro"]["INVESTMENT"] > 0.0
+    assert sidecar["bars_in_euro"]["Investment & financing"] == sidecar["npv_by_category_in_euro"]["INVESTMENT"] > 0.0
+    lowest, highest = sidecar["range_of_the_total_in_euro"]
+    assert lowest <= sidecar["perspectives"]["greenfield_net"]["npv_in_euro"] <= highest
+    devices = sidecar["investment_and_further_costs_of_the_devices_in_euro"]
+    assert devices and sum(investment for investment, _ in devices.values()) == pytest.approx(sidecar["bars_in_euro"]["Investment & financing"], rel=1e-3)
 
 
 @pytest.mark.base
@@ -184,8 +188,9 @@ def test_an_overview_gets_the_columns_of_the_whole_system(tmp_path: Path) -> Non
     house.results["Household - WaterConsumption [WarmWater - L]"] = 0.5
     sidecar = GroundTruth(RunData.load(house.write(tmp_path / "house"))).sidecar("overview_05_calendar_heatmaps.png")
     assert {name.split(" [")[0] for name in sidecar["result_columns"]} == {
-        "Building - TemperatureIndoorAir", "heating-HeatPump - ThermalOutputPowerSH", "heating-HeatPump - ThermalOutputPowerDHW",
-        "heating-HeatPump - DefrostHeatFromCircuitInWatt", "Household - WaterConsumption",
+        "Building - TemperatureIndoorAir", "Building - SetHeatingTemperatureOfStepInCelsius", "RoomThermostat - SetHeatingTemperatureInCelsius",
+        "heating-HeatPump - ThermalOutputPowerSH", "heating-HeatPump - ThermalOutputPowerDHW",
+        "heating-HeatPump - DefrostHeatFromCircuitInWatt", "heating-HeatPump - DefrostTimeInSeconds", "Household - WaterConsumption",
         f"{House.METER} - ElectricityFromGridInWatt", f"{House.METER} - ElectricityToGridInWatt",
     }
 

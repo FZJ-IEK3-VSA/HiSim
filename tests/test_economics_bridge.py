@@ -54,7 +54,7 @@ from hisim.contracts.setup_kind import SetupKind
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import bridge, serialization
 from hisim.economics.bridge import EconomicContext, SubjectCostOverride
-from hisim.economics.calculators.annualization import check_simulated_period_fraction
+from hisim.economics.calculators.annualization import PricedPeriod, check_simulated_period_fraction
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -364,6 +364,13 @@ class TestExtrapolationOfAPartialYear:
             bridge.build_evaluation_inputs([], [], pd.DataFrame(), parameters, port_energies=PortEnergies())
         with pytest.raises(CostDataError, match=f"The run simulates {days:g} days"):
             bridge.build_evaluation_inputs(frozen)
+
+    def test_the_refusal_names_the_length_and_the_way_out(self) -> None:
+        """Catches a run just over the limit reported with the length that is allowed, a refusal without a way out, or a leap year refused."""
+        PricedPeriod.require(datetime.timedelta(days=366))
+
+        with pytest.raises(CostDataError, match=r"simulates 366\.0000\d+ days .* Shorten the simulated time"):
+            PricedPeriod.require(datetime.timedelta(days=366, seconds=1))
 
     def test_a_fraction_above_one_is_refused(self) -> None:
         """Catches a hand-written inputs file that states two simulated years, whose energy would be halved without a word."""

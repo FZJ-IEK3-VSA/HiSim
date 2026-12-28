@@ -55,6 +55,7 @@ import pandas as pd
 
 from hisim import loadtypes as lt, log
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PortEnergies, PortEnergy
+from hisim.contracts.run_record import ComponentRunRecord
 from hisim.postprocessing.energy_balance.check import BalanceCheck, ComponentBalance, LinkBalance, NonFinitePort, Tolerance
 from hisim.postprocessing.energy_balance.meters import MeterCheck
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
@@ -446,7 +447,7 @@ class EnergyBalanceReport:
         )
         loop_tags: List[LoopTag] = []
         for component in self.components:
-            for port_set in DeclaredPorts.all_port_sets_of(component):
+            for port_set in ComponentRunRecord.port_sets_of(component):
                 loop = port_set.loop
                 loop_tags.append(LoopTag(subject=port_set.component_name, loop=loop.name, carrier=loop.carrier, supplies=loop.supplies))
         meters = tuple(

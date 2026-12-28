@@ -47,9 +47,8 @@ class ComponentEconomicsRecord:
         output_constants: Public string class constants of the component class as ``(constant_name, column_name)`` pairs.
         capacity_billing_interval: Optional ``(carrier, billing_interval_in_minutes)`` read from a tariff provider's
             contract.
-        declared_weather_years: Sorted calendar years declared by a weather component's data file, ``()`` for a
-            weather component whose source declares no readable year (e.g. DWD TRY or EPW), or ``None`` for
-            non-weather components.
+        weather_years: What the component's ``get_weather_years()`` returned: the calendar years of its weather data in
+            ascending order, ``()`` for weather without a known year, ``None`` for a component that is no weather source.
     """
 
     component_name: str
@@ -64,7 +63,7 @@ class ComponentEconomicsRecord:
     config_scalars: Tuple[Tuple[str, Any], ...] = ()
     output_constants: Tuple[Tuple[str, str], ...] = ()
     capacity_billing_interval: Optional[Tuple[EnergyCarrier, int]] = None
-    declared_weather_years: Optional[Tuple[int, ...]] = None
+    weather_years: Optional[Tuple[int, ...]] = None
 
     def config_view(self) -> SimpleNamespace:
         """Return a plain attribute bag over this component's frozen configuration.

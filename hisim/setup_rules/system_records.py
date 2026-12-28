@@ -315,25 +315,26 @@ class SystemRecords:
         RuleRecord(
             rule_id="results.heating_only_loop_never_cools", codes=("AR-11",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
             when="after the run", enforcement="E",
-            checks="no supplier of a fluid loop that may not cool (a member says may_cool=False) removes more than 1 W from its water in a step",
+            checks="no supplier of a fluid loop that may not cool (a member says may_cool=False) removes more than 1 W from its fluid in a step",
             lives="hisim/setup_rules/results.py:HeatingOnlyLoopNeverCools",
             note=(
                 "added after the inventory (bead hisim-false-cooling-edge-7130), the heating-only check of §3.4 and §3.5 of "
-                "roadmap/fluid_loops_spec.md; the steps are found by hisim/postprocessing/energy_balance/ports.py:"
-                "DeclaredPorts.cooling_steps_of, which books a negative heat within the noise as the loop's heat"
+                "roadmap/fluid_loops_spec.md; a negative heat within the noise is no cooling, and the balance books it as the "
+                "loop's heat (hisim/postprocessing/energy_balance/ports.py:DeclaredPorts.book_by_the_supplier_s_sign)"
             ),
         ),
         RuleRecord(
             rule_id="results.fluid_loop_mass_conserved", codes=("AR-12",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
             when="after the run", enforcement="E",
-            checks="every member of a fluid loop sends on the mass flow that arrives at it, within 1e-4 kg/s in every step",
+            checks="every member of a fluid loop sends on the mass flow that arrives at it, within 1e-4 kg/s in every step, at the pump owner 1e-4 kg/s "
+            "for each of the other members",
             lives="hisim/setup_rules/results.py:FluidLoopMassConserved",
             note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7); raises FluidLoopConservationError, a kind of EnergyBalanceError",
         ),
         RuleRecord(
             rule_id="results.fluid_loop_energy_conserved", codes=("AR-13",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
             when="after the run", enforcement="L",
-            checks="the heat a member of a fluid loop tags as booked is the heat its fluid carries, within max(1 W, 0.1 %) in every step",
+            checks="the heat a member of a fluid loop tags as booked is the heat its fluid carries, within max(1 W, 0.1 %, m c 1e-4 K) in every step",
             lives="hisim/setup_rules/results.py:FluidLoopEnergyConserved",
             note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7); only logs until bead hisim-fluid-loop-energy-check-on-lpv9",
         ),

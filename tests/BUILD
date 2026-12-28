@@ -4,7 +4,7 @@ python_test_utils(name="test_utils")
 
 python_sources()
 
-# The tests of the whole repository that "pr_stack check" starts; its own test looks whether they exist.
+# The tests of the whole repository that scripts/check_branch.py starts; its own test looks whether they exist.
 files(
     name="repository_tests",
     sources=[
@@ -21,18 +21,9 @@ files(
     ],
 )
 
-# The tests of the pull-request scripts, by pattern: a new one needs no entry.
-python_tests(
-    name="pr_stack",
-    sources=["test_pr_stack_*.py"],
-    dependencies=[
-        ".github/workflows:files", ".github:files", "//:repo_metadata", ":repository_tests", "scripts:data", "scripts:script_files", "system_docs:files",
-    ],
-)
-
 python_tests(
     name="tests0",
-    sources=["test_*.py", "!test_pr_stack_*.py"],
+    sources=["test_*.py"],
     dependencies=[":test_data", "hisim:schemas"],
     overrides={
         "test_advanced_battery_bslib.py": {"dependencies": ["simulation_parameters:files"]},
@@ -76,6 +67,7 @@ python_tests(
         "test_calculation_state.py": {"tags": ["repo_lint"]},
         "test_car_driving.py": {"dependencies": ["energy_systems/assemblies:library", "energy_systems/household_heatpump_car_building_sizer.composed.energy_system.yaml:yamls", "energy_systems/two_electric_cars.energy_system.yaml:yamls", "hisim/components/advanced_battery_bslib.py", "hisim/components/advanced_ev_battery_bslib.py", "hisim/components/building", "hisim/components/car_driving.py", "hisim/components/controller_l1_battery.py", "hisim/components/controller_l1_generic_ev_charge.py", "hisim/components/controller_l2_energy_management_system.py", "hisim/components/electricity_meter.py", "hisim/components/generic_car.py", "hisim/components/generic_pv_system", "hisim/components/heat_distribution_system.py", "hisim/components/heating_curve.py", "hisim/components/lpg_household.py", "hisim/components/more_advanced_heat_pump", "hisim/components/room_thermostat.py", "hisim/components/simple_water_storage.py", "hisim/components/weather", "hisim/components:all_components", "hisim/postprocessing", "simulation_parameters:files"]},
         "test_chat_client.py": {"dependencies": ["scripts/chat_client.py"]},
+        "test_check_branch.py": {"dependencies": [".github/workflows:files", ".github:files", "//:repo_metadata", ":repository_tests", "scripts:data", "scripts:script_files", "system_docs:files"]},
         "test_check_criteria.py": {"dependencies": ["hisim:component_records", "scripts/check_criteria.py"]},
         "test_check_lint_rules.py": {"dependencies": ["//:pylint_rules", "scripts/check_lint_rules.py", "scripts:data"]},
         "test_check_syntax.py": {"dependencies": ["examples/economics", "hisim/components:all_components", "hisim/postprocessing", "scripts:data", "scripts:script_files", "scripts:scripts"]},

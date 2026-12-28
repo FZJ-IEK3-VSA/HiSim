@@ -4,18 +4,19 @@ The rules read one of two subjects of the build stage. Six of them read the comp
 (``AddedSystem``), which the simulator hands over first thing in ``Simulator.run_all_timesteps``, before it prepares
 a result directory or a component: an empty run (``CB-14``), a class without one kind (``CB-01``), a name added twice
 (``CB-02``), and, when lifecycle costs were requested, a class that declares no cost role (``CB-08``), a ``PRICED``
-class nothing can describe (``CB-09``) or a run longer than a year (``CB-15``). The others read the components with their inputs connected
-(``BuiltSystem``), before the first step: two outputs of one name (``CB-03``), a connection whose load types or units
-differ (``CB-04``, ``CB-05``), a mandatory input left unconnected (``CB-06``), an automatic connection that finds
-nothing (``CB-07``), an input resolved to an output no component owns (``CB-10``), a kind the evaluation order does
-not place (``CB-11``), and, only logged, the cycles the evaluation order has to break (``CB-12``, ``CB-13``).
+class nothing can describe (``CB-09``) or a run of more than 366 days (``CB-15``). The others read the components with
+their inputs connected (``BuiltSystem``), before the first step: two outputs of one name (``CB-03``), a connection
+whose load types or units differ (``CB-04``, ``CB-05``), a mandatory input left unconnected (``CB-06``), an automatic
+connection that finds nothing (``CB-07``), an input resolved to an output no component owns (``CB-10``), a kind the
+evaluation order does not place (``CB-11``), and, only logged, the cycles the evaluation order has to break (``CB-12``,
+``CB-13``).
 
 The simulator used to refuse each of these at the first one, when the component was added, when its inputs were
 connected or at the first step; here every rule reports every fault, and the registry raises them together. The
-cost rules keep the errors they raised before they moved, ``UndeclaredCostRelevanceError`` and
-``UnpriceableComponentError``; the other rules raise ``SetupRuleViolation``, a ``ValueError`` as before. The
-component layer, the evaluation order and the cost adapter are imported when a rule runs, not with the module, so that
-collecting the rules imports no component module.
+rules of the cost declarations keep the errors they raised before they moved, ``UndeclaredCostRelevanceError``
+(``CB-08``) and ``UnpriceableComponentError`` (``CB-09``); the other rules raise ``SetupRuleViolation``, a
+``ValueError`` as before. The component layer, the evaluation order and the cost adapter are imported when a rule runs,
+not with the module, so that collecting the rules imports no component module.
 """
 
 from __future__ import annotations
@@ -350,11 +351,11 @@ class AutoConnectPossible(SetupRule[BuiltSystem]):
 
 
 class CostDeclarationRule(SetupRule[AddedSystem]):
-    """The shared base of the rules for a run with costs: when they apply, and which classes the cost model refuses.
+    """The shared base of the two cost-declaration rules: when they apply, and which classes the cost model refuses.
 
-    It declares no ``CODE``, so it is no rule itself. The rules apply only to a run that requests
+    It declares no ``CODE``, so it is no rule itself. Both rules apply only to a run that requests
     ``COMPUTE_LIFECYCLE_COSTS`` or an option that implies it (``PostProcessingOptions.requests_lifecycle_costs``):
-    components are free to be undeclared in a run that never asks what anything costs. They judge what is visible
+    components are free to be undeclared in a run that never asks what anything costs. Both judge what is visible
     without the cost database (roadmap/cost_spec.md §9.1 and §9.2); whether the facts a source produces can be priced
     against a country's database stays with the D7 check in the cost engine.
     """
@@ -526,16 +527,18 @@ class PricedHasCostFacts(CostDeclarationRule):
         ]
 
 
-class PricedRunWithinAYear(CostDeclarationRule):
+class PricedRunWithinAYear(SetupRule[AddedSystem]):
     """What it checks: a run that requests lifecycle costs simulates one year at most, a leap year included.
 
     Why: the cost model takes the energy of the run as the energy of one year and scales a shorter run up to it. It has
-    no rule for a second simulated year.
+    no rule for a second simulated year. ``SimulationParameters`` already refuses every window that is not within one
+    calendar year, with or without costs, so no run built from them breaks this rule; it states the limit of the cost
+    model itself, which has to hold as well if the window is ever allowed to be longer.
 
     Example of a fault: ``The run simulates 730 days and asks for lifecycle costs, which are computed from the energy of
     one year (366 days at most). ...``
 
-    How to fix: shorten the simulated time, or take the lifecycle cost options out of the run.
+    How to fix: shorten the simulated time to one calendar year at most.
     """
 
     CODE = "CB-15"
@@ -548,7 +551,7 @@ class PricedRunWithinAYear(CostDeclarationRule):
         # The cost contracts are imported when the rule runs, as in the two rules above.
         from hisim.contracts.cost_facts import PricedPeriod  # pylint: disable=import-outside-toplevel
 
-        refusal = PricedPeriod.refusal(subject.duration) if self.requested(subject) else None
+        refusal = PricedPeriod.refusal(subject.duration) if CostDeclarationRule.requested(subject) else None
         return [] if refusal is None else [self.fault(refusal)]
 
 

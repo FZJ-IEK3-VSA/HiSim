@@ -542,7 +542,7 @@ KPI block's own) into one table and numbers them itself. The shape is the draft 
 written (D4). `input_sources` carries the citation, the URL and the excerpts, never `archive_path`: the archive is private
 (D14).
 
-- **`economics_result.json`**: every figure built from cash flows gets a pointer. Schema version 14.
+- **`economics_result.json`**: every figure built from cash flows gets a pointer. Since schema version 14.
 - **`result.json`**: the KPIs that use cost-database inputs get a pointer: the operational CO2 KPI (emission factors
   per carrier, read from the cost engine's `lifecycle_co2` accounting) and the embodied CO2 KPI. The other KPIs are
   simulation results and get none.

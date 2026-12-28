@@ -176,7 +176,8 @@ class ExchangedSubjects:
     @staticmethod
     def _in_port_energies(port_energies: PortEnergies, names: Mapping[str, str]) -> PortEnergies:
         """Return `port_energies` with renamed subjects on its ports, component peers and fluid-loop tags."""
-        return PortEnergies(
+        return replace(
+            port_energies,
             ports=tuple(
                 replace(
                     port,
@@ -186,7 +187,6 @@ class ExchangedSubjects:
                 for port in port_energies.ports
             ),
             loop_tags=tuple(replace(tag, subject=names.get(tag.subject, tag.subject)) for tag in port_energies.loop_tags),
-            meters=port_energies.meters,
         )
 
     @staticmethod

@@ -1,4 +1,4 @@
-"""Heating meter that measures the consumption of district heating."""
+"""Heating meter that measures the heat produced and consumed inside a house."""
 
 from dataclasses import dataclass
 from typing import ClassVar, List, Optional, Tuple
@@ -51,15 +51,19 @@ class HeatingMeterConfig(ConfigBase):
 
 
 class HeatingMeter(DynamicComponent, cp.MeterComponent):
-    """Dynamic component that meters district-heating production and consumption.
+    """Dynamic component that meters the heat produced and consumed inside the house.
 
     Sums heat-delivered and heat-consumption inputs from dynamically connected
     sources (e.g. heat pumps) and consumers (e.g. heat distribution systems),
-    and computes per-timestep and cumulative energy in watt-hours. The cost engine
-    prices that energy; the meter knows no price.
+    and computes per-timestep and cumulative energy in watt-hours.
+
+    It counts heat that one device of the house hands to another, not heat the house buys, so it
+    declares no exchange at the system boundary and the lifecycle cost engine bills nothing from
+    it. What the heat costs is on the bill of the carrier its generator takes: a heat pump's on
+    the electricity meter's, district heating's on the :class:`~hisim.components.fuel_meter.FuelMeter`'s.
     """
 
-    cost_relevance = CostRelevance.METER
+    cost_relevance = CostRelevance.FREE_OF_COST
 
     # Outputs
     HeatAvailableInWatt: str = "HeatAvailableInWatt"

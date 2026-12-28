@@ -19,13 +19,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
-from hisim.postprocessing.overview_charts.columns import (
-    divide_rod_electricity,
-    get_battery_charging_in_kw,
-    get_battery_loss_in_kw,
-    get_house_load_in_kw,
-    refuse_not_finite,
-)
+from hisim.postprocessing.overview_charts.columns import divide_rod_electricity, get_battery_loss_in_kw, get_battery_powers_in_kw, get_house_load_in_kw, refuse_not_finite
 from hisim.postprocessing.overview_charts.common import (
     MIN_DAYS_FOR_MONTHLY,
     OverviewChartContext,
@@ -184,16 +178,15 @@ class MonthlyElectricity:
         Raises:
             ValueError: If a value is not finite, or if the devices use more than the meter counts.
         """
-        discharging = sum_series(results, field_names=("DischargingPower",), load_types=("Electricity",), power_to_kw=True)
+        battery_powers = get_battery_powers_in_kw(results)
         series = {
             "import": get_grid_import_in_kw(results, timestep_in_hours),
             "export": get_grid_export_in_kw(results, timestep_in_hours),
             "production": sum_series(results, field_names=("ElectricityProductionInWatt",), power_to_kw=True),
             "load": get_house_load_in_kw(results),
             "household": get_household_elec_in_kw(results),
-            "charging": get_battery_charging_in_kw(results),
-            # The battery publishes its discharging as a negative power.
-            "discharging": None if discharging is None else -discharging,
+            "charging": None if battery_powers is None else battery_powers[0],
+            "discharging": None if battery_powers is None else battery_powers[1],
             "battery loss": get_battery_loss_in_kw(results, timestep_in_hours),
         }
         if any(series[name] is None for name in ("import", "export", "production", "load")):

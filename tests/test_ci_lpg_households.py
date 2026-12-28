@@ -183,15 +183,27 @@ def test_every_workflow_that_simulates_or_calls_one_that_does_ends_with_the_cap(
 
 
 class Scripts:
-    """Runs the action's shell scripts as a runner does."""
+    """Runs the shell scripts of the actions as a runner does."""
+
+    @classmethod
+    def run(cls, script: str, folder: pathlib.Path, **environment: str) -> Tuple[int, str, str]:
+        """Return the exit code of a script of the households' action, what it printed, and what it wrote as the step's outputs."""
+        return cls.bash([str(Workflows.ROOT / ".github" / "actions" / "lpg-households" / script)], folder, **environment)
+
+    @classmethod
+    def run_cache_step(cls, step_id: str, folder: pathlib.Path, **environment: str) -> Tuple[int, str, str]:
+        """Do the same for the commands of a step of the cache's action, named by its id."""
+        action = yaml.safe_load((Workflows.ROOT / ".github" / "actions" / "hisim-cache" / "action.yml").read_text(encoding="utf-8"))
+        [commands] = [step["run"] for step in action["runs"]["steps"] if step.get("id") == step_id]
+        return cls.bash(["-eo", "pipefail", "-c", commands], folder, **environment)
 
     @staticmethod
-    def run(script: str, folder: pathlib.Path, **environment: str) -> Tuple[int, str, str]:
-        """Return a script's exit code, what it printed, and what it wrote as the step's outputs."""
+    def bash(arguments: List[str], folder: pathlib.Path, **environment: str) -> Tuple[int, str, str]:
+        """Run bash in a folder and return its exit code, what it printed, and what it wrote as the step's outputs."""
         output = folder / "output"
         output.touch()
         completed = subprocess.run(
-            ["bash", str(Workflows.ROOT / ".github" / "actions" / "lpg-households" / script)],
+            ["bash", *arguments],
             cwd=folder, env={"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(output), **environment}, capture_output=True, text=True, check=False,
         )
         return completed.returncode, completed.stdout + completed.stderr, output.read_text(encoding="utf-8")
@@ -230,3 +242,21 @@ def test_the_counts_of_a_job_are_collected_from_the_cache_and_the_session(tmp_pa
     (tmp_path / "nothing").mkdir()
     assert Scripts.run("collect_counts.sh", tmp_path / "nothing", COUNTS=str(tmp_path / "counts"), SCOPE="tests-empty")[0] == 0
     assert [path.name for path in (tmp_path / "counts").rglob("*")] == ["tests-empty", "README.txt"]
+
+
+def test_the_shared_cache_keeps_the_entries_and_neither_lock_files_nor_counts(tmp_path: pathlib.Path) -> None:
+    """Catches the lock files or the counts of one run packed for the other runs, or kept when an older cache still holds them."""
+    kept = ("pv_series_1.cache", "pv_series_1.cache.meta", "pylpg/11.0/LPG_linux/SimEngine2")
+    never_kept = ("locks/pv_series_1.lock", "lpg/locks/1.lock", "lpg/newly_computed/77.jsonl", "pylpg_work/C1/calcspec.json", "pylpg/.11.0.1.partial/a")
+    cache = tmp_path / CheckoutCache.DIRECTORY_NAME
+    for name in kept + never_kept:
+        (cache / name).parent.mkdir(parents=True, exist_ok=True)
+        (cache / name).write_text(name, encoding="utf-8")
+    work = tmp_path / "work"
+
+    assert Scripts.run_cache_step("additions", tmp_path, WORK=str(work))[0] == 0
+    assert (work / "additions.txt").read_text(encoding="utf-8").splitlines() == [f"./{name}" for name in kept]
+
+    code, told, outputs = Scripts.run_cache_step("merged", tmp_path, WORK=str(work), PREFIX="cache-", MATCHED="", FRESH="false", DOWNLOAD="skipped")
+    assert code == 0 and "save=true" in outputs, told
+    assert sorted(path.relative_to(cache).as_posix() for path in cache.rglob("*") if path.is_file()) == sorted(kept)

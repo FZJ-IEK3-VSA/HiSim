@@ -598,7 +598,8 @@ class StagedEvaluator:
     MISMATCH_MESSAGE = (
         "stages[{index}] ({label!r}) has {name} {value!r} but stages[0] has {reference!r}; the "
         "stages of one plan must describe the same building-year and the same simulated period, "
-        "or their flows cannot be put on one timeline."
+        "or their flows cannot be put on one timeline. A weather_year of None is not known: the "
+        "weather has no calendar year, or an older HiSim simulated the stage, which then has to be simulated again."
     )
 
     #: Message of the refusal raised when the country has no price data.
@@ -612,7 +613,7 @@ class StagedEvaluator:
     YEAR_ZERO_MESSAGE = (
         "neither the stages nor the parameters state a price_basis_year and the plan states no "
         "plan_start_year, so nothing says which calendar year the plan's year 0 is; the stages' "
-        "simulation year is the year of their weather and dates nothing. Name price_basis_year "
+        "simulated calendar year and the year of their weather date nothing. Name price_basis_year "
         "or plan_start_year."
     )
 
@@ -702,7 +703,7 @@ class StagedEvaluator:
                 f"{parameters.price_basis_year}, taken from plan_start_year {plan_start_year}."
             )
         if parameters.price_basis_year is None:
-            # Nothing states year 0, and the engine's fallback would take the weather year.
+            # Nothing states year 0, and the engine's fallback would take the simulation year.
             path = f"{ParameterKeys.ROOT_PATH}.{ParameterKeys.PRICE_BASIS_YEAR}"
             problem = ParameterProblem(
                 path=path, code=ParameterProblemCodes.MISSING.format(path=path), message=self.YEAR_ZERO_MESSAGE
@@ -790,8 +791,8 @@ class StagedEvaluator:
         It is `plan_start_year` when the plan states one, else the price basis year. Every register asset is aged at
         it, and a subject a stage buys counts as installed in `plan_year_zero + from_year` (also the published
         `installation_year`). Prices are read at the price basis year and escalated from it to this year
-        (`YearZeroPriceLevel`), so year 0 is in its own calendar year's money. The stages' simulation (weather) year
-        dates nothing, which is why `evaluate` refuses a plan that states neither year.
+        (`YearZeroPriceLevel`), so year 0 is in its own calendar year's money. The stages' simulation year
+        and weather year date nothing, which is why `evaluate` refuses a plan that states neither year.
 
         Args:
             plan_start_year: The calendar year the plan starts in, or None.
@@ -914,10 +915,10 @@ class StagedEvaluator:
     def _validate_comparable(self, stages: Tuple[Stage, ...]) -> None:
         """Refuse stages whose simulations describe different years, different periods or another layer of insulation that is kept.
 
-        `simulation_year` (the calendar year and price basis fallback), `weather_year` (the effective weather year)
-        and `simulated_period_fraction` (the divisor that turns a simulated period into a year) must agree across a
-        plan, and so must an insulation layer that two stages share (`KeptLayers`); everything else may differ between
-        stages.
+        `simulation_year` (the calendar year and price basis fallback), `weather_year` (the year of the weather data;
+        `EvaluationInputs.weather_year` says what an unknown one means) and `simulated_period_fraction` (the divisor
+        that turns a simulated period into a year) must agree across a plan, and so must an insulation layer that two
+        stages share (`KeptLayers`); everything else may differ between stages.
 
         Args:
             stages: The plan as given.
@@ -930,14 +931,13 @@ class StagedEvaluator:
             raise StagedEvaluationError(changed_layer)
         first = stages[0].inputs
         for index, stage in enumerate(stages[1:], start=1):
-            for name, value, reference in (
-                ("simulation_year", stage.inputs.simulation_year, first.simulation_year),
-                ("weather_year", stage.inputs.weather_year, first.weather_year),
-                ("simulated_period_fraction", stage.inputs.simulated_period_fraction, first.simulated_period_fraction),
-            ):
+            for name in ("simulation_year", "weather_year", "simulated_period_fraction"):
+                value, reference = getattr(stage.inputs, name), getattr(first, name)
                 if value != reference:
                     raise StagedEvaluationError(
-                        self.MISMATCH_MESSAGE.format(index=index, label=stage.label, name=name, value=value, reference=reference)
+                        self.MISMATCH_MESSAGE.format(
+                            index=index, label=stage.label, name=name, value=value, reference=reference
+                        )
                     )
 
     # ------------------------------------------------------------------ stated energy prices
@@ -1595,7 +1595,7 @@ class StagedEvaluator:
             index: The stage to build inputs for.
             charged_by_stage: What every earlier stage charged, in stage order (exactly `index` entries).
             plan_year_zero: The calendar year of plan year 0 (`plan_year_zero`), at which the engine ages the register;
-                never the stages' simulation (weather) year.
+                never the stages' simulation year or weather year.
 
         Returns:
             A copy of the stage's inputs with the merged register; the caller's record is not modified.

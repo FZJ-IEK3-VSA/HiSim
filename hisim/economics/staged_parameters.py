@@ -109,9 +109,9 @@ class ParameterKeys:
     SUBSIDY_CATALOG: ClassVar[str] = "subsidy_catalog"
 
     #: The year of the weather the stages were simulated with (the ``weather_year`` of their
-    #: ``economic_inputs.json``, falling back to ``simulation_year`` when unset). Accepted and
-    #: ignored on input: it is a fact of the stages, not an assumption a caller may state. It dates
-    #: nothing in the document; the plan's calendar is :attr:`PLAN_START_YEAR`.
+    #: ``economic_inputs.json``), or null when it is not known. Accepted and ignored on input: it is a
+    #: fact of the stages, not an assumption a caller may state. It dates nothing in the document; the
+    #: plan's calendar is :attr:`PLAN_START_YEAR`.
     WEATHER_YEAR: ClassVar[str] = "weather_year"
 
     #: General price escalation, inside :attr:`ESCALATION`.
@@ -1220,7 +1220,7 @@ class StagedParameters:
         re-running. A `null` states nothing and takes the stages' year. When no stage and not the file states a year, a
         stated `plan_start_year` supplies it: the record's year is left unset and `StagedEvaluator.evaluate` resolves
         it via `effective_price_basis_year`, clamped to the earliest year of the country's device data. Without a start
-        year either, the run is refused rather than using the simulation (weather) year, which says nothing about price
+        year either, the run is refused rather than using the simulation year, which says nothing about price
         levels. Stages that state a year keep it whatever `plan_start_year` says.
 
         Args:
@@ -1243,7 +1243,7 @@ class StagedParameters:
                     ParameterKeys.PRICE_BASIS_YEAR,
                     ParameterProblemCodes.MISSING,
                     "no stage says which price basis year it was priced at — neither its stored "
-                    "evaluation nor its stored inputs — and re-deriving one from the weather "
+                    "evaluation nor its stored inputs — and re-deriving one from the simulation "
                     "year would price the plan at a level none of its runs used: name "
                     "`price_basis_year` or `plan_start_year` in the --parameters file, or re-run "
                     "the jobs.",

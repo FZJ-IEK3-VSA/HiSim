@@ -216,8 +216,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     TransmissionLossWindowsAndDoorsInWatt = "TransmissionLossWindowsAndDoorsInWatt"
     TransmissionLossOpaqueInWatt = "TransmissionLossOpaqueInWatt"
     GainsLostThroughWindowsInWatt = "GainsLostThroughWindowsInWatt"
-    #: The heat the walls, roof, windows and door radiate to the sky, in W: the second term of ISO 13790 Eq. 44, one
-    #: number for the run.
+    #: The heat the envelope's radiation to the sky takes out of the heated zone, in W, one number for the run
+    #: (:attr:`BuildingModelParameters.sky_radiation_loss_of_heated_zone_in_watt`).
     SkyRadiationLossInWatt = "SkyRadiationLossInWatt"
     ThermalMassStoredEnergyIncreaseInWattHour = "ThermalMassStoredEnergyIncreaseInWattHour"
 
@@ -509,8 +509,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             lt.LoadTypes.HEATING,
             lt.Units.WATT,
             output_description=(
-                "The heat the heated zone receives, in W: the internal gains, the net solar gains (through the windows "
-                "and the opaque elements less the heat radiated to the sky) and the thermal power delivered."
+                "The internal gains, the net solar gains Phi_sol of ISO 13790 and the thermal power delivered, in W. Phi_sol is "
+                "the sun through the windows and the opaque elements less all the heat the envelope radiates to the sky, "
+                f"slightly more than {self.SkyRadiationLossInWatt}, the part the heated zone loses."
             ),
         )
         self.solar_gain_through_windows_channel: cp.ComponentOutput = self.add_output(
@@ -727,14 +728,15 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         )
         self.gains_lost_through_windows_channel = self.add_loss_output(
             self.GainsLostThroughWindowsInWatt,
-            "The share of the solar gains and of half the internal gains that ISO 13790's gain split gives to no "
-            "node, in W: the gains on the window surfaces, which leave through the windows.",
+            "The gains on the window surfaces, which leave through the windows, in W: the share H_tr_w / (h_ms A_t), which "
+            "ISO 13790's gain split gives to no node, of the sun through the windows and the opaque elements and of half the "
+            "internal gains; negative only while cold devices take more heat out of the room than the other gains bring.",
         )
         self.sky_radiation_loss_channel = self.add_loss_output(
             self.SkyRadiationLossInWatt,
-            "The heat the walls, roof, windows and door radiate to a sky colder than the outside air, in W: "
-            "F_r R_se U A h_r times the sky temperature difference, summed over the elements (ISO 13790 Eq. 44 and "
-            "47); positive and constant over the run.",
+            "The heat the envelope's radiation to a colder sky takes out of the heated zone, in W: (1 - H_tr_w / (h_ms A_t)), "
+            "for the share the gain split takes from no node, times the sum over the elements of F_r R_se U A h_r times the sky "
+            "temperature difference (ISO 13790 Eq. 44 and 47); never negative and constant over the run.",
         )
         self.thermal_mass_stored_energy_increase_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -1174,7 +1176,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         stsv.set_output_value(self.transmission_loss_windows_and_doors_channel, heat_losses.windows_and_doors_in_watt)
         stsv.set_output_value(self.transmission_loss_opaque_channel, heat_losses.opaque_in_watt)
         stsv.set_output_value(self.gains_lost_through_windows_channel, heat_losses.gains_lost_through_windows_in_watt)
-        stsv.set_output_value(self.sky_radiation_loss_channel, self.model_parameters.sky_radiation_loss_in_watt)
+        stsv.set_output_value(self.sky_radiation_loss_channel, heat_losses.sky_radiation_in_watt)
         stsv.set_output_value(
             self.thermal_mass_stored_energy_increase_channel, thermal_mass_stored_energy_increase_in_watt_hour
         )
@@ -1401,13 +1403,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         self.airing_conductance_in_watt_per_kelvin = self.model_parameters.ventilation_conductance_in_watt_per_kelvin(
             self.AIRING_AIR_CHANGE_RATE_PER_HOUR
         )
-        #: The share of the solar gains and of the internal gains' half not given to the air that ISO 13790's gain
-        #: split (C.2, C.3) puts on no node, H_tr_w / (h_ms A_t), dimensionless: the gains on the window surfaces,
-        #: which leave through the windows. About 0.8 % in the household twins.
-        self.share_of_gains_lost_through_windows = self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin / (
-            self.model_parameters.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
-            * self.model_parameters.total_internal_surface_area_in_m2
-        )
+        self.share_of_gains_lost_through_windows = self.model_parameters.share_of_gains_lost_through_windows
+        self.sky_radiation_loss_of_heated_zone_in_watt = self.model_parameters.sky_radiation_loss_of_heated_zone_in_watt
 
         #: The area of all windows, added direction by direction, in m².
         self.total_scaled_windows_area = 0.0

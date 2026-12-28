@@ -4,12 +4,13 @@ The building declares what enters its heated zone (the space heating its heating
 the sun through the windows and the opaque elements, the internal gains), the heat a cooling device takes out, the
 zone's losses to the outside (the radiation to the sky among them) and the change of the heat its thermal mass holds.
 The 5R1C model has three nodes: the indoor air and the internal surface hold no heat, the thermal mass holds C_m.
-Adding the three node equations of a step cancels every conductance between the nodes, so the heating and the gains
-equal the ventilation loss H_ve (theta_air - theta_e),
-the transmission losses H_tr_w (theta_s - theta_e) and H_tr_em (theta_m - theta_e), the share of the gains the gain
-split gives to no node, H_tr_w / (h_ms A_t) (0.5 Phi_int + Phi_sol), and C_m times the mass's temperature change.
-Phi_sol is the net solar gain of ISO 13790 Eq. 44, the gains through the windows and the opaque elements less the
-heat radiated to the sky, so the sky term is a loss port of its own.
+Adding the three node equations of a step cancels every conductance between the nodes, so the heating, the internal
+gains and the sun through windows, walls and roof equal the ventilation loss H_ve (theta_air - theta_e), the transmission
+losses H_tr_w (theta_s - theta_e) and H_tr_em (theta_m - theta_e), the gains and the radiation to the sky as far as the
+zone loses them, and C_m times the mass's temperature change. The gain split hands 0.5 Phi_int + Phi_sol to the nodes, with
+Phi_sol = Phi_windows + Phi_opaque - Phi_sky, except for the share s = H_tr_w / (h_ms A_t). Of the gains that share is
+lost, s (0.5 Phi_int + Phi_windows + Phi_opaque); of the radiation to the sky it is never taken from the zone, which
+loses (1 - s) Phi_sky.
 
 These tests drive the ``Building`` through the synthetic day of the one-day snapshot
 (``tests/test_building_one_day_snapshot.py``) and through a cooling day, and call its loss law directly. What enters
@@ -24,13 +25,30 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.caching import CacheSettings
-from hisim.components.building import Building, BuildingModelParameters
+from hisim.components.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.config import ComponentID
 from hisim.contracts.kpi_structure import KpiEntry
 from tests import functions_for_testing as fft
 from tests.room_air_device import RoomAirDevice
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles
+
+
+class DefaultHouse:
+    """What the default single-family home of the one-day snapshot loses by its gain split, worked out by hand.
+
+    Windows of 27.1 m2 and a door of 2.1 m2, both with U = 1.3 W/(m2 K), give H_tr_w = 37.96 W/K. The internal surface is 4.5
+    times the 121.2 m2 of floor, 545.4 m2, and h_ms is 9.1 W/(m2 K), so s = 37.96 / 4963.14 = 0.0076484. The envelope
+    radiates 1.98 W per W/K to the sky, F_r 0.5 for what is vertical and 0.90958 for the roof at 35 degrees: 1.98 * (0.5 *
+    141.2 * 0.234 + 0.90958 * 168.9 * 0.41 + 0.5 * 25.0 * 1.3 + 0.5 * 2.1 * 1.3) = 192.303 W, of which the zone loses
+    192.303 - 0.0076484 * 192.303 = 192.303 - 1.471 = 190.832 W.
+    """
+
+    SHARE_OF_GAINS_LOST_THROUGH_WINDOWS: ClassVar[float] = 0.0076484
+    ENVELOPE_SKY_RADIATION_IN_WATT: ClassVar[float] = 192.303
+    SKY_RADIATION_LOSS_OF_HEATED_ZONE_IN_WATT: ClassVar[float] = 190.832
+    #: The numbers above are rounded to five or six digits.
+    RELATIVE_TOLERANCE: ClassVar[float] = 1e-5
 
 
 class BuildingDay:
@@ -201,24 +219,28 @@ def test_the_building_s_ports_close_in_every_step_of_the_synthetic_day(variant_n
 
 @pytest.mark.base
 def test_the_power_to_the_residence_carries_the_net_solar_gain_and_the_sky_term_is_constant(redirected_solar_gain_cache) -> None:
-    """The power to the residence is the internal gains, Phi_sol and the delivered heat; the sky loss is the model's one number.
+    """The power to the residence is the internal gains, Phi_sol and the delivered heat; the sky loss is one number.
 
-    Phi_sol = Phi_windows + Phi_opaque - Phi_sky. Catches: a total that still adds the window gain
-    alone, and a sky term that varies with the step or differs from the one the model parameters report.
+    Phi_sol is the sun less all the heat the envelope radiates, 192.303 W; the zone loses 190.832 W of it. Catches: a total
+    that adds the window gain alone or takes off only what the zone loses, and a sky loss that varies with the step or
+    contains the share the zone never supplies.
     """
     del redirected_solar_gain_cache
     steps = BuildingDay.run(OneDaySnapshot.DEFAULT_VARIANT_NAME, {})
-    sky_radiation_loss_in_watt = BuildingModelParameters(OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME)).sky_radiation_loss_in_watt
-    assert sky_radiation_loss_in_watt > 0.0
-    assert all(step[Building.SkyRadiationLossInWatt] == sky_radiation_loss_in_watt for step in steps)
+    (sky_radiation_loss_in_watt,) = {step[Building.SkyRadiationLossInWatt] for step in steps}
+    assert sky_radiation_loss_in_watt == pytest.approx(
+        DefaultHouse.SKY_RADIATION_LOSS_OF_HEATED_ZONE_IN_WATT, rel=DefaultHouse.RELATIVE_TOLERANCE
+    )
     for step in steps:
         net_solar_gain_in_watt = (
-            step[Building.SolarGainThroughWindows] + step[Building.SolarGainThroughOpaqueElementsInWatt] - step[Building.SkyRadiationLossInWatt]
+            step[Building.SolarGainThroughWindows]
+            + step[Building.SolarGainThroughOpaqueElementsInWatt]
+            - DefaultHouse.ENVELOPE_SKY_RADIATION_IN_WATT
         )
         delivered_in_watt = step[Building.HeatReceivedInWatt] - step[Building.HeatRemovedByCoolingInWatt] + step[Building.ThermalPowerCHP]
         internal_in_watt = step[Building.InternalHeatGainsFromOccupancy] + step[Building.HeatReleasedByDevicesInWatt]
         assert step[Building.TotalThermalPowerToResidence] == pytest.approx(
-            internal_in_watt + net_solar_gain_in_watt + delivered_in_watt, rel=1e-12, abs=1e-9
+            internal_in_watt + net_solar_gain_in_watt + delivered_in_watt, abs=1e-3
         )
 
 
@@ -294,7 +316,7 @@ def test_the_heat_of_every_device_in_the_room_adds_to_that_of_the_heating(
 
 @pytest.mark.base
 def test_the_losses_are_each_conductance_times_its_node_above_the_outside(building: Building) -> None:
-    """Each loss is its conductance times its node's temperature above the outside, negative when it is below.
+    """Each conductance loss is its conductance times its node's temperature above the outside, negative when it is below.
 
     Catches: a loss against the wrong node (the opaque elements lose from the thermal mass, the windows from the
     internal surface) or with its sign turned.
@@ -316,7 +338,6 @@ def test_the_losses_are_each_conductance_times_its_node_above_the_outside(buildi
     assert losses.opaque_in_watt == pytest.approx(
         building.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin * 23.0
     )
-    assert losses.gains_lost_through_windows_in_watt == pytest.approx(building.share_of_gains_lost_through_windows * 1200.0)
     warm_outside = building.heat_losses_to_outside_in_watt(
         indoor_air_temperature_in_celsius=21.0,
         internal_surface_temperature_in_celsius=21.0,
@@ -327,7 +348,7 @@ def test_the_losses_are_each_conductance_times_its_node_above_the_outside(buildi
         airing_conductance_in_watt_per_kelvin=0.0,
     )
     assert warm_outside.ventilation_in_watt < 0.0 and warm_outside.windows_and_doors_in_watt < 0.0
-    assert warm_outside.opaque_in_watt < 0.0 and warm_outside.gains_lost_through_windows_in_watt == 0.0
+    assert warm_outside.opaque_in_watt < 0.0
     airing_conductance_in_watt_per_kelvin = 0.25 * building.airing_conductance_in_watt_per_kelvin
     aired = building.heat_losses_to_outside_in_watt(
         indoor_air_temperature_in_celsius=21.0,
@@ -343,18 +364,49 @@ def test_the_losses_are_each_conductance_times_its_node_above_the_outside(buildi
 
 
 @pytest.mark.base
-def test_the_gain_split_and_the_share_lost_through_the_windows_add_up_to_the_gains(building: Building) -> None:
-    """The air, surface and mass shares of ISO 13790's gain split plus the share lost through the windows are the gains.
+@pytest.mark.parametrize(
+    ("internal_heat_gains_in_watt", "sun_in_watt", "to_surface_and_mass_in_watt", "gains_lost_through_windows_in_watt"),
+    [(400.0, 1000.0, 999.990, 9.17808), (275.0, 0.0, -54.3837, 1.05166), (0.0, 0.0, -190.832, 0.0), (-100.0, 0.0, -240.450, -0.38242)],
+    ids=["day", "night", "night in an empty house", "night with a cold tank"],
+)
+def test_what_the_gain_split_gives_to_no_node_is_lost_of_the_gains_and_not_taken_for_the_sky(
+    building: Building,
+    internal_heat_gains_in_watt: float,
+    sun_in_watt: float,
+    to_surface_and_mass_in_watt: float,
+    gains_lost_through_windows_in_watt: float,
+) -> None:
+    """The nodes and the two losses share out the gains, with s = 0.0076484 and 192.303 W radiated to the sky.
 
-    Catches: a share of the gains that reaches neither a node nor the loss port, so the building could not close.
+    By day the surface and the mass take (1 - s) * (200 + 1000 - 192.303) W and the windows lose s * 1200 W. At night with
+    275 W they take (1 - s) * (137.5 - 192.303) W and the windows lose s * 137.5 W, not s * (137.5 - 192.303) = -0.42 W. The
+    zone always loses 190.832 W to the sky. Only internal gains below zero make the loss of gains negative.
+
+    Catches: the radiation to the sky within the loss of gains, a sky loss with the share the zone never supplies, and a
+    part of the gains that reaches neither a node nor a loss.
     """
-    internal_heat_gains_in_watt, solar_heat_gains_in_watt = 400.0, 1000.0
+    solar_heat_gains_in_watt = building.net_solar_heat_gains_in_watt(sun_in_watt, 0.0)
     to_air, to_surface, to_mass = building.calc_internal_heat_flows_from_internal_gains_and_solar_gains(
         internal_heat_gains_in_watt, solar_heat_gains_in_watt
     )
-    lost = building.share_of_gains_lost_through_windows * (0.5 * internal_heat_gains_in_watt + solar_heat_gains_in_watt)
-    assert to_air + to_surface + to_mass + lost == pytest.approx(internal_heat_gains_in_watt + solar_heat_gains_in_watt, rel=1e-14)
-    assert 0.0 < building.share_of_gains_lost_through_windows < 0.05
+    losses = building.heat_losses_to_outside_in_watt(
+        indoor_air_temperature_in_celsius=20.0,
+        internal_surface_temperature_in_celsius=20.0,
+        thermal_mass_temperature_in_celsius=20.0,
+        outside_temperature_in_celsius=20.0,
+        internal_heat_gains_in_watt=internal_heat_gains_in_watt,
+        solar_heat_gains_in_watt=solar_heat_gains_in_watt,
+        airing_conductance_in_watt_per_kelvin=0.0,
+    )
+    assert building.share_of_gains_lost_through_windows == pytest.approx(
+        DefaultHouse.SHARE_OF_GAINS_LOST_THROUGH_WINDOWS, rel=DefaultHouse.RELATIVE_TOLERANCE
+    )
+    assert to_surface + to_mass == pytest.approx(to_surface_and_mass_in_watt, rel=DefaultHouse.RELATIVE_TOLERANCE)
+    assert losses.gains_lost_through_windows_in_watt == pytest.approx(gains_lost_through_windows_in_watt, rel=DefaultHouse.RELATIVE_TOLERANCE)
+    assert losses.sky_radiation_in_watt == pytest.approx(
+        DefaultHouse.SKY_RADIATION_LOSS_OF_HEATED_ZONE_IN_WATT, rel=DefaultHouse.RELATIVE_TOLERANCE
+    )
+    assert to_air + to_surface + to_mass + sum(losses) == pytest.approx(internal_heat_gains_in_watt + sun_in_watt, abs=1e-9)
 
 
 @pytest.mark.base
@@ -369,11 +421,12 @@ def test_a_solved_step_puts_its_heating_and_gains_into_the_losses_and_the_therma
     previous_thermal_mass_temperature_in_celsius: float,
     window_open_share_of_step: float,
 ) -> None:
-    """Heating plus gains equal the five losses plus C_m times the mass's temperature change per second.
+    """Heating, internal gains and sun equal the six losses plus C_m times the mass's temperature change per second.
 
     Catches: a loss formula that does not match the node equations the Crank-Nicolson solve uses (C.4 to C.11).
     """
-    internal_heat_gains_in_watt, solar_heat_gains_in_watt = 300.0, 800.0
+    internal_heat_gains_in_watt, sun_in_watt = 300.0, 800.0
+    solar_heat_gains_in_watt = building.net_solar_heat_gains_in_watt(sun_in_watt, 0.0)
     airing_conductance_in_watt_per_kelvin = window_open_share_of_step * building.airing_conductance_in_watt_per_kelvin
     (mean_mass, surface, air, _, _, next_mass, _, _) = building.calc_crank_nicolson(
         internal_heat_gains_in_watt=internal_heat_gains_in_watt,
@@ -399,7 +452,7 @@ def test_a_solved_step_puts_its_heating_and_gains_into_the_losses_and_the_therma
         * (next_mass - previous_thermal_mass_temperature_in_celsius)
         / building.seconds_per_timestep
     )
-    entering_in_watt = heating_in_watt + internal_heat_gains_in_watt + solar_heat_gains_in_watt
+    entering_in_watt = heating_in_watt + internal_heat_gains_in_watt + sun_in_watt
     assert entering_in_watt == pytest.approx(sum(losses) + stored_in_watt, rel=1e-12, abs=1e-9)
 
 
@@ -441,3 +494,19 @@ def test_the_building_tags_its_receiving_inputs_and_keeps_no_copy_outputs(buildi
         Building.HeatReceivedInWatt: HeatDistribution.HeatDeliveredInWatt,
         Building.HeatRemovedByCoolingInWatt: HeatDistribution.HeatDrawnForCoolingInWatt,
     }
+
+
+@pytest.mark.base
+def test_an_empty_house_loses_no_gains_through_its_windows_at_night(redirected_solar_gain_cache) -> None:
+    """Without residents, appliances and sun, GainsLostThroughWindowsInWatt is 0 W, and the balance still closes.
+
+    Catches: a building that hands its loss law the heat radiated to the sky as a negative gain, -1.47 W in the default house.
+    """
+    del redirected_solar_gain_cache
+    nothing = [0.0] * SyntheticDayProfiles.TIMESTEPS
+    steps = BuildingDay.run(
+        OneDaySnapshot.DEFAULT_VARIANT_NAME, {"occupancy_heat_gain_channel": nothing, "device_heat_gain_channel": nothing}
+    )
+    night_steps = [step for timestep, step in enumerate(steps) if not SyntheticDayProfiles.is_daylight(timestep)]
+    assert {step[Building.GainsLostThroughWindowsInWatt] for step in night_steps} == {0.0}
+    assert all(abs(BuildingDay.residual_in_watt(step)) <= 1e-9 * BuildingDay.throughput_in_watt(step) for step in night_steps)

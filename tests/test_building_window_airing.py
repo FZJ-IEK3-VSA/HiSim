@@ -110,9 +110,12 @@ class AiredBuilding:
             heating_device_also_cools=heating_device_also_cools,
         )
 
-    @staticmethod
-    def residual_in_watt(outputs: Dict[str, float]) -> float:
-        """Return the heat entering the building minus its losses and the heat its thermal mass stores in one step, in W."""
+    def residual_in_watt(self, outputs: Dict[str, float]) -> float:
+        """Return the heat entering the building minus its six losses and the heat its thermal mass stores in one step, in W.
+
+        The power to the residence is net of all the heat the envelope radiates to the sky, which is added back here.
+        """
+        entering_in_watt: float = outputs[Building.TotalThermalPowerToResidence] + self.building.model_parameters.sky_radiation_loss_in_watt
         losses_in_watt = sum(
             outputs[name]
             for name in (
@@ -121,10 +124,11 @@ class AiredBuilding:
                 Building.TransmissionLossWindowsAndDoorsInWatt,
                 Building.TransmissionLossOpaqueInWatt,
                 Building.GainsLostThroughWindowsInWatt,
+                Building.SkyRadiationLossInWatt,
             )
         )
         stored_in_watt = outputs[Building.ThermalMassStoredEnergyIncreaseInWattHour] * 3600.0 / SyntheticDayProfiles.SECONDS_PER_TIMESTEP
-        return outputs[Building.TotalThermalPowerToResidence] - losses_in_watt - stored_in_watt
+        return entering_in_watt - losses_in_watt - stored_in_watt
 
 
 @pytest.mark.base
@@ -316,7 +320,7 @@ def test_a_partly_open_step_ends_at_the_closing_temperature_and_books_its_heat(r
         share * aired.building.airing_conductance_in_watt_per_kelvin * (22.0 - outside_in_celsius), rel=1e-9
     )
     assert outputs[Building.VentilationLossInWatt] > 0.0
-    assert AiredBuilding.residual_in_watt(outputs) == pytest.approx(0.0, abs=1e-6)
+    assert aired.residual_in_watt(outputs) == pytest.approx(0.0, abs=1e-6)
 
 
 @pytest.mark.base
@@ -379,7 +383,7 @@ def test_the_windows_stay_open_until_the_room_no_longer_needs_them(redirected_so
         assert step[Building.TemperatureIndoorAir] == pytest.approx(22.0, abs=1e-9)
     assert last_open_step[Building.WindowOpenShareOfStep] == 0.0, "the step that needs no airing is the last open one"
     assert all(step[Building.TemperatureIndoorAir] <= 22.0 for step in [last_open_step, *steps[open_count:]])
-    assert all(abs(AiredBuilding.residual_in_watt(step)) < 1e-6 for step in steps)
+    assert all(abs(aired.residual_in_watt(step)) < 1e-6 for step in steps)
 
 
 @pytest.mark.base
@@ -451,7 +455,7 @@ def test_the_heat_a_device_takes_from_the_room_air_leaves_the_room(redirected_so
     assert cooled[Building.OpenWindow] == 0.0
     assert cooled[Building.TotalThermalPowerToResidence] == pytest.approx(at_rest[Building.TotalThermalPowerToResidence] - 200.0)
     assert cooled[Building.TemperatureIndoorAir] < at_rest[Building.TemperatureIndoorAir]
-    assert AiredBuilding.residual_in_watt(cooled) == pytest.approx(0.0, abs=1e-6)
+    assert aired.residual_in_watt(cooled) == pytest.approx(0.0, abs=1e-6)
 
 
 @pytest.mark.base
@@ -475,7 +479,7 @@ def test_beside_a_cooling_device_the_occupants_air_only_in_the_heating_season(
     assert (outputs[Building.AiringLossInWatt] > 0.0) is is_aired
     if is_aired:
         assert outputs[Building.TemperatureIndoorAir] == pytest.approx(22.0, abs=1e-12)
-    assert AiredBuilding.residual_in_watt(outputs) == pytest.approx(0.0, abs=1e-6)
+    assert aired.residual_in_watt(outputs) == pytest.approx(0.0, abs=1e-6)
 
 
 @pytest.mark.base

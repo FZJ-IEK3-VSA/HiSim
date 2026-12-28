@@ -225,11 +225,11 @@ def test_the_building_s_flows_are_physical(week: Tuple[str, str, Path]) -> None:
         assert totals["AiringLossInWatt"] == 0.0
     else:
         assert totals["AiringLossInWatt"] > 0.0
-    net_solar_gains_in_kilowatt_hour = (
-        totals["SolarGainThroughWindows"] + totals["SolarGainThroughOpaqueElementsInWatt"] - totals["SkyRadiationLossInWatt"]
-    )
-    lost_share = totals["GainsLostThroughWindowsInWatt"] / (0.5 * internal_gains_in_kilowatt_hour + net_solar_gains_in_kilowatt_hour)
+    gross_solar_gains_in_kilowatt_hour = totals["SolarGainThroughWindows"] + totals["SolarGainThroughOpaqueElementsInWatt"]
+    lost_share = totals["GainsLostThroughWindowsInWatt"] / (0.5 * internal_gains_in_kilowatt_hour + gross_solar_gains_in_kilowatt_hour)
     assert 0.005 < lost_share < 0.01
+    assert (building_column(results, "GainsLostThroughWindowsInWatt") >= 0.0).all()
+    assert (building_column(results, "SkyRadiationLossInWatt") >= 0.0).all()
     assert totals["HeatRemovedByCoolingInWatt"] == 0.0
     if week_name == "january":
         assert totals["HeatReceivedInWatt"] > totals["SolarGainThroughWindows"]

@@ -22,10 +22,11 @@ run, since component names are unique and a component pumps each of its loops at
 """
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
-from hisim.component import FluidLoopPortSet
-from hisim.energy_port import FluidLoopChannel, LoopQuantity
+from hisim.component import Component
+from hisim.contracts.energy_ports import FluidLoopChannel, FluidLoopEnd, FluidLoopError, LoopQuantity
+from hisim.contracts.run_record import ComponentRunRecord
 
 
 @dataclass(frozen=True)
@@ -43,10 +44,10 @@ class FluidLoopWiring:
     """
 
     loop_id: str
-    port_sets: Tuple[FluidLoopPortSet, ...]
+    port_sets: Tuple[FluidLoopEnd, ...]
 
     @property
-    def pump_owner(self) -> FluidLoopPortSet:
+    def pump_owner(self) -> FluidLoopEnd:
         """The port set of the member that pumps the loop."""
         return self.port_sets[0]
 
@@ -60,19 +61,20 @@ class FluidLoopWalk:
     (``hisim/setup_rules/fluid_loops.py``) read the same index to judge the wiring.
     """
 
-    def __init__(self, components: Sequence[Any]) -> None:
+    def __init__(self, components: Sequence[Union[Component, ComponentRunRecord]]) -> None:
         """Group every component's tagged channels into port sets and index the wiring between them.
 
-        Accepts either live :class:`~hisim.component.Component` instances (whose ``port_sets`` is a method) or frozen
-        :class:`~hisim.contracts.run_record.ComponentRunRecord` snapshots (whose ``port_sets`` is a tuple).
+        Every loop a component declares takes part, also one the energy balance does not book.
 
         Args:
-            components: The components of the run, with their inputs connected.
+            components: The components of a build with their inputs connected, or the records of a finished run.
 
         Raises:
             FluidLoopError: If a component tags a loop by half, which the setup rule ``FL-01`` refuses first.
         """
-        self.port_sets: List[Any] = [port_set for component in components for port_set in self.port_sets_of(component)]
+        self.port_sets: List[FluidLoopEnd] = [
+            port_set for component in components for port_set in ComponentRunRecord.port_sets_of(component)
+        ]
         #: The fluid-loop tag of every output, ``(component, output) -> tag``; None for an untagged output.
         self.output_tags: Dict[Tuple[str, str], Optional[FluidLoopChannel]] = {}
         #: The output every connected input reads, ``(component, input) -> (component, output)``.
@@ -80,57 +82,45 @@ class FluidLoopWalk:
         #: The inputs that read each output, ``(component, output) -> [(component, input, the input's tag)]``.
         self.readers: Dict[Tuple[str, str], List[Tuple[str, str, Optional[FluidLoopChannel]]]] = {}
         #: The port set of every tagged input, ``(component, input) -> port set``.
-        self.set_of_input: Dict[Tuple[str, str], Any] = {}
+        self.set_of_input: Dict[Tuple[str, str], FluidLoopEnd] = {}
         for component in components:
             name = component.component_name
             for output in component.outputs:
-                self.output_tags[(name, output.field_name)] = getattr(output, "fluid_loop", None)
+                self.output_tags[(name, output.field_name)] = output.fluid_loop
             for component_input in component.inputs:
                 if component_input.src_object_name is None or component_input.src_field_name is None:
                     continue
                 source = (component_input.src_object_name, component_input.src_field_name)
                 self.sources[(name, component_input.field_name)] = source
-                self.readers.setdefault(source, []).append(
-                    (name, component_input.field_name, getattr(component_input, "fluid_loop", None))
-                )
+                self.readers.setdefault(source, []).append((name, component_input.field_name, component_input.fluid_loop))
         for port_set in self.port_sets:
             for quantity in (LoopQuantity.FLOW_IN, LoopQuantity.TEMPERATURE_IN):
-                if quantity in port_set.channels:
-                    self.set_of_input[(port_set.component_name, port_set.channels[quantity].field_name)] = port_set
-
-    @staticmethod
-    def port_sets_of(component: Any) -> Tuple[Any, ...]:
-        """Return every fluid-loop port set declared by a live component or a frozen run record.
-
-        Args:
-            component: A live component, a frozen ``ComponentRunRecord``, or a test stand-in.
-
-        Returns:
-            The component's fluid-loop port sets, or an empty tuple when it declares none.
-        """
-        declared = getattr(component, "port_sets", ())
-        return tuple(declared()) if callable(declared) else tuple(declared)
+                self.set_of_input[(port_set.component_name, port_set.channels[quantity].field_name)] = port_set
 
     def loops(self) -> Tuple[FluidLoopWiring, ...]:
-        """Return every named closed fluid loop in this walk, each starting at its pump owner."""
+        """Return every closed fluid loop, each named after its pump owner and starting at it.
+
+        For example, a house whose boiler charges a buffer and whose buffer feeds a heat distribution system has the
+        loops ``CondensingGasBoiler.space_heating`` and ``HeatDistributionSystem.distribution``.
+
+        Raises:
+            FluidLoopError: If a loop has no or two pump owners, which the setup rule ``FL-08`` refuses first.
+        """
         found: List[FluidLoopWiring] = []
         for members in self.closed_loops():
             pumping = [member for member in members if member.loop.pumps]
             if len(pumping) != 1:
-                continue
+                raise FluidLoopError(f"The loop {self.members_label(members)} has {len(pumping)} pump owners; exactly one member pumps a loop.")
             first = members.index(pumping[0])
             found.append(FluidLoopWiring(pumping[0].label, tuple(members[first:] + members[:first])))
         return tuple(found)
 
     @classmethod
-    def find_loops(cls, components: Sequence[Any]) -> Tuple[FluidLoopWiring, ...]:
+    def find_loops(cls, components: Sequence[Union[Component, ComponentRunRecord]]) -> Tuple[FluidLoopWiring, ...]:
         """Find every fluid loop of a run from its wiring, each named after its pump owner.
 
-        For example, a house whose boiler charges a buffer and whose buffer feeds a heat distribution system has the
-        loops ``CondensingGasBoiler.space_heating`` and ``HeatDistributionSystem.distribution``. The walk judges
-        nothing: it reads a wiring the fluid-loop setup rules accepted (``hisim/setup_rules/fluid_loops.py``). Given a
-        wiring they refuse, it returns the loops it can name, and a closed loop with no or two pump owners, which has
-        no id, is left out (``FL-08`` refuses it).
+        The walk (:meth:`loops`) reads a wiring the fluid-loop setup rules accepted
+        (``hisim/setup_rules/fluid_loops.py``); a flow that does not close to a loop is not listed.
 
         Args:
             components: The components of the run, with their inputs connected.
@@ -139,36 +129,32 @@ class FluidLoopWalk:
             The loops, in the order of the run's port sets.
 
         Raises:
-            FluidLoopError: If a component tags a loop by half, which the setup rule ``FL-01`` refuses first.
+            FluidLoopError: If a component tags a loop by half or a loop has no or two pump owners, which the setup
+                rules ``FL-01`` and ``FL-08`` refuse first.
         """
         return cls(components).loops()
 
-    def complete_port_sets(self) -> List[FluidLoopPortSet]:
+    def complete_port_sets(self) -> List[FluidLoopEnd]:
         """The port sets that can be members of a loop: all four channels connected and the flow out read by one flow in.
 
         For example, a boiler and a tank linked both ways are complete; a third tank that reads the boiler's flow as
         well makes the boiler's set incomplete (its flow is read twice), and a boiler's hot-water side wired to nothing
         is idle, not complete.
         """
-        return [
-            port_set
-            for port_set in self.port_sets
-            if all(quantity in port_set.channels for quantity in LoopQuantity)
-            and self.is_connected(port_set)
-            and len(self.flow_readers(port_set)) <= 1
-        ]
+        return [port_set for port_set in self.port_sets if self.is_connected(port_set) and len(self.flow_readers(port_set)) <= 1]
 
-    def closed_loops(self) -> List[List[FluidLoopPortSet]]:
+    def closed_loops(self) -> List[List[FluidLoopEnd]]:
         """The members of every closed loop of complete port sets, each in the order of the flow from the first one met.
 
         Each loop is listed once, starting at its member that comes first among the run's port sets. A walk that
         leaves the complete sets (:meth:`members_from`) is no closed loop and is not listed. For example, a boiler and
         a tank linked both ways give ``[[Boiler.space_heating, Tank.generator]]``.
         """
-        complete = self.complete_port_sets()
-        loops: List[List[FluidLoopPortSet]] = []
+        port_sets = self.complete_port_sets()
+        complete = {port_set.label for port_set in port_sets}
+        loops: List[List[FluidLoopEnd]] = []
         assigned: Set[str] = set()
-        for start in complete:
+        for start in port_sets:
             if start.label in assigned:
                 continue
             members = self.members_from(start, complete)
@@ -179,16 +165,16 @@ class FluidLoopWalk:
         return loops
 
     @staticmethod
-    def channel_name(port_set: FluidLoopPortSet, quantity: LoopQuantity) -> str:
+    def channel_name(port_set: FluidLoopEnd, quantity: LoopQuantity) -> str:
         """The channel of ``quantity`` as messages name it, ``component.channel``, for example ``"hds.WaterMassFlowHDS"``."""
         return f"{port_set.component_name}.{port_set.channels[quantity].field_name}"
 
     @staticmethod
-    def members_label(members: Sequence[FluidLoopPortSet]) -> str:
+    def members_label(members: Sequence[FluidLoopEnd]) -> str:
         """The members of a loop as messages name them, for example ``"(boiler.space_heating, hds.distribution)"``."""
         return f"({', '.join(member.label for member in members)})"
 
-    def flow_readers(self, port_set: FluidLoopPortSet) -> List[FluidLoopPortSet]:
+    def flow_readers(self, port_set: FluidLoopEnd) -> List[FluidLoopEnd]:
         """The port sets whose ``flow_in`` input reads the ``flow_out`` output of ``port_set``."""
         key = (port_set.component_name, port_set.channels[LoopQuantity.FLOW_OUT].field_name)
         return [
@@ -197,16 +183,16 @@ class FluidLoopWalk:
             if tag is not None and tag.quantity is LoopQuantity.FLOW_IN
         ]
 
-    def flow_source(self, port_set: FluidLoopPortSet) -> Optional[Tuple[str, str]]:
+    def flow_source(self, port_set: FluidLoopEnd) -> Optional[Tuple[str, str]]:
         """The output the ``flow_in`` input of ``port_set`` reads, as ``(component, output)``; None if not connected."""
         return self.sources.get((port_set.component_name, port_set.channels[LoopQuantity.FLOW_IN].field_name))
 
-    def is_read_by_a_member(self, port_set: FluidLoopPortSet, quantity: LoopQuantity, reading: LoopQuantity) -> bool:
+    def is_read_by_a_member(self, port_set: FluidLoopEnd, quantity: LoopQuantity, reading: LoopQuantity) -> bool:
         """Whether the output of ``quantity`` of ``port_set`` is read by an input tagged with ``reading``."""
         key = (port_set.component_name, port_set.channels[quantity].field_name)
         return any(tag is not None and tag.quantity is reading for _, _, tag in self.readers.get(key, []))
 
-    def connected_channels(self, port_set: FluidLoopPortSet) -> Dict[LoopQuantity, bool]:
+    def connected_channels(self, port_set: FluidLoopEnd) -> Dict[LoopQuantity, bool]:
         """Whether each of the four channels of ``port_set`` is connected to another member of a loop.
 
         An input is connected when it reads an output; an output when an input of the matching quantity reads it (a
@@ -223,11 +209,11 @@ class FluidLoopWalk:
             ),
         }
 
-    def is_connected(self, port_set: FluidLoopPortSet) -> bool:
+    def is_connected(self, port_set: FluidLoopEnd) -> bool:
         """Whether all four channels of ``port_set`` are connected, which makes it a member of a loop."""
         return all(self.connected_channels(port_set).values())
 
-    def chain_through(self, port_set: FluidLoopPortSet) -> List[FluidLoopPortSet]:
+    def chain_through(self, port_set: FluidLoopEnd) -> List[FluidLoopEnd]:
         """The members a broken loop reaches from ``port_set``: back along its flow sources, then on along its readers.
 
         For example, a boiler whose flow a buffer reads while nobody reads the buffer's flow back gives
@@ -254,18 +240,22 @@ class FluidLoopWalk:
             current = readers[0]
         return chain
 
-    def members_from(self, start: FluidLoopPortSet, complete: Sequence[FluidLoopPortSet]) -> Optional[List[FluidLoopPortSet]]:
+    def members_from(self, start: FluidLoopEnd, complete: Set[str]) -> Optional[List[FluidLoopEnd]]:
         """The members of the loop through ``start``, in the order of the flow; None if the walk leaves the complete sets.
 
         Every complete set's ``flow_out`` is read by exactly one ``flow_in`` and its ``flow_in`` reads one output, so
         the walk returns to ``start``; a walk that reaches a set wired wrong stops, that set's fault being one the
         fluid-loop setup rules report.
+
+        Args:
+            start: The member to start at.
+            complete: The labels of the complete port sets (:meth:`complete_port_sets`).
         """
         members = [start]
         current = start
         while True:
             readers = self.flow_readers(current)
-            if len(readers) != 1 or readers[0] not in complete:
+            if len(readers) != 1 or readers[0].label not in complete:
                 return None
             following = readers[0]
             if following == start:

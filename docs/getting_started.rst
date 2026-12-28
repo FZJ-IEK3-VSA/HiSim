@@ -62,7 +62,9 @@ include:
 
 * :file:`2021_15minutely_plots.simulation.json` — 15-minute resolution with plots
 * :file:`2021_minutely_plots.simulation.json` — 1-minute resolution with plots
-* :file:`2021_15minutely_noplots.simulation.json` — 15-minute resolution with KPIs, costs and the outputs for comparing scenarios, no plots
+
+For the KPIs of a year at 15-minute resolution without plots, use
+:file:`simulation_parameters/2021_15min_kpis.simulation.yaml`.
 
 View the Results
 ----------------

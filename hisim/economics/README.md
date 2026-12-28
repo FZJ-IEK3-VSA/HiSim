@@ -163,7 +163,9 @@ value a measure writes off), and a subject a stage buys counts as installed in y
 maintenance, fees, CO2, heat, per-kWh payments and rent increases follow it from then on, as those of a purchase of
 year 0 start in year 1. Year 0 shows the last stage of year 0. What is renewed follows the parts installed: a part a
 stage replaces is not renewed in the stage's start year. A stage of the last year of the horizon is paid for and has
-its residual value, but is never active. Across stages the
+its residual value, but is never active. A stage of the year after the horizon is accepted and never priced:
+its year, its simulated period, its mapping report and the reader's quotes for it are checked, the document lists it
+and those quotes, and every figure is that of the plan without it (`StagedResult.stages_after_period`). Across stages the
 parts are told apart by their subject, not by their asset class (`staged_register.StagedRegister`):
 facade_south, bought in year 4 beside facade_north of year 1, is paid for, ages and is renewed on its
 own. A part a new part of its class takes the place of is written off once, with all its units, by one
@@ -415,6 +417,7 @@ simulation).
 | `sources.py`, `hisim/contracts/evidence_vocabulary.py` | The source registry and the evidence statements of the data files: the per-field provenance blocks (`FieldEvidence`), the one statement of a CO2 path, tariff or scheme (`RowEvidence`), and the vocabularies `EvidenceClass`, `EvidenceAuthor`, `BandBasis`, `PriceScope` (§3.0a). |
 | `timeline.py` | `CashFlowEntry`, `CashFlowTimeline`, `CostCategory`, `Actor` — the canonical timeline and its NPV/pivot helpers (§3.6). |
 | `financing.py` | `FinancingPlan` and annuity / interest-only loan schedules (§4.4). |
+| `hisim/contracts/cost_overview.py`, `cost_overview.py` | `CostOverview`: the costs of the headline perspective by kind and by device, with the names and colours of the reports, for the overview chart of the post-processing, which does not import this package. |
 | `perspectives.py` | `Perspective` and its five dimensions; loads the default bundle (§4, §7.1). |
 | `subsidies.py` | The data-driven subsidy engine: condition language (tri-state), benefit/payout kinds, eligible-cost caps and proration, cumulation solver, questionnaire (`required_questions`) (§5). |
 | `hisim/contracts/tariffs.py` | `TariffContract` (FLAT / TIME_OF_USE / DYNAMIC supply, capacity charges, feed-in, §14a discounts), the price of one moment and the synthetic test contract and profile (§8). In the contracts, so the price provider reads it without this package. |
@@ -635,7 +638,7 @@ of a subsidy decision, awarded or not, carries the ids of the scheme, its answer
 eligible cost counts (`SchemeMaximum.provenance_ids`, `calculators/subsidy_application.maximum_provenance_ids`; not
 serialized). A staged plan composes these by its own rule (`staged_side_figures.PlanSideFigures`): the operational
 and heat ids of every stage active in years 1..T, the embodied ids of every stage that installs the subject, the sunk-cost
-ids of every stage.
+ids of every stage. A stage that starts after the observation period is none of them: it is not evaluated.
 
 Today every value is `judgement`: no source in the registries stores the passage that states the
 number, so none can be checked. The author is `ai` where the statement cites an AI-made source

@@ -13,23 +13,24 @@ is never read as an unknown key or, worse, ignored.
 
 from __future__ import annotations
 
-from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
 from hisim.energy_system.imports_model import (
     BindingVerbs,
+    DerivedPlaceholder,
     ImportEntry,
     InstallationYearBounds,
     InstanceEntry,
-    ParameterReference,
     PlacedPlaceholder,
     Port,
     PortKind,
     PortPlaceholder,
     Selection,
     Selector,
+    ValuePlaceholder,
 )
 from hisim.energy_system.names import NameRules
 
@@ -46,9 +47,8 @@ class CutConstructs:
         "assembly member or a group's or variant's component (revised 2026-10-07)",
         "presets": "presets inside assemblies are not in v1: parameters have defaults and importers set values",
         "preset": "assembly presets are not in v1: an import sets parameter values; the defaults are the preset",
-        "$switch": "$switch is not in v1: $param is the only placeholder; per-variant values live in the options",
-        "$fact": "$fact is not in v1: $param is the only placeholder; a field following a fact has a law",
-        "$derived": "$derived is not in v1: $param is the only placeholder",
+        "$switch": "$switch is not in v1: per-variant values live in the options",
+        "$fact": "$fact is not in v1: a field following a fact has a law",
         "export": "fact exports are not in v1: a fact read from two providers is ambiguous; write sizing_sources",
         "at_most_one_of": "at_most_one_of is not in v1: express it as an enum parameter selecting a variant",
         "requires": "requires is not in v1: express it as an enum parameter selecting a variant",
@@ -73,16 +73,6 @@ class CutConstructs:
         for key in block:
             if key in constructs:
                 raise cls.error(f"{location}.{key}", key)
-
-    @classmethod
-    def refuse_values(cls, value: Any, location: str) -> None:
-        """Refuses a ``$switch``/``$fact``/``$derived`` anywhere in a value tree, and a malformed ``$param``."""
-        for key, path in ParameterReference.walk(value):
-            where = ".".join((location,) + path)
-            if key in ParameterReference.CUT_KEYS:
-                raise cls.error(where, key)
-            if key == ParameterReference.KEY:
-                raise ImportsReader.shape_error(where, "a parameter reference is written {$param: <name>}, alone.")
 
 
 class ImportsReader:
@@ -125,7 +115,13 @@ class ImportsReader:
 
     @classmethod
     def shape_error(
-        cls, location: str, problem: str, *, allowed: Optional[Sequence[str]] = None, offending: Optional[str] = None
+        cls,
+        location: str,
+        problem: str,
+        *,
+        allowed: Optional[Sequence[str]] = None,
+        alternatives_label: str = "keys",
+        offending: Optional[str] = None,
     ) -> EnergySystemFormatError:
         """The one rejection of a block this module reads (``EF-70``)."""
         return EnergySystemFormatError(
@@ -133,9 +129,48 @@ class ImportsReader:
             location,
             problem,
             alternatives=allowed,
-            alternatives_label="keys",
+            alternatives_label=alternatives_label,
             offending_value=offending,
         )
+
+    @classmethod
+    def check_placeholders(cls, document: Mapping[str, Any], origin: str, allowed: Callable[[ValuePlaceholder], bool]) -> None:
+        """Refuse every ``$param`` and ``$derived`` of a document that is malformed, unknown or in the wrong place.
+
+        Both kinds of file call this once on the whole document, so no block can hold one of these that the expansion
+        would leave in a configuration. ``$port``, the placeholder for wires, is read with an entry's ``inputs`` and not
+        looked for here. For example, an energy-system file with ``{$derived: instance_index}`` in the
+        ``config`` of a component is refused at ``components.<name>.config.<field>``.
+
+        Args:
+            document: The whole parsed file.
+            origin: How the file is named in messages.
+            allowed: Whether a placeholder may stand where it does; an energy-system file allows none.
+
+        Raises:
+            EnergySystemFormatError: ``EF-70``, or ``EF-73`` for a ``$`` key v1 does not have.
+        """
+        derived_names = tuple(member.value for member in DerivedPlaceholder)
+        for placeholder in ValuePlaceholder.walk(document):
+            key, name = placeholder.key, placeholder.name
+            location = ".".join((origin,) + placeholder.path)
+            if key in ValuePlaceholder.CUT_KEYS:
+                raise CutConstructs.error(location, key)
+            if not allowed(placeholder):
+                where = "in a value of an assembly member's 'config' or 'constructor'"
+                if key == ValuePlaceholder.PARAMETER:
+                    where += " or as its 'preset'"
+                raise cls.shape_error(location, f"'{key}' stands only {where}.")
+            if name is None:
+                raise cls.shape_error(location, f"a placeholder is written {{{key}: <name>}}, alone.")
+            if key == ValuePlaceholder.DERIVED and name not in derived_names:
+                raise cls.shape_error(
+                    location,
+                    f"'{name}' is not a derived placeholder.",
+                    allowed=derived_names,
+                    alternatives_label="derived placeholders",
+                    offending=name,
+                )
 
     @classmethod
     def check_keys(cls, block: Mapping[str, Any], location: str, allowed: Sequence[str], role: str) -> None:
@@ -176,7 +211,7 @@ class ImportsReader:
             location: Key path of the block.
             section: ``needs``, ``provides``, ``observes`` or ``ports`` (a site entry's).
             site_entry: For a site entry's port, the entry's name: the port lowers into the entry,
-                and its values are plain (a site entry has no parameters).
+                and it carries no condition on parameters.
 
         Returns:
             The port.
@@ -199,10 +234,6 @@ class ImportsReader:
             )
         state_keys = ("optional",) if site_entry is not None else ("optional",) + cls.CONDITION_KEYS
         cls.check_keys(block, location, cls.KIND_KEYS[kind] + state_keys, f"a {kind.value} port")
-        if site_entry is not None:
-            CutConstructs.refuse_values(block, location)
-            if ParameterReference.walk(block):
-                raise cls.shape_error(location, f"a site entry has no parameters; the port '{name}' writes {{$param}}.")
         optional = block.get("optional", False)
         if not isinstance(optional, bool):
             raise RawDocument.malformed(f"{location}.optional", optional, "true or false")
@@ -465,9 +496,6 @@ class ImportsReader:
                 f"the reserved field{'s' if len(reserved_in_parameters) != 1 else ''} {named} cannot also be a "
                 "parameter; state it beside the parameters.",
             )
-        CutConstructs.refuse_values(parameters, f"{location}.parameters")
-        if ParameterReference.walk(parameters):
-            raise cls.shape_error(f"{location}.parameters", "an energy-system file has no parameters to refer to.")
         instances: Optional[Dict[str, InstanceEntry]] = None
         if "instances" in block:
             if "parameters" in block:
@@ -506,9 +534,6 @@ class ImportsReader:
         CutConstructs.refuse_keys(block, location, ("preset", "order"))
         reserved = cls._reserved(block, location)
         parameters = {key: value for key, value in block.items() if key not in ImportEntry.RESERVED_KEYS}
-        CutConstructs.refuse_values(parameters, location)
-        if ParameterReference.walk(parameters):
-            raise cls.shape_error(location, "an energy-system file has no parameters to refer to.")
         return InstanceEntry(name=name, parameters=parameters, **reserved)
 
     @classmethod

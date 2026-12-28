@@ -484,11 +484,15 @@ circuit end, carrier provider or consumer, fact provider, observed component and
 
 **Not in v1** (owner, 2026-10-06, D26): nesting (inner `imports`, `from:` re-exports, `internal:`
 ports), `order:` paths and `order:` on an instance or an assembly member, presets inside
-assemblies, `$switch`/`$fact`/`$derived` (`$param` is the one value placeholder),
+assemblies, `$switch`/`$fact` (the value placeholders are `$param` and `$derived`, see below),
 `at_most_one_of`/`requires`, fact exports and the scoped-provider rule, `priorities`, `actuates` and
 `feed:`/`required:` on selectors. Each is refused by name (`EF-73`): assemblies are flat, which the
 first real assemblies need, and a cut feature returns as its own change when a real assembly needs
-it. The spec is `roadmap/declarative_energy_systems/assemblies_spec.md` (§13.1). The tests run on the
+it. A member's `config` and `constructor` may hold `{$param: <parameter>}` and `{$derived: <name>}`: `instance_index` is
+the position of the instance in its import, counted from 1 in the order the file writes the instances, and
+`instance_key` its key. The position tells the instances of one import apart, not those of two: every import counts from 1.
+It feeds only a whole field or argument that takes a whole number and declares no unit (`EF-78`). Anywhere else they are refused (`EF-70`); only a `preset` may be a `$param` too.
+The spec is `roadmap/declarative_energy_systems/assemblies_spec.md` (§13.1). The tests run on the
 real library; the mock library, `tests/assemblies/mock_assemblies/library/`, keeps only the shapes the
 real one cannot show (§9.3).
 
@@ -519,7 +523,7 @@ generator charges the cylinder's primary coil, the collector its solar coil.
 `household_heatpump_car_building_sizer.composed.energy_system.yaml` is the heat-pump house with an electric car: the
 site names the car's driving in a `CarDriving` entry, and the energy manager charges the car on the surplus before the
 home battery. Two imported cars beside the imported `control/ems_self_consumption` are refused (`EF-7V`), with a home
-battery and without one: the second car would get weight 6, the battery's. An import has no place for a weight. A house
+battery and without one: the second car would get weight 6, the battery's. An import cannot state the weight of a device's feed to the manager. A house
 whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
 feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
 `air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site

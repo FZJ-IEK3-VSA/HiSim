@@ -117,15 +117,26 @@ their internal ports bound before the assembly is offered to its importer); for 
 1. resolves the assembly (§9.3), applies the preset (not in v1 (D26): there are no assembly presets), checks the
    parameters (types, units, values, constraints);
 2. evaluates every port's `required_when`/`active_when` and selects the internal variants;
-3. substitutes the parameters — `{$param: <name>}`, the one placeholder of v1 (not in v1 (D26): `{$switch:
-   <selector>, <case>: <value>, …}`, the value of the case a parameter or an internal variant selects, its cases
-   covering the selector's values exactly once; per-variant values live in the variant options instead) — and gives
-   every member its structured address (§2.4), rewriting internal references. A value substituted into a member's
-   config field writes no line when it equals the value the member's preset already gives that field (a member
-   without a preset: the field's default; a member built by a named constructor: always written, having no value to
-   compare with before the build), and an `AUTO` or `none` writes no line, the field staying with the preset
-   or its law: the expansion writes only overrides, as the recorder does for a twin (decided, owner, 2026-10-07, D28,
-   G9). A parameter feeding only such lines still does something for the library check (§2.6);
+3. substitutes the parameters and derived values — `{$param: <name>}` and `{$derived: <name>}`. The derived names are
+   `instance_index`, the position of the instance in its import counted from 1 in the order the file writes the
+   instances (1 without `instances:`), and `instance_key`, the instance's key or the import's key without `instances:`.
+   The index tells the instances of one import apart and promises no more: every import counts from 1, so two imports
+   without `instances:` both have 1, and an instance written above others moves their index, and so the values derived
+   from it. A value that has to stay with its instance is a parameter or its `instance_key`. The index is a count: it
+   feeds only a whole config field or constructor argument that takes a whole number and declares no unit, never a
+   place inside one, a power in watt or a share (`EF-78`). A placeholder stands for a value inside a member's
+   `config` or of an argument of its `constructor`, and `$param` for its `preset` too; at every other place of an
+   assembly file, a parameter's default among them, and everywhere in an energy-system file it is refused (`EF-70`).
+   Not in v1 (D26): `{$switch: <selector>, <case>: <value>, …}`, the value of the case a parameter or an internal
+   variant selects, its cases covering the selector's values exactly once; per-variant values live in the variant
+   options instead. The step gives every member its structured address (§2.4), rewriting internal references. A value,
+   of a parameter or derived, substituted for a whole config field of a member writes no line when it equals the value
+   the member's preset already gives that field (a member without a preset: the field's default; a member built by a
+   named constructor: always written, having no value to compare with before the build), and a parameter's `AUTO`
+   or `none` writes no line, the field staying with the preset or its law (an `instance_key` spelled `AUTO` is
+   written like any other key, and `EF-1B` refuses it on a field without a law): the expansion writes only overrides, as
+   the recorder does for a twin (decided, owner, 2026-10-07, D28, G9). A value substituted deeper in a field is written with the field. A
+   parameter feeding only such lines still does something for the library check (§2.6);
 4. binds every active port (§3.3) and lowers it to existing items — bare-name default inputs, explicit wires, dynamic
    input feeds, `sizing_sources` lines, config values (§3.2) — and resolves the selectors (§4);
 5. attaches a source map entry to everything it produced (§9.2) and writes an **import record** (data, like
@@ -1248,7 +1259,7 @@ shards; the nightly tier a marker run daily by its own workflow, `assemblies-nig
 | Nesting: inner imports, re-exports, internal ports, depth and cycle rules (D7) | assemblies are flat; shared sub-structure is duplicated | two real assemblies sharing a sub-structure |
 | `order:` evaluation paths (D23) | a flat integer `order:` on site entries and imports only, sorted ascending, no nested paths, no per-member order (an import's members stay a block in file order); entries without `order:` follow the ordered ones in file order (revised, owner, 2026-10-07: the twin's sequence interleaves site entries and import members, and the sequence moves results) | a twin whose sequence no block order reaches by neutral swaps (an import's member between two members of another import), or nesting returning |
 | Presets inside assemblies (§2.7) | parameters have defaults, importers set values; `expect` is at defaults | a catalogue of typical devices belongs to the RenoVisor, not the fragment format |
-| `$switch`, `$fact`, `$derived` | `$param` is the only placeholder; per-variant values live in the variant options | `$switch`: an assembly whose options would duplicate a member only to change one value; `$fact`: a field that must follow a fact and has no law in its class; `$derived`: a value that must differ per instance, such as a second car's `source_weight` (dry run G12) |
+| `$switch`, `$fact` | `$param` and `$derived` (§2.3) are the only placeholders; per-variant values live in the variant options | `$switch`: an assembly whose options would duplicate a member only to change one value; `$fact`: a field that must follow a fact and has no law in its class |
 | Fact exports and the scoped-provider rule, the fuel-constant check (§6) | a scalar read with two providers is refused as ambiguous and the author writes the `sizing_sources` line | a real composed file in which an import's internal provider makes a reader outside it ambiguous (a DHW burner beside a boiler, both contributing `maximal_thermal_power_in_watt`), or a fuel meter with two consumers of different constants |
 | Port-provenance table and restated wiring errors | the wiring's own error plus the source map (component and file:line) | a wiring error whose source map does not identify the port the refused item came from |
 | `at_most_one_of`, `requires` | expressed as an enum parameter selecting a variant | an assembly that needs them |
@@ -1402,6 +1413,8 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
 - **D26 — Lean v1 (owner, 2026-10-06):** see §13.1; the cut list there supersedes D7 and D23 for v1. Revised 2026-10-07
   after the review of this PR: a flat integer `order:` on site entries and imports returns (the twin's sequence
   interleaves them and the sequence moves results); `optional-bind:` must name a partner the file declares.
+  *Amendment (owner, 2026-12-26):* `$derived` (`instance_index`, `instance_key`) returns for bead
+  `hisim-assemblies-lt0b.21`; a derived value follows the rules of a parameter's value (§2.3 step 3).
 
 - **D27 — Three rules after the review of part 2 (owner, 2026-10-07):** (a) stating one member of an `exactly_one_of`
   unstates the others' defaults: the import stating one member resolves the others to `none` (a written `none` is an unstatement), stating two is refused

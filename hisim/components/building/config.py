@@ -19,7 +19,6 @@ from hisim.components.building.envelope import EnvelopeRadiationParameters
 from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.preparation import SolarGainsStep
 from hisim.components.building.tabula_derivation import HeatCapacityClass, TabulaBuildingDerivation
-from hisim.components.building.tabula_facts import TabulaBuildingFacts
 from hisim.config import ComponentID, ConfigBase, FactContribution, OwnFields, Sizable, Size, SizingContext, SizingLaw, concrete, constructor, law, preset, sized_field
 from hisim.preparation.step import PreparationStep, PreparedKind
 
@@ -277,17 +276,12 @@ class BuildingConfig(ConfigBase):
     def model_parameters(self) -> BuildingModelParameters:
         """Derive the building description if needed and compute its :class:`BuildingModelParameters`.
 
-        An explicit building passes its :attr:`description` directly with ``tabula_facts=None``; a TABULA building
-        derives its description and :class:`TabulaBuildingFacts` through :meth:`TabulaBuildingDerivation.derive`
-        first. The outside design temperature is resolved before derivation so an unsized configuration fails
+        The description and, for a TABULA building, its facts come from
+        :meth:`TabulaBuildingDerivation.description_and_facts_of`. The outside design temperature is resolved before derivation so an unsized configuration fails
         immediately.
         """
         heating_reference_temperature_in_celsius = concrete(self.heating_reference_temperature_in_celsius)
-        if self.description is not None:
-            description: BuildingDescription = self.description
-            tabula_facts: Optional[TabulaBuildingFacts] = None
-        else:
-            description, tabula_facts = TabulaBuildingDerivation.derive(self)
+        description, tabula_facts = TabulaBuildingDerivation.description_and_facts_of(self)
         return BuildingModelParameters(
             description=description,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,

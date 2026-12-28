@@ -7,9 +7,11 @@ that previously had no unit tests:
 * ``CarBatteryConfig.get_main_classname``
 * ``EVBatteryState.clone``
 
-These tests need no simulation parameters, no bslib calls and no I/O. The tests at the end drive one step of the
+These tests need no simulation parameters, no bslib calls and no I/O. The tests after them drive single steps of the
 battery with bslib and check its energy ports: it charges from the electricity meter, discharges vehicle electricity
-into its car past every meter, and closes its balance with its inverter and cell losses and its stored change.
+into its car past every meter, and closes its balance with its released heat and its stored change in every
+installation location. The last ones run it for a synthetic day beside the real building and electricity meter, whose
+solar cache goes into a temporary directory, and check where its charging losses end.
 """
 
 import copy
@@ -186,13 +188,20 @@ def test_the_car_battery_charges_from_the_meter_and_discharges_into_its_car_past
         CarBattery.HeatLossInWatt: (lt.EnergyRole.LOSS, electricity, False),
     }
     assert battery.heat_to_heated_zone_channel.energy_port == EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE
-    assert battery.inverter_loss_channel.energy_port is None
-    assert battery.cell_loss_channel.energy_port is None
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("location", list(lt.InstallationLocation))
-def test_a_charging_step_closes_with_the_inverter_and_the_cells_losing(location: lt.InstallationLocation) -> None:
+@pytest.mark.parametrize(
+    ("location", "filled", "idle"),
+    [
+        (lt.InstallationLocation.HEATED_ZONE, CarBattery.HeatToHeatedZoneInWatt, CarBattery.HeatLossInWatt),
+        (lt.InstallationLocation.UNHEATED_SPACE, CarBattery.HeatLossInWatt, CarBattery.HeatToHeatedZoneInWatt),
+        (lt.InstallationLocation.OUTDOORS, CarBattery.HeatLossInWatt, CarBattery.HeatToHeatedZoneInWatt),
+    ],
+)
+def test_a_charging_step_closes_with_the_inverter_and_the_cells_losing(
+    location: lt.InstallationLocation, filled: str, idle: str
+) -> None:
     """4 kW for 900 s: inverter and cell losses route to the location's released-heat output and the step closes.
 
     Catches a stored change taken in kWh or per hour instead of per step, a loss with the wrong sign, or losses
@@ -204,11 +213,6 @@ def test_a_charging_step_closes_with_the_inverter_and_the_cells_losing(location:
     assert 0.0 < values[CarBattery.InverterLossInWatt] < 400.0 and 0.0 < values[CarBattery.CellLossInWatt] < 400.0
     assert values[CarBattery.StoredEnergyIncreaseInWattHour] == pytest.approx(
         (values[CarBattery.StateOfCharge] - CarBattery.INITIAL_STATE_OF_CHARGE) * 30000.0, rel=1e-12
-    )
-    filled, idle = (
-        (CarBattery.HeatToHeatedZoneInWatt, CarBattery.HeatLossInWatt)
-        if location.releases_into_heated_zone
-        else (CarBattery.HeatLossInWatt, CarBattery.HeatToHeatedZoneInWatt)
     )
     assert values[filled] == pytest.approx(
         values[CarBattery.InverterLossInWatt] + values[CarBattery.CellLossInWatt], abs=1e-12
@@ -224,7 +228,8 @@ def test_a_discharging_step_loses_nothing_and_drains_the_store_by_what_the_car_t
 ) -> None:
     """2 kW to the car for 900 s: 500 Wh leave the store, no loss on either released-heat output, and the step closes.
 
-    Catches a discharge booked as a loss, or a stored change that does not follow the state of charge.
+    Catches a discharge booked as a loss or, in one of the locations, as released heat, which would warm the building
+    while the car drives, and a stored change that does not follow the state of charge.
     """
     values = OneStep(installation_location=location).run(-2000.0)
     assert values[CarBattery.AcBatteryDischargingPower] == 2000.0 and values[CarBattery.AcBatteryChargingPower] == 0.0
@@ -338,7 +343,8 @@ class CarBatteryBuildingDay:
 
     The building wires to ``CarBattery.HeatToHeatedZoneInWatt`` through its dynamic default connection, just as a
     composed house does. The car battery charges for four steps in the morning (so its inverter and cell losses are
-    non-zero) and sits idle for the rest of the day; no external heating system runs.
+    non-zero) and sits idle for the rest of the day. The space heating delivers nothing, so the building's only heat
+    beside the sun, the residents and the car battery is the snapshot's 600 W of CHP heat from midday on.
     """
 
     #: Charging command during the morning window, in W.

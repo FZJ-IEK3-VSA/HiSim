@@ -172,14 +172,14 @@ def test_a_row_missing_a_field_is_refused_by_the_name_of_the_field(
 
 
 @pytest.mark.base
-def test_a_field_written_as_null_is_passed_through_unchanged(
+def test_a_standby_load_written_as_null_is_refused_by_the_controller_that_draws_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A field present as ``null`` is not treated as missing.
+    """A field present as ``null`` is not missing from the row: each configuration says whether it can do without it.
 
-    Five of the nine shipped rows write ``standby_load`` as ``null``, and both controllers have
-    always passed that value through -- ``.get`` defaults on an absent key, not on a written
-    ``null``. Refusing it would retire devices that run today, so presence is what is checked.
+    Five of the nine shipped rows write ``standby_load`` as ``null``. The L1 controller holds the
+    machine at that load and refuses to be built without it; the PtX controller's configuration
+    keeps the ``null``.
     """
     with_null = tmp_path / "electrolyzer_manufacturer_config.json"
     with_null.write_text(
@@ -201,10 +201,10 @@ def test_a_field_written_as_null_is_passed_through_unchanged(
     )
     monkeypatch.setattr(electrolyzer, "electrolyzer_table_path", lambda: with_null)
 
-    assert (
-        l1.ElectrolyzerControllerConfig.for_device("L1ElectrolyzerController", "NullStandby").standby_load
-        is None
-    )
+    with pytest.raises(ValueError, match="standby_load of the electrolyzer is not known"):
+        l1.ElectrolyzerControllerConfig.for_device("L1ElectrolyzerController", "NullStandby")
+    ptx = l2.PTXControllerConfig.for_device("L2PtXController", "NullStandby", l2.PtxOperationMode.NOMINAL_LOAD)
+    assert ptx.standby_load is None
 
 
 @pytest.mark.base

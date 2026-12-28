@@ -441,8 +441,8 @@ def test_legacy_implicit_state_attributes_are_removed() -> None:
         assert not hasattr(controller, removed), removed
     assert controller.state_of_last_free_pass == ptx.PTXControllerState(
         machine_state=ptx.PtxOperatingPhase.STANDBY,
-        command=ptx.PtxCommand(load_to_system_in_kilowatt=0.0, power_to_battery_in_kilowatt=0.0),
         total_energy_to_battery_in_kwh=0.0,
+        res_load_in_kilowatt=0.0,
     )
     assert controller.state_at_step_start == controller.state_of_last_free_pass
 
@@ -806,8 +806,8 @@ def test_save_restore_iteration_safety_across_all_states(
 
     baseline = ptx.PTXControllerState(
         machine_state=saved_machine_state,
-        command=ptx.PtxCommand(load_to_system_in_kilowatt=37.0, power_to_battery_in_kilowatt=5.0),
         total_energy_to_battery_in_kwh=12.5,
+        res_load_in_kilowatt=42.0,
     )
     fresh.controller.state_of_last_free_pass = baseline
     fresh.controller.i_save_state()

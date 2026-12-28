@@ -118,7 +118,6 @@ NON_GOLDEN_PATTERNS: Tuple[str, ...] = (
     ".github/workflows/tests.yml",
     ".github/workflows/nightly-main.yml",
     ".github/workflows/nightly-status.yml",
-    ".github/workflows/panel-labels.yml",
 )
 
 #: Paths that cannot affect RenoVisor capability probes or path verification.
@@ -151,7 +150,6 @@ NON_RENOVISOR_PATTERNS: Tuple[str, ...] = (
     ".github/workflows/rerun-not-acquired.yml",
     ".github/workflows/nightly-main.yml",
     ".github/workflows/nightly-status.yml",
-    ".github/workflows/panel-labels.yml",
 )
 
 #: Paths that cannot affect the Sphinx documentation build.
@@ -191,7 +189,6 @@ NON_DOCS_PATTERNS: Tuple[str, ...] = (
     ".github/workflows/tests.yml",
     ".github/workflows/nightly-main.yml",
     ".github/workflows/nightly-status.yml",
-    ".github/workflows/panel-labels.yml",
 )
 
 #: Paths that affect the worked-example workbook-to-YAML drift check.

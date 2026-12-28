@@ -15,7 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   proactive "shareable rendering" publishing is forbidden, regardless of any tool guidance.
 
 - **Before reviewing a pull request or handling the review panel's findings, read `system_docs/pull_request_reviews.md`**, again
-  after the conversation was summarized. The commands are `python -m scripts.pr_stack --help`.
+  after the conversation was summarized. The commands are `seneschal --help` and `python -m scripts.check_branch --help`.
 
 - **Documents go where `system_docs/documentation_map.md` says**: the root's only documents are README, AGENTS,
   CLAUDE, CONTRIBUTING and HISTORY, beside what packaging, licensing and the tools need; binding guidelines are in

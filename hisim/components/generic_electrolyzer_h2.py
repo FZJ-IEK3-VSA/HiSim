@@ -4,7 +4,7 @@ import difflib
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Sequence, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -47,8 +47,8 @@ def read_electrolyzer_variant(
     A missing table file is not caught: the ``FileNotFoundError`` carries the path it looked for,
     which is what a caller needs, and no substitute for the file exists. Only the presence of a
     required field is checked, not its value: five of the nine rows write ``standby_load`` as
-    ``null``, which the readers have always passed through as it stands, and reading a written
-    ``null`` as an absent field would refuse machines that run today.
+    ``null``, and each configuration says itself whether it can do without that value: the L1
+    controller's refuses it, the electrolyzer's does not read it.
 
     Args:
         electrolyzer_name: the device name as written by the setup or the configuration file.
@@ -104,7 +104,7 @@ class ElectrolyzerConfig(ConfigBase):
 
     component_id: ComponentID
     #: Technology of the cell stack as the manufacturer table spells it, e.g. ``"Alkaline"``,
-    #: ``"PEM"`` or ``"SolidOxide"``. Reported, not simulated: no code path branches on it.
+    #: ``"PEM"`` or ``"SolidOxide"``. It selects the curve the hydrogen production is read from.
     electrolyzer_type: str = "Alkaline"
     #: Nominal electrical load of the machine in kW, the rating its investment cost scales by.
     nom_load: float = 100.0  # [kW]
@@ -283,6 +283,11 @@ class Electrolyzer(cp.PhysicsComponent):
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
     #: Watts per kilowatt: the load is held in kW and published in W.
     WATTS_PER_KILOWATT: ClassVar[float] = 1000.0
+    #: The technology whose production follows a curve of the system efficiency instead of a polarization curve.
+    SOLID_OXIDE: ClassVar[str] = "SolidOxide"
+    #: The files of the inputs folder with the curves of the technologies.
+    POLARIZATION_CURVE_FILE_NAME: ClassVar[str] = "electrolyzer_polarization_curve_data.json"
+    EFFICIENCY_CURVE_FILE_NAME: ClassVar[str] = "electrolyzer_efficiency_curve_data.json"
 
     # Inputs
     LoadInput = "LoadInput"
@@ -540,171 +545,149 @@ class Electrolyzer(cp.PhysicsComponent):
         self.total_operating_time_previous = self.total_operating_time
         self.total_energy_previous = self.total_energy
 
-    @staticmethod
-    def spec_el_stack_demand_and_polarization_data_config(
-        electrolyzer_type, nominal_load, h2_flow_rate, faraday_eff, i_cell_nom
-    ):
-        """Calculate polarization curve data and auxiliary power for the electrolyzer.
+        #: The hydrogen flow in kg/h over the load in kW, of every technology but solid oxide; set by i_prepare_simulation.
+        self.hydrogen_production_curve: Callable[[float], Any]
+        #: The hydrogen per electricity in kg/kWh over the load in kW, likewise.
+        self.specific_hydrogen_production_curve: Callable[[float], Any]
+        #: The points of the efficiency curve of a solid-oxide machine; set by i_prepare_simulation.
+        self.efficiency_curve_data: Dict[str, List[float]]
 
-        Polarization curve data is provided corresponding to the used electrolyzer technology.
-        Following this, the auxiliary power of the system and the cell voltage is calculated,
-        based on the nominal current density.
+    @staticmethod
+    def read_curve_data(file_name: str, electrolyzer_type: str) -> Dict[str, List[float]]:
+        """Return the curve data of one electrolyzer technology from a JSON file of the inputs folder.
 
         Args:
-            electrolyzer_type (str): Type of electrolyzer technology (e.g., "Alkaline", "PEM", "SolidOxide")
-            nominal_load (float): Nominal load of the electrolyzer [kW]
-            h2_flow_rate (float): Nominal hydrogen flow rate [kg/h]
-            faraday_eff (float): Faraday efficiency (dimensionless, 0-1)
-            i_cell_nom (float): Nominal current density [A/cm²]
+            file_name: The name of the file, for example :attr:`POLARIZATION_CURVE_FILE_NAME`.
+            electrolyzer_type: The technology as the file spells it, for example ``"PEM"``.
 
         Returns:
-            tuple: A 5-tuple containing:
-                - i_cell (list): Current density data points from polarization curve [A/cm²]
-                - u_cell (list): Cell voltage data points from polarization curve [V]
-                - i_cell_nom (float): Nominal current density [A/cm²]
-                - u_cell_nom (float): Cell voltage at nominal current density [V]
-                - aux_power (float): Auxiliary power consumption [kW]
-        """
-        # Load data from the JSON file
-        data_file = Path(utils.HISIMPATH["inputs"]) / "electrolyzer_polarization_curve_data.json"
-        with data_file.open("r", encoding="utf-8") as file:
-            data = json.load(file)
+            The data points by quantity, for example ``i_cell`` in A/cm² and ``U_cell`` in V.
 
-        # Check if the provided technology is valid
+        Raises:
+            ValueError: If the file has no curve of that technology.
+        """
+        with (Path(utils.HISIMPATH["inputs"]) / file_name).open("r", encoding="utf-8") as file:
+            data: Dict[str, Dict[str, List[float]]] = json.load(file)
         if electrolyzer_type not in data:
             raise ValueError(
                 f"{electrolyzer_type} is invalid technology. Supported technologies are: {', '.join(data.keys())}"
             )
-
-        # Extract the x and y data points for the selected technology
-        i_cell = data[electrolyzer_type]["i_cell"]
-        u_cell = data[electrolyzer_type]["U_cell"]
-
-        # constants
-        f_constant = 96485  # C/mol
-        m_h2 = 2.01588  # g/mol
-
-        # from nom_current_density to aux_power
-        spec_el_stack_demand_nom = (
-            np.array(u_cell) * (2 * f_constant) / (m_h2 / 1000) / 1000 / 3600
-        ) / faraday_eff  # kWh/kg
-        spec_el_demand_stack = np.interp(i_cell_nom, i_cell, spec_el_stack_demand_nom)
-
-        # calculating aux_power
-        aux_power = nominal_load - (spec_el_demand_stack * h2_flow_rate)  # might needs to be set to a constant value
-
-        # interpolarization function
-        u_cell_nom = np.interp(i_cell_nom, i_cell, u_cell)  # V
-
-        return i_cell, u_cell, i_cell_nom, u_cell_nom, aux_power
+        return data[electrolyzer_type]
 
     @staticmethod
-    def soec_efficiency(electrolyzer_type, current_load, max_load, state):
-        """Calculate SOEC (Solid Oxide Electrolyzer Cell) efficiency and hydrogen production rate.
+    def hydrogen_production_curves(
+        *,
+        electrolyzer_type: str,
+        nominal_load_in_kilowatt: float,
+        nominal_hydrogen_flow_in_kilogram_per_hour: float,
+        faraday_efficiency: float,
+        nominal_current_density_in_ampere_per_cm2: float,
+    ) -> Tuple[Callable[[float], Any], Callable[[float], Any]]:
+        """Return the hydrogen production over the electrical load, from the polarization curve of the technology.
 
-        Efficiency curve data is provided corresponding to the used electrolyzer technology.
-        The system efficiency and hydrogen production rate are calculated based on the current load.
+        The polarization curve gives the voltage of a cell at each current density. The hydrogen flow is proportional to
+        the current, the power of the stack to current times voltage. The auxiliary power is what the nominal load
+        exceeds the demand of the stack at the nominal hydrogen flow by; it is taken as constant. The stack is scaled to
+        the whole nominal load, so the curve reaches the nominal flow at the nominal load plus the auxiliary power.
 
         Args:
-            electrolyzer_type (str): Type of electrolyzer technology (e.g., "SolidOxide")
-            current_load (float): Current electrical load [kW]
-            max_load (float): Maximum load capacity [kW]
-            state (int): Operating state (1 = on, 0 = off/standby)
+            electrolyzer_type: The technology, ``"Alkaline"`` or ``"PEM"``.
+            nominal_load_in_kilowatt: The nominal electrical load.
+            nominal_hydrogen_flow_in_kilogram_per_hour: The hydrogen flow at the nominal current density.
+            faraday_efficiency: The share of the current that splits water, 0 to 1.
+            nominal_current_density_in_ampere_per_cm2: The current density at which the cell makes the nominal flow.
 
         Returns:
-            tuple: A 2-tuple containing:
-                - current_sys_eff_soec (float): Current system efficiency (dimensionless, 0-1)
-                - current_h2_production_rate (float): Hydrogen production rate [kg/h]
+            Two functions of the electrical load in kW: the hydrogen flow in kg/h, and the hydrogen per electricity in
+            kg/kWh.
+
+        Raises:
+            ValueError: If there is no polarization curve of the technology.
         """
-        # Load data from the JSON file
-        data_file = Path(utils.HISIMPATH["inputs"]) / "electrolyzer_efficiency_curve_data.json"
-        with data_file.open("r", encoding="utf-8") as file:
-            data = json.load(file)
+        curve_data = Electrolyzer.read_curve_data(Electrolyzer.POLARIZATION_CURVE_FILE_NAME, electrolyzer_type)
+        i_cell_in_ampere_per_cm2 = np.array(curve_data["i_cell"])
+        u_cell_in_volt = np.array(curve_data["U_cell"])
 
-        # Check if the provided technology is valid
-        if electrolyzer_type not in data:
-            raise ValueError(f"Invalid technology. Supported technologies are: {', '.join(data.keys())}")
+        f_constant_in_coulomb_per_mol = 96485
+        m_h2_in_gram_per_mol = 2.01588
 
-        load_perc = data[electrolyzer_type]["load_perc"]
-        sys_eff = data[electrolyzer_type]["sys_eff"]
+        # from the nominal current density to the auxiliary power
+        stack_demand_in_kilowatt_hour_per_kilogram = (
+            u_cell_in_volt * (2 * f_constant_in_coulomb_per_mol) / (m_h2_in_gram_per_mol / 1000) / 1000 / 3600
+        ) / faraday_efficiency
+        nominal_stack_demand_in_kilowatt_hour_per_kilogram = np.interp(
+            nominal_current_density_in_ampere_per_cm2, i_cell_in_ampere_per_cm2, stack_demand_in_kilowatt_hour_per_kilogram
+        )
+        auxiliary_power_in_kilowatt = nominal_load_in_kilowatt - (
+            nominal_stack_demand_in_kilowatt_hour_per_kilogram * nominal_hydrogen_flow_in_kilogram_per_hour
+        )
 
+        u_cell_nom_in_volt = np.interp(nominal_current_density_in_ampere_per_cm2, i_cell_in_ampere_per_cm2, u_cell_in_volt)
+        nominal_power_density_in_watt_per_cm2 = nominal_current_density_in_ampere_per_cm2 * u_cell_nom_in_volt
+
+        hydrogen_flow_in_kilogram_per_hour = (
+            i_cell_in_ampere_per_cm2 / nominal_current_density_in_ampere_per_cm2 * nominal_hydrogen_flow_in_kilogram_per_hour
+        )
+        p_cell_in_watt_per_cm2 = i_cell_in_ampere_per_cm2 * u_cell_in_volt
+        stack_power_in_kilowatt = p_cell_in_watt_per_cm2 / nominal_power_density_in_watt_per_cm2 * nominal_load_in_kilowatt
+        system_power_in_kilowatt = stack_power_in_kilowatt + auxiliary_power_in_kilowatt
+        # proportional to the efficiency of the system
+        hydrogen_in_kilogram_per_kilowatt_hour = hydrogen_flow_in_kilogram_per_hour / system_power_in_kilowatt
+        return (
+            interp1d(system_power_in_kilowatt, hydrogen_flow_in_kilogram_per_hour, kind="quadratic"),
+            interp1d(system_power_in_kilowatt, hydrogen_in_kilogram_per_kilowatt_hour, kind="quadratic"),
+        )
+
+    @staticmethod
+    def soec_efficiency(
+        efficiency_curve_data: Dict[str, List[float]], current_load_in_kilowatt: float, max_load_in_kilowatt: float, state: float
+    ) -> Tuple[float, float]:
+        """Calculate SOEC (Solid Oxide Electrolyzer Cell) efficiency and hydrogen production rate.
+
+        Args:
+            efficiency_curve_data: The system efficiency (``sys_eff``) over the share of the maximum load (``load_perc``).
+            current_load_in_kilowatt: The current electrical load.
+            max_load_in_kilowatt: The highest electrical load.
+            state: Operating state (1 = on, 0 = standby, -1 = off)
+
+        Returns:
+            A 2-tuple containing:
+                - current_sys_eff_soec: Current system efficiency (dimensionless, 0-1)
+                - current_h2_production_rate: Hydrogen production rate [kg/h]
+        """
         if state == 1:
-            current_load_percentage = current_load / max_load
+            current_load_percentage = current_load_in_kilowatt / max_load_in_kilowatt
             # Interpolation
-            current_sys_eff_soec = float(np.interp(current_load_percentage, load_perc, sys_eff))
+            current_sys_eff_soec = float(
+                np.interp(current_load_percentage, efficiency_curve_data["load_perc"], efficiency_curve_data["sys_eff"])
+            )
 
         else:
             current_sys_eff_soec = 0.0
 
         lhv_h2 = 33.33  # [kWh/kg]
 
-        current_h2_production_rate = (current_sys_eff_soec * current_load) / lhv_h2  # [kg/h]
+        current_h2_production_rate = (current_sys_eff_soec * current_load_in_kilowatt) / lhv_h2  # [kg/h]
 
         return current_sys_eff_soec, current_h2_production_rate
 
-    def h2_production_rate(
-        self,
-        i_cell_nom,
-        u_cell_nom,
-        nominal_load,
-        i_cell,
-        u_cell,
-        h2_flow_rate,
-        aux_power,
-        current_load,
-        state,
-    ):
-        """Calculate hydrogen production rate and efficiency based on polarization curve.
-
-        Based on the polarization curve, the specific electricity demand and
-        the current load, the H2 production rate and the specific H2 production rate
-        are calculated.
+    def h2_production_rate(self, current_load_in_kilowatt: float, state: float) -> Tuple[float, float]:
+        """Return the hydrogen production and the efficiency at a load, from the curves built with the component.
 
         Args:
-            i_cell_nom (float): Nominal current density [A/cm²]
-            u_cell_nom (float): Nominal cell voltage [V]
-            nominal_load (float): Nominal load of the electrolyzer [kW]
-            i_cell (list): Current density data points [A/cm²]
-            u_cell (list): Cell voltage data points [V]
-            h2_flow_rate (float): Nominal hydrogen flow rate [kg/h]
-            aux_power (float): Auxiliary power consumption [kW]
-            current_load (float): Current electrical load [kW]
-            state (int): Operating state (1 = on, 0 = off/standby)
+            current_load_in_kilowatt: The current electrical load.
+            state: Operating state (1 = on, 0 = standby, -1 = off); without a run there is no production.
 
         Returns:
-            tuple: A 2-tuple containing:
-                - current_h2_production_rate (float): Current hydrogen production rate [kg/h]
-                - current_eff (float): Current efficiency (dimensionless, based on LHV of H2 = 33.33 kWh/kg)
+            A 2-tuple containing:
+                - current_h2_production_rate: Current hydrogen production rate [kg/h]
+                - current_eff: Current efficiency (dimensionless, based on LHV of H2 = 33.33 kWh/kg)
         """
-
-        nominal_power_density = i_cell_nom * u_cell_nom  # W/cm²
-
-        h2_production_rate = np.array(i_cell) / i_cell_nom * h2_flow_rate  # kg/h
-
-        p_cell = np.array(i_cell) * np.array(u_cell)  # W/cm²
-
-        stack_power = p_cell / nominal_power_density * nominal_load
-
-        # Calculates system_power from stack power
-        system_power = stack_power + aux_power
-
-        interp_function_h2_production_rate = interp1d(system_power, h2_production_rate, kind="quadratic")
-        spec_h2_production_rate = h2_production_rate / system_power  # kg/kWh (proportional to the system efficiency)
-
-        interp_function_spec_h2_production_rate = interp1d(system_power, spec_h2_production_rate, kind="quadratic")
-
-        if state == 1:  # and current_load >= min_load:
-            # Only produced hydrogen if the system is "on"
-            current_h2_production_rate = float(interp_function_h2_production_rate(current_load))
-            current_spec_h2_production_rate = float(interp_function_spec_h2_production_rate(current_load))
-            current_eff = current_spec_h2_production_rate * 33.33  # LHV H2 33.33 kWh/kg
-
-        else:
-            # No hydrogen production of the system is in "standby" or "off"
-            current_h2_production_rate = 0.0
-            current_eff = 0.0
-
-        return current_h2_production_rate, current_eff
+        if state != 1:
+            return 0.0, 0.0
+        current_h2_production_rate = float(self.hydrogen_production_curve(current_load_in_kilowatt))
+        current_spec_h2_production_rate = float(self.specific_hydrogen_production_curve(current_load_in_kilowatt))
+        return current_h2_production_rate, current_spec_h2_production_rate * 33.33  # LHV H2 33.33 kWh/kg
 
     def oxygen_production(self, current_h2_production_rate):
         """Calculate oxygen production rate based on hydrogen production.
@@ -779,8 +762,17 @@ class Electrolyzer(cp.PhysicsComponent):
         self.total_energy = self.total_energy_previous
 
     def i_prepare_simulation(self) -> None:
-        """Prepares the simulation."""
-        pass
+        """Read the curve data and build the curves once, since every pass of every step evaluates them."""
+        if self.technology_type == self.SOLID_OXIDE:
+            self.efficiency_curve_data = self.read_curve_data(self.EFFICIENCY_CURVE_FILE_NAME, self.technology_type)
+        else:
+            self.hydrogen_production_curve, self.specific_hydrogen_production_curve = self.hydrogen_production_curves(
+                electrolyzer_type=self.technology_type,
+                nominal_load_in_kilowatt=self.nom_load,
+                nominal_hydrogen_flow_in_kilogram_per_hour=self.nom_h2_flow_rate,
+                faraday_efficiency=self.faraday_eff,
+                nominal_current_density_in_ampere_per_cm2=self.i_cell_nom,
+            )
 
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
         """Calculate the step from the inputs and the state at its start, in forced passes too."""
@@ -791,11 +783,7 @@ class Electrolyzer(cp.PhysicsComponent):
         state = stsv.get_input_value(self.input_state)
 
         # Variables
-        electrolyzer_type = self.technology_type
         nominal_load = self.nom_load
-        nom_h2_flow_rate = self.nom_h2_flow_rate
-        faraday_eff = self.faraday_eff
-        i_cell_nom = self.i_cell_nom
         ramp_up_rate = self.ramp_up_rate
         ramp_down_rate = self.ramp_down_rate
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep  # [s/timestep]
@@ -861,43 +849,12 @@ class Electrolyzer(cp.PhysicsComponent):
             self.current_load_state = p_el
             # pdb.set_trace()
 
-        if electrolyzer_type == "SolidOxide":
-            (current_sys_eff_soec, current_h2_production_rate) = self.soec_efficiency(
-                electrolyzer_type,
-                self.current_load_state,
-                self.max_load,
-                state,
+        if self.technology_type == self.SOLID_OXIDE:
+            current_eff, current_h2_production_rate = self.soec_efficiency(
+                self.efficiency_curve_data, self.current_load_state, self.max_load, state
             )
         else:
-            # Applying polarization curve data
-            (
-                i_cell,
-                u_cell,
-                i_cell_nom,
-                u_cell_nom,
-                aux_power,
-            ) = self.spec_el_stack_demand_and_polarization_data_config(
-                electrolyzer_type,
-                nominal_load,
-                nom_h2_flow_rate,
-                faraday_eff,
-                i_cell_nom,
-            )
-            # Current hydrogen prduction and specific hydrogen production rate
-            (
-                current_h2_production_rate,
-                current_eff,
-            ) = self.h2_production_rate(
-                i_cell_nom,
-                u_cell_nom,
-                nominal_load,
-                i_cell,
-                u_cell,
-                nom_h2_flow_rate,
-                aux_power,
-                self.current_load_state,
-                state,
-            )
+            current_h2_production_rate, current_eff = self.h2_production_rate(self.current_load_state, state)
         # Current oxygen and water flow rate
         current_flow_rate_oxygen = self.oxygen_production(current_h2_production_rate)
         current_flow_rate_water = self.water_demand(current_h2_production_rate)
@@ -930,10 +887,7 @@ class Electrolyzer(cp.PhysicsComponent):
         stsv.set_output_value(self.total_oxygen, self.total_oxygen_produced)
         stsv.set_output_value(self.total_water, self.total_water_demand)
         stsv.set_output_value(self.operating_time, self.total_operating_time)
-        if electrolyzer_type == "SolidOxide":
-            stsv.set_output_value(self.current_efficiency_state, current_sys_eff_soec)
-        else:
-            stsv.set_output_value(self.current_efficiency_state, current_eff)
+        stsv.set_output_value(self.current_efficiency_state, current_eff)
 
     def read_cumulative_totals(
         self,

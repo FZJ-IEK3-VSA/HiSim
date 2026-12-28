@@ -337,7 +337,7 @@ def test_legacy_implicit_state_attributes_are_removed() -> None:
         assert not hasattr(controller, removed), removed
     assert controller.state_of_last_free_pass == xtp.XTPControllerState(
         machine_state=xtp.XtpOperatingPhase.STANDBY,
-        command=xtp.XtpCommand(demand_to_system_in_kilowatt=0.0, power_from_battery_in_kilowatt=0.0),
+        demand_in_kilowatt=0.0,
     )
     assert controller.state_at_step_start == controller.state_of_last_free_pass
 
@@ -640,7 +640,7 @@ def test_save_restore_iteration_safety_across_all_states(
 
     baseline = xtp.XTPControllerState(
         machine_state=saved_machine_state,
-        command=xtp.XtpCommand(demand_to_system_in_kilowatt=7.0, power_from_battery_in_kilowatt=-1.0),
+        demand_in_kilowatt=7.0,
     )
     fresh.state_of_last_free_pass = baseline
     fresh.i_save_state()

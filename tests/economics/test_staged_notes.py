@@ -36,7 +36,7 @@ def mapping_of(directory: Path, stages: Sequence[Dict[str, Optional[str]]]) -> S
             path, subjects={HEAT_PUMP: "heating_system"} if index and "note" in stage else {}, subject_notes={} if note is None else {HEAT_PUMP: note}
         )
         paths.append(str(path))
-    return StagedCli.read_mapping(paths)
+    return StagedCli.read_mapping(paths, [StagedCli.read_record(path, index, path) for index, path in enumerate(paths)])
 
 
 @pytest.mark.parametrize(

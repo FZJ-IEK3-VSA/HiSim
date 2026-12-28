@@ -7,13 +7,14 @@ replaced asset's sunk cost and anyway credit. `evaluator.build_timeline` calls `
 resulting `DeviceCosting` to the investment, maintenance and subsidy calculators, which only do arithmetic on it.
 
 Years are relative to year 0. Ages are measured at the ageing reference year, the timeline's year 0: the price basis
-year (the economic "today"), or a staged plan's own year 0; never the weather year.
+year (the economic "today"), or a staged plan's own year 0; never the weather year. An asset whose register entry states
+its age has that age instead: one that a later stage of a plan replaces is as old as it is in the year it is replaced.
 """
 
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import ClassVar, Dict, Mapping, Optional, Tuple
 
@@ -107,6 +108,9 @@ class RegisterStatement:
         InstallationYearOrigin.CONSTRUCTION_YEAR_DEFAULT: "assumed to be the building's construction year, as no year is stated",
         InstallationYearOrigin.STAGE: "the year the stage that bought it starts",
     })
+    #: What a record says about the stated age of an asset that is replaced, and of one that is kept.
+    REPLACED_AGE_DETAIL: ClassVar[str] = "the age, in the year it is replaced, of the unit then in the house, since it was installed or last renewed"
+    KEPT_AGE_DETAIL: ClassVar[str] = "the age at the plan's year 0 of a subject an earlier stage of the plan bought"
 
     @staticmethod
     def age_record(asset: ExistingAsset) -> ParameterProvenance:
@@ -114,9 +118,9 @@ class RegisterStatement:
 
         Example: a boiler the request dates to 2008 becomes ``existing_assets.GAS_HEATER.installation_year`` = 2008,
         origin REQUEST, with the request pointer the register states for it; one dated by the mid-life default is
-        CONFIG_OVERRIDE with the default named in `detail`, since the translator set it. A subject an earlier stage of a
-        staged plan bought is aged by its stated age, recorded as ``existing_assets.<class>.stated_age_in_years`` in
-        years; an installation year has the unit `ParameterProvenance.CALENDAR_YEAR_UNIT`.
+        CONFIG_OVERRIDE with the default named in `detail`, since the translator set it. An asset a staged plan states
+        the age of is recorded with it as ``existing_assets.<class>.stated_age_in_years`` in years; an installation year
+        has the unit `ParameterProvenance.CALENDAR_YEAR_UNIT`.
 
         Args:
             asset: The register entry.
@@ -130,7 +134,7 @@ class RegisterStatement:
                 parameter=f"{prefix}.stated_age_in_years",
                 value=float(asset.stated_age_in_years),
                 origin=ParameterOrigin.CONFIG_OVERRIDE,
-                detail="the age at the plan's year 0 of a subject an earlier stage of the plan bought",
+                detail=RegisterStatement.REPLACED_AGE_DETAIL if asset.replaced_by_asset_classes else RegisterStatement.KEPT_AGE_DETAIL,
                 unit="a",
                 source_text=RegisterStatement.SOURCE_TEXT,
             )
@@ -168,10 +172,25 @@ class RegisterStatement:
         )
 
     @staticmethod
+    def service_life_record(asset: ExistingAsset, life_in_years: float) -> ParameterProvenance:
+        """Return the record of a service life the register states, ``existing_assets.GAS_HEATER.stated_service_life_in_years`` = 25 a."""
+        return ParameterProvenance(
+            parameter=f"existing_assets.{asset.asset_class.name}.stated_service_life_in_years",
+            value=float(life_in_years),
+            origin=ParameterOrigin.CONFIG_OVERRIDE,
+            detail="the service life the plan renews the asset on, which its cost facts state instead of that of its asset class",
+            unit="a",
+            source_text=RegisterStatement.SOURCE_TEXT,
+        )
+
+    @staticmethod
     def age_record_ids(
         asset: ExistingAsset, database: CostDatabase, country: str, price_basis_year: int, ledger: ProvenanceLedger
     ) -> Tuple[int, ...]:
         """Record a register asset's age (`age_record`) and, for a mid-life year, the service life it halves.
+
+        A part of the house that a later stage replaces has both a stated age and an installation year of its own, and
+        both are recorded: the age is counted from that year or from the last renewal.
 
         The translator dates an undated asset with `ServiceLifeLookup.of_asset_class` at the price basis year; the same
         lookup here records the class's row, or the engine's fallback life, so the year cites what it was derived
@@ -185,12 +204,16 @@ class RegisterStatement:
             ledger: The evaluation's ledger.
 
         Returns:
-            The id of the age record, followed by the service life's ids for a mid-life year.
+            The id of the stated age, if there is one, then that of the installation year, unless the plan bought the
+            asset, followed by the service life's ids for a mid-life year.
 
         Raises:
             CostDataError: If a mid-life year's class has rows in the country but none valid at the price basis year.
         """
         record_ids: Tuple[int, ...] = (ledger.record(RegisterStatement.age_record(asset)),)
+        if asset.stated_age_in_years is not None and asset.installation_year_origin is not InstallationYearOrigin.STAGE:
+            dated = replace(asset, stated_age_in_years=None)
+            return record_ids + RegisterStatement.age_record_ids(dated, database, country, price_basis_year, ledger)
         if asset.stated_age_in_years is None and asset.installation_year_origin is InstallationYearOrigin.MID_LIFE_DEFAULT:
             record_ids += ServiceLifeLookup.of_asset_class(database, asset.asset_class, price_basis_year, country, ledger).provenance_ids
         return record_ids
@@ -517,8 +540,8 @@ def installation_verdict(
 def _age(asset: ExistingAsset, ageing_reference_year: int) -> int:
     """Return the age a kept or replaced register asset is priced at.
 
-    The caller's stated age (`ExistingAsset.stated_age_in_years`, set by the staged evaluator for a subject an earlier
-    stage bought) if there is one, else its floored age at the timeline's year 0 (`ExistingAsset.age_in_years`).
+    The age the register states (`ExistingAsset.stated_age_in_years`, set by the staged evaluator) if there is one, else
+    the floored age at the timeline's year 0 (`ExistingAsset.age_in_years`).
     """
     if asset.stated_age_in_years is not None:
         return asset.stated_age_in_years
@@ -805,7 +828,8 @@ def _replaced_asset_price_and_life(
 
     The price is the register's `replacement_cost_override_in_euro` when it states one (recorded as CONFIG_OVERRIDE
     citing the register), else the class's row priced at the asset's size, times its count, which then
-    cites both; the life is the row's. Without a row the register's price is used with the engine's fallback service life, which
+    cites both; the life is the one the register states (`ExistingAsset.stated_service_life_in_years`), else the row's.
+    Without a row the register's price is used, and without a stated life the engine's fallback service life, which
     cites its ENGINE_DEFAULT record. Without a ledger (arithmetic-only tests) nothing is recorded and the ids are
     empty.
 
@@ -813,7 +837,8 @@ def _replaced_asset_price_and_life(
         CostDataError: When the class has no row and the register states no price.
     """
     override = replaced.replacement_cost_override_in_euro
-    fields = ["service_life_in_years"] if override is not None else ["specific_investment", "service_life_in_years"]
+    stated_life = replaced.stated_service_life_in_years
+    fields = [name for name, stated in (("specific_investment", override), ("service_life_in_years", stated_life)) if stated is None]
     try:
         if ledger is None:
             old_entry = database.get_device_entry(replaced.asset_class, price_basis_year, parameters.country)
@@ -828,7 +853,7 @@ def _replaced_asset_price_and_life(
                 if old_entry.per_unit is not None and old_entry.scaling_exponent is not None:
                     record_ids += (database.provenance_for_device(old_entry, ledger, "scaling_exponent"),)
         like_for_like = override if override is not None else old_entry.investment_for_size(replaced.size).scale(float(replaced.count))
-        old_life = old_entry.service_life_in_years
+        old_life = stated_life if stated_life is not None else old_entry.service_life_in_years
     except CostDataError as err:
         if override is None:
             # No entry and no declared price: the sunk cost and the anyway threshold would both be
@@ -840,64 +865,15 @@ def _replaced_asset_price_and_life(
                 f"be established. Underlying lookup: {err}"
             ) from err
         like_for_like = override
-        old_life = ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS
-        record_ids = () if ledger is None else (EngineDefaults.record(ledger, parameters, EngineParameter.FALLBACK_SERVICE_LIFE),)
+        old_life = stated_life if stated_life is not None else ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS
+        record_ids = ()
+        if ledger is not None and stated_life is None:
+            record_ids = (EngineDefaults.record(ledger, parameters, EngineParameter.FALLBACK_SERVICE_LIFE),)
+    if stated_life is not None and ledger is not None:
+        record_ids += (ledger.record(RegisterStatement.service_life_record(replaced, stated_life)),)
     if override is not None and ledger is not None:
         record_ids = (ledger.record(RegisterCostField.REPLACEMENT_PRICE.record(replaced, override)),) + record_ids
     return like_for_like, old_life, record_ids
-
-
-def replaced_asset_age_in_years(
-    asset: ExistingAsset,
-    *,
-    ageing_reference_year: int,
-    service_life_years: float,
-    replacement_year: int = 0,
-) -> int:
-    """Return the age, in the replacement year, of the unit standing in the house then, in years.
-
-    A staged plan can replace an existing part in a later year (`replacement_year > 0`). Between year 0 and
-    `replacement_year`, the house's original part either stays in place and ages by `replacement_year` years, or wears
-    out and is renewed on the engine's keep-and-renew schedule (`first_replacement = max(1, round(service_life - age))`,
-    then every `max(1, round(service_life))` years strictly before `replacement_year`). A renewal due in
-    `replacement_year` itself is skipped because the replacement supersedes it.
-
-    Example: a boiler installed in 2014 with an 18-year life in a plan starting in 2026 has age 16 in year 4 (first
-    renewal would be year 6); one installed in 2010 wears out and is renewed in year 2, so in year 5 the unit standing
-    in the house has age 3. For a part bought by an earlier stage (`ExistingAsset.stated_age_in_years`), the stated age
-    is already the years elapsed from purchase to replacement, and any renewal strictly inside those elapsed years
-    resets the age to the time since that renewal.
-
-    Args:
-        asset: The replaced register entry.
-        ageing_reference_year: Calendar year of the timeline's year 0.
-        service_life_years: The replaced asset's service life, in years.
-        replacement_year: Plan year in which the replacement takes place, relative to year 0; 0 for year 0.
-
-    Returns:
-        The age of the unit being replaced in `replacement_year`, in years.
-
-    Raises:
-        ValueError: If `replacement_year` is negative.
-    """
-    if replacement_year < 0:
-        raise ValueError(f"replacement_year must be >= 0, got {replacement_year}.")
-    step = max(1, int(round(service_life_years)))
-    if asset.stated_age_in_years is not None:
-        elapsed = asset.stated_age_in_years
-        if service_life_years > 0.0 and elapsed > step:
-            last_renewal = step + ((elapsed - 1 - step) // step) * step
-            return elapsed - last_renewal
-        return elapsed
-    if replacement_year == 0:
-        return asset.age_in_years(ageing_reference_year)
-    if service_life_years > 0.0:
-        age_at_year_zero = asset.age_in_years(ageing_reference_year)
-        first_replacement = max(1, int(round(service_life_years - age_at_year_zero)))
-        if replacement_year > first_replacement:
-            last_renewal = first_replacement + ((replacement_year - 1 - first_replacement) // step) * step
-            return replacement_year - last_renewal
-    return asset.age_in_years(ageing_reference_year + replacement_year)
 
 
 def resolve_replaced_asset(
@@ -908,15 +884,14 @@ def resolve_replaced_asset(
     price_basis_year: int,
     ageing_reference_year: int,
     ledger: Optional[ProvenanceLedger] = None,
-    replacement_year: int = 0,
 ) -> ReplacedAssetOutcome:
     """Compute the sunk cost and the anyway credit for the asset a measure replaces.
 
-    Called only for measures charged at year 0 (or in `replacement_year` of a staged plan) that replace a registered
-    asset. The sunk cost is the old asset's straight-line residual book value,
-    `like_for_like_price * remaining_life / service_life`; it is reported but kept out of decision KPIs. The anyway
-    credit applies when the old asset had at most `anyway_threshold_years` left: the replacement it would have needed
-    anyway is credited, so only the extra cost of the measure is charged.
+    Called only for measures charged at year 0 that replace a registered asset; a later stage of a plan is evaluated as
+    if it started in year 0, and its register states how old the asset is by then. The sunk cost is the old asset's
+    straight-line residual book value, `like_for_like_price * remaining_life / service_life`; it is reported but kept
+    out of decision KPIs. The anyway credit applies when the old asset had at most `anyway_threshold_years` left: the
+    replacement it would have needed anyway is credited, so only the extra cost of the measure is charged.
 
     With `energy_related_cost_share < 1` (envelope measures, where scaffolding and render are paid anyway) the credit
     is the non-energy share of the measure's own gross cost; otherwise it is the old asset's like-for-like replacement.
@@ -931,13 +906,13 @@ def resolve_replaced_asset(
         database: Loaded cost database, for the replaced asset's price and service life.
         parameters: Economic parameters: the country and the escalation-rate fallbacks.
         price_basis_year: The economic "today" the replaced asset's price is looked up for.
-        ageing_reference_year: Calendar year of the timeline's year 0, at which ageing starts.
+        ageing_reference_year: Calendar year of the timeline's year 0, at which the replaced asset's age is measured
+            unless the register states it.
         ledger: Provenance ledger the replaced asset's price, size, age and service life (or the register's price and
             the fallback life), the applied anyway share and the escalation rate of the credit are recorded in, all
             cited by the credit entry with the records of the coupled-cost share and the anyway threshold and, on the
             coupled-cost branch only, the records of the measure's own purchase (`DeviceCosting.purchased_gross_ids`);
             the sunk cost cites the price, size, life and age records. Optional for arithmetic-only tests.
-        replacement_year: Plan year in which the replacement takes place, relative to year 0; 0 outside a later stage.
 
     Returns:
         A `ReplacedAssetOutcome`. `sunk_cost` is always present (possibly zero) with the ids it is computed from;
@@ -953,12 +928,7 @@ def resolve_replaced_asset(
     like_for_like, old_life, replaced_asset_ids = _replaced_asset_price_and_life(
         replaced, database, parameters, price_basis_year, ledger
     )
-    age = replaced_asset_age_in_years(
-        replaced,
-        ageing_reference_year=ageing_reference_year,
-        service_life_years=old_life,
-        replacement_year=replacement_year,
-    )
+    age = _age(replaced, ageing_reference_year)
     remaining = max(0.0, old_life - age)
     sunk_cost = like_for_like.scale(remaining / old_life if old_life else 0.0)
     # The age dates the sunk cost and the credit alike; the price, size and life are both one's basis and the other's.

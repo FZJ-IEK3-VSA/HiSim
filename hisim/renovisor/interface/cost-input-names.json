@@ -229,6 +229,7 @@
     "building.existing_heating.installation_year_origin": "where the installation year of the existing heat generator comes from",
     "building.existing_heating.installation_year_request_pointer": "request field of the installation year of the existing heat generator",
     "building.existing_heating.stated_age_in_years": "age of the existing heat generator",
+    "building.existing_heating.stated_service_life_in_years": "service life of the existing heat generator",
     "building.existing_heating.subject": "cost item of the existing heat generator",
     "building.existing_heating.count": "number of units of the existing heat generator",
     "building.has_renovation_roadmap": "whether the building has a renovation roadmap"
@@ -265,6 +266,7 @@
   "existing_asset_fields": {
     "installation_year": "installation year",
     "stated_age_in_years": "age",
+    "stated_service_life_in_years": "service life",
     "size": "size",
     "count": "number of units",
     "replacement_cost_override_in_euro": "stated replacement price",

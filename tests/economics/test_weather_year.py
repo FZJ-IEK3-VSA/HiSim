@@ -12,7 +12,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-import pandas as pd
 import pytest
 
 from hisim import log
@@ -180,7 +179,7 @@ class TestTheYearOfARun:
         """Catches the default for other components being the empty tuple, which means weather without a year."""
         config = RandomNumbersConfig(component_id=ComponentID(name="Random"), minimum=1.0, maximum=2.0, seed=1)
         component = RandomNumbers(my_simulation_parameters=_one_day_params(), config=config)
-        record = ComponentWrapper(component, is_cachable=False, connect_automatically=False).economics_record([], pd.DataFrame())
+        record = ComponentWrapper(component, is_cachable=False, connect_automatically=False).economics_record()
         assert record.weather_years is None
 
     def test_a_simulation_writes_the_year_of_its_weather(self, tmp_path: Path) -> None:

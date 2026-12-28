@@ -431,8 +431,9 @@ figure changes.
   (electricity_meter.py:682-739). `HeatingMeter` loses its billing row (G2, D7).
 - Tests: `tests/test_economics_adapter_contract.py` (its meter half goes), `test_economics_extraction.py`, a bill
   equality test on a short run (same kWh, same peaks).
-- Interaction: the base hook `Component.get_energy_flow_facts` (component.py:901) and `EnergyFlowFacts` stay for
-  hisim-seam-contracts-3f1a and hisim-seam-economics-input-5d07 to decide.
+- The base hook `Component.get_energy_flow_facts` and `EnergyFlowFacts` go as well, since no component implements the
+  hook any more. A meter that declares no exchange becomes an unresolved subject; `HeatingMeter` counts heat inside the
+  house and is declared `FREE_OF_COST`.
 
 **PR 6. The published carrier names follow the merged model: the feed-in is electricity's export direction, district
 heating is `DISTRICT_HEAT`** (hisim-economics-ports-25a0.5). Partner (D4).

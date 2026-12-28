@@ -38,7 +38,7 @@ from hisim.contracts.provenance import ParameterOrigin
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.catalog_entries import DeviceEntry
 from hisim.economics.database import CostDatabase
-from hisim.economics.evaluator import SubjectCostFacts
+from hisim.economics.facts import SubjectCostFacts
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.cost_origins import RequestCostOrigins

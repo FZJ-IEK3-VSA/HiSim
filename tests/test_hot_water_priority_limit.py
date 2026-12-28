@@ -159,7 +159,7 @@ def test_a_step_without_a_requested_charge_resets_the_timer() -> None:
 @pytest.mark.base
 @pytest.mark.parametrize(
     ("maximum_in_seconds", "interval_in_seconds"),
-    [(-1.0, 900.0), (900.0, 0.0), (900.0, -60.0), (float("nan"), 900.0), (900.0, float("inf"))],
+    [(-1.0, 900.0), (900.0, 0.0), (900.0, -60.0), (0.0, -60.0), (float("nan"), 900.0), (900.0, float("inf"))],
 )
 def test_invalid_priority_times_are_refused_by_both_controllers(
     maximum_in_seconds: float, interval_in_seconds: float
@@ -177,6 +177,15 @@ def test_invalid_priority_times_are_refused_by_both_controllers(
             maximum_hot_water_priority_time_in_seconds=maximum_in_seconds,
             space_heating_interval_after_hot_water_priority_in_seconds=interval_in_seconds,
         )
+
+
+@pytest.mark.base
+def test_a_limit_switched_off_needs_no_interval() -> None:
+    """Catches a refusal of 0 s and 0 s, the plain way to write that hot water has absolute priority."""
+    limit = HotWaterPriorityLimit(
+        maximum_hot_water_priority_time_in_seconds=0.0, space_heating_interval_after_hot_water_priority_in_seconds=0.0
+    )
+    assert limit.maximum_hot_water_priority_time_in_seconds == 0.0
 
 
 @pytest.mark.base
@@ -216,7 +225,13 @@ class BoilerControllerSteps:
 
     @staticmethod
     def run(
-        seconds_per_timestep: int, *, steps: int, heating_season: bool, lift_per_step_in_kelvin: float
+        seconds_per_timestep: int,
+        *,
+        steps: int,
+        heating_season: bool,
+        lift_per_step_in_kelvin: float,
+        maximum_priority_time_in_seconds: float = 900.0,
+        space_heating_interval_in_seconds: float = 900.0,
     ) -> Tuple[List[HeatingMode], List[float]]:
         """Return the controller's mode and the toy tank's start temperature on every step.
 
@@ -228,6 +243,8 @@ class BoilerControllerSteps:
             steps: The number of steps.
             heating_season: Whether the steps lie in the heating season.
             lift_per_step_in_kelvin: How much a charging step warms the tank, K.
+            maximum_priority_time_in_seconds: The configured maximum priority time, s.
+            space_heating_interval_in_seconds: The configured space-heating interval, s.
 
         Returns:
             The modes and the tank temperatures, one per step.
@@ -236,6 +253,8 @@ class BoilerControllerSteps:
             SizingContext(maximal_thermal_power_in_watt=20000, minimal_thermal_power_in_watt=2000)
         )
         config.with_domestic_hot_water_preparation = True
+        config.maximum_hot_water_priority_time_in_seconds = maximum_priority_time_in_seconds
+        config.space_heating_interval_after_hot_water_priority_in_seconds = space_heating_interval_in_seconds
         controller = GenericBoilerController(
             my_simulation_parameters=Parameters.one_day(seconds_per_timestep), config=config
         )
@@ -302,6 +321,20 @@ def test_the_boiler_at_60_s_charges_15_steps_heats_15_and_resumes() -> None:
 
 
 @pytest.mark.base
+def test_the_boiler_keeps_the_configured_priority_time_and_interval() -> None:
+    """Catches a controller that swaps the two times or keeps the default 15 minutes: 5 min and 2 min are 5 and 2 steps."""
+    modes, _ = BoilerControllerSteps.run(
+        60,
+        steps=14,
+        heating_season=True,
+        lift_per_step_in_kelvin=1.0,
+        maximum_priority_time_in_seconds=300.0,
+        space_heating_interval_in_seconds=120.0,
+    )
+    assert modes == ([HeatingMode.DOMESTIC_HOT_WATER] * 5 + [HeatingMode.SPACE_HEATING] * 2) * 2
+
+
+@pytest.mark.base
 def test_the_boiler_keeps_absolute_priority_outside_the_heating_season() -> None:
     """In summer nothing asks for space heating, so a charge runs to its end without interruption."""
     modes, tanks = BoilerControllerSteps.run(900, steps=8, heating_season=False, lift_per_step_in_kelvin=4.0)
@@ -315,7 +348,13 @@ class HeatPumpControllerSteps:
 
     @staticmethod
     def run(
-        seconds_per_timestep: int, *, steps: int, space_heating_state: float, lift_per_step_in_kelvin: float
+        seconds_per_timestep: int,
+        *,
+        steps: int,
+        space_heating_state: float,
+        lift_per_step_in_kelvin: float,
+        maximum_priority_time_in_seconds: float = 900.0,
+        space_heating_interval_in_seconds: float = 900.0,
     ) -> Tuple[List[int], List[float]]:
         """Return the published hot-water signal and the toy tank's start temperature on every step.
 
@@ -324,13 +363,17 @@ class HeatPumpControllerSteps:
             steps: The number of steps.
             space_heating_state: The space-heating controller's signal on every step, 1 heating, 0 off.
             lift_per_step_in_kelvin: How much a charging step warms the tank, K.
+            maximum_priority_time_in_seconds: The configured maximum priority time, s.
+            space_heating_interval_in_seconds: The configured space-heating interval, s.
 
         Returns:
             The published signals (2 charge, 0 none) and the tank temperatures, one per step.
         """
+        config = MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard("HeatPumpControllerDHW")
+        config.maximum_hot_water_priority_time_in_seconds = maximum_priority_time_in_seconds
+        config.space_heating_interval_after_hot_water_priority_in_seconds = space_heating_interval_in_seconds
         controller = MoreAdvancedHeatPumpHPLibControllerDHW(
-            my_simulation_parameters=Parameters.one_day(seconds_per_timestep),
-            config=MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard("HeatPumpControllerDHW"),
+            my_simulation_parameters=Parameters.one_day(seconds_per_timestep), config=config
         )
         stsv, fakes = AllInputsRig.build(controller)
         tank_in_celsius = ToyTank.START_TEMPERATURE_IN_CELSIUS
@@ -376,6 +419,20 @@ def test_the_heat_pump_at_60_s_charges_15_steps_heats_15_and_resumes() -> None:
     assert signals[:39] == [on] * 15 + [off] * 15 + [on] * 9
     assert tanks[39] >= 58.0
     assert on not in signals[39:]
+
+
+@pytest.mark.base
+def test_the_heat_pump_keeps_the_configured_priority_time_and_interval() -> None:
+    """Catches a controller that swaps the two times or keeps the default 15 minutes: 5 min and 2 min are 5 and 2 steps."""
+    signals, _ = HeatPumpControllerSteps.run(
+        60,
+        steps=14,
+        space_heating_state=1.0,
+        lift_per_step_in_kelvin=1.0,
+        maximum_priority_time_in_seconds=300.0,
+        space_heating_interval_in_seconds=120.0,
+    )
+    assert signals == ([HeatPumpDhwState.ON.value] * 5 + [HeatPumpDhwState.OFF.value] * 2) * 2
 
 
 @pytest.mark.base

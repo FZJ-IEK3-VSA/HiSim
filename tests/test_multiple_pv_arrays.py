@@ -178,7 +178,7 @@ class ArrayRun:
         """
         ports = self.lifecycle_costs["greenfield_gross"]["annual_port_energies"]["ports"]
         return sum(
-            float(port["energy_of_simulated_period_in_kwh"])
+            float(port["energy_in_kwh_per_year"])
             for port in ports
             if port["subject"] == subject
             and port["role"] == "PRODUCTION"

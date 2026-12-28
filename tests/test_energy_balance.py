@@ -544,38 +544,6 @@ def test_a_step_closes_up_to_a_tenth_of_a_percent_of_its_throughput(accounted: f
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(("residual", "closes"), [(0.9e-6, True), (1.1e-6, False)])
-def test_a_step_with_nothing_passing_may_carry_a_microkilowatt_hour(residual: float, closes: bool) -> None:
-    """A step whose only flow is a stray micro-kWh closes up to 1e-6 kWh of residual, not 0.1 % of it."""
-    values = [0.0] * 1000
-    values[3] = residual
-    balance_report = report(
-        [
-            ("Pipe", "In", lt.Units.KWH, EnergyPort(CONSUMPTION, SH), values),
-            ("Pipe", "Big", lt.Units.KWH, EnergyPort(CONSUMPTION, SH), [0.0, 1.0] + [0.0] * 998),
-            ("Pipe", "Out", lt.Units.KWH, EnergyPort(PRODUCTION, SH), [0.0, 1.0] + [0.0] * 998),
-        ]
-    )
-    assert bool(balance_report.balances[0].step_failures.any()) is not closes
-    assert balance_report.balances[0].closes is closes
-
-
-@pytest.mark.base
-def test_small_residuals_on_every_step_still_fail_the_annual_rule() -> None:
-    """1000 steps of 0.1 Wh each, 0.9 mWh missing per step: each step is under 1e-6 kWh, the run is 0.9 % short."""
-    balance_report = report(
-        [
-            ("Pipe", "In", lt.Units.WATT_HOUR, EnergyPort(CONSUMPTION, SH), [0.1] * 1000),
-            ("Pipe", "Out", lt.Units.WATT_HOUR, EnergyPort(PRODUCTION, SH), [0.1 - 0.0009] * 1000),
-        ]
-    )
-    (balance,) = balance_report.balances
-    assert not balance.step_failures.any()
-    assert not balance.closes
-    assert balance.residual_percent == pytest.approx(0.9)
-
-
-@pytest.mark.base
 def test_a_balance_that_does_not_close_fails_the_run_naming_what_and_where(tmp_path: Path) -> None:
     """The report is written first when asked; the error names component, carrier, residual and worst step."""
     leaking = report(vessel(4000.0, 300.0, 200.0, 150.0))

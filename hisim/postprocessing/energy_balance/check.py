@@ -5,9 +5,8 @@ Per component and timestep, vectorised over the run:
 the component's, not a carrier's: a converter turns one carrier into another, so only its total is
 conserved; the per-carrier totals are reported beside it.
 
-The tolerance is the owner's (decision 6 of hisim-energy-sankeys-9uoo): the run's residual is at most 0.1 % of the
-component's throughput over the run, and every step's residual at most
-``max(1e-6 kWh, 0.001 * step throughput)``. A step's throughput is the larger of what enters the component
+The tolerance is the owner's (decision 6 of hisim-energy-sankeys-9uoo): the residual of every step and that of the run
+are at most ``max(1e-6 kWh, 0.001 * throughput)``, each with its own throughput. A step's throughput is the larger of what enters the component
 (``CONSUMPTION``, energy taken from its store, and any port running backwards) and what leaves it; the run's is the sum
 over its steps.
 
@@ -36,25 +35,44 @@ from hisim.postprocessing.energy_balance.ports import DeclaredPorts, PortSeries
 
 @dataclass(frozen=True)
 class Tolerance:
-    """When a balance counts as closed (owner decision 6 of hisim-energy-sankeys-9uoo)."""
+    """When a balance counts as closed (owner decision 6 of hisim-energy-sankeys-9uoo).
+
+    Example: over two summer days the heating pipes carry 3.4e-12 kWh, which is all rounding error. The share of the
+    throughput alone would refuse that run, so the fixed amount holds for the run as well as for a step.
+
+    Attributes:
+        annual_relative: The share of the run's throughput that may be missing over the run.
+        step_relative: The share of a step's throughput that may be missing in the step.
+        absolute_in_kilowatt_hour: What may be missing in any case, in a step and over the run.
+    """
 
     annual_relative: float = 1e-3
     step_relative: float = 1e-3
-    step_absolute_in_kilowatt_hour: float = 1e-6
+    absolute_in_kilowatt_hour: float = 1e-6
+
+    def closes_over_the_run(self, residual_in_kilowatt_hour: float, throughput_in_kilowatt_hour: float) -> bool:
+        """Whether what is missing over the run is within the larger of the fixed amount and the share of the throughput."""
+        limit_in_kilowatt_hour = max(self.absolute_in_kilowatt_hour, self.annual_relative * throughput_in_kilowatt_hour)
+        return abs(residual_in_kilowatt_hour) <= limit_in_kilowatt_hour
+
+    def steps_that_fail(self, residual_in_kilowatt_hour: np.ndarray, throughput_in_kilowatt_hour: np.ndarray) -> np.ndarray:
+        """For each step whether more is missing than the larger of the fixed amount and the share of the step's throughput."""
+        limit_in_kilowatt_hour = np.maximum(self.absolute_in_kilowatt_hour, self.step_relative * throughput_in_kilowatt_hour)
+        return np.asarray(np.abs(residual_in_kilowatt_hour) > limit_in_kilowatt_hour)
 
     def as_dict(self) -> Dict[str, float]:
         """The tolerance as the report states it."""
         return {
             "annual_relative": self.annual_relative,
             "step_relative": self.step_relative,
-            "step_absolute_kwh": self.step_absolute_in_kilowatt_hour,
+            "absolute_kwh": self.absolute_in_kilowatt_hour,
         }
 
     def describe(self) -> str:
         """The tolerance in one phrase, for an error message."""
         return (
-            f"{100 * self.annual_relative:g} % of the throughput over the run, and per step "
-            f"max({self.step_absolute_in_kilowatt_hour:g} kWh, {100 * self.step_relative:g} % of the step's throughput)"
+            f"{self.absolute_in_kilowatt_hour:g} kWh or, if that is more, {100 * self.annual_relative:g} % of the throughput over the run "
+            f"and {100 * self.step_relative:g} % of a step's throughput in the step"
         )
 
 
@@ -258,7 +276,7 @@ class BalanceCheck:
                 received=received,
                 closes=sent is not None
                 and received is not None
-                and abs(sent - received) <= self.tolerance.annual_relative * max(abs(sent), abs(received)),
+                and self.tolerance.closes_over_the_run(sent - received, max(abs(sent), abs(received))),
             )
             for (sender, receiver, carrier), (sent, received) in declared.declared_links().items()
         ]
@@ -291,11 +309,8 @@ class BalanceCheck:
                 port.port.role, port.annual_kilowatt_hours
             )
         throughput = np.maximum(gains, uses)
-        step_limit = np.maximum(
-            self.tolerance.step_absolute_in_kilowatt_hour, self.tolerance.step_relative * throughput
-        )
-        step_failures = np.abs(residual) > step_limit
-        annual_closes = abs(float(residual.sum())) <= self.tolerance.annual_relative * float(throughput.sum())
+        step_failures = self.tolerance.steps_that_fail(residual, throughput)
+        annual_closes = self.tolerance.closes_over_the_run(float(residual.sum()), float(throughput.sum()))
         closes = annual_closes and not bool(step_failures.any())
         worst_step = int(np.argmax(np.abs(residual))) if steps and not closes else None
         return ComponentBalance(

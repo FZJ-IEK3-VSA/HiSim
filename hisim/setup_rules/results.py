@@ -348,8 +348,8 @@ class ComponentBalanceCloses(EnergyBalanceRule):
     """What it checks: every component that declares energy ports closes its balance, over the run and in every step.
 
     Per component and step, consumption minus production, loss and stored change over all its declared ports is the
-    residual. The run's residual is at most 0.1 % of the component's throughput over the run, and every step's at most
-    the larger of 1e-6 kWh and 0.1 % of the step's throughput (owner decision 6 of hisim-energy-sankeys-9uoo,
+    residual. The run's residual is at most the larger of 1e-6 kWh and 0.1 % of the component's throughput over the run,
+    and every step's at most the larger of 1e-6 kWh and 0.1 % of the step's throughput (owner decision 6 of hisim-energy-sankeys-9uoo,
     :class:`~hisim.postprocessing.energy_balance.check.Tolerance`). The balance is the component's, not a carrier's:
     a converter turns one carrier into another, so only its total is conserved.
 
@@ -416,9 +416,9 @@ class LinkCloses(EnergyBalanceRule):
     """What it checks: every transfer between two components that declare ports is booked by both, and the two totals agree.
 
     A sender's ``PRODUCTION`` port whose peer is the receiver pairs with the receiver's ``CONSUMPTION`` port of the
-    same carrier whose peer is the sender; the two totals over the run agree within 0.1 % of the larger. A transfer
-    only one of the two books fails; one toward a component that declares no ports, a meter, a boundary node or
-    nobody is no link and does not.
+    same carrier whose peer is the sender; the two totals over the run agree within the larger of 1e-6 kWh and
+    0.1 % of the larger total. A transfer only one of the two books fails; one toward a component that declares no
+    ports, a meter, a boundary node or nobody is no link and does not.
 
     Why: the two ends of one wire book one transfer. When they disagree, energy appears or vanishes on the wire, and
     the Sankey draws the difference as unaccounted.

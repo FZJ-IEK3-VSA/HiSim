@@ -29,7 +29,7 @@ class TestMeterBalanceAgrees:
 
         assert (fault.code, fault.component, fault.port) == ("MT-01", "Meter", "FromGridInWatt")
         assert "meter Meter publishes 1 kWh of electricity imported and 0.6 kWh exported" in fault.message
-        assert "(tolerance: 0.1 % of the throughput over the run" in fault.message
+        assert "(tolerance: 1e-06 kWh or, if that is more, 0.1 % of the throughput over the run" in fault.message
         assert not MeterBalanceAgrees().check(fft.AfterRunRules.subject(house()))
 
     def test_while_a_component_is_undeclared_a_gap_is_only_reported(self) -> None:

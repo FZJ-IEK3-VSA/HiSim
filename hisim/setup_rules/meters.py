@@ -28,7 +28,7 @@ class MeterBalanceAgrees(EnergyBalanceRule):
 
     Per step, the published import minus the published export equals the consumers' ports minus the producers' ports
     whose peer is the meter, within the larger of 1e-6 kWh and 0.1 % of the step's throughput, and over the run within
-    0.1 % of the summed throughput. While a component of the run declares no port, a gap is only reported in the
+    the larger of 1e-6 kWh and 0.1 % of the summed throughput. While a component of the run declares no port, a gap is only reported in the
     balance report (owner decision Q-H): the meter may then read a flow no port declares.
 
     Why: the meter is what a bill, a self-consumption KPI and a grid chart read. Nothing is derived from the devices:

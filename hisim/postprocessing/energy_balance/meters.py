@@ -38,8 +38,8 @@ class MeterBalance:
 
     A step agrees when its residual is at most ``max(1e-6 kWh, 0.1 %)`` of the step's throughput, the larger of
     what enters the meter's node (import and the producers' ports) and what leaves it (export and the consumers'
-    ports); the run agrees when every step does and the run's residual is at most 0.1 % of the summed throughput
-    (decision 6 of hisim-energy-sankeys-9uoo).
+    ports); the run agrees when every step does and the run's residual is at most the larger of 1e-6 kWh and 0.1 %
+    of the summed throughput (decision 6 of hisim-energy-sankeys-9uoo).
 
     Attributes:
         reading: What the meter publishes.
@@ -92,9 +92,8 @@ class MeterBalance:
         leaving = reading.export_kilowatt_hours + consumed
         residual = np.asarray(entering - leaving, dtype=float)
         throughput = np.asarray(np.maximum(entering, leaving), dtype=float)
-        limit = np.maximum(tolerance.step_absolute_in_kilowatt_hour, tolerance.step_relative * throughput)
-        step_failures = np.abs(residual) > limit
-        annual_agrees = abs(float(residual.sum())) <= tolerance.annual_relative * float(throughput.sum())
+        step_failures = tolerance.steps_that_fail(residual, throughput)
+        annual_agrees = tolerance.closes_over_the_run(float(residual.sum()), float(throughput.sum()))
         reason = (
             None
             if not undeclared

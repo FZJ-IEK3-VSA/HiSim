@@ -106,8 +106,8 @@ electricity link at its cooling share, and `COOLING / cooling electricity` is th
 thus shows only the brine pump's cooling share, not its space-heating, hot-water, heating-rod or non-cooling pump
 electricity.
 
-The epic's earlier decisions stand: the tolerance (decision 6 of hisim-energy-sankeys-9uoo: 0.1 % of the run's throughput, per step
-`max(1e-6 kWh, 0.1 %)`), and every failing balance or one-sided link fails the run (owner, 2026-10-02).
+The epic's earlier decisions stand: the tolerance (decision 6 of hisim-energy-sankeys-9uoo: `max(1e-6 kWh, 0.1 %)` of the
+throughput, over the run and per step), and every failing balance or one-sided link fails the run (owner, 2026-10-02).
 
 ## 3. Terms
 

@@ -11,7 +11,7 @@ import yaml
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.model import AggregatorFeed
-from tests.assemblies.helpers import Real, build_text, site
+from tests.assemblies.helpers import Real, build_text, expand_text, site
 from tests.assemblies.isolation import isolation_document
 from tests.assemblies.partners import TestPartnerRegistry
 from tests.assemblies.samples import ParameterSpace
@@ -134,3 +134,22 @@ def test_building_heat_selector_still_refuses_unmatched_non_empty_selector(tmp_p
     )
     with pytest.raises(EnergySystemError, match="EF-7S"):
         build_text(text, tmp_path)
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize(
+    ("parameters", "expected"),
+    [({}, {}), ({"location": "HEATED_ZONE"}, {"installation_location": "HEATED_ZONE"})],
+)
+def test_a_composed_house_states_where_its_car_battery_stands(
+    parameters: Dict[str, str], expected: Dict[str, str]
+) -> None:
+    """Catches a car assembly that drops the location an import states, or whose default is not the class's own.
+
+    The expansion writes no value that equals the class's default, so the car battery's entry stays empty without one.
+    """
+    path = Real.ENERGY_SYSTEMS / "household_heatpump_car_building_sizer.composed.energy_system.yaml"
+    document: Dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    document["imports"]["car"]["parameters"] = parameters
+    flat, _ = expand_text(str(yaml.safe_dump(document, sort_keys=False)))
+    assert flat.components["car-CarBattery"].config == expected

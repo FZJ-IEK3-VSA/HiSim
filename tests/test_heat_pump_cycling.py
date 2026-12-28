@@ -243,4 +243,4 @@ class TestTheKeymarkA12Points:
         with_cycling = ScopCalibration.of(
             heatpump=heatpump, scop_w35=w35, scop_w55=w55, part_load=PartLoadRating(CompressorControl.ON_OFF)
         )
-        assert with_cycling.factors[ScopApplication.W55] > without_cycling.factors[ScopApplication.W55]
+        assert with_cycling.factor_at_w55_anchor > without_cycling.factor_at_w55_anchor

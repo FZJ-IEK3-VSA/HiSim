@@ -19,7 +19,7 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import HeatSourceType
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
-from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration
+from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopCalibration
 from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.part_load import PartLoadRule
 from hisim.subcomponents.priority import HotWaterPriorityLimit, HotWaterPriorityTimer
@@ -388,8 +388,8 @@ class CopAlongTheTank:
 )
 def test_the_cop_of_a_charge_follows_the_warming_tank(start: float, end: float, limit: float, at_w35: float, at_w55: float) -> None:
     """Catches a COP taken at one temperature, a factor of the stated values taken at one outlet, and an outlet below the tank."""
-    cop = ScopCalibration({ScopApplication.W35: at_w35, ScopApplication.W55: at_w55}).cop_while_the_tank_warms(
-        HeatSourceType.AIR,
+    cop = ScopCalibration(factor_at_w35_anchor=at_w35, factor_at_w55_anchor=at_w55).cop_while_the_tank_warms(
+        source_type=HeatSourceType.AIR,
         source_temperature_in_celsius=2.0,
         start_temperature_in_celsius=start,
         end_temperature_in_celsius=end,

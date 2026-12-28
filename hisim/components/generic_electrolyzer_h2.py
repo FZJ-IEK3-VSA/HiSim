@@ -48,7 +48,7 @@ def read_electrolyzer_variant(
     which is what a caller needs, and no substitute for the file exists. Only the presence of a
     required field is checked, not its value: five of the nine rows write ``standby_load`` as
     ``null``, and each configuration says itself whether it can do without that value: the L1
-    controller's refuses it, the electrolyzer's does not read it.
+    controller's refuses it, the PtX controller's keeps it, the electrolyzer's does not read it.
 
     Args:
         electrolyzer_name: the device name as written by the setup or the configuration file.

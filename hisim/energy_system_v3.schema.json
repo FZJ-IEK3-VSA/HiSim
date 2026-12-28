@@ -1765,22 +1765,28 @@
                 "additionalProperties": false,
                 "properties": {
                   "nom_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "min_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "max_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "standby_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "warm_start_time": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "cold_start_time": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   }
                 }
               },

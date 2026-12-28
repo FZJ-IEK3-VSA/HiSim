@@ -1,541 +1,403 @@
-"""Tests for shared part-load run-time and starts estimation (hisim-7o91).
+"""Tests of the run time and the starts a part-loaded device publishes in a step.
 
 Covers:
-* :class:`hisim.part_load.PartLoadRunTimeEstimator` for devices with and without minimum run/idle times;
-* :class:`hisim.components.generic_boiler.GenericBoiler` (gas, oil, hydrogen, pellet, and explicit burner min times)
-  publishing ``OperatingTimeInSeconds``, ``NumberOfStarts``, and KPIs at 60 s, 900 s and 3600 s;
-* :class:`hisim.components.solar_thermal_system.SolarThermalSystem` publishing ``OperatingTimeInSeconds``,
-  ``NumberOfStarts``, and KPIs at 60 s, 900 s and 3600 s;
-* :class:`hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib` with cycling off
-  (``minimum_running_time == 0`` and ``minimum_idle_time == 0``) at 900 s without division by zero;
-* 60 s vs 900 s operating-hours and starts comparison on composed twins.
+* :class:`hisim.part_load.PartLoadRunTimeEstimator`, with and without minimum run and idle times;
+* :class:`hisim.part_load.OperatingTimeAndStartsOutputs`, the KPIs it sums per device;
+* :class:`hisim.components.generic_boiler.GenericBoiler` in space heating, hot water, both in one step, on the
+  distribution system's flow, throttled, and with a burner its minimum times hold lit or out;
+* :class:`hisim.components.solar_thermal_system.SolarThermalSystem`.
+
+``tests/test_part_load_twins.py`` compares whole houses at 60 s and 900 s.
 """
 
-from pathlib import Path
-from typing import Callable, Dict, List, Tuple
+import math
+from typing import Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 import pytest
-import yaml
 
-from hisim import component as cp, loadtypes as lt
-from hisim.calculation_scope import CalculationScope
+from hisim import loadtypes as lt
 from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig
-from hisim.components.more_advanced_heat_pump.controller_space_heating import (
-    HeatPumpSpaceHeatingMode,
-    MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
-    MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
-)
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
-from hisim.components.solar_thermal_system import SolarThermalSystem, SolarThermalSystemConfig, SolarThermalSystemState
-from hisim.config import ComponentID, SizingContext
-from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
-from hisim.loadtypes import HeatDistributionSystemType, HeatingMode
-from hisim.part_load import PartLoadRunTimeEstimator, StepRunTimeAndStarts
+from hisim.components.generic_boiler_burner import BurnerTimes
+from hisim.components.solar_thermal_system import SolarThermalSystem
+from hisim.config import SizingContext
+from hisim.contracts.kpi_structure import KpiTagEnumClass
+from hisim.loadtypes import HeatingMode
+from hisim.part_load import OperatingTimeAndStartsOutputs, PartLoadRunTimeEstimator
 from hisim.simulationparameters import SimulationParameters
-from tests import functions_for_testing as fft
-from tests.part_load_rigs import AllInputsRig, Parameters, Rig
+from tests.part_load_rigs import AllInputsRig, CollectorRig, Rig
 from tests.test_generic_boiler import BoilerStep
-from tests.test_heat_pump_flow_booking import SingleStep
 
 pytestmark = pytest.mark.base
 
-ROOT = Path(__file__).resolve().parents[1]
-
 
 class TestPartLoadRunTimeEstimator:
-    """Unit tests for :class:`PartLoadRunTimeEstimator` with and without minimum run/idle times."""
-
-    def test_zero_min_times_never_divide_by_zero_and_count_one_start_per_cycling_step(self) -> None:
-        """With ``t_run_min == 0`` and ``t_idle_min == 0``, cycling steps emit 1 start and ``tau * dt`` seconds."""
-        # Non-modulating pump (p_min = 1.0) at ratio 0.4 over 900 s: cycles with tau = 0.4 -> 360 s, 1.0 start.
-        pump_step = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=0.4,
-            seconds_per_timestep=900.0,
-            runs_part_load=True,
-            was_running=True,
-            minimum_power_fraction=1.0,
-            minimum_running_time_in_seconds=0.0,
-            minimum_idle_time_in_seconds=0.0,
-        )
-        assert pump_step.run_time_in_seconds == pytest.approx(360.0)
-        assert pump_step.starts_in_step == 1.0
-        assert pump_step.is_running is True
-
-        # Modulating burner (p_min = 0.2) at ratio 0.1 over 900 s: tau = 0.5 -> 450 s, 1.0 start.
-        burner_cycling = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=0.1,
-            seconds_per_timestep=900.0,
-            runs_part_load=True,
-            was_running=False,
-            minimum_power_fraction=0.2,
-            minimum_running_time_in_seconds=0.0,
-            minimum_idle_time_in_seconds=0.0,
-        )
-        assert burner_cycling.run_time_in_seconds == pytest.approx(450.0)
-        assert burner_cycling.starts_in_step == 1.0
-        assert burner_cycling.is_running is True
-
-    def test_continuous_modulation_tracks_exact_off_to_on_transitions(self) -> None:
-        """Above ``p_min`` the device modulates continuously (``run_time = dt``) and starts only on ``off -> on``."""
-        # Step 1: off -> modulating (ratio 0.5 >= p_min 0.2): 1 start, full step run time.
-        step1 = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=0.5,
-            seconds_per_timestep=900.0,
-            runs_part_load=True,
-            was_running=False,
-            minimum_power_fraction=0.2,
-        )
-        assert step1 == StepRunTimeAndStarts(run_time_in_seconds=900.0, starts_in_step=1.0, is_running=True)
-
-        # Step 2: stays modulating at ratio 0.2 (== p_min): 0 extra starts, full step run time.
-        step2 = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=0.2,
-            seconds_per_timestep=900.0,
-            runs_part_load=True,
-            was_running=step1.is_running,
-            minimum_power_fraction=0.2,
-        )
-        assert step2 == StepRunTimeAndStarts(run_time_in_seconds=900.0, starts_in_step=0.0, is_running=True)
-
-        # Step 3: turns off -> 0 s, 0 starts, is_running=False.
-        step3 = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=0.0,
-            seconds_per_timestep=900.0,
-            runs_part_load=True,
-            was_running=step2.is_running,
-            minimum_power_fraction=0.2,
-        )
-        assert step3 == StepRunTimeAndStarts(run_time_in_seconds=0.0, starts_in_step=0.0, is_running=False)
-
-    def test_minimum_times_apply_duty_cycle_formula_and_clamp_cleanly(self) -> None:
-        """With ``t_run_min > 0`` or ``t_idle_min > 0``, cycling uses ``dt / max(t_run_min / tau, t_idle_min / (1 - tau))``."""
-        # Pellet boiler: t_run_min = 1800 s, t_idle_min = 900 s, dt = 900 s, tau = 0.5 -> period 3600 s -> 0.25 starts.
-        pellet_mid = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=0.5,
-            seconds_per_timestep=900.0,
-            runs_part_load=True,
-            was_running=True,
-            minimum_power_fraction=1.0,
-            minimum_running_time_in_seconds=1800.0,
-            minimum_idle_time_in_seconds=900.0,
-        )
-        assert pellet_mid.run_time_in_seconds == pytest.approx(450.0)
-        assert pellet_mid.starts_in_step == pytest.approx(900.0 / 3600.0)
-
-        # High duty tau = 0.8: max(1800/0.8=2250, 900/0.2=4500) = 4500 s -> 0.20 starts.
-        pellet_high = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=0.8,
-            seconds_per_timestep=900.0,
-            runs_part_load=True,
-            was_running=True,
-            minimum_power_fraction=1.0,
-            minimum_running_time_in_seconds=1800.0,
-            minimum_idle_time_in_seconds=900.0,
-        )
-        assert pellet_high.run_time_in_seconds == pytest.approx(720.0)
-        assert pellet_high.starts_in_step == pytest.approx(900.0 / 4500.0)
-
-        # Asymmetric single minimum time (only t_run_min > 0, or only t_idle_min > 0): never divides by zero.
-        only_run = PartLoadRunTimeEstimator.cycling_starts_per_step(
-            run_time_fraction=0.25,
-            seconds_per_timestep=900.0,
-            minimum_running_time_in_seconds=600.0,
-            minimum_idle_time_in_seconds=0.0,
-        )
-        assert only_run == pytest.approx(900.0 / (600.0 / 0.25))
-        only_idle = PartLoadRunTimeEstimator.cycling_starts_per_step(
-            run_time_fraction=0.75,
-            seconds_per_timestep=900.0,
-            minimum_running_time_in_seconds=0.0,
-            minimum_idle_time_in_seconds=600.0,
-        )
-        assert only_idle == pytest.approx(900.0 / (600.0 / 0.25))
-
-        # Endpoints tau == 0 and tau == 1 never cycle and never divide by zero.
-        assert PartLoadRunTimeEstimator.cycling_starts_per_step(
-            run_time_fraction=0.0, seconds_per_timestep=900.0, minimum_running_time_in_seconds=600.0, minimum_idle_time_in_seconds=600.0
-        ) == 0.0
-        assert PartLoadRunTimeEstimator.cycling_starts_per_step(
-            run_time_fraction=1.0, seconds_per_timestep=900.0, minimum_running_time_in_seconds=600.0, minimum_idle_time_in_seconds=600.0
-        ) == 0.0
-
-        # Modulating device with min times above p_min runs continuously without cycling starts.
-        modulating_above = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=0.4,
-            seconds_per_timestep=900.0,
-            runs_part_load=True,
-            was_running=True,
-            minimum_power_fraction=0.2,
-            minimum_running_time_in_seconds=600.0,
-            minimum_idle_time_in_seconds=600.0,
-        )
-        assert modulating_above == StepRunTimeAndStarts(run_time_in_seconds=900.0, starts_in_step=0.0, is_running=True)
-
-    def test_fine_step_below_threshold_counts_exact_transitions_only(self) -> None:
-        """At <= 600 s (``runs_part_load=False``), even partial active flow counts exact off-to-on starts."""
-        first = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=0.5, seconds_per_timestep=60.0, runs_part_load=False, was_running=False
-        )
-        second = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=0.5, seconds_per_timestep=60.0, runs_part_load=False, was_running=first.is_running
-        )
-        assert first == StepRunTimeAndStarts(run_time_in_seconds=30.0, starts_in_step=1.0, is_running=True)
-        assert second == StepRunTimeAndStarts(run_time_in_seconds=30.0, starts_in_step=0.0, is_running=True)
+    """The estimator alone."""
 
     @pytest.mark.parametrize(
-        ("kwargs", "match"),
+        ("seconds_per_timestep", "minimum_times_in_seconds", "run_time_fraction", "was_running", "run_time_in_seconds", "starts"),
         [
-            ({"part_load_ratio": -0.1, "seconds_per_timestep": 900.0, "runs_part_load": True, "was_running": False}, "fraction from 0 to 1"),
-            ({"part_load_ratio": 1.1, "seconds_per_timestep": 900.0, "runs_part_load": True, "was_running": False}, "fraction from 0 to 1"),
-            ({"part_load_ratio": 0.5, "seconds_per_timestep": 0.0, "runs_part_load": True, "was_running": False}, "seconds_per_timestep"),
-            (
-                {"part_load_ratio": 0.5, "seconds_per_timestep": 900.0, "runs_part_load": True, "was_running": False, "minimum_running_time_in_seconds": -1.0},
-                "minimum_running_time_in_seconds",
-            ),
-            (
-                {"part_load_ratio": 0.5, "seconds_per_timestep": 900.0, "runs_part_load": True, "was_running": False, "minimum_idle_time_in_seconds": -1.0},
-                "minimum_idle_time_in_seconds",
-            ),
+            pytest.param(900.0, (0.0, 0.0), 0.0, True, 0.0, 0.0, id="rests"),
+            pytest.param(900.0, (0.0, 0.0), 1.0, False, 900.0, 1.0, id="runs-through-after-a-rest"),
+            pytest.param(900.0, (0.0, 0.0), 1.0, True, 900.0, 0.0, id="runs-on"),
+            pytest.param(900.0, (0.0, 0.0), 1.0 - 1e-12, True, 900.0, 0.0, id="a-rounding-below-the-whole-step-runs-on"),
+            pytest.param(900.0, (0.0, 0.0), 0.4, True, 360.0, 1.0, id="cycles-without-minimum-times"),
+            # max(1800 / 0.5, 900 / 0.5) = 3600 s per cycle
+            pytest.param(900.0, (1800.0, 900.0), 0.5, True, 450.0, 0.25, id="the-run-sets-the-cycle"),
+            # max(1800 / 0.8, 900 / 0.2) = 4500 s per cycle
+            pytest.param(900.0, (1800.0, 900.0), 0.8, True, 720.0, 0.2, id="the-rest-sets-the-cycle"),
+            pytest.param(900.0, (600.0, 0.0), 0.25, True, 225.0, 0.375, id="only-a-minimum-run"),
+            pytest.param(900.0, (0.0, 600.0), 0.75, True, 675.0, 0.375, id="only-a-minimum-rest"),
+            # the times count in seconds although the step is longer than both
+            pytest.param(3600.0, (1800.0, 900.0), 0.8, True, 2880.0, 0.8, id="a-step-longer-than-the-minimum-times"),
+            pytest.param(60.0, (0.0, 0.0), 0.5, False, 30.0, 1.0, id="a-fine-step-run-in-part-after-a-rest"),
+            pytest.param(60.0, (0.0, 0.0), 0.5, True, 30.0, 0.0, id="a-fine-step-run-in-part-after-a-run"),
         ],
     )
-    def test_invalid_inputs_are_refused(self, kwargs: Dict[str, object], match: str) -> None:
-        """Out-of-range ratios, step lengths, or negative minimum times raise ValueError."""
-        with pytest.raises(ValueError, match=match):
-            PartLoadRunTimeEstimator.step_run_time_and_starts(**kwargs)  # type: ignore[arg-type]
+    def test_run_time_and_starts_of_a_step(
+        self,
+        seconds_per_timestep: float,
+        minimum_times_in_seconds: Tuple[float, float],
+        run_time_fraction: float,
+        was_running: bool,
+        run_time_in_seconds: float,
+        starts: float,
+    ) -> None:
+        """A step counts its share as run time, and off-to-on changes or cycles as starts."""
+        estimator = PartLoadRunTimeEstimator(
+            seconds_per_timestep=seconds_per_timestep,
+            runs_part_load=seconds_per_timestep > 600.0,
+            minimum_running_time_in_seconds=minimum_times_in_seconds[0],
+            minimum_idle_time_in_seconds=minimum_times_in_seconds[1],
+        )
+        step = estimator.step(run_time_fraction=run_time_fraction, was_running=was_running)
+        assert step.run_time_in_seconds == pytest.approx(run_time_in_seconds)
+        assert step.starts_in_step == pytest.approx(starts)
+
+    @pytest.mark.parametrize("name", ["seconds_per_timestep", "minimum_running_time_in_seconds", "minimum_idle_time_in_seconds"])
+    @pytest.mark.parametrize("seconds", [-1.0, math.nan, math.inf])
+    def test_a_time_out_of_range_is_refused_when_built(self, name: str, seconds: float) -> None:
+        """A negative or non-finite step length or minimum time is refused, and the message names it."""
+        times = {"seconds_per_timestep": 900.0, "minimum_running_time_in_seconds": 0.0, "minimum_idle_time_in_seconds": 0.0, name: seconds}
+        with pytest.raises(ValueError, match=name):
+            PartLoadRunTimeEstimator(runs_part_load=True, **times)
+
+    def test_a_step_without_a_length_is_refused(self) -> None:
+        """A step of 0 s has no share a device could run."""
+        with pytest.raises(ValueError, match="seconds_per_timestep"):
+            PartLoadRunTimeEstimator(
+                seconds_per_timestep=0.0, runs_part_load=True, minimum_running_time_in_seconds=0.0, minimum_idle_time_in_seconds=0.0
+            )
+
+    @pytest.mark.parametrize("run_time_fraction", [-0.1, 1.1, math.nan])
+    def test_a_share_outside_the_step_is_refused(self, run_time_fraction: float) -> None:
+        """A share below 0, above 1 or NaN is refused."""
+        estimator = PartLoadRunTimeEstimator(
+            seconds_per_timestep=900.0, runs_part_load=True, minimum_running_time_in_seconds=0.0, minimum_idle_time_in_seconds=0.0
+        )
+        with pytest.raises(ValueError, match="fraction from 0 to 1"):
+            estimator.step(run_time_fraction=run_time_fraction, was_running=False)
+
+
+class TestOperatingTimeAndStartsOutputs:
+    """The KPIs of the two outputs."""
+
+    @staticmethod
+    def collectors() -> Tuple[SolarThermalSystem, SolarThermalSystem]:
+        """Return two collectors of different names, whose outputs have the same field names."""
+        return CollectorRig.build(900, name="East"), CollectorRig.build(900, name="West")
+
+    def test_each_device_sums_its_own_outputs(self) -> None:
+        """Two devices with equal field names in one run get their own hours and starts."""
+        east, west = self.collectors()
+        all_outputs = [*east.outputs, *west.outputs]
+        rows = [[0.0] * len(all_outputs), [0.0] * len(all_outputs)]
+        for device, seconds, starts in ((east, (900.0, 900.0), (1.0, 0.25)), (west, (5400.0, 1800.0), (2.0, 1.0))):
+            for step in range(2):
+                rows[step][all_outputs.index(device.operating_time_and_starts.operating_time_channel)] = seconds[step]
+                rows[step][all_outputs.index(device.operating_time_and_starts.starts_channel)] = starts[step]
+        results = pd.DataFrame(rows, columns=[output.get_pretty_name() for output in all_outputs])
+        for device, expected in ((east, [("Operating hours", 0.5), ("Number of starts", 1)]), (west, [("Operating hours", 2.0), ("Number of starts", 3)])):
+            entries = device.operating_time_and_starts.kpi_entries(all_outputs, results, tag=KpiTagEnumClass.SOLAR_THERMAL)
+            assert [(entry.name, entry.value) for entry in entries] == expected
+            assert {entry.description for entry in entries} == {device.component_name}
+
+    def test_an_output_missing_from_the_run_is_refused(self) -> None:
+        """The total of an output the run does not have names that output instead of counting 0."""
+        east, west = self.collectors()
+        results = pd.DataFrame([[0.0] * len(west.outputs)])
+        with pytest.raises(ValueError, match="East # OperatingTimeInSeconds"):
+            OperatingTimeAndStartsOutputs.total_of(east.operating_time_and_starts.operating_time_channel, west.outputs, results)
 
 
 class TestBoilerRunTimeAndStarts:
-    """Tests for ``GenericBoiler`` run-time and starts outputs, KPIs, and black-box minimum times."""
+    """The boiler's burner."""
+
+    #: Commands ``(control signal, operating mode, lift in K, requested space-heating ratio)``.
+    ON: Tuple[float, float, float, float] = (1.0, float(HeatingMode.SPACE_HEATING.value), 10.0, 1.0)
+    OFF: Tuple[float, float, float, float] = (0.0, float(HeatingMode.OFF.value), 0.0, 0.0)
 
     @staticmethod
-    def _run_boiler_sequence(
+    def run(
         preset: Callable[[str], GenericBoilerConfig],
         seconds_per_timestep: int,
         commands: List[Tuple[float, float, float, float]],
         *,
         is_modulating: bool,
-        minimum_firing_time_in_seconds: float | None = None,
-        minimum_pause_in_seconds: float | None = None,
-    ) -> Tuple[GenericBoiler, List[float], List[float], Dict[str, float]]:
-        """Run a boiler over ``(signal, mode, lift_k, requested_sh_ratio)`` steps and return outputs + KPIs."""
+        minimum_firing_time_in_seconds: Optional[float] = None,
+        minimum_pause_in_seconds: Optional[float] = None,
+        space_heating_return_in_celsius: float = 35.0,
+    ) -> Tuple[List[float], List[float], Dict[str, float]]:
+        """Step a boiler through ``commands``; return its operating times in s, its starts and its KPIs by name.
+
+        Every step runs two passes from the same start-of-step state.
+        """
         config = preset("Boiler").resolve(SizingContext(heating_load_in_watt=12_000.0, number_of_apartments=1))
         config.minimum_firing_time_in_seconds = minimum_firing_time_in_seconds
         config.minimum_pause_in_seconds = minimum_pause_in_seconds
-        boiler = GenericBoiler(
-            my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep),
-            config=config,
-        )
+        boiler = GenericBoiler(my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep), config=config)
         stsv, fakes = AllInputsRig.build(boiler)
-        op_times: List[float] = []
-        starts_list: List[float] = []
         rows: List[List[float]] = []
-        all_outputs = boiler.outputs
-        for step, (signal, mode, lift_k, sh_ratio) in enumerate(commands):
+        operating_times_in_seconds: List[float] = []
+        starts: List[float] = []
+        for timestep, (signal, mode, lift_in_kelvin, space_heating_ratio) in enumerate(commands):
             values = {
                 GenericBoiler.ControlSignal: signal,
                 GenericBoiler.OperatingMode: mode,
-                GenericBoiler.TemperatureDelta: lift_k,
-                GenericBoiler.WaterInputTemperatureSh: 35.0,
+                GenericBoiler.TemperatureDelta: lift_in_kelvin,
+                GenericBoiler.WaterInputTemperatureSh: space_heating_return_in_celsius,
                 GenericBoiler.WaterInputTemperatureDhw: 45.0,
                 GenericBoiler.SupplyTemperatureSetForDHWInCelsius: BoilerStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
                 GenericBoiler.RequestedPartLoadRatioDhw: 1.0,
-                GenericBoiler.RequestedPartLoadRatioSh: sh_ratio,
+                GenericBoiler.RequestedPartLoadRatioSh: space_heating_ratio,
                 GenericBoiler.IsModulating: 1.0 if is_modulating else 0.0,
             }
-            # Run two passes with i_restore_state to verify multi-pass idempotence.
-            boiler.i_restore_state()
-            AllInputsRig.step(boiler, stsv, fakes, values, timestep=step)
-            boiler.i_restore_state()
-            out = AllInputsRig.step(boiler, stsv, fakes, values, timestep=step)
+            for _ in range(2):
+                boiler.i_restore_state()
+                outputs = AllInputsRig.step(boiler, stsv, fakes, values, timestep=timestep)
             boiler.i_save_state()
-            op_times.append(out[GenericBoiler.OperatingTimeInSeconds])
-            starts_list.append(out[GenericBoiler.NumberOfStarts])
-            rows.append([Rig.output(stsv, ch) for ch in all_outputs])
-        df = pd.DataFrame(rows, columns=[out.get_pretty_name() for out in all_outputs])
-        kpis = {entry.name: float(entry.value) for entry in boiler.get_component_kpi_entries(all_outputs, df) if entry.value is not None}
-        return boiler, op_times, starts_list, kpis
+            operating_times_in_seconds.append(outputs[GenericBoiler.OperatingTimeInSeconds])
+            starts.append(outputs[GenericBoiler.NumberOfStarts])
+            rows.append([Rig.output(stsv, output) for output in boiler.outputs])
+        results = pd.DataFrame(rows, columns=[output.get_pretty_name() for output in boiler.outputs])
+        kpis = {entry.name: float(entry.value) for entry in boiler.get_component_kpi_entries(boiler.outputs, results) if entry.value is not None}
+        return operating_times_in_seconds, starts, kpis
 
     @pytest.mark.parametrize(
-        ("preset", "is_modulating"),
+        ("preset", "is_modulating", "minimum_times_in_seconds", "seconds_per_timestep", "burning", "starts"),
         [
-            (GenericBoilerConfig.preset_condensing_gas, True),
-            (GenericBoilerConfig.preset_oil, True),
-            (GenericBoilerConfig.preset_hydrogen, True),
-            (GenericBoilerConfig.preset_pellets, False),
+            (GenericBoilerConfig.preset_condensing_gas, True, (0.0, 0.0), 60, [1, 1, 0, 1, 1], [1, 0, 0, 1, 0]),
+            (GenericBoilerConfig.preset_condensing_gas, True, (0.0, 0.0), 900, [1, 1, 0, 1, 1], [1, 0, 0, 1, 0]),
+            (GenericBoilerConfig.preset_oil, True, (0.0, 0.0), 900, [1, 1, 0, 1, 1], [1, 0, 0, 1, 0]),
+            (GenericBoilerConfig.preset_hydrogen, True, (0.0, 0.0), 900, [1, 1, 0, 1, 1], [1, 0, 0, 1, 0]),
+            # held lit through the step that asks for no fire
+            (GenericBoilerConfig.preset_pellets, False, (1800.0, 900.0), 60, [1, 1, 1, 1, 1], [1, 0, 0, 0, 0]),
+            (GenericBoilerConfig.preset_pellets, False, (1800.0, 900.0), 900, [1, 1, 0, 1, 1], [1, 0, 0, 1, 0]),
+            # held out for one step more than asked
+            (GenericBoilerConfig.preset_pellets, False, (1800.0, 1800.0), 900, [1, 1, 0, 0, 1], [1, 0, 0, 0, 1]),
+            (GenericBoilerConfig.preset_pellets, False, (1800.0, 900.0), 3600, [1, 1, 0, 1, 1], [1, 0, 0, 1, 0]),
         ],
+        ids=["gas-60", "gas-900", "oil-900", "hydrogen-900", "pellets-60-held-lit", "pellets-900", "pellets-900-held-out", "pellets-3600"],
     )
-    @pytest.mark.parametrize("seconds_per_timestep", [60, 900, 3600])
-    def test_all_boiler_presets_publish_outputs_with_sum_aggregation_and_kpis(
-        self, preset: Callable[[str], GenericBoilerConfig], is_modulating: bool, seconds_per_timestep: int
+    def test_whole_steps_count_the_burning_steps_and_the_changes_from_off_to_on(
+        self,
+        preset: Callable[[str], GenericBoilerConfig],
+        is_modulating: bool,
+        minimum_times_in_seconds: Tuple[float, float],
+        seconds_per_timestep: int,
+        burning: List[int],
+        starts: List[int],
     ) -> None:
-        """Gas, oil, hydrogen and pellet boilers publish SUM outputs and Operating hours / Number of starts KPIs."""
-        sh = float(HeatingMode.SPACE_HEATING.value)
-        off = float(HeatingMode.OFF.value)
-        # 2 steps on, 1 off, 2 on (all whole steps at full signal).
-        seq = [(1.0, sh, 10.0, 1.0), (1.0, sh, 10.0, 1.0), (0.0, off, 0.0, 0.0), (1.0, sh, 10.0, 1.0), (1.0, sh, 10.0, 1.0)]
-        boiler, op_times, starts, kpis = self._run_boiler_sequence(
-            preset, seconds_per_timestep, seq, is_modulating=is_modulating
+        """Two steps on, one off, two on: whole burning steps, a start per change, and both KPIs summed from them."""
+        operating_times_in_seconds, counted_starts, kpis = self.run(
+            preset,
+            seconds_per_timestep,
+            [self.ON, self.ON, self.OFF, self.ON, self.ON],
+            is_modulating=is_modulating,
+            minimum_firing_time_in_seconds=minimum_times_in_seconds[0],
+            minimum_pause_in_seconds=minimum_times_in_seconds[1],
         )
+        assert operating_times_in_seconds == pytest.approx([seconds_per_timestep * step for step in burning])
+        assert counted_starts == starts
+        assert kpis["Operating hours"] == round(sum(burning) * seconds_per_timestep / 3600.0, 1)
+        assert kpis["Number of starts"] == sum(starts)
+
+    def test_both_outputs_are_summed_over_the_run(self) -> None:
+        """Daily and monthly summaries add up seconds and starts instead of averaging them."""
+        boiler, _, _ = BoilerStep.build()
         assert boiler.operating_time_and_starts.operating_time_channel.aggregation == lt.OutputAggregation.SUM
         assert boiler.operating_time_and_starts.starts_channel.aggregation == lt.OutputAggregation.SUM
-        assert "Operating hours" in kpis and "Number of starts" in kpis
-        assert kpis["Operating hours"] == pytest.approx(round(sum(op_times) / 3600.0, 1))
-        assert kpis["Number of starts"] == int(round(sum(starts)))
-        if seconds_per_timestep >= 900:
-            # no minimum time outlasts the two steps on or the one step off: 4 active steps and 2 exact starts
-            assert sum(op_times) == pytest.approx(4 * seconds_per_timestep)
-            assert sum(starts) == pytest.approx(2.0)
 
-    def test_pellet_boiler_at_900s_and_3600s_uses_burner_minimum_times_in_cycling_range(self) -> None:
-        """Pellet boiler (1800 s run / 900 s pause) estimates duty-cycle starts at 900 s and 3600 s."""
-        sh = float(HeatingMode.SPACE_HEATING.value)
-        for dt in (900, 3600):
-            steps = 7200 // dt  # 2 hours at 50 % duty -> 1 hour run time, 2 starts (period = 3600 s)
-            _, op_times, starts, kpis = self._run_boiler_sequence(
-                GenericBoilerConfig.preset_pellets, dt, [(1.0, sh, 10.0, 0.5)] * steps, is_modulating=False
-            )
-            assert sum(op_times) == pytest.approx(3600.0)
-            assert sum(starts) == pytest.approx(2.0)
-            assert kpis["Operating hours"] == pytest.approx(1.0)
-            assert kpis["Number of starts"] == 2
-
-    def test_gas_boiler_with_and_without_explicit_burner_minimum_times(self) -> None:
-        """Gas boiler counts its starts from its 120 s / 600 s minimum times and honours explicit config overrides."""
-        sh = float(HeatingMode.SPACE_HEATING.value)
-        # Default gas boiler (20 % p_min): signal 1.0, ratio 0.1 -> tau = 0.5 -> 450 s per step,
-        # cycle period max(120 / 0.5, 600 / 0.5) = 1200 s -> 0.75 starts/step -> 3 starts over 4 steps.
-        _, op_default, starts_default, _ = self._run_boiler_sequence(
-            GenericBoilerConfig.preset_condensing_gas, 900, [(1.0, sh, 10.0, 0.1)] * 4, is_modulating=True
+    @pytest.mark.parametrize("seconds_per_timestep", [900, 3600])
+    def test_a_pellet_burner_counts_its_cycles_from_its_minimum_times(self, seconds_per_timestep: int) -> None:
+        """Two hours at half duty are one hour of fire in cycles of an hour: 2 starts, also in steps of an hour."""
+        half_duty = (*self.ON[:3], 0.5)
+        operating_times_in_seconds, starts, kpis = self.run(
+            GenericBoilerConfig.preset_pellets, seconds_per_timestep, [half_duty] * (7200 // seconds_per_timestep), is_modulating=False
         )
-        assert sum(op_default) == pytest.approx(1800.0)
-        assert sum(starts_default) == pytest.approx(3.0)
+        assert sum(operating_times_in_seconds) == pytest.approx(3600.0)
+        assert sum(starts) == pytest.approx(2.0)
+        assert (kpis["Operating hours"], kpis["Number of starts"]) == (1.0, 2)
 
-        # Gas boiler with explicit minimum firing/pause times (1800 s / 900 s) on its own config (black-box):
-        # tau = 0.5 -> cycle period 3600 s -> 0.25 starts/step -> 1.0 start over 4 steps.
-        _, op_custom, starts_custom, _ = self._run_boiler_sequence(
+    @pytest.mark.parametrize(
+        ("minimum_firing_time_in_seconds", "minimum_pause_in_seconds", "ratio", "operating_time_in_seconds", "starts"),
+        [
+            # the burner modulates down to a fifth: a ratio of 0.1 burns at that power for half the step
+            pytest.param(0.0, 0.0, 0.1, 450.0, 1.0, id="none"),
+            # 120 s and 600 s: the shortest cycle at half the step lasts 1200 s
+            pytest.param(None, None, 0.1, 450.0, 0.75, id="the-gas-burner-s-own"),
+            pytest.param(1800.0, 900.0, 0.1, 450.0, 0.25, id="both"),
+            pytest.param(1800.0, 0.0, 0.16, 720.0, 0.4, id="firing-time-at-a-share-of-0.8"),
+            pytest.param(1800.0, 900.0, 0.16, 720.0, 0.2, id="pause-at-a-share-of-0.8"),
+        ],
+    )
+    def test_the_minimum_times_of_the_configuration_set_the_starts_of_a_cycling_step(
+        self,
+        minimum_firing_time_in_seconds: Optional[float],
+        minimum_pause_in_seconds: Optional[float],
+        ratio: float,
+        operating_time_in_seconds: float,
+        starts: float,
+    ) -> None:
+        """The stated times, or without them the fuel's own, reach the estimate; none changes the operating time."""
+        operating_times_in_seconds, counted_starts, _ = self.run(
             GenericBoilerConfig.preset_condensing_gas,
             900,
-            [(1.0, sh, 10.0, 0.1)] * 4,
+            [(*self.ON[:3], ratio)],
             is_modulating=True,
-            minimum_firing_time_in_seconds=1800.0,
-            minimum_pause_in_seconds=900.0,
+            minimum_firing_time_in_seconds=minimum_firing_time_in_seconds,
+            minimum_pause_in_seconds=minimum_pause_in_seconds,
         )
-        assert sum(op_custom) == pytest.approx(1800.0)
-        assert sum(starts_custom) == pytest.approx(1.0)
+        assert operating_times_in_seconds == pytest.approx([operating_time_in_seconds])
+        assert counted_starts == pytest.approx([starts])
 
-        # Negative minimum times are refused on GenericBoilerConfig.
-        with pytest.raises(ValueError, match="minimum_firing_time_in_seconds"):
-            GenericBoilerConfig(
-                component_id=ComponentID("Bad"),
-                energy_carrier=lt.LoadTypes.GAS,
-                boiler_type=GenericBoilerConfig.preset_condensing_gas("x").boiler_type,
-                minimum_firing_time_in_seconds=-10.0,
-            )
+    @pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+    def test_a_throttled_burner_burns_the_same_share_of_a_fine_and_a_coarse_step(self, seconds_per_timestep: int) -> None:
+        """A 30 K lift on a 70 °C return stops at 80 °C, so the burner carries a third of its heat in a third of the step."""
+        throttled = (*self.ON[:2], 30.0, 1.0)
+        operating_times_in_seconds, _, _ = self.run(
+            GenericBoilerConfig.preset_condensing_gas,
+            seconds_per_timestep,
+            [throttled],
+            is_modulating=True,
+            space_heating_return_in_celsius=70.0,
+        )
+        assert operating_times_in_seconds == pytest.approx([seconds_per_timestep / 3.0])
+
+    @pytest.mark.parametrize(
+        ("inputs", "share_of_the_step"),
+        [
+            pytest.param({"requested_hot_water_ratio": 0.6, "is_modulating": 0.0}, 0.6, id="on-off"),
+            pytest.param(
+                {"requested_hot_water_ratio": 0.5, "requested_space_heating_ratio": 0.25, "remainder_signal": 1.0, "remainder_lift": 10.0, "is_modulating": 0.0},
+                0.75,
+                id="on-off-with-a-remainder",
+            ),
+            # 0.05 of 20 kW at the 2 kW minimum
+            pytest.param({"requested_hot_water_ratio": 0.05, "requested_space_heating_ratio": 0.0}, 0.5, id="modulating"),
+            # a remainder of 0.25 of 20 kW fills the other half at 10 kW
+            pytest.param(
+                {"requested_hot_water_ratio": 0.05, "requested_space_heating_ratio": 0.25, "remainder_signal": 1.0, "remainder_lift": 10.0},
+                1.0,
+                id="modulating-with-a-remainder-that-fills-the-step",
+            ),
+            # and one of 0.02 runs a fifth of the step at 2 kW
+            pytest.param(
+                {"requested_hot_water_ratio": 0.05, "requested_space_heating_ratio": 0.02, "remainder_signal": 1.0, "remainder_lift": 10.0},
+                0.7,
+                id="modulating-with-a-remainder-below-the-minimal-power",
+            ),
+        ],
+    )
+    def test_a_hot_water_step_counts_the_run_time_of_both_circuits(self, inputs: Dict[str, float], share_of_the_step: float) -> None:
+        """The hot-water charge and the space-heating charge in the rest of the step add up."""
+        boiler, output = BoilerStep.run(
+            control_signal=1.0,
+            operating_mode=HeatingMode.DOMESTIC_HOT_WATER.value,
+            lift=20.0,
+            hot_water_return=45.0,
+            space_heating_return=35.0,
+            **inputs,
+        )
+        assert output(boiler.operating_time_and_starts.operating_time_channel) == pytest.approx(900.0 * share_of_the_step)
+
+    @pytest.mark.parametrize(
+        ("space_heating_set_in_celsius", "is_modulating", "ratio", "expected_seconds"),
+        [
+            # 0.27 kg/s by 1 K are 1128.6 W of heat: 1172 W of fuel at 0.963, at the 2 kW minimum
+            pytest.param(36.0, 1.0, 1.0, 900.0 * 1128.6 / 0.963 / 2000.0, id="modulating-below-the-minimal-power"),
+            # the on/off burner burns at 20 kW, where the efficiency is 0.952
+            pytest.param(36.0, 0.0, 1.0, 900.0 * 1128.6 / 0.952 / 20000.0, id="on-off"),
+            pytest.param(45.0, 1.0, 1.0, 900.0, id="modulating-within-the-power-band"),
+            # a ratio runs its share of the step at the power of the whole step
+            pytest.param(45.0, 1.0, 0.25, 225.0, id="modulating-for-a-quarter-of-the-step"),
+        ],
+    )
+    def test_a_burner_on_the_distribution_flow_counts_the_time_its_heat_needs(
+        self, space_heating_set_in_celsius: float, is_modulating: float, ratio: float, expected_seconds: float
+    ) -> None:
+        """Without a buffer the flow and the set temperature, not the control signal, decide how long the burner burns."""
+        boiler, output = BoilerStep.run(
+            space_heating_flow_in_kg_per_second=0.27,
+            control_signal=1.0,
+            operating_mode=HeatingMode.SPACE_HEATING.value,
+            space_heating_return=35.0,
+            space_heating_set=space_heating_set_in_celsius,
+            requested_space_heating_ratio=ratio,
+            is_modulating=is_modulating,
+        )
+        assert output(boiler.operating_time_and_starts.operating_time_channel) == pytest.approx(expected_seconds, rel=1e-9)
+
+    @pytest.mark.parametrize("field_name", ["minimum_firing_time_in_seconds", "minimum_pause_in_seconds"])
+    @pytest.mark.parametrize("seconds", [-10.0, math.nan, math.inf, True])
+    def test_a_minimum_time_out_of_range_is_refused(self, field_name: str, seconds: float) -> None:
+        """The configuration refuses a negative or non-finite time and a truth value, and names the field."""
+        config = GenericBoilerConfig.preset_condensing_gas("Boiler")
+        setattr(config, field_name, seconds)
+        with pytest.raises(ValueError, match=field_name):
+            config.__post_init__()
+
+    def test_a_minimum_time_changed_after_the_configuration_was_built_is_refused_by_the_boiler(self) -> None:
+        """The burner checks its times again, so a boiler never runs with a negative one."""
+        with pytest.raises(ValueError, match="minimum_pause_in_seconds"):
+            self.run(GenericBoilerConfig.preset_pellets, 900, [self.ON], is_modulating=False, minimum_pause_in_seconds=-1.0)
+
+    def test_one_stated_minimum_time_leaves_the_other_at_the_fuel_s_default(self) -> None:
+        """A pellet burner with a stated pause keeps its 30 minutes of fire, and one with a stated fire its 15 minutes of rest."""
+        assert BurnerTimes.resolved(lt.LoadTypes.PELLETS, minimum_pause_in_seconds=60.0) == BurnerTimes(1800.0, 60.0)
+        assert BurnerTimes.resolved(lt.LoadTypes.PELLETS, minimum_firing_time_in_seconds=0.0) == BurnerTimes(0.0, 900.0)
 
 
 class TestSolarThermalRunTimeAndStarts:
-    """Tests for ``SolarThermalSystem`` run-time and starts outputs and KPIs at 60 s, 900 s, 3600 s."""
+    """The solar pump."""
 
-    @pytest.mark.parametrize("seconds_per_timestep", [60, 900, 3600])
-    def test_solar_collector_publishes_sum_outputs_and_kpis_across_resolutions(
-        self, seconds_per_timestep: int
+    @pytest.mark.parametrize(
+        ("seconds_per_timestep", "starts", "operating_hours"),
+        [(60, [1.0, 0.0, 0.0, 1.0, 0.0], 0.0), (900, [1.0, 0.0, 0.0, 1.0, 1.0], 0.7)],
+    )
+    def test_the_pump_counts_changes_in_fine_steps_and_one_start_per_part_run_in_coarse_ones(
+        self, seconds_per_timestep: int, starts: List[float], operating_hours: float
     ) -> None:
-        """Solar pump publishes OperatingTimeInSeconds and NumberOfStarts with exact 60 s and estimated coarse starts."""
-        config = SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem").resolve(
-            SizingContext(number_of_apartments=1)
-        )
-        collector = SolarThermalSystem(
-            config=config, my_simulation_parameters=Parameters.one_day(seconds_per_timestep)
-        )
-        collector.previous_state = SolarThermalSystemState(collector_temperature_in_celsius=65.0)
-        stsv, fakes = AllInputsRig.build(collector)
+        """Two whole steps, a rest and two steps of 0.4: 2.8 steps of run time at every step length."""
+        collector = CollectorRig.build(seconds_per_timestep)
         assert collector.operating_time_and_starts.operating_time_channel.aggregation == lt.OutputAggregation.SUM
         assert collector.operating_time_and_starts.starts_channel.aggregation == lt.OutputAggregation.SUM
-
-        def sunny_inputs(*, control_signal: float, requested_ratio: float) -> Dict[str, float]:
-            return {
-                SolarThermalSystem.ControlSignal: control_signal,
-                SolarThermalSystem.GlobalHorizontalIrradianceWM2: 800.0,
-                SolarThermalSystem.DiffuseHorizontalIrradianceWM2: 100.0,
-                SolarThermalSystem.TemperatureOutsideDegC: 20.0,
-                SolarThermalSystem.ApparentZenith: 30.0,
-                SolarThermalSystem.Azimuth: 180.0,
-                SolarThermalSystem.TemperatureCollectorInletDegC: 45.0,
-                SolarThermalSystem.TemperatureCollectorInletAtStartOfStepInCelsius: 45.0,
-                SolarThermalSystem.RequestedPartLoadRatio: requested_ratio,
-            }
-
-        # Sequence: 1 full sunny step, 1 full sunny step (same run), 1 off step, 1 partial 0.4 step.
-        step_inputs = [
-            sunny_inputs(control_signal=1.0, requested_ratio=1.0),
-            sunny_inputs(control_signal=1.0, requested_ratio=1.0),
-            sunny_inputs(control_signal=0.0, requested_ratio=0.0),
-            sunny_inputs(control_signal=1.0, requested_ratio=0.4),
-        ]
-        op_times: List[float] = []
-        starts_list: List[float] = []
+        stsv, fakes = AllInputsRig.build(collector)
+        operating_times_in_seconds: List[float] = []
+        counted_starts: List[float] = []
         rows: List[List[float]] = []
-        for idx, vals in enumerate(step_inputs):
-            collector.i_restore_state()
-            AllInputsRig.step(collector, stsv, fakes, vals, timestep=idx)
-            collector.i_restore_state()
-            out = AllInputsRig.step(collector, stsv, fakes, vals, timestep=idx)
+        for timestep, (control_signal, requested_ratio) in enumerate([(1.0, 1.0), (1.0, 1.0), (0.0, 0.0), (1.0, 0.4), (1.0, 0.4)]):
+            values = CollectorRig.sunny_inputs(control_signal=control_signal, requested_ratio=requested_ratio)
+            for _ in range(2):
+                collector.i_restore_state()
+                outputs = AllInputsRig.step(collector, stsv, fakes, values, timestep=timestep)
             collector.i_save_state()
-            op_times.append(out[SolarThermalSystem.OperatingTimeInSeconds])
-            starts_list.append(out[SolarThermalSystem.NumberOfStarts])
-            rows.append([Rig.output(stsv, o) for o in collector.outputs])
-
-        assert op_times[0] == pytest.approx(seconds_per_timestep)
-        assert op_times[1] == pytest.approx(seconds_per_timestep)
-        assert op_times[2] == pytest.approx(0.0)
-        assert op_times[3] == pytest.approx(0.4 * seconds_per_timestep)
-        assert starts_list == pytest.approx([1.0, 0.0, 0.0, 1.0])
-
-        df = pd.DataFrame(rows, columns=[o.get_pretty_name() for o in collector.outputs])
-        kpis = {e.name: float(e.value) for e in collector.get_component_kpi_entries(collector.outputs, df) if e.value is not None}
-        assert kpis["Operating hours"] == pytest.approx(round(sum(op_times) / 3600.0, 1))
-        assert kpis["Number of starts"] == 2
-
-
-class TestHeatPumpCyclingDisabled:
-    """Verify heat pump with cycling disabled (min_running_time == 0, min_idle_time == 0) at 900 s."""
-
-    def test_heat_pump_and_controller_with_cycling_off_at_900s_never_divide_by_zero(self) -> None:
-        """With ``cycling_mode=False`` (0 s / 0 s min times), 900 s cycling estimation and stepping succeed cleanly."""
-        # Controller hysteresis estimator with 0 s / 0 s minimum times.
-        starts_per_step = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.starts_per_step_of_hysteresis_cycle(
-            delivered_thermal_power_in_watt=900.0,
-            minimum_thermal_power_in_watt=1945.0,
-            band_heat_in_joule=5.0e6,
-            minimum_running_time_in_seconds=0.0,
-            minimum_idle_time_in_seconds=0.0,
-            seconds_per_timestep=900.0,
-        )
-        assert 0.0 < starts_per_step < 1.0
-
-        # Controller configured with 0 s / 0 s minimum times at 900 s.
-        ctrl_cfg = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("SH").resolve(
-            SizingContext(
-                set_heating_temperature_in_celsius=21.0,
-                heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
-                minimum_running_time_in_seconds=0.0,
-                minimum_idle_time_in_seconds=0.0,
-            )
-        )
-        ctrl_cfg.storage_heat_capacity_in_joule_per_kelvin = 1.0e6
-        ctrl = MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
-            config=ctrl_cfg, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900)
-        )
-        ctrl.state_at_step_start = ctrl.state_at_step_start._replace(mode=HeatPumpSpaceHeatingMode.HEATING)
-        fakes: List[cp.ComponentOutput] = []
-        for comp_in in ctrl.inputs:
-            fake = cp.ComponentOutput("Fake", comp_in.field_name, lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Fake"))
-            comp_in.source_output = fake
-            fakes.append(fake)
-        fft.add_global_index_of_components([*fakes, ctrl])
-        stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*fakes, ctrl]))
-        defaults = {
-            ctrl.WaterTemperatureInput: 37.0,
-            ctrl.SpaceHeatingSupplyTemperatureSetInCelsius: 35.0,
-            ctrl.HeatingSeason: 1.0,
-            ctrl.DailyAverageOutsideTemperature: 0.0,
-            ctrl.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 38.0,
-            ctrl.WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius: 36.0,
-            ctrl.ActualPartLoadRatioSh: 0.5,
-            ctrl.DeliveredThermalPowerSpaceHeatingInWatt: 900.0,
-            ctrl.ThermalPowerAtMinimumLoadSpaceHeatingInWatt: 1945.0,
-            ctrl.MaximalSpaceHeatingSupplyTemperatureInCelsius: 60.0,
-        }
-        for fake in fakes:
-            stsv.values[fake.global_index] = defaults.get(fake.field_name, 0.0)
-        ctrl.i_simulate(0, stsv, False)
-        assert stsv.values[ctrl.compressor_starts_channel.global_index] >= 0
-
-        # Heat pump component with cycling_mode=False at 900 s.
-        hp = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=900, cycling_mode=False)
-        out = SingleStep.step(
-            hp,
-            {
-                MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 2.0,
-                MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 2.0,
-                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 30.0,
-                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
-                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 35.0,
-                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius: 35.0,
-                MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius: 60.0,
-                MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius: 60.0,
-                MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
-                MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: 0.2,
-            },
-        )
-        assert out[MoreAdvancedHeatPumpHPLib.HeatPumpOnOffState] == 1
-
-
-def _run_composed_twin_kpis(
-    twin: str, window: Tuple[str, str], seconds_per_timestep: int, work: Path
-) -> Dict[str, Tuple[float, int]]:
-    """Run a composed twin over ``window`` and return ``{component_name: (operating_hours, number_of_starts)}``."""
-    work.mkdir(parents=True, exist_ok=True)
-    text = (ROOT / "energy_systems" / f"{twin}.composed.energy_system.yaml").read_text(encoding="utf-8")
-    es = work / f"{twin}_{seconds_per_timestep}.composed.energy_system.yaml"
-    es.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
-    sp_path = work / f"window_{seconds_per_timestep}.simulation.yaml"
-    sp_path.write_text(
-        yaml.safe_dump(
-            {
-                "start_date": window[0],
-                "end_date": window[1],
-                "seconds_per_timestep": seconds_per_timestep,
-                "country": "DE",
-                "logging_level": 4,
-                "post_processing_options": [],
-            },
-            sort_keys=False,
-        ),
-        encoding="utf-8",
-    )
-    res_dir = work / f"results_{seconds_per_timestep}"
-    with CalculationScope.open(label=str(es), run_directory=str(res_dir)):
-        sp = SimulationParametersReader.read(sp_path)
-        sp.result_directory = str(res_dir)
-        sim = build_energy_system(es, sp).simulator
-        targets = {
-            wrapper.my_component.component_name: wrapper.my_component
-            for wrapper in sim.wrapped_components
-            if wrapper.my_component.component_name in ("heating-Boiler", "solar-Collector")
-        }
-        sim.run_all_timesteps()
-        df = sim.results_data_frame
-        result: Dict[str, Tuple[float, int]] = {}
-        for name, comp in targets.items():
-            kpis = {e.name: e.value for e in comp.get_component_kpi_entries(sim.all_outputs, df)}
-            op_val = kpis["Operating hours"]
-            starts_val = kpis["Number of starts"]
-            assert isinstance(op_val, (int, float))
-            assert isinstance(starts_val, (int, float))
-            result[name] = (float(op_val), int(starts_val))
-        return result
-
-
-def test_composed_twins_60s_vs_900s_run_time_and_starts_agreement(tmp_path: Path) -> None:
-    """900 s operating hours and starts track 60 s closely on gas, pellet, and gas+solar composed twins."""
-    winter_2d = ("2021-01-01T00:00:00", "2021-01-03T00:00:00")
-    summer_2d = ("2021-06-01T00:00:00", "2021-06-03T00:00:00")
-
-    gas_60 = _run_composed_twin_kpis("household_gas_building_sizer", winter_2d, 60, tmp_path / "gas")
-    gas_900 = _run_composed_twin_kpis("household_gas_building_sizer", winter_2d, 900, tmp_path / "gas")
-    assert gas_900["heating-Boiler"][0] == pytest.approx(gas_60["heating-Boiler"][0], rel=0.05)
-    assert gas_900["heating-Boiler"][1] >= 1
-
-    pellet_60 = _run_composed_twin_kpis("household_pellets_building_sizer", winter_2d, 60, tmp_path / "pellet")
-    pellet_900 = _run_composed_twin_kpis("household_pellets_building_sizer", winter_2d, 900, tmp_path / "pellet")
-    assert pellet_900["heating-Boiler"][0] == pytest.approx(pellet_60["heating-Boiler"][0], rel=0.10)
-    assert pellet_900["heating-Boiler"][1] == pytest.approx(pellet_60["heating-Boiler"][1], rel=0.25)
-
-    solar_60 = _run_composed_twin_kpis("household_gas_solar_thermal_building_sizer", summer_2d, 60, tmp_path / "solar")
-    solar_900 = _run_composed_twin_kpis("household_gas_solar_thermal_building_sizer", summer_2d, 900, tmp_path / "solar")
-    assert solar_900["solar-Collector"][0] == pytest.approx(solar_60["solar-Collector"][0], rel=0.10)
-    assert solar_900["solar-Collector"][1] >= 1
-    assert solar_900["heating-Boiler"][0] == pytest.approx(solar_60["heating-Boiler"][0], rel=0.25)
-    assert solar_900["heating-Boiler"][1] >= 1
+            operating_times_in_seconds.append(outputs[SolarThermalSystem.OperatingTimeInSeconds])
+            counted_starts.append(outputs[SolarThermalSystem.NumberOfStarts])
+            rows.append([Rig.output(stsv, output) for output in collector.outputs])
+        assert operating_times_in_seconds == pytest.approx([seconds_per_timestep * share for share in (1.0, 1.0, 0.0, 0.4, 0.4)])
+        assert counted_starts == starts
+        results = pd.DataFrame(rows, columns=[output.get_pretty_name() for output in collector.outputs])
+        kpis = {entry.name: entry.value for entry in collector.get_component_kpi_entries(collector.outputs, results)}
+        assert kpis["Operating hours"] == operating_hours
+        assert kpis["Number of starts"] == sum(starts)

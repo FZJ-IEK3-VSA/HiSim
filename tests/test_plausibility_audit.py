@@ -245,7 +245,7 @@ class CleanHouse:
             facts = replace(facts, investment_cost_override_in_euro=price, override_source="a test")
         inputs = EvaluationInputs(simulation_year=2026, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts(House.HEAT_PUMP, facts)])
         inputs.subsidy_context.building.construction_year = 1980
-        inputs.subsidy_context.building.heated_floor_area_in_m2 = 120.0
+        inputs.subsidy_context.building.heated_floor_area_in_m2 = 120.0.0
         return inputs
 
     @staticmethod
@@ -409,7 +409,7 @@ class Faults:
             Fault(Checks.STARTS, cls.kpi("Number of heat pump starts", pump, 3500.0)),
             Fault(Checks.UNIT_PRICE, cls.price(500.0)),
             Fault(Checks.MAINTENANCE_RATE, cls.maintenance),
-            Fault(Checks.LIFECYCLE_REPORT_CHECKS, cls.implausible_heat_cost),
+            Fault(Checks.LIFECYCLE_REPORT_CHECKS, cls.implausible_cost_per_floor_area),
             Fault(Checks.SUBSIDY_CONTEXT, cls.no_construction_year),
         ]
 
@@ -421,10 +421,10 @@ class Faults:
         house.set_column(House.HEAT_PUMP, "ElectricalInputPowerHeatingRod", np.where(charges, 500.0, 0.0))
 
     @staticmethod
-    def implausible_heat_cost(house: House) -> None:
-        """State a heat demand of 1 kWh a year, so that a kWh of heat costs thousands of euros."""
+    def implausible_cost_per_floor_area(house: House) -> None:
+        """State a heated floor area of 1 m², so that a square metre costs far more a year than a house does."""
         assert house.economics is not None
-        house.economics.annual_heat_demand_in_kwh = 1.0
+        house.economics.heated_floor_area_in_m2 = 1.0
 
 
 @pytest.mark.base

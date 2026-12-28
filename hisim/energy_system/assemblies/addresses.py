@@ -169,12 +169,12 @@ def member_units(
         ValuePlaceholder.PARAMETER: selection.resolved,
         ValuePlaceholder.DERIVED: {
             DerivedPlaceholder.INSTANCE_INDEX.value: instance_index,
-            DerivedPlaceholder.INSTANCE_KEY.value: step.import_key if step.instance is None else step.instance,
+            DerivedPlaceholder.INSTANCE_KEY.value: step.parts[-1],
         },
     }
     units: List[Unit] = []
     refusals: List[ImportRefusal] = []
-    reference = step.import_key if step.instance is None else f"{step.import_key}.{step.instance}"
+    reference = ".".join(step.parts)
     for name, template in selection.members.items():
         location = f"{assembly.label}: {'.'.join(template.source_path)}"
         entry = template.entry
@@ -247,13 +247,13 @@ def config_overrides(
 ) -> Dict[str, Any]:
     """A member's config block with its placeholders replaced, a field that is one written only as an override.
 
-    A top-level field written ``{$param: …}`` or ``{$derived: …}`` gets no line when the value is ``AUTO`` or
-    ``none`` — the field stays with the preset or its law — or the one the member's preset already gives the field (a
-    member without a preset or constructor: the field's default). For example, ``source_weight: {$derived:
-    instance_index}`` beside a preset with the weight 1 is written for the second instance and not for the first. A member
-    configured by a named constructor has no origin before its arguments are decoded, so its fed fields are written
-    whenever they carry a value. Placeholders deeper in a field are replaced and the field is written, as is every
-    field without one.
+    A top-level field written ``{$param: …}`` gets no line when the parameter is ``AUTO`` or ``none``: the field stays
+    with the preset or its law. A derived value is always stated, so an instance named ``AUTO`` keeps its key. Neither
+    kind gets a line for the value the member's preset already gives the field (a member without a preset or constructor:
+    the field's default). For example, ``source_weight: {$derived: instance_index}`` beside a preset with the weight 1 is
+    written for the second instance and not for the first. A member configured by a named constructor has no origin before
+    its arguments are decoded, so its fed fields are written whenever they carry a value. Placeholders deeper in a field
+    are replaced and the field is written, as is every field without one.
     When the import states an ``installation_year``, it is the one source of the year: it is
     written under the same rule to a member whose config class declares an ``installation_year``
     field, and it is authoritative over an ``installation_year`` the member states itself in its
@@ -276,10 +276,11 @@ def config_overrides(
     config: Dict[str, Any] = {}
     for key, written in entry.config.items():
         value = ValuePlaceholder.substitute(written, values)
-        if ValuePlaceholder.read(written) is None:
+        placeholder = ValuePlaceholder.read(written)
+        if placeholder is None:
             config[key] = value
             continue
-        if not ParameterChecks.carries_value(value):
+        if placeholder.key == ValuePlaceholder.PARAMETER and not ParameterChecks.carries_value(value):
             continue
         if entry.constructor is None:
             if origin is None:

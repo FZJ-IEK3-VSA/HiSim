@@ -483,11 +483,14 @@ circuit end, carrier provider or consumer, fact provider, observed component and
 
 **Not in v1** (owner, 2026-10-06, D26): nesting (inner `imports`, `from:` re-exports, `internal:`
 ports), `order:` paths and `order:` on an instance or an assembly member, presets inside
-assemblies, `$switch`/`$fact` (`$param` and `$derived` are the value placeholders; `$derived` supports `instance_index` and `instance_key`),
+assemblies, `$switch`/`$fact` (the value placeholders are `$param` and `$derived`, see below),
 `at_most_one_of`/`requires`, fact exports and the scoped-provider rule, `priorities`, `actuates` and
 `feed:`/`required:` on selectors. Each is refused by name (`EF-73`): assemblies are flat, which the
 first real assemblies need, and a cut feature returns as its own change when a real assembly needs
-it. The spec is `roadmap/declarative_energy_systems/assemblies_spec.md` (§13.1). The tests run on the
+it. A member's `config` and `constructor` may hold `{$param: <parameter>}` and `{$derived: <name>}`: `instance_index` is
+the position of the instance in its import, counted from 1 in the order the file writes the instances, and
+`instance_key` its key. Anywhere else they are refused (`EF-70`); only a `preset` may be a `$param` too.
+The spec is `roadmap/declarative_energy_systems/assemblies_spec.md` (§13.1). The tests run on the
 real library; the mock library, `tests/assemblies/mock_assemblies/library/`, keeps only the shapes the
 real one cannot show (§9.3).
 

@@ -34,7 +34,7 @@ from hisim.energy_system.assemblies.model import (
 )
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.entries import EntryReader
-from hisim.energy_system.imports_model import ParameterReference, Port
+from hisim.energy_system.imports_model import Port, ValuePlaceholder
 from hisim.energy_system.imports_reader import CutConstructs, ImportsReader
 from hisim.energy_system.names import NameRules
 from hisim.energy_system.source_lines import LineIndex
@@ -72,6 +72,7 @@ class AssemblyReader:
             raise ImportsReader.shape_error(
                 f"{origin}.kind", f"an assembly file says 'kind: {AssemblyFile.KIND}', not {document.get('kind')!r}."
             )
+        ImportsReader.check_placeholders(document, origin, allowed=cls.takes_placeholder)
         return AssemblyFile(
             name=RawDocument.string(document.get("name"), f"{origin}.name", required=True) or "",
             description=RawDocument.string(document.get("description"), f"{origin}.description", required=False),
@@ -82,6 +83,31 @@ class AssemblyReader:
             ports=cls.interface(document.get("interface"), f"{origin}.interface"),
             tests=cls.tests(document.get("tests"), f"{origin}.tests") if "tests" in document else None,
         )
+
+    @staticmethod
+    def takes_placeholder(placeholder: ValuePlaceholder) -> bool:
+        """Return whether an assembly file may write a placeholder where it stands.
+
+        A value inside a member's ``config`` or of an argument of its ``constructor`` may be one, for a member under
+        ``components`` as for one of a variant's option; the ``preset`` may be a parameter. The ``config`` or the
+        arguments as a whole may not. For example, ``components.Car.config.source_weight`` may, and
+        ``parameters.power.default`` may not.
+
+        Args:
+            placeholder: The placeholder with its key path in the file.
+
+        Returns:
+            Whether the expansion replaces a placeholder there.
+        """
+        path = placeholder.path
+        if path[:1] == ("variants",) and path[2:3] == ("options",):
+            path = path[4:]
+        if path[:1] != ("components",):
+            return False
+        block, below = path[2:3], len(path[3:])
+        if block == ("preset",):
+            return below == 0 and placeholder.key == ValuePlaceholder.PARAMETER
+        return (block == ("config",) and below >= 1) or (block == ("constructor",) and below >= 2)
 
     @classmethod
     def parameters(cls, raw: Any, location: str) -> Dict[str, ParameterDeclaration]:
@@ -175,15 +201,13 @@ class AssemblyReader:
             member_location = f"{location}.{name}"
             body = dict(RawDocument.mapping(value, member_location))
             display = RawDocument.string(body.pop("display", None), f"{member_location}.display", required=False)
-            preset_parameter = ParameterReference.name_of(body.get("preset"))
-            if preset_parameter is not None:
+            preset = ValuePlaceholder.read(body.get("preset"))
+            if preset is not None:
                 body.pop("preset")
-            for key in ("config", "constructor"):
-                CutConstructs.refuse_values(body.get(key), f"{member_location}.{key}")
             entry = EntryReader.entry(name, body, member_location, placeholders=True)
             members[name] = MemberTemplate(
                 entry=entry,
-                preset_parameter=preset_parameter,
+                preset_parameter=preset.name if preset is not None else None,
                 display=display,
                 source_path=source_path + (name,),
             )

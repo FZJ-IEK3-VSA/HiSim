@@ -5,22 +5,20 @@ so a run with it closes without a fuel meter, alone and beside an electric car w
 """
 
 import json
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Set, Tuple
 
 import pandas as pd
 import pytest
-from dataclasses_json import dataclass_json
 from pylpg.lpgdata import ChargingStationSets
 
-from hisim import component as cp, loadtypes as lt
+from hisim import loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.components.advanced_ev_battery_bslib import CarBattery, CarBatteryConfig
 from hisim.components.controller_l1_generic_ev_charge import ChargingStationConfig, L1Controller
 from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
 from hisim.components.generic_car import Car, CarConfig
-from hisim.config import ComponentID, ConfigBase, DisplayConfig
+from hisim.config import ComponentID
 from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.postprocessing.energy_balance.figure.graph import Flow, FlowKind
@@ -29,55 +27,7 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests.test_energy_balance_cooling_subsystem import summed_flows
-from tests.test_energy_balance_mobility_sankey import DrivingStub, DrivingStubConfig, node_residuals
-
-
-@dataclass_json
-@dataclass
-class _HeatedRoomStubConfig(ConfigBase):
-    """Minimal configuration for the room a car battery may heat."""
-
-    MAIN_CLASS = "tests.test_diesel_car_ports._HeatedRoomStub"
-
-    component_id: ComponentID
-
-
-class _HeatedRoomStub(cp.PhysicsComponent):
-    """Stands for the building: it takes the car battery's heat to the heated zone and loses it at once."""
-
-    def __init__(self, my_simulation_parameters: SimulationParameters, config: _HeatedRoomStubConfig) -> None:
-        """Create the input for the car battery's heat and the output for its loss."""
-        super().__init__(
-            name=config.component_id.name,
-            my_simulation_parameters=my_simulation_parameters,
-            my_config=config,
-            my_display_config=DisplayConfig(),
-        )
-        self.heat_input = self.add_input(self.component_name, "HeatInWatt", lt.LoadTypes.HEATING, lt.Units.WATT, True)
-        self.heat_loss_channel = self.add_output(
-            self.component_name,
-            "HeatLossInWatt",
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description="The heat it took and loses, in W",
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
-        )
-
-    def i_save_state(self) -> None:
-        """Stateless stub."""
-
-    def i_restore_state(self) -> None:
-        """Stateless stub."""
-
-    def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
-        """No doublecheck needed."""
-
-    def i_prepare_simulation(self) -> None:
-        """No preparation needed."""
-
-    def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
-        """Lose the heat it takes."""
-        stsv.set_output_value(self.heat_loss_channel, stsv.get_input_value(self.heat_input))
+from tests.test_energy_balance_mobility_sankey import DrivingStub, DrivingStubConfig, HeatedRoomStub, HeatedRoomStubConfig, node_residuals
 
 
 @pytest.mark.base
@@ -185,7 +135,11 @@ def test_simulator_run_with_diesel_car_closes_balance_and_writes_mobility_sankey
 
 @pytest.mark.base
 def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_electricity_meter(tmp_path: Path) -> None:
-    """A run with an electric car, whose charge a meter reads, and a diesel car, whose fuel none has to, closes."""
+    """A run with an electric car, whose charge a meter reads, and a diesel car, whose fuel none has to, closes.
+
+    The electric car stands in the heated zone, so the room takes its battery's charging losses; the view shows the
+    room with that one link.
+    """
     params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     params.post_processing_options = [PostProcessingOptions.EXPORT_ENERGY_BALANCE]
     params.result_directory = str(tmp_path / "results")
@@ -200,7 +154,9 @@ def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_elect
         sim.declare_setup_kind(SetupKind.RESIDENTIAL)
         driving = DrivingStub(params, DrivingStubConfig(component_id=ComponentID("CarDriving")))
         ev_car = Car(params, CarConfig.preset_electric("ElectricCar"))
-        car_battery = CarBattery(params, CarBatteryConfig.preset_standard("CarBattery"))
+        car_battery_config = CarBatteryConfig.preset_standard("CarBattery")
+        car_battery_config.installation_location = lt.InstallationLocation.HEATED_ZONE
+        car_battery = CarBattery(params, car_battery_config)
         controller = L1Controller(
             params,
             ChargingStationConfig.for_charging_station_set(
@@ -229,8 +185,8 @@ def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_elect
         )
         meter.connect_with_dynamic_connections_list(meter.get_dynamic_default_connections(car_battery))
         diesel_car.connect_input(Car.DrivenDistanceInMeter, driving.component_name, "DrivenDistanceInMeter")
-        room = _HeatedRoomStub(params, _HeatedRoomStubConfig(component_id=ComponentID("Building")))
-        room.connect_input("HeatInWatt", car_battery.component_name, CarBattery.HeatToHeatedZoneInWatt)
+        room = HeatedRoomStub(params, HeatedRoomStubConfig(component_id=ComponentID("Building")))
+        room.connect_input(HeatedRoomStub.HeatInWatt, car_battery.component_name, CarBattery.HeatToHeatedZoneInWatt)
 
         for component in (driving, ev_car, controller, car_battery, meter, diesel_car, room):
             sim.add_component(component)
@@ -241,7 +197,15 @@ def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_elect
     assert balance_report["verdict"] == "closes"
     assert not balance_report["undeclared"]
     assert not balance_report["unmetered"]["ports"]
+    assert not balance_report["unlinked"]
     assert balance_report["unmetered"]["enforced"] is True
+    totals = {
+        component["component"]: {port["output"]: port["total_kwh"] for port in component["ports"]}
+        for component in balance_report["components"]
+    }
+    released_in_kwh = totals["CarBattery"][CarBattery.HeatToHeatedZoneInWatt]
+    assert released_in_kwh > 0.0 and totals["CarBattery"][CarBattery.HeatLossInWatt] == 0.0
+    assert totals["Building"][HeatedRoomStub.HeatInWatt] == released_in_kwh
     (meter_entry,) = balance_report["meters"]
     assert meter_entry["verdict"] == "agrees" and meter_entry["enforced"] is True
 
@@ -258,5 +222,8 @@ def test_simulator_run_with_mixed_ev_and_diesel_fleet_closes_with_enforced_elect
         ("vehicle_diesel", "diesel supply", "DieselCar"),
         ("driving", "DieselCar", "driving"),
     } <= edges
-    for name, residual in node_residuals(mobility).items():
+    assert [edge for edge in edges if "Building" in edge] == [("room_heat", "CarBattery", "Building")]
+    residuals = node_residuals(mobility)
+    assert residuals.pop("Building") == pytest.approx(released_in_kwh, rel=1e-9)
+    for name, residual in residuals.items():
         assert abs(residual) <= 1e-9, f"{name} residual {residual} kWh"

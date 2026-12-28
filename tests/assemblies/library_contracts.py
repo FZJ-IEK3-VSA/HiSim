@@ -62,8 +62,9 @@ class Sweep:
     """One monotone declaration swept from one base sample.
 
     ``other_bases`` belongs to the one sweep of a declaration that runs in the PR tier: the other deterministic samples
-    the declaration applies to. The test sweeps from them while the KPI stays flat, and fails when it is flat from all.
-    It is ``None`` for a sweep of the nightly tier, which may be flat.
+    the declaration applies to. The test sweeps from them until one of them tests the declaration, and fails when none
+    does (:func:`~tests.assemblies.checks.evaluate_declaration`). It is ``None`` for a sweep of the nightly tier, which
+    may be flat or refused.
     """
 
     library: str
@@ -122,8 +123,8 @@ class ContractLibrary:
                 )
             for index, declaration in enumerate(assembly.model.tests.monotone if assembly.model.tests else ()):
                 # Only the first applicable deterministic sweep of each monotone declaration runs in the PR tier
-                # (proving parameter wiring and physical sign once per declaration), followed by the next ones only
-                # while the KPI stays flat; all remaining corner-sample and hypercube sweeps run in the nightly tier.
+                # (testing the declaration once), followed by the next ones only while none has tested it, as a flat
+                # sweep of a rising KPI; all remaining corner-sample and hypercube sweeps run in the nightly tier.
                 bases = [
                     base
                     for base in deterministic + hypercube
@@ -135,8 +136,9 @@ class ContractLibrary:
                     for base in swept_bases
                     if not base.nightly and declaration.unmet_condition(base.values, space.declarations) is None
                 )
+                pr_base = pr_bases[0] if pr_bases else None
                 for base in swept_bases:
-                    is_pr_sweep = base in pr_bases[:1]
+                    is_pr_sweep = base is pr_base
                     self.sweeps.append(
                         pytest.param(
                             Sweep(self.directory, path, declaration, base, pr_bases[1:] if is_pr_sweep else None),
@@ -341,7 +343,8 @@ def test_expect(case: Case, declaration: ExpectDeclaration, runs: RunCache) -> N
 def test_monotone(sweep: Sweep, tmp_path: Path) -> None:
     """One ``monotone`` entry holds over the sweep of its parameter from one base sample, refused points dropped.
 
-    The sweep of the PR tier also shows that the entry tests something: its KPI moves from one of the bases.
+    The PR tier also fails an entry no base tests: an ``increasing`` or ``decreasing`` KPI has to move from one of them,
+    and a ``constant`` one has to be measured.
     """
     resolver, registry = library_context(sweep.library)
     assembly = resolver.resolve(sweep.assembly, "the assembly test contracts")

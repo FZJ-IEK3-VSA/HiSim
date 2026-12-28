@@ -15,7 +15,9 @@ is refused by the name of the field, and the one device the live setup uses stil
 the values the table carries for it.
 """
 
+import contextlib
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict
 
@@ -172,14 +174,13 @@ def test_a_row_missing_a_field_is_refused_by_the_name_of_the_field(
 
 
 @pytest.mark.base
-def test_a_field_written_as_null_is_passed_through_unchanged(
+def test_a_standby_load_written_as_null_is_refused_by_both_controllers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A field present as ``null`` is not treated as missing.
+    """A field present as ``null`` is not missing from the row: each configuration says whether it can do without it.
 
-    Five of the nine shipped rows write ``standby_load`` as ``null``, and both controllers have
-    always passed that value through -- ``.get`` defaults on an absent key, not on a written
-    ``null``. Refusing it would retire devices that run today, so presence is what is checked.
+    Five of the nine shipped rows write ``standby_load`` as ``null``. Both controllers hold the
+    machine at that load, so their configurations refuse the row; the electrolyzer's does not read it.
     """
     with_null = tmp_path / "electrolyzer_manufacturer_config.json"
     with_null.write_text(
@@ -201,10 +202,34 @@ def test_a_field_written_as_null_is_passed_through_unchanged(
     )
     monkeypatch.setattr(electrolyzer, "electrolyzer_table_path", lambda: with_null)
 
-    assert (
-        l1.ElectrolyzerControllerConfig.for_device("L1ElectrolyzerController", "NullStandby").standby_load
-        is None
-    )
+    with pytest.raises(ValueError, match="standby_load of the electrolyzer is not known"):
+        l1.ElectrolyzerControllerConfig.for_device("L1ElectrolyzerController", "NullStandby")
+    with pytest.raises(ValueError, match="standby_load of the electrolyzer is not known"):
+        l2.PTXControllerConfig.for_device("L2PtXController", "NullStandby", l2.PtxOperationMode.NOMINAL_LOAD)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("loads", "is_possible"),
+    [
+        ((10.0, 20.0, 100.0, 110.0), True),
+        ((20.0, 20.0, 20.0, 20.0), True),
+        ((None, 20.0, 100.0, 110.0), False),
+        ((0.0, 20.0, 100.0, 110.0), False),
+        ((25.0, 20.0, 100.0, 110.0), False),
+        ((10.0, 101.0, 100.0, 110.0), False),
+        ((10.0, 20.0, 111.0, 110.0), False),
+        ((10.0, 20.0, 100.0, math.inf), False),
+        ((10.0, math.nan, 100.0, 110.0), False),
+    ],
+)
+def test_a_load_band_is_ordered_and_finite(loads: tuple[float | None, float, float, float], is_possible: bool) -> None:
+    """The loads of a machine in standby, at least, nominal and at most rise in this order, and all are known."""
+    standby, lowest, nominal, highest = loads
+    with contextlib.nullcontext() if is_possible else pytest.raises(ValueError, match="Machine: the "):
+        electrolyzer.check_electrolyzer_load_band(
+            name="Machine", standby_load_in_kilowatt=standby, min_load_in_kilowatt=lowest, nom_load_in_kilowatt=nominal, max_load_in_kilowatt=highest
+        )
 
 
 @pytest.mark.base

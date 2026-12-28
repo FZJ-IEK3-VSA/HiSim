@@ -18,10 +18,11 @@ class BuildingHeatLossesInWatt(NamedTuple):
 
     The 5R1C model of ISO 13790 (annex C) loses heat through three conductances to the outside temperature, each
     against the node temperature the step's solve used, through the share of the gains its gain split gives to no
-    node, and by long-wave radiation of the envelope to the sky. Open windows add a conductance from the indoor air,
-    so airing and the base ventilation lose heat against the same air temperature. A conductance flow is negative in
-    a step in which its node is colder than the outside: the zone gains through it. The window-gain and sky-radiation
-    losses are non-negative.
+    node, and by the radiation of the envelope to the sky, as far as the zone supplies its heat. Open windows add a
+    conductance from the indoor air, so airing and the base ventilation lose heat against the same air temperature. A
+    conductance flow is negative in a step in which its node is colder than the outside: the zone gains through it. The
+    loss to the sky is never negative. The loss of gains is negative only in a step without enough sun in which cold
+    devices, such as a tank colder than the room, take more heat out of the room than residents and appliances give off.
     """
 
     #: H_ve,base (theta_air - theta_e): the base ventilation's loss from the indoor air node, in W.
@@ -32,10 +33,10 @@ class BuildingHeatLossesInWatt(NamedTuple):
     windows_and_doors_in_watt: float
     #: H_tr_em (theta_m - theta_e): the transmission loss through the opaque elements from the thermal mass, in W.
     opaque_in_watt: float
-    #: H_tr_w / (h_ms A_t) (0.5 Phi_int + Phi_windows + Phi_opaque): the positive gains on the window surfaces,
-    #: which reach no node, in W.
+    #: s (0.5 Phi_int + Phi_windows + Phi_opaque) with s = H_tr_w / (h_ms A_t): the gains on the window surfaces, which
+    #: reach no node, in W.
     gains_lost_through_windows_in_watt: float
-    #: (1 - H_tr_w / (h_ms A_t)) Phi_sky: the part of the envelope's sky radiation that reaches the inside, in W.
+    #: (1 - s) Phi_sky: the heat the envelope's radiation to the sky takes out of the zone's nodes, in W.
     sky_radiation_in_watt: float
 
 
@@ -50,6 +51,7 @@ class BuildingRcNetwork:
     model_parameters: BuildingModelParameters
     seconds_per_timestep: int
     share_of_gains_lost_through_windows: float
+    sky_radiation_loss_of_heated_zone_in_watt: float
     thermal_conductance_by_ventilation_in_watt_per_kelvin: float
     heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin: float
     transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin: float
@@ -273,8 +275,9 @@ class BuildingRcNetwork:
         # Heat flow to the air node in W, before labeled Phi_ia
         heat_flux_indoor_air_in_watt = 0.5 * internal_heat_gains_in_watt
 
-        # Heat flow to the surface node in W, before labeled Phi_st; the share lost through the windows reaches no
-        # node (GainsLostThroughWindowsInWatt)
+        # Heat flow to the surface node in W, before labeled Phi_st. The share s = H_tr_w / (h_ms A_t) reaches no node:
+        # that of the gains is lost (GainsLostThroughWindowsInWatt), and that of the radiation to the sky, which the
+        # net solar gains contain, is not taken from the zone (SkyRadiationLossInWatt leaves it out).
         heat_flux_internal_room_surface_in_watt = (
             1
             - (
@@ -598,7 +601,7 @@ class BuildingRcNetwork:
         thermal_mass_temperature_in_celsius: float,
         outside_temperature_in_celsius: float,
         internal_heat_gains_in_watt: float,
-        gross_solar_heat_gains_in_watt: float,
+        solar_heat_gains_in_watt: float,
         airing_conductance_in_watt_per_kelvin: float,
     ) -> BuildingHeatLossesInWatt:
         """Return the six heat flows by which the heated zone loses heat to the outside over one step, in W.
@@ -606,15 +609,14 @@ class BuildingRcNetwork:
         The 5R1C model of ISO 13790 (annex C) connects its three nodes to the outside through three conductances: the
         ventilation from the indoor air (the supply air is outside air), H_tr_w through windows and doors from the
         internal surface, and the external part of the opaque elements H_tr_em from the thermal mass. Its gain split
-        (C.2, C.3) puts the share ``s = H_tr_w / (h_ms A_t)`` of ``0.5 Phi_int + Phi_sol`` on no node, where
-        ``Phi_sol = Phi_windows + Phi_opaque - Phi_sky``. Splitting that term by sign keeps both boundary loss ports
-        non-negative: the window-gain loss takes ``s (0.5 Phi_int + Phi_windows + Phi_opaque)``, and the sky radiation
-        loss takes ``(1 - s) Phi_sky`` (the part of the sky radiation that reaches the inside). Their sum equals
-        ``s (0.5 Phi_int + Phi_sol) + Phi_sky``, so over a step solved with these node temperatures, the heating,
-        internal gains and positive solar gains equal the six losses plus C_m times the mass's temperature change per
-        second. Open windows add their own conductance from the indoor air to the outside. For example, with the indoor
-        air at 20 °C and 0 °C outside, the ventilation loses H_ve * 20 K; at night with zero internal and solar gains,
-        the window-gain loss is 0 W and the sky radiation loss is ``(1 - s) Phi_sky``.
+        (C.2, C.3) puts the share s = H_tr_w / (h_ms A_t) of 0.5 Phi_int + Phi_sol on no node, where
+        Phi_sol = Phi_windows + Phi_opaque - Phi_sky. The share of the gains is heat that enters the zone and leaves
+        through the windows: a loss. The share of the radiation to the sky never was in the zone, so the zone loses only
+        (1 - s) Phi_sky to the sky. Open windows add their own conductance from the indoor air to the outside. Over a
+        step solved with these node temperatures, the heating, the internal gains and the sun through windows, walls and
+        roof equal the six losses plus C_m times the mass's temperature change per second. For example, with the indoor
+        air at 20 °C and 0 °C outside, the ventilation loses H_ve * 20 K; at night with 275 W of internal gains, s = 0.8 %
+        and Phi_sky = 192 W, the zone loses 1.1 W of its gains through the windows and 190.5 W to the sky.
 
         Args:
             indoor_air_temperature_in_celsius: The indoor air temperature of the step's solve, in °C.
@@ -623,14 +625,12 @@ class BuildingRcNetwork:
                 / 2, the one the step's surface and air equations use, in °C.
             outside_temperature_in_celsius: The outside temperature, in °C.
             internal_heat_gains_in_watt: The internal heat gains of residents and devices, in W.
-            gross_solar_heat_gains_in_watt: The positive solar heat gains through windows and opaque elements, before
-                subtracting the envelope's sky radiation loss, in W.
+            solar_heat_gains_in_watt: The net solar heat gains (:meth:`net_solar_heat_gains_in_watt`), in W.
             airing_conductance_in_watt_per_kelvin: The conductance open windows added to the building's base ventilation
                 in the step's solve, in W/K; 0 with shut windows.
 
         Returns:
-            The six losses, each in W: the conductance losses are negative where the outside is warmer than their node,
-            and the window-gain and sky-radiation losses are non-negative.
+            The six losses, each in W, with the signs :class:`BuildingHeatLossesInWatt` states.
         """
         indoor_air_minus_outside_in_kelvin = indoor_air_temperature_in_celsius - outside_temperature_in_celsius
         # positional, in the order of the fields: this runs in every pass, and keyword arguments cost more
@@ -641,8 +641,10 @@ class BuildingRcNetwork:
             * (internal_surface_temperature_in_celsius - outside_temperature_in_celsius),
             self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
             * (thermal_mass_temperature_in_celsius - outside_temperature_in_celsius),
-            self.share_of_gains_lost_through_windows * (0.5 * internal_heat_gains_in_watt + gross_solar_heat_gains_in_watt),
-            (1.0 - self.share_of_gains_lost_through_windows) * self.model_parameters.sky_radiation_loss_in_watt,
+            # the gains alone: the net solar gains plus the heat radiated to the sky that they are reduced by
+            self.share_of_gains_lost_through_windows
+            * (0.5 * internal_heat_gains_in_watt + solar_heat_gains_in_watt + self.model_parameters.sky_radiation_loss_in_watt),
+            self.sky_radiation_loss_of_heated_zone_in_watt,
         )
 
     # =====================================================================================================================================

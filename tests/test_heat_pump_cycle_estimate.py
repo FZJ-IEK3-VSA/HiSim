@@ -9,7 +9,7 @@ controller as sizing facts.
 """
 
 import math
-from typing import ClassVar, Dict, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 import numpy as np
 import pytest
@@ -404,8 +404,10 @@ def test_a_run_lasts_from_a_start_to_the_stop() -> None:
         ([0, 1, 0, 2, 0, 0], [0, 0, 0, 1, 1, 1], (4.0,), ()),  # that run heats the rooms, although its counted start is one of hot water
         ([-1, 1, 0, 1, 0, 0], [1, 1, 1, 2, 2, 2], (2.0, 2.0), ()),  # heating right after cooling is a run without a counted start
         ([0, 1, 0, 1, 0, 0], [0, 1, 1, 1, 1, 1], (2.0, 2.0), ()),  # what is left at the end is the part of a run
+        ([1, 1, 0, 1, 0, 0], [7, 8, 8, 9, 9, 9], (2.0, 2.0, 2.0), ()),  # under way at first with 7 earlier starts, then two more
         ([0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], (), ()),
     ],
+    ids=["no start, then one", "start of hot water", "after cooling", "open at the end", "under way at first", "always off"],
 )
 def test_running_time_without_a_counted_start_belongs_to_the_next_run(
     states: List[int], counter: List[int], for_the_rooms: Tuple[float, ...], for_hot_water_only: Tuple[float, ...]
@@ -415,6 +417,28 @@ def test_running_time_without_a_counted_start_belongs_to_the_next_run(
         on_off_state=np.array(states, dtype=float), counter_on_off=np.array(counter, dtype=float), running_minutes=np.full(6, 2.0)
     )
     assert (runs.for_the_rooms_in_minutes, runs.for_hot_water_only_in_minutes) == (for_the_rooms, for_hot_water_only)
+
+
+def test_the_running_time_refuses_values_that_do_not_fit() -> None:
+    """Values of other steps, ratios beyond 1 and hot water without a ratio are faults of the results; a minimum may differ by step."""
+    two_steps: Dict[str, Any] = {
+        "on_off_state": np.array([1.0, 2.0]), "space_heating_thermal_power_in_watt": np.array([500.0, 0.0]),
+        "space_heating_ratio": np.array([0.1, 0.0]), "hot_water_ratio": np.array([0.0, 0.4]), "minimum_output_in_watt": np.array([1000.0, 0.0]),
+    }
+    np.testing.assert_allclose(CompressorRunningTime.share_of_each_step(**two_steps), [0.5, 0.4])
+    for name, value, message in (
+        ("hot_water_ratio", np.array([0.4]), "2, 2, 2, 1 steps"),
+        ("hot_water_ratio", np.array([0.0, 1.5]), "from 0 to 1, got 0.1 to 1.5"),
+        ("space_heating_ratio", np.array([-0.1, 0.0]), "from 0 to 1, got -0.1 to 0.4"),
+        ("hot_water_ratio", None, "is missing"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            CompressorRunningTime.share_of_each_step(**{**two_steps, name: value})
+    with pytest.raises(ValueError, match="2, 1, 2 steps"):
+        CompressorRunningTime.heating_runs(on_off_state=np.ones(2), counter_on_off=np.ones(1), running_minutes=np.ones(2))
+    CompressorRunningTime.refuse_different_lengths(np.ones(2), np.zeros(2))
+    with pytest.raises(ValueError, match="3, 2 steps"):
+        CompressorRunningTime.refuse_different_lengths(np.ones(3), np.zeros(2))
 
 
 class Sizing:

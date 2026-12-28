@@ -467,7 +467,8 @@ triplets; every step below is evaluated in the three slots of §3.9):
    tariff cost), split into working price (escalated), standing charge (escalated with the general
    rate), and CO2-price component (from the trajectory). Feed-in revenue as negative cost with its own
    escalation. If the simulated period is shorter than one year, flows are annualized by linear
-   extrapolation, explicitly and with a warning.
+   extrapolation, explicitly and with a warning. A simulated period of more than 366 days is refused:
+   there is no rule for a second simulated year. A leap year of 366 days counts as one year.
 6. **Financing** (only if the perspective's financing plan says so, §4.4): loan disbursement, interest
    and principal flows replace the year-0 outflow.
 

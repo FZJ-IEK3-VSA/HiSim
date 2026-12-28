@@ -7,7 +7,7 @@ decides which it is.
 
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
-from hisim.components.air_conditioner import AirConditionerConfig
+from hisim.components.air_conditioner import TypicalSplitUnits
 from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.apply_types import HousePaths
 from hisim.renovisor.cooling_load import HouseCoolingLoad
@@ -34,11 +34,18 @@ class AirConditioning:
     ROLES: ClassVar[Tuple[WriteRole, ...]] = (WriteRole.COOLING_TYPE, WriteRole.COOLING_POINTS, WriteRole.COOLING_MINIMUM_POWER_SHARE)
 
     #: What the smallest share of its power, which no request states, is taken from.
-    TYPICAL_NOTE: ClassVar[str] = f"typical of {AirConditionerConfig.SOURCE_OF_TYPICAL_VALUES}"
+    TYPICAL_NOTE: ClassVar[str] = f"typical of {TypicalSplitUnits.SOURCE}"
+    #: What the efficiency at that power is taken from, which fewer makers state.
+    TYPICAL_RATIO_NOTE: ClassVar[str] = (
+        "The ratio of the efficiency there to that at full power is typical of the "
+        f"{TypicalSplitUnits.MAKERS_BEHIND_THE_RATIOS[0]} to {TypicalSplitUnits.MAKERS_BEHIND_THE_RATIOS[1]} of these makers that state it."
+    )
+    #: What the note of a sized unit adds when it is smaller or larger than those units.
+    NEAREST_SIZE_NOTE: ClassVar[str] = " (their size nearest to it, {nearest:g} W)"
     #: The note of a unit with several indoor units.
     SEVERAL_ROOMS_NOTE: ClassVar[str] = (
         "simulated as one unit that cools the whole house; the price is that of the stated type. The request states no smallest power, "
-        f"so it is the one of a single outdoor unit of the whole size, {TYPICAL_NOTE}"
+        f"so it is the one of a single outdoor unit of the whole size, {TYPICAL_NOTE}, none of them a multi-split or VRF system"
     )
     #: The note of an occurrence that states no type.
     DEFAULT_TYPE_NOTE: ClassVar[str] = "no type stated, so a split unit"
@@ -56,7 +63,7 @@ class AirConditioning:
     SIZED_NOTE: ClassVar[str] = (
         "no cooling point stated, so the unit is sized for {house}: the smallest usual size that covers the cooling it needs at its "
         "set point on all but the three days of the weather year with the highest load. It needs {load:.0f} W and gets {power:g} W{above}, with "
-        "an efficiency of {efficiency:g} at 35 °C, " + TYPICAL_NOTE + "; heating points do not say how much a unit cools"
+        "an efficiency of {efficiency:g} at 35 °C, " + TYPICAL_NOTE + "{nearest}; heating points do not say how much a unit cools"
     )
     ABOVE_THE_SIZES_NOTE: ClassVar[str] = " (the load rounded up to a multiple of {step:g} W, because the largest usual unit has {largest:g} W)"
     LARGEST_NOTE: ClassVar[str] = " (less than the load, because it is the largest unit HiSim simulates)"
@@ -151,8 +158,10 @@ class AirConditioning:
             above = cls.LARGEST_NOTE
         elif power_in_watt > CoolingUnit.SIZES_IN_WATT[-1]:
             above = cls.ABOVE_THE_SIZES_NOTE.format(step=CoolingUnit.STEP_ABOVE_THE_SIZES_IN_WATT, largest=CoolingUnit.SIZES_IN_WATT[-1])
+        nearest_in_watt = min(max(power_in_watt, TypicalSplitUnits.SIZES_IN_WATT[0]), TypicalSplitUnits.SIZES_IN_WATT[-1])
         return cls.SIZED_NOTE.format(
             house=house, load=load_in_watt, power=power_in_watt, efficiency=unit.cooling_points[0][CoolingUnit.EFFICIENCY], above=above,
+            nearest="" if nearest_in_watt == power_in_watt else cls.NEAREST_SIZE_NOTE.format(nearest=nearest_in_watt),
         )
 
     @classmethod
@@ -256,6 +265,6 @@ class AirConditioning:
             note=f"the smallest share of its power the unit runs at, {cls.TYPICAL_NOTE}",
             provenance=ProvenanceSpec(
                 WriteOrigin.TRANSLATOR_CHOICE, {**sources, **type_sources},
-                f"The request states none, so it is {cls.TYPICAL_NOTE}, for the unit's size and at most 7.1 kW. So is its efficiency there.",
+                f"The request states none, so it is {cls.TYPICAL_NOTE}, for the unit's size, but at least 2.5 and at most 7.1 kW. {cls.TYPICAL_RATIO_NOTE}",
             ),
         )

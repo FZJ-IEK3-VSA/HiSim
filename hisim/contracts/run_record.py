@@ -160,15 +160,12 @@ class PostProcessingInput:
     run_parameters: RunParameters
     mode: int = 1
     setup_function: str = "setup_function"
-    module_filename: str = ""
     execution_time_in_s: float = 0.0
     scenario_name: str = ""
     description: str = ""
     setup_kind: Optional[SetupKind] = None
     results_monthly: Optional[pd.DataFrame] = None
-    results_hourly: Optional[pd.DataFrame] = None
     results_cumulative: Optional[pd.DataFrame] = None
-    results_daily: Optional[pd.DataFrame] = None
 
     def with_component_kpis(self, kpis_by_component: Mapping[str, Tuple[KpiEntry, ...]]) -> "PostProcessingInput":
         """Return a copy of this run record with pre-computed component KPI entries frozen on each component.

@@ -702,7 +702,7 @@ class TestDieselPrices:
     Statista's German series publishes 128.9 ct/l for 2018, i.e. 1.289 EUR/l; the 2023 entry in
     ``configuration.py`` read the cents as euros (``128.90`` EUR/l), and the 2026 migration copied
     it 1:1 into ``energy_prices_DE.json`` as ``13.153061224489795`` EUR/kWh. HiSim converts a
-    per-litre diesel quote with ``CostDatabase.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER`` (9.8 kWh/l).
+    per-litre diesel quote with ``PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER`` (9.8 kWh/l).
     """
 
     #: Statista's 2018 German quote, 128.9 ct/l, expressed in EUR/l.
@@ -720,7 +720,7 @@ class TestDieselPrices:
         note names the published 128.9 ct/l, the legacy table agrees, and every shipped diesel
         price in every country, year and uncertainty slot lies between 0.05 and 0.40 EUR/kWh.
         """
-        kwh_per_liter = CostDatabase.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER
+        kwh_per_liter = PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER
         shipped = database.get_energy_price(EnergyCarrier.DIESEL, 2018, "DE")
         price_in_euro_per_liter = shipped.working_price_in_euro_per_kwh.best_estimate * kwh_per_liter
         assert price_in_euro_per_liter == pytest.approx(self.CORRECTED_DE_2018_PRICE_IN_EURO_PER_LITER, abs=1e-9)
@@ -774,7 +774,7 @@ class TestDieselPrices:
         assert fixed_findings[0].status is CheckStatus.PASS
 
         typo_price_in_euro_per_kwh = (
-            self.TYPO_DE_2018_PRICE_IN_EURO_PER_LITER / CostDatabase.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER
+            self.TYPO_DE_2018_PRICE_IN_EURO_PER_LITER / PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER
         )
         typo_db = database.with_overlays(
             {"energy_prices_DE.DIESEL@2018.working_price_in_euro_per_kwh": typo_price_in_euro_per_kwh},

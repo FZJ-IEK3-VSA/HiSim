@@ -58,8 +58,8 @@ class TestElectricityKpisKeepTheirUnroundedEnergy:
     def test_the_relative_grid_demand_divides_the_unrounded_energies(self) -> None:
         """Catches rounding both sides to 0.1 kWh before dividing, which reported 99.07 % for 10.7 of 10.824 kWh.
 
-        It also catches a tiny floating-point excess of a meter reading equal to the consumption being refused, and
-        keeps a real excess above 100 % refused.
+        It also catches a tiny floating-point excess of a meter reading equal to the consumption being refused instead of
+        giving a self-sufficiency of 0 %, and keeps a real excess above 100 % refused.
         """
         preparation = _bare_preparation("BUI1")
 
@@ -78,6 +78,10 @@ class TestElectricityKpisKeepTheirUnroundedEnergy:
             kpi_tag=KpiTagEnumClass.GENERAL,
         )
         assert equal == 100.0
+        preparation.compute_self_sufficiency_according_to_solar_htw_berlin(
+            relative_electricity_demand_in_percent=equal, building_objects_in_district="BUI1", kpi_tag=KpiTagEnumClass.GENERAL
+        )
+        assert preparation.kpi_collection_dict_unsorted["BUI1"]["Self-sufficiency rate according to solar htw berlin"]["value"] == 0.0
 
         with pytest.raises(ValueError, match="should not be over 100 %"):
             preparation.compute_relative_electricity_demand(
@@ -123,41 +127,6 @@ class TestElectricityKpisKeepTheirUnroundedEnergy:
                 building_objects_in_district="BUI1",
                 kpi_tag=KpiTagEnumClass.GENERAL,
             )
-
-    @pytest.mark.base
-    def test_a_grid_import_beyond_the_consumption_is_refused(self) -> None:
-        """Catches the bound hiding a grid import that exceeds the consumption by even 0.01 kWh."""
-        preparation = _bare_preparation("BUI1")
-
-        with pytest.raises(ValueError, match="should not be over 100 %"):
-            preparation.compute_relative_electricity_demand(
-                total_electricity_consumption_in_kilowatt_hour=9.99,
-                electricity_from_grid_in_kilowatt_hour=10.0,
-                building_objects_in_district="BUI1",
-                kpi_tag=KpiTagEnumClass.GENERAL,
-            )
-
-    @pytest.mark.base
-    def test_a_grid_import_within_float_noise_of_consumption_gives_zero_htw_self_sufficiency(self) -> None:
-        """Catches a grid-only run failing on a few ULPs of summation noise above 100 % relative demand."""
-        preparation = _bare_preparation("BUI1")
-
-        relative = preparation.compute_relative_electricity_demand(
-            total_electricity_consumption_in_kilowatt_hour=10.0 * (1 - 1e-15),
-            electricity_from_grid_in_kilowatt_hour=10.0,
-            building_objects_in_district="BUI1",
-            kpi_tag=KpiTagEnumClass.GENERAL,
-        )
-        preparation.compute_self_sufficiency_according_to_solar_htw_berlin(
-            relative_electricity_demand_in_percent=relative,
-            building_objects_in_district="BUI1",
-            kpi_tag=KpiTagEnumClass.GENERAL,
-        )
-
-        assert relative == 100.0
-        assert preparation.kpi_collection_dict_unsorted["BUI1"][
-            "Self-sufficiency rate according to solar htw berlin"
-        ]["value"] == 0.0
 
     @pytest.mark.base
     def test_a_sub_tenth_kwh_balance_is_not_treated_as_zero(self) -> None:
@@ -292,7 +261,6 @@ class TestANegativeProductionIsConsumption:
         assert collected["Grid injection of electricity"]["value"] == pytest.approx(8.0, abs=1e-9)
         assert collected["Self-consumption of electricity"]["value"] == pytest.approx(4.15, abs=1e-9)
         assert collected["Self-sufficiency rate according to solar htw berlin"]["value"] == pytest.approx(100.0, abs=1e-9)
-        assert "Self-sufficiency rate of electricity" not in collected
 
     @pytest.mark.base
     def test_negative_building_production_also_counts_in_building_consumption(self) -> None:

@@ -1,6 +1,6 @@
 # Spec: one request holds the whole renovation plan, and one result answers it
 
-Status: draft for the owner, 2026-12-24, revised 2026-12-26 (D6 to D9); nothing is built. Owner: Noah Pflugradt. Epic: hisim-one-plan-request-p7k2.
+Status: draft for the owner, 2026-12-24, revised 2026-12-28 (D11 to D13); nothing is built. Owner: Noah Pflugradt. Epic: hisim-one-plan-request-p7k2.
 Builds on: `roadmap/renovisor/challenges.md` Q29 and Q30, which D1 replaces in part, and
 `roadmap/renovisor/implementation/step10_staged_economics.md`, whose cost calculation stays.
 
@@ -46,7 +46,8 @@ insulation leaves the device too large, and the report says so.
 
 **D3 — A solar array is recognised by its roof side, not by an ID** (owner, 2026-12-24). The contract does so already: a
 planned `photovoltaic_system` lists the whole installation after the measure, and it is compared face by face with the
-installed one. Consequence: no new field is needed.
+installed one. Consequence: no new field is needed. By D12 and D13 each
+array is stated on its own, with its own years.
 
 **D4 — A quote is booked exactly as the user entered it, and says what it covers** (owner, 2026-12-24). HiSim never changes
 the amount. Where a quote and an estimate would pay for the same work, the estimate changes. What a quote covers is asked, not
@@ -80,13 +81,36 @@ answers within seconds and simulates nothing. Example: for the plan of D7 it ret
 `hisim.economics`, where the lifetimes are, and `hisim_main` has no part in it. Only the reading of the request stays in
 `hisim.renovisor`, because the economics may not import it.
 
+**D11 — The sizes are worked out forward through the years, beginning with what the house already has** (owner, 2026-12-28).
+The plan holds all measures with their years, also those of the past, and a run applies them in the order of their years up to
+its calculation year. A device is sized once, in the year it is installed, for the house of that year. It keeps that size until
+it is replaced. Example: a boiler of 30 kW is installed in 1990. In 2000 the walls are insulated, and a new boiler would need
+only 15 kW. The house still has the boiler of 30 kW, in 2000 and in every later year, until it is replaced at the end of its life;
+the new one has 15 kW (D7). Consequences: the size of a device cannot change without a measure or a renewal, so no cost
+calculation has to interpret a changed size. An existing device whose size is not stated is sized the same way, for the house as it was
+when the device was installed. Example: a house of 1960 has an oil boiler of 1990 and a roof insulation of 2000. The boiler gets the size for
+the higher heat demand before the insulation. A heat generator that a measure installs is a new device and is paid in full,
+also when the old one is of the same kind.
+
+**D12 — A solar array or a battery stays as it was installed; a plan adds another one or takes one out** (owner, 2026-12-28).
+Each is an assembly of its own (`roadmap/declarative_energy_systems/assemblies_spec.md`) with its own size, age, lifetime, price
+and export payment. Example: 5 kWp in 2026 and 3 kWp in 2032 are two arrays, not one that grew from 5 to 8 kWp. This replaces the
+decision of 2026-10-01, by which a larger device in a later stage pays for the added part. That was an approximation from the time
+before assemblies. Consequence: the purchase of an increment (`IncrementSubjects`, `StagedEvaluator.split_increments`) is no longer needed.
+
+**D13 — A measure gets the option `removal_year`** (owner, 2026-12-28). It says when the thing is taken out without a successor, for example an
+array that is taken down in 2035. The house of 2034 still has it, the house of 2035 does not. Without a
+`removal_year` it is replaced automatically at the end of its service life (D7), again and again until the plan ends. The year
+stands at the array itself, so nothing has to be named or matched. Consequence: the contract owner has to add the option, together with
+`installation_year` (D6).
+
 ## 3. Terms
 
 - **plan**: the house as it is today, and the measures with their years.
 - **house state**: the house between two years in which something changes. A plan with measures in three different years has four
   states: today's house and one after each of the three years. A renewal with another size adds one (D7). A request without years has a single state, the finished house;
   today's house is not simulated for it.
-- **kept**: installed in an earlier state and not replaced by a measure of the present one.
+- **kept**: installed in an earlier state and neither replaced nor taken out since.
 - **quote**: the total installed price a contractor offered the user, with VAT and before any grant (renovisorissues #53). A
   price per square metre that the frontend copies from the contract's price table is no quote.
 - **shared part**: work that serves more than one measure or that a quote may leave out: the scaffold, a new finish, taking away the old
@@ -109,8 +133,8 @@ year is not later. Example: a house from 1983 with measures in 2026, 2028 and 20
 measures of 2026 and 2028. Any year before the first measure gives the house as it is, so it needs no special value. A year
 between two measures gives the state of the earlier one: 2029 is the same house as 2028.
 
-**Each run derives its house from the plan.** It sorts the measures by year, applies all measures of one year together and
-sizes only what is new in that year. What is kept carries its values over as stated ones: the rated output of the heat
+**Each run derives its house from the plan.** It sorts the measures by year, those of the past included, applies all measures of one year together and
+sizes only what is new in that year (D11). What is kept carries its values over as stated ones: the rated output of the heat
 generator and its heating rod, the volumes of the buffer and hot-water tank, the battery, the solar arrays and collectors, the
 emitters (which are kept already today), and thickness and material of every layer. So the run for 2030 also goes through 2026
 and 2028, but only by calculation: it needs the size of the heat pump of 2026 and no simulation of 2026 (D2). Only the house of
@@ -210,8 +234,8 @@ share a finish costs beside insulation (`hisim/renovisor/covered_finish.py`) sta
 - The same measure may stand in the plan more than once in different years, for example solar modules in 2027 and more in
   2032. Today a second one is refused (`measure.duplicate`).
 - Not changed: the physics, the price data, the weather, which stays the same in all years (Q30), and the energy-system format.
-- No longer needed: the comparison of layers in `staged_kept_layers.py`, the matching of arrays between requests, and the
-  case of a kept device that shrinks.
+- No longer needed: the comparison of layers in `staged_kept_layers.py`, the matching of arrays between requests, the
+  case of a kept device that shrinks, and the purchase of an increment for one that grows (D12).
 
 ## 7. Verification
 
@@ -221,6 +245,12 @@ share a finish costs beside insulation (`hisim/renovisor/covered_finish.py`) sta
   costs contain one purchase.
 - The same measures in the reverse order give a smaller heat pump, sized for the insulated house.
 - A heat pump renewed after the insulation has the size of one bought for the insulated house, and the size the plan states where it states one.
+- A boiler of 1990 with insulation of 2000 has the size of the uninsulated house in every calculation year until it is renewed. The
+  boiler that replaces it has the size for the insulated house (D11).
+- An array of 5 kWp in 2026 and one of 3 kWp in 2032 are two arrays with two purchases and two ages. Taking out the first leaves the
+  second unchanged (D12).
+- An array without a `removal_year` is replaced at the end of its service life and paid for again. One with a `removal_year` is gone from
+  that year on, and no replacement is bought after it (D13).
 - Moving a year without changing the order starts no simulation.
 - A contradiction in the last step of a plan is reported by every run before it simulates.
 - The run for 2030 gives the heat pump of 2026 the size it has in the run for 2026.
@@ -257,6 +287,12 @@ workstation with a warm cache, both at the same time.
   part HiSim has no price for.
 - **Q8. Which shared parts are asked at first?** Settled by D9.
 - **Q9. How does the backend learn the year of a renewal that changes a size?** Settled by D10.
+- **Q10. How does a plan state a further array or battery, and one that is taken out?** Settled by D12 and D13: each is stated on its own with
+  its `installation_year` and, when it is taken out, its `removal_year`. The contract owner has to agree, because today a planned
+  `photovoltaic_system` lists the whole installation after the measure (D3).
+- **Q11. For which house is an existing device sized when its size is not stated?** Settled by D11: for the house as it was when the
+  device was installed. Where the year of the device or of an insulation is unknown, that house is unknown too. Recommendation: take the
+  house as it is today and say so in the result.
 
 ## 10. Beads
 

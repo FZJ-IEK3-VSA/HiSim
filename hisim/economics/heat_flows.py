@@ -8,10 +8,10 @@ counts as soon as it declares its ports.
 
 from __future__ import annotations
 
-from typing import Dict, FrozenSet, Mapping, Optional, Tuple
+from typing import Dict, FrozenSet, Mapping, Optional, Tuple, Union
 
 from hisim import loadtypes as lt
-from hisim.contracts.port_energies import PortEnergies, PortEnergy
+from hisim.contracts.port_energies import AnnualPortEnergies, PortEnergies, PortEnergy
 
 
 class HeatFlowRules:
@@ -26,7 +26,7 @@ class HeatFlowRules:
     HEAT_PRODUCING_ROLES: Tuple[lt.EnergyRole, ...] = (lt.EnergyRole.PRODUCTION, lt.EnergyRole.STORED_CHANGE)
 
 
-def heat_subjects(port_energies: PortEnergies) -> FrozenSet[str]:
+def heat_subjects(port_energies: Union[PortEnergies, AnnualPortEnergies]) -> FrozenSet[str]:
     """Return the names of the components that make, store or supply heat in the run.
 
     A component is a heat subject when it declares a port that produces or stores a heat carrier, or when it tags
@@ -35,7 +35,7 @@ def heat_subjects(port_energies: PortEnergies) -> FrozenSet[str]:
     books no heat on it.
 
     Args:
-        port_energies: The run's port, loop-tag and meter record.
+        port_energies: The run's port, loop-tag and meter record, over the simulated period or per year.
 
     Returns:
         The heat subjects' component names.

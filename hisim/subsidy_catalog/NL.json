@@ -132,6 +132,7 @@
     "amount": 225,
     "size_unit": "kW"
    },
+   "once_per_dwelling": false,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -421,7 +422,10 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_ATTIC_FLOOR_2026"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -553,7 +557,11 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_ROOF_2026",
+     "NL_ISDE_ATTIC_FLOOR_2026"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -639,7 +647,10 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_ROOF_2026"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -769,7 +780,11 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_ATTIC_FLOOR_2026",
+     "NL_ISDE_ROOF_2026"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -1007,7 +1022,10 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_FACADE_2026"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -1248,7 +1266,10 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_CAVITY_WALL_2026"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -1479,7 +1500,10 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_FLOOR_2026"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -1551,6 +1575,7 @@
     "size_unit": "m2",
     "cap_in_euro": 4995
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -1690,6 +1715,7 @@
     "size_unit": "m2",
     "cap_in_euro": 4995
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -1780,6 +1806,7 @@
     "size_unit": "m2",
     "cap_in_euro": 1125
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -1924,6 +1951,7 @@
     "size_unit": "m2",
     "cap_in_euro": 1125
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -2013,6 +2041,7 @@
     "size_unit": "m2",
     "cap_in_euro": 4995
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -2156,6 +2185,7 @@
     "size_unit": "m2",
     "cap_in_euro": 4995
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -2250,6 +2280,7 @@
     "size_unit": "m2",
     "cap_in_euro": 1125
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -2398,6 +2429,7 @@
     "size_unit": "m2",
     "cap_in_euro": 1125
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -2550,6 +2582,7 @@
     "amount": 120,
     "size_unit": "kW"
    },
+   "once_per_dwelling": false,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -2845,7 +2878,10 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_ATTIC_FLOOR_2027"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -2979,7 +3015,11 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_ROOF_2027",
+     "NL_ISDE_ATTIC_FLOOR_2027"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -3067,7 +3107,10 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_ROOF_2027"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -3199,7 +3242,11 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_ATTIC_FLOOR_2027",
+     "NL_ISDE_ROOF_2027"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -3441,7 +3488,10 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_FACADE_2027"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -3686,7 +3736,10 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_CAVITY_WALL_2027"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -3921,7 +3974,10 @@
    "cumulation": {
     "group": "NL_ISDE",
     "combined_rate_cap": null,
-    "excludes": []
+    "excludes": [],
+    "not_after": [
+     "NL_ISDE_FLOOR_2027"
+    ]
    },
    "payout": {
     "kind": "UPFRONT_GRANT"
@@ -3995,6 +4051,7 @@
     "size_unit": "m2",
     "cap_in_euro": 2475
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4136,6 +4193,7 @@
     "size_unit": "m2",
     "cap_in_euro": 2475
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4228,6 +4286,7 @@
     "size_unit": "m2",
     "cap_in_euro": 1350
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4374,6 +4433,7 @@
     "size_unit": "m2",
     "cap_in_euro": 1350
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4465,6 +4525,7 @@
     "size_unit": "m2",
     "cap_in_euro": 2475
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4610,6 +4671,7 @@
     "size_unit": "m2",
     "cap_in_euro": 2475
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4706,6 +4768,7 @@
     "size_unit": "m2",
     "cap_in_euro": 1350
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",
@@ -4856,6 +4919,7 @@
     "size_unit": "m2",
     "cap_in_euro": 1350
    },
+   "aggregate_over_subjects_in_stage": true,
    "eligible_cost": {
     "categories": [
      "INVESTMENT",

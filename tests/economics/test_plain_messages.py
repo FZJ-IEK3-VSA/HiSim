@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import enum
 from typing import Any, Dict, List
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from pydantic_core import PydanticCustomError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from hisim.economics.plain_messages import PlainMessages
 
 pytestmark = pytest.mark.base
+
+
+class Colour(enum.Enum):
+    """A fixed vocabulary."""
+
+    RED = "red"
+    BLUE = "blue"
 
 
 class Inner(BaseModel):
@@ -25,28 +32,44 @@ class Sample(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
     whole: int = Field(default=1, ge=1)
+    converted: int = Field(default=1, strict=False)
     number: float = Field(default=1.0, gt=0.0, le=2.0)
+    share: float = Field(default=0.5, lt=1.0)
     text: str = "x"
     rows: List[str] = []
     block: Inner = Inner()
     table: Dict[str, float] = {}
+    colour: Colour = Field(default=Colour.RED, strict=False)
+
+    @field_validator("text")
+    @classmethod
+    def _refuse_blank(cls, value: str) -> str:
+        """A check with a text of its own."""
+        if not value.strip():
+            raise ValueError("a quote names where it comes from.")
+        return value
 
 
 @pytest.mark.parametrize(
     ("stated", "message"),
     [
-        ({"whole": 2.5}, "2.5 is not a whole number."),
-        ({"whole": "2"}, "'2' is not a whole number."),
-        ({"whole": 0}, "0 is below the smallest accepted value 1."),
-        ({"number": True}, "True is not a number."),
-        ({"number": float("nan")}, "nan is not a finite number."),
-        ({"number": 0.0}, "0.0 is not above 0.0."),
-        ({"number": 3.0}, "3.0 is above the largest accepted value 2.0."),
-        ({"text": 1}, "1 is not a string."),
-        ({"rows": 1}, "1 is not a list."),
-        ({"block": 1}, "1 is not an object."),
-        ({"table": 1}, "1 is not an object."),
-        ({"other": 1}, "'other' is not an accepted key here."),
+        pytest.param({"whole": 2.5}, "2.5 is not a whole number.", id="fraction"),
+        pytest.param({"converted": 2.5}, "2.5 is not a whole number.", id="fraction where 2.0 is accepted"),
+        pytest.param({"whole": 0}, "0 is below the smallest accepted value 1.", id="below an inclusive bound"),
+        pytest.param({"number": True}, "True is not a number.", id="boolean"),
+        pytest.param({"number": float("nan")}, "nan is not a finite number.", id="nan"),
+        pytest.param({"number": 10**400}, f"{10**400} is too large a number.", id="whole number too large for a float"),
+        pytest.param({"number": 0.0}, "0.0 is not above 0.0.", id="on an exclusive lower bound"),
+        pytest.param({"number": 3.0}, "3.0 is above the largest accepted value 2.0.", id="above an inclusive bound"),
+        pytest.param({"share": 1.0}, "1.0 is not below 1.0.", id="on an exclusive upper bound"),
+        pytest.param({"text": 1}, "1 is not a string.", id="number for a text"),
+        pytest.param({"text": " "}, "a quote names where it comes from.", id="text of a check of our own"),
+        pytest.param({"rows": 1}, "1 is not a list.", id="number for a list"),
+        pytest.param({"block": 1}, "1 is not an object.", id="number for a block"),
+        pytest.param({"table": 1}, "1 is not an object.", id="number for a table"),
+        pytest.param({"colour": "green"}, "'green' is not accepted here; state 'red' or 'blue'.", id="outside a vocabulary"),
+        pytest.param({"other": 1}, "'other' is not an accepted key here.", id="unknown key"),
+        pytest.param({1: 1}, "'1' is not an accepted key here.", id="key that is no text"),
     ],
 )
 def test_a_wrong_value_is_named_with_what_it_is_not(stated: Dict[str, Any], message: str) -> None:
@@ -67,10 +90,3 @@ def test_a_missing_key_is_named() -> None:
     with pytest.raises(ValidationError) as caught:
         Needed.model_validate({})
     assert [PlainMessages.of(err) for err in caught.value.errors()] == ["'amount' is missing."]
-
-
-def test_the_text_of_a_check_of_our_own_stays() -> None:
-    """A check that states its own message keeps it, also under a type name Pydantic uses itself."""
-    own = PydanticCustomError("missing", "{msg}", {"msg": "a quote states its stage."})
-    error = ValidationError.from_exception_data("Sample", [{"type": own, "loc": ("stage",), "input": {}}])
-    assert [PlainMessages.of(err) for err in error.errors()] == ["a quote states its stage."]

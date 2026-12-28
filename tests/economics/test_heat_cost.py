@@ -34,6 +34,7 @@ from hisim.economics.results import EvaluationMatrix, LifecycleCostResult
 from hisim.economics.serialization import read_cash_flow_timelines, read_inputs, result_from_json, write_inputs
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.staged_exchanges import ExchangedSubjects
+from hisim.economics.staged_record import EconomicsStageRecord, StageCatalogue
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, heat_pump_stage, write_database
@@ -528,7 +529,8 @@ class TestTheLevelizedCostOfHeat:
             Stage(self.inputs(before, {EnergyCarrier.NATURAL_GAS: 12000.0, EnergyCarrier.ELECTRICITY: 3000.0}, (name, *self.BOILER[1:])), 0, "gas"),
             Stage(self.inputs(after, {EnergyCarrier.ELECTRICITY: 6000.0}, (name, *self.HEAT_PUMP[1:])), 4, "heat pump"),
         ]
-        renamed = ExchangedSubjects.in_stages(stages, ExchangedSubjects.names_by_stage(stages))
+        record = EconomicsStageRecord((), {}, (), (), {}, {}, (), StageCatalogue((), (), {}), devices={})
+        renamed = ExchangedSubjects.in_stages(stages, ExchangedSubjects.names_by_stage(stages, [record, record]))
         ports = renamed[1].inputs.port_energies
         assert ports is not None and {port.subject for port in ports.ports} == {f"{name}#exchange_stage1", "Occupancy"}
         parameters = self._parameters(EnergyCarrier.NATURAL_GAS, EnergyCarrier.ELECTRICITY)

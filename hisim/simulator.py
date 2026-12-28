@@ -3,11 +3,12 @@
 It iterates over all components in each timestep until convergence and loops over all time steps.
 """
 import datetime
+import functools
 import math
 import os
 import time
 import traceback
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -19,6 +20,7 @@ from hisim.calculation_progress import ProgressCallback, ProgressEvent, Simulati
 from hisim.component_system import AddedSystem, BuiltSystem, SimulationHooks
 from hisim.component_wrapper import ComponentWrapper
 from hisim.contracts.cost_errors import CostDataError, LifecycleCostEngineError, LifecycleCostStep
+from hisim.contracts.cost_overview import CostOverview
 from hisim.contracts.economics_input import EconomicsInput
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
@@ -713,10 +715,14 @@ class Simulator:
             else:
                 costs = self.compute_lifecycle_costs(economics_input)
         if postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in self._simulation_parameters.post_processing_options:
-            from hisim.economics.cost_overview import cost_overview_of  # pylint: disable=import-outside-toplevel
-            from hisim.postprocessing.overview_charts.runner import generate_cost_chart_from_ppdt  # pylint: disable=import-outside-toplevel
+            from hisim.postprocessing.overview_charts import generate_cost_chart_from_ppdt  # pylint: disable=import-outside-toplevel
 
-            generate_cost_chart_from_ppdt(postprocessing_datatransfer, cost_overview_of(costs))
+            sum_costs: Optional[Callable[[], CostOverview]] = None
+            if costs is not None:
+                from hisim.economics.cost_overview import cost_overview_of  # pylint: disable=import-outside-toplevel
+
+                sum_costs = functools.partial(cost_overview_of, costs)
+            generate_cost_chart_from_ppdt(postprocessing_datatransfer, sum_costs)
         for wrapped_component in self.wrapped_components:
             wrapped_component.clear()
         del all_result_lines

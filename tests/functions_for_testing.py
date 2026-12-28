@@ -588,7 +588,7 @@ class LocalLpgStandIn:
             return answers
 
         lpg_step, run_series_step = LpgHouseholdConfig.PREPARATION_STEPS
-        stand_in_step = dataclasses.replace(lpg_step, produce_missing=produce_stand_in, read_entry=None, write_entry=None)
+        stand_in_step = dataclasses.replace(lpg_step, produce_missing=produce_stand_in, read_entry=None, write_entry=None, is_cached=None)
         monkeypatch.setattr(LpgHouseholdConfig, "PREPARATION_STEPS", (stand_in_step, run_series_step))
         return seen
 

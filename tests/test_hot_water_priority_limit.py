@@ -7,7 +7,7 @@ use it, each stepped on fake inputs with a toy tank that warms on a charging ste
 """
 
 import dataclasses
-from typing import Any, Dict, List, Tuple
+from typing import Any, ClassVar, Dict, List, Tuple
 
 import pytest
 
@@ -22,6 +22,11 @@ from tests.part_load_rigs import AllInputsRig, Parameters
 class PrioritySequence:
 
     """Steps the rule alone over a sequence of steps, a namespace."""
+
+    #: The limit both controllers have by default, 15 / 15 minutes.
+    DEFAULT_LIMIT: ClassVar[HotWaterPriorityLimit] = HotWaterPriorityLimit(
+        maximum_hot_water_priority_time_in_seconds=900.0, space_heating_interval_after_hot_water_priority_in_seconds=900.0
+    )
 
     @staticmethod
     def runs(
@@ -44,15 +49,17 @@ class PrioritySequence:
         Returns:
             Per step, whether the charge runs.
         """
+        limit = HotWaterPriorityLimit(
+            maximum_hot_water_priority_time_in_seconds=maximum_priority_time_in_seconds,
+            space_heating_interval_after_hot_water_priority_in_seconds=space_heating_interval_in_seconds,
+        )
         timer = HotWaterPriorityTimer()
         runs = []
         for step in range(steps):
-            charges, timer = HotWaterPriorityLimit.decide(
+            charges, timer = limit.decide(
                 timer=timer,
                 charge_requested=True,
                 space_heating_requested=space_heating_requested[step],
-                maximum_priority_time_in_seconds=maximum_priority_time_in_seconds,
-                space_heating_interval_in_seconds=space_heating_interval_in_seconds,
                 seconds_per_timestep=seconds_per_timestep,
                 charged_share_of_step=1.0,
             )
@@ -115,12 +122,10 @@ def test_an_interval_ends_early_when_space_heating_stops_asking() -> None:
 @pytest.mark.base
 def test_the_priority_timer_is_a_named_tuple() -> None:
     """A per-call frozen dataclass would cost nearly twice a NamedTuple in every pass (coding_style.md, §2 rule 12)."""
-    _, timer = HotWaterPriorityLimit.decide(
+    _, timer = PrioritySequence.DEFAULT_LIMIT.decide(
         timer=HotWaterPriorityTimer(),
         charge_requested=True,
         space_heating_requested=True,
-        maximum_priority_time_in_seconds=900.0,
-        space_heating_interval_in_seconds=900.0,
         seconds_per_timestep=900.0,
         charged_share_of_step=1.0,
     )
@@ -140,12 +145,10 @@ def test_a_maximum_time_of_0_s_keeps_absolute_priority() -> None:
 @pytest.mark.base
 def test_a_step_without_a_requested_charge_resets_the_timer() -> None:
     """A charge that ended starts the next one with a full priority time."""
-    charges, timer = HotWaterPriorityLimit.decide(
+    charges, timer = PrioritySequence.DEFAULT_LIMIT.decide(
         timer=HotWaterPriorityTimer(charge_time_in_seconds=900.0),
         charge_requested=False,
         space_heating_requested=True,
-        maximum_priority_time_in_seconds=900.0,
-        space_heating_interval_in_seconds=900.0,
         seconds_per_timestep=900.0,
         charged_share_of_step=1.0,
     )

@@ -1,6 +1,6 @@
 """Tests for the air-conditioner household building-sizer composed energy system.
 
-Covers four concerns:
+Covers five concerns:
 
 1.  That a :class:`~hisim.components.building.Building` whose
     ``HeatingByResidents`` and ``HeatingByDevices`` inputs are left unconnected
@@ -15,6 +15,7 @@ Covers four concerns:
     components and expected presets, and its building and cooling assembly wire together.
 4.  That the composed energy system completes a KPI run in which the residents warm the building and
     consume electricity.
+5.  That a second imported air conditioner cools the same building without a change to it.
 """
 
 import json
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from hisim import component as cp, utils
 from hisim.calculation_scope import CalculationScope
@@ -218,7 +220,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
     assert (my_air_conditioner.component_name, AirConditioner.ElectricalPowerConsumption) in meter_sources
 
 
-@pytest.mark.base
+@pytest.mark.extendedbase
 def test_two_units_cool_one_house_without_a_change_to_the_building(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A second import of the unit is all a second unit takes: the building reads both, and loses what both draw from its rooms.
 
@@ -226,11 +228,10 @@ def test_two_units_cool_one_house_without_a_change_to_the_building(tmp_path: Pat
     that reads one unit only, whose books the second unit's cooling would be missing from.
     """
     LocalLpgStandIn.install(monkeypatch, 3_000.0)
-    one_import = "  cooling:\n    order: 6\n    assembly: cooling/air_conditioner\n"
-    text = _ENERGY_SYSTEM_YAML.read_text(encoding="utf-8")
-    assert text.count(one_import) == 1
+    document = yaml.safe_load(_ENERGY_SYSTEM_YAML.read_text(encoding="utf-8"))
+    document["imports"]["bedroom"] = {**document["imports"]["cooling"], "order": 8}
     two_units = tmp_path / _ENERGY_SYSTEM_YAML.name
-    two_units.write_text(text.replace(one_import, one_import + one_import.replace("  cooling:", "  bedroom:").replace("order: 6", "order: 8")), encoding="utf-8")
+    two_units.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     parameters = SimulationParameters(datetime(2021, 7, 20), datetime(2021, 7, 21), 900, result_directory=str(tmp_path / "results"))
     with CalculationScope.open(label=str(two_units), run_directory=parameters.result_directory):
         simulator = build_energy_system(two_units, parameters).simulator
@@ -269,8 +270,7 @@ def test_recorded_twin_structure() -> None:
         "hisim.components.electricity_meter.ElectricityMeter",
     }
     assert len(components) == 8
-    # The building finds the air conditioner by its tag when the run is wired, and reads the residents' heat gains and the heating season.
-    assert "cooling-AirConditioner" not in components["Building"]["inputs"]
+    # The building reads the residents' heat gains and the heating season. The unit it finds by tag when the run is wired: the test of the graph above.
     assert "Household" in components["Building"]["inputs"]
     assert "HeatingCurveController" in components["Building"]["inputs"]
 
@@ -278,7 +278,7 @@ def test_recorded_twin_structure() -> None:
     assert components["Building"]["preset"] == "german_single_family_home"
     assert components["Building"]["config"]["number_of_apartments"] == 1.0
 
-    # The assembly's default is the generic unit of 2 kW that only cools; what the unit does at part load stays with the preset.
+    # The assembly's default is the generic unit of 2 kW that only cools. It leaves the part load AUTO, which the size of cooling_points decides.
     assert components["cooling-AirConditioner"]["preset"] == "generic_split"
     config = components["cooling-AirConditioner"]["config"]
     assert set(config) == {"cooling_points", "heating_points"} and config["heating_points"] == []

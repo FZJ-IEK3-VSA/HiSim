@@ -485,14 +485,14 @@ class TestFactsExtraction:
             adapter.extract_cost_facts(FakeHeatPump(size=-3.0))
 
     def test_simulated_period_fraction_follows_the_date_range(self):
-        """One simulated day of a 365-day year -> 1/365; a full year -> 1.0."""
+        """One simulated day of a 365-day year -> 1/365; a full year, a leap year included -> 1.0."""
         one_day = _build_inputs([], [], pd.DataFrame(), _SimulationParameters(days=1))
         assert one_day.simulated_period_fraction == pytest.approx(1.0 / 365.0)
         assert one_day.simulation_year == 2024
         full_year = _build_inputs([], [], pd.DataFrame(), _SimulationParameters(days=365))
         assert full_year.simulated_period_fraction == pytest.approx(1.0)
         leap_year = _build_inputs([], [], pd.DataFrame(), _SimulationParameters(days=366))
-        assert leap_year.simulated_period_fraction == 1.0
+        assert leap_year.simulated_period_fraction == pytest.approx(1.0)
 
 
 class TestFactsExtractionRecordRefusesTwoAnswers:

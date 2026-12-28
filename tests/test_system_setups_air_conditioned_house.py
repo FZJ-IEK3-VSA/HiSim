@@ -26,8 +26,8 @@ class ExpectedKpis:
 
     These four are the end of the electricity-balance chain in
     ``kpi_preparation.py``: grid exchange comes from the electricity meter, the
-    relative demand is derived from it, and both self-sufficiency figures are
-    derived from that in turn. A setup with no electricity meter yields ``None``
+    relative demand and the self-consumption rate are derived from it, and the
+    self-sufficiency rate from the relative demand in turn. A setup with no electricity meter yields ``None``
     for every one of them, so asserting they carry numbers is what distinguishes
     a setup that is genuinely wired from one that merely does not crash.
     """
@@ -61,9 +61,9 @@ def test_air_conditioned_house(tmp_path: Path) -> None:
     silent no-op, and ``all_kpis.json`` must then contain a value for every KPI
     in :class:`ExpectedKpis`.
 
-    The air conditioner is the house's only heating, and its controller decides on the air temperature of the building
-    and the heat of the unit. So a unit that heats and a room within a kelvin of its set temperature show that the run
-    connected the three; without that the unit would stay off and every KPI above would still be there.
+    The air conditioner is the house's only heating, and its controller decides on the air temperature of the building, the set
+    temperature and season it is given and the smallest power share of the unit. So a unit that heats and a room within a kelvin of
+    its set temperature show that the run connected them; without that the unit would stay off and every KPI above would still be there.
     """
     sim_params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     sim_params.result_directory = str(tmp_path / "results")

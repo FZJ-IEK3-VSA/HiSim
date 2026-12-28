@@ -241,16 +241,16 @@ class InputExists(WiringRule):
         """Return the sentence that names the channels of a component that grows its inputs, ``None`` for any other component.
 
         Example: a building gives ``'Building' also grows an input for every output fed on one of its channels:
-        device_heat (HEAT_TO_BUILDING), ...``, so a file that wires a device's heat to a named input learns how to state it.
+        'device_heat' (tags HEAT_TO_BUILDING), ...``, so a file that wires a device's heat to a named input learns how to state it.
 
         Args:
             target_name: The component's name in the file.
             target: The component the wire leads into.
         """
-        channels = getattr(target, "CHANNELS", ())
+        channels = DynamicConnectionResolver.channels_of(target)
         if not channels:
             return None
-        listed = ", ".join(f"{channel.key} ({', '.join(sorted(tag.name for tag in channel.tags))})" for channel in channels)
+        listed = ", ".join(channel.describe() for channel in channels)
         return (
             f"'{target_name}' also grows an input for every output fed on one of its channels: {listed}. List the source's "
             f"name alone under the inputs of '{target_name}' to feed what it marks for them."

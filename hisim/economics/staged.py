@@ -337,8 +337,9 @@ class StagedResult:
         plan: The staged plan: one timeline spliced from `per_stage`, aggregated as an ordinary evaluation.
         comparison: `results.compare(reference, plan, "reference", "plan")`; deltas are plan minus reference per slot,
             so a negative NPV delta means the plan is cheaper.
-        stages: The stages as priced: as given, except an enlarged subject is carried as its original unit plus one
-            `IncrementSubjects` subject per enlargement.
+        stages: The stages that start within the observation period, as priced: as given, except an enlarged subject is
+            carried as its original unit plus one `IncrementSubjects` subject per enlargement. Every other field by
+            stage has one entry for each of these.
         per_stage: Each stage evaluated alone over the full horizon, in stage order, with the merged register of the
             stages before it; all share one provenance ledger (`ledger`).
         charged_subjects_by_stage: Per stage, subject -> the share of its year-0 figure the stage pays (1.0 for a new
@@ -359,11 +360,14 @@ class StagedResult:
         price_basis_year_origin: `EchoOrigin.PLAN_START_YEAR` when the start year supplied the price basis year; None
             otherwise.
         lives_by_stage: Per stage, the `SubjectLife` of every cost subject; empty for a result assembled by hand.
-        investment_overrides: The resolved reader's quotes, in the order given; empty without any.
+        investment_overrides: The resolved reader's quotes, in the order given; empty without any. One for a stage of
+            `stages_after_period` is kept and prices nothing.
         stage_start_share_by_stage: Per stage, the share of each subject's year-0 figures the stage pays, used for its
             awards and subsidy maxima (`subsidy_scale`); empty for a result assembled by hand.
         subsidy_scheme_names: Scheme id -> name in a label (`SubsidyScheme.short_label`) of every scheme of the catalogue the plan was priced under
             that states one, so a published input of a scheme can be named; empty without a catalogue.
+        stages_after_period: The stages that start after the observation period, which follow `stages` in the plan. They
+            are neither priced nor counted in any figure; the document only lists them.
     """
 
     reference: LifecycleCostResult
@@ -384,6 +388,7 @@ class StagedResult:
     investment_overrides: Tuple[InvestmentOverride, ...] = field(default_factory=tuple)
     stage_start_share_by_stage: Tuple[Dict[str, float], ...] = field(default_factory=tuple)
     subsidy_scheme_names: Dict[str, str] = field(default_factory=dict)
+    stages_after_period: Tuple[Stage, ...] = field(default_factory=tuple)
 
     @property
     def ledger(self) -> Optional[ProvenanceLedger]:
@@ -421,29 +426,21 @@ class StagedResult:
             return self.stage_by_entry[position]
         return None
 
-    def stage_starts_within_horizon(self, index: int) -> bool:
-        """Return whether stage `index` starts within the observation period (`from_year <= T`).
-
-        For a synthetic result assembled in a test with an empty `stages` tuple, returns True for
-        non-negative indices; otherwise returns False for negative or out-of-range indices.
-        """
-        return index >= 0 and (not self.stages or (index < len(self.stages) and self.stages[index].from_year <= self.plan.parameters.observation_period_in_years))
-
     def stage_of_subject(self, subject: str) -> Optional[int]:
-        """Return the index of the last stage within the horizon that paid for one cost subject, or None when none did.
+        """Return the index of the last stage that paid for one cost subject, or None when none did.
 
         The document stamps this on every `by_subject` row; a baseline subject never re-bought (a boiler kept
-        throughout) belongs to no stage, and a stage starting after the horizon pays for nothing.
+        throughout) belongs to no stage.
 
         Args:
             subject: The timeline subject name.
 
         Returns:
-            The index of the last stage within the horizon that charged the subject, or None.
+            The index of the last stage that charged the subject, or None.
         """
         found: Optional[int] = None
         for index, charged in enumerate(self.charged_subjects_by_stage):
-            if self.stage_starts_within_horizon(index) and subject in charged:
+            if subject in charged:
                 found = index
         return found
 
@@ -483,7 +480,7 @@ class StagedResult:
         if charged is not None:
             return charged
         for index in range(len(self.stages) - 1, -1, -1):
-            if self.stage_starts_within_horizon(index) and any(facts.subject == subject for facts in self.stages[index].inputs.cost_facts):
+            if any(facts.subject == subject for facts in self.stages[index].inputs.cost_facts):
                 return index
         return None
 
@@ -556,9 +553,9 @@ class StagedResult:
         stage = self.stage_of_subject(subject)
         if stage is not None and subject in self.lives_by_stage[stage]:
             return self.lives_by_stage[stage][subject]
-        for index in range(len(self.lives_by_stage) - 1, -1, -1):
-            if self.stage_starts_within_horizon(index) and subject in self.lives_by_stage[index]:
-                return self.lives_by_stage[index][subject]
+        for lives in reversed(self.lives_by_stage):
+            if subject in lives:
+                return lives[subject]
         return None
 
 
@@ -601,7 +598,8 @@ class StagedEvaluator:
     MISMATCH_MESSAGE = (
         "stages[{index}] ({label!r}) has {name} {value!r} but stages[0] has {reference!r}; the "
         "stages of one plan must describe the same building-year and the same simulated period, "
-        "or their flows cannot be put on one timeline."
+        "or their flows cannot be put on one timeline. A weather_year of None is not known: the "
+        "weather has no calendar year, or an older HiSim simulated the stage, which then has to be simulated again."
     )
 
     #: Message of the refusal raised when the country has no price data.
@@ -615,7 +613,7 @@ class StagedEvaluator:
     YEAR_ZERO_MESSAGE = (
         "neither the stages nor the parameters state a price_basis_year and the plan states no "
         "plan_start_year, so nothing says which calendar year the plan's year 0 is; the stages' "
-        "simulation year is the year of their weather and dates nothing. Name price_basis_year "
+        "simulated calendar year and the year of their weather date nothing. Name price_basis_year "
         "or plan_start_year."
     )
 
@@ -638,7 +636,8 @@ class StagedEvaluator:
     ) -> StagedResult:
         """Price one plan: evaluate every stage, splice the timelines, and compare against stage 0.
 
-        The steps are: validate the plan; evaluate each stage over the full horizon with the register of the stages
+        The steps are: validate the plan; set aside the stages that start after the observation period, which are checked
+        like the others but change no figure (`StagedResult.stages_after_period`); evaluate each remaining stage over the full horizon with the register of the stages
         before it, all recording into one shared provenance ledger; splice operating flows by active year and
         investment flows by stage start year; aggregate the spliced timeline as an ordinary evaluation does; and
         compare the result with `stages[0]`.
@@ -685,6 +684,9 @@ class StagedEvaluator:
         # every stage carries it so, and a quote for the enlarged subject prices the increment.
         ordered = self.split_increments(ordered)
         overrides = self._quotes_on_increments(ordered, overrides)
+        # The one place where a stage after the period is told from one that counts: nothing below sees it.
+        counted = StageYears.number_in_period([stage.from_year for stage in ordered], parameters.observation_period_in_years)
+        ordered, after_period = ordered[:counted], ordered[counted:]
         if parameters.price_basis_year is None and plan_start_year is not None:
             # Resolved once, here, so every stage's evaluation reads the same basis year and the
             # engine's own fallback to the simulation year never runs inside this plan. The one
@@ -701,7 +703,7 @@ class StagedEvaluator:
                 f"{parameters.price_basis_year}, taken from plan_start_year {plan_start_year}."
             )
         if parameters.price_basis_year is None:
-            # Nothing states year 0, and the engine's fallback would take the weather year.
+            # Nothing states year 0, and the engine's fallback would take the simulation year.
             path = f"{ParameterKeys.ROOT_PATH}.{ParameterKeys.PRICE_BASIS_YEAR}"
             problem = ParameterProblem(
                 path=path, code=ParameterProblemCodes.MISSING.format(path=path), message=self.YEAR_ZERO_MESSAGE
@@ -779,6 +781,7 @@ class StagedEvaluator:
                 for index in range(len(ordered))
             ),
             subsidy_scheme_names={scheme.id: scheme.short_label for scheme in catalog.schemes if scheme.display_name} if catalog else {},
+            stages_after_period=after_period,
         )
 
     @staticmethod
@@ -788,8 +791,8 @@ class StagedEvaluator:
         It is `plan_start_year` when the plan states one, else the price basis year. Every register asset is aged at
         it, and a subject a stage buys counts as installed in `plan_year_zero + from_year` (also the published
         `installation_year`). Prices are read at the price basis year and escalated from it to this year
-        (`YearZeroPriceLevel`), so year 0 is in its own calendar year's money. The stages' simulation (weather) year
-        dates nothing, which is why `evaluate` refuses a plan that states neither year.
+        (`YearZeroPriceLevel`), so year 0 is in its own calendar year's money. The stages' simulation year
+        and weather year date nothing, which is why `evaluate` refuses a plan that states neither year.
 
         Args:
             plan_start_year: The calendar year the plan starts in, or None.
@@ -893,8 +896,8 @@ class StagedEvaluator:
                 )
         for index, stage in enumerate(stages):
             # `horizon + 1` is the first year outside the horizon and is accepted on purpose: a
-            # stage there never becomes active, so the plan equals the baseline alone. Anything
-            # beyond it prices nothing and says nothing.
+            # stage there never starts, so the plan equals the one without it. Anything beyond it
+            # prices nothing and says nothing.
             if stage.from_year > horizon + 1:
                 raise StagedEvaluationError(
                     self.HORIZON_MESSAGE.format(
@@ -912,10 +915,10 @@ class StagedEvaluator:
     def _validate_comparable(self, stages: Tuple[Stage, ...]) -> None:
         """Refuse stages whose simulations describe different years, different periods or another layer of insulation that is kept.
 
-        `simulation_year` (the calendar year and price basis fallback), `weather_year` (the effective weather year)
-        and `simulated_period_fraction` (the divisor that turns a simulated period into a year) must agree across a
-        plan, and so must an insulation layer that two stages share (`KeptLayers`); everything else may differ between
-        stages.
+        `simulation_year` (the calendar year and price basis fallback), `weather_year` (the year of the weather data;
+        `EvaluationInputs.weather_year` says what an unknown one means) and `simulated_period_fraction` (the divisor
+        that turns a simulated period into a year) must agree across a plan, and so must an insulation layer that two
+        stages share (`KeptLayers`); everything else may differ between stages.
 
         Args:
             stages: The plan as given.
@@ -928,14 +931,13 @@ class StagedEvaluator:
             raise StagedEvaluationError(changed_layer)
         first = stages[0].inputs
         for index, stage in enumerate(stages[1:], start=1):
-            for name, value, reference in (
-                ("simulation_year", stage.inputs.simulation_year, first.simulation_year),
-                ("weather_year", stage.inputs.weather_year, first.weather_year),
-                ("simulated_period_fraction", stage.inputs.simulated_period_fraction, first.simulated_period_fraction),
-            ):
+            for name in ("simulation_year", "weather_year", "simulated_period_fraction"):
+                value, reference = getattr(stage.inputs, name), getattr(first, name)
                 if value != reference:
                     raise StagedEvaluationError(
-                        self.MISMATCH_MESSAGE.format(index=index, label=stage.label, name=name, value=value, reference=reference)
+                        self.MISMATCH_MESSAGE.format(
+                            index=index, label=stage.label, name=name, value=value, reference=reference
+                        )
                     )
 
     # ------------------------------------------------------------------ stated energy prices
@@ -1593,7 +1595,7 @@ class StagedEvaluator:
             index: The stage to build inputs for.
             charged_by_stage: What every earlier stage charged, in stage order (exactly `index` entries).
             plan_year_zero: The calendar year of plan year 0 (`plan_year_zero`), at which the engine ages the register;
-                never the stages' simulation (weather) year.
+                never the stages' simulation year or weather year.
 
         Returns:
             A copy of the stage's inputs with the merged register; the caller's record is not modified.
@@ -1842,7 +1844,7 @@ class StagedEvaluator:
         year. The residual entry copies them (subject, payer), moved to the horizon, recategorized and mirrored into a
         revenue; it cites the records of every entry it sums and the service life it is written down over.
 
-        A part that a stage up to the horizon removed or replaced (`_leaving_years`) is no longer in the house and earns
+        A part that a later stage removed or replaced (`_leaving_years`) is no longer in the house and earns
         nothing. Example: insulation of 4,800 euro with a life of 40 years, bought in year 0, is worth 3,360 euro in
         year 12, but nothing if a stage of year 5 has no insulation. A one-off purchase (`ComponentCostFacts.one_off`)
         leaves nothing to credit either.
@@ -1874,7 +1876,7 @@ class StagedEvaluator:
         for subject in sorted(installations):
             (year, owner), basis = max(installations[subject].items(), key=lambda item: item[0])
             facts = next((part.facts for part in stages[owner].inputs.cost_facts if part.subject == subject), None)
-            if facts is None or facts.one_off or leaving[owner].get(subject, horizon + 1) <= horizon:
+            if facts is None or facts.one_off or subject in leaving[owner]:
                 continue
             life = ServiceLifeLookup.of_subject(self.database, subject, facts, price_basis_year, parameters.country, ledger)
             fraction = InvestmentDating.residual_fraction(year, float(life.years), horizon)
@@ -1986,7 +1988,7 @@ class StagedEvaluator:
             The entry as it appears on the plan's timeline, or None.
         """
         if entry.category in StagedCategories.STAGE_START and entry.year == 0:
-            return self._stage_start_entry(entry, from_year, charges, horizon)
+            return self._stage_start_entry(entry, from_year, charges)
         if entry.category is CostCategory.SUBSIDY:
             return self._later_subsidy_entry(entry, from_year, charges, horizon)
         ageing = entry.category in StagedCategories.OWN_PURCHASE_AGEING
@@ -1997,23 +1999,20 @@ class StagedEvaluator:
         return None
 
     @staticmethod
-    def _stage_start_entry(
-        entry: CashFlowEntry, from_year: int, charges: StageCharges, horizon: int
-    ) -> Optional[CashFlowEntry]:
+    def _stage_start_entry(entry: CashFlowEntry, from_year: int, charges: StageCharges) -> Optional[CashFlowEntry]:
         """Return one of a stage's year-0 flows, moved to the stage's year and escalated to it.
 
         Args:
             entry: The stage's own year-0 entry.
             from_year: The stage's start year.
             charges: What the stage pays for and at which escalation rate.
-            horizon: The last year index of the horizon.
 
         Returns:
             The entry in the stage's year, scaled by the stage's share and by that year's price level (not for a quoted
                 purchase or a subsidy, which are valued in the stage's year already); None for a subject the stage
-                inherits or a stage that never starts inside the horizon.
+                inherits.
         """
-        if charges.share_of(entry.subject) <= 0.0 or from_year > horizon:
+        if charges.share_of(entry.subject) <= 0.0:
             return None
         factor = charges.booked_factor(entry, from_year)
         # A subsidy cites the rate already where its amount depends on the cost (`build_subsidy_flows`).
@@ -2075,7 +2074,7 @@ class StagedEvaluator:
             charged_by_stage: What every stage charges.
 
         Returns:
-            Subject -> plan year, for subjects a later stage removes or replaces, also in a year past the horizon.
+            Subject -> plan year, for subjects a later stage removes or replaces.
         """
         leaving: Dict[str, int] = {}
         for facts in stages[index].inputs.cost_facts:
@@ -2128,14 +2127,13 @@ class StagedEvaluator:
             horizon: The last year index of the horizon.
 
         Returns:
-            The loan's entries in their plan years, in the engine's order; empty for cash, a stage that never starts
-                inside the horizon, or nothing to finance.
+            The loan's entries in their plan years, in the engine's order; empty for cash or nothing to finance.
         """
-        if financing is None or from_year > horizon:
+        if financing is None:
             return []
         assert result.ledger is not None, "a stage's evaluation records into the plan's ledger"
         booked = [
-            cls._stage_start_entry(entry, from_year, charges, horizon)
+            cls._stage_start_entry(entry, from_year, charges)
             for entry in Year0NetInvestment.principal_entries(result.timeline.entries)
             if not cls._is_loan_flow(entry)
         ]
@@ -2218,8 +2216,7 @@ class StagedEvaluator:
         # physical context comes from the state the house is in then.
         year_one = per_stage[active[1]] if horizon >= 1 else per_stage[0]
         last = per_stage[active[horizon]]
-        in_period = [(stage, result) for stage, result in zip(stages, per_stage, strict=True) if stage.from_year <= horizon]
-        facts_by_subject = {item.subject: item.facts for stage, _ in in_period for item in stage.inputs.cost_facts}
+        facts_by_subject = {item.subject: item.facts for stage in stages for item in stage.inputs.cost_facts}
         co2 = PlanSideFigures.splice_co2(per_stage, [stage.from_year for stage in stages], charged_by_stage, years)
         equivalent_heat = PlanSideFigures.equivalent_annual_heat([stage.inputs.annual_heat_demand() for stage in stages], active, parameters)
         heat_basis = HeatCostBasis.for_staged_plan(
@@ -2227,18 +2224,18 @@ class StagedEvaluator:
             [index for index, stage in enumerate(stages) if stage.from_year <= horizon],
             {name: base for name in facts_by_subject if (base := IncrementSubjects.base_of(name)) is not None},
         )
-        anyway_credits: Dict[str, AnywayCredit] = {key: value for _, result in in_period for key, value in result.anyway_credits.items()}
+        anyway_credits: Dict[str, AnywayCredit] = {key: value for result in per_stage for key, value in result.anyway_credits.items()}
         return LifecycleCostResult(
             perspective_id=perspective.id,
             parameters=per_stage[0].parameters,
             timeline=timeline,
             lifecycle_co2_result=co2,
-            subsidy_decisions=[decision for _, result in in_period for decision in result.subsidy_decisions],
-            # Each stage starting within the observation period writes off what *it* tears out,
-            # and an asset an earlier stage removed is no longer in the later stages' registers
-            # (see `_staged_inputs`), so summing counts every written-off book value exactly once.
-            sunk_cost_written_off_in_euro=UncertainValue.sum(result.sunk_cost_written_off_in_euro for _, result in in_period),
-            sunk_cost_provenance_ids_by_subject=PlanSideFigures.sunk_cost_ids([result for _, result in in_period]),
+            subsidy_decisions=[decision for result in per_stage for decision in result.subsidy_decisions],
+            # Each stage writes off what *it* tears out, and an asset an earlier stage removed is
+            # no longer in the later stages' registers (see `_staged_inputs`), so summing counts
+            # every written-off book value exactly once.
+            sunk_cost_written_off_in_euro=UncertainValue.sum(result.sunk_cost_written_off_in_euro for result in per_stage),
+            sunk_cost_provenance_ids_by_subject=PlanSideFigures.sunk_cost_ids(per_stage),
             delivered_heat_provenance_ids=PlanSideFigures.delivered_heat_ids(per_stage, active, horizon) if equivalent_heat else [],
             ledger=ledger,
             source_resolver=per_stage[0].source_resolver,

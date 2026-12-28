@@ -21,7 +21,7 @@ unselected option before the expansion drops it; the expanded pass checks the se
 Those are the two documents the structural validator saw before it moved here, so no rule accepts or refuses anything
 it did not. The checks the reader makes while it builds the model -- a name that is no
 identifier, an unknown key, an input item of no shape, a malformed reference or constructor block, a group without
-its flag or members, a variant selecting no option -- stay in the reader (``hisim/setup_rules/inventory.py`` says
+its flag or members, a variant selecting no option -- stay in the reader (``hisim/setup_rules/document_records.py`` says
 why for each).
 
 Every fault keeps the catalogue message the validator raised, ``EF-nn at <location>: <problem>``, with the source of a

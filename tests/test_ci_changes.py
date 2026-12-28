@@ -34,7 +34,6 @@ class TestGateSelection:
         pr_workflows = (
             "tests.yml",
             "quality.yml",
-            "golden-check.yml",
             "tests-pants.yml",
         )
         for filename in pr_workflows:
@@ -43,8 +42,14 @@ class TestGateSelection:
             assert "labeled" in text, f"{filename} missing pull_request labeled trigger"
             assert "run-ci" in text, f"{filename} missing run-ci label gate"
             assert "-noop" in text, f"{filename} missing -noop concurrency isolation for skipped events"
-        golden_check = (workflows_dir / "golden-check.yml").read_text(encoding="utf-8")
-        assert "needs.discover.result != 'skipped'" in golden_check
+
+    @pytest.mark.parametrize("filename", ["golden-check.yml", "golden-year.yml"])
+    def test_the_goldens_without_pants_do_not_start_on_a_pull_request(self, filename: str) -> None:
+        """Catches the weekly or yearly goldens running twice on a pull request, where ``tests-pants.yml`` runs them."""
+        text = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / filename).read_text(encoding="utf-8")
+        triggers = text[text.index("\non:\n") : text.index("\npermissions:\n")]
+        assert "  workflow_dispatch:\n" in triggers
+        assert "  pull_request:\n" not in triggers
 
     def test_github_markdown_skips_simulation_test_and_lint_gates(self) -> None:
         """Editing CI notes such as ``.github/ci-monitoring.md`` skips every heavy gate."""

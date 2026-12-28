@@ -9,9 +9,9 @@ from tests.assemblies.library_contracts import REAL_LIBRARY, ContractLibrary
 def test_each_monotone_declaration_runs_exactly_once_in_pr_tier() -> None:
     """Catches corner-sample monotone sweeps leaking back into the PR ``assemblies`` tier, and a declaration no PR checks.
 
-    Each ``(assembly, parameter, kpi)`` monotone declaration must put exactly one applicable
-    deterministic sweep in ``assemblies`` (PR tier) and place all remaining corner and hypercube
-    sweeps in ``nightly``.
+    Each ``(assembly, parameter, kpi)`` monotone declaration must put exactly one test in ``assemblies`` (PR tier) and
+    place all remaining corner and hypercube sweeps in ``nightly``. The test of the PR tier sweeps from the first
+    deterministic base, and from the others only while none has tested the declaration.
     """
     for library_dir in (Mocks.LIBRARY, REAL_LIBRARY):
         library = ContractLibrary(library_dir, size=1, seed=1)

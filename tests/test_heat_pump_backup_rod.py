@@ -24,10 +24,11 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPum
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW
 from hisim.components.more_advanced_heat_pump.cycling import PartLoadRating
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpStepConditions, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, OperatingTrack
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, StandardizedSeasonalCop
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
 from hisim.config import SizingContext, concrete
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 from hisim.simulationparameters import SimulationParameters
 from tests.test_heat_pump_dhw_controller import dhw_controller_with_fake_inputs
@@ -373,6 +374,7 @@ class TestTheCompressorsMaximalOutlet:
                 MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 0.0,
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 0.0,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 58.0,
+                MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: 58.0,  # no colder water behind a buffer
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 70.0,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
                 MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
@@ -414,6 +416,7 @@ class OneStep:
                 MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: source_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient: source_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: return_in_celsius,
+                MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: return_in_celsius,  # no colder water behind a buffer
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: set_point_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
                 MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
@@ -593,6 +596,7 @@ class RaisedOutletCase:
                 MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: cls.SOURCE_IN_CELSIUS,
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient: cls.SOURCE_IN_CELSIUS,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: cls.SPACE_HEATING_RETURN_IN_CELSIUS,
+                MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: cls.SPACE_HEATING_RETURN_IN_CELSIUS,  # no colder water behind a buffer
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: set_point_in_celsius,
                 cls.SPACE_HEATING_WITHOUT_RAISE: set_point_without_raise_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
@@ -764,19 +768,19 @@ class TestTheRodIgnoresTheEnergyManagersRaise:
 class TestTheRodsSize:
     """The sizing law of ``heating_rod_rated_electrical_power_in_watt``."""
 
-    #: The building's heating load in W and whether the 9 kW element cap binds (True) or the machine's rated power does.
-    ROWS: ClassVar[List[Tuple[float, bool]]] = [(16000.0, True), (9000.0, True), (6000.0, False)]
+    #: The building's heating load in W and the rod's rated power the law gives, in W. The last machine is smaller than
+    #: 9 kW: the load times the defrost margin of -7 °C outside and 52 °C water, 1.067255.
+    ROWS: ClassVar[List[Tuple[float, float]]] = [(16000.0, 9000.0), (9000.0, 9000.0), (6000.0, 6403.53)]
 
-    @pytest.mark.parametrize(("heating_load_in_watt", "capped_at_nine_kilowatt"), ROWS)
+    @pytest.mark.parametrize(("heating_load_in_watt", "rated_electrical_power_in_watt"), ROWS)
     def test_nine_kilowatts_at_most_the_machines_thermal_power(
-        self, heating_load_in_watt: float, capped_at_nine_kilowatt: bool
+        self, heating_load_in_watt: float, rated_electrical_power_in_watt: float
     ) -> None:
         """Catches a rod larger than the machine it backs up, or a default other than the 9 kW element class."""
         config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
             SizingContext(heating_load_in_watt=heating_load_in_watt, heating_reference_temperature_in_celsius=-7.0)
         )
-        expected = 9000.0 if capped_at_nine_kilowatt else float(concrete(config.set_thermal_output_power_in_watt))
-        assert config.heating_rod_rated_electrical_power_in_watt == pytest.approx(expected, rel=1e-12)
+        assert config.heating_rod_rated_electrical_power_in_watt == pytest.approx(rated_electrical_power_in_watt, abs=0.01)
 
     def test_a_stated_rod_is_kept(self) -> None:
         """A preset or request that states the rod keeps it: 3 kW stays 3 kW beside a 16 kW machine."""

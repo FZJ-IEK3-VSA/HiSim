@@ -298,10 +298,10 @@ class FluidLoopPortSet(FluidLoopEnd):
 
     The build groups a component's tagged channels by the :class:`~hisim.energy_port.FluidLoop` their tags name
     (:meth:`group`); one group is a port set, with one channel of each of the fluid's four quantities (D1 of
-    ``roadmap/fluid_loops_spec.md``) and, where the member tags it, the output with the heat it books. For example, a buffer's ``generator`` set holds its inputs
-    ``WaterMassFlowRateFromHeatGenerator`` (``FLOW_IN``) and ``WaterTemperatureFromHeatGenerator``
-    (``TEMPERATURE_IN``) and its outputs ``WaterMassFlowRateToHeatGenerator`` (``FLOW_OUT``) and
-    ``WaterTemperatureToHeatGenerator`` (``TEMPERATURE_OUT``).
+    ``roadmap/fluid_loops_spec.md``) and, where the member tags it, the output with the heat it books. For example, a
+    buffer's ``generator`` set holds its inputs ``WaterMassFlowRateFromHeatGenerator`` (``FLOW_IN``) and
+    ``WaterTemperatureFromHeatGenerator`` (``TEMPERATURE_IN``) and its outputs ``WaterMassFlowRateToHeatGenerator``
+    (``FLOW_OUT``) and ``WaterTemperatureToHeatGenerator`` (``TEMPERATURE_OUT``).
 
     Attributes:
         component_name: The component the channels belong to.
@@ -309,7 +309,7 @@ class FluidLoopPortSet(FluidLoopEnd):
         channels: The channel of each quantity the component tags on the loop.
     """
 
-    channels: Dict[LoopQuantity, Union[ComponentInput, ComponentOutput]]
+    channels: Mapping[LoopQuantity, Union[ComponentInput, ComponentOutput]]
 
     def to_record(self) -> FluidLoopPortSetRecord:
         """Return a frozen plain-data snapshot of this fluid-loop port set."""
@@ -363,7 +363,7 @@ class FluidLoopPortSet(FluidLoopEnd):
         """
         sentences: List[str] = []
         for loop, by_quantity in FluidLoopPortSet.tagged_channels(channels).items():
-            missing = [quantity.value for quantity in LoopQuantity if quantity not in by_quantity and quantity is not LoopQuantity.BOOKED_HEAT]
+            missing = [quantity.value for quantity in FluidLoopPortSet.missing_quantities(by_quantity)]
             if missing:
                 tagged = ", ".join(f"{channel.field_name} ({quantity.value})" for quantity, channel in by_quantity.items())
                 sentences.append(

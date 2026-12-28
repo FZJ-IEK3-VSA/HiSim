@@ -13,8 +13,9 @@ problem of a file at once.
 
 from __future__ import annotations
 
-import datetime
 from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from pydantic import ValidationError
 
 from hisim.energy_system.assemblies.model import (
     NO_DEFAULT,
@@ -34,7 +35,7 @@ from hisim.energy_system.assemblies.model import (
 )
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.entries import EntryReader
-from hisim.energy_system.imports_model import ParameterReference, Port
+from hisim.energy_system.imports_model import Port, ValuePlaceholder
 from hisim.energy_system.imports_reader import CutConstructs, ImportsReader
 from hisim.energy_system.names import NameRules
 from hisim.energy_system.source_lines import LineIndex
@@ -72,6 +73,7 @@ class AssemblyReader:
             raise ImportsReader.shape_error(
                 f"{origin}.kind", f"an assembly file says 'kind: {AssemblyFile.KIND}', not {document.get('kind')!r}."
             )
+        ImportsReader.check_placeholders(document, origin, allowed=cls.takes_placeholder)
         return AssemblyFile(
             name=RawDocument.string(document.get("name"), f"{origin}.name", required=True) or "",
             description=RawDocument.string(document.get("description"), f"{origin}.description", required=False),
@@ -82,6 +84,31 @@ class AssemblyReader:
             ports=cls.interface(document.get("interface"), f"{origin}.interface"),
             tests=cls.tests(document.get("tests"), f"{origin}.tests") if "tests" in document else None,
         )
+
+    @staticmethod
+    def takes_placeholder(placeholder: ValuePlaceholder) -> bool:
+        """Return whether an assembly file may write a placeholder where it stands.
+
+        A value inside a member's ``config`` or of an argument of its ``constructor`` may be one, for a member under
+        ``components`` as for one of a variant's option; the ``preset`` may be a parameter. The ``config`` or the
+        arguments as a whole may not. For example, ``components.Car.config.source_weight`` may, and
+        ``parameters.power.default`` may not.
+
+        Args:
+            placeholder: The placeholder with its key path in the file.
+
+        Returns:
+            Whether the expansion replaces a placeholder there.
+        """
+        path = placeholder.path
+        if path[:1] == ("variants",) and path[2:3] == ("options",):
+            path = path[4:]
+        if path[:1] != ("components",):
+            return False
+        block, below = path[2:3], len(path[3:])
+        if block == ("preset",):
+            return below == 0 and placeholder.key == ValuePlaceholder.PARAMETER
+        return (block == ("config",) and below >= 1) or (block == ("constructor",) and below >= 2)
 
     @classmethod
     def parameters(cls, raw: Any, location: str) -> Dict[str, ParameterDeclaration]:
@@ -175,15 +202,13 @@ class AssemblyReader:
             member_location = f"{location}.{name}"
             body = dict(RawDocument.mapping(value, member_location))
             display = RawDocument.string(body.pop("display", None), f"{member_location}.display", required=False)
-            preset_parameter = ParameterReference.name_of(body.get("preset"))
-            if preset_parameter is not None:
+            preset = ValuePlaceholder.read(body.get("preset"))
+            if preset is not None:
                 body.pop("preset")
-            for key in ("config", "constructor"):
-                CutConstructs.refuse_values(body.get(key), f"{member_location}.{key}")
             entry = EntryReader.entry(name, body, member_location, placeholders=True)
             members[name] = MemberTemplate(
                 entry=entry,
-                preset_parameter=preset_parameter,
+                preset_parameter=preset.name if preset is not None else None,
                 display=display,
                 source_path=source_path + (name,),
             )
@@ -299,37 +324,15 @@ class AssemblyReader:
             ImportsReader.check_keys(item, where, ("kpi", "member", "min", "max"), "an expect entry")
             strings = cls._strings(item, where, "kpi", "member", required=("kpi",))
             expect.append(ExpectDeclaration.model_validate({**cls._band(item, where), **strings}))
-        return TestContract(
-            day=cls.day(block["day"], f"{location}.day") if "day" in block else TestContract.DEFAULT_DAY,
-            partners=RawDocument.string_tuple(block.get("partners"), f"{location}.partners", required=False),
-            bounds=tuple(bounds),
-            monotone=tuple(monotone),
-            expect=tuple(expect),
-        )
-
-    @staticmethod
-    def day(value: Any, location: str) -> datetime.date:
-        """Read a day written as year, month and day, such as ``2021-07-05``, with or without quotation marks.
-
-        Args:
-            value: What the file holds; YAML reads the form without quotation marks as a date already.
-            location: The key path, for the message.
-
-        Returns:
-            The day.
-
-        Raises:
-            EnergySystemFormatError: If the value is no such day: another form, a time of day, or a day the calendar lacks.
-        """
-        # A datetime is a date too, but its text carries the time of day and is refused.
-        text = value.isoformat() if isinstance(value, datetime.date) else value
+        conditions = {key: block[key] for key in ("day", "partners") if key in block}
         try:
-            day = datetime.datetime.strptime(text, "%Y-%m-%d").date()
-        except (TypeError, ValueError):
-            day = None
-        if day is None or day.isoformat() != text:
-            raise RawDocument.malformed(location, value, "a day of the calendar written as YYYY-MM-DD, such as 2021-07-05")
-        return day
+            return TestContract.model_validate(
+                {**conditions, "bounds": tuple(bounds), "monotone": tuple(monotone), "expect": tuple(expect)}
+            )
+        except ValidationError as problem:
+            # The model holds the rule of both keys; each refuses with the text of what it expects.
+            refused = problem.errors()[0]
+            raise RawDocument.malformed(f"{location}.{refused['loc'][0]}", refused["input"], str(refused["ctx"]["error"])) from problem
 
     @classmethod
     def _band(cls, item: Mapping[str, Any], location: str) -> Dict[str, Optional[float]]:

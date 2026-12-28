@@ -1214,7 +1214,7 @@ _ENERGY_BALANCE_MODULES = {
     "L2GenericEnergyManagementSystem": "controller_l2_energy_management_system",
     "BatteryController": "controller_l1_battery", "CHPController": "controller_l1_chp",
     "MoreAdvancedHeatPumpHPLibControllerSpaceHeating": "more_advanced_heat_pump.controller_space_heating",
-    "FuelCellController": "controller_l1_fuel_cell",
+    "FuelCellController": "controller_l1_fuel_cell", "ElectrolyzerController": "controller_l1_electrolyzer_h2",
     "L1Controller": "controller_l1_generic_ev_charge",
     "PTXController": "controller_l2_ptx_energy_management_system",
     "XTPController": "controller_l2_xtp_fuel_cell_ems",

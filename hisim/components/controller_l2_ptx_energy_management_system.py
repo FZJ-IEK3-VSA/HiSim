@@ -111,16 +111,17 @@ class PtxCommand(NamedTuple):
 class PTXControllerState(NamedTuple):
     """Complete immutable state of :class:`PTXController` across timesteps.
 
-    It also carries the command decided for the step, so a forced pass publishes the decision of the last unforced
-    pass. A ``NamedTuple`` is cheap to build in every pass.
+    The published power split is not part of it: it follows from the machine state and the offered load
+    (:meth:`PTXController.command_for_state`), so the two always agree. A ``NamedTuple`` is cheap to build in every
+    pass.
     """
 
     #: Current operating state of the explicit state machine (phase or timed standby variant).
     machine_state: PtxMachineState
-    #: Power split between plant and battery decided for the step.
-    command: PtxCommand
     #: Cumulative electrical energy exchanged with the buffer battery across timesteps, in kWh.
     total_energy_to_battery_in_kwh: float = 0.0
+    #: The renewable load the step was decided on, in kW.
+    res_load_in_kilowatt: float = 0.0
 
 
 @dataclass_json
@@ -295,7 +296,6 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
 
     # Inputs
     RESLoad = "RESLoad"
-    StateOfCharge = "StateOfCharge"
 
     # Outputs
     PowerToBattery = "PowerToBattery"
@@ -351,14 +351,6 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
             True,
         )
 
-        self.soc: ComponentInput = self.add_input(
-            self.component_name,
-            PTXController.StateOfCharge,
-            lt.LoadTypes.ANY,
-            lt.Units.PERCENT,
-            False,
-        )
-
         self.load_to_battery: ComponentOutput = self.add_output(
             self.component_name,
             PTXController.PowerToBattery,
@@ -388,13 +380,9 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
 
         Starts in timerless :attr:`PtxOperatingPhase.STANDBY` (zero elapsed battery-backed standby time)
         so that ``STANDBY_AND_OFF_LOAD`` holds standby for the full :attr:`STANDBY_OPERATION_TIME_IN_SECONDS`
-        before switching off if step 0 starts below ``standby_load``. Its command is never published, because
-        every step starts with an unforced pass.
+        before switching off if step 0 starts below ``standby_load``.
         """
-        return PTXControllerState(
-            machine_state=PtxOperatingPhase.STANDBY,
-            command=PtxCommand(load_to_system_in_kilowatt=0.0, power_to_battery_in_kilowatt=0.0),
-        )
+        return PTXControllerState(machine_state=PtxOperatingPhase.STANDBY)
 
     @staticmethod
     def evaluate_load(
@@ -622,8 +610,19 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
 
+    def evaluate_offer(self, res_load_in_kilowatt: float) -> PtxLoadEvaluation:
+        """Return :meth:`evaluate_load` of an offered renewable load, in kW, for the configured mode and load band."""
+        return self.evaluate_load(
+            operation_mode=self.operation_mode,
+            res_load_in_kilowatt=res_load_in_kilowatt,
+            nom_load_in_kilowatt=self.nom_load,
+            min_load_in_kilowatt=self.min_load,
+            max_load_in_kilowatt=self.max_load,
+            standby_load_in_kilowatt=self.standby_load,
+        )
+
     def decide(self, *, timestep: int, stsv: SingleTimeStepValues, state: PTXControllerState) -> PTXControllerState:
-        """Evaluate the offered renewable load and return the next machine state, its command and the battery energy.
+        """Evaluate the offered renewable load and return the next machine state with the battery energy.
 
         Args:
             timestep: The step; not used.
@@ -634,14 +633,7 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
             The state of this pass.
         """
         res_load_in_kilowatt = stsv.get_input_value(self.load_input)
-        evaluation = self.evaluate_load(
-            operation_mode=self.operation_mode,
-            res_load_in_kilowatt=res_load_in_kilowatt,
-            nom_load_in_kilowatt=self.nom_load,
-            min_load_in_kilowatt=self.min_load,
-            max_load_in_kilowatt=self.max_load,
-            standby_load_in_kilowatt=self.standby_load,
-        )
+        evaluation = self.evaluate_offer(res_load_in_kilowatt)
         next_machine_state = self.next_state(
             previous_state=state.machine_state,
             operation_mode=self.operation_mode,
@@ -660,14 +652,20 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
         )
         return PTXControllerState(
             machine_state=next_machine_state,
-            command=command,
             total_energy_to_battery_in_kwh=state.total_energy_to_battery_in_kwh + energy_delta_in_kwh,
+            res_load_in_kilowatt=res_load_in_kilowatt,
         )
 
     def publish(self, *, stsv: SingleTimeStepValues, state: PTXControllerState) -> None:
-        """Write the power split and the battery energy of the state."""
-        stsv.set_output_value(self.load_to_battery, state.command.power_to_battery_in_kilowatt)
-        stsv.set_output_value(self.load_to_system, state.command.load_to_system_in_kilowatt)
+        """Write the power split that follows from the state, and its battery energy."""
+        command = self.command_for_state(
+            machine_state=state.machine_state,
+            res_load_in_kilowatt=state.res_load_in_kilowatt,
+            running_load_in_kilowatt=self.evaluate_offer(state.res_load_in_kilowatt).running_load_in_kilowatt,
+            standby_load_in_kilowatt=self.standby_load,
+        )
+        stsv.set_output_value(self.load_to_battery, command.power_to_battery_in_kilowatt)
+        stsv.set_output_value(self.load_to_system, command.load_to_system_in_kilowatt)
         stsv.set_output_value(self.energy_to_battery, state.total_energy_to_battery_in_kwh)
 
     def write_to_report(self) -> list[str]:

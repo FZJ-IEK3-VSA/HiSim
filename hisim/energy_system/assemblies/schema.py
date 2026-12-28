@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Dict
 
 from hisim import loadtypes as lt
-from hisim.energy_system.assemblies.model import AssemblyFile, ConstraintKind, MonotoneDirection, ParameterType
+from hisim.energy_system.assemblies.model import AssemblyFile, ConstraintKind, MonotoneDirection, ParameterType, TestContract
 from hisim.energy_system.imports_model import ImportEntry
 from hisim.energy_system.model import ComponentEntry
 from hisim.energy_system.repository import RepositoryLayout
@@ -209,8 +209,8 @@ class AssemblySchemaBuilder:
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
-                    "day": {"type": "string", "format": "date", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
-                    "partners": {"type": "array", "items": {"$ref": "#/$defs/name"}},
+                    "day": {"type": "string", "pattern": TestContract.DAY_PATTERN.pattern},
+                    "partners": {"type": "array", "items": {"$ref": "#/$defs/name"}, "uniqueItems": True},
                     "bounds": {"type": "array", "items": {"$ref": "#/$defs/bounds"}},
                     "monotone": {"type": "array", "items": {"$ref": "#/$defs/monotone"}},
                     "expect": {"type": "array", "items": {"$ref": "#/$defs/expect"}},

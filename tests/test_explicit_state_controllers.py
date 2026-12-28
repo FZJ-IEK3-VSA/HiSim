@@ -6,8 +6,9 @@ if the controller keeps no memory outside its state and does not replace the lif
 both for every subclass in ``hisim.components``, found as subclasses of the base, not from a list:
 
 * **No hidden state.** Each controller runs for one winter day at 900 s in a recorded energy system that names its
-  class, with the predefined occupancy profile in place of the local LoadProfileGenerator. After every step, no
-  instance attribute other than the base's two state references may differ from its value after
+  class, with the predefined occupancy profile in place of the local LoadProfileGenerator. The hydrogen controllers
+  that no recorded system names run in ``tests/energy_systems/hydrogen_controllers.energy_system.yaml``. After every
+  step, no instance attribute other than the base's two state references may differ from its value after
   ``i_prepare_simulation``. Channels, configuration, simulation parameters and the prepared series are not
   memory and are left out; everything else is compared through deep copies.
 * **The committed state belongs to the published outputs.** In the same run, after every step, :meth:`publish` (or
@@ -134,6 +135,10 @@ class ExplicitStateRuns:
 
     #: The repository's recorded energy systems.
     ENERGY_SYSTEMS: ClassVar[Path] = Path(__file__).resolve().parents[1] / "energy_systems"
+    #: A system for the hydrogen controllers that no recorded energy system names; tried last.
+    HYDROGEN_CONTROLLERS: ClassVar[Path] = (
+        Path(__file__).resolve().parent / "energy_systems" / "hydrogen_controllers.energy_system.yaml"
+    )
     #: The system tried first: the reference system of the directory, the smallest that names the boiler controller.
     FIRST_SYSTEM: ClassVar[str] = "gas_boiler_household.energy_system.yaml"
     #: The day: a winter day, on which the heating runs in every hour.
@@ -166,13 +171,13 @@ class ExplicitStateRuns:
         return sorted(found, key=lambda found_class: f"{found_class.__module__}.{found_class.__name__}")
 
     def systems(self) -> List[Path]:
-        """Return the recorded systems in the order they are tried: :attr:`FIRST_SYSTEM`, then the rest by name."""
+        """Return the systems in the order they are tried: :attr:`FIRST_SYSTEM`, the other recorded ones by name, the test's own."""
         paths = sorted(
             path
             for path in self.ENERGY_SYSTEMS.glob("*.energy_system.yaml")
             if ".grouped." not in path.name and ".composed." not in path.name
         )
-        return sorted(paths, key=lambda path: path.name != self.FIRST_SYSTEM)
+        return [*sorted(paths, key=lambda path: path.name != self.FIRST_SYSTEM), self.HYDROGEN_CONTROLLERS]
 
     def run(self, controller_class: type) -> ControllerRun:
         """Return the run of the controller class, in the first system of :meth:`systems` that names it.
@@ -186,7 +191,7 @@ class ExplicitStateRuns:
         full_name = recorded_class_path(controller_class)
         naming = [path for path in self.systems() if full_name in path.read_text("utf-8")]
         if not naming:
-            pytest.fail(f"no recorded energy system names {full_name}; an explicit-state controller needs one to be checked")
+            pytest.fail(f"neither a recorded energy system nor {self.HYDROGEN_CONTROLLERS.name} names {full_name}; an explicit-state controller needs one to be checked")
         if naming[0] not in self.runs_of_system:
             self.runs_of_system[naming[0]] = self.run_system(naming[0])
         return self.runs_of_system[naming[0]][controller_class]

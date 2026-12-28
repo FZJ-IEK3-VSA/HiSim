@@ -1,6 +1,6 @@
 # Spec: one request holds the whole renovation plan, and one result answers it
 
-Status: draft for the owner, 2026-12-24, revised 2026-12-28 (D11, D12); nothing is built. Owner: Noah Pflugradt. Epic: hisim-one-plan-request-p7k2.
+Status: draft for the owner, 2026-12-24, revised 2026-12-28 (D11 to D13); nothing is built. Owner: Noah Pflugradt. Epic: hisim-one-plan-request-p7k2.
 Builds on: `roadmap/renovisor/challenges.md` Q29 and Q30, which D1 replaces in part, and
 `roadmap/renovisor/implementation/step10_staged_economics.md`, whose cost calculation stays.
 
@@ -46,8 +46,8 @@ insulation leaves the device too large, and the report says so.
 
 **D3 — A solar array is recognised by its roof side, not by an ID** (owner, 2026-12-24). The contract does so already: a
 planned `photovoltaic_system` lists the whole installation after the measure, and it is compared face by face with the
-installed one. Consequence: no new field is needed. D12 changes how a plan states a later array; what that means for the
-contract is Q10.
+installed one. Consequence: no new field is needed. By D12 and D13 each
+array is stated on its own, with its own years.
 
 **D4 — A quote is booked exactly as the user entered it, and says what it covers** (owner, 2026-12-24). HiSim never changes
 the amount. Where a quote and an estimate would pay for the same work, the estimate changes. What a quote covers is asked, not
@@ -87,7 +87,9 @@ its calculation year. A device is sized once, in the year it is installed, for t
 it is replaced. Example: a boiler of 30 kW is installed in 1990. In 2000 the walls are insulated, and a new boiler would need
 only 15 kW. The house still has the boiler of 30 kW, in 2000 and in every later year, until it is replaced at the end of its life;
 the new one has 15 kW (D7). Consequences: the size of a device cannot change without a measure or a renewal, so no cost
-calculation has to interpret a changed size. A heat generator that a measure installs is a new device and is paid in full,
+calculation has to interpret a changed size. An existing device whose size is not stated is sized the same way, for the house as it was
+when the device was installed. Example: a house of 1960 has an oil boiler of 1990 and a roof insulation of 2000. The boiler gets the size for
+the higher heat demand before the insulation. A heat generator that a measure installs is a new device and is paid in full,
 also when the old one is of the same kind.
 
 **D12 — A solar array or a battery stays as it was installed; a plan adds another one or takes one out** (owner, 2026-12-28).
@@ -95,6 +97,11 @@ Each is an assembly of its own (`roadmap/declarative_energy_systems/assemblies_s
 and export payment. Example: 5 kWp in 2026 and 3 kWp in 2032 are two arrays, not one that grew from 5 to 8 kWp. This replaces the
 decision of 2026-10-01, by which a larger device in a later stage pays for the added part. That was an approximation from the time
 before assemblies. Consequence: the purchase of an increment (`IncrementSubjects`, `StagedEvaluator.split_increments`) is no longer needed.
+
+**D13 — A measure gets the option `removal_year`** (owner, 2026-12-28). It says when the thing is taken out without a successor, for example an
+array that is taken down in 2035. The house of 2034 still has it, the house of 2035 does not. The year stands at the array
+itself, so nothing has to be named or matched. Consequence: the contract owner has to add the option, together with
+`installation_year` (D6).
 
 ## 3. Terms
 
@@ -277,13 +284,12 @@ workstation with a warm cache, both at the same time.
   part HiSim has no price for.
 - **Q8. Which shared parts are asked at first?** Settled by D9.
 - **Q9. How does the backend learn the year of a renewal that changes a size?** Settled by D10.
-- **Q10. How does a plan state a further array or battery, and one that is taken out?** Today a planned `photovoltaic_system` lists
-  the whole installation after the measure (D3), so an addition and a replacement look alike. Recommendation: a planned measure lists only what
-  is added, and one that takes something out names its roof side and its `installation_year`. This tells two arrays on one roof side
-  apart and needs no ID; a battery is named by its year. The contract owner has to agree.
-- **Q11. For which house is an existing device sized when its size or a year is unknown?** The size is stated for many devices and
-  then used as it is. Recommendation where it is not: the house as it was in the device's `installation_year`, without the insulation the
-  house got later. If the year of the device or of the insulation is missing, the house as it is today, with a note in the result.
+- **Q10. How does a plan state a further array or battery, and one that is taken out?** Settled by D12 and D13: each is stated on its own with
+  its `installation_year` and, when it is taken out, its `removal_year`. The contract owner has to agree, because today a planned
+  `photovoltaic_system` lists the whole installation after the measure (D3).
+- **Q11. For which house is an existing device sized when its size is not stated?** Settled by D11: for the house as it was when the
+  device was installed. Where the year of the device or of an insulation is unknown, that house is unknown too. Recommendation: take the
+  house as it is today and say so in the result.
 
 ## 10. Beads
 

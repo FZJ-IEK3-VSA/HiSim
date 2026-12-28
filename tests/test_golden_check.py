@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from hisim.loadtypes import LpgSourceKind
-from scripts.golden_check import DECLARATIVE_PRIMARY_SETUP, PORT_NAMED_KPIS, _parse_args, check_modes, expand_modes, golden_filename, main
+from scripts.golden_check import _parse_args, golden_filename, main
 from scripts.runner import GoldenConfig, RunResult, run_all, select_pairs
 from tests.golden_leaf_factory import derived, general, leaf_map
 
@@ -161,37 +161,6 @@ def test_a_kpi_divergence_stays_a_fail_and_also_lists_the_layout_faults(tmp_path
     assert "1 with KPI divergences" in summary and "1 with Sankey layout faults" in summary
 
 
-def test_port_named_kpis_are_excluded_from_both_sides_in_yaml_mode(tmp_path: Path) -> None:
-    """The declared port-named KPI family is dropped from run and reference alike.
-
-    The legacy path names the EMS priority KPI after ``Input_<source>_<field>_<n>``, the
-    declarative path after the aggregator input's own name (C-P3.2), so the two differ by
-    name while their values agree. With the exclusion the pair passes; without it, the
-    same data fails on the missing and new names -- which pins that the exclusion is
-    load-bearing and exactly as wide as the family.
-    """
-    config_path = _write_config(tmp_path)
-    golden_dir = tmp_path / "golden_references"
-    ems = "Energy Management System"
-    _write_golden(
-        golden_dir,
-        leaf_map(derived("a", 1.0), derived("Priority for Input_Battery_AcBatteryPowerUsed_4", 2.0, tag=ems)),
-    )
-    run_fn = _run_fn(leaf_map(derived("a", 1.0), derived("Priority for battery_power", 2.0, tag=ems)))
-
-    without_exclusion = main(
-        config_path=config_path, golden_dir=golden_dir, results_root=tmp_path,
-        repo_root=tmp_path, run_fn=run_fn,
-    )
-    with_exclusion = main(
-        config_path=config_path, golden_dir=golden_dir, results_root=tmp_path,
-        repo_root=tmp_path, run_fn=run_fn, ignore_kpis=PORT_NAMED_KPIS,
-    )
-
-    assert without_exclusion == 1
-    assert with_exclusion == 0
-
-
 def test_missing_golden_bails_before_running(tmp_path: Path) -> None:
     """A missing golden file fails fast without invoking the run function."""
     config_path = _write_config(tmp_path)
@@ -299,17 +268,15 @@ def test_advisory_missing_golden_returns_zero(tmp_path: Path) -> None:
     assert report["pairs"][0]["status"] == "missing_golden"
 
 
-def test_cli_mode_and_advisory_flags() -> None:
-    """``--mode yaml`` and ``--advisory`` parse; defaults stay python/blocking."""
+def test_cli_advisory_flag_and_removed_mode_flag() -> None:
+    """``--advisory`` parses; default stays blocking, and the retired ``--mode`` flag is refused."""
     default = _parse_args([])
-    assert default.mode == ["python"]
     assert default.advisory is False
-    parsed = _parse_args(["--mode", "yaml", "--advisory"])
-    assert parsed.mode == ["yaml"]
+    parsed = _parse_args(["--advisory"])
     assert parsed.advisory is True
-    # 'json' was the third mode until the v1 scenario files retired; it is refused now.
-    with pytest.raises(SystemExit):
-        _parse_args(["--mode", "json"])
+    for retired in (["--mode", "python"], ["--mode", "yaml"], ["--mode", "all"]):
+        with pytest.raises(SystemExit):
+            _parse_args(retired)
 
 
 def test_setup_param_filter_narrows_to_one_pair(tmp_path: Path) -> None:
@@ -368,7 +335,7 @@ def test_setup_param_filter_narrows_to_one_pair(tmp_path: Path) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Shards: --pairs, --jobs, and the YAML mode's own directory
+# Shards: --pairs, --jobs, and --lpg-source
 # --------------------------------------------------------------------------- #
 def test_cli_pairs_and_jobs() -> None:
     """A CI shard's command line: its pairs as setup:param tokens and how many run at once."""
@@ -412,117 +379,6 @@ def test_pairs_that_fail_in_a_parallel_shard_fail_the_check_each_with_its_own_ve
     assert "[RUN_ERROR] setup_b / one_week_60s" in (tmp_path / "golden-ref-check" / "report.txt").read_text()
 
 
-def test_the_yaml_mode_writes_its_own_report_beside_the_python_one(tmp_path: Path) -> None:
-    """A job running both modes keeps both reports: the YAML run goes to ``<check_subdir>-yaml``."""
-    config_path = _write_config(tmp_path)
-    golden_dir = tmp_path / "golden_references"
-    _write_golden(golden_dir, general({"a": 1.0}))
-    seen: list[str] = []
-
-    def run_fn(_config: GoldenConfig, results_root: Path, _repo_root: Path, subdir: str) -> list[RunResult]:
-        seen.append(subdir)
-        return [RunResult("setup_a", "one_week_60s", str(results_root / subdir), kpis=general({"a": 1.0}))]
-
-    main(config_path=config_path, golden_dir=golden_dir, results_root=tmp_path, repo_root=tmp_path, run_fn=run_fn)
-    main(
-        config_path=config_path, golden_dir=golden_dir, results_root=tmp_path, repo_root=tmp_path, run_fn=run_fn,
-        subdir_suffix="-yaml",
-    )
-
-    assert seen == ["golden-ref-check", "golden-ref-check-yaml"]
-    assert (tmp_path / "golden-ref-check" / "report.json").exists()
-    assert (tmp_path / "golden-ref-check-yaml" / "report.json").exists()
-
-
-def _modes_run_fn(kpis_by_mode: dict[str, dict], seen: list):
-    """A ``run_modes`` stand-in: every pair of the config, per requested mode, with that mode's KPIs."""
-    def fake(config: GoldenConfig, _results_root: Path, _repo_root: Path, subdirs: dict, jobs: int) -> dict:
-        seen.append((dict(subdirs), jobs))
-        return {
-            mode: [RunResult(s.id, p.id, "rd", kpis=kpis_by_mode[mode]) for s, p in select_pairs(config)]
-            for mode in subdirs
-        }
-    return fake
-
-
-@pytest.mark.parametrize("diverging", ["python", "yaml"])
-def test_a_divergence_in_either_mode_fails_both_modes_check_and_reports_both(tmp_path: Path, diverging: str) -> None:
-    """``--mode both``: one pool, one report per mode, and a divergence in either mode fails the check.
-
-    Catches the pooled run judging the modes together (one mode's divergence landing in the other's
-    report) or only one mode's verdict reaching the exit code.
-    """
-    config_path = _write_config(tmp_path)
-    golden_dir = tmp_path / "golden_references"
-    _write_golden(golden_dir, general({"a": 1.0}))
-    kpis = {"python": general({"a": 1.0}), "yaml": general({"a": 1.0})}
-    kpis[diverging] = general({"a": 2.0})
-    seen: list = []
-
-    rc = check_modes(
-        ["python", "yaml"], config_path=config_path, golden_dir=golden_dir, results_root=tmp_path,
-        repo_root=tmp_path, jobs=4, run_modes_fn=_modes_run_fn(kpis, seen),
-    )
-
-    assert rc == 1
-    assert seen == [({"python": "golden-ref-check", "yaml": "golden-ref-check-yaml"}, 4)]
-    python_report = json.loads((tmp_path / "golden-ref-check" / "report.json").read_text())
-    yaml_report = json.loads((tmp_path / "golden-ref-check-yaml" / "report.json").read_text())
-    assert python_report["passed"] is (diverging != "python")
-    assert yaml_report["passed"] is (diverging != "yaml")
-
-
-def test_both_modes_pass_together(tmp_path: Path) -> None:
-    """Both modes matching is exit 0, with both reports written."""
-    config_path = _write_config(tmp_path)
-    golden_dir = tmp_path / "golden_references"
-    _write_golden(golden_dir, general({"a": 1.0}))
-    rc = check_modes(
-        ["python", "yaml"], config_path=config_path, golden_dir=golden_dir, results_root=tmp_path,
-        repo_root=tmp_path,
-        run_modes_fn=_modes_run_fn({"python": general({"a": 1.0}), "yaml": general({"a": 1.0})}, []),
-    )
-    assert rc == 0
-    assert (tmp_path / "golden-ref-check-yaml" / "report.txt").read_text().startswith("GOLDEN CHECK OK")
-
-
-def test_a_missing_golden_fails_both_modes_before_running(tmp_path: Path) -> None:
-    """Both reports name the missing golden, and nothing runs."""
-    config_path = _write_config(tmp_path)
-    seen: list = []
-    rc = check_modes(
-        ["python", "yaml"], config_path=config_path, golden_dir=tmp_path / "none", results_root=tmp_path,
-        repo_root=tmp_path, run_modes_fn=_modes_run_fn({}, seen),
-    )
-    assert rc == 1 and not seen
-    for subdir in ("golden-ref-check", "golden-ref-check-yaml"):
-        assert json.loads((tmp_path / subdir / "report.json").read_text())["pairs"][0]["status"] == "missing_golden"
-
-
-def test_a_shard_of_several_modes_with_one_pair_missing_its_golden_fails_every_mode_before_running(tmp_path: Path) -> None:
-    """golden-year's 900 s shards run ``--mode python composed --jobs 2``: a missing golden still stops the whole shard.
-
-    Catches the multi-mode path running the pairs that have goldens and leaving the new one out of either report.
-    """
-    config = _config_dict()
-    config["parameter_sets"].append({**config["parameter_sets"][0], "id": "one_week_900s", "seconds_per_timestep": 900})
-    config_path = tmp_path / "config.json"
-    config_path.write_text(json.dumps(config))
-    golden_dir = tmp_path / "golden_references"
-    _write_golden(golden_dir, general({"a": 1.0}))
-    seen: list = []
-
-    rc = check_modes(
-        ["python", "composed"], config_path=config_path, golden_dir=golden_dir, results_root=tmp_path, repo_root=tmp_path,
-        pairs=[("setup_a", "one_week_60s"), ("setup_a", "one_week_900s")], jobs=2, run_modes_fn=_modes_run_fn({}, seen),
-    )
-
-    assert rc == 1 and not seen
-    for subdir in ("golden-ref-check", "golden-ref-check-composed"):
-        pairs = json.loads((tmp_path / subdir / "report.json").read_text())["pairs"]
-        assert [(p["parameter_set_id"], p["status"]) for p in pairs] == [("one_week_900s", "missing_golden")]
-
-
 @pytest.mark.parametrize("source", [kind.name for kind in LpgSourceKind])
 def test_the_lpg_source_of_the_command_line_reaches_the_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str) -> None:
     """Catches ``--lpg-source`` read and then dropped, so that CI computes its households on the runner and no check says so.
@@ -533,15 +389,18 @@ def test_the_lpg_source_of_the_command_line_reaches_the_runs(tmp_path: Path, mon
     _write_golden(golden_dir, general({"a": 1.0}))
     sources: list[str | None] = []
 
-    def run_modes(config: GoldenConfig, _results_root: Path, _repo_root: Path, _subdirs: dict[str, str], _jobs: int) -> dict[str, list[RunResult]]:
+    def fake_run_all(
+        config: GoldenConfig, _results_root: Path, _repo_root: Path, _subdir: str, jobs: int = 1
+    ) -> list[RunResult]:
         """Note the source of every parameter set and answer with matching results."""
+        assert jobs == 1
         sources.extend(parameter_set.lpg_source for parameter_set in config.parameter_sets)
-        return {"python": [RunResult("setup_a", "one_week_60s", "rd", kpis=general({"a": 1.0}))]}
+        return [RunResult("setup_a", "one_week_60s", "rd", kpis=general({"a": 1.0}))]
 
     monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts"))  # as for `python scripts/<name>.py`, whose imports then find `runner`
-    monkeypatch.setattr("runner.run_modes", run_modes)
+    monkeypatch.setattr("runner.run_all", fake_run_all)
     monkeypatch.setattr(sys, "argv", [
-        "golden_check.py", "--lpg-source", source, "--mode", "python", "--config", str(_write_config(tmp_path)),
+        "golden_check.py", "--lpg-source", source, "--config", str(_write_config(tmp_path)),
         "--golden-dir", str(golden_dir), "--results-root", str(tmp_path), "--repo-root", str(tmp_path),
     ])
     with pytest.raises(SystemExit) as end:
@@ -549,97 +408,6 @@ def test_the_lpg_source_of_the_command_line_reaches_the_runs(tmp_path: Path, mon
 
     assert end.value.code == 0
     assert sources == [source]
-
-
-def test_cli_mode_both() -> None:
-    """``--mode both`` is python and yaml."""
-    assert expand_modes(_parse_args(["--mode", "both"]).mode) == ["python", "yaml"]
-
-
-def test_cli_mode_all_and_several_modes() -> None:
-    """``--mode all`` is the golden-check shard's three modes; the year tier names python and composed.
-
-    Catches a mode named twice running twice, or the modes running in another order than they are reported.
-    """
-    assert expand_modes(_parse_args(["--mode", "all"]).mode) == ["python", "yaml", "composed"]
-    assert expand_modes(_parse_args(["--mode", "composed", "python"]).mode) == ["python", "composed"]
-    assert expand_modes(_parse_args(["--mode", "both", "yaml", "composed"]).mode) == ["python", "yaml", "composed"]
-
-
-# --------------------------------------------------------------------------- #
-# The composed mode: the composed files against the Python setups' goldens
-# --------------------------------------------------------------------------- #
-def _composed_config(tmp_path: Path) -> Path:
-    """Two setups: the heat-pump sizer, which has a composed file, and one without."""
-    config = _config_dict()
-    config["setups"] = [
-        {"id": "household_heatpump_building_sizer", "path": "system_setups/household_heatpump_building_sizer.py"},
-        {"id": "setup_a", "path": "system_setups/simple_system_setup_one.py"},
-    ]
-    path = tmp_path / "config.json"
-    path.write_text(json.dumps(config))
-    return path
-
-
-def test_the_composed_mode_lists_a_setup_without_a_composed_file_as_skipped(tmp_path: Path) -> None:
-    """Catches a setup without a composed file vanishing from the composed report, or failing it.
-
-    The pool is asked for the composed runs (the fake returns them for every pair); only the pair with a
-    composed file is compared, the other is listed as skipped, and the Python report has no skipped pair.
-    """
-    config_path = _composed_config(tmp_path)
-    golden_dir = tmp_path / "golden_references"
-    golden_dir.mkdir()
-    for setup_id in ("household_heatpump_building_sizer", "setup_a"):
-        (golden_dir / golden_filename(setup_id, "one_week_60s")).write_text(json.dumps(general({"a": 1.0})))
-
-    def run_modes_fn(config: GoldenConfig, _root: Path, _repo: Path, _subdirs: dict, _jobs: int) -> dict:
-        pairs = select_pairs(config)
-        return {
-            "python": [RunResult(s.id, p.id, "rd", kpis=general({"a": 1.0})) for s, p in pairs],
-            "composed": [
-                RunResult(s.id, p.id, "rd", kpis=general({"a": 1.0}))
-                for s, p in pairs
-                if s.id == "household_heatpump_building_sizer"
-            ],
-        }
-
-    rc = check_modes(
-        ["python", "composed"], config_path=config_path, golden_dir=golden_dir, results_root=tmp_path,
-        repo_root=tmp_path, run_modes_fn=run_modes_fn,
-    )
-
-    assert rc == 0
-    composed = json.loads((tmp_path / "golden-ref-check-composed" / "report.json").read_text())
-    assert [(p["setup_id"], p["status"]) for p in composed["pairs"]] == [
-        ("household_heatpump_building_sizer", "pass"),
-        ("setup_a", "skipped"),
-    ]
-    text = (tmp_path / "golden-ref-check-composed" / "report.txt").read_text()
-    assert text.startswith("GOLDEN CHECK OK (1 pair(s), 1 skipped without a composed file)")
-    assert "[SKIPPED] setup_a / one_week_60s" in text
-    python = json.loads((tmp_path / "golden-ref-check" / "report.json").read_text())
-    assert [p["status"] for p in python["pairs"]] == ["pass", "pass"]
-
-
-def test_the_yaml_mode_lists_a_setup_that_is_a_yaml_file_as_skipped(tmp_path: Path) -> None:
-    """Catches a setup that has no recorded twin failing the YAML report, or being reported there as checked."""
-    config = _config_dict()
-    config["setups"] = [{"id": "gas", "path": "energy_systems/gas.composed.energy_system.yaml"}]
-    config_path = tmp_path / "config.json"
-    config_path.write_text(json.dumps(config))
-    golden_dir = tmp_path / "golden_references"
-    golden_dir.mkdir()
-    (golden_dir / golden_filename("gas", "one_week_60s")).write_text(json.dumps(general({"a": 1.0})))
-
-    rc = check_modes(
-        ["yaml"], config_path=config_path, golden_dir=golden_dir, results_root=tmp_path, repo_root=tmp_path,
-        run_modes_fn=lambda *_: {"yaml": []},
-    )
-
-    assert rc == 0
-    [pair] = json.loads((tmp_path / "golden-ref-check-yaml" / "report.json").read_text())["pairs"]
-    assert (pair["setup_id"], pair["status"], pair["deviations"]) == ("gas", "skipped", [DECLARATIVE_PRIMARY_SETUP])
 
 
 # --------------------------------------------------------------------------- #

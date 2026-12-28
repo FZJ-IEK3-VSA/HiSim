@@ -451,13 +451,17 @@
                     "type": "number"
                   },
                   "gas_type": {
-                    "type": "string"
+                    "enum": [
+                      "HYDROGEN",
+                      "METHANE"
+                    ]
                   },
                   "operating_mode": {
-                    "type": "string"
-                  },
-                  "is_modulating": {
-                    "type": "boolean"
+                    "enum": [
+                      "HEAT",
+                      "ELECTRICITY",
+                      "BOTH"
+                    ]
                   },
                   "p_el_min": {
                     "type": "number"
@@ -484,9 +488,6 @@
                     "type": "number"
                   },
                   "eff_th_max": {
-                    "type": "number"
-                  },
-                  "temperature_max": {
                     "type": "number"
                   },
                   "delta_temperature": {

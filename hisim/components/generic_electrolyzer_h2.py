@@ -47,8 +47,8 @@ def read_electrolyzer_variant(
     A missing table file is not caught: the ``FileNotFoundError`` carries the path it looked for,
     which is what a caller needs, and no substitute for the file exists. Only the presence of a
     required field is checked, not its value: five of the nine rows write ``standby_load`` as
-    ``null``, which the readers have always passed through as it stands, and reading a written
-    ``null`` as an absent field would refuse machines that run today.
+    ``null``, and each configuration says itself whether it can do without that value: the L1
+    controller's refuses it, the electrolyzer's does not read it.
 
     Args:
         electrolyzer_name: the device name as written by the setup or the configuration file.

@@ -1,12 +1,33 @@
-"""How long a heat pump's compressor runs, read from what the heat pump publishes in each step.
+"""The operating modes a heat pump publishes, and how long its compressor runs, read from what it publishes in each step.
 
 The heat pump calculates with these rules, and the charts and the plausibility audit read the results with them.
 """
 
 from dataclasses import dataclass
+from enum import Enum, unique
 from typing import ClassVar, List, Optional, Tuple, Union
 
 import numpy as np
+
+
+@unique
+class HeatPumpMode(int, Enum):
+    """The operating modes of the heat pump, with the values of its mode signals.
+
+    The heat pump reads them on ``OnOffSwitchSH`` (space heating, cooling or off) and ``OnOffSwitchDHW`` (hot water or
+    off) and publishes the mode it ran on ``OnOffStateHeatpump``. It turns each signal into a member once, where it reads
+    it, and ``HeatPumpMode(signal)`` refuses a value without a mode; behind that point every function takes a member. For
+    example, ``HeatPumpMode(2.0)`` is ``HeatPumpMode.DHW``, and ``HeatPumpMode(3.0)`` raises a ValueError.
+    """
+
+    #: Cooling the building through the space-heating circuit.
+    COOLING = -1
+    #: Neither heating nor cooling.
+    OFF = 0
+    #: Heating the building through the space-heating circuit.
+    SPACE_HEATING = 1
+    #: Heating the domestic hot water. A step longer than a cycle can cool in the rest of its time.
+    DHW = 2
 
 
 @dataclass(frozen=True)
@@ -32,13 +53,6 @@ class CompressorRunningTime:
     The compressor modulates down to its minimum output and cycles below it. A hot-water charge does not modulate: it
     runs at the full output for the part-load ratio's share of the step.
     """
-
-    #: The values of ``OnOffStateHeatpump``: cooling, off, space heating and hot water. A long step of hot water can cool
-    #: in the rest of its time.
-    COOLING_STATE: ClassVar[int] = -1
-    OFF_STATE: ClassVar[int] = 0
-    SPACE_HEATING_STATE: ClassVar[int] = 1
-    HOT_WATER_STATE: ClassVar[int] = 2
 
     @staticmethod
     def share_of_space_heating_step(
@@ -108,7 +122,7 @@ class CompressorRunningTime:
             minimum_output_in_watt=minimum_output_in_watt,
         )
         # Not one sum over all shares: that adds them in another order and moves the last digits of the KPI.
-        running_steps = float(shares[on_off_state == cls.HOT_WATER_STATE].sum()) + sum(shares[on_off_state == cls.SPACE_HEATING_STATE])
+        running_steps = float(shares[on_off_state == HeatPumpMode.DHW].sum()) + sum(shares[on_off_state == HeatPumpMode.SPACE_HEATING])
         return running_steps * seconds_per_timestep / 3600
 
     @classmethod
@@ -141,7 +155,7 @@ class CompressorRunningTime:
             ValueError: If the values differ in length, if a ratio is not from 0 to 1, or if there is a hot-water step
                 without a ratio for it.
         """
-        heats_the_rooms, heats_hot_water = on_off_state == cls.SPACE_HEATING_STATE, on_off_state == cls.HOT_WATER_STATE
+        heats_the_rooms, heats_hot_water = on_off_state == HeatPumpMode.SPACE_HEATING, on_off_state == HeatPumpMode.DHW
         if hot_water_ratio is None:
             if heats_hot_water.any():
                 raise ValueError("The heat pump heats hot water, but its part-load ratio for it is missing.")
@@ -209,7 +223,7 @@ class CompressorRunningTime:
         # The sums over each stretch; the 0 behind the last step lets a stretch last until the end.
         minutes, starts, steps_for_the_rooms = (
             np.add.reduceat(np.append(values, 0.0), edges)[::2].tolist()
-            for values in (running_minutes, starts_in_step, on_off_state == cls.SPACE_HEATING_STATE)
+            for values in (running_minutes, starts_in_step, on_off_state == HeatPumpMode.SPACE_HEATING)
         )
         for first, end, minutes_of_stretch, starts_of_stretch, steps in zip(edges[::2], edges[1::2], minutes, starts, steps_for_the_rooms, strict=True):
             open_minutes += minutes_of_stretch

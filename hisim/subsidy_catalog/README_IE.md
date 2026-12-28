@@ -68,10 +68,11 @@ from them.
 6. **Construction-year leaves** are `<= 2010` for the "before 2011" rows, `<= 2020` for the
    "before 2021" rows and `< 2006` for Warmer Homes; `< 2007` for the technical assessment.
 7. **Cumulation.** Every grant is in group `IE_SEAI_GRANTS` with no combined rate cap, the loan
-   in `IE_LOANS`. The group label only affects share-kind benefits, and the solver works one
-   measure at a time, so two fixed-amount grants on different asset classes never interfere.
-   `excludes` is used for the standard/enhanced attic pairs, the standard/welfare cavity pairs
-   and for Warmer Homes, which excludes every other scheme in the file.
+   in `IE_LOANS`. The group label only affects share-kind benefits. `excludes` is used for the
+   standard/enhanced attic pairs, the standard/welfare cavity pairs and for Warmer Homes, which
+   excludes every other scheme in the file. It holds for one measure: beside a wall Warmer Homes
+   pays, a floor may get the floor grant. Warmer Homes pays that floor whole as well, so the money
+   is the same.
 8. **Technical minimums.** SEAI pays for insulation and doors only if the element reaches a U-value
    (Domestic Technical Standards and Specifications, version 4.0, July 2026): cavity wall 0.35,
    external and internal wall insulation 0.27, ceiling level 0.16, rafter level 0.20, floors 0.36
@@ -80,6 +81,16 @@ from them.
    of the foundation's edge) leaves the floor grant undetermined. The loan and Warmer Homes have no
    such condition: SEAI's own contractor chooses the Warmer Homes measures, and a loan covers a whole
    upgrade.
+9. **Once per dwelling.** SEAI pays a home each fixed amount once ("Your home is not eligible if it has
+   previously received SEAI grants for the same measures"), so every `LUMP_SUM` scheme is marked
+   `once_per_dwelling`, over all stages of a plan and across asset classes: insulating the basement
+   ceiling and the basement walls brings one floor grant. The two schemes of an `excludes` pair count
+   as one grant.
+10. **A second wall measure.** After a cavity grant SEAI pays dry lining or external insulation, after a
+   dry lining grant external insulation only, after an external grant nothing more. `not_after` states
+   this for a later stage of a plan. Within one stage the works can be done in the order that is
+   paid, so each kind of wall insulation gets its grant. The page does not say whether a third wall
+   measure is paid; the file pays it.
 
 ## The approximation this file contains: the doors grant
 
@@ -90,7 +101,9 @@ is kept below the doors grant as the record of how it was resolved.
 * **The doors grant assumes two doors.** SEAI pays 800 € per door for at most two doors; the
   request carries no door count, so the scheme is a 1,600 € lump sum and its display name says
   `(assumes 2 doors)`. A one-door replacement is overstated by 800 €, which the solver's clamp
-  to the eligible cost only partly corrects.
+  to the eligible cost only partly corrects. The amount is for both doors of the home, so it is paid
+  once: of two door measures the dearer one gets it, clamped to its own cost, which is too little
+  where each is one door for less than 1,600 €.
 * **Solar PV is pro rata, and so is the catalogue since hisim-economics-engine-cyc.3.** SEAI pays 700 €/kWp up to
   2 kWp, then 200 €/kWp up to 4 kWp, capped at 1,800 €, *pro rata* — a 2.5 kWp array gets
   1,500 €. `IE_SEAI_SOLAR_PV` states exactly that as one `TIERED_PER_UNIT` benefit (tiers
@@ -119,7 +132,6 @@ Every line here is a check a reviewer has to make; none of it is in the file.
 
 * MPRN rules: no attic grant and no PV grant where one was already paid for that meter point.
 * The whole-surface rule for wall insulation (partial insulation is ineligible).
-* The supplementary (second) wall insulation measure rules.
 * The windows prerequisite that attic and walls are already "Good"/"Very Good" or that the heat
   loss indicator is 2.3 W/(K·m²) or lower, and the ventilation, fall-restrictor and escape-window
   requirements.

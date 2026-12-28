@@ -871,9 +871,9 @@ tests:
 - `bounds` names an output (`member.OutputName`, unit declared and checked) or a KPI (name and member, resolved by the
   finder of `roadmap/kpi_address_spec.md`, never by key string); it holds for every sample. A KPI entry **without**
   `member` names a derived KPI (one the KPI preparation computes per building, `source: null`), resolved by name within
-  the isolation system's single building, where it is unambiguous (decided, owner, 2026-10-04). Device KPIs that are
-  derived today (PV production, the battery's three) move into their components before assemblies ship several
-  instances of them (§10.4, #83), so each instance reports its own and the building sum stays a derived total.
+  the isolation system's single building, where it is unambiguous (decided, owner, 2026-10-04). Some
+  KPIs exist in both forms under one name: `PV production` and the battery's charging energy, discharging energy and
+  losses are reported by each `PVSystem` and `Battery` (with `member`) and as the building's derived total (without).
 - `monotone` is evaluated on every sample as a base point, moving one parameter across its range in four
   equidistant steps (an `int` parameter takes the nearest integer of each, so up to four distinct values); bases
   reaching the same points are one sweep;

@@ -34,11 +34,18 @@ per m2. **Not in the file:** a heat pump or such glass bought before 2027 and in
 5. **Thickness**: the regulation asks for an R-value of the new layer, 3.5 m2K/W and 1.1 in a cavity. The file checks the
    layer's thickness over its thermal conductivity: 120 mm of ordinary EPS (0.0355 W/(m K)) has 3.38 and gets nothing, 130
    mm has 3.66. The regulation counts the value the manufacturer declares; a request can state that conductivity.
-6. **Once per dwelling**: RVO pays insulation of walls, floors, roofs and attics once per house ("krijgt u maar één keer
-   subsidie"), so of two measures on one element the one with the higher grant gets it (`once_per_dwelling`). Glass may be
-   subsidized a second time within 24 months, and doors are listed with it, so neither is marked; the file caps each
-   measure at 45 m2, not both together. A second air-to-water heat pump gets the amount per kW without the fixed part, so
-   only the fixed part is marked.
+6. **Once per dwelling**: RVO pays a type of insulation once per house ("krijgt u maar één keer subsidie"). Within one stage
+   the measure that brings the most gets the grant (`once_per_dwelling`); the areas of two measures of one type are not
+   added, because in a request both cover the same element. An earlier stage keeps its grant, also when a later measure
+   would get more: article 4.5.9 refuses a type for which a grant was paid before. Facade and cavity wall are two types,
+   so a wall that gets both is paid twice. Roof and attic floor are one type: in one stage both are paid, in a later stage
+   the other one is not any more (`not_after`). The doubling is paid only together with its grant, so a second roof
+   measure of a later stage does not get it either.
+7. **Glass and doors** may get a second grant within 24 months, so a later stage is paid again. The file does not count the
+   grants: a third stage with glass would be paid too. The measures of one stage share the 45 m2, windows and doors each
+   for themselves (`aggregate_over_subjects_in_stage`); the regulation limits both together.
+8. **A second heat pump**, air to water, gets the amount per kW without the fixed part, so only the fixed part is marked
+   `once_per_dwelling`.
 
 ## What a legal review has to settle
 

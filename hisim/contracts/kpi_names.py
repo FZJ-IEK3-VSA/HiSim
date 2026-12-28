@@ -30,6 +30,36 @@ class ComfortKpiNames:
     MINIMUM_INDOOR_AIR_TEMPERATURE: ClassVar[str] = "Minimum building indoor air temperature reached"
 
 
+class BatteryKpiNames:
+    """The names of the KPIs about home batteries, all in kWh.
+
+    ``Battery`` publishes all four for itself. ``KpiPreparation`` publishes the first three once more under the same names as
+    the totals of the building, without a source; a reader says which it means. Example:
+    ``finder.value(name=BatteryKpiNames.LOSSES, derived=True)`` is the total of a building with two batteries, and
+    ``finder.value(name=BatteryKpiNames.LOSSES, source="Battery1")`` the part of one.
+    """
+
+    #: The AC energy charged, without the standby draw.
+    CHARGING_ENERGY: ClassVar[str] = "Battery charging energy"
+    #: The AC energy discharged.
+    DISCHARGING_ENERGY: ClassVar[str] = "Battery discharging energy"
+    #: The energy charged less the energy discharged and the increase of the stored energy, without the standby draw.
+    LOSSES: ClassVar[str] = "Battery losses"
+    #: The AC energy drawn while the battery idles.
+    STANDBY_ENERGY: ClassVar[str] = "Battery standby energy"
+
+
+class PhotovoltaicKpiNames:
+    """The name of the KPI about photovoltaic arrays, in kWh.
+
+    ``PVSystem`` publishes it for its array under the tag "Rooftop PV" and ``KpiPreparation`` as the total of the building
+    under "General", without a source; a reader says which it means, as with :class:`BatteryKpiNames`.
+    """
+
+    #: The AC electricity generated. What an inverter draws at night is consumption and not subtracted.
+    PRODUCTION: ClassVar[str] = "PV production"
+
+
 class ElectricityRateKpiNames:
     """The names of a building's KPIs about its own electricity, both in %.
 

@@ -1,0 +1,126 @@
+"""Tests for RenoVisor's simulation setup: CALENDAR_YEAR, WEATHER_YEAR and realized parameter records."""
+
+import datetime
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import yaml
+
+from hisim.components.weather.calculation import WeatherSeriesInputs, WeatherSourceFiles, read_source_data, read_station_coordinates
+from hisim.components.weather.config import LocationEnum, WeatherConfig
+from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
+from hisim.renovisor.constants import DesignTemperatures
+from hisim.renovisor.simulation import Period, SimulationSetup
+from hisim.renovisor.weather_regions import WeatherRegions
+from hisim.simulationparameters import SimulationParameters
+
+
+@pytest.mark.base
+class TestSimulationSetupYears:
+    """``SimulationSetup`` states ``CALENDAR_YEAR`` and ``WEATHER_YEAR`` separately and wires both into runs."""
+
+    def test_calendar_year_and_weather_year_are_declared_separately_as_2019(self) -> None:
+        """Catch a regression to a single YEAR constant or an unintended change of RenoVisor's 2019/2019 pin."""
+        assert SimulationSetup.CALENDAR_YEAR == 2019
+        assert SimulationSetup.WEATHER_YEAR == 2019
+        assert not hasattr(SimulationSetup, "YEAR")
+
+    @pytest.mark.parametrize(
+        "period, expected_end",
+        [
+            (Period.FULL_YEAR, datetime.datetime(2020, 1, 1)),
+            (Period.ONE_DAY_15MIN, datetime.datetime(2019, 1, 2)),
+            (Period.ONE_WEEK_15MIN, datetime.datetime(2019, 1, 8)),
+        ],
+    )
+    def test_parameters_sets_calendar_window_and_weather_year(
+        self, tmp_path: Path, period: Period, expected_end: datetime.datetime
+    ) -> None:
+        """Catch a period whose start/end dates or weather_year disagree with SimulationSetup constants."""
+        parameters = SimulationSetup.parameters(period=period, output_directory=tmp_path, country="IE")
+
+        assert parameters.start_date == datetime.datetime(SimulationSetup.CALENDAR_YEAR, 1, 1)
+        assert parameters.end_date == expected_end
+        assert parameters.year == SimulationSetup.CALENDAR_YEAR
+        assert parameters.weather_year == SimulationSetup.WEATHER_YEAR
+        assert parameters.seconds_per_timestep == SimulationSetup.SECONDS_PER_TIMESTEP
+        assert parameters.country == "IE"
+        assert parameters.logging_level == SimulationSetup.LOGGING_LEVEL
+        assert parameters.post_processing_options == list(SimulationSetup.POST_PROCESSING)
+        assert parameters.lifecycle_costs_required is True
+        assert (tmp_path / SimulationSetup.RESULTS_DIRECTORY).is_dir()
+
+    def test_realized_simulation_record_carries_weather_year_line_and_round_trips(self, tmp_path: Path) -> None:
+        """Catch missing weather_year serialization in realized.simulation.yaml or broken YAML round-trip."""
+        parameters = SimulationSetup.parameters(
+            period=Period.ONE_DAY_15MIN, output_directory=tmp_path, country="NL"
+        )
+        normalised = ParameterNormalisation.normalise(parameters)
+        text = ParameterFileWriter.text(normalised, header=ParameterFileWriter.RUN_HEADER)
+
+        assert normalised[ParameterNormalisation.WEATHER_YEAR_KEY] == SimulationSetup.WEATHER_YEAR
+        assert f"{ParameterNormalisation.WEATHER_YEAR_KEY}: {SimulationSetup.WEATHER_YEAR}\n" in text
+
+        loaded = yaml.safe_load(text)
+        assert loaded["weather_year"] == SimulationSetup.WEATHER_YEAR
+        rebuilt = SimulationParameters(
+            start_date=datetime.datetime.fromisoformat(loaded["start_date"]),
+            end_date=datetime.datetime.fromisoformat(loaded["end_date"]),
+            seconds_per_timestep=loaded["seconds_per_timestep"],
+            country=loaded["country"],
+            logging_level=loaded["logging_level"],
+            weather_year=loaded["weather_year"],
+        )
+        assert rebuilt.year == SimulationSetup.CALENDAR_YEAR
+        assert rebuilt.weather_year == SimulationSetup.WEATHER_YEAR
+
+    def test_unique_key_includes_explicit_weather_year(self, tmp_path: Path) -> None:
+        """Catch a SimulationParameters unique key that drops the explicit weather_year suffix."""
+        parameters = SimulationSetup.parameters(
+            period=Period.ONE_DAY_15MIN, output_directory=tmp_path, country="IE"
+        )
+        assert f"###weather={SimulationSetup.WEATHER_YEAR}" in parameters.get_unique_key()
+
+
+@pytest.mark.base
+class TestRenoVisorWeatherYearCompatibility:
+    """Every RenoVisor weather station supports ``SimulationSetup.WEATHER_YEAR`` and stays bit-identical to unset."""
+
+    def test_every_renovisor_station_declares_weather_year_2019(self) -> None:
+        """Catch a RenoVisor station backed by a yearless source (e.g. DWD_TRY/EPW) or a different data year."""
+        stations = [LocationEnum[country] for country in sorted(DesignTemperatures.BY_COUNTRY)] + [
+            region.station for regions in WeatherRegions.BY_COUNTRY.values() for region in regions
+        ]
+        assert stations, "expected at least one RenoVisor weather station"
+        for station in stations:
+            config = WeatherConfig.for_location("Weather", location=station, heating_reference_temperature_in_celsius=-3.0)
+            declared = WeatherSourceFiles.data_years(config.data_source, config.source_path)
+            assert declared == frozenset({SimulationSetup.WEATHER_YEAR}), (
+                f"Station {station.name} ({config.data_source.value}) declares {declared!r}, "
+                f"expected {{{SimulationSetup.WEATHER_YEAR}}}"
+            )
+
+    def test_open_meteo_raw_frame_with_explicit_2019_matches_unset_bit_for_bit(self) -> None:
+        """Catch any numeric drift between weather_year=2019 and weather_year=None on a 2019 RenoVisor station."""
+        config = WeatherConfig.for_location(
+            "Weather", location=LocationEnum.IE, heating_reference_temperature_in_celsius=-3.0
+        )
+        longitude_in_degrees, latitude_in_degrees = read_station_coordinates(config.source_path)
+        content_hash = WeatherSourceFiles.content_hash(config.data_source, config.source_path)
+        common_kwargs = {
+            "data_source": config.data_source,
+            "source_content_hash": content_hash,
+            "year": SimulationSetup.CALENDAR_YEAR,
+            "seconds_per_timestep": SimulationSetup.SECONDS_PER_TIMESTEP,
+            "latitude_in_degrees": latitude_in_degrees,
+            "longitude_in_degrees": longitude_in_degrees,
+            "source_path": config.source_path,
+        }
+        unset_frame = read_source_data(WeatherSeriesInputs(**common_kwargs, weather_year=None))
+        explicit_kwargs = {
+            **common_kwargs,
+            "source_content_hash": WeatherSeriesInputs.hash_of_rows(content_hash, SimulationSetup.WEATHER_YEAR),
+        }
+        explicit_frame = read_source_data(WeatherSeriesInputs(**explicit_kwargs, weather_year=SimulationSetup.WEATHER_YEAR))
+        pd.testing.assert_frame_equal(explicit_frame, unset_frame, check_exact=True)

@@ -28,7 +28,7 @@ files:
 - {file: "hisim/renovisor/translate.py", count: 1488, bead: "hisim-repo-cleanup-o6a"}
 - {file: "scripts/ci_usage_report.py", count: 892, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/assemblies/test_harness.py", count: 1032, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/economics/test_staged.py", count: 1096, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/economics/test_staged.py", count: 1089, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/economics/test_staged_cli.py", count: 1110, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/economics/test_staged_document.py", count: 1145, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_apply.py", count: 1012, bead: "hisim-repo-cleanup-o6a"}

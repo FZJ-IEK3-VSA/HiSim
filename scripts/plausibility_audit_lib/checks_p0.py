@@ -12,9 +12,9 @@ import pandas as pd
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib as HeatPump
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
+from hisim.contracts.kpi_names import BatteryKpiNames
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.setup_kind import SetupKind
-from hisim.postprocessing.energy_balance.figure.metrics import Metrics
 from hisim.simulationparameters import SimulationParameters
 from scripts.plausibility_audit_lib.catalogue import AuditLog, Check, Checks, Evidence
 from scripts.plausibility_audit_lib.models import flatten_kpis, parse_power_to_kw
@@ -275,31 +275,55 @@ class ConsistencyChecks:
 
     @classmethod
     def _judge_battery_loss(cls, run: RunData, log: AuditLog) -> None:
-        """Judge that the loss and standby KPIs of each battery, and of all together, are the loss the energy balance books.
+        """Judge that the loss and standby KPIs of each battery, and of each building, are the loss the energy balance books.
 
-        A loss KPI without a component is the total of a building; the totals are compared with all batteries.
+        The battery's own KPIs say in which building it stands. A battery that only the KPIs or only the balance know is a
+        finding, and so is a building with batteries but without a total.
         """
         booked = {entry["component"]: run.released_loss_in_kilowatt_hour(entry) for entry in run.balance_components(Battery.__name__)}
-        losses: Dict[str, float] = {}
-        for (_, component), value in run.kpi("Battery losses", KpiTagEnumClass.BATTERY.value).items():
-            if component in ("", *booked):
-                losses[component] = losses.get(component, 0.0) + value
-        if not booked or not losses:
+        losses = run.kpi(BatteryKpiNames.LOSSES, KpiTagEnumClass.BATTERY.value)
+        standbys = run.kpi(BatteryKpiNames.STANDBY_ENERGY, KpiTagEnumClass.BATTERY.value)
+        reported = {component for _, component in losses if component}
+        if run.balance is None or run.kpis is None or (not booked and not reported):
             log.skip(Checks.BATTERY_LOSS, "no home battery with both a loss KPI and an energy balance")
             return
-        standby_of = {component: value for (_, component), value in run.kpi(Metrics.BATTERY_STANDBY_KPI).items()}
-        for name, loss in sorted(losses.items()):
-            batteries = [name] if name else sorted(booked)
-            standby = sum(standby_of.get(battery, 0.0) for battery in batteries)
-            balance_loss = sum(booked[battery] for battery in batteries)
+        for name in sorted(set(booked) | reported):
+            sides = {
+                "loss KPI": name in reported, "standby KPI": any(component == name for _, component in standbys), "energy balance": name in booked,
+            }
             log.judge(
-                Checks.BATTERY_LOSS, cls._losses_agree(loss + standby, balance_loss, cls.BATTERY_TOLERANCE),
+                Checks.BATTERY_LOSS, all(sides.values()),
                 Evidence(
-                    f"The loss of {', '.join(batteries)} is {loss + standby:.1f} kWh in the KPIs and {balance_loss:.1f} kWh in the energy balance",
-                    f"Losses {loss:.1f} kWh and standby {standby:.1f} kWh; the tolerance is {100 * cls.BATTERY_TOLERANCE:g} %.", run.path(RunData.KPI_FILE),
+                    f"The battery '{name}' has no {' and no '.join(side for side, is_there in sides.items() if not is_there)}",
+                    "Its loss cannot be compared.", run.path(RunData.KPI_FILE),
                 ),
-                name or "all batteries",
+                name,
             )
+        batteries_of: Dict[str, List[str]] = {}
+        for building, name in sorted(losses):
+            if name in booked and (building, name) in standbys:
+                batteries_of.setdefault(building, []).append(name)
+        for building, batteries in batteries_of.items():
+            for name, members in [(name, [name]) for name in batteries] + [("", batteries)]:
+                subject = name or f"all batteries of {building}"
+                loss = losses.get((building, name))
+                if loss is None:
+                    log.judge(
+                        Checks.BATTERY_LOSS, False,
+                        Evidence(f"The building {building} has batteries but no total of their losses", "", run.path(RunData.KPI_FILE)), subject,
+                    )
+                    continue
+                standby = sum(standbys[(building, member)] for member in members)
+                balance_loss = sum(booked[member] for member in members)
+                log.judge(
+                    Checks.BATTERY_LOSS, cls._losses_agree(loss + standby, balance_loss, cls.BATTERY_TOLERANCE),
+                    Evidence(
+                        f"The loss of {', '.join(members)} is {loss + standby:.1f} kWh in the KPIs and {balance_loss:.1f} kWh in the energy balance",
+                        f"Losses {loss:.1f} kWh and standby {standby:.1f} kWh; the tolerance is {100 * cls.BATTERY_TOLERANCE:g} %.",
+                        run.path(RunData.KPI_FILE),
+                    ),
+                    subject,
+                )
 
     @classmethod
     def panel_peaks_in_kilowatt(cls, run: RunData) -> Dict[str, float]:

@@ -9,13 +9,11 @@ mutating global ``plt.rcParams``.
 from __future__ import annotations
 
 import contextlib
-import json
 import math
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, Final, Iterator, List, Mapping, Optional, Sequence, Tuple, cast
+from typing import Any, Final, Iterator, List, Mapping, Optional, Sequence, Tuple, cast
 
 import matplotlib
 import numpy as np
@@ -26,7 +24,7 @@ from matplotlib.figure import Figure
 
 from hisim import log
 from hisim.contracts.chartbase import SavedChartResolution
-from hisim.contracts.kpi_structure import KpiTagEnumClass
+from hisim.contracts.cost_overview import CostOverview
 from hisim.contracts.run_record import ComponentRunRecord
 from hisim.loadtypes import StatisticRole
 from hisim.postprocessing.overview_charts.columns import (
@@ -103,8 +101,6 @@ __all__ = [
     "get_pv_output_in_kw",
     "get_signed_net_grid_in_kw",
     "get_thermal_generator_series",
-    "humanize_component_name",
-    "load_lifecycle_jsons",
     "months_of_run",
     "overview_style",
     "parse_column_name",
@@ -183,8 +179,7 @@ class OverviewChartContext:
         output_dir: The directory the charts are written to.
         formats: The file formats without a dot, for example ``("png", "pdf")``.
         dpi: The resolution of the charts in dots per inch.
-        lifecycle_costs: The content of ``lifecycle_costs.json``, or None.
-        component_costs: The content of ``component_costs.json``, or None.
+        costs: The lifecycle costs, or None if the run has none; they exist only after the post-processing.
         metadata: Values of the run that no result column holds, by name; ``design_supply_temp_in_celsius`` is the
             design supply temperature of the emitters, ``rated_heating_power_in_kw`` the rated heat output of the heat
             pumps. A name is absent where the run does not tell the value.
@@ -194,8 +189,7 @@ class OverviewChartContext:
     output_dir: Path
     formats: Tuple[str, ...] = DEFAULT_FORMATS
     dpi: int = DEFAULT_DPI
-    lifecycle_costs: Optional[Mapping[str, Any]] = None
-    component_costs: Optional[Mapping[str, Any]] = None
+    costs: Optional[CostOverview] = None
     metadata: Mapping[str, Any] = field(default_factory=lambda: _EMPTY_MAPPING)
 
     def __post_init__(self) -> None:
@@ -424,80 +418,3 @@ def rated_heat_pump_power_in_kw(components: Sequence[ComponentRunRecord]) -> Opt
         if output.statistic is not None and output.statistic.role == StatisticRole.THERMAL_OUTPUT_POWER and output.statistic.rated_in_watt is not None
     ]
     return sum(ratings_in_watt) / 1000.0 if ratings_in_watt else None
-
-
-class ComponentLabels:
-    """The names the overview charts show for components."""
-
-    #: By KPI tag, where the tag itself is too long for a chart.
-    BY_KPI_TAG: ClassVar[Mapping[str, str]] = MappingProxyType(
-        {
-            KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER.value: "Heat Pump",
-            KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING.value: "Space Heating Buffer",
-            KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER.value: "DHW Tank",
-            KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM.value: "Heat Distribution",
-        }
-    )
-    #: By asset class, or by the last part of a component's name, in lower case.
-    BY_CLASS_OR_NAME: ClassVar[Mapping[str, str]] = MappingProxyType(
-        {
-            "pv": "PV System",
-            "pvsystem": "PV System",
-            "heatpump": "Heat Pump",
-            "buffer": "Space Heating Buffer",
-            "spaceheatingstorage": "Space Heating Buffer",
-            "dhwstorage": "DHW Tank",
-            "domestichotwaterstorage": "DHW Tank",
-            "heatdistributionsystem": "Heat Distribution",
-            "floorheating": "Floor Heating",
-            "radiator": "Radiators",
-            "electricitymeter": "Electricity Meter",
-            "battery": "Battery Storage",
-            "ems": "Energy Management System",
-            "energymanagementsystem": "Energy Management System",
-            "gasheater": "Gas Boiler",
-            "gasboiler": "Gas Boiler",
-            "districtheating": "District Heating",
-            "solarthermal": "Solar Thermal",
-            "chp": "CHP Unit",
-        }
-    )
-
-
-def humanize_component_name(raw_name: str, entry: Optional[Mapping[str, Any]] = None) -> str:
-    """Convert raw HiSim component identifiers into concise publication-ready display labels."""
-    if entry is not None:
-        kpi_tag = entry.get("kpi_tag")
-        if isinstance(kpi_tag, str) and kpi_tag.strip():
-            return ComponentLabels.BY_KPI_TAG.get(kpi_tag.strip(), kpi_tag.strip())
-        asset_class = entry.get("asset_class")
-        if isinstance(asset_class, str) and asset_class.strip():
-            mapped = ComponentLabels.BY_CLASS_OR_NAME.get(asset_class.strip().lower())
-            if mapped:
-                return mapped
-    tail = raw_name.rsplit("-", maxsplit=1)[-1]
-    mapped_tail = ComponentLabels.BY_CLASS_OR_NAME.get(tail.lower())
-    if mapped_tail:
-        return mapped_tail
-    spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", tail).replace("_", " ").strip()
-    return spaced or raw_name
-
-
-def load_lifecycle_jsons(results_dir: Path) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
-    """Load ``lifecycle_costs.json`` and ``component_costs.json`` from *results_dir*, None for a file that is absent.
-
-    Raises:
-        json.JSONDecodeError: If a file is there but is not JSON: the cost engine wrote it broken.
-        ValueError: If a file holds something else than one JSON object.
-    """
-
-    def load(name: str) -> Optional[Dict[str, Any]]:
-        path = results_dir / name
-        if not path.is_file():
-            return None
-        content = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(content, dict):
-            raise ValueError(f"The file {path} has to hold one JSON object, but holds a {type(content).__name__}.")
-        return content
-
-    return load("lifecycle_costs.json"), load("component_costs.json")

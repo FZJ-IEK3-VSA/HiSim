@@ -52,6 +52,7 @@ Execution flow
    and never fail the run.
 8. **System overview** -- ``PLOT_SYSTEM_OVERVIEW`` draws the overview charts into ``overview_charts/``
    (:mod:`hisim.postprocessing.overview_charts`). A chart whose data is missing is left out and the log says why.
+   The simulator adds the chart of the lifecycle costs after it has calculated them.
 9. **File explorer** -- ``OPEN_DIRECTORY_IN_EXPLORER`` opens the result directory.
 
 :meth:`PostProcessor.run` returns the run's energy balance. When lifecycle costs were requested,

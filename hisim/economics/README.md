@@ -415,6 +415,7 @@ simulation).
 | `sources.py`, `hisim/contracts/evidence_vocabulary.py` | The source registry and the evidence statements of the data files: the per-field provenance blocks (`FieldEvidence`), the one statement of a CO2 path, tariff or scheme (`RowEvidence`), and the vocabularies `EvidenceClass`, `EvidenceAuthor`, `BandBasis`, `PriceScope` (§3.0a). |
 | `timeline.py` | `CashFlowEntry`, `CashFlowTimeline`, `CostCategory`, `Actor` — the canonical timeline and its NPV/pivot helpers (§3.6). |
 | `financing.py` | `FinancingPlan` and annuity / interest-only loan schedules (§4.4). |
+| `hisim/contracts/cost_overview.py`, `cost_overview.py` | `CostOverview`: the costs of the headline perspective by kind and by device, with the names and colours of the reports, for the overview chart of the post-processing, which does not import this package. |
 | `perspectives.py` | `Perspective` and its five dimensions; loads the default bundle (§4, §7.1). |
 | `subsidies.py` | The data-driven subsidy engine: condition language (tri-state), benefit/payout kinds, eligible-cost caps and proration, cumulation solver, questionnaire (`required_questions`) (§5). |
 | `hisim/contracts/tariffs.py` | `TariffContract` (FLAT / TIME_OF_USE / DYNAMIC supply, capacity charges, feed-in, §14a discounts), the price of one moment and the synthetic test contract and profile (§8). In the contracts, so the price provider reads it without this package. |

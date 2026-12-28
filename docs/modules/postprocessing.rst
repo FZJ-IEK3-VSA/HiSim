@@ -27,7 +27,8 @@ subroutines:
 
 * **System overview** — ``PLOT_SYSTEM_OVERVIEW`` draws charts that show several
   parts of the system side by side
-  (:mod:`hisim.postprocessing.overview_charts`).
+  (:mod:`hisim.postprocessing.overview_charts`). The chart of the lifecycle
+  costs follows once the simulator has calculated them.
 
 * **System flow charts** — component network diagrams showing how outputs
   feed into inputs across the whole system are produced by

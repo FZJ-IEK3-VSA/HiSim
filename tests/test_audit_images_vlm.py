@@ -19,6 +19,11 @@ from hisim.components.heating_curve import HeatingCurveControllerConfig
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.simple_water_storage import SimpleHotWaterStorageConfig
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
+from hisim.economics.database import CostDatabase
+from hisim.economics.evaluator import EconomicEvaluator
+from hisim.economics.exports import write_lifecycle_costs_json
+from hisim.economics.parameters import EconomicParameters
+from hisim.economics.perspectives import InstallationContext, Perspective
 from hisim.economics.serialization import read_results
 from scripts.audit_images_vlm import ChartFamily, DefectCategory, GroundTruth, ImageAuditor, ImageDefect, ImageVerdict, Prompts, discover_pngs, main
 from scripts.plausibility_audit_lib.models import ScenarioAuditResult, Severity
@@ -79,6 +84,7 @@ def test_every_png_is_found_and_the_patterns_choose_among_them(run_dir: Path) ->
         ("cost_audit_timeline_heatmap.png", ChartFamily.LIFECYCLE),
         ("lifecycle_perspective_costs.png", ChartFamily.LIFECYCLE),
         ("overview_02_hp_operating_map.png", ChartFamily.SYSTEM_OVERVIEW),
+        ("overview_charts/overview_09_economics_waterfall_bubbles.png", ChartFamily.LIFECYCLE),
         ("heating-HeatPump/COP/carpet.png", ChartFamily.PER_OUTPUT),
         ("System.png", ChartFamily.NONE),
         ("folder/chart.png", ChartFamily.NONE),
@@ -129,6 +135,23 @@ def test_a_cost_chart_is_compared_with_the_perspective_it_draws(run_dir: Path) -
     assert math.isclose(sum(sidecar["npv_by_category_in_euro"].values()), totals["npv_in_euro"], rel_tol=1e-4)
     of_all = ground_truth.sidecar("lifecycle_perspective_costs.png")
     assert (of_all["drawn_perspective"], of_all["perspective_of_the_parts"]) == (None, "gross")
+
+
+@pytest.mark.base
+def test_the_overview_of_the_costs_is_compared_with_the_headline_perspective(tmp_path: Path) -> None:
+    """Catches the costs of the first perspective beside a chart that draws the one with subsidies."""
+    house = CleanHouse.build()
+    directory = house.write(tmp_path / "house")
+    perspectives = [Perspective(id=name, installation_context=InstallationContext.GREENFIELD) for name in ("greenfield_gross", "greenfield_net")]
+    matrix = EconomicEvaluator(CostDatabase(), EconomicParameters(price_basis_year=2026)).evaluate_matrix(CleanHouse.economics(), perspectives)
+    write_lifecycle_costs_json(matrix, str(directory))
+    sidecar = GroundTruth(RunData.load(directory)).sidecar("overview_charts/overview_09_economics_waterfall_bubbles.png")
+    assert (sidecar["drawn_perspective"], sidecar["perspective_of_the_parts"]) == ("greenfield_net", "greenfield_net")
+    assert sidecar["bars_in_euro"]["Investment & financing"] == sidecar["npv_by_category_in_euro"]["INVESTMENT"] > 0.0
+    lowest, highest = sidecar["range_of_the_total_in_euro"]
+    assert lowest <= sidecar["perspectives"]["greenfield_net"]["npv_in_euro"] <= highest
+    devices = sidecar["investment_and_further_costs_of_the_devices_in_euro"]
+    assert devices and sum(investment for investment, _ in devices.values()) == pytest.approx(sidecar["bars_in_euro"]["Investment & financing"], rel=1e-3)
 
 
 @pytest.mark.base

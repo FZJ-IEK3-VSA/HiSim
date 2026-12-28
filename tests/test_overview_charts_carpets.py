@@ -20,8 +20,6 @@ from hisim.postprocessing.overview_charts.common import (
     OverviewChartResult,
     create_figure,
     design_supply_temp_in_celsius,
-    humanize_component_name,
-    load_lifecycle_jsons,
     reshape_to_carpet,
     save_figure,
 )
@@ -269,22 +267,3 @@ def test_the_design_supply_comes_from_the_loops_of_the_run() -> None:
     assert design_supply_temp_in_celsius([component(None), component(45.0, of_the_balance=True)]) == 45.0
     assert design_supply_temp_in_celsius([component(None), component()]) is None
     assert design_supply_temp_in_celsius([component(35.0), component(55.0)]) is None
-
-
-def test_component_names_become_labels() -> None:
-    """The KPI tag comes first, then the asset class, then the last part of the component's name; an unknown name is split into words."""
-    assert humanize_component_name("pv-pv_system-PVSystem") == "PV System"
-    assert humanize_component_name("heating-Unknown", {"kpi_tag": "Heat Pump For SH and DHW"}) == "Heat Pump"
-    assert humanize_component_name("heating-Unknown", {"kpi_tag": "Rooftop PV"}) == "Rooftop PV"
-    assert humanize_component_name("heating-Unknown", {"asset_class": "Battery"}) == "Battery Storage"
-    assert humanize_component_name("roof-SolarArray") == "Solar Array"
-
-
-def test_lifecycle_files_are_read_where_they_exist(tmp_path: Path) -> None:
-    """An absent file gives None; one that is broken or holds a list raises."""
-    (tmp_path / "lifecycle_costs.json").write_text('{"a": 1}', encoding="utf-8")
-    assert load_lifecycle_jsons(tmp_path) == ({"a": 1}, None)
-    for content in ("{", "[]"):
-        (tmp_path / "component_costs.json").write_text(content, encoding="utf-8")
-        with pytest.raises(ValueError):
-            load_lifecycle_jsons(tmp_path)

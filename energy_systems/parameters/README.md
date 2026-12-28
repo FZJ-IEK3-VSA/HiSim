@@ -60,7 +60,7 @@ The `post_processing_options` array accepts any combination of the following str
 | `COMPUTE_LIFECYCLE_COSTS`                       | Run the lifecycle cost engine (`roadmap/cost_spec.md`); writes new files only |
 | `LIFECYCLE_COST_REPORT`                         | Also write the lifecycle reports (`cost_summary.md`, `lifecycle_report.html`, charts); implies `COMPUTE_LIFECYCLE_COSTS` |
 | `LIFECYCLE_COST_AUDIT_HEATMAP`                  | Also draw the ledger heatmap `cost_audit_timeline_heatmap.png` beside `cost_audit.csv`; implies `COMPUTE_LIFECYCLE_COSTS` |
-| `PLOT_SYSTEM_OVERVIEW`                          | Draw the system overview charts into `overview_charts/`; a chart whose data the run lacks is left out and the log says why, for example the carpets of a run shorter than 28 days |
+| `PLOT_SYSTEM_OVERVIEW`                          | Draw the system overview charts into `overview_charts/`; a chart whose data the run lacks is left out and the log says why, for example the carpets of a run shorter than 28 days, or the costs of a run that calculates none (see `COMPUTE_LIFECYCLE_COSTS` and the two options that imply it) |
 
 ## The files here
 

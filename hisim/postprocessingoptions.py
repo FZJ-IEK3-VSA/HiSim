@@ -83,8 +83,9 @@ class PostProcessingOptions(IntEnum):
     # Implies COMPUTE_LIFECYCLE_COSTS.
     LIFECYCLE_COST_AUDIT_HEATMAP = 31
     # Writes the system overview charts into overview_charts/: every chart registered in
-    # hisim/postprocessing/overview_charts/runner.py. A chart whose data the run lacks is left out and
-    # the log says why.
+    # hisim/postprocessing/overview_charts/runner.py, and after them the chart of the lifecycle costs, which
+    # needs one of the options that calculate them (requests_lifecycle_costs). A chart whose data the run
+    # lacks is left out and the log says why.
     PLOT_SYSTEM_OVERVIEW = 32
 
     @staticmethod

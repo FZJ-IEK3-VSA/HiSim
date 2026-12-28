@@ -43,6 +43,7 @@ from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib  
 from hisim.components.room_thermostat import RoomThermostat  # noqa: E402
 from hisim.components.simple_water_storage import SimpleDHWStorage  # noqa: E402
 from hisim.components.weather import Weather  # noqa: E402
+from hisim.economics.cost_overview import cost_overview_of  # noqa: E402
 from hisim.economics.exports import ExportFileNames  # noqa: E402
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult  # noqa: E402
 from hisim.economics.serialization import read_results  # noqa: E402
@@ -52,6 +53,7 @@ from hisim.postprocessing.energy_balance.figure.graph import GraphBuilder  # noq
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs  # noqa: E402
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics  # noqa: E402
 from hisim.postprocessing.overview_charts.columns import ThermalGeneratorSeries  # noqa: E402
+from hisim.postprocessing.overview_charts.econ_waterfall import CHART_STEM as COST_CHART_STEM  # noqa: E402
 from scripts.chat_client import ChatClientError, ChatSettings, chat_payload, content_hash, read_verdicts, request_answer, strip_code_fence, write_verdicts  # noqa: E402
 from scripts.plausibility_audit_lib.checks_p0 import ConsistencyChecks, is_cooling_enabled  # noqa: E402
 from scripts.plausibility_audit_lib.models import Severity, flatten_kpis, load_json_optional  # noqa: E402
@@ -234,7 +236,7 @@ class ChartFamily(str, Enum):
         path = PurePosixPath(image)
         if path.name == "overall.png":
             return cls.SANKEY_OVERALL
-        if path.name.startswith(("lifecycle_", "cost_audit_")):
+        if path.name.startswith(("lifecycle_", "cost_audit_", COST_CHART_STEM)):
             return cls.LIFECYCLE
         if path.name.startswith("overview_"):
             return cls.SYSTEM_OVERVIEW
@@ -370,15 +372,32 @@ class GroundTruth:
         """Return the totals of every perspective, and the parts of the one the chart draws.
 
         A perspective is one way to count the costs, ``operating`` for instance, and the last part of the file name. A
-        chart of all perspectives gets the parts of the first, which the cost audit is made for.
+        chart of all perspectives gets the parts of the first, which the cost audit is made for. The overview chart of the
+        costs draws the headline perspective without naming it in its file name, and sums the categories to bars, so its bars
+        and devices are there as well.
         """
         results = {} if self._costs is None else self._costs.results
-        if not results:
+        if self._costs is None or not results:
             return {"perspectives": {}}
         stem = PurePosixPath(image).stem
-        drawn = max((perspective for perspective in results if stem.endswith(f"_{perspective}")), key=len, default=None)
+        overview = cost_overview_of(self._costs) if stem == COST_CHART_STEM else None
+        drawn: Optional[str]
+        chart: Dict[str, Any] = {}
+        if overview is not None:
+            total = overview.npv_in_euro
+            drawn = overview.perspective
+            chart = {
+                "bars_in_euro": {part.name: self.rounded(part.npv_in_euro) for part in overview.parts},
+                "range_of_the_total_in_euro": [self.rounded(total.minimum), self.rounded(total.maximum)],
+                "investment_and_further_costs_of_the_devices_in_euro": {
+                    device.name: [self.rounded(device.investment_npv_in_euro), self.rounded(device.further_npv_in_euro)] for device in overview.devices
+                },
+            }
+        else:
+            drawn = max((perspective for perspective in results if stem.endswith(f"_{perspective}")), key=len, default=None)
         detailed = drawn or next(iter(results))
         return {
+            **chart,
             "drawn_perspective": drawn,
             "perspectives": {perspective: self._cost_totals(result) for perspective, result in results.items()},
             "perspective_of_the_parts": detailed,

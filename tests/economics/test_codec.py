@@ -131,7 +131,7 @@ class TestFieldTypes:
             ({"number": "3.0"}, "sample: number: '3.0' is not a number."),
             ({"number": math.nan}, "sample: number: nan is not a finite number."),
             ({"number": math.inf}, "sample: number: inf is not a finite number."),
-            ({"number": 10**400}, "sample: number: 10.* is not a number."),
+            ({"number": 10**400}, "sample: number: 10.* is too large a number."),
             ({"whole": 1.5}, "sample: whole: 1.5 is not a whole number."),
             ({"whole": True}, "sample: whole: True is not a whole number."),
             ({"amount": "10"}, "sample: amount: Cannot parse uncertainty value '10'"),

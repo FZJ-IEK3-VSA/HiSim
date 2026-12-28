@@ -141,7 +141,9 @@ violations are fixed bead by bead, never in one big rewrite.
     `L2ControllerComponent`, `L1ControllerComponent`, `PhysicsComponent` or `MeterComponent`, which carry no state
     and no behaviour), then the concrete class; `DynamicComponent` or `StatelessComponent` may stand beside the kind
     base; a subcomponent inherits only the `Subcomponent` marker. No mixins that carry state. Shared behaviour sits
-    in a helper that is passed in or called, not in a base class.
+    in a helper that is passed in or called, not in a base class. The one exception is `ExplicitStateController`,
+    which stands beside the kind base of a controller, holds its state and owns its lifecycle methods: so the rule for
+    forced passes is code in one place, and no controller can break it.
 11. **Duplicates are searched for.** A regular job compares the first docstring sentences of all functions (§1)
     and files the candidates for merging as beads (hisim-repo-cleanup-o6a.17).
 12. **No frozen dataclass is constructed per call in an `i_simulate` path.** Building a frozen dataclass costs

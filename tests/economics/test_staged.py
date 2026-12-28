@@ -32,6 +32,7 @@ from hisim.economics.perspectives import InstallationContext, Perspective, Subsi
 from hisim.economics.staged import IncrementSubjects, Stage, StagedEvaluationError, StagedEvaluator
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_parameters import EchoOrigin, ParameterKeys, PlanYearBounds, StagedParameters
+from hisim.economics.staged_standing_units import StandingUnits
 from hisim.economics.timeline import Actor, CostCategory
 from hisim.loadtypes import ComponentType, Units
 from hisim.write_guard import CalculationDirectories, WriteGuard
@@ -196,7 +197,7 @@ class TestStagingSemantics:
         # pylint: disable=protected-access  # the merge has no public surface of its own
         charged = [evaluator._charged_subjects(stages, index) for index in (0, 1)]
         assert charged[1] == {SyntheticPlan.ENVELOPE_SUBJECT: 1.0}
-        merged = evaluator._staged_inputs(stages, 2, charged, SyntheticPlan.YEAR)
+        merged = evaluator._staged_inputs(stages, 2, charged, SyntheticPlan.YEAR, StandingUnits())
         assert merged.existing_assets is not None
         installed = {asset.asset_class.value: asset.installation_year for asset in merged.existing_assets.assets}
         assert installed["WallExternalInsulation"] == SyntheticPlan.YEAR + 2
@@ -215,7 +216,7 @@ class TestStagingSemantics:
         # pylint: disable=protected-access  # the merge has no public surface of its own
         charged = [evaluator._charged_subjects(stages, 0)]
         assert charged[0] == {SyntheticPlan.BOILER_SUBJECT: 1.0}
-        merged = evaluator._staged_inputs(stages, 1, charged, SyntheticPlan.YEAR)
+        merged = evaluator._staged_inputs(stages, 1, charged, SyntheticPlan.YEAR, StandingUnits())
         assert merged.existing_assets is not None
         boilers = [asset for asset in merged.existing_assets.assets if asset.asset_class is ComponentType.GAS_HEATER]
         assert len(boilers) == 1
@@ -566,7 +567,7 @@ class TestAgeingFromTheStagesOwnYear:
         evaluator = StagedEvaluator(database)
         # pylint: disable=protected-access  # the merge has no public surface of its own
         charged = [evaluator._charged_subjects(stages, 0)]
-        merged = evaluator._staged_inputs(stages, 1, charged, SyntheticPlan.YEAR)
+        merged = evaluator._staged_inputs(stages, 1, charged, SyntheticPlan.YEAR, StandingUnits())
         assert merged.existing_assets is not None
         classes = {asset.asset_class for asset in merged.existing_assets.assets}
         assert ComponentType.HEAT_PUMP not in classes
@@ -1582,10 +1583,8 @@ class TestOnePlanYearZero:
         staged = StagedEvaluator(database)
         # pylint: disable=protected-access
         charged = [staged._charged_subjects(tuple(stages), index) for index in range(2)]
-        inputs = staged._staged_inputs(tuple(stages), 2, charged, self.BASIS_YEAR)
-        booked = EconomicEvaluator(database, parameters, plan_year_zero=self.BASIS_YEAR).evaluate(
-            inputs, brownfield_perspective()
-        )
+        inputs = staged._staged_inputs(tuple(stages), 2, charged, self.BASIS_YEAR, StandingUnits())
+        booked = EconomicEvaluator(database, parameters, plan_year_zero=self.BASIS_YEAR).evaluate(inputs, brownfield_perspective())
         assert [
             entry.year
             for entry in booked.timeline.entries

@@ -133,8 +133,8 @@ class HeatPumpResolutionRuns:
     )
 
     #: The tolerance of the start-up loss at 900 s against 60 s, a fraction: the starts' 25 % band (owner decision of
-    #: 2026-11-26), registered in tests/time_resolution_tolerances.py since the loss is a fixed energy per start and
-    #: the 900 s starts are the controller's estimate.
+    #: 2026-11-26), registered in tests/time_resolution_tolerances.py since the loss follows the
+    #: starts and the 900 s starts are the controller's estimate.
     START_UP_LOSS_RELATIVE_TOLERANCE: ClassVar[float] = RELAXED_TOLERANCES[
         "heat_pump_starts_and_start_up_loss_900s"
     ].tolerance
@@ -167,8 +167,8 @@ def test_the_heat_pump_s_energies_at_900_s_lie_within_1_percent_of_60_s(
 def test_the_start_up_loss_at_900_s_lies_within_the_starts_band_of_60_s(tmp_path_factory: pytest.TempPathFactory) -> None:
     """The compressor starts' start-up loss at 900 s lies within 25 % of 60 s, and is a small share of the electricity.
 
-    The loss is the starts times 60 s of the step's full-load electricity, so it follows the starts, whose 900 s
-    estimate is held to 25 % of the 60 s count. Catches a loss that depends on the step length beyond the starts (a
+    A start costs what its hold power and the late heat of its first ten minutes cost, so the loss follows the starts,
+    whose 900 s estimate is held to 25 % of the 60 s count. Catches a loss that depends on the step length beyond the starts (a
     per-step loss instead of a per-start one, or one not spread over the step) and a loss scaled by a power the
     machine never draws: either would move it far outside the band or above 2 % of the heat pump's electricity.
     """

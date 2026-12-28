@@ -18,7 +18,7 @@ cylinder, abridged to a boiler's circuit (``energy_systems/assemblies/test_partn
           ports: {dhw: {circuit: dhw}}
 
 ``serves`` is one of the forms below, or a list of them; a partner without ``serves`` joins a
-system only as another partner's requirement:
+system only as another partner's requirement, or when the test of the assembly names it under ``tests.partners``:
 
 - ``{partner: <class name>}`` — the partner of a need whose ``partner:`` lists that class;
 - ``{circuit: <circuit>, other_end: [<class name>, …]}`` — the other end of a circuit whose end in
@@ -275,6 +275,28 @@ class TestPartnerRegistry:
             "controls": "the controller of the class",
         }[key[0]] + f" {key[1]}"
 
+    @property
+    def searched(self) -> str:
+        """The files of the registry as a message names them: ``searched: energy_systems/assemblies/test_partners.yaml``."""
+        return f"searched: {', '.join(self.files) or 'none on the library path'}"
+
+    def named(self, name: str, assembly: str) -> TestPartner:
+        """The partner the test of an assembly names under ``tests.partners``.
+
+        Args:
+            name: The partner's name, ``PVArray``.
+            assembly: The assembly under test.
+
+        Raises:
+            TestPartnerMissingError: When no partner has the name, naming the files searched and the partners they hold.
+        """
+        if name not in self.partners:
+            raise TestPartnerMissingError(
+                f"the test of '{assembly}' names the partner '{name}' under tests.partners, which no {self.FILENAME} registers "
+                f"({self.searched}; registered: {', '.join(sorted(self.partners))})."
+            )
+        return self.partners[name]
+
     def find(self, alternatives: Sequence[ServedKey], need: str, assembly: str) -> TestPartner:
         """The partner registered for the first of the alternatives that has one.
 
@@ -292,7 +314,7 @@ class TestPartnerRegistry:
         raise TestPartnerMissingError(
             f"{need} of '{assembly}' needs a test partner, "
             + " or ".join(self.describe(key) for key in alternatives)
-            + f", and no {self.FILENAME} serves it (searched: {', '.join(self.files) or 'none on the library path'})."
+            + f", and no {self.FILENAME} serves it ({self.searched})."
             f" Register one in the {self.FILENAME} of the library directory."
         )
 

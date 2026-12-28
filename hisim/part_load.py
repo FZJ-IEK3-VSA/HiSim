@@ -8,8 +8,8 @@ runs whole steps, so a fine-step run is the reference without any adaptation. Th
 iterated mixed node (:class:`hisim.hydronics.MixedNode`) that sees its own temperature change within the step, and
 every ratio is 1 (decision 23 of ``roadmap/hydronic_part_load_spec.md``).
 
-The module holds five pieces, none of which knows a particular component. Which rule a controller uses depends on the
-kind of store its device charges or draws from:
+None of the pieces of this module knows a particular component. Which rule a controller uses depends on the kind of
+store its device charges or draws from:
 
 * a step-mean store, the hot-water cylinder (:class:`hisim.hydronics.MixedNode`), uses :class:`PartLoadRule` and
   :class:`PartLoadControl` (decision 11 of ``roadmap/hydronic_part_load_spec.md``): the boiler's hot-water charge and
@@ -47,6 +47,9 @@ The pieces:
   of those rules and publishes the requested ratio (and, for a generator, the target).
 * :class:`PartLoadCommand` is the part of a device that reads the requested ratio its controller commands and reports
   the actual ratio it ran with; devices on either kind of store use it.
+* :class:`PartLoadRunTimeEstimator` turns the share of a step a device ran into its run time and its starts
+  (:class:`StepRunTimeAndStarts`), and :class:`OperatingTimeAndStartsOutputs` publishes both and sums them to KPIs; the
+  boiler's burner and the solar pump use them.
 
 Terms:
 
@@ -58,8 +61,8 @@ Terms:
   publishes it as an output (for example ``RequestedPartLoadRatioDhw``) and the device reads it as an input.
 * **Actual ratio**: the part-load ratio the device actually ran with in a pass. The device publishes it as an output
   (for example ``ActualPartLoadRatioDhw``) and its controller reads it as an input. It is the requested ratio while
-  the device follows its controller, the ratio that draws the power the controller allows in a pass in which a circuit
-  held at its store's floor moved its valve (:meth:`PartLoadCommand.requested_ratio_for_draw`), 1 when the device
+  the device follows its controller, the ratio that draws the power the controller allows in a pass in which the power of
+  a circuit whose store is held at its floor changed (:meth:`PartLoadCommand.requested_ratio_for_draw`), 1 when the device
   itself enforces a whole-step run against its controller (a minimum running time kept inside the device), and 0 while
   it does not run. A minimum running time kept by the controller, as the boiler's is, is not such a run: the
   controller keeps its device in the mode, and the rule's requested ratio decides how much of the step it fires, 0 for
@@ -69,10 +72,15 @@ Terms:
   on the next step, as a fine-step run does.
 """
 
-from typing import Any, ClassVar, NamedTuple, Optional, Sequence, Tuple
+import math
+from dataclasses import dataclass
+from typing import ClassVar, List, NamedTuple, Optional, Sequence, Tuple
+
+import pandas as pd
 
 from hisim import loadtypes as lt
 from hisim.component import Component, ComponentInput, ComponentOutput, SingleTimeStepValues
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 
 
 class PartLoadRule:
@@ -243,9 +251,10 @@ class PartLoadControl:
 
         Args:
             controller: The L1 controller this part belongs to; its simulation parameters decide the threshold.
-            end_temperature_input_name: The field name of the input that reads the store's end-of-step temperature.
-            end_temperature_without_circuit_input_name: The field name of the input that reads the store's end
-                temperature without the device's own circuit.
+            end_temperature_input_name: The field name of the input that reads the store temperature to be controlled at the
+                end of the step, for a backup's hot-water charge the tank's charge-control temperature.
+            end_temperature_without_circuit_input_name: The field name of the input that reads the same temperature
+                without the device's own circuit.
             actual_ratio_input_name: The field name of the input that reads the actual ratio the device ran with.
             requested_ratio_output_name: The field name of the requested-ratio output.
             target_output_name: The field name of the target temperature output.
@@ -414,8 +423,8 @@ class PartLoadCommand:
     A device whose controller runs it reads the requested ratio and, below 1, runs only that fraction of the step at
     full load: it publishes the averaged flow and books the ratio times its full-load heat. It reports the actual ratio
     it ran with as an output, a port quantity its controller reads: the requested ratio while it follows its
-    controller, the ratio of :meth:`requested_ratio_for_draw` in a pass in which a circuit held at its store's floor
-    moved its valve, 1 for a run it enforces itself against its controller (a minimum running time kept inside the device,
+    controller, the ratio of :meth:`requested_ratio_for_draw` in a pass in which the power of a circuit whose store is
+    held at its floor changed, 1 for a run it enforces itself against its controller (a minimum running time kept inside the device,
     which runs the whole step), and 0 while it does not run. A minimum running time its controller keeps is not such a
     run: the controller requests the rule's ratio for it like for any other step.
 
@@ -453,8 +462,7 @@ class PartLoadCommand:
             output_description=(
                 f"The actual part-load ratio {device_description} ran with in this step: the fraction of the step it "
                 "ran at full load. 0 while it does not run, 1 for the whole step. It differs from the requested ratio "
-                "where the device overrides its controller, and in a pass in which a circuit held at its store's floor "
-                "moved its valve."
+                "where the device overrides its controller."
             ),
         )
 
@@ -497,33 +505,42 @@ class PartLoadCommand:
         *,
         whole_step_power_in_watt: float,
         previous_power_in_watt: float,
+        previous_actual_ratio: float,
         inlet_temperature_in_celsius: float,
         previous_inlet_temperature_in_celsius: float,
         force_convergence: bool,
     ) -> float:
-        """Return the ratio a circuit runs that draws from a store held at its floor and whose own valve may have moved.
+        """Return the ratio a circuit runs that draws from a store held at its floor and whose power may have changed.
 
         The controller finds a requested ratio between 0 and 1 from the store's fall in the previous pass, so the power
-        it allows is ``requested_ratio * previous_power / previous_actual_ratio``. A circuit whose valve moved in this
-        pass meets that power with another ratio than the requested one, and running that ratio at once saves the pass in
-        which the controller would correct it. For example, a circuit that delivered 3200 W with a ratio of 0.8 and is
-        now asked for 0.75 may deliver 3000 W; if its valve opened to 5000 W for the whole step, it runs 0.6 of the step.
-        In a settled step nothing moved, and the ratio is the requested one.
+        it allows is ``requested_ratio * previous_power / previous_actual_ratio``. A circuit that would now deliver
+        another power, usually because its valve moved, meets the allowed power with another ratio than the requested
+        one, and running that ratio at once saves the pass in which the controller would correct it. For example, a
+        circuit that delivered 3200 W with a ratio of 0.8 and is now asked for 0.75 may deliver 3000 W; if its valve
+        opened to 5000 W for the whole step, it runs 0.6 of the step. In a settled step nothing moved, and the ratio is
+        the requested one.
+
+        In the first pass of a step the previous pass is the last one of the step before, for the controller's request as
+        for the three previous values: all four describe the same draw, and the passes that follow replace them.
 
         The requested ratio holds as it is
 
         * at 0 and at 1: a ratio of 1 only says that the store allowed the whole previous draw, not how much more, so
-          the controller limits a larger draw in the next pass;
-        * in a forced pass;
-        * when the inlet temperature changed since the previous pass, since the previous power then belongs to another
-          supply. A store whose supply temperature moves with the draw, as a layered tank's does, seldom gets further;
+          the controller limits a larger draw in the next pass. Holding the previous draw instead would keep a circuit
+          that ran a fraction at it, also where the store now allows the whole step;
+        * in a forced pass, in which the valve is held and the controller still limits the ratio to the store's floor;
+        * when the inlet temperature moved since the previous pass by more than the simulator takes for unchanged
+          (:attr:`~hisim.component.SingleTimeStepValues.CONVERGENCE_THRESHOLD`), since the previous power then belongs to
+          another supply. A store whose supply temperature moves with the draw, as a layered tank's does, seldom gets
+          further;
         * when the circuit delivers no heat to the building in this pass or delivered none in the previous one.
 
         Args:
-            stsv: The step's values, before the device publishes its actual ratio of this pass.
+            stsv: The step's values, to read the requested ratio from.
             whole_step_power_in_watt: What the circuit would deliver in this pass if it ran the whole step, in W.
             previous_power_in_watt: What the circuit delivered in the previous pass with its actual ratio, in W as a
                 mean over the step.
+            previous_actual_ratio: The ratio the circuit ran in the previous pass, from 0 to 1.
             inlet_temperature_in_celsius: The circuit's inlet temperature in this pass, in °C.
             previous_inlet_temperature_in_celsius: The circuit's inlet temperature in the previous pass, in °C.
             force_convergence: Whether the simulator forces the step to converge.
@@ -540,7 +557,6 @@ class PartLoadCommand:
         inlet_change_in_kelvin = abs(inlet_temperature_in_celsius - previous_inlet_temperature_in_celsius)
         if inlet_change_in_kelvin > SingleTimeStepValues.CONVERGENCE_THRESHOLD:
             return requested_ratio
-        previous_actual_ratio = stsv.get_output_value(self.actual_ratio_channel)
         if whole_step_power_in_watt <= 0.0 or previous_power_in_watt <= 0.0 or previous_actual_ratio <= 0.0:
             return requested_ratio
         # the ratio comes first in min(), which returns its first argument when that is NaN
@@ -974,164 +990,114 @@ class StartOfStepPartLoadControl:
 
 
 class StepRunTimeAndStarts(NamedTuple):
-    """Per-step active run time (in s), starts (dimensionless), and running state for a part-loaded device.
+    """How long a part-loaded device ran in one step, in s, and how often it started.
 
     A ``NamedTuple`` rather than a frozen dataclass because devices compute one in every pass of every step.
     """
 
-    #: Active run time of the device in this step, in s, within ``[0, seconds_per_timestep]``.
+    #: Run time of the device in this step, in s, from 0 to the step length.
     run_time_in_seconds: float
-    #: Starts attributed to this step, dimensionless, ``>= 0`` (exact 0 or 1 at/below the part-load threshold,
-    #: estimated above it).
+    #: Starts counted in this step, dimensionless, at least 0: 0 or 1 where the device runs through the step or the
+    #: step is at most the part-load threshold long, and an estimate, often a fraction, where it cycles in a longer one.
     starts_in_step: float
-    #: Whether the device ran in this step (``part_load_ratio > 0``), carried as ``was_running`` into the next step.
-    is_running: bool
 
 
+@dataclass(frozen=True)
 class PartLoadRunTimeEstimator:
-    """Pure, stateless estimator of per-step run time and starts for devices with or without minimum run/idle times.
+    """Run time and starts of a device in one step, from the share of the step it runs.
 
-    At and below the part-load threshold (``runs_part_load=False``, e.g. 60 s), counting is exact: active seconds
-    are ``run_time_fraction * dt`` and starts are ``1.0`` strictly on an ``off -> on`` transition (``0.0`` while
-    staying on).
+    At and below the part-load threshold, and in a longer step the device runs through, a start is an off-to-on
+    change: a step in which the device runs counts 1 start if it did not run in the step before, else 0.
 
-    Above the threshold (``runs_part_load=True``, e.g. 900 s or 3600 s), a device splits ``part_load_ratio`` ``r``
-    against its minimum power share ``p_min`` (``1.0`` for an on/off device or fixed-speed pump):
+    In a longer step that the device runs only in part (share ``tau`` between 0 and 1) it cycles inside the step:
 
-    * ``r == 0``: idle (0 s run time, 0 starts).
-    * ``r >= p_min``: continuous running / modulation across the whole step (``tau = 1``, ``run_time = dt``);
-      counts ``1.0`` start only on an ``off -> on`` transition, ``0.0`` while remaining on.
-    * ``0 < r < p_min``: cycling at ``p_min`` with duty share ``tau = r / p_min`` in ``(0, 1)`` and
-      ``run_time = tau * dt``:
-      - when ``t_run_min > 0`` or ``t_idle_min > 0`` (e.g. pellet/wood-chip boilers, heat pump with cycling on,
-        gas boiler with configured minimum times): duty-cycle estimate
-        ``dt / max(t_run_min / tau, t_idle_min / (1 - tau))``;
-      - when ``t_run_min == 0`` and ``t_idle_min == 0`` (gas/oil/hydrogen burners without minimum times, solar
-        collector pump, heat pump with cycling off): ``1.0`` start per cycling step (never dividing by zero).
+    * with a minimum run or idle time, as a pellet burner has, its shortest possible cycle at that share lasts
+      ``max(t_run_min / tau, t_idle_min / (1 - tau))``, and the step counts its length over that cycle. For example,
+      30 and 15 minutes at a share of 0.5 give a cycle of 60 minutes, 0.25 starts in 15 minutes;
+    * with neither, as a solar pump, the step counts 1 start.
+
+    The device ran in such a step, so a step it runs through afterwards continues the last cycle and counts no start.
+
+    The minimum times enter in seconds, not in whole steps, even where a step is longer than they are and the device
+    can no longer hold them from step to step: the estimate stands for the cycles a run at a fine step resolves, and
+    there the device keeps them. The heat pump does not use this law. Its controller knows the buffer's hysteresis
+    band, estimates the cycles from it and publishes whole starts, because the heat pump books a heat loss per start.
+
+    A device builds one estimator from its constants and calls :meth:`step` in every pass.
     """
 
-    @staticmethod
-    def _validate_times(
-        *,
-        seconds_per_timestep: float,
-        minimum_running_time_in_seconds: float,
-        minimum_idle_time_in_seconds: float,
-    ) -> None:
-        """Refuse non-finite or out-of-range timestep or minimum run/idle times."""
-        if not seconds_per_timestep > 0.0:
-            raise ValueError(
-                f"seconds_per_timestep must be a finite number above 0 s, got {seconds_per_timestep!r}."
-            )
-        if not minimum_running_time_in_seconds >= 0.0:
-            raise ValueError(
-                "minimum_running_time_in_seconds must be a finite number >= 0 s, "
-                f"got {minimum_running_time_in_seconds!r}."
-            )
-        if not minimum_idle_time_in_seconds >= 0.0:
-            raise ValueError(
-                "minimum_idle_time_in_seconds must be a finite number >= 0 s, "
-                f"got {minimum_idle_time_in_seconds!r}."
-            )
+    #: How far below 1 a share of the step still counts as the whole step, dimensionless: it absorbs the rounding of a
+    #: share that is a sum of two circuits' shares.
+    WHOLE_STEP_TOLERANCE: ClassVar[float] = 1e-9
 
-    @classmethod
-    def cycling_starts_per_step(
-        cls,
-        *,
-        run_time_fraction: float,
-        seconds_per_timestep: float,
-        minimum_running_time_in_seconds: float = 0.0,
-        minimum_idle_time_in_seconds: float = 0.0,
-    ) -> float:
-        """Return the estimated starts in one cycling coarse step for duty fraction ``run_time_fraction`` (``tau``).
+    #: The step length, in s, above 0.
+    seconds_per_timestep: float
+    #: Whether the step is above the part-load threshold (:meth:`SimulationParameters.runs_part_load`).
+    runs_part_load: bool
+    #: The shortest time the device runs once started, in s, at least 0.
+    minimum_running_time_in_seconds: float
+    #: The shortest time the device rests once stopped, in s, at least 0.
+    minimum_idle_time_in_seconds: float
+
+    def __post_init__(self) -> None:
+        """Refuse a step length that is not finite and above 0 s, and a minimum time that is not finite and at least 0 s.
+
+        Raises:
+            ValueError: If one of the three times is out of its range.
+        """
+        if not 0.0 < self.seconds_per_timestep < math.inf:
+            raise ValueError(f"seconds_per_timestep must be a finite number above 0 s, got {self.seconds_per_timestep!r}.")
+        for name in ("minimum_running_time_in_seconds", "minimum_idle_time_in_seconds"):
+            seconds = getattr(self, name)
+            if not 0.0 <= seconds < math.inf:
+                raise ValueError(f"{name} must be a finite number of at least 0 s, got {seconds!r}.")
+
+    def cycling_starts_per_step(self, run_time_fraction: float) -> float:
+        """Return the estimated starts in a step above the threshold that the device runs only in part.
 
         Args:
-            run_time_fraction: Duty share ``tau`` of the step, within ``[0, 1]``. ``0`` and ``1`` do not cycle and
-                return ``0.0``.
-            seconds_per_timestep: Length of the step, in s, strictly positive.
-            minimum_running_time_in_seconds: Shortest on phase ``t_run_min``, in s, ``>= 0``.
-            minimum_idle_time_in_seconds: Shortest off phase ``t_idle_min``, in s, ``>= 0``.
+            run_time_fraction: The share of the step the device runs, above 0 and below 1.
 
         Returns:
-            Estimated starts in the step, dimensionless, ``>= 0``.
+            The starts, dimensionless, above 0: the step length over the shortest cycle, or 1 without minimum times.
         """
-        tau = PartLoadRule.validated_ratio(run_time_fraction, "run_time_fraction")
-        cls._validate_times(
-            seconds_per_timestep=seconds_per_timestep,
-            minimum_running_time_in_seconds=minimum_running_time_in_seconds,
-            minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
+        shortest_cycle_in_seconds = max(
+            self.minimum_running_time_in_seconds / run_time_fraction,
+            self.minimum_idle_time_in_seconds / (1.0 - run_time_fraction),
         )
-        if tau <= 0.0 or tau >= 1.0:
-            return 0.0
-        if minimum_running_time_in_seconds > 0.0 or minimum_idle_time_in_seconds > 0.0:
-            cycle_period_in_seconds = max(
-                minimum_running_time_in_seconds / tau,
-                minimum_idle_time_in_seconds / (1.0 - tau),
-            )
-            return seconds_per_timestep / cycle_period_in_seconds
-        return 1.0
+        return self.seconds_per_timestep / shortest_cycle_in_seconds if shortest_cycle_in_seconds > 0.0 else 1.0
 
-    @classmethod
-    def step_run_time_and_starts(
-        cls,
-        *,
-        part_load_ratio: float,
-        seconds_per_timestep: float,
-        runs_part_load: bool,
-        was_running: bool,
-        minimum_power_fraction: float = 1.0,
-        minimum_running_time_in_seconds: float = 0.0,
-        minimum_idle_time_in_seconds: float = 0.0,
-    ) -> StepRunTimeAndStarts:
-        """Return active run time (in s), starts, and running flag for one step of a part-loaded device.
+    def step(self, *, run_time_fraction: float, was_running: bool) -> StepRunTimeAndStarts:
+        """Return the run time and the starts of one step.
 
         Args:
-            part_load_ratio: Fraction of full load delivered in the step, within ``[0, 1]``.
-            seconds_per_timestep: Step length, in s, strictly positive.
-            runs_part_load: Whether coarse-step part-load estimation is active (``dt > part_load_above_seconds``).
-            was_running: Whether the device was running in the previous step, for ``off -> on`` transitions.
-            minimum_power_fraction: Lowest continuous modulating power fraction ``p_min``, within ``[0, 1]``;
-                ``1.0`` for non-modulating / on-off devices or when ``part_load_ratio`` is already a time fraction.
-            minimum_running_time_in_seconds: Minimum on time ``t_run_min``, in s, ``>= 0``.
-            minimum_idle_time_in_seconds: Minimum idle time ``t_idle_min``, in s, ``>= 0``.
+            run_time_fraction: The share of the step the device runs, from 0 to 1.
+            was_running: Whether the device ran in the previous step.
 
         Returns:
-            :class:`StepRunTimeAndStarts` for this step.
+            The run time, in s, and the starts.
+
+        Raises:
+            ValueError: If ``run_time_fraction`` is outside [0, 1] or NaN.
         """
-        ratio = PartLoadRule.validated_ratio(part_load_ratio, "part_load_ratio")
-        p_min = PartLoadRule.validated_ratio(minimum_power_fraction, "minimum_power_fraction")
-        cls._validate_times(
-            seconds_per_timestep=seconds_per_timestep,
-            minimum_running_time_in_seconds=minimum_running_time_in_seconds,
-            minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
-        )
-        if ratio <= 0.0:
-            return StepRunTimeAndStarts(run_time_in_seconds=0.0, starts_in_step=0.0, is_running=False)
-        run_time_fraction = 1.0 if ratio >= p_min else ratio / p_min
-        run_time_in_seconds = run_time_fraction * seconds_per_timestep
-        if not runs_part_load or run_time_fraction >= 1.0:
-            return StepRunTimeAndStarts(
-                run_time_in_seconds=run_time_in_seconds,
-                starts_in_step=0.0 if was_running else 1.0,
-                is_running=True,
-            )
-        starts_in_step = cls.cycling_starts_per_step(
-            run_time_fraction=run_time_fraction,
-            seconds_per_timestep=seconds_per_timestep,
-            minimum_running_time_in_seconds=minimum_running_time_in_seconds,
-            minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
-        )
+        run_time_fraction = PartLoadRule.validated_ratio(run_time_fraction, "run_time_fraction")
+        if run_time_fraction <= 0.0:
+            return StepRunTimeAndStarts(run_time_in_seconds=0.0, starts_in_step=0.0)
+        if self.runs_part_load and run_time_fraction < 1.0 - self.WHOLE_STEP_TOLERANCE:
+            starts_in_step = self.cycling_starts_per_step(run_time_fraction)
+        else:
+            starts_in_step = 0.0 if was_running else 1.0
         return StepRunTimeAndStarts(
-            run_time_in_seconds=run_time_in_seconds,
-            starts_in_step=starts_in_step,
-            is_running=True,
+            run_time_in_seconds=run_time_fraction * self.seconds_per_timestep, starts_in_step=starts_in_step
         )
 
 
 class OperatingTimeAndStartsOutputs:
-    """Reusable pair of ``OperatingTimeInSeconds`` and ``NumberOfStarts`` outputs for a part-loaded device.
+    """The operating time and the starts a part-loaded device publishes per step, and the two KPIs summed from them.
 
-    Both outputs declare :attr:`hisim.loadtypes.OutputAggregation.SUM` so daily, monthly and run-total summaries sum
-    the per-step active seconds and starts directly.
+    Both outputs declare :attr:`hisim.loadtypes.OutputAggregation.SUM`, so daily, monthly and whole-run summaries add
+    them up. The starts of a step may be a fraction (:class:`PartLoadRunTimeEstimator`); only the KPI rounds their sum
+    to a whole number.
     """
 
     def __init__(
@@ -1142,15 +1108,22 @@ class OperatingTimeAndStartsOutputs:
         starts_output_name: str,
         device_description: str,
     ) -> None:
-        """Register the operating-time and starts outputs on ``device``."""
+        """Register the two outputs on ``device``.
+
+        Args:
+            device: The device that runs.
+            operating_time_output_name: The field name of the operating-time output.
+            starts_output_name: The field name of the starts output.
+            device_description: What runs, as the output descriptions name it, for example "the solar pump".
+        """
         self.operating_time_channel: ComponentOutput = device.add_output(
             object_name=device.component_name,
             field_name=operating_time_output_name,
             load_type=lt.LoadTypes.TIME,
             unit=lt.Units.SECONDS,
             output_description=(
-                f"Active operating time of {device_description} in this step, in s: exact active seconds at and "
-                "below the part-load threshold, and the active duty fraction times the step length above it."
+                f"Operating time of {device_description} in this step, in s: the share of the step it runs times the "
+                "step length."
             ),
             aggregation=lt.OutputAggregation.SUM,
         )
@@ -1160,8 +1133,9 @@ class OperatingTimeAndStartsOutputs:
             load_type=lt.LoadTypes.ANY,
             unit=lt.Units.ANY,
             output_description=(
-                f"Number of starts of {device_description} in this step, dimensionless: exact off-to-on transitions "
-                "at and below the part-load threshold, and the part-load cycling starts estimate above it."
+                f"Number of starts of {device_description} in this step, dimensionless: off-to-on changes at and below "
+                "the part-load threshold, and an estimate of the cycles, which may be a fraction, in a longer step it "
+                "runs only in part."
             ),
             aggregation=lt.OutputAggregation.SUM,
         )
@@ -1172,24 +1146,42 @@ class OperatingTimeAndStartsOutputs:
         stsv.set_output_value(self.starts_channel, step_result.starts_in_step)
 
     @staticmethod
-    def totals_from_results(
-        all_outputs: Sequence[ComponentOutput],
-        postprocessing_results: Any,
-        *,
-        component_name: str,
-        operating_time_field_name: str,
-        starts_field_name: str,
-    ) -> Tuple[float, float]:
-        """Return ``(operating_time_in_hours, number_of_starts)`` summed from ``postprocessing_results``."""
-        operating_time_in_seconds: Optional[float] = None
-        number_of_starts: Optional[float] = None
-        for index, output in enumerate(all_outputs):
-            if output.component_name != component_name:
-                continue
-            if output.field_name == operating_time_field_name and output.unit == lt.Units.SECONDS:
-                operating_time_in_seconds = float(postprocessing_results.iloc[:, index].sum())
-            elif output.field_name == starts_field_name and output.unit == lt.Units.ANY:
-                number_of_starts = float(postprocessing_results.iloc[:, index].sum())
-        assert operating_time_in_seconds is not None
-        assert number_of_starts is not None
-        return operating_time_in_seconds / 3600.0, number_of_starts
+    def total_of(channel: ComponentOutput, all_outputs: Sequence[ComponentOutput], results: pd.DataFrame) -> float:
+        """Return the sum of one output over the run, in the output's unit.
+
+        Args:
+            channel: The output to add up.
+            all_outputs: Every output of the run, in the order of the columns of ``results``.
+            results: The run's result table, one column per output.
+
+        Returns:
+            The sum over all steps.
+
+        Raises:
+            ValueError: If the output is not among ``all_outputs``.
+        """
+        for position, output in enumerate(all_outputs):
+            if output is channel:
+                return float(results.iloc[:, position].sum())
+        raise ValueError(f"The output {channel.full_name} is not among the outputs of this run, so it has no total.")
+
+    def kpi_entries(
+        self, all_outputs: Sequence[ComponentOutput], results: pd.DataFrame, *, tag: KpiTagEnumClass
+    ) -> List[KpiEntry]:
+        """Return the KPIs "Operating hours", in h, and "Number of starts" of the device over the run.
+
+        Args:
+            all_outputs: Every output of the run, in the order of the columns of ``results``.
+            results: The run's result table, one column per output.
+            tag: The KPI group of the device.
+
+        Returns:
+            The two entries.
+        """
+        operating_time_in_hours = self.total_of(self.operating_time_channel, all_outputs, results) / 3600.0
+        number_of_starts = self.total_of(self.starts_channel, all_outputs, results)
+        description = self.operating_time_channel.component_name
+        return [
+            KpiEntry(name="Operating hours", unit="h", value=round(operating_time_in_hours, 1), tag=tag, description=description),
+            KpiEntry(name="Number of starts", unit="-", value=round(number_of_starts), tag=tag, description=description),
+        ]

@@ -49,6 +49,7 @@ from typing import ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from pylpg import lpg_execution
 
 from hisim import log
+from hisim.preparation.file_locks import FileLocks
 from hisim.write_guard import WriteGuard
 
 __authors__ = "Noah Pflugradt"
@@ -185,7 +186,7 @@ class PylpgWorkspace:
         The lock is held on the pylpg package directory, so every process in one virtual environment
         contends for the same one. The directory is only opened for reading: the binaries themselves
         live below the cache directory (:meth:`binary_root`), and nothing is written into the package.
-        On a platform without ``fcntl`` the lock is skipped rather than emulated: the race needs
+        On Windows, which has no ``fcntl``, the lock is skipped rather than emulated: the race needs
         concurrent processes in one environment, which is what CI and the parallel regenerator do on
         Linux. Processes of different environments sharing one cache directory are not serialised by
         it; :meth:`install_binaries_if_missing` is atomic on its own for them.
@@ -196,24 +197,12 @@ class PylpgWorkspace:
         :meth:`install_binaries_if_missing` does no locking of its own.
         """
         package_directory = pathlib.Path(lpg_execution.__file__).parent.absolute()
-        try:
-            import fcntl  # pylint: disable=import-outside-toplevel
-        except ImportError:
-            yield
-            return
         # The lock is taken on the package directory itself, opened read-only: a lock file would
         # have to be created in the installed package, which a calculation must not write to
         # (hisim.write_guard). flock works on a directory descriptor as on any other. Only the
         # directory's identity is used; nothing in it is read or written.
-        descriptor = os.open(package_directory, os.O_RDONLY)
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(descriptor, fcntl.LOCK_UN)
-        finally:
-            os.close(descriptor)
+        with FileLocks.held([str(package_directory)], os.O_RDONLY):
+            yield
 
     #: The subdirectory of a cache directory the LoadProfileGenerator binaries are installed in.
     BINARY_DIRECTORY_NAME: ClassVar[str] = "pylpg"

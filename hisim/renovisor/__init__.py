@@ -193,6 +193,8 @@ the translator's own build rather than a user's request.
 #: shape of the roof, the kind of ground floor or the cavity wall, or states null, HiSim assumes what the measure needs and says so
 #: in the mapping report; two measures that need different houses are both refused. A house with a roof stated as flat has no attic. A new
 #: roof covering beside a planned insulation of the attic floor is as large as the pitched roof, also where the attic is not stated.
+#: ``7.15.1`` the air conditioner is run by a room thermostat that holds the set temperature on average, so the same request gives 3 to
+#: 14 % less heat moved by the unit. The request and its translation are unchanged.
 #: ``7.16.0`` what a request does not state about an air conditioner is typical of 32 split units of 8 makers, no longer that of one
-#: maker's series: the smallest power, the efficiency there and, for a unit sized for its house, the efficiency at 35 °C.
+#: maker's series: the smallest power, the ratio of the efficiency there to that at full power and, for a unit sized for its house, the efficiency at 35 °C.
 TRANSLATOR_VERSION: str = "7.16.0"

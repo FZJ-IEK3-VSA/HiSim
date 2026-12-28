@@ -644,14 +644,6 @@
     "unit": "%",
     "value": 99.48644779389508
   },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 91.37819185532614
-  },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
     "name": "Total electricity consumption",
@@ -998,6 +990,36 @@
     "tag": "Hydrogen Boiler",
     "unit": "kWh",
     "value": 11800.9
+  },
+  "BUI1.Hydrogen Boiler.Number of starts (CondensingHydrogenBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "CondensingHydrogenBoiler",
+      "name": "CondensingHydrogenBoiler",
+      "path": []
+    },
+    "tag": "Hydrogen Boiler",
+    "unit": "-",
+    "value": 20825.0
+  },
+  "BUI1.Hydrogen Boiler.Operating hours (CondensingHydrogenBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "CondensingHydrogenBoiler",
+      "name": "CondensingHydrogenBoiler",
+      "path": []
+    },
+    "tag": "Hydrogen Boiler",
+    "unit": "h",
+    "value": 4646.4
   },
   "BUI1.Hydrogen Boiler.Thermal energy delivered for domestic hot water (CondensingHydrogenBoiler)": {
     "building": "BUI1",

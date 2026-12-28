@@ -37,7 +37,7 @@ import dataclasses
 from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union, assert_never
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from hisim import log
 from hisim.config import sizing
@@ -51,37 +51,26 @@ SourceReference = Union[str, Sequence[str]]
 
 
 class _NodePhase(Enum):
-    """The three linear lifecycle phases of one configuration node in the fixed-point sizing loop.
+    """How far one configuration has come in the sweeps; the phases follow each other in this order."""
 
-    A node starts :attr:`PENDING` at registration, moves to :attr:`RESOLVED` once every fact its
-    sized fields read is bound and its resolved configuration has been built, and moves to
-    :attr:`CONTRIBUTED` once its fact contributions have been computed and folded into the
-    provider pool. Using a single 3-member ``Enum`` instead of two coupled booleans makes the
-    invalid state of contributing before resolving unrepresentable.
-    """
-
-    #: Registered; waiting for the facts its sized fields read before resolving.
+    #: Waits for the facts its sized fields read.
     PENDING = "pending"
-
-    #: Sized fields resolved; waiting to compute and fold its declared fact contributions.
+    #: Its configuration is final; waits for the facts its contributions read.
     RESOLVED = "resolved"
-
-    #: Contributions computed and folded into the provider pool; finished for the rest of the run.
+    #: Its contributions are in the provider pool; nothing is left to do.
     CONTRIBUTED = "contributed"
 
 
 @dataclass
 class _Node:
-    """The engine's per-config bookkeeping: identity, needs, offers, and lifecycle phase.
+    """The engine's per-config bookkeeping: identity, needs, offers, and phase.
 
     ``needed_facts`` pairs every fact the config's pending laws read with the cardinality
     they read it at, because the binding rule treats a one-read and a many-read
     differently. ``nullable_facts`` are those of them that only optional fields read, for
     which a provider's ``None`` is an answer rather than a refusal. ``contribution_reads``
     are the facts the config needs to *compute* its own contributions, a readiness
-    condition separate from being sizable. ``phase`` tracks the node's linear progress
-    (``PENDING -> RESOLVED -> CONTRIBUTED``), advancing only through :meth:`mark_resolved`
-    and :meth:`mark_contributed`.
+    condition separate from being sizable.
     """
 
     name: str
@@ -91,36 +80,6 @@ class _Node:
     contribution_reads: Tuple[str, ...]
     contributions: Tuple[FactContribution, ...]
     phase: _NodePhase = _NodePhase.PENDING
-
-    def mark_resolved(self, resolved_config: Any) -> None:
-        """Advance this node from ``PENDING`` to ``RESOLVED`` and store its resolved config.
-
-        Args:
-            resolved_config: The resolved configuration instance produced for this node.
-
-        Raises:
-            SizingError: If the node is not currently in :attr:`_NodePhase.PENDING`.
-        """
-        if self.phase is not _NodePhase.PENDING:
-            raise SizingError(
-                f"cannot mark node '{self.name}' resolved from phase {self.phase.value!r}; "
-                f"expected {_NodePhase.PENDING.value!r}."
-            )
-        self.config = resolved_config
-        self.phase = _NodePhase.RESOLVED
-
-    def mark_contributed(self) -> None:
-        """Advance this node from ``RESOLVED`` to ``CONTRIBUTED`` once its contributions enter the pool.
-
-        Raises:
-            SizingError: If the node is not currently in :attr:`_NodePhase.RESOLVED`.
-        """
-        if self.phase is not _NodePhase.RESOLVED:
-            raise SizingError(
-                f"cannot mark node '{self.name}' contributed from phase {self.phase.value!r}; "
-                f"expected {_NodePhase.RESOLVED.value!r}."
-            )
-        self.phase = _NodePhase.CONTRIBUTED
 
 
 @dataclass
@@ -165,8 +124,8 @@ class SizingFactEngine:
         """Prepares an engine run.
 
         Args:
-            seed: Starting facts (a setup's ``BuildingConfig.sizing_context()`` result);
-                ``None`` means an empty context.
+            seed: Starting facts no configuration of the scenario contributes, such as the run's
+                ``SizingContext(simulation_year=...)``; ``None`` means an empty context.
             sources: Per consumer name, per fact, the qualified reference(s) it shall
                 read. Needed exactly where two or more configs declare one fact.
             prepared_series: The prepared series of the calculation being sized (a
@@ -637,23 +596,19 @@ class SizingFactEngine:
             )
 
     def _fold_contributions(self, node: _Node) -> Optional[List[ContributionRecord]]:
-        """Computes a resolved node's contributions and folds them into the provider pool.
+        """Computes a resolved node's contributions, folds them into the provider pool and marks the node contributed.
 
         Returns the contribution records for the current sweep's report entry, or ``None``
-        while a fact the contributions themselves read is still pending. Values are stored
-        under the contributing instance's own name, so two instances of one class never
-        overwrite each other and a consumer always reads the provider it was bound to.
+        while a fact the contributions themselves read is still pending; the node then stays
+        resolved and is tried again in the next sweep. Values are stored under the contributing
+        instance's own name, so two instances of one class never overwrite each other and a
+        consumer always reads the provider it was bound to.
 
         A contribution that fails for any other reason than a :class:`SizingError` (a profile
         that cannot be loaded, say) is refused as a :class:`ConfigSizingError` naming the
         producer and the facts it was computing, chained to the original error, so the failure
         reaches the caller's sizing failure channel with a location rather than as a bare exception.
         """
-        if node.phase is not _NodePhase.RESOLVED:
-            raise SizingError(
-                f"cannot fold contributions for node '{node.name}' in phase {node.phase.value!r}; "
-                f"expected {_NodePhase.RESOLVED.value!r}."
-            )
         read_values: Dict[str, Any] = {}
         read_sources: Dict[str, str] = {}
         for fact in node.contribution_reads:
@@ -687,17 +642,34 @@ class SizingFactEngine:
                 inputs = None if provenance is None else provenance[fact]
                 records.append(ContributionRecord(producer=node.name, fact=fact, value=value, inputs=inputs))
                 log.debug(f"Sizing: '{node.name}' contributed {fact}={value!r}.")
-        node.mark_contributed()
+        node.phase = _NodePhase.CONTRIBUTED
         return records
+
+    def _missing_facts(self, node: _Node) -> List[str]:
+        """Returns the facts an unfinished node still waits for.
+
+        Example: a pending boiler waits for the heating load its power is sized from; a resolved
+        heat distribution system waits for the power its contributed mass flow is computed from.
+
+        Args:
+            node: a node that is pending or resolved, but has not contributed.
+
+        Returns:
+            The facts without a value yet that its sized fields read, or, once it is resolved, its contributions.
+        """
+        if node.phase is _NodePhase.PENDING:
+            return self._visible_context(node)[1]
+        return [fact for fact in node.contribution_reads if self._bind(node.name, fact, Cardinality.ONE).pending]
 
     def resolve_all(self, configs: Sequence[Any]) -> List[Any]:
         """Runs all three phases and returns the resolved configs, input order preserved.
 
         Configs without sizable fields pass through untouched (they may still
         contribute); configs with sizable-but-concrete fields are re-emitted as fresh
-        resolved copies, exactly like ``ConfigBase.resolve``. A no-progress state raises
-        with the full who-waits-for-what picture, which covers both genuine cycles and
-        starvation through null facts; every binding failure raises too.
+        resolved copies, exactly like ``ConfigBase.resolve``. When a sweep makes no progress
+        before every config has contributed, the rest are part of a cycle, through their sized
+        fields or through what their contributions read, or wait for a config that is; that raises,
+        naming each of them and the facts it waits for. Every binding failure raises too.
         """
         nodes = self.register(configs)
         self.validate(nodes)
@@ -710,37 +682,28 @@ class SizingFactEngine:
             contributed_this_sweep: List[ContributionRecord] = []
             waiting: Dict[str, Tuple[str, ...]] = {}  # config name -> facts still missing
             for node in nodes:
-                match node.phase:
-                    case _NodePhase.PENDING:
-                        context, missing, providers, lookups = self._visible_context(node)
-                        if context is None:
-                            # Not an error yet; retried until no pass makes progress. The
-                            # waits are kept for this sweep's report entry.
-                            waiting[node.name] = tuple(missing)
-                            continue
-                        resolved_config = (
-                            sizing.resolve_config(node.config, context, providers)
-                            if sizing.sizable_fields(type(node.config))
-                            else node.config
-                        )
-                        results[node.name] = resolved_config
-                        node.mark_resolved(resolved_config)
-                        self.resolution_order.append(node.name)
-                        self.report.lookups.extend(lookups)
-                        resolved_this_sweep.append(node.name)
-                        progress = True
-                        folded = self._fold_contributions(node)
-                        if folded is not None:
-                            contributed_this_sweep.extend(folded)
-                    case _NodePhase.RESOLVED:
-                        folded = self._fold_contributions(node)
-                        if folded is not None:
-                            contributed_this_sweep.extend(folded)
-                            progress = True
-                    case _NodePhase.CONTRIBUTED:
+                if node.phase is _NodePhase.PENDING:
+                    context, missing, providers, lookups = self._visible_context(node)
+                    if context is None:
+                        # Not an error yet; retried until no pass makes progress. The
+                        # waits are kept for this sweep's report entry.
+                        waiting[node.name] = tuple(missing)
                         continue
-                    case _:
-                        assert_never(node.phase)
+                    if sizing.sizable_fields(type(node.config)):
+                        results[node.name] = sizing.resolve_config(node.config, context, providers)
+                    else:
+                        results[node.name] = node.config
+                    node.config = results[node.name]
+                    node.phase = _NodePhase.RESOLVED
+                    self.resolution_order.append(node.name)
+                    self.report.lookups.extend(lookups)
+                    resolved_this_sweep.append(node.name)
+                    progress = True
+                if node.phase is _NodePhase.RESOLVED:
+                    folded = self._fold_contributions(node)
+                    if folded is not None:
+                        contributed_this_sweep.extend(folded)
+                        progress = True
             if progress:
                 self.report.sweeps.append(SweepRecord(
                     number=sweep_number, resolved=tuple(resolved_this_sweep),
@@ -750,11 +713,11 @@ class SizingFactEngine:
                     f"Sizing sweep {sweep_number}: resolved "
                     f"{', '.join(resolved_this_sweep) or '<contributions only>'}."
                 )
-        stuck = [node for node in nodes if node.phase is _NodePhase.PENDING]
+        stuck = [node for node in nodes if node.phase is not _NodePhase.CONTRIBUTED]
         if stuck:
             lines = [
                 f"  {type(node.config).__name__} '{node.name}' waits for "
-                f"{self._visible_context(node)[1]}" for node in stuck]
+                f"{self._missing_facts(node)}" for node in stuck]
             raise ConfigSizingError(
                 "sizing made no further progress; the remaining configs wait on each other "
                 "or on facts nobody computed:\n" + "\n".join(lines)
@@ -784,11 +747,11 @@ def resolve_all(
 ) -> List[Any]:
     """Resolves every config of a scenario against the shared provider pool.
 
-    The one entry point both worlds use: the v2 executor passes the ``sizing_sources``
-    mapping it parsed from the file, Python setups pass their seed context (typically
-    ``building_config.sizing_context()``) and the same mapping in Python form where two
-    configs declare one fact — so the template path and the setup path are structurally
-    identical rather than parity-tested into agreement.
+    The entry point for Python code: a new :class:`SizingFactEngine` and its
+    :meth:`~SizingFactEngine.resolve_all` in one call. An energy-system run drives the same
+    engine itself, because it also keeps the engine's report. A building whose configuration is
+    not among ``configs`` can be the seed, ``building_config.sizing_context()``; one that is
+    among them contributes its facts itself, and seeding them too makes them ambiguous.
 
     Args:
         configs: Every config of the scenario, order-independent; each must carry a

@@ -75,5 +75,5 @@ tests:
     - {output: PVSystem.ElectricityEnergyOutput, unit: WATT_HOUR, min: 0, max: 8250}   # per step: 33 kW x 0.25 h
   monotone:
     - {parameter: power_in_watt, kpi: PV production, direction: increasing}
-      # more peak power, more yield on the same weather. PV production is a derived KPI today (no member: resolved by
-      # name in the isolation system's one building, spec §9.4) until it moves into PVSystem (§10.4)
+      # more peak power, more yield on the same weather. Without a member it is the total of the
+      # isolation system's one building (spec §9.4)

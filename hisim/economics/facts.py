@@ -60,19 +60,24 @@ class StageStart:
     Args:
         from_year: The year the stage starts in, counted from the start of the plan; no calendar year. 0 for an
             evaluation that is no later stage of a plan.
-        booked_price_levels: Subject -> the price level its purchase is booked at, relative to year 0. A subject that is
-            missing is booked at the price the evaluation computes, as a reader's quote is.
+        booked_price_levels: Subject -> the price level its purchase is booked at, relative to year 0; copied, so the
+            caller's mapping may change later. A subject that is missing is booked at the price the evaluation computes, as
+            a reader's quote is.
     """
 
     from_year: int = 0
     booked_price_levels: Mapping[str, float] = MappingProxyType({})
 
     def __post_init__(self) -> None:
-        """Refuse a year before the plan and prices of a later year for a stage that starts in year 0."""
+        """Refuse a year before the plan, a price level that is no price, and prices of a later year for a stage of year 0."""
+        levels = dict(self.booked_price_levels)
+        object.__setattr__(self, "booked_price_levels", MappingProxyType(levels))
         if self.from_year < 0:
             raise ValueError(f"StageStart.from_year counts from the start of the plan and must be >= 0, got {self.from_year}.")
-        if self.from_year == 0 and self.booked_price_levels:
-            raise ValueError(f"A stage of year 0 books nothing at the prices of a later year, got {dict(self.booked_price_levels)}.")
+        if not all(0.0 < level < math.inf for level in levels.values()):
+            raise ValueError(f"A price level must be finite and > 0, got {levels}.")
+        if self.from_year == 0 and any(level != 1.0 for level in levels.values()):
+            raise ValueError(f"A stage of year 0 books nothing at the prices of a later year, got {levels}.")
 
     def price_level(self, subject: str) -> float:
         """Return the price level the purchase of one subject is booked at, 1.0 for the price the evaluation computes."""
@@ -197,10 +202,15 @@ class ExistingAsset:
     #: then in the house, so after a renewal the years since that renewal. A kept asset that the plan bought has its age
     #: in year 0, which is negative: bought in year 3 it is -3 years old and due one service life after year 3.
     stated_age_in_years: Optional[int] = None
-    #: The service life the plan renews this asset on, if its cost facts state another source than its asset class; None
-    #: reads the class's. Only the staged evaluator sets it, for an asset that is replaced: it is written down over the
-    #: life it had.
+    #: The service life a replaced asset is written down over, if it is not the one of `lifetime_of_asset_class` or of
+    #: its own class (`calculators.context_resolution._replaced_asset_price_and_life` has the order). A register may state it,
+    #: e.g. 25 for a boiler that lives longer than its class. The staged evaluator sets it to the life the cost facts of the
+    #: old part state, on which the plan renewed it. Refused for an asset that nothing replaces: a kept part is renewed on
+    #: the life of its cost facts.
     stated_service_life_in_years: Optional[float] = None
+    #: The asset class whose service life a replaced asset is written down over instead of its own class's, as
+    #: `ComponentCostFacts.lifetime_of_asset_class` says for the part. Only the staged evaluator sets it.
+    lifetime_of_asset_class: Optional[ComponentType] = None
     #: The cost subject this entry is bound to, or None for an entry any subject of its class matches. The register of
     #: a house binds an entry where several parts share one class: the old foundation insulation to the measure that
     #: replaces it, so the basement's external insulation does not replace it too. The staged evaluator binds every entry
@@ -220,7 +230,7 @@ class ExistingAsset:
                 not declaring the asset as replaced), `installation_year_origin` is neither None nor an
                 `InstallationYearOrigin`, or `installation_year_request_pointer` is no JSON Pointer or stands beside
                 another origin than REQUEST, or a replaced asset has a negative age, or a stated service life is not
-                positive.
+                finite and positive or belongs to an asset that nothing replaces.
         """
         self.replacement_cost_override_in_euro = coerce_uncertain(self.replacement_cost_override_in_euro)
         self.removal_cost_in_euro = coerce_uncertain(self.removal_cost_in_euro)
@@ -239,10 +249,12 @@ class ExistingAsset:
             )
         if self.stated_age_in_years is not None and self.stated_age_in_years < 0 and self.replaced_by_asset_classes:
             raise ValueError(f"A replaced {self.asset_class.value} cannot be {self.stated_age_in_years} years old: it was not installed yet.")
-        if self.stated_service_life_in_years is not None and not self.stated_service_life_in_years > 0.0:
+        if self.stated_service_life_in_years is not None and not 0.0 < self.stated_service_life_in_years < math.inf:
             raise ValueError(
-                f"ExistingAsset.stated_service_life_in_years must be > 0, got {self.stated_service_life_in_years} for {self.asset_class.value}."
+                f"ExistingAsset.stated_service_life_in_years must be finite and > 0, got {self.stated_service_life_in_years} for {self.asset_class.value}."
             )
+        if (self.stated_service_life_in_years, self.lifetime_of_asset_class) != (None, None) and not self.replaced_by_asset_classes:
+            raise ValueError(f"Nothing replaces the {self.asset_class.value}, so its cost facts state its service life, not the register.")
         if self.installation_year_origin is not None and not isinstance(
             self.installation_year_origin, InstallationYearOrigin
         ):

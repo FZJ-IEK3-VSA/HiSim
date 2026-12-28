@@ -273,6 +273,16 @@ def test_the_sound_house_passes_every_check(tmp_path: Path) -> None:
     assert {entry.check_id for entry in log.skipped} - set(log.passed()) == {Checks.DEFROST_EVENTS.check_id}
 
 
+@pytest.mark.base
+def test_the_median_run_counts_the_starts_of_the_heat_pump(tmp_path: Path) -> None:
+    """Every second day of 12 h of heating has no counted start and belongs to the run of the next day, so a run has 24 h."""
+    house = CleanHouse.build()
+    house.set_column(House.HEAT_PUMP, "OnOffStateHeatpump", np.where(np.arange(CleanHouse.STEPS) % 24 < 12, 1.0, 0.0))
+    house.set_column(House.HEAT_PUMP, "CounterOnOff", (np.arange(CleanHouse.STEPS) // 24 + 1) // 2)
+    log = audit(house, tmp_path / "house")
+    assert log.metrics[f"heat_pump_median_run:{House.HEAT_PUMP}"] == pytest.approx(24.0 * 60.0)
+
+
 @dataclass(frozen=True)
 class Fault:
     """One thing wrong with the sound house, and the one check that must find it."""

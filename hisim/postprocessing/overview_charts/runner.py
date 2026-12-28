@@ -14,7 +14,16 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Final, List, Tuple
 
 from hisim import log
-from hisim.postprocessing.overview_charts import butterfly_spf, calendar_heatmap, duration_duck, hp_operating_map, monthly_ridgeline, sync_carpets, worst_case_zooms
+from hisim.postprocessing.overview_charts import (
+    butterfly_spf,
+    calendar_heatmap,
+    cycling_hydronics,
+    duration_duck,
+    hp_operating_map,
+    monthly_ridgeline,
+    sync_carpets,
+    worst_case_zooms,
+)
 from hisim.postprocessing.overview_charts.common import (
     DEFAULT_DPI,
     OVERVIEW_SUBDIR,
@@ -46,6 +55,7 @@ CHART_REGISTRY: Final[Tuple[ChartSpec, ...]] = (
     ChartSpec(calendar_heatmap.CHART_ID, calendar_heatmap.CHART_STEM, calendar_heatmap.render_calendar_heatmap),
     ChartSpec(butterfly_spf.CHART_ID, butterfly_spf.CHART_STEM, butterfly_spf.render_butterfly_spf),
     ChartSpec(worst_case_zooms.CHART_ID, worst_case_zooms.CHART_STEM, worst_case_zooms.render_worst_case_zooms),
+    ChartSpec(cycling_hydronics.CHART_ID, cycling_hydronics.CHART_STEM, cycling_hydronics.render_cycling_hydronics),
 )
 
 

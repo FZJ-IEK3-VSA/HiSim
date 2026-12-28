@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any, ClassVar, Dict, List, Mapping, Optional
+from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -12,9 +12,9 @@ from hisim.components.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.more_advanced_heat_pump import HeatPumpRefrigerant, MoreAdvancedHeatPumpHPLib as HeatPump, MoreAdvancedHeatPumpHPLibConfig
-from hisim.components.more_advanced_heat_pump.cycling import CompressorRunningTime
 from hisim.components.more_advanced_heat_pump.refrigerant import SpaceHeatingSupplyLimit
 from hisim.components.room_thermostat import RoomThermostat
+from hisim.contracts.compressor_running_time import CompressorRunningTime, HeatingRuns
 from hisim.loadtypes import HeatDistributionSystemType
 from scripts.plausibility_audit_lib.catalogue import AuditLog, Check, Checks, Evidence
 from scripts.plausibility_audit_lib.run_data import RunData
@@ -263,11 +263,7 @@ class HotWaterChecks:
 class CyclingChecks:
     """Family 4: the heat pump runs in long stretches and starts seldom."""
 
-    SHORTEST_MEDIAN_RUN_IN_MINUTES: ClassVar[float] = 30.0
     STARTS_PER_YEAR: ClassVar[float] = 3000.0
-    #: The values of ``OnOffStateHeatpump`` in a step of space heating and in one of hot water.
-    SPACE_HEATING_STATE: ClassVar[float] = 1.0
-    HOT_WATER_STATE: ClassVar[float] = 2.0
 
     @classmethod
     def run(cls, run: RunData, log: AuditLog) -> None:
@@ -283,9 +279,9 @@ class CyclingChecks:
             median = float(np.median(runs))
             log.measure(f"heat_pump_median_run:{name}", median, "min")
             log.judge(
-                Checks.RUN_LENGTH, median >= cls.SHORTEST_MEDIAN_RUN_IN_MINUTES,
+                Checks.RUN_LENGTH, median >= HeatingRuns.SHORTEST_MEDIAN_RUN_IN_MINUTES,
                 Evidence(
-                    f"Half of the space-heating runs of '{name}' last less than {median:.0f} min (at least {cls.SHORTEST_MEDIAN_RUN_IN_MINUTES:g} min)",
+                    f"Half of the space-heating runs of '{name}' last less than {median:.0f} min (at least {HeatingRuns.SHORTEST_MEDIAN_RUN_IN_MINUTES:g} min)",
                     f"{len(runs)} runs",
                     run.path(RunData.RESULTS_FILE),
                 ),
@@ -301,43 +297,21 @@ class CyclingChecks:
             summary = f"'{name}' starts {count:.0f} times a year (limit {cls.STARTS_PER_YEAR:g})"
             log.judge(Checks.STARTS, count < cls.STARTS_PER_YEAR, Evidence(summary, "", run.path(RunData.KPI_FILE)), name)
 
-    @classmethod
-    def space_heating_runs_in_minutes(cls, run: RunData, name: str) -> List[float]:
-        """Return how long the compressor runs from each start to its stop, in min, for the runs that heat the rooms.
-
-        A stretch is a row of neighbouring steps of space heating or hot water with at least one of space heating; a
-        change between the two does not stop the compressor. A step longer than a cycle can hold several starts, which
-        the heat pump adds to its count ``CounterOnOff``; the stretch then counts as so many runs of equal length.
-        Example: two space-heating steps of 900 s, each on for half its time with a start of its own, are two runs of
-        7.5 min and not one of 30.
-        """
+    @staticmethod
+    def space_heating_runs_in_minutes(run: RunData, name: str) -> Tuple[float, ...]:
+        """Return how long the compressor runs from each start to its stop, in min, for the runs that heat the rooms."""
         state = run.series(name, HeatPump.HeatPumpOnOffState).to_numpy()
-        starts = run.series(name, HeatPump.CounterOnOff).to_numpy()
-        on_minutes = cls.compressor_minutes_per_step(run, name)
-        edges = np.flatnonzero(np.diff(np.concatenate(([0], (state > 0.0).astype(int), [0]))))
-        runs: List[float] = []
-        for first, end in zip(edges[::2], edges[1::2], strict=True):
-            if (state[first:end] == cls.SPACE_HEATING_STATE).any():
-                count = max(1, round(starts[end - 1] - (starts[first - 1] if first else 0.0)))
-                runs.extend([float(on_minutes[first:end].sum()) / count] * count)
-        return runs
-
-    @classmethod
-    def compressor_minutes_per_step(cls, run: RunData, name: str) -> np.ndarray:
-        """Return the minutes the compressor runs in each step, by the heat pump's own rule for its heating-time KPI.
-
-        A space-heating step counts by ``CompressorRunningTime.share_of_space_heating_step``, a hot-water step by its
-        part-load ratio, and any other step 0.
-        """
-        state = run.series(name, HeatPump.HeatPumpOnOffState).to_numpy()
-        heat = run.series(name, HeatPump.ThermalOutputPowerSH).to_numpy()
-        ratio = run.series(name, HeatPump.ActualPartLoadRatioSh).to_numpy()
         has_hot_water = (name, HeatPump.ActualPartLoadRatioDhw) in run.columns
-        hot_water_ratio = run.series(name, HeatPump.ActualPartLoadRatioDhw).to_numpy() if has_hot_water else np.zeros(len(state))
-        shares = np.where(state == cls.HOT_WATER_STATE, hot_water_ratio, 0.0)
-        minimum_output = float(run.config(name)["minimum_thermal_output_power_in_watt"])
-        for step in np.flatnonzero(state == cls.SPACE_HEATING_STATE):
-            shares[step] = CompressorRunningTime.share_of_space_heating_step(
-                heat_in_watt=heat[step], share_of_full_output=ratio[step], minimum_output_in_watt=minimum_output
-            )
-        return np.asarray(shares * run.hours_per_step * 60.0)
+        shares = CompressorRunningTime.share_of_each_step(
+            on_off_state=state,
+            space_heating_thermal_power_in_watt=run.series(name, HeatPump.ThermalOutputPowerSH).to_numpy(),
+            space_heating_ratio=run.series(name, HeatPump.ActualPartLoadRatioSh).to_numpy(),
+            hot_water_ratio=run.series(name, HeatPump.ActualPartLoadRatioDhw).to_numpy() if has_hot_water else None,
+            minimum_output_in_watt=float(run.config(name)["minimum_thermal_output_power_in_watt"]),
+        )
+        runs = CompressorRunningTime.heating_runs(
+            on_off_state=state,
+            counter_on_off=run.series(name, HeatPump.CounterOnOff).to_numpy(),
+            running_minutes=shares * run.hours_per_step * 60.0,
+        )
+        return runs.for_the_rooms_in_minutes

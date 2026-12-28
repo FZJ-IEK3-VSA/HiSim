@@ -11,10 +11,11 @@ from __future__ import annotations
 import traceback
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, Final, Optional, Tuple
+from typing import Any, Callable, Dict, Final, Optional, Sequence, Tuple
 
 from hisim import log
 from hisim.contracts.cost_overview import CostOverview
+from hisim.postprocessing.energy_balance.check import ComponentBalance
 from hisim.postprocessing.overview_charts import (
     butterfly_spf,
     calendar_heatmap,
@@ -91,7 +92,7 @@ def generate_overview_charts(context: OverviewChartContext) -> OverviewPackResul
     return OverviewPackResult(output_dir=context.output_dir, results=tuple(draw_chart(spec, context) for spec in CHART_REGISTRY))
 
 
-def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> OverviewPackResult:
+def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer, balances: Sequence[ComponentBalance]) -> OverviewPackResult:
     """Draw the overview charts of a finished run into its result directory, in the figure format of the run.
 
     The chart of the costs is not among them: the cost engine runs after the post-processing, and
@@ -99,6 +100,7 @@ def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> Over
 
     Args:
         ppdt: The results, parameters and components of the run.
+        balances: The energy balances of its components.
 
     Returns:
         What became of each chart.
@@ -107,7 +109,7 @@ def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> Over
         ValueError: If the results have no regular times. That is a fault of the run and not of a chart, so it is not
             only logged.
     """
-    return generate_overview_charts(context_of(ppdt))
+    return generate_overview_charts(context_of(ppdt, balances=balances))
 
 
 def generate_cost_chart_from_ppdt(ppdt: PostProcessingDataTransfer, costs: Optional[CostOverview]) -> OverviewChartResult:
@@ -126,12 +128,13 @@ def generate_cost_chart_from_ppdt(ppdt: PostProcessingDataTransfer, costs: Optio
     return draw_chart(COST_CHART, context_of(ppdt, costs))
 
 
-def context_of(ppdt: PostProcessingDataTransfer, costs: Optional[CostOverview] = None) -> OverviewChartContext:
+def context_of(ppdt: PostProcessingDataTransfer, costs: Optional[CostOverview] = None, balances: Sequence[ComponentBalance] = ()) -> OverviewChartContext:
     """Return what the charts of a run are drawn from.
 
     Args:
         ppdt: The results, parameters and components of the run.
         costs: The lifecycle costs, or None as long as there are none.
+        balances: The energy balances of the components, for the charts that show them.
 
     Returns:
         The context, with the result directory and the figure format of the run.
@@ -151,4 +154,5 @@ def context_of(ppdt: PostProcessingDataTransfer, costs: Optional[CostOverview] =
         dpi=DEFAULT_DPI,
         costs=costs,
         metadata=metadata,
+        balances=tuple(balances),
     )

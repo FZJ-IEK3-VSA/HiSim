@@ -258,9 +258,10 @@ class TestTheWalk:
         ]
         assert not FluidLoopRule.walk_of(Rig.split()).closed_loops()
 
-    def test_find_loops_leaves_out_a_loop_it_cannot_name(self) -> None:
-        """Catches the discovery inventing an id for a loop without a pump owner, which ``FL-08`` refuses."""
-        assert not FluidLoopWalk.find_loops(Rig.pair(generator_pumps=False).components)
+    def test_find_loops_refuses_a_loop_it_cannot_name(self) -> None:
+        """Catches a loop without a pump owner left out without a word, so that no check after the run reads it."""
+        with pytest.raises(FluidLoopError, match=r"The loop \(Boiler.space_heating, Tank.generator\) has 0 pump owners"):
+            FluidLoopWalk.find_loops(Rig.pair(generator_pumps=False).components)
         assert [loop.loop_id for loop in FluidLoopWalk.find_loops(Rig.pair().components)] == ["Boiler.space_heating"]
 
 

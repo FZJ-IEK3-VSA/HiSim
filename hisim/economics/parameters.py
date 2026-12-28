@@ -43,6 +43,9 @@ class StatedEnergyPrice:
     #: The JSON key of the standing charge.
     STANDING_CHARGE_KEY: ClassVar[str] = "standing_charge_in_euro_per_year"
 
+    #: Why `ELECTRICITY_FEED_IN` states no standing charge, for every message that refuses one.
+    NO_FEED_IN_STANDING_CHARGE: ClassVar[str] = "the feed-in carrier is a remuneration per kWh sold and has no standing charge"
+
     working_price_in_euro_per_kwh: Optional[UncertainValue] = None
     standing_charge_in_euro_per_year: Optional[UncertainValue] = None
 
@@ -147,6 +150,9 @@ class EconomicParameters:
     # comparing it with its default.
     stated_origins: Dict[str, StatedProvenance] = field(default_factory=dict)
 
+    #: The bounds of the horizon and the interest rate; the staged command's parameter block refuses a value outside them as well.
+    SHORTEST_OBSERVATION_PERIOD_IN_YEARS: ClassVar[int] = 1
+    INTEREST_RATE_ABOVE: ClassVar[float] = -1.0
     #: The fields `stated_origins` may name: the assumptions the ledger records with a value.
     STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = (
         "observation_period_in_years",
@@ -176,16 +182,13 @@ class EconomicParameters:
                 is stated for `ELECTRICITY_FEED_IN`, or `stated_origins` names a field outside `STATABLE_FIELDS` or
                 holds something other than a `StatedProvenance`.
         """
-        if self.observation_period_in_years < 1:
-            raise ValueError("observation_period_in_years must be >= 1.")
-        if self.interest_rate <= -1.0:
-            raise ValueError("interest_rate must be > -100 %.")
+        if self.observation_period_in_years < self.SHORTEST_OBSERVATION_PERIOD_IN_YEARS:
+            raise ValueError(f"observation_period_in_years must be >= {self.SHORTEST_OBSERVATION_PERIOD_IN_YEARS}.")
+        if self.interest_rate <= self.INTEREST_RATE_ABOVE:
+            raise ValueError(f"interest_rate must be > {self.INTEREST_RATE_ABOVE:.0%}.")
         feed_in = self.energy_prices.get(EnergyCarrier.ELECTRICITY_FEED_IN)
         if feed_in is not None and feed_in.standing_charge_in_euro_per_year is not None:
-            raise ValueError(
-                "energy_prices states a standing charge for ELECTRICITY_FEED_IN; the feed-in "
-                "carrier is a remuneration per kWh sold and has none."
-            )
+            raise ValueError(f"energy_prices states a standing charge for ELECTRICITY_FEED_IN; {StatedEnergyPrice.NO_FEED_IN_STANDING_CHARGE}.")
         unknown = sorted(set(self.stated_origins) - set(self.STATABLE_FIELDS))
         if unknown:
             raise ValueError(f"EconomicParameters.stated_origins names {unknown}; it may name {list(self.STATABLE_FIELDS)}.")

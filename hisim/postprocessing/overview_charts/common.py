@@ -27,6 +27,7 @@ from hisim.contracts.chartbase import SavedChartResolution
 from hisim.contracts.cost_overview import CostOverview
 from hisim.contracts.run_record import ComponentRunRecord
 from hisim.loadtypes import StatisticRole
+from hisim.postprocessing.energy_balance.check import ComponentBalance
 from hisim.postprocessing.overview_charts.columns import (
     HeatPumpSeries,
     ParsedColumn,
@@ -183,6 +184,7 @@ class OverviewChartContext:
         metadata: Values of the run that no result column holds, by name; ``design_supply_temp_in_celsius`` is the
             design supply temperature of the emitters, ``rated_heating_power_in_kw`` the rated heat output of the heat
             pumps. A name is absent where the run does not tell the value.
+        balances: The energy balance of every component that declares energy ports; empty where nobody calculated them.
     """
 
     results: pd.DataFrame
@@ -191,6 +193,7 @@ class OverviewChartContext:
     dpi: int = DEFAULT_DPI
     costs: Optional[CostOverview] = None
     metadata: Mapping[str, Any] = field(default_factory=lambda: _EMPTY_MAPPING)
+    balances: Tuple[ComponentBalance, ...] = ()
 
     def __post_init__(self) -> None:
         """Refuse results without regular times, formats Matplotlib cannot write and values that are no numbers.

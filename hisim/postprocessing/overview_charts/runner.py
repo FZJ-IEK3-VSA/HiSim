@@ -11,15 +11,17 @@ from __future__ import annotations
 import traceback
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, Final, Optional, Tuple
+from typing import Any, Callable, Dict, Final, Optional, Sequence, Tuple
 
 from hisim import log
 from hisim.contracts.cost_overview import CostOverview
+from hisim.postprocessing.energy_balance.check import ComponentBalance
 from hisim.postprocessing.overview_charts import (
     butterfly_spf,
     calendar_heatmap,
     cycling_hydronics,
     duration_duck,
+    ecdf_heat_balance,
     econ_waterfall,
     en16798_comfort,
     hp_operating_map,
@@ -63,6 +65,7 @@ CHART_REGISTRY: Final[Tuple[ChartSpec, ...]] = (
     ChartSpec(cycling_hydronics.CHART_ID, cycling_hydronics.CHART_STEM, cycling_hydronics.render_cycling_hydronics),
     ChartSpec(en16798_comfort.CHART_ID, en16798_comfort.CHART_STEM, en16798_comfort.render_en16798_comfort),
     ChartSpec(state_timeline.CHART_ID, state_timeline.CHART_STEM, state_timeline.render_state_timeline),
+    ChartSpec(ecdf_heat_balance.CHART_ID, ecdf_heat_balance.CHART_STEM, ecdf_heat_balance.render_ecdf_heat_balance),
 )
 
 
@@ -90,7 +93,7 @@ def generate_overview_charts(context: OverviewChartContext) -> OverviewPackResul
     return OverviewPackResult(output_dir=context.output_dir, results=tuple(draw_chart(spec, context) for spec in CHART_REGISTRY))
 
 
-def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> OverviewPackResult:
+def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer, balances: Sequence[ComponentBalance]) -> OverviewPackResult:
     """Draw the overview charts of a finished run into its result directory, in the figure format of the run.
 
     The chart of the costs is not among them: the cost engine runs after the post-processing, and
@@ -98,6 +101,7 @@ def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> Over
 
     Args:
         ppdt: The results, parameters and components of the run.
+        balances: The energy balances of its components.
 
     Returns:
         What became of each chart.
@@ -106,7 +110,7 @@ def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> Over
         ValueError: If the results have no regular times. That is a fault of the run and not of a chart, so it is not
             only logged.
     """
-    return generate_overview_charts(context_of(ppdt))
+    return generate_overview_charts(context_of(ppdt, balances=balances))
 
 
 def generate_cost_chart_from_ppdt(ppdt: PostProcessingDataTransfer, costs: Optional[Callable[[], CostOverview]]) -> OverviewChartResult:
@@ -132,11 +136,12 @@ def generate_cost_chart_from_ppdt(ppdt: PostProcessingDataTransfer, costs: Optio
     return draw_chart(replace(COST_CHART, generator=render), context_of(ppdt))
 
 
-def context_of(ppdt: PostProcessingDataTransfer) -> OverviewChartContext:
+def context_of(ppdt: PostProcessingDataTransfer, balances: Sequence[ComponentBalance] = ()) -> OverviewChartContext:
     """Return what the charts of a run are drawn from.
 
     Args:
         ppdt: The results, parameters and components of the run.
+        balances: The energy balances of the components, for the charts that show them.
 
     Returns:
         The context, with the result directory and the figure format of the run.
@@ -155,4 +160,5 @@ def context_of(ppdt: PostProcessingDataTransfer) -> OverviewChartContext:
         formats=(ppdt.simulation_parameters.figure_format.value.lstrip("."),),
         dpi=DEFAULT_DPI,
         metadata=metadata,
+        balances=tuple(balances),
     )

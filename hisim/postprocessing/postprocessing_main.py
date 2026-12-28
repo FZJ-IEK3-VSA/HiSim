@@ -317,7 +317,7 @@ class PostProcessor:
         if PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in ppdt.post_processing_options:
             from hisim.postprocessing.overview_charts.runner import generate_overview_charts_from_ppdt  # pylint: disable=import-outside-toplevel
 
-            generate_overview_charts_from_ppdt(ppdt)
+            generate_overview_charts_from_ppdt(ppdt, resolved_energy_balance.balances)
 
         # Open the file explorer last, when the post-processing has written its files; the lifecycle costs follow after it
         if PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER in ppdt.post_processing_options:

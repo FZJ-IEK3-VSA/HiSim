@@ -24,7 +24,8 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import (
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpRunTimers, HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, OperatingTrack
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.simulationparameters import SimulationParameters
 from scripts.fit_heat_pump_laws import HeatPumpLawFit
 
@@ -479,7 +480,7 @@ class TestHotWater:
             space_heating_set_temperature_without_raise_in_celsius=55.0,
             hot_water_supply_set_temperature_without_raise_in_celsius=55.0,
         )
-        timers = HeatPumpRunTimers(time_on_heating_in_seconds=3600, time_on_cooling_in_seconds=0, time_off_in_seconds=0)
+        timers = OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
         space_heating_op = heat_pump.space_heating(conditions, timers, part_load_ratio=1.0)
         hot_water_op = heat_pump.hot_water(conditions, timers, part_load_ratio=1.0)
         assert hot_water_op.outlet_temperature_hot_water_in_celsius == pytest.approx(55.0, abs=0.01)
@@ -503,7 +504,7 @@ class TestHotWater:
             space_heating_set_temperature_without_raise_in_celsius=35.0,
             hot_water_supply_set_temperature_without_raise_in_celsius=60.0,
         )
-        timers = HeatPumpRunTimers(time_on_heating_in_seconds=3600, time_on_cooling_in_seconds=0, time_off_in_seconds=0)
+        timers = OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
         operation = heat_pump.hot_water(conditions, timers, part_load_ratio=1.0)
         assert operation.outlet_temperature_hot_water_in_celsius == pytest.approx(60.0)
         assert operation.cop == pytest.approx(CarnotEfficiencyCop.cop(HeatSourceType.AIR, 7.0, 60.0))
@@ -522,7 +523,7 @@ class TestHotWater:
             space_heating_set_temperature_without_raise_in_celsius=35.0,
             hot_water_supply_set_temperature_without_raise_in_celsius=55.0,
         )
-        timers = HeatPumpRunTimers(time_on_heating_in_seconds=3600, time_on_cooling_in_seconds=0, time_off_in_seconds=0)
+        timers = OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
         operation = heat_pump.hot_water(conditions, timers, part_load_ratio=0.4)
         assert operation.mass_flow_hot_water_in_kg_per_second == pytest.approx(0.4 * heat_pump.m_dot_ref)
         assert operation.outlet_temperature_hot_water_in_celsius <= 55.0

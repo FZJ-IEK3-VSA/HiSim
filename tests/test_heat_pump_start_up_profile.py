@@ -7,6 +7,8 @@ import pytest
 
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, StartUpProfile
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from tests.test_heat_pump_flow_booking import SingleStep
 from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
@@ -375,5 +377,5 @@ class TestTheStartOfTheHeatPump:
     def test_a_start_from_standstill(self, before: Tuple[int, int], now: Tuple[int, int], expected: bool) -> None:
         """Each pair is the control and the published mode of a step; ``(1, 0)`` is space heating at a ratio of 0."""
         state = self.heat_pump().state
-        state.on_off_previous, state.published_on_off_previous = before
-        assert MoreAdvancedHeatPumpHPLib.starts_from_standstill(control_on_off=now[0], on_off=now[1], state=state) is expected
+        state.control, state.published = (OperatingTrack(HeatPumpMode(mode), 600) for mode in before)
+        assert MoreAdvancedHeatPumpHPLib.starts_from_standstill(control_on_off=HeatPumpMode(now[0]), on_off=HeatPumpMode(now[1]), state=state) is expected

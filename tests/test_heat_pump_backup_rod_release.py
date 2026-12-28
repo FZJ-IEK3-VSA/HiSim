@@ -34,7 +34,9 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.config import SizingContext
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.energy_system.assemblies.twins import metered_directly_shape
 from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
@@ -366,10 +368,10 @@ class TestBackupRodShortfallExecution:
             hp.RequestedPartLoadRatioSh: 1.0,
         }
         hp_off = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
-        hp_off.state.time_on_heating = 10**6
+        hp_off.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, 10**6)
         off_outputs = SingleStep.step(hp_off, {**base_inputs, hp.BackupRodReleased: 0.0})
         hp_on = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
-        hp_on.state.time_on_heating = 10**6
+        hp_on.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, 10**6)
         on_outputs = SingleStep.step(hp_on, {**base_inputs, hp.BackupRodReleased: 1.0})
         assert off_outputs[hp.ElectricalInputPowerHeatingRod] == 0.0
         rod_in_watt = on_outputs[hp.ElectricalInputPowerHeatingRod]

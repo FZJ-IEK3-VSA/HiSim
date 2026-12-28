@@ -24,10 +24,11 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPum
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW
 from hisim.components.more_advanced_heat_pump.cycling import PartLoadRating
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, OperatingTrack
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, StandardizedSeasonalCop
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
 from hisim.config import SizingContext, concrete
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 from hisim.simulationparameters import SimulationParameters
 from tests.test_heat_pump_dhw_controller import dhw_controller_with_fake_inputs
@@ -316,7 +317,7 @@ class TestTheCompressorsMaximalOutlet:
             my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60),
         )
         heat_pump.state = base.state
-        heat_pump.state.time_on_heating = 10**6
+        heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, 10**6)
         return heat_pump
 
     @staticmethod

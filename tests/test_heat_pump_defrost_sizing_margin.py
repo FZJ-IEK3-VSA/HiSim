@@ -20,7 +20,9 @@ from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost
 from hisim.components.more_advanced_heat_pump.defrost_sizing import DefrostSizing
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.config import SizingContext, concrete
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.energy_system.audit import build_audit
 from hisim.energy_system.executor import build_energy_system
 from hisim.simulationparameters import SimulationParameters
@@ -48,10 +50,9 @@ def _step_heat_pump_at_full_load(
         my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=seconds_per_timestep),
     )
     # Bypass startup ramp so steady full-load capacity is measured cleanly.
-    heat_pump.state.on_off_previous = 1
-    heat_pump.state.published_on_off_previous = 1
-    heat_pump.state.time_on_heating = 600
-    heat_pump.state.published_time_on_heating = 600
+    started_track = OperatingTrack(HeatPumpMode.SPACE_HEATING, 600)
+    heat_pump.state.control = started_track
+    heat_pump.state.published = started_track
 
     values: Dict[str, float] = {
         MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1.0,

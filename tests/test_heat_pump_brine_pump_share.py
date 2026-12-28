@@ -3,6 +3,8 @@
 import pytest
 
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from tests.test_heat_pump_defrost import SteadyAir
 from tests.test_heat_pump_flow_booking import SingleStep
 
@@ -29,7 +31,7 @@ def test_the_brine_pump_runs_as_long_as_the_compressor(
         brine=True,
         part_load_ratio=part_load_ratio,
     )
-    steady.heat_pump.state.time_on_heating = 10**6  # the start-up ramp is over
+    steady.heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, 10**6)  # the start-up ramp is over
     assert steady.step()[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump] == pytest.approx(expected_in_watt, rel=1e-6)
 
 

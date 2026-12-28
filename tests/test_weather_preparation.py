@@ -1,5 +1,6 @@
 """Tests for the weather's preparation step (hisim/components/weather/preparation.py) and what the component does with its result."""
 
+import dataclasses
 import datetime
 import pathlib
 from typing import ClassVar, List, Tuple
@@ -83,7 +84,7 @@ def test_the_prepared_key_is_the_key_the_weather_always_had() -> None:
     assert step.key_of(request) == CacheKey.for_producer("weather_series", calculation, request).digest
     assert CanonicalJson.dumps(request) == (
         '{"data_source":"DWD_TRY","latitude_in_degrees":50.78,"longitude_in_degrees":6.09,'
-        f'"seconds_per_timestep":900,"source_content_hash":"{"0" * 64}","weather_year":null,"year":2021}}'
+        f'"seconds_per_timestep":900,"source_content_hash":"{"0" * 64}","year":2021}}'
     )
 
 
@@ -113,6 +114,9 @@ def test_the_request_carries_the_weather_year_and_separates_its_cache_key() -> N
 
     assert unset_request.weather_year is None
     assert set_request.weather_year == 2019
+    assert "weather_year" not in CanonicalJson.dumps(unset_request)
+    assert f'"{unset_request.source_content_hash} weather_year=2019"' in CanonicalJson.dumps(set_request)
+    assert dataclasses.replace(set_request, seconds_per_timestep=3600) == set_request
     assert step.key_of(unset_request) != step.key_of(set_request)
 
 
@@ -206,6 +210,18 @@ def test_a_broken_weather_file_is_refused_at_its_entry_before_sizing(tmp_path: p
 
     assert refusal.value.error_id.value == "EF-4L"
     assert refusal.value.location == "components.outside"
+
+
+@pytest.mark.parametrize("weather_year", [2019, 2021])
+@pytest.mark.parametrize("location", [LocationEnum.AACHEN, LocationEnum.DENVER_INTL_AP])
+def test_a_weather_year_over_a_source_without_one_is_refused_before_sizing(tmp_path: pathlib.Path, location: LocationEnum, weather_year: int) -> None:
+    """Catches a run whose typical year is simulated although it asked for the weather of a year."""
+    parameters = Given.day(tmp_path / "cache")
+    parameters.weather_year = weather_year
+    config = WeatherConfig.for_location("Weather", location, -10.0)
+
+    with pytest.raises(EnergySystemPreparationError, match="declares no calendar data year"):
+        ConfigurationOutcome.prepare([config], ["outside"], parameters, PreparedSeriesStore())
 
 
 def test_two_calculations_in_one_process_never_see_each_others_weather(tmp_path: pathlib.Path) -> None:

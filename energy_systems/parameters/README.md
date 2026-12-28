@@ -54,11 +54,12 @@ The `post_processing_options` array accepts any combination of the following str
 | `EXPORT_RESULTS_IN_ONE_FILE`                    | Combine all outputs into a single file                              |
 | `MAKE_NETWORK_CHARTS`                           | Generate component wiring diagrams                                  |
 | `COMPUTE_KPIS`                                  | Calculate key performance indicators                                |
-| `WRITE_KPIS_TO_JSON`                            | Write KPI results to a JSON file                                    |
+| `WRITE_KPIS_TO_JSON`                            | Write KPI results to a JSON file; needs `COMPUTE_KPIS`              |
 | `PROVIDE_DETAILED_ITERATION_LOGGING`            | Write per-timestep convergence details to a log file                |
 | `COMPUTE_LIFECYCLE_COSTS`                       | Run the lifecycle cost engine (`roadmap/cost_spec.md`); writes new files only |
 | `LIFECYCLE_COST_REPORT`                         | Also write the lifecycle reports (`cost_summary.md`, `lifecycle_report.html`, charts); implies `COMPUTE_LIFECYCLE_COSTS` |
 | `LIFECYCLE_COST_AUDIT_HEATMAP`                  | Also draw the ledger heatmap `cost_audit_timeline_heatmap.png` beside `cost_audit.csv`; implies `COMPUTE_LIFECYCLE_COSTS` |
+| `PLOT_SYSTEM_OVERVIEW`                          | Draw the system overview charts into `overview_charts/`; a chart whose data the run lacks is left out and the log says why, for example the carpets of a run shorter than 28 days, or the costs of a run that calculates none (see `COMPUTE_LIFECYCLE_COSTS` and the two options that imply it) |
 
 ## The files here
 
@@ -68,4 +69,3 @@ The `post_processing_options` array accepts any combination of the following str
 | `2021_minutely_full.simulation.json`                    | 1 min      | All options enabled                        |
 | `2021_minutely_none.simulation.json`                    | 1 min      | None                                       |
 | `2021_15minutely_plots.simulation.json`                 | 15 min     | Line, carpet, single-day and monthly plots |
-| `2021_15minutely_noplots.simulation.json`               | 15 min     | KPIs only                                  |

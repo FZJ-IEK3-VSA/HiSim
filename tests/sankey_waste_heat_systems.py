@@ -154,9 +154,10 @@ def district_heating_pv_solar_battery_undeclared_hds(build: InputsBuilder) -> Sa
 
 
 def summer_house_with_heat_from_the_pipes(build: InputsBuilder, pipe_heat_kwh: float) -> SankeyInputs:
-    """Return a July week without space heating: only the water cooling down in the pipes heats the rooms, by the given energy.
+    """Return a July week without space heating, in which the water cooling down in the pipes gives the rooms the given energy.
 
-    The household gives the rooms 87.3 kWh in two flows; the heat distribution takes nothing from any generator.
+    The household gives the rooms 87.3 kWh in two flows, of 57.9 and 29.4 kWh, and the sun shines in; the heat distribution takes
+    nothing from any generator.
     The household and the PV system state their classes, which give their flows short names.
     """
     kinds = {

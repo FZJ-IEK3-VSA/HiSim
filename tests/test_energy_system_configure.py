@@ -42,6 +42,7 @@ from hisim.energy_system import EnergySystemBindingError, EnergySystemErrorId, E
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import configure_energy_system
 from hisim.energy_system.document import RawDocument
+from hisim.energy_system.errors import EnergySystemClassBindingError
 from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.rules.sizing import ConsumerPhrasing, KernelFailure
 from hisim.energy_system.sizing_bridge import resolve_sizing, sizing_sources_bridge
@@ -1014,6 +1015,18 @@ def test_a_mapping_that_does_not_fit_its_nested_class_is_refused_with_the_field_
     assert caught.value.error_id is EnergySystemErrorId.UNDECODABLE_VALUE
     assert "coordinates" in str(caught.value)
     assert "Coordinates" in str(caught.value)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("override", ["fuel: GAS", "consumption_per_km: 0.0"])
+def test_an_override_the_configuration_class_refuses_is_located_at_its_entry(override: str) -> None:
+    """Catches the class's bare error, which stops at the first bad entry and names none, for an override of a preset."""
+    entry = f"  car:\n    class: hisim.components.generic_car.Car\n    preset: diesel\n    config:\n      {override}\n"
+    with pytest.raises(EnergySystemClassBindingError) as caught:
+        Systems.configure(entry)
+    message = str(caught.value)
+    assert EnergySystemErrorId.UNDECODABLE_VALUE.value in message
+    assert "components.car.config" in message and "refused by CarConfig" in message
 
 
 @pytest.mark.base

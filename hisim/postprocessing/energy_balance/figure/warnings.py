@@ -137,6 +137,8 @@ class WarningsCollector:
     """Collects, orders and numbers every error and plausibility warning of a drawn graph (§8.1, §8.2)."""
 
     UNMET_DHW_KPI: ClassVar[str] = "Unmet DHW heat demand"
+    #: The start of the ``target_key`` of a warning on undelivered hot water, which is also the key of its note in the diagram.
+    UNMET_KEY: ClassVar[str] = "unmet:"
     METRIC_ORDER: ClassVar[Tuple[str, ...]] = tuple(Metrics.METRIC_UNITS.keys())
     METRIC_LABELS: ClassVar[Mapping[str, str]] = {
         "seasonal_performance_factor": "SPF",
@@ -181,7 +183,7 @@ class WarningsCollector:
             if found_node is None:
                 continue
             role = graph.roles[name]
-            title = style.node_style(name, found_node.class_name, role).title.replace("\n", " ")
+            title = DataPanelBuilder.title_of(name, inputs, style, role)
             raw.extend(cls._errors_for_node(found_node, role, title, inputs))
             raw.extend(cls._plausibility_for_node(graph, found_node, title, inputs, plausibility))
 
@@ -247,7 +249,7 @@ class WarningsCollector:
                         "range_text": "0 kWh",
                         "context": f"{title} could not meet {Metrics.format_kwh(unmet)} of domestic hot-water demand at tap temperature.",
                         "source": f"KPI '{cls.UNMET_DHW_KPI}'",
-                        "target_key": f"unmet:{node.name}",
+                        "target_key": cls.UNMET_KEY + node.name,
                         "unmet_kwh": float(unmet),
                     }
                 )
@@ -370,7 +372,7 @@ class DataPanelBuilder:
             th = inputs.state_for(node.name, lt.StatisticRole.THERMAL_OUTPUT_POWER.value)
             if th is None:
                 continue
-            title = style.node_style(node.name, node.class_name, Role.GENERATOR).title.replace("\n", " ")
+            title = DataPanelBuilder.title_of(node.name, inputs, style, Role.GENERATOR)
             rows: List[Tuple[str, str]] = []
             if th.get("runtime_hours") is not None:
                 rows.append(("Runtime", f"{float(th['runtime_hours']):,.0f} h"))
@@ -419,7 +421,7 @@ class DataPanelBuilder:
         rows: List[Tuple[str, str]] = []
         for node, prefix in (*cls.nodes_with_prefix(graph, Role.BUFFER), *cls.nodes_with_prefix(graph, Role.HOT_WATER_TANK)):
             role = graph.roles[node.name]
-            title = style.node_style(node.name, node.class_name, role).title.replace("\n", " ")
+            title = DataPanelBuilder.title_of(node.name, inputs, style, role)
             st = inputs.state_for(node.name, lt.StatisticRole.STORAGE_TEMPERATURE.value)
             if st is not None and st.get("min_in_celsius") is not None and st.get("max_in_celsius") is not None:
                 rows.append((f"{prefix}{title} range", f"{float(st['min_in_celsius']):.1f}–{float(st['max_in_celsius']):.1f} °C"))
@@ -430,8 +432,17 @@ class DataPanelBuilder:
         for loop_key, entry in sorted(inputs.loop_stats().items()):
             limit = entry.get("design_supply_limit_in_celsius")
             if limit is not None:
-                rows.append((f"{entry.get('receiver', loop_key)} design supply", f"{float(limit):.0f} °C"))
+                receiver = str(entry.get("receiver") or loop_key)
+                rows.append((f"{DataPanelBuilder.title_of(receiver, inputs, style, graph.roles.get(receiver))} design supply", f"{float(limit):.0f} °C"))
         return DataPanelSection("Storages and loops", tuple(rows)) if rows else None
+
+    @staticmethod
+    def title_of(component: str, inputs: SankeyInputs, style: SankeyStyle, role: Optional[Role] = None) -> str:
+        """Return a component's title in the figure, also of one the run leaves undrawn because it moved no energy; else its name.
+
+        Example: "HeatDistributionSystem" gives "Heat distribution". An undrawn component has no ``role``.
+        """
+        return style.node_style(component, inputs.class_of.get(component, ""), role).title_in_one_line
 
     @classmethod
     def _building_and_comfort_section(cls, graph: DrawnGraph, inputs: SankeyInputs) -> Optional[DataPanelSection]:

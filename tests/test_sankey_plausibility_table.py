@@ -14,7 +14,7 @@ from hisim.components.building.building import Building
 from hisim.contracts.kpi_names import ComfortKpiNames
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.postprocessing.energy_balance.figure.graph import FlowKind, GraphBuilder, Role
-from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs
+from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics, PlausibilityRange, PlausibilityTable
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from tests.sankey_test_systems import SankeySystems
@@ -145,7 +145,7 @@ class MetricRun:
         "states": {
             "PV": {"ElectricityOutput": {"role": "electric_output_power", "performance_ratio": 0.60}},
             "Battery": {"StateOfCharge": {"role": "state_of_charge", "equivalent_full_cycles": 400.0}},
-            "Household": {"NumberOfResidents": {"role": "occupants", "mean_occupants": 3.0}},
+            "Household": {"NumberOfResidents": {"role": "occupants", "mean_occupants": 2.1, "maximum_occupants": 3.0}},
             "DHWStorage": {
                 "Heat": {"role": "thermal_output_power", "hours_below_40_celsius": 1.0},
                 "Temperature": {"role": "storage_temperature", "hours_below_40_celsius": 12.0, "hours_at_or_above_60_celsius": 8760.0},
@@ -215,6 +215,19 @@ def test_metric_ids_have_a_unit_and_the_annual_ones_are_among_them() -> None:
     graph = GraphBuilder.build(inputs)
     computed = {metric for node in graph.nodes for metric in Metrics.node_metric_values(graph, node, inputs)}
     assert computed <= set(Metrics.METRIC_UNITS) and Metrics.ANNUAL_METRICS <= set(Metrics.METRIC_UNITS)
+
+
+@pytest.mark.base
+def test_hot_water_is_counted_per_member_of_the_household() -> None:
+    """Three people live there and 2.1 of them are at home on average: the taps' heat is divided by three."""
+    inputs = MetricRun.inputs()
+    tank = GraphBuilder.build(inputs).node("DHWStorage")
+    assert Metrics.hot_water_per_person(tank, inputs) == pytest.approx(55.0 / 3.0)  # the run's taps take 55 kWh
+    assert Metrics.hot_water_per_person(tank, replace(inputs, statistics={})) is None
+    entry = {"role": "occupants", "mean_occupants": 2.1}
+    for without_the_number in (entry, {**entry, "maximum_occupants": None}):  # not silently left out, and not divided by another number
+        with pytest.raises(SankeyInputError, match="no maximum_occupants for Household.NumberOfResidents"):
+            Metrics.hot_water_per_person(tank, replace(inputs, statistics={"states": {"Household": {"NumberOfResidents": without_the_number}}}))
 
 
 @pytest.mark.base
@@ -295,7 +308,7 @@ def test_the_statistics_and_the_realized_facts_come_from_the_result_directory(tm
     inputs = SankeyInputs.from_result_directory(tmp_path)
 
     assert Metrics.pv_performance_ratio(make_node("PV", []), inputs) == 0.60
-    assert inputs.states_of_role("occupants") == [("Household", "NumberOfResidents", {"role": "occupants", "mean_occupants": 3.0})]
+    assert inputs.states_of_role("occupants") == [("Household", "NumberOfResidents", {"role": "occupants", "mean_occupants": 2.1, "maximum_occupants": 3.0})]
     assert inputs.loop_stats() == {"a->b": {"supplier": "a"}}
     assert inputs.realized_meta == {"building_code": "DE.N.SFH.05.Gen.ReEx.001.002"}
 

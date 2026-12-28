@@ -12,7 +12,7 @@ import yaml
 
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
-from hisim.hydronics import NegativeMassFlowError, Water
+from hisim.hydronics import NegativeHeatLossCoefficientError, NegativeMassFlowError, NonPositiveHeatCapacityError, Water
 from hisim.subcomponents.pipe_water_node import PipeWaterNode
 
 
@@ -25,68 +25,28 @@ def test_pipe_water_heat_capacity_matches_16mm_pipe_geometry() -> None:
     """
     heat_capacity = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
     assert heat_capacity / (Water.DENSITY_KG_PER_M3 * Water.SPECIFIC_HEAT_J_PER_KG_K) == pytest.approx(0.21444, rel=1e-4)
-    assert heat_capacity == pytest.approx(889_214.0, rel=1e-4)
+    assert heat_capacity == pytest.approx(889_207.0, rel=1e-6)
 
 
 @pytest.mark.base
 @pytest.mark.parametrize("dt_s", [60.0, 900.0, 3600.0, 86400.0])
 def test_pipe_water_node_closes_energy_balance_and_stays_bounded_at_every_timestep(dt_s: float) -> None:
     """Generator inflow minus emitter delivery equals pipe-water stored change identically, with no overshoot at 3600 s."""
-    c_pipe = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
+    node = PipeWaterNode.for_floor_area(121.2)
     t0_c = 21.0
     t_in_c = 35.0
     m_kg_s = 0.27
     q_del_w = 7900.0
     t_inf_c = t_in_c - q_del_w / (m_kg_s * Water.SPECIFIC_HEAT_J_PER_KG_K)
 
-    step = PipeWaterNode.step(
-        t0_c=t0_c,
-        t_in_c=t_in_c,
-        mass_flow_kg_per_s=m_kg_s,
-        heat_delivered_w=q_del_w,
-        dt_s=dt_s,
-        heat_capacity_j_per_k=c_pipe,
-    )
+    step = node.step(t0_c=t0_c, t_in_c=t_in_c, mass_flow_kg_per_s=m_kg_s, heat_delivered_w=q_del_w, dt_s=dt_s)
 
     assert step.heat_in_j - q_del_w * dt_s == pytest.approx(step.stored_change_j, rel=1e-12, abs=1e-9)
     assert min(t0_c, t_inf_c) <= step.t_mean_c <= max(t0_c, t_inf_c)
     assert min(t0_c, t_inf_c) <= step.t_end_c <= max(t0_c, t_inf_c)
     # the exact solution, written out: the water closes in on its equilibrium by exp(-m c dt / C)
-    remaining_share = math.exp(-m_kg_s * Water.SPECIFIC_HEAT_J_PER_KG_K * dt_s / c_pipe)
+    remaining_share = math.exp(-m_kg_s * Water.SPECIFIC_HEAT_J_PER_KG_K * dt_s / node.heat_capacity_j_per_k)
     assert step.t_end_c == pytest.approx(t_inf_c + (t0_c - t_inf_c) * remaining_share, rel=1e-9)
-
-
-@pytest.mark.base
-def test_pipe_water_node_with_zero_flow_holds_temperature_and_books_zero_inflow() -> None:
-    """With no flow and no delivery, standing pipe water keeps its start temperature and zero stored change."""
-    c_pipe = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
-    step = PipeWaterNode.step(
-        t0_c=26.5,
-        t_in_c=35.0,
-        mass_flow_kg_per_s=0.0,
-        heat_delivered_w=0.0,
-        dt_s=900.0,
-        heat_capacity_j_per_k=c_pipe,
-    )
-    assert step.t_mean_c == 26.5
-    assert step.t_end_c == 26.5
-    assert step.heat_in_j == 0.0
-    assert step.stored_change_j == 0.0
-
-
-@pytest.mark.base
-def test_standing_pipe_water_that_gives_heat_cools_linearly() -> None:
-    """Catches a mean temperature that ignores the heat a standing circuit gives: it lies halfway between start and end.
-
-    889,214 J/K giving 500 W for 900 s lose 0.5061 K.
-    """
-    step = PipeWaterNode.step(
-        t0_c=26.5, t_in_c=35.0, mass_flow_kg_per_s=0.0, heat_delivered_w=500.0, dt_s=900.0, heat_capacity_j_per_k=889_214.0
-    )
-    assert step.t_end_c == pytest.approx(26.5 - 0.50606, abs=1e-5)
-    assert step.t_mean_c == pytest.approx(26.5 - 0.25303, abs=1e-5)
-    assert step.heat_in_j == 0.0
-    assert step.stored_change_j == -450_000.0
 
 
 @pytest.mark.base
@@ -95,30 +55,53 @@ def test_pipe_water_node_cooling_closes_with_negative_delivered_heat() -> None:
 
     It cools towards 16 °C + 2000 W / (0.27 kg/s * 4180 J/(kg K)) = 17.77 °C and does not fall below it.
     """
-    c_pipe = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
     dt_s = 900.0
     q_del_w = -2000.0
-    step = PipeWaterNode.step(
-        t0_c=20.0,
-        t_in_c=16.0,
-        mass_flow_kg_per_s=0.27,
-        heat_delivered_w=q_del_w,
-        dt_s=dt_s,
-        heat_capacity_j_per_k=c_pipe,
-    )
+    step = PipeWaterNode.for_floor_area(121.2).step(t0_c=20.0, t_in_c=16.0, mass_flow_kg_per_s=0.27, heat_delivered_w=q_del_w, dt_s=dt_s)
     assert step.heat_in_j - q_del_w * dt_s == pytest.approx(step.stored_change_j, rel=1e-12, abs=1e-9)
     assert 17.77 < step.t_end_c < step.t_mean_c < 20.0
 
 
 @pytest.mark.base
-def test_pipe_water_node_refuses_negative_mass_flow_and_non_positive_floor_area() -> None:
-    """Invalid inputs raise explicit errors."""
-    with pytest.raises(NegativeMassFlowError):
-        PipeWaterNode.step(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=-0.1, heat_delivered_w=0.0, dt_s=900.0, heat_capacity_j_per_k=8.9e5)
-    with pytest.raises(ValueError, match="floor_area_in_m2"):
-        PipeWaterNode.heat_capacity_in_joule_per_kelvin(0.0)
-    with pytest.raises(ValueError, match="floor_area_in_m2"):
-        PipeWaterNode.heat_capacity_in_joule_per_kelvin(math.nan)
+def test_the_flowing_step_refuses_a_mass_flow_that_is_not_above_zero() -> None:
+    """Catches a division by a flow of zero: standing water has its own step."""
+    node = PipeWaterNode.for_floor_area(121.2)
+    for mass_flow_kg_per_s in (-0.1, 0.0, math.nan):
+        with pytest.raises(NegativeMassFlowError):
+            node.step(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=mass_flow_kg_per_s, heat_delivered_w=0.0, dt_s=900.0)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("floor_area_in_m2", [0.0, -1.0, math.nan, math.inf])
+def test_every_quantity_of_the_floor_area_refuses_an_area_that_is_none(floor_area_in_m2: float) -> None:
+    """Catches a NaN or zero floor area that ends as a NaN or zero heat capacity or conductance."""
+    for quantity in (PipeWaterNode.pipe_length_in_meter, PipeWaterNode.heat_capacity_in_joule_per_kelvin, PipeWaterNode.standing_conductance_in_watt_per_kelvin):
+        with pytest.raises(ValueError, match="floor_area_in_m2"):
+            quantity(floor_area_in_m2)
+
+
+@pytest.mark.base
+def test_the_node_refuses_constants_it_cannot_be_integrated_with() -> None:
+    """The heat capacity is finite and above 0, the conductance finite and at least 0; a node without a conductance is allowed."""
+    for heat_capacity_j_per_k in (0.0, -1.0, math.nan, math.inf):
+        with pytest.raises(NonPositiveHeatCapacityError):
+            PipeWaterNode(heat_capacity_j_per_k=heat_capacity_j_per_k, standing_conductance_w_per_k=300.0)
+    for standing_conductance_w_per_k in (-1.0, math.nan, math.inf):
+        with pytest.raises(NegativeHeatLossCoefficientError):
+            PipeWaterNode(heat_capacity_j_per_k=8.9e5, standing_conductance_w_per_k=standing_conductance_w_per_k)
+    assert PipeWaterNode(heat_capacity_j_per_k=8.9e5, standing_conductance_w_per_k=0.0).standing_conductance_w_per_k == 0.0
+
+
+@pytest.mark.base
+def test_advance_takes_the_flowing_or_the_standing_step_with_the_node_s_own_constants() -> None:
+    """With a flow the emitters' heat counts and the room does not; without one the room counts, and a stated heat is refused."""
+    node = PipeWaterNode.for_floor_area(121.2)
+    flowing = node.advance(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, room_temperature_c=20.0, dt_s=900.0)
+    assert flowing == node.step(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, dt_s=900.0)
+    standing = node.advance(t0_c=34.0, t_in_c=35.0, mass_flow_kg_per_s=0.0, heat_delivered_w=0.0, room_temperature_c=20.0, dt_s=900.0)
+    assert standing.t_end_c == pytest.approx(28.210, abs=1e-3) and standing.heat_in_j == 0.0
+    with pytest.raises(ValueError, match="heat_delivered_w must be 0 W"):
+        node.advance(t0_c=34.0, t_in_c=35.0, mass_flow_kg_per_s=0.0, heat_delivered_w=500.0, room_temperature_c=20.0, dt_s=900.0)
 
 
 def _run_bufferless_week(

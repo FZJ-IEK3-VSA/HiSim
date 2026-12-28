@@ -77,13 +77,12 @@ def test_the_heat_pump_start_up_ramp_is_math_exp(
 def test_the_pipe_water_closes_in_on_its_equilibrium_by_math_expm1(monkeypatch: pytest.MonkeyPatch, seconds_per_timestep: float) -> None:
     """The step mean of the water in the heating pipes is ``T_inf + (T_0 - T_inf) (1 - e^(-a)) / a``, bit for bit.
 
-    0.27 kg/s at 35 °C enter water at 21 °C whose emitters give 7900 W; ``a = m c dt / C`` with 889,214 J/K.
+    0.27 kg/s at 35 °C enter water at 21 °C whose emitters give 7900 W; ``a = m c dt / C`` with 889,207 J/K.
     """
     ExpGuard.forbid_numpy_exp(monkeypatch)
-    step = PipeWaterNode.step(
-        t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, dt_s=seconds_per_timestep, heat_capacity_j_per_k=889_214.0
-    )
+    node = PipeWaterNode(heat_capacity_j_per_k=889_207.0, standing_conductance_w_per_k=0.0)
+    step = node.step(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, dt_s=seconds_per_timestep)
     heat_capacity_flow_in_watt_per_kelvin = 0.27 * Water.SPECIFIC_HEAT_J_PER_KG_K
-    exponent = heat_capacity_flow_in_watt_per_kelvin * seconds_per_timestep / 889_214.0
+    exponent = heat_capacity_flow_in_watt_per_kelvin * seconds_per_timestep / 889_207.0
     equilibrium_in_celsius = 35.0 - 7900.0 / heat_capacity_flow_in_watt_per_kelvin
     assert step.t_mean_c == equilibrium_in_celsius + (21.0 - equilibrium_in_celsius) * (-math.expm1(-exponent) / exponent)

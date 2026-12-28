@@ -9,7 +9,7 @@ from typing import Any, Dict
 
 import pytest
 import yaml
-from matplotlib.text import Text
+from matplotlib.text import Annotation, Text
 
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.energy_system.executor import run_energy_system
@@ -348,6 +348,9 @@ def test_draw_overall_renders_warnings_panel_and_unmet_stub(tmp_path: Path) -> N
     entries = tuple(" ".join(w.heading().split()) for w in layout.warnings)
     for expected in (*entries, f"not delivered {unmet.marker}", f"Warnings ({len(layout.warnings)})", "Conditioned floor area", "Unmet hot water"):
         assert any(text.startswith(expected) for text in drawn_texts), f"the figure does not show {expected!r}"
+    (arrow,) = [text for text in layout.drawing.axes.texts if isinstance(text, Annotation) and text.arrow_patch is not None]
+    note = next(label for label in layout.drawing.labels if label.key == unmet.target_key)
+    assert arrow.xyann == pytest.approx((note.box.centre[0], note.box.y0))
     assert unmet.unmet_kwh == 12.5 and any(text.endswith("12 kWh") for text in drawn_texts)
     assert any(w.kind == "loop_above_design_supply" for w in layout.warnings)
     assert sorted(p.name for p in written) == ["overall.layout.json", "overall.pdf", "overall.png", "overall.svg"]

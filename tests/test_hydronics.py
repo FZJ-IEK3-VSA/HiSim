@@ -581,6 +581,8 @@ class Refusals:
         ("ua_w_per_k", math.nan, hydronics.NegativeHeatLossCoefficientError),
         ("heat_capacity_j_per_k", math.nan, hydronics.NonPositiveHeatCapacityError),
         ("dt_s", math.nan, hydronics.NonPositiveTimestepError),
+        ("ua_w_per_k", math.inf, hydronics.NegativeHeatLossCoefficientError),
+        ("heat_capacity_j_per_k", math.inf, hydronics.NonPositiveHeatCapacityError),
     ],
 )
 def test_node_constant_refusals(field: str, value: float, error: type) -> None:
@@ -594,6 +596,15 @@ def test_node_constant_refusals(field: str, value: float, error: type) -> None:
     constants[field] = value
     with pytest.raises(error):
         MixedNode.check_constants(**constants)  # type: ignore[arg-type]  # the dict mixes the argument types
+
+
+def test_loss_and_heat_capacity_are_checked_without_a_step_length() -> None:
+    """A node without a loss passes; a loss below 0 and a heat capacity of 0 are refused, each with its own error."""
+    MixedNode.check_loss_and_heat_capacity(ua_w_per_k=0.0, heat_capacity_j_per_k=8.9e5)
+    with pytest.raises(hydronics.NegativeHeatLossCoefficientError, match="ua_w_per_k"):
+        MixedNode.check_loss_and_heat_capacity(ua_w_per_k=-1.0, heat_capacity_j_per_k=8.9e5)
+    with pytest.raises(hydronics.NonPositiveHeatCapacityError, match="heat_capacity_j_per_k"):
+        MixedNode.check_loss_and_heat_capacity(ua_w_per_k=0.0, heat_capacity_j_per_k=0.0)
 
 
 def test_node_step_refuses_a_negative_inflow() -> None:

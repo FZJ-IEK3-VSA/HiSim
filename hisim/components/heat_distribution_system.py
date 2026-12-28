@@ -291,7 +291,7 @@ class HeatDistribution(cp.PhysicsComponent):
     (:class:`hisim.subcomponents.pipe_water_node.PipeWaterNode`): the system publishes the pipe water's step mean as the
     return and books what the water stores (``ThermalEnergyIncreaseInPipeWater``, ``STORED_CHANGE``), so the heat the
     generator books is the heat delivered plus the heat stored, at every step length. Behind a buffer the pipe water is
-    not modelled: the buffer is the store. Standing pipe water keeps its temperature and gives no heat to the rooms.
+    not modelled: the buffer is the store. Standing pipe water warmer than the room cools towards it and gives the rooms its heat.
 
     The circuit cools only where its configuration allows it (``cooling_enabled``, copied from its controller's
     configuration and off in every preset): a cooling command (``State`` -1) received while cooling is not enabled
@@ -496,10 +496,8 @@ class HeatDistribution(cp.PhysicsComponent):
         )
         #: Whether a space-heating buffer sits upstream of this circuit (``PARALLEL``).
         self.is_behind_buffer: bool = self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL
-        #: Heat capacity of the water in the circuit's pipes, in J/K; read only without a buffer.
-        self.pipe_water_heat_capacity_in_joule_per_kelvin: float = PipeWaterNode.heat_capacity_in_joule_per_kelvin(
-            self.absolute_conditioned_floor_area_in_m2
-        )
+        #: Pipe-water thermal node (capacity and standing free-convection conductance, used when bufferless).
+        self.pipe_water_node: PipeWaterNode = PipeWaterNode.for_floor_area(self.absolute_conditioned_floor_area_in_m2)
         #: The circuit as a fluid loop (complete Sankey spec §5.1), tagged on its four channels in every position.
         #: Its generator end supplies it; it may cool exactly where the
         #: configuration enables cooling (``cooling_enabled``), so one configuration line decides both what the circuit
@@ -821,18 +819,18 @@ class HeatDistribution(cp.PhysicsComponent):
         """Simulate the heat distribution system.
 
         Where the system pumps its own design flow (a buffer in front of it, or a boiler or district-heating substation
-        without a pump), the pump stops while the controller's valve is shut: the circuit then moves no water and
-        carries no heat. Behind a buffer it returns its effective supply, the inlet capped at the emitters' maximal
-        supply, as the water standing in the emitters; without a buffer it returns its pipe water's temperature, which
-        keeps the value the step started with. Before, it went on pumping the design flow with the valve shut and
-        returned the inlet cooled by a hundredth of its difference to the room, so the buffer booked heat into a
-        circuit that delivered none to the building.
+        without a pump), the pump stops while the controller's valve is shut and the circuit moves no water. Behind a
+        buffer it then carries no heat and returns its effective supply, the inlet capped at the emitters' maximal supply,
+        as the water standing in the emitters. Without a buffer it returns its pipe water's temperature: warmer than the
+        room, the water cools towards it and gives the rooms its heat; colder, it warms only where cooling is enabled. Before,
+        the circuit went on pumping the design flow with the valve shut and returned the inlet cooled by a hundredth of its
+        difference to the room, so the buffer booked heat into a circuit that delivered none to the building.
 
         Behind a buffer (``PARALLEL``) the circuit publishes this step's heat and temperatures: the buffer sends its
         start-of-step temperature as the inlet, the circuit caps it at the emitters' maximal supply, returns that
         effective supply less what the building takes, and both ends book ``m_drawn c (T_in - T_ret)`` from the same
         values. Without a buffer the drawn flow runs through the pipe water
-        (:meth:`hisim.subcomponents.pipe_water_node.PipeWaterNode.step`): the circuit returns the water's step mean and
+        (:meth:`hisim.subcomponents.pipe_water_node.PipeWaterNode.advance`): the circuit returns the water's step mean and
         publishes what the water stores, both this step's as well, and it always runs whole steps. Only a circuit with
         its own pump mixes; one without passes its generator's flow on at the inlet temperature
         (:meth:`refuse_an_unmixable_hot_inlet`). The heat follows
@@ -950,16 +948,18 @@ class HeatDistribution(cp.PhysicsComponent):
         pipe_t0_c = self.previous_state.pipe_water_temperature_in_celsius
         pipe_end_c = pipe_t0_c
         if not self.is_behind_buffer:
-            pipe_step = PipeWaterNode.step(
+            pipe_step = self.pipe_water_node.advance(
                 t0_c=pipe_t0_c,
                 t_in_c=water_temperature_input_in_celsius,
                 mass_flow_kg_per_s=mass_flow_drawn_in_kg_per_second,
                 heat_delivered_w=thermal_power_delivered_in_watt,
+                room_temperature_c=residence_temperature_input_in_celsius,
                 dt_s=self.my_simulation_parameters.seconds_per_timestep,
-                heat_capacity_j_per_k=self.pipe_water_heat_capacity_in_joule_per_kelvin,
+                allow_cooling=self.cooling_enabled,
             )
             water_temperature_output_in_celsius = pipe_step.t_mean_c
             pipe_end_c = pipe_step.t_end_c
+            thermal_power_delivered_in_watt = pipe_step.heat_delivered_w
             assert self.pipe_water_stored_energy_increase_channel is not None
             stsv.set_output_value(
                 self.pipe_water_stored_energy_increase_channel,
@@ -1146,7 +1146,9 @@ class HeatDistribution(cp.PhysicsComponent):
         The emitter family describes the water after the mixing valve: the mean, maximal and minimal flow temperature
         (``EffectiveSupplyTemperatureInCelsius``), return temperature and flow less return. The inlet family describes
         the hot end before the valve, what the buffer or generator delivers (``WaterTemperatureInlet``): the mean,
-        maximal and minimal inlet temperature and inlet less return. The attribute comment above
+        maximal and minimal inlet temperature and inlet less return. Both count every step of the run, also those in which the
+        pump stands and the temperature is that of the standing water: without a buffer the minimal flow temperature is the
+        coldest pipe water of the summer, not a supply to the emitters. The attribute comment above
         :attr:`MEAN_FLOW_TEMPERATURE_KPI` says why the emitter family keeps the old names. The emitter KPIs follow
         (:meth:`emitter_kpi_entries`); without a buffer, steps in which no water flows do not count as a supply below the
         heating curve.

@@ -48,6 +48,12 @@ class FigureTexts:
     TEXT: ClassVar[str] = "#1a1a1a"
     #: How far above the trunk's centre line a title with metric lines ends, in u (the prototype's 0.06).
     TITLE_LIFT: ClassVar[float] = 0.06
+    #: The note on hot water a tank did not deliver: its font size in pt, the length in u of the arrow below it, and how far
+    #: above the trunk it may stand and where along the trunk, the preferred place first.
+    UNMET_PT: ClassVar[float] = 8.5
+    UNMET_ARROW: ClassVar[float] = 1.0
+    UNMET_LIFTS: ClassVar[Tuple[float, ...]] = (0.12, 1.5, 3.0)
+    UNMET_PLACES: ClassVar[Tuple[float, ...]] = (0.5, 0.3, 0.7, 0.1, 0.9)
 
     @staticmethod
     def title_block(
@@ -203,7 +209,9 @@ class FigureTexts:
                 block = TextBlock(block.lines, block.font_pt, 0, block.color if block.color == FigureTexts.ERROR_RED else FigureTexts.TEXT)
             return LabelSpec(f"flow:{child.prior_flow}", block, (candidate,), exempt, width, out.label.inside, "")
         candidates = Candidates.link(points, width, size, context.constants.label_gap)
-        inside = width >= size[1] + context.constants.label_gap and bool(candidates) and abs(points[0][1] - points[1][1]) < 1e-9
+        # A wide band that is too short for the text has no candidate inside; the first one then lies above the band.
+        on_centre_line = abs(points[0][1] - points[1][1]) < 1e-9 and abs(candidates[0].box.centre[1] - points[0][1]) < 1e-9
+        inside = on_centre_line and width >= size[1] + context.constants.label_gap
         if not inside:
             block = TextBlock(block.lines, block.font_pt, 0, block.color if block.color == FigureTexts.ERROR_RED else FigureTexts.TEXT)
         return LabelSpec(f"flow:{child.prior_flow}", block, tuple(candidates), exempt if inside else (), width, inside, f"path:{child.prior_flow}")
@@ -313,13 +321,42 @@ class FigureTexts:
         return LabelSpec(f"title:{diagram.component}", title_block, tuple(candidates), (f"diagram:{diagram.component}",), 1e9, False, f"trunk:{diagram.component}")
 
     @staticmethod
+    def unmet_spec(context: TextContext, warning: SankeyWarning, trunk: Box, title: LabelSpec) -> LabelSpec:
+        """Return the red note above a hot-water tank on the heat it did not deliver, with the room for the arrow below the text.
+
+        It is placed like every other label, so it moves aside for them and they for it.
+
+        Args:
+            context: The figure's context, for the text sizes.
+            warning: The warning on the tank's unmet hot-water demand.
+            trunk: The box of the tank's trunk.
+            title: The tank's title, whose preferred place the note stands above.
+
+        Returns:
+            The note's label; its box reaches from the foot of the arrow to the top of the text.
+
+        Raises:
+            ValueError: If the warning states no unmet energy.
+        """
+        if warning.unmet_kwh is None:
+            raise ValueError(f"the warning {warning.target_key!r} on undelivered hot water states no energy")
+        block = TextBlock((f"not delivered {warning.marker}", Metrics.format_kwh(warning.unmet_kwh)), FigureTexts.UNMET_PT, 2, FigureTexts.ERROR_RED)
+        width, height = context.measure.size(block)
+        base = max(trunk.y1, title.preferred_box.y1)
+        candidates = tuple(
+            Candidates.anchored((trunk.x0 + place * (trunk.x1 - trunk.x0), base + lift), "center", "bottom", (width, FigureTexts.UNMET_ARROW + height))
+            for lift in FigureTexts.UNMET_LIFTS
+            for place in FigureTexts.UNMET_PLACES
+        )
+        return LabelSpec(warning.target_key, block, candidates, (), title.weight, False, f"trunk:{warning.component}")
+
+    @staticmethod
     def trunk_box(diagram: DiagramParams, drawn: DrawnDiagram, kwh_per_unit: float) -> Box:
         """Return the box of a sub-diagram's trunk: its length along its axis, its inputs' width across, around its centre."""
         across = sum(f.drawn_kwh for f in diagram.flows if f.drawn_kwh > 0) / kwh_per_unit
         half_along, half_across = diagram.trunklength / 2, across / 2
         cx, cy = drawn.centre
-        axis = drawn.direction(diagram.connect) if diagram.connect is not None else diagram.axis
-        if axis.is_horizontal:
+        if diagram.axis.is_horizontal:
             return Box(cx - half_along, cy - half_across, cx + half_along, cy + half_across)
         return Box(cx - half_across, cy - half_along, cx + half_across, cy + half_along)
 
@@ -345,12 +382,16 @@ class FigureTexts:
 
     @staticmethod
     def label_specs(context: TextContext, parameters: Parameters, drawn: Mapping[str, DrawnDiagram], routes: Mapping[int, Route]) -> List[LabelSpec]:
-        """Return the label of every title, terminal flow (but the cut), tree connection and routed connector."""
+        """Return the label of every title, undelivered hot water, terminal flow (but the cut), tree connection and routed connector."""
         specs: List[LabelSpec] = []
         kwh = parameters.kwh_per_unit
         for diagram in parameters.diagrams:
             block = FigureTexts.title_block(context.graph, diagram.component, diagram.title, context.inputs, context.constants, context.warnings)
-            specs.append(FigureTexts.title_spec(context, diagram, drawn[diagram.component], FigureTexts.trunk_box(diagram, drawn[diagram.component], kwh), block))
+            trunk = FigureTexts.trunk_box(diagram, drawn[diagram.component], kwh)
+            title = FigureTexts.title_spec(context, diagram, drawn[diagram.component], trunk, block)
+            specs.append(title)
+            unmet = [w for w in context.warnings if w.target_key == WarningsCollector.UNMET_KEY + diagram.component]
+            specs.extend(FigureTexts.unmet_spec(context, warning, trunk, title) for warning in unmet)
             kinds: Dict[str, FlowKind] = {f.flow_id: f.kind for f in context.graph.node(diagram.component).flows}
             for params in diagram.flows:
                 if kinds.get(params.flow_id) not in (FlowKind.LINK, FlowKind.CUT):

@@ -22,7 +22,7 @@ import yaml
 from hisim import loadtypes as lt
 from hisim.contracts.kpi_names import ComfortKpiNames
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, DrawnNode, FlowKind, GraphBuilder, Role
-from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs
+from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs
 
 
 @dataclass(frozen=True)
@@ -451,16 +451,29 @@ class Metrics:
 
     @staticmethod
     def hot_water_per_person(node: DrawnNode, inputs: SankeyInputs) -> Optional[float]:
-        """Return a DHW tank's tap heat per mean occupant over the run (§7.1)."""
+        """Return a hot-water tank's heat to the taps per person of the household over the run, in kWh, or None without either.
+
+        The household counts with its size, not with the people at home on average: who is out draws hot water as well. The size is
+        the most people at home in any step, so a run without a whole step with all at home counts too few. Example: 1,500 kWh
+        in a household of two, 1.3 of them at home on average, are 750 kWh each. A run without a household has no such value.
+
+        Raises:
+            SankeyInputError: If the report states occupants without ``maximum_occupants``, as one written before that value
+                existed.
+        """
         taps_kwh = -sum(
             f.value_kwh
             for f in node.flows_where(is_input=False, kind=FlowKind.BOUNDARY, carrier=lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT.value)
         )
-        occ_entries = inputs.states_of_role(lt.StatisticRole.OCCUPANTS.value)
-        mean_occ = sum(float(e.get("mean_occupants") or 0.0) for _, _, e in occ_entries)
-        if taps_kwh <= 0.0 or mean_occ <= 0.0:
+        if taps_kwh <= 0.0:
             return None
-        return taps_kwh / mean_occ
+        persons = 0.0
+        for component, output, entry in inputs.states_of_role(lt.StatisticRole.OCCUPANTS.value):
+            maximum = entry.get("maximum_occupants")
+            if maximum is None:
+                raise SankeyInputError(f"the balance report states no maximum_occupants for {component}.{output}; calculate the run again")
+            persons += float(maximum)
+        return taps_kwh / persons if persons > 0.0 else None
 
     @staticmethod
     def equivalent_full_cycles(node: DrawnNode, inputs: SankeyInputs) -> Optional[float]:

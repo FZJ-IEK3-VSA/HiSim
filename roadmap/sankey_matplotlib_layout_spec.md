@@ -307,9 +307,10 @@ already sanctions.
 
 `EnergyBalanceReport` (`hisim/postprocessing/energy_balance/export.py`) has the result table and every loop's
 three columns (`LoopColumns`, `ports.py`); the statistics are computed there, once per run, and written under a
-new top-level key `statistics` of `balance_report.json`. Two schema steps: 6 adds `statistics.loops`, 7 adds
-`statistics.states`, `statistics.site` and the entry `cooling` of a loop. Both are additive; every reader of schema 5 keeps working (RenoVisor
-reads no balance report, and the Sankey figure's inputs read neither the schema string nor `statistics`).
+new top-level key `statistics` of `balance_report.json`. Three schema steps: 6 adds `statistics.loops`, 7 adds
+`statistics.states`, `statistics.site` and the entry `cooling` of a loop, 8 adds `maximum_occupants` to the occupants of
+`statistics.states`. All are additive; RenoVisor reads no balance report. The Sankey figure does not read the schema string: a
+report of schema 7 that states occupants is refused with an error that names the missing number.
 `REPORT_SCHEMA` moves accordingly, and `tests/test_energy_balance.py` pins the new keys on a hand-built table.
 
 ### 5.1 Loops (schema 6, `cooling` from 7 on)
@@ -384,7 +385,7 @@ module_area_in_square_metre=None)`:
 | `STATE_OF_CHARGE` | a battery's state of charge in [0, 1] with `capacity_in_kilowatt_hour` (`Battery.StateOfCharge`, `CarBattery`) | `mean_state_of_charge`, `equivalent_full_cycles` (Σ positive SOC increments: the charged energy of the cells over the capacity) |
 | `INDOOR_AIR_TEMPERATURE` | the building's `TemperatureIndoorAir` | `min_in_celsius`, `max_in_celsius` (the comfort K·h figures stay KPIs) |
 | `OUTDOOR_AIR_TEMPERATURE` | `Weather.TemperatureOutside` | `coldest_day`, `coldest_day_mean_in_celsius` (daily means over the run's calendar days) |
-| `OCCUPANTS` | `UtspLpgConnector.NumberOfResidents` | `mean_occupants` (the time mean) |
+| `OCCUPANTS` | `LpgHousehold.NumberOfResidents` | `mean_occupants` (the time mean), `maximum_occupants` (the largest number of any step, a step's number being the mean of its minutes, rounded down: the size of the household once all of them are at home for a whole step, such as in a night) |
 
 Written as `statistics.states[<component>][<output>] = {"role": ..., "rated_in_watt": ..., ...}` and
 `statistics.site = {"coldest_day": ..., "coldest_day_mean_outdoor_in_celsius": ...}`. A tag on an output whose
@@ -702,7 +703,9 @@ unconnected root sits at the origin until moved. Placement is therefore an itera
      (`Repair.is_shallower_sibling`) the child nearest the trunk stays when the parent feeds them (batteries), the one
      farthest from it when they feed the parent (PV systems, which stretch over the bands of the farther ones);
    - a connector without a route, both ends in the chain's tree: both ends are turned to one common side, then to the
-     other, but only in a round without two bands on each other, since separating them may open the way;
+     other, but only in a round without two bands on each other, since separating them may open the way. A connector to
+     or between further trees is turned the same way, at most twice (`Repair.MAXIMAL_TURNS`), once the tree has slid and
+     it still has no route (`Repair.is_turned`); after the turns the tree slides on;
    - a band of a further tree on anything, or a connector of it that found no route or found one only by ignoring
      the reserved label spots (a *blind* route, §6.7 rule 7): a tree's `at` slides away from the chain by `SLIDE`
      (0.5 u) along its quadrant's direction, the **source's** further tree first (the electricity meter's tree below
@@ -822,8 +825,9 @@ what remains goes to the search's repair moves (§6.6 step 4). The overlap check
 
 The canvas is the bounding box of every patch, connector and label plus `CANVAS_MARGIN` (1 u), set as the axes
 limits after `finish()` (the prototype's `canvas.xlim/ylim`, now computed). The figure's width is the canvas's
-width at `PX_PER_UNIT` (30 px/u, 110 dpi); its height is the canvas's height at the same scale plus a title line
-(0.55 in), the panel (§8.3, its height from its rows) and the caption (0.7 in). The caption reads: the data source
+width at `PX_PER_UNIT` (30 px/u, 110 dpi); where the data panel and the warnings box (§8.2) need more, the canvas is widened
+evenly on both sides. Its height is the canvas's height at the same scale plus a title line
+(0.55 in), the band with the panel and the warnings box (§8.2, as high as the taller of the two) and the caption (0.7 in). The caption reads: the data source
 ("yearly energy from the run's energy balance, overall view"), the scale ("band width: 1 u = 4 MWh"), the
 loop-temperature definition in one line, the marker legend, the PV note of D3, the balance verdict, the † note when
 a band is inflated, and a second line with the run's key results from the KPIs (grid import and export,
@@ -879,7 +883,7 @@ in the repository ships one in v1.
 
 The renderer takes a `Layout`, builds the `Sankey` as §6.6 step 2 describes on an `Agg` figure with equal aspect,
 draws the connectors, the residual styles (§6.3), the labels, the note blocks, the markers (⚠n in bold, red
-`#c62828` for errors, orange `#d35400` for plausibility), the unmet stub (§8.1), the panel and the caption (§8.3),
+`#c62828` for errors, orange `#d35400` for plausibility), the arrow on undelivered hot water (§8.1), the panel and the caption (§8.3),
 then saves PNG, PDF and SVG (D18). Fonts: DejaVu Sans, matplotlib's bundled default, pinned in an `rc_context`, so
 text widths are the same on every machine. Colours and titles come from one style table,
 `hisim/postprocessing/energy_balance/figure/sankey_style.yaml` (the prototype's `_style.yaml`), keyed by component
@@ -995,13 +999,13 @@ x, C(x) of its input x; "heat out" is the sum of the node's heat productions to 
 | PV performance ratio (–) | `PV` | specific AC yield (kWh/kWp) / irradiation on the module plane (kWh/m², the PV's `SOLAR` consumption over the run divided by `module_area_in_square_metre` of its tag, §5.2), the standard test irradiance of 1 kW/m² making the ratio dimensionless: PR = E_AC · 1 kW/m² · A / (P_rated · E_sun). Period-independent, location-independent (D20) | judged against the table (§7.3); in the note block only when it has a warning |
 | specific heat to the rooms (kWh/(m²a)) | `BUILDING` | heat received from the `DISTRIBUTION` or `GENERATOR` / KPI "Conditioned floor area" | note block |
 | internal gains (Wh/(m²d)) | `HOUSEHOLD` | (appliance heat + body heat to the building) / floor area / run days × 1,000 | note block |
-| hot water per person (kWh/(person·a)) | `HOT_WATER_TANK` | heat to the taps / `mean_occupants` | note block |
+| hot water per person (kWh/(person·a)) | `HOT_WATER_TANK` | heat to the taps / `maximum_occupants` | note block |
 | energy efficiency ratio (–) | `COOLER` | heat removed / electricity in | note block |
 | substation efficiency (%) | `GENERATOR` consuming `DISTRICT_HEAT` | as generator efficiency | note block |
 | loop temperatures (°C) | every link that is a loop | `supply_mean_flow_weighted` / `return_mean_flow_weighted` · "max" `supply_p99_flow_weighted`; a fourth line "n h above the d °C design supply" when the loop has a limit, red when n > 0 | on the band |
 | tank hours (h) | `HOT_WATER_TANK` with a `STORAGE_TEMPERATURE` tag | `hours_below_40_celsius`, `hours_at_or_above_60_celsius` | note block: "64 h < 40 °C · 3,498 h ≥ 60 °C" |
 | comfort (°C, K·h) | `BUILDING` | KPIs "Minimum building indoor air temperature reached" and "Degree-hours … more than 1.0 K below its heating set temperature" | note block: "min. air 18.3 °C · 1.3 K·h below" |
-| unmet hot water (kWh) | `HOT_WATER_TANK` | KPI "Unmet DHW heat demand" | a red stub (§8.1) |
+| unmet hot water (kWh) | `HOT_WATER_TANK` | KPI "Unmet DHW heat demand" | a red arrow above the tank (§8.1) |
 
 **No extrapolation.** A specific value per year (kWh/kWp, kWh/(m²a), kWh/(person·a), cycles per year) is given
 per year only when the run covers a year (`timesteps × seconds_per_timestep` ≥ 8,760 h within one step);
@@ -1087,9 +1091,9 @@ Errors (red), in this order within a component:
 
 1. the component is undeclared (it has a residual by construction);
 2. the component's balance does not close (verdict `does_not_close` in the report);
-3. demand not delivered: the KPI "Unmet DHW heat demand" > 0 for a `HOT_WATER_TANK`, drawn as a red stub arrow out
-   of the tank's N side labelled "not delivered ⚠n" with its kWh (the prototype's `draw_unmet`), an obstacle and a
-   label like any other; a future unmet space-heating KPI joins the same rule;
+3. demand not delivered: the KPI "Unmet DHW heat demand" > 0 for a `HOT_WATER_TANK`, drawn as a red arrow
+   above the tank's trunk and title with the text "not delivered ⚠n" and its kWh over it, an obstacle and a label like
+   any other (the arrow and its text are one box, which stands up to 3 u higher where labels are in its way); a future unmet space-heating KPI joins the same rule;
 4. a loop ran above its design supply: `hours_above_design_supply` > 0.
 
 Plausibility warnings (orange): a metric of §7.1 outside its applicable range of §7.3. A metric without a range
@@ -1097,21 +1101,21 @@ gets no marker. The heat pump's peak thermal power against its rating is shown i
 
 ### 8.2 The warnings box (D6)
 
-Bottom right, 62 % of the figure width, two columns at 8.5 pt, a light orange background with an orange frame,
+Right of the data panel, as wide as its texts or the room that is left, up to two columns at 8.5 pt, a light orange background with an orange frame,
 headed "Warnings (n) — by component, errors (red) before plausibility warnings (orange)". Entries are numbered
 1…n in the order: components in the diagram's order (the chain root's tree in depth-first order by placement x,
 then the further trees by their anchor x), within a component errors first (§8.1's order) then plausibility
 warnings by metric order of §7.1. Each entry: a bold heading "⚠n  <component title> · <value> (<range>)" in the
 severity's colour, one or two sentences of context from a template per metric with the run's numbers filled in,
-and an italic "Source: <organisation>, <title>, <year>, <where>" or "Source: estimate, unsourced; basis: <basis>".
+and a grey "Source: <organisation>, <title>, <year>, <where>" or "Source: estimate, unsourced; basis: <basis>".
 The marker ⚠n is drawn after the value on the diagram (note block or band label). Entries are wrapped to the
 column width and distributed over the two columns by lines; the box's height is computed from the wrapped text,
-and the panel takes that height when it is larger than the data rows need. A run without warnings draws no box and
-the data panel takes the full width.
+and the panel takes that height when it is larger than the data rows need. A run without warnings draws no box.
+Where the panel and the box do not fit side by side, the figure gets wider.
 
 ### 8.3 The data panel (D7)
 
-Left of the box (38 % of the width, two columns of sections), rows "name … value", one section per present role,
+Left of the box, two columns of sections, each as wide as its widest row by measured text widths, rows "name … value", one section per present role,
 in this order with these rows:
 
 | Section | Rows (left out when the input is absent) |

@@ -1057,6 +1057,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_WELFARE_DETACHED"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_DETACHED",
+          "IE_SEAI_EXTERNAL_WALL_DETACHED"
         ]
       },
       "payout": {
@@ -1149,6 +1153,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_DETACHED"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_DETACHED",
+          "IE_SEAI_EXTERNAL_WALL_DETACHED"
         ]
       },
       "payout": {
@@ -1236,6 +1244,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_WELFARE_SEMI_DETACHED"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_SEMI_DETACHED",
+          "IE_SEAI_EXTERNAL_WALL_SEMI_DETACHED"
         ]
       },
       "payout": {
@@ -1328,6 +1340,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_SEMI_DETACHED"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_SEMI_DETACHED",
+          "IE_SEAI_EXTERNAL_WALL_SEMI_DETACHED"
         ]
       },
       "payout": {
@@ -1415,6 +1431,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_WELFARE_MID_TERRACE"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_MID_TERRACE",
+          "IE_SEAI_EXTERNAL_WALL_MID_TERRACE"
         ]
       },
       "payout": {
@@ -1507,6 +1527,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_MID_TERRACE"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_MID_TERRACE",
+          "IE_SEAI_EXTERNAL_WALL_MID_TERRACE"
         ]
       },
       "payout": {
@@ -1594,6 +1618,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_WELFARE_APARTMENT"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_APARTMENT",
+          "IE_SEAI_EXTERNAL_WALL_APARTMENT"
         ]
       },
       "payout": {
@@ -1686,6 +1714,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_APARTMENT"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_APARTMENT",
+          "IE_SEAI_EXTERNAL_WALL_APARTMENT"
         ]
       },
       "payout": {
@@ -1771,7 +1803,10 @@
       "cumulation": {
         "group": "IE_SEAI_GRANTS",
         "combined_rate_cap": null,
-        "excludes": []
+        "excludes": [],
+        "not_after": [
+          "IE_SEAI_EXTERNAL_WALL_DETACHED"
+        ]
       },
       "payout": {
         "kind": "UPFRONT_GRANT"
@@ -1856,7 +1891,10 @@
       "cumulation": {
         "group": "IE_SEAI_GRANTS",
         "combined_rate_cap": null,
-        "excludes": []
+        "excludes": [],
+        "not_after": [
+          "IE_SEAI_EXTERNAL_WALL_SEMI_DETACHED"
+        ]
       },
       "payout": {
         "kind": "UPFRONT_GRANT"
@@ -1941,7 +1979,10 @@
       "cumulation": {
         "group": "IE_SEAI_GRANTS",
         "combined_rate_cap": null,
-        "excludes": []
+        "excludes": [],
+        "not_after": [
+          "IE_SEAI_EXTERNAL_WALL_MID_TERRACE"
+        ]
       },
       "payout": {
         "kind": "UPFRONT_GRANT"
@@ -2026,7 +2067,10 @@
       "cumulation": {
         "group": "IE_SEAI_GRANTS",
         "combined_rate_cap": null,
-        "excludes": []
+        "excludes": [],
+        "not_after": [
+          "IE_SEAI_EXTERNAL_WALL_APARTMENT"
+        ]
       },
       "payout": {
         "kind": "UPFRONT_GRANT"

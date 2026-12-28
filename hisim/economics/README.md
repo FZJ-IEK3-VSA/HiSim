@@ -300,7 +300,9 @@ subsidy catalog included. The file states a `schema_version` at its top, beside 
 of another version (an older HiSim wrote none) is refused by every subcommand that reads it; the simulation has to run
 again, or `evaluate <dir> --parameters <file>` prices the stored inputs again. `report` calculates the figures from
 `cash_flow_timeline.csv`, which has to stand beside `lifecycle_costs.json`, and refuses the pair if the figures written
-in the JSON are others. A directory carrying neither a `--parameters` file nor a stored
+in the JSON are others, or if one of the two files is damaged. The context the figures need besides the cash flows, such as the
+annual heat (`annual_heat_demand_in_kwh`) and the asset class of each component (`subject_metadata`), stands in the JSON once
+per perspective. A directory carrying neither a `--parameters` file nor a stored
 evaluation is an error, never a run at the engine defaults. A `subsidy_catalog_path` that cannot
 be resolved is an error too, in the CLI and in the postprocessing bridge alike — a named catalog
 is never silently replaced by a run priced without subsidies.
@@ -899,7 +901,13 @@ Schemes (§5.2) with mandatory `legal_basis` and `url`, an eligibility condition
 (`all`/`any`/`not` over `{field, op, value}` leaves — no Python eval), a benefit
 (SHARE_OF_ELIGIBLE_COST, BONUS_SHARE, LUMP_SUM, PER_UNIT, TIERED_PER_UNIT, TAX_CREDIT, REDUCED_VAT,
 SOFT_LOAN, OPERATIONAL), eligible-cost caps per dwelling unit, residential-share proration, and cumulation
-rules (group + combined rate cap + excludes). The two per-unit kinds multiply the measure's
+rules (group + combined rate cap + excludes). `once_per_dwelling: true` marks a grant the dwelling gets once
+over all purchases and stages: within a stage the choice that brings the dwelling the most is taken, and
+between stages the first one keeps it, because it is paid when the work is done. Schemes marked so that
+exclude each other count as one grant. `aggregate_over_subjects_in_stage: true` shares one amount by size
+among what a stage buys of a class instead; a scheme can state only one of the two. `cumulation.not_after`
+lists schemes after which this one is not paid in a later stage. Unknown keys and flags other than `true`
+and `false` are refused. The two per-unit kinds multiply the measure's
 `ComponentCostFacts.size` and must name its unit: `PER_UNIT` is `{amount, size_unit}`,
 `TIERED_PER_UNIT` is `{tiers: [{up_to, amount_per_unit}, ...], size_unit, cap_in_euro?}` — ascending
 bands, only the last open (`up_to: null`), a closed last band only with a cap. `size_unit` is spelled

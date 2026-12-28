@@ -47,6 +47,8 @@ class HeatPumpSeries:
     supply_temp_sh_in_celsius: Optional[pd.Series]
     supply_temp_dhw_in_celsius: Optional[pd.Series]
     defrost_heat_in_kw: Optional[pd.Series]
+    defrost_time_in_seconds: Optional[pd.Series]
+    cooling_in_kw: Optional[pd.Series]
 
 
 @dataclass(frozen=True)
@@ -56,7 +58,17 @@ class ThermalGeneratorSeries:
     ``thermal_total_in_kw`` is everything the generators deliver: the space heating, the hot water and the output of a
     generator that does not divide its heat between the two. With such a generator it is more than the sum of the parts,
     and without another one it stands alone.
+
+    A heat pump also tells what it takes out of the rooms' heating circuit: ``cooling_in_kw`` and ``defrost_heat_in_kw``, both
+    0 or more. Its ``thermal_sh_in_kw`` is what is left after them. ``defrost_time_in_seconds`` counts from the start of the run.
     """
+
+    #: The outputs of the generators that are no heat pump: for the rooms, for the hot water and not divided.
+    SPACE_HEATING_OUTPUTS: ClassVar[Tuple[str, ...]] = ("ThermalOutputPowerSh", "ThermalOutputShPower", "ThermalPowerOutputBuilding")
+    HOT_WATER_OUTPUTS: ClassVar[Tuple[str, ...]] = ("ThermalOutputPowerDhw", "ThermalOutputDhwPower", "ThermalPowerOutputDHW")
+    UNDIVIDED_OUTPUTS: ClassVar[Tuple[str, ...]] = ("ThermalOutputPower",)
+    #: The output of the simple heat pump that heats the room directly.
+    SIMPLE_HEAT_PUMP_OUTPUTS: ClassVar[Tuple[str, ...]] = ("Heating",)
 
     thermal_sh_in_kw: Optional[pd.Series]
     thermal_dhw_in_kw: Optional[pd.Series]
@@ -65,6 +77,15 @@ class ThermalGeneratorSeries:
     elec_dhw_in_kw: Optional[pd.Series]
     elec_total_in_kw: Optional[pd.Series]
     is_heat_pump: bool
+    cooling_in_kw: Optional[pd.Series] = None
+    defrost_heat_in_kw: Optional[pd.Series] = None
+    defrost_time_in_seconds: Optional[pd.Series] = None
+
+    @property
+    def undivided_in_kw(self) -> Optional[pd.Series]:
+        """Return the heat of which no generator tells whether it is for the rooms or the hot water: the total less the two parts."""
+        divided = sum_of_present(self.thermal_sh_in_kw, self.thermal_dhw_in_kw)
+        return self.thermal_total_in_kw if self.thermal_total_in_kw is None or divided is None else self.thermal_total_in_kw - divided
 
     @property
     def label(self) -> str:
@@ -427,6 +448,21 @@ def get_indoor_air_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
     return first_series(df, field_names=("TemperatureIndoorAir",), units=("°C",))
 
 
+def get_heating_set_temp_of_comfort_kpis_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
+    """Return the heating set temperature the building's comfort KPIs compare the room with, in °C, or None if the run tells none.
+
+    It is that of the step, so that a night setback counts, but not more than the configured one, since a room that misses a
+    raise for surplus electricity is not cold. Example: configured 20 °C are 16 °C in a setback of 4 K and 20 °C in a raise
+    of 2 K. A step without a value in one of the two stays without one.
+    """
+    published = [
+        set_temp
+        for field_name in ("SetHeatingTemperatureOfStepInCelsius", "SetHeatingTemperatureInCelsius")
+        if (set_temp := first_series(df, field_names=(field_name,), units=("°C",))) is not None
+    ]
+    return functools.reduce(np.minimum, published) if published else None
+
+
 def get_outdoor_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
     """Return outdoor ambient air temperature in °C."""
     return first_series(df, field_names=("TemperatureOutside",), units=("°C",))
@@ -510,6 +546,8 @@ def get_hp_series(df: pd.DataFrame) -> Optional[HeatPumpSeries]:
         supply_temp_sh_in_celsius=first_series(df, field_names=("TemperatureOutputSH",), component_hints=("heatpump", "hp"), units=("°C",)),
         supply_temp_dhw_in_celsius=first_series(df, field_names=("TemperatureOutputDHW",), component_hints=("heatpump", "hp"), units=("°C",)),
         defrost_heat_in_kw=sum_series(df, field_names=("DefrostHeatFromCircuitInWatt",), component_hints=("heatpump", "hp"), power_to_kw=True),
+        defrost_time_in_seconds=sum_series(df, field_names=("DefrostTimeInSeconds",), component_hints=("heatpump", "hp"), units=("s",)),
+        cooling_in_kw=sum_series(df, field_names=("ThermalPowerDrawnForCooling",), component_hints=("heatpump", "hp"), power_to_kw=True),
     )
 
 
@@ -518,7 +556,7 @@ def get_simple_heat_pump_series(df: pd.DataFrame) -> Optional[ThermalGeneratorSe
 
     The device also cools. A step in which it cools counts as a step without heat and without electricity here.
     """
-    heating_in_kw = sum_series(df, field_names=("Heating",), component_hints=("heatpump",), load_types=("Heating",), power_to_kw=True)
+    heating_in_kw = sum_series(df, field_names=ThermalGeneratorSeries.SIMPLE_HEAT_PUMP_OUTPUTS, component_hints=("heatpump",), load_types=("Heating",), power_to_kw=True)
     if heating_in_kw is None:
         return None
     electricity_in_kw = sum_series(df, field_names=("ElectricityOutput",), component_hints=("heatpump",), load_types=("Electricity",), power_to_kw=True)
@@ -551,13 +589,16 @@ def get_thermal_generator_series(df: pd.DataFrame) -> Optional[ThermalGeneratorS
             elec_dhw_in_kw=hp.elec_dhw_in_kw,
             elec_total_in_kw=hp.elec_total_in_kw,
             is_heat_pump=True,
+            cooling_in_kw=hp.cooling_in_kw,
+            defrost_heat_in_kw=hp.defrost_heat_in_kw,
+            defrost_time_in_seconds=hp.defrost_time_in_seconds,
         )
     simple_heat_pump = get_simple_heat_pump_series(df)
     if simple_heat_pump is not None:
         return simple_heat_pump
-    space_heating = sum_series(df, field_names=("ThermalOutputPowerSh", "ThermalOutputShPower", "ThermalPowerOutputBuilding"), power_to_kw=True)
-    hot_water = sum_series(df, field_names=("ThermalOutputPowerDhw", "ThermalOutputDhwPower", "ThermalPowerOutputDHW"), power_to_kw=True)
-    total = sum_of_present(space_heating, hot_water, sum_series(df, field_names=("ThermalOutputPower",), power_to_kw=True))
+    space_heating = sum_series(df, field_names=ThermalGeneratorSeries.SPACE_HEATING_OUTPUTS, power_to_kw=True)
+    hot_water = sum_series(df, field_names=ThermalGeneratorSeries.HOT_WATER_OUTPUTS, power_to_kw=True)
+    total = sum_of_present(space_heating, hot_water, sum_series(df, field_names=ThermalGeneratorSeries.UNDIVIDED_OUTPUTS, power_to_kw=True))
     if total is None:
         return None
     return ThermalGeneratorSeries(

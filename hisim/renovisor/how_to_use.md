@@ -899,12 +899,16 @@ payback year means that world does not stay repaid within the horizon.
 
 `totals.levelized_cost_of_heat_in_euro_per_kwh` counts heat costs only (schema version 15,
 renovisorissues #107, owner decisions of 2026-11-13, 2026-11-25 D1–D3 and 2026-12-26 Option B): the
-port-declared heat subjects' own cash flows, heating fuels, and each year's proportional share
+port-declared heat subjects' own cash flows, heating fuels, and the proportional share
 `heating_kWh / total_electricity_kWh` of the net electricity bill (after PV self-consumption) and
-electricity standing charge, annualized and divided by annual delivered heat. Appliance electricity,
+electricity standing charge, annualized and divided by the annual heat. A device that also cools or
+produces electricity counts with the share of heat in its useful output, and each cash flow with the
+shares of the stage that booked it. Appliance electricity,
 EV charging, PV, batteries, feed-in revenue and the building envelope are excluded, so adding PV
-visibly lowers heat-pump LCOH while leaving gas-boiler LCOH unchanged. It is `null` when delivered
-heat is zero, port attribution is unavailable or incomplete, or an unpriced heat subject is bought.
+visibly lowers heat-pump LCOH while leaving gas-boiler LCOH unchanged. It is `null` when no
+heat is delivered, the run has no port record, nothing in the house makes heat, or an unpriced heat
+subject is bought. When a meter read another amount of energy than the components declare on their
+ports, the shares cannot be known and the cost run fails instead.
 The rule is written out in `roadmap/cost_spec.md`, §3.7.
 
 `plan.totals.investment_year0_in_euro` is the same money as its split: in each of `min`, `best` and

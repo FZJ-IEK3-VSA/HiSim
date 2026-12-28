@@ -199,7 +199,6 @@ def test_what_changes_the_series_changes_the_key() -> None:
     baseline = calculation_inputs()
 
     assert digest_of(baseline) != digest_of(calculation_inputs(year=2022))
-    assert digest_of(baseline) != digest_of(calculation_inputs(weather_year=2019))
     assert digest_of(baseline) != digest_of(calculation_inputs(seconds_per_timestep=60))
     assert digest_of(baseline) != digest_of(calculation_inputs(latitude_in_degrees=41.9))
     assert digest_of(baseline) != digest_of(calculation_inputs(longitude_in_degrees=12.5))

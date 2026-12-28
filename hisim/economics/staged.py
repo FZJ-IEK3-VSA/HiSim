@@ -1692,12 +1692,7 @@ class StagedEvaluator:
         placed = [(owner, entry) for owner, entry in zip(owners, spliced, strict=True) if entry is not None]
         residuals = self._residual_entries(placed, stages, leaving, evaluator, parameters, ledger)
         reserve = replacement_reserve_amount(reserve_flows, parameters)
-        ledger = per_stage[0].ledger
-        discounting = (
-            [EngineDefaults.record(ledger, parameters, param) for param in EngineDefaults.DISCOUNTING_PARAMETERS]
-            if ledger is not None
-            else []
-        )
+        discounting = [EngineDefaults.record(ledger, parameters, param) for param in EngineDefaults.DISCOUNTING_PARAMETERS]
         reserve_ids = ProvenanceLedger.union_of_ids((*reserve_flow_ids, discounting))
         return replace(self._assemble(spliced, owners, residual_slots, residuals, reserve, reserve_ids), modernization_levy=levy.summary)
 
@@ -1734,13 +1729,11 @@ class StagedEvaluator:
         used: Set[str] = set()
         for position, entry in enumerate(spliced):
             if entry is None:
-                subject = next(
-                    (name for name, slot in residual_slots.items() if slot == position), None
-                )
+                subject = next((name for name, slot in residual_slots.items() if slot == position), None)
                 if subject is None or subject in used or subject not in residuals:
                     continue
                 timeline.add(residuals[subject][1])
-                stage_by_entry.append(owners[position])
+                stage_by_entry.append(residuals[subject][0])
                 used.add(subject)
                 continue
             final_entry = replace(entry, amount_in_euro=reserve, provenance_ids=reserve_ids) if entry.category is CostCategory.REPLACEMENT_RESERVE else entry
@@ -2204,23 +2197,32 @@ class StagedEvaluator:
         facts_by_subject = {item.subject: item.facts for stage in stages for item in stage.inputs.cost_facts}
         co2 = PlanSideFigures.splice_co2(per_stage, [stage.from_year for stage in stages], charged_by_stage, years)
         equivalent_heat = PlanSideFigures.equivalent_annual_heat([stage.inputs.annual_heat_demand() for stage in stages], active, parameters)
-        heat_basis = HeatCostBasis.for_staged_plan(
-            equivalent_heat, [stage.inputs.port_energies for stage in stages], active, years.installed,
-            [index for index, stage in enumerate(stages) if stage.from_year <= horizon],
-            {name: base for name in facts_by_subject if (base := IncrementSubjects.base_of(name)) is not None},
+        increment_bases = {name: base for name in facts_by_subject if (base := IncrementSubjects.base_of(name)) is not None}
+        aggregation = aggregate_timeline(
+            timeline=timeline,
+            actor_scope=perspective.actor_scope,
+            facts_by_subject=facts_by_subject,
+            co2_result=co2,
+            parameters=parameters,
+            heat=HeatCostBasis.for_staged_plan(equivalent_heat, [stage.inputs.port_energies for stage in stages], spliced.stage_by_entry, increment_bases),
         )
-        aggregation = aggregate_timeline(timeline, perspective.actor_scope, facts_by_subject, co2, parameters, heat_basis)
         anyway_credits: Dict[str, AnywayCredit] = {key: value for result in per_stage for key, value in result.anyway_credits.items()}
         return LifecycleCostResult(
-            perspective_id=perspective.id, parameters=per_stage[0].parameters,
-            total_npv_in_euro=aggregation.total_npv_in_euro, equivalent_annual_cost_in_euro=aggregation.equivalent_annual_cost_in_euro,
-            monthly_equivalent_cost_in_euro=aggregation.monthly_equivalent_cost_in_euro, npv_by_category=aggregation.npv_by_category,
-            npv_by_component=aggregation.npv_by_component, npv_by_payer=aggregation.npv_by_payer,
-            component_breakdowns=aggregation.component_breakdowns, annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
-            monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro, heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
+            perspective_id=perspective.id,
+            parameters=per_stage[0].parameters,
+            total_npv_in_euro=aggregation.total_npv_in_euro,
+            equivalent_annual_cost_in_euro=aggregation.equivalent_annual_cost_in_euro,
+            monthly_equivalent_cost_in_euro=aggregation.monthly_equivalent_cost_in_euro,
+            npv_by_category=aggregation.npv_by_category,
+            npv_by_component=aggregation.npv_by_component,
+            npv_by_payer=aggregation.npv_by_payer,
+            component_breakdowns=aggregation.component_breakdowns,
+            annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
+            monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
+            heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
             levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-            heat_cost_subjects=aggregation.heat_cost_subjects, heat_subjects=aggregation.heat_subjects,
-            timeline=timeline,
+            heat_subjects=aggregation.heat_subjects,
+            timeline=aggregation.timeline,
             lifecycle_co2_result=co2,
             subsidy_decisions=[decision for result in per_stage for decision in result.subsidy_decisions],
             # Each stage writes off what *it* tears out, and an asset an earlier stage removed is

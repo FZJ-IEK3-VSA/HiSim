@@ -42,7 +42,7 @@ CHART_STEM: Final[str] = "overview_01_synchronized_carpets"
 _TRACK_LETTERS: Final[Tuple[str, ...]] = ("A", "B", "C", "D", "E")
 
 
-def _style_carpet_axis(ax: Axes, grid: CarpetGrid, title: str, *, show_xticks: bool) -> None:
+def style_carpet_axis(ax: Axes, grid: CarpetGrid, title: str, *, show_xticks: bool) -> None:
     """Format shared time-of-day y-axis and calendar-month x-axis ticks for one carpet track."""
     ax.set_title(title, loc="left", pad=4.0, fontsize=10.0)
     # Row i is centred on i and covers its step from i - 0.5 to i + 0.5, so midnight lies at -0.5.
@@ -168,21 +168,21 @@ def render_sync_carpets(context: OverviewChartContext) -> OverviewChartResult:
                 low, high = norm.vmin or 0.0, norm.vmax or 0.0
                 im = ax.imshow(carpet.matrix, aspect="auto", origin="lower", cmap="RdBu_r", norm=norm)
                 title = f"{letter}. Signed Net Grid Power [kW] — Blue = Import, White = Zero, Red = Export"
-                _style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
+                style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
                 cb = fig.colorbar(im, ax=ax, pad=0.01, aspect=14, ticks=[low, 0.5 * low, 0.0, 0.5 * high, high], format="%.1f")
                 cb.set_label("kW (+ export)", fontsize=8.5)
             elif kind == "soc":
                 mean_soc = float(np.mean(carpet.matrix))
                 im = ax.imshow(carpet.matrix, aspect="auto", origin="lower", cmap="YlGn", vmin=0.0, vmax=100.0)
                 title = f"{letter}. {_with_component('Battery State of Charge [%]', series)} — Mean {mean_soc:.1f} %"
-                _style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
+                style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
                 cb = fig.colorbar(im, ax=ax, pad=0.01, aspect=14)
                 cb.set_label("SOC [%]", fontsize=8.5)
             elif kind == "ems":
                 highest_raise_in_kelvin = float(np.max(carpet.matrix))
                 im = ax.imshow(carpet.matrix, aspect="auto", origin="lower", cmap="Oranges", vmin=0.0, vmax=max(10.0, highest_raise_in_kelvin))
                 title = f"{letter}. EMS Storage Temperature Raise [K], larger of space heating and hot water — Max {highest_raise_in_kelvin:.1f} K"
-                _style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
+                style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
                 cb = fig.colorbar(im, ax=ax, pad=0.01, aspect=14)
                 cb.set_label("Raise [K]", fontsize=8.5)
             elif kind == "emitter":
@@ -198,7 +198,7 @@ def render_sync_carpets(context: OverviewChartContext) -> OverviewChartResult:
                     if crossed:
                         ax.contour(carpet.matrix, levels=[limit_c], colors=["#00e5ff"], linewidths=0.7)
                     title += _limit_label(context, series, limit_c, has_contour=crossed)
-                _style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
+                style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
                 cb = fig.colorbar(im, ax=ax, pad=0.01, aspect=14)
                 cb.set_label("°C", fontsize=8.5)
             elif kind == "indoor":
@@ -224,7 +224,7 @@ def render_sync_carpets(context: OverviewChartContext) -> OverviewChartResult:
                         arrowprops={"arrowstyle": "->", "color": "white", "lw": 1.2},
                     )
                 title = f"{letter}. {_with_component('Indoor Air Temperature [°C]', series)} — Min {t_min:.1f} °C / Max {t_max:.1f} °C"
-                _style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
+                style_carpet_axis(ax, carpet, title, show_xticks=show_xticks)
                 cb = fig.colorbar(im, ax=ax, pad=0.01, aspect=14)
                 cb.set_label("°C", fontsize=8.5)
 

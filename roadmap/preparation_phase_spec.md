@@ -263,6 +263,8 @@ class PVSystemConfig(ConfigBase):
             requests_of=PvSeriesStep.requests_of,
             produce_missing=PvSeriesStep.produce_missing,
             key_module=calculation,
+            read_entry=PvSeriesStep.read_entry,
+            write_entry=PvSeriesStep.write_entry,
         ),
     )
 ```
@@ -279,6 +281,9 @@ class PVSystemConfig(ConfigBase):
   are computed, and returns them completed. The LPG kind uses it to give the calcspecs their seeds (D17), which
   depend on a calcspec's position in the calculation and so cannot come from one configuration alone.
 - `key_module`: the module whose code fingerprint is part of the key (§4.5).
+- `read_entry(path, request)` and `write_entry(path, result)`, optional, both or neither: the format of the step's cache
+  entries. A step without them keeps its results in memory only. `is_cached(request)`, optional: which requests are kept
+  on disk; the LPG step leaves the shipped profiles out.
 - `provider_name_of(config)`, optional: the component whose results the step reads, where the configuration names it
   (§4.3).
 
@@ -316,7 +321,10 @@ main reads a wind series.
   the dependencies; the order of the household configurations decides the LPG seeds (§4.7).
 - **Per kind**, the phase collects every configuration's requests, computes their keys, drops duplicates, takes
   what the store and the cache hold, and hands the rest to `produce_missing` in one call. Two PV systems with the
-  same module, tilt and azimuth are one request.
+  same module, tilt and azimuth are one request. The cache part is written once, in `PreparedDiskCache`
+  (`hisim/preparation/disk_cache.py`): look up in every cache directory, lock each missing entry
+  (`<cache>/locks/<kind>_<digest>.lock`), look up again, let the producer compute the rest, and save each result before
+  the next one is asked for. Two processes sharing a cache so compute an entry once.
 - **Failures.** A producer reports which requests failed and goes on with the others of its kind. The phase stops
   after the first kind with failures and raises one `PreparationError` listing every failed request with its
   configuration's name and the producer's message. In energy-system mode this is a new entry of the error
@@ -430,7 +438,7 @@ configuration's step got.
 | `workspace.py` | pylpg working directories and binaries (`pylpg_workspace.py`, moved). |
 | `result_files.py` | The result file names HiSim reads, the search for the cars' files, the reader from a folder to `LpgHouseholdResult`. A car's place becomes its code here; a place without a code fails the reading. |
 | `household_result.py` | `LpgHouseholdResult`: the minute series with units in their names, the electricity twice (`electricity_per_minute_in_kwh`, `electricity_without_flexible_appliances_per_minute_in_kwh`); `cars`, one `LpgCarRecord` per car (`car_name`, `household_name`, `location_code_per_minute`: 1 at home, 2 at the workplace, 0 elsewhere or driving, `driven_distance_per_minute_in_meter`); `flexibility_events`, one `LpgFlexibilityEvent` per run of a flexible appliance (its name and category, the earliest and the latest start in minutes after the profile's start, the duration in minutes, and the electricity and the heat gains in W and the warm water in l per minute of the run). A household without a car or without events has empty lists. No record holds a guid. |
-| `store.py` | `LpgProfileStore.results_of(calcspecs)`: deduplicate, read cache hits, hand the misses to the source, parse, write, count. It is the `produce_missing` of `LPG_HOUSEHOLD_RESULT`. |
+| `store.py` | `LpgProfileStore.results_of(calcspecs, cache_directory)`: hand the households the disk cache lacks to the source, parse and count each. `produce_household_results`, which also reads the shipped profiles, is the `produce_missing` of `LPG_HOUSEHOLD_RESULT`; `read_entry` and `write_entry` are its entry format. |
 | `run_series.py` | Minute profile to run series: standard time, window, averaging. Pure functions; the producer of `HOUSEHOLD_RUN_SERIES`. The Rust engine repeats these functions (D11). |
 
 - **Service source.** `SimulationParameters.lpg_service_address` (D5). `https://`: the key is read from

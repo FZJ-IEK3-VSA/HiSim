@@ -22,7 +22,7 @@ What decides the binding and the selection stays in ``hisim/energy_system/assemb
 ``parameters.py``, ``selection.py``, ``addresses.py``, ``resolver.py``); only the judgement moved. Every fault keeps
 the catalogue message the expansion raised before, ``EF-7x at <location>: <problem>``, and carries the import or
 component it belongs to and its key path in the energy-system file. The checks that stay where they fire are listed in
-``hisim/setup_rules/inventory.py``: the readers' ``EF-70`` and ``EF-73``, a library directory that does not exist, an
+``hisim/setup_rules/document_records.py``: the readers' ``EF-70`` and ``EF-73``, a library directory that does not exist, an
 import named like a component (``EF-52``).
 """
 

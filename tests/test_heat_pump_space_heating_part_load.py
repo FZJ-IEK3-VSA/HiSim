@@ -112,9 +112,9 @@ class HeatPumpStep:
 
     @staticmethod
     def outputs(**values: float) -> Dict[str, float]:
-        """Every output of one step with the space-heating inputs, overridden by field name."""
+        """Every output of one step with the space-heating inputs, overridden by field name, after a day of heating."""
         return SingleStep.step(
-            SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
+            SingleStep.after_running(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL), 1),
             {**HeatPumpStep.SPACE_HEATING, **values},
         )
 

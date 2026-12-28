@@ -274,8 +274,11 @@
                    "EER W/W":[4.8576,4.1952,3.68],
                    "Heating capacity W":[5120,8000,8733],
                    "COP W/W":[3.485,4.10,4.305],
+                   "Minimum cooling capacity W":2300,
+                   "Minimum heating capacity W":2000,
                    "Price":"3127.92 EUR",
-                   "Source":"https://mhiae.com/splits/srk71zr-w-src71zr-w/?pdf=651"
+                   "Source":"https://mhiae.com/splits/srk71zr-w-src71zr-w/?pdf=651",
+                   "Source of the minimum capacities":"https://cdn.estg.eu/p/7/5/b/3/75b3bc9a6afa86ec642d059dd632e408fcea71be_Datasheet_SRK71ZR_W___SRC71ZR_W.pdf"
                    }
   ],
   "Battery":[

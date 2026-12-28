@@ -36,6 +36,7 @@ from __future__ import annotations
 import dataclasses
 from collections import Counter
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from hisim import log
@@ -49,9 +50,20 @@ from hisim.config.report import ContributionRecord, FactLookupRecord, LookupMode
 SourceReference = Union[str, Sequence[str]]
 
 
+class _NodePhase(Enum):
+    """How far one configuration has come in the sweeps; the phases follow each other in this order."""
+
+    #: Waits for the facts its sized fields read.
+    PENDING = "pending"
+    #: Its configuration is final; waits for the facts its contributions read.
+    RESOLVED = "resolved"
+    #: Its contributions are in the provider pool; nothing is left to do.
+    CONTRIBUTED = "contributed"
+
+
 @dataclass
 class _Node:
-    """The engine's per-config bookkeeping: identity, needs, offers, and progress state.
+    """The engine's per-config bookkeeping: identity, needs, offers, and phase.
 
     ``needed_facts`` pairs every fact the config's pending laws read with the cardinality
     they read it at, because the binding rule treats a one-read and a many-read
@@ -67,8 +79,7 @@ class _Node:
     nullable_facts: FrozenSet[str]
     contribution_reads: Tuple[str, ...]
     contributions: Tuple[FactContribution, ...]
-    resolved: bool = False
-    contributed: bool = False
+    phase: _NodePhase = _NodePhase.PENDING
 
 
 @dataclass
@@ -585,12 +596,13 @@ class SizingFactEngine:
             )
 
     def _fold_contributions(self, node: _Node) -> Optional[List[ContributionRecord]]:
-        """Computes a resolved node's contributions and folds them into the provider pool.
+        """Computes a resolved node's contributions, folds them into the provider pool and marks the node contributed.
 
         Returns the contribution records for the current sweep's report entry, or ``None``
-        while a fact the contributions themselves read is still pending. Values are stored
-        under the contributing instance's own name, so two instances of one class never
-        overwrite each other and a consumer always reads the provider it was bound to.
+        while a fact the contributions themselves read is still pending; the node then stays
+        resolved and is tried again in the next sweep. Values are stored under the contributing
+        instance's own name, so two instances of one class never overwrite each other and a
+        consumer always reads the provider it was bound to.
 
         A contribution that fails for any other reason than a :class:`SizingError` (a profile
         that cannot be loaded, say) is refused as a :class:`ConfigSizingError` naming the
@@ -630,17 +642,34 @@ class SizingFactEngine:
                 inputs = None if provenance is None else provenance[fact]
                 records.append(ContributionRecord(producer=node.name, fact=fact, value=value, inputs=inputs))
                 log.debug(f"Sizing: '{node.name}' contributed {fact}={value!r}.")
-        node.contributed = True
+        node.phase = _NodePhase.CONTRIBUTED
         return records
+
+    def _missing_facts(self, node: _Node) -> List[str]:
+        """Returns the facts an unfinished node still waits for.
+
+        Example: a pending boiler waits for the heating load its power is sized from; a resolved
+        heat distribution system waits for the power its contributed mass flow is computed from.
+
+        Args:
+            node: a node that is pending or resolved, but has not contributed.
+
+        Returns:
+            The facts without a value yet that its sized fields read, or, once it is resolved, its contributions.
+        """
+        if node.phase is _NodePhase.PENDING:
+            return self._visible_context(node)[1]
+        return [fact for fact in node.contribution_reads if self._bind(node.name, fact, Cardinality.ONE).pending]
 
     def resolve_all(self, configs: Sequence[Any]) -> List[Any]:
         """Runs all three phases and returns the resolved configs, input order preserved.
 
         Configs without sizable fields pass through untouched (they may still
         contribute); configs with sizable-but-concrete fields are re-emitted as fresh
-        resolved copies, exactly like ``ConfigBase.resolve``. A no-progress state raises
-        with the full who-waits-for-what picture, which covers both genuine cycles and
-        starvation through null facts; every binding failure raises too.
+        resolved copies, exactly like ``ConfigBase.resolve``. When a sweep makes no progress
+        before every config has contributed, the rest are part of a cycle, through their sized
+        fields or through what their contributions read, or wait for a config that is; that raises,
+        naming each of them and the facts it waits for. Every binding failure raises too.
         """
         nodes = self.register(configs)
         self.validate(nodes)
@@ -653,7 +682,7 @@ class SizingFactEngine:
             contributed_this_sweep: List[ContributionRecord] = []
             waiting: Dict[str, Tuple[str, ...]] = {}  # config name -> facts still missing
             for node in nodes:
-                if not node.resolved:
+                if node.phase is _NodePhase.PENDING:
                     context, missing, providers, lookups = self._visible_context(node)
                     if context is None:
                         # Not an error yet; retried until no pass makes progress. The
@@ -665,12 +694,12 @@ class SizingFactEngine:
                     else:
                         results[node.name] = node.config
                     node.config = results[node.name]
-                    node.resolved = True
+                    node.phase = _NodePhase.RESOLVED
                     self.resolution_order.append(node.name)
                     self.report.lookups.extend(lookups)
                     resolved_this_sweep.append(node.name)
                     progress = True
-                if node.resolved and not node.contributed:
+                if node.phase is _NodePhase.RESOLVED:
                     folded = self._fold_contributions(node)
                     if folded is not None:
                         contributed_this_sweep.extend(folded)
@@ -684,11 +713,11 @@ class SizingFactEngine:
                     f"Sizing sweep {sweep_number}: resolved "
                     f"{', '.join(resolved_this_sweep) or '<contributions only>'}."
                 )
-        stuck = [node for node in nodes if not node.resolved]
+        stuck = [node for node in nodes if node.phase is not _NodePhase.CONTRIBUTED]
         if stuck:
             lines = [
                 f"  {type(node.config).__name__} '{node.name}' waits for "
-                f"{self._visible_context(node)[1]}" for node in stuck]
+                f"{self._missing_facts(node)}" for node in stuck]
             raise ConfigSizingError(
                 "sizing made no further progress; the remaining configs wait on each other "
                 "or on facts nobody computed:\n" + "\n".join(lines)

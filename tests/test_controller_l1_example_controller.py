@@ -1,13 +1,4 @@
-"""Tests for the SimpleControllerConfig preset and classname classmethods.
-
-These tests pin down the pure, side-effect-free classmethods on
-``SimpleControllerConfig`` that are otherwise untested. They only construct
-dataclass instances / call classmethods and assert field values - no
-simulation, no I/O. The remaining methods (``__init__``, ``i_save_state``,
-``i_restore_state``, ``i_simulate``) mutate instance/``stsv`` state or require
-a constructed ``SimpleController`` with ``SimulationParameters`` and channel
-wiring, so they are out of scope here.
-"""
+"""Tests for the SimpleControllerConfig preset and classname classmethods, and for the controller's switching."""
 
 import dataclasses
 from typing import Optional
@@ -16,6 +7,8 @@ import pytest
 
 from hisim.components.controller_l1_example_controller import SimpleController, SimpleControllerConfig
 from hisim.config import ComponentID
+from hisim.simulationparameters import SimulationParameters
+from tests.part_load_rigs import AllInputsRig
 
 
 def _assert_defaults(config: SimpleControllerConfig, expected_building: Optional[str]) -> None:
@@ -86,3 +79,20 @@ def test_config_is_pure_and_does_not_mutate() -> None:
     )
     assert first.component_id.building is None
     assert second.component_id.building == "BUI2"
+
+
+@pytest.mark.base
+def test_the_heater_switches_at_the_two_levels_and_stays_in_between() -> None:
+    """Catches a switch at the wrong level and a heater that forgets between the levels whether it runs."""
+    controller = SimpleController(
+        SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60), SimpleControllerConfig.preset_standard("SimpleController")
+    )
+    stsv, fakes = AllInputsRig.build(controller)
+    published = []
+    for timestep, fill_level in enumerate((0.5, 0.39, 0.5, 0.98, 1.0, 0.5)):
+        controller.i_save_state()
+        controller.i_restore_state()
+        outputs = AllInputsRig.step(controller, stsv, fakes, {SimpleController.StorageFillLevel: fill_level}, timestep=timestep)
+        published.append(outputs[SimpleController.GasHeaterPowerPercent])
+
+    assert published == [0.0, 1.0, 1.0, 1.0, 0.0, 0.0]

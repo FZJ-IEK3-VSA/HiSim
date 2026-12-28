@@ -53,7 +53,7 @@ DEFAULT_CONDITIONED_FLOOR_AREA_IN_M2: float = 121.2
 def default_building_sizing_context() -> SizingContext:
     """The sizing context of a default-building scenario, for tests that size one component.
 
-    A real run gets its context from the building via ``BuildingConfig.sizing_context()``, which
+    In a real run the building contributes this fact through ``BuildingConfig.sizing_facts``, which
     reads the TABULA catalogue; a unit test that only needs one fact states that fact instead,
     so it stays fast and its numbers are visible in the test.
 
@@ -545,8 +545,8 @@ class LocalLpgStandIn:
     """Answers every household the local LoadProfileGenerator would compute with a constant profile of a stated yearly sum.
 
     A test of a setup or a file in ``USE_COMPUTED_PROFILE`` mode installs it so the preparation phase stays fast, offline and
-    writes no cache entry: the profile store's ``results_of`` is replaced, so neither the cache nor the generator is
-    asked. The profile covers 366 days from 1 January 00:00 on the wall clock, as the generator's profile of a year does,
+    writes no cache entry: the household's preparation step gets this class as its producer and keeps nothing on disk, so
+    neither the cache nor the generator is asked. The profile covers 366 days from 1 January 00:00 on the wall clock, as the generator's profile of a year does,
     so the yearly electricity fact of a common year is the stated sum. It reports the two cars of the set ``Bus and two
     30 km/h Cars`` (:attr:`CARS`), which stay at home, so every recorded file that names a car finds it.
 
@@ -563,7 +563,7 @@ class LocalLpgStandIn:
 
     @classmethod
     def install(cls, monkeypatch: Any, consumption_in_kwh_per_year: float) -> List[LpgCalcSpec]:
-        """Replace the profile store's lookup and return the list that collects every calcspec asked for.
+        """Replace the producer of the household's step, take the step off the disk cache, and return the list that collects every calcspec asked for.
 
         Args:
             monkeypatch: pytest's monkeypatch fixture.

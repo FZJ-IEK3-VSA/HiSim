@@ -1,16 +1,7 @@
-"""Unit tests for PR D of ``roadmap/weather_year.md`` (``hisim-weather-year-wps1.4``).
+"""The year of the weather data a run was simulated with, from the weather component to the staged document.
 
-Covers:
-1. ``Weather.declared_weather_years`` on single-year shipped files, yearless sources (DWD TRY, EPW),
-   multi-year files, and missing/unreadable files.
-2. ``adapter.effective_weather_year`` pure logic across frozen ``ComponentEconomicsRecord`` entries and
-   live ``Weather`` components (explicit year, single-year fallback, yearless, multi-year, zero weather
-   components, and multiple agreeing/disagreeing weather components).
-3. ``RunParameters.from_simulation_parameters``, ``ComponentWrapper.economics_record``, and
-   ``bridge.build_evaluation_inputs`` (frozen ``EconomicsInput`` and legacy wrapper paths in parity).
-4. ``economic_inputs.json`` round-trip and backwards compatibility for ``EvaluationInputs.weather_year``.
-5. ``StagedEvaluator`` same-year consistency check and ``StagedDocument`` ``parameters.weather_year``
-   echo (including fallback to ``simulation_year`` when unset and schema validation with ``None``).
+The weather notes the years when it is prepared, ``adapter.effective_weather_year`` reduces those of a run to one,
+``economic_inputs.json`` stores it, and a staged plan compares it between its stages and publishes it.
 """
 
 from __future__ import annotations
@@ -19,218 +10,192 @@ import datetime
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 import pandas as pd
 import pytest
 
+from hisim import log
 from hisim.component_wrapper import ComponentWrapper
+from hisim.components.random_numbers import RandomNumbers, RandomNumbersConfig
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig, WeatherDataSourceEnum
-from hisim.config import ComponentID, DisplayConfig
+from hisim.config import ComponentID
 from hisim.contracts.cost_facts import CostRelevance
-from hisim.contracts.economics_input import ComponentEconomicsRecord, EconomicsInput
-from hisim.contracts.kpi_structure import KpiSource
-from hisim.contracts.port_energies import PortEnergies
-from hisim.contracts.run_record import RunParameters
-from hisim.economics import adapter, bridge, serialization
+from hisim.contracts.economics_input import ComponentEconomicsRecord
+from hisim.contracts.setup_kind import SetupKind
+from hisim.economics import adapter, serialization
 from hisim.economics.evaluator import EvaluationInputs
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import StagedEvaluationError, StagedEvaluator
 from hisim.economics.staged_document import StagedDocument
+from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
+from hisim.simulator import Simulator
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, write_database
+from tests.fake_component_source import NamedComponentSource, plain_component_source
 
 pytestmark = pytest.mark.base
 
 
 def _one_day_params(year: int = 2026, weather_year: Optional[int] = None) -> SimulationParameters:
     """Return one hourly day of ``year`` with an optional explicit ``weather_year``."""
-    return SimulationParameters(
-        datetime.datetime(year, 1, 1),
-        datetime.datetime(year, 1, 2),
-        3600,
-        weather_year=weather_year,
-    )
+    return SimulationParameters(datetime.datetime(year, 1, 1), datetime.datetime(year, 1, 2), 3600, weather_year=weather_year)
 
 
-def _weather_record(name: str, declared_weather_years: Optional[Tuple[int, ...]]) -> ComponentEconomicsRecord:
-    """Build a minimal frozen ``ComponentEconomicsRecord`` carrying ``declared_weather_years``."""
-    return ComponentEconomicsRecord(
-        component_name=name,
-        class_name="Weather" if declared_weather_years is not None else "GenericBoiler",
-        class_module="hisim.components.weather" if declared_weather_years is not None else "hisim.components.generic_boiler",
-        cost_relevance=CostRelevance.FREE_OF_COST,
-        kpi_source=KpiSource.for_component(ComponentID(name=name), DisplayConfig()),
-        declared_weather_years=declared_weather_years,
-    )
-
-
-def _write_year_bearing_csv(path: Path, years: Tuple[int, ...]) -> Path:
-    """Write a minimal DWD_10MIN-layout CSV declaring ``years`` in its ``year`` column."""
-    header = "meta line 1\nmeta line 2\nyear,month,day\n"
-    rows = "".join(f"{year},1,1\n" for year in years)
-    path.write_text(header + rows, encoding="utf-8")
-    return path
-
-
-class TestWeatherDeclaredYears:
-    """``Weather.declared_weather_years`` extracts declared years or returns ``None`` cleanly."""
-
-    def test_single_year_shipped_file_returns_that_year(self) -> None:
-        """Catches a regression where a single-year shipped file (NSRDB_15MIN DE) loses its declared year."""
-        params = _one_day_params(year=2026)
-        config = WeatherConfig.for_location("Weather", LocationEnum.DE, heating_reference_temperature_in_celsius=-12.0)
-        component = Weather(my_simulation_parameters=params, config=config)
-        assert component.declared_weather_years() == frozenset({2019})
-
-    def test_yearless_dwd_try_returns_none(self) -> None:
-        """Catches DWD TRY (a synthetic test reference year with no calendar year) reporting a bogus year."""
-        params = _one_day_params(year=2026)
-        component = Weather(my_simulation_parameters=params, config=WeatherConfig.preset_aachen("Weather"))
-        assert component.declared_weather_years() is None
-
-    def test_yearless_epw_returns_none(self, tmp_path: Path) -> None:
-        """Catches an EPW source (no calendar data year) reporting a year or raising during economics extraction."""
-        epw_file = tmp_path / "station.epw"
-        epw_file.write_text("LOCATION,Test\n", encoding="utf-8")
-        params = _one_day_params(year=2026)
-        config = WeatherConfig.for_data_file("Weather", str(epw_file), WeatherDataSourceEnum.EPW, -10.0)
-        component = Weather(my_simulation_parameters=params, config=config)
-        assert component.declared_weather_years() is None
-
-    def test_multi_year_file_returns_all_declared_years(self, tmp_path: Path) -> None:
-        """Catches a multi-year weather file collapsing to one year instead of returning every declared year."""
-        csv_file = _write_year_bearing_csv(tmp_path / "multi.csv", (2019, 2020))
-        params = _one_day_params(year=2026)
-        config = WeatherConfig.for_data_file("Weather", str(csv_file), WeatherDataSourceEnum.DWD_10MIN, -10.0)
-        component = Weather(my_simulation_parameters=params, config=config)
-        assert component.declared_weather_years() == frozenset({2019, 2020})
-
-    def test_missing_or_unreadable_file_returns_none(self, tmp_path: Path) -> None:
-        """Catches a synthetic or unreadable weather file crashing economics extraction instead of returning None."""
-        params = _one_day_params(year=2026)
-        missing_config = WeatherConfig(
-            component_id=ComponentID(name="Weather"),
-            location="Synthetic",
-            source_path=str(tmp_path / "does_not_exist.csv"),
-            data_source=WeatherDataSourceEnum.DWD_10MIN,
-            heating_reference_temperature_in_celsius=-10.0,
-        )
-        assert Weather(my_simulation_parameters=params, config=missing_config).declared_weather_years() is None
-
-        broken_file = tmp_path / "broken.csv"
-        broken_file.write_text("meta1\nmeta2\nno_year_column\n1\n", encoding="utf-8")
-        broken_config = WeatherConfig.for_data_file("Weather", str(broken_file), WeatherDataSourceEnum.DWD_10MIN, -10.0)
-        assert Weather(my_simulation_parameters=params, config=broken_config).declared_weather_years() is None
-
-
-class TestEffectiveWeatherYear:
-    """Pure resolution tests for ``adapter.effective_weather_year``."""
-
-    @pytest.mark.parametrize(
-        "explicit, records, expected",
-        [
-            (2018, [_weather_record("W", (2019,))], 2018),
-            (2018, [_weather_record("W", (2019, 2020))], 2018),
-            (2018, [_weather_record("W", ())], 2018),
-            (2018, [], 2018),
-            (None, [_weather_record("W", (2019,))], 2019),
-            (None, [_weather_record("Other", None), _weather_record("W", (2019,))], 2019),
-            (None, [_weather_record("W", ())], None),
-            (None, [_weather_record("W", (2019, 2020))], None),
-            (None, [], None),
-            (None, [_weather_record("Other", None)], None),
-            (None, [_weather_record("W1", (2019,)), _weather_record("W2", (2019,))], 2019),
-            (None, [_weather_record("W1", (2019,)), _weather_record("W2", (2021,))], None),
-            (None, [_weather_record("W1", (2019,)), _weather_record("W2", ())], None),
-        ],
-    )
-    def test_frozen_records_resolve_effective_weather_year(
-        self,
-        explicit: Optional[int],
-        records: list[ComponentEconomicsRecord],
-        expected: Optional[int],
-    ) -> None:
-        """Catches any mis-resolution across explicit, single-year, yearless, multi-year, and multi-weather cases."""
-        assert adapter.effective_weather_year(explicit, records) == expected
-
-
-class TestBridgeWeatherYear:
-    """End-to-end ``bridge.build_evaluation_inputs`` weather-year extraction across frozen and legacy paths."""
+class TestTheWeatherNotesItsYears:
+    """``Weather.note_the_weather_year`` records the years that ``get_weather_years`` returns after the run."""
 
     @staticmethod
-    def _extract_both_paths(
-        params: SimulationParameters,
-        wrappers: list[ComponentWrapper],
-    ) -> Tuple[EvaluationInputs, EvaluationInputs]:
-        """Extract ``EvaluationInputs`` via both frozen ``EconomicsInput`` and legacy wrapper paths."""
-        results = pd.DataFrame()
-        frozen_input = EconomicsInput(
-            results=results,
-            outputs=(),
-            components=tuple(wrapper.economics_record([], results) for wrapper in wrappers),
-            run_parameters=RunParameters.from_simulation_parameters(params),
-            port_energies=PortEnergies(),
-        )
-        frozen_eval = bridge.build_evaluation_inputs(frozen_input)
-        legacy_eval = bridge.build_evaluation_inputs(wrappers, [], results, params, port_energies=PortEnergies())
-        return frozen_eval, legacy_eval
+    def _over_file(path: Path, data_source: WeatherDataSourceEnum = WeatherDataSourceEnum.DWD_10MIN) -> Weather:
+        """Return a weather component that reads ``path``, in a run of 2026."""
+        config = WeatherConfig.for_data_file("Weather", str(path), data_source, -10.0)
+        component: Weather = Weather(my_simulation_parameters=_one_day_params(), config=config)
+        return component
 
-    def test_explicit_weather_year_wins_over_calendar_and_file_year(self) -> None:
-        """Catches ``SimulationParameters.weather_year`` being dropped or overwritten by ``simulation_year``."""
-        params = _one_day_params(year=2026, weather_year=2018)
-        assert RunParameters.from_simulation_parameters(params).weather_year == 2018
+    @staticmethod
+    def _file_with_years(path: Path, years: Tuple[object, ...]) -> Path:
+        """Write a file in the ten-minute layout of the German weather service with one row per entry of ``years``."""
+        path.write_text("meta line 1\nmeta line 2\nyear,month,day\n" + "".join(f"{year},1,1\n" for year in years), encoding="utf-8")
+        return path
+
+    @pytest.fixture(name="messages")
+    def fixture_messages(self, monkeypatch: pytest.MonkeyPatch) -> List[str]:
+        """What the test logs at INFO."""
+        messages: List[str] = []
+        monkeypatch.setattr(log, "information", messages.append)
+        return messages
+
+    @pytest.mark.parametrize("weather_year, years", [(None, (2019,)), (2018, (2018,))], ids=["the file's year", "the selected year"])
+    def test_a_file_of_one_year(self, weather_year: Optional[int], years: Tuple[int, ...]) -> None:
+        """Catches the calendar year 2026 or, when a weather year is selected, the file's year being recorded."""
         config = WeatherConfig.for_location("Weather", LocationEnum.DE, heating_reference_temperature_in_celsius=-12.0)
-        wrapper = ComponentWrapper(Weather(my_simulation_parameters=params, config=config), is_cachable=False, connect_automatically=False)
-        frozen_eval, legacy_eval = self._extract_both_paths(params, [wrapper])
-        assert frozen_eval.simulation_year == 2026
-        assert frozen_eval.weather_year == 2018
-        assert legacy_eval.weather_year == 2018
+        component = Weather(my_simulation_parameters=_one_day_params(weather_year=weather_year), config=config)
+        component.note_the_weather_year()
+        assert component.get_weather_years() == years
 
-    def test_single_year_file_fallback_when_weather_year_is_unset(self) -> None:
-        """Catches unset ``weather_year`` failing to fall back to the weather file's single declared year (2019)."""
-        params = _one_day_params(year=2026, weather_year=None)
+    def test_a_test_reference_year_has_none(self, messages: List[str]) -> None:
+        """Catches a test reference year reporting a year, or being taken for a file whose year cannot be read."""
+        component = Weather(my_simulation_parameters=_one_day_params(), config=WeatherConfig.preset_aachen("Weather"))
+        component.note_the_weather_year()
+        assert component.get_weather_years() == ()
+        assert not messages
+
+    def test_an_epw_file_has_none(self, tmp_path: Path, messages: List[str]) -> None:
+        """Catches an EPW file being read for a year: that attempt would log that its year is not readable."""
+        path = tmp_path / "station.epw"
+        path.write_text("LOCATION,Test\n", encoding="utf-8")
+        component = self._over_file(path, WeatherDataSourceEnum.EPW)
+        component.note_the_weather_year()
+        assert component.get_weather_years() == ()
+        assert not messages
+
+    def test_several_years_are_sorted(self, tmp_path: Path) -> None:
+        """Catches the years coming in the order of the rows or of a set."""
+        component = self._over_file(self._file_with_years(tmp_path / "years.csv", (2021, 2016, 2019)))
+        component.note_the_weather_year()
+        assert component.get_weather_years() == (2016, 2019, 2021)
+
+    @pytest.mark.parametrize("year", ["inf", "unknown"])
+    def test_an_unreadable_year_is_unknown_and_logged(self, tmp_path: Path, messages: List[str], year: str) -> None:
+        """Catches a year column without a usable year ending the run, or passing without a word."""
+        component = self._over_file(self._file_with_years(tmp_path / "broken.csv", (year,)))
+        component.note_the_weather_year()
+        assert component.get_weather_years() == ()
+        assert len(messages) == 1 and "no readable year" in messages[0]
+
+    def test_a_missing_file_is_an_error(self, tmp_path: Path) -> None:
+        """Catches a file that is not there being recorded as weather without a year."""
+        path = self._file_with_years(tmp_path / "gone.csv", (2019,))
+        component = self._over_file(path)
+        path.unlink()
+        with pytest.raises(FileNotFoundError):
+            component.note_the_weather_year()
+
+    def test_the_years_are_those_of_the_preparation(self, tmp_path: Path) -> None:
+        """Catches the file being opened again after the run, when it may hold another year or be gone."""
+        path = self._file_with_years(tmp_path / "weather.csv", (2019,))
+        component = self._over_file(path)
+        component.note_the_weather_year()
+        path.unlink()
+        assert component.get_weather_years() == (2019,)
+
+
+class _LiveComponent(NamedComponentSource):
+    """A stand-in for a live component that gives the run the weather of ``weather_years``."""
+
+    def __init__(self, component_name: str, weather_years: Optional[Tuple[int, ...]]) -> None:
+        """Name the component and its years."""
+        self.component_name = component_name
+        self.weather_years = weather_years
+
+    def get_weather_years(self) -> Optional[Tuple[int, ...]]:  # type: ignore[override]
+        """Return the years."""
+        return self.weather_years
+
+
+class TestTheYearOfARun:
+    """``adapter.effective_weather_year`` and the way from a simulation to ``economic_inputs.json``."""
+
+    @pytest.mark.parametrize(
+        "years_by_component, expected, warns",
+        [
+            pytest.param([(2019,)], 2019, False, id="one year"),
+            pytest.param([None, (2019,), None], 2019, False, id="one year beside other components"),
+            pytest.param([()], None, False, id="weather without a year"),
+            pytest.param([(2019, 2020)], None, False, id="several years"),
+            pytest.param([], None, False, id="no component"),
+            pytest.param([None], None, False, id="no weather"),
+            pytest.param([(2019,), (2019,)], 2019, False, id="two weathers that agree"),
+            pytest.param([(2019,), (2021,)], None, True, id="two weathers that disagree"),
+            pytest.param([(2019,), ()], None, True, id="one of two weathers without a year"),
+        ],
+    )
+    def test_the_years_of_the_components_give_one(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        years_by_component: List[Optional[Tuple[int, ...]]],
+        expected: Optional[int],
+        warns: bool,
+    ) -> None:
+        """Catches a wrong year, a disagreement nobody is told of, and frozen records read differently from components."""
+        warnings: List[str] = []
+        monkeypatch.setattr(log, "warning", warnings.append)
+        records = [
+            ComponentEconomicsRecord(
+                component_name=f"C{index}",
+                class_name="C",
+                class_module="tests",
+                cost_relevance=CostRelevance.FREE_OF_COST,
+                kpi_source=plain_component_source(f"C{index}"),
+                weather_years=years,
+            )
+            for index, years in enumerate(years_by_component)
+        ]
+        live = [_LiveComponent(f"C{index}", years) for index, years in enumerate(years_by_component)]
+        assert adapter.effective_weather_year(records) == expected
+        assert adapter.effective_weather_year(live) == expected
+        assert len(warnings) == (2 if warns else 0)
+
+    def test_a_component_without_weather_names_no_years(self) -> None:
+        """Catches the default for other components being the empty tuple, which means weather without a year."""
+        config = RandomNumbersConfig(component_id=ComponentID(name="Random"), minimum=1.0, maximum=2.0, seed=1)
+        component = RandomNumbers(my_simulation_parameters=_one_day_params(), config=config)
+        record = ComponentWrapper(component, is_cachable=False, connect_automatically=False).economics_record([], pd.DataFrame())
+        assert record.weather_years is None
+
+    def test_a_simulation_writes_the_year_of_its_weather(self, tmp_path: Path) -> None:
+        """Catches the year getting lost anywhere between the weather's preparation and ``economic_inputs.json``."""
+        params = _one_day_params()
+        params.result_directory = str(tmp_path / "run")
+        params.post_processing_options = [PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS]
+        simulator = Simulator(module_directory=str(tmp_path), module_filename="weather_year", my_simulation_parameters=params)
+        simulator.declare_setup_kind(SetupKind.DEMO)
         config = WeatherConfig.for_location("Weather", LocationEnum.DE, heating_reference_temperature_in_celsius=-12.0)
-        wrapper = ComponentWrapper(Weather(my_simulation_parameters=params, config=config), is_cachable=False, connect_automatically=False)
-        record = wrapper.economics_record([], pd.DataFrame())
-        assert record.declared_weather_years == (2019,)
-        frozen_eval, legacy_eval = self._extract_both_paths(params, [wrapper])
-        assert frozen_eval.simulation_year == 2026
-        assert frozen_eval.weather_year == 2019
-        assert legacy_eval.weather_year == 2019
-
-    def test_yearless_dwd_try_yields_none_when_weather_year_is_unset(self) -> None:
-        """Catches yearless DWD TRY weather populating ``weather_year`` with the calendar year instead of ``None``."""
-        params = _one_day_params(year=2026, weather_year=None)
-        wrapper = ComponentWrapper(
-            Weather(my_simulation_parameters=params, config=WeatherConfig.preset_aachen("Weather")),
-            is_cachable=False,
-            connect_automatically=False,
-        )
-        record = wrapper.economics_record([], pd.DataFrame())
-        assert record.declared_weather_years == ()
-        frozen_eval, legacy_eval = self._extract_both_paths(params, [wrapper])
-        assert frozen_eval.weather_year is None
-        assert legacy_eval.weather_year is None
-
-    def test_multi_year_file_yields_none_without_explicit_weather_year(self, tmp_path: Path) -> None:
-        """Catches a multi-year weather file without ``weather_year`` guessing a single year instead of ``None``."""
-        csv_file = _write_year_bearing_csv(tmp_path / "two_years.csv", (2019, 2020))
-        params = _one_day_params(year=2026, weather_year=None)
-        config = WeatherConfig.for_data_file("Weather", str(csv_file), WeatherDataSourceEnum.DWD_10MIN, -10.0)
-        wrapper = ComponentWrapper(Weather(my_simulation_parameters=params, config=config), is_cachable=False, connect_automatically=False)
-        record = wrapper.economics_record([], pd.DataFrame())
-        assert record.declared_weather_years == (2019, 2020)
-        frozen_eval, legacy_eval = self._extract_both_paths(params, [wrapper])
-        assert frozen_eval.weather_year is None
-        assert legacy_eval.weather_year is None
-
-    def test_zero_weather_components_yields_none_without_explicit_weather_year(self) -> None:
-        """Catches a synthetic run without any ``Weather`` component failing or inventing a ``weather_year``."""
-        params = _one_day_params(year=2026, weather_year=None)
-        frozen_eval, legacy_eval = self._extract_both_paths(params, [])
-        assert frozen_eval.weather_year is None
-        assert legacy_eval.weather_year is None
+        simulator.prepare_series([config])
+        simulator.add_component(Weather(my_simulation_parameters=params, config=config))
+        simulator.run_all_timesteps()
+        inputs = serialization.read_inputs(params.result_directory)
+        assert (inputs.simulation_year, inputs.weather_year) == (2026, 2019)
 
 
 class TestSerializationRoundTrip:
@@ -277,12 +242,12 @@ class TestSerializationRoundTrip:
 
 
 class TestStagedWeatherYear:
-    """Staged consistency check and ``StagedDocument`` echo for ``weather_year``."""
+    """The stages of a plan are compared by their weather year, and the document publishes it."""
 
     @staticmethod
-    def _parameters() -> EconomicParameters:
-        """Return synthetic staged economic parameters matching ``SyntheticPlan``."""
-        return EconomicParameters(
+    def _evaluate_and_write(tmp_path: Path, weather_years: Tuple[Optional[int], Optional[int]]) -> dict:
+        """Price a plan of two stages with the given weather years and return its document."""
+        parameters = EconomicParameters(
             observation_period_in_years=SyntheticPlan.HORIZON,
             interest_rate=SyntheticPlan.INTEREST_RATE,
             country=SyntheticPlan.COUNTRY,
@@ -290,71 +255,25 @@ class TestStagedWeatherYear:
             co2_price_scenario="none",
             apply_subsidies=False,
         )
-
-    def test_staged_evaluator_accepts_matching_weather_year_and_document_echoes_it(self, tmp_path: Path) -> None:
-        """Catches ``StagedDocument`` echoing ``simulation_year`` (2026) instead of the stages' real ``weather_year`` (2019)."""
-        database = write_database(str(tmp_path / "db"))
-        parameters = self._parameters()
-        perspective = brownfield_perspective()
-        base = baseline_stage()
-        env = envelope_stage(0)
         stages = [
-            replace(base, inputs=replace(base.inputs, simulation_year=2026, weather_year=2019)),
-            replace(env, inputs=replace(env.inputs, simulation_year=2026, weather_year=2019)),
+            replace(stage, inputs=replace(stage.inputs, weather_year=weather_year))
+            for stage, weather_year in zip((baseline_stage(), envelope_stage(0)), weather_years, strict=True)
         ]
-        result = StagedEvaluator(database).evaluate(stages, parameters, perspective)
-        document = StagedDocument(result, parameters, perspective).write(tmp_path / "staged_2019.json")
-        assert document["parameters"]["weather_year"] == 2019
-
-    def test_staged_evaluator_accepts_matching_none_weather_year_and_document_falls_back_to_simulation_year(
-        self, tmp_path: Path
-    ) -> None:
-        """Catches yearless/legacy stages (``weather_year=None``) failing validation or changing existing fallback output."""
-        database = write_database(str(tmp_path / "db"))
-        parameters = self._parameters()
         perspective = brownfield_perspective()
-        base = baseline_stage()
-        env = envelope_stage(0)
-        assert base.inputs.weather_year is None and env.inputs.weather_year is None
-        result = StagedEvaluator(database).evaluate([base, env], parameters, perspective)
-        document = StagedDocument(result, parameters, perspective).write(tmp_path / "staged_unset.json")
-        assert document["parameters"]["weather_year"] == SyntheticPlan.YEAR
+        result = StagedEvaluator(write_database(str(tmp_path / "db"))).evaluate(stages, parameters, perspective)
+        return StagedDocument(result, parameters, perspective).write(tmp_path / "staged.json")
 
-    def test_staged_document_schema_accepts_none_when_both_weather_and_simulation_year_are_none(
-        self, tmp_path: Path
-    ) -> None:
-        """Catches schema or document-builder failure when neither ``weather_year`` nor ``simulation_year`` is set."""
-        database = write_database(str(tmp_path / "db"))
-        parameters = self._parameters()
-        perspective = brownfield_perspective()
-        result = StagedEvaluator(database).evaluate([baseline_stage(), envelope_stage(0)], parameters, perspective)
-        result_without_year = replace(result, plan=replace(result.plan, simulation_year=None))
-        document = StagedDocument(result_without_year, parameters, perspective).write(tmp_path / "staged_null.json")
-        assert document["parameters"]["weather_year"] is None
+    def test_stages_of_the_same_year_are_accepted(self, tmp_path: Path) -> None:
+        """Catches equal years being refused; each stage has its own ``int``, as when two files are read."""
+        document = self._evaluate_and_write(tmp_path, (int("2018"), int("2018")))
+        assert document["parameters"]["weather_year"] == 2018
 
-    @pytest.mark.parametrize(
-        "stage0_weather_year, stage1_weather_year",
-        [
-            (2019, 2021),
-            (2019, None),
-            (None, 2019),
-        ],
-    )
-    def test_staged_evaluator_refuses_differing_weather_year_across_stages(
-        self,
-        tmp_path: Path,
-        stage0_weather_year: Optional[int],
-        stage1_weather_year: Optional[int],
-    ) -> None:
-        """Catches stages simulated under different weather years slipping into one staged plan."""
-        database = write_database(str(tmp_path / "db"))
-        parameters = self._parameters()
-        perspective = brownfield_perspective()
-        base = baseline_stage()
-        env = envelope_stage(0)
-        stages = [
-            replace(base, inputs=replace(base.inputs, simulation_year=2026, weather_year=stage0_weather_year)),
-            replace(env, inputs=replace(env.inputs, simulation_year=2026, weather_year=stage1_weather_year)),
-        ]
-        with pytest.raises(StagedEvaluationError, match="weather_year"):
-            StagedEvaluator(database).evaluate(stages, parameters, perspective)
+    def test_stages_of_unknown_years_are_accepted_and_published_as_null(self, tmp_path: Path) -> None:
+        """Catches the simulated calendar year being published as the year of the weather."""
+        assert self._evaluate_and_write(tmp_path, (None, None))["parameters"]["weather_year"] is None
+
+    @pytest.mark.parametrize("weather_years", [(2019, 2021), (2019, None), (None, 2019)], ids=["two years", "second unknown", "first unknown"])
+    def test_stages_of_different_years_are_refused(self, tmp_path: Path, weather_years: Tuple[Optional[int], Optional[int]]) -> None:
+        """Catches stages with different weather, or with a known and an unknown one, being priced as one plan."""
+        with pytest.raises(StagedEvaluationError, match=r"stages\[1\].* has weather_year"):
+            self._evaluate_and_write(tmp_path, weather_years)

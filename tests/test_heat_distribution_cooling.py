@@ -34,7 +34,7 @@ def test_en442_cooling_delivery_is_size_limited_and_smooth_to_zero() -> None:
     law = EmitterLaw(
         emitter_design_load_in_watt=8500.0,
         emitter_design=EmitterDesign.at(
-            lt.HeatDistributionSystemType.FLOORHEATING,
+            heat_distribution_system_type=lt.HeatDistributionSystemType.FLOORHEATING,
             maximal_supply_temperature_in_celsius=35.0,
             maximal_return_temperature_in_celsius=28.0,
         ),

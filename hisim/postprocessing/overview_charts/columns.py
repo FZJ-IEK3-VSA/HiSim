@@ -18,6 +18,7 @@ import pandas as pd
 
 from hisim import loadtypes as lt, log
 from hisim.contracts.energy_ports import EnergyPort
+from hisim.contracts.kpi_structure import KpiHelperClass
 
 
 @dataclass(frozen=True)
@@ -270,6 +271,11 @@ def sum_series(
     return sum_of_present(*(convert_power_to_kw(df[col], col) if power_to_kw else numeric_series(df[col]) for col in cols))
 
 
+def powers_in_watt(df: pd.DataFrame, columns: Sequence[str]) -> pd.DataFrame:
+    """Return power columns side by side, each converted from the unit in its header into W."""
+    return pd.DataFrame({column: convert_power_to_kw(df[column], column) * 1000.0 for column in columns}, index=df.index)
+
+
 def grid_power_in_kw(df: pd.DataFrame, power_field_name: str, energy_field_name: str, timestep_in_hours: float) -> Optional[pd.Series]:
     """Return one direction of the meters' exchange with the grid in kW, or None if no meter publishes it.
 
@@ -314,8 +320,9 @@ def get_signed_net_grid_in_kw(df: pd.DataFrame, timestep_in_hours: float) -> Opt
 
 
 def get_pv_output_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
-    """Return total PV AC electrical power in kW summed across all PV arrays."""
-    return sum_series(df, field_names=("ElectricityOutput",), component_hints=("pv", "photovoltaic"), load_types=("Electricity",), power_to_kw=True)
+    """Return the AC power all PV arrays generate, in kW, or None without one; what an inverter draws at night is no generation, as in the KPIs."""
+    columns = find_columns(df, field_names=("ElectricityOutput",), component_hints=("pv", "photovoltaic"), load_types=("Electricity",))
+    return KpiHelperClass.generated_power_in_watt(powers_in_watt(df, columns)) / 1000.0 if columns else None
 
 
 def get_household_elec_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
@@ -339,21 +346,46 @@ def get_house_load_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
     return consumption if consumption is None or charging is None else consumption - charging
 
 
-def get_battery_charging_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
-    """Return the power that charges the house's battery, in kW, without what the battery draws while it idles.
+def house_batteries(df: pd.DataFrame) -> Tuple[str, ...]:
+    """Return the names of the house's batteries: the components that publish a "ChargingPower" of electricity.
 
-    The battery publishes both in one output. Example: 10 W while it idles give 0 kW, 2000 W of charging give 2 kW.
+    The battery of a car publishes the increase of its stored energy as well, but no "ChargingPower".
     """
-    charging = sum_series(df, field_names=("ChargingPower",), load_types=("Electricity",), power_to_kw=True)
-    idle = sum_series(df, field_names=("StandbyPowerInWatt",), load_types=("Electricity",), power_to_kw=True)
-    return charging if charging is None or idle is None else charging - idle
+    columns = find_columns(df, field_names=("ChargingPower",), load_types=("Electricity",))
+    return tuple(parse_column_name(column).component_name for column in columns)
+
+
+def get_battery_powers_in_kw(df: pd.DataFrame) -> Optional[Tuple[pd.Series, pd.Series]]:
+    """Return the power that charges the house's batteries and the power they give back, in kW and at least 0, or None without one.
+
+    What a battery draws while it idles is a part of its "ChargingPower" and left out, by the rule of the KPIs
+    (:meth:`KpiHelperClass.battery_charging_and_discharging_power_in_watt`). Example: 10 W while it idles give 0 kW, 2000 W
+    of charging give 2 kW.
+
+    Raises:
+        ValueError: If a battery draws more while it idles than it takes, or if a value is missing.
+    """
+    batteries = house_batteries(df)
+    if not batteries:
+        return None
+    # The battery publishes its discharging as a negative power, so the two columns hold the signs of the one AC power.
+    signed = powers_in_watt(df, find_columns(df, field_names=("ChargingPower", "DischargingPower"), component_names=batteries))
+    standby = powers_in_watt(df, find_columns(df, field_names=("StandbyPowerInWatt",), component_names=batteries))
+    charging, discharging = KpiHelperClass.battery_charging_and_discharging_power_in_watt(signed, standby.sum(axis=1, skipna=False))
+    return charging / 1000.0, discharging / 1000.0
+
+
+def get_battery_charging_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
+    """Return the power that charges the house's batteries, in kW, without what they draw while they idle, or None without one."""
+    powers = get_battery_powers_in_kw(df)
+    return None if powers is None else powers[0]
 
 
 def get_battery_loss_in_kw(df: pd.DataFrame, timestep_in_hours: float) -> Optional[pd.Series]:
-    """Return what the house's battery loses while it charges and discharges, in kW, or None without a battery.
+    """Return what the house's batteries lose while they charge and discharge, in kW, or None without a battery.
 
-    It is the charging minus the discharging minus the increase of the stored energy, without what the battery draws
-    while it idles. Example: 2 kWh into the battery, of which 1.9 kWh are stored, are a loss of 0.1 kWh.
+    It is the rule of the KPI "Battery losses" (:meth:`KpiHelperClass.compute_storage_losses_in_kilowatt_hour`), applied to
+    each step. Example: 2 kWh into the battery, of which 1.9 kWh are stored, are a loss of 0.1 kWh.
 
     Args:
         df: The results.
@@ -365,17 +397,22 @@ def get_battery_loss_in_kw(df: pd.DataFrame, timestep_in_hours: float) -> Option
     Raises:
         ValueError: If a battery does not publish its discharging or the increase of its stored energy.
     """
-    charging = get_battery_charging_in_kw(df)
-    if charging is None:
+    powers = get_battery_powers_in_kw(df)
+    if powers is None:
         return None
-    # A car's battery publishes the increase of its stored energy as well, but no "ChargingPower".
-    batteries = tuple(parse_column_name(column).component_name for column in find_columns(df, field_names=("ChargingPower",), load_types=("Electricity",)))
-    discharging = sum_series(df, field_names=("DischargingPower",), component_names=batteries, power_to_kw=True)
-    stored_in_watt_hour = sum_series(df, field_names=("StoredEnergyIncreaseInWattHour",), component_names=batteries, units=("Wh",))
-    if discharging is None or stored_in_watt_hour is None:
-        raise ValueError(f"The battery {', '.join(batteries)} publishes no DischargingPower or no StoredEnergyIncreaseInWattHour.")
-    # The battery publishes its discharging as a negative power.
-    return charging + discharging - stored_in_watt_hour / 1000.0 / timestep_in_hours
+    batteries = house_batteries(df)
+    stored_columns = find_columns(df, field_names=("StoredEnergyIncreaseInWattHour",), component_names=batteries, units=("Wh",))
+    for columns in (find_columns(df, field_names=("DischargingPower",), component_names=batteries), stored_columns):
+        silent = sorted(set(batteries) - {parse_column_name(column).component_name for column in columns})
+        if silent:
+            raise ValueError(f"The battery {', '.join(silent)} publishes no DischargingPower or no StoredEnergyIncreaseInWattHour.")
+    charging_in_kw, discharging_in_kw = powers
+    loss_in_kwh = KpiHelperClass.compute_storage_losses_in_kilowatt_hour(
+        charged_energy_in_kilowatt_hour=charging_in_kw * timestep_in_hours,
+        discharged_energy_in_kilowatt_hour=discharging_in_kw * timestep_in_hours,
+        stored_energy_increase_in_kilowatt_hour=df[stored_columns].apply(numeric_series).sum(axis=1, skipna=False) / 1000.0,
+    )
+    return loss_in_kwh / timestep_in_hours
 
 
 def get_battery_soc_in_percent(df: pd.DataFrame) -> Optional[pd.Series]:
@@ -388,8 +425,7 @@ def get_battery_soc_in_percent(df: pd.DataFrame) -> Optional[pd.Series]:
     Raises:
         ValueError: If the state of charge has another unit.
     """
-    charging = find_columns(df, field_names=("ChargingPower",), load_types=("Electricity",))
-    batteries: Tuple[str, ...] = tuple(parse_column_name(column).component_name for column in charging)
+    batteries = house_batteries(df)
     soc = first_series(df, field_names=("StateOfCharge",), component_names=batteries) if batteries else None
     if soc is None:
         return None

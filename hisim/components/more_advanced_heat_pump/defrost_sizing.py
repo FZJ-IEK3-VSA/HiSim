@@ -11,7 +11,7 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPum
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, PartLoadRating
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopCalibration
-from hisim.config import Size, SizingLaw, law
+from hisim.config import ConfigurationRefusedError, OwnFields, Size, SizingLaw, law
 
 
 class DefrostSizing:
@@ -56,7 +56,8 @@ class DefrostSizing:
 
         Raises:
             ValueError: If the group is not 1 to 6, or, for an air/water machine, if the temperatures are no design
-                point or its COP cannot be calibrated to the stated SCOPs (:meth:`ScopCalibration.of`).
+                point, or if a stated SCOP is out of range or its COP cannot be calibrated to it
+                (:meth:`ScopCalibration.of`).
         """
         if CarnotEfficiencyCop.source_type_of(group_id) is not HeatSourceType.AIR:
             return 1.0
@@ -78,18 +79,34 @@ class DefrostSizing:
             cop_calibration_factor=calibration.factor(outlet_temperature_in_celsius=flow_temperature_in_celsius),
         )
 
+    @classmethod
+    def rated_power_in_watt(cls, *, heating_load_in_watt: float, own: OwnFields) -> float:
+        """Return the rated thermal power of a machine: the heating load times its :meth:`margin`, in W.
+
+        Args:
+            heating_load_in_watt: The heating load of the building, in W.
+            own: The fields of the machine's configuration.
+
+        Raises:
+            ConfigurationRefusedError: If the stated W55 SCOP exceeds the W35 one, naming the component.
+        """
+        try:
+            margin = cls.margin(
+                group_id=own.value_of("group_id"),
+                compressor_control=CompressorControl(own.value_of("compressor_control")),
+                heating_reference_temperature_in_celsius=float(own.value_of("heating_reference_temperature_in_celsius")),
+                flow_temperature_in_celsius=float(own.value_of("flow_temperature_in_celsius")),
+                standardized_scop_en14825_w35=own.value_of("standardized_scop_en14825_w35"),
+                standardized_scop_en14825_w55=own.value_of("standardized_scop_en14825_w55"),
+            )
+        except ConfigurationRefusedError as error:
+            raise ConfigurationRefusedError(f"{own.value_of('component_id').name}: {error}") from error
+        return heating_load_in_watt * margin
+
     #: Sizing law of the rated thermal power: the building's heating load times :meth:`margin`, so the machine still
     #: covers the load while it defrosts.
     THERMAL_OUTPUT_POWER_LAW: ClassVar[SizingLaw] = law(
-        lambda ctx, own: float(ctx.one("heating_load_in_watt"))
-        * DefrostSizing.margin(
-            group_id=own.value_of("group_id"),
-            compressor_control=CompressorControl(own.value_of("compressor_control")),
-            heating_reference_temperature_in_celsius=float(own.value_of("heating_reference_temperature_in_celsius")),
-            flow_temperature_in_celsius=float(own.value_of("flow_temperature_in_celsius")),
-            standardized_scop_en14825_w35=own.value_of("standardized_scop_en14825_w35"),
-            standardized_scop_en14825_w55=own.value_of("standardized_scop_en14825_w55"),
-        ),
+        lambda ctx, own: DefrostSizing.rated_power_in_watt(heating_load_in_watt=float(ctx.one("heating_load_in_watt")), own=own),
         reads=(Size.HEATING_LOAD_IN_WATT,),
         fields=(
             "group_id",

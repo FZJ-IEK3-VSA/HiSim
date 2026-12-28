@@ -879,6 +879,7 @@ class ElectricHeatingController(L1ControllerComponent):
         self.diverter_valve = DiverterValve(
             dhw_set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
             hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
+            with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
             parallel_space_heating_and_dhw_option=self.config.parallel_space_heating_and_dhw_option,
         )
         # the supply temperature a hot-water charge aims at: the warm-water aim plus the hysteresis
@@ -964,9 +965,7 @@ class ElectricHeatingController(L1ControllerComponent):
         self.controller_mode = self.diverter_valve.determine_operating_mode(
             current_controller_mode=self.previous_controller_mode,
             space_heating_requested=is_heating_season,  # no water circuit whose temperature could end the request
-            dhw_storage_temperature_in_celsius=(
-                dhw_current_temperature_deg_c if self.config.with_domestic_hot_water_preparation else None
-            ),
+            dhw_storage_temperature_in_celsius=dhw_current_temperature_deg_c,
         )
 
         if self.controller_mode == HeatingMode.SPACE_HEATING:

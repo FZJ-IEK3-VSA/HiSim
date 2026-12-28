@@ -18,6 +18,7 @@ from typing import Any, Final, Iterator, List, Mapping, Optional, Sequence, Tupl
 import matplotlib
 import numpy as np
 import pandas as pd
+from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
@@ -26,6 +27,7 @@ from hisim.contracts.chartbase import SavedChartResolution
 from hisim.contracts.cost_overview import CostOverview
 from hisim.contracts.run_record import ComponentRunRecord
 from hisim.loadtypes import StatisticRole
+from hisim.postprocessing.energy_balance.check import ComponentBalance
 from hisim.postprocessing.overview_charts.columns import (
     HeatPumpSeries,
     ParsedColumn,
@@ -74,6 +76,7 @@ __all__ = [
     "OverviewPackResult",
     "ParsedColumn",
     "ThermalGeneratorSeries",
+    "add_legend_beside",
     "convert_energy_to_kwh",
     "convert_power_to_kw",
     "create_figure",
@@ -181,6 +184,7 @@ class OverviewChartContext:
         metadata: Values of the run that no result column holds, by name; ``design_supply_temp_in_celsius`` is the
             design supply temperature of the emitters, ``rated_heating_power_in_kw`` the rated heat output of the heat
             pumps. A name is absent where the run does not tell the value.
+        balances: The energy balance of every component that declares energy ports; empty where nobody calculated them.
     """
 
     results: pd.DataFrame
@@ -189,6 +193,7 @@ class OverviewChartContext:
     dpi: int = DEFAULT_DPI
     costs: Optional[CostOverview] = None
     metadata: Mapping[str, Any] = field(default_factory=lambda: _EMPTY_MAPPING)
+    balances: Tuple[ComponentBalance, ...] = ()
 
     def __post_init__(self) -> None:
         """Refuse results without regular times, formats Matplotlib cannot write and values that are no numbers.
@@ -276,6 +281,20 @@ def create_figure(figsize: Tuple[float, float], *, constrained_layout: bool = Tr
     fig = Figure(figsize=figsize, layout="constrained" if constrained_layout else None)
     FigureCanvasAgg(fig)
     return fig
+
+
+def add_legend_beside(ax: Axes, sources: Sequence[Axes]) -> None:
+    """Put one legend to the right of a panel that names what is labelled on several axes, such as the two of a twin axis.
+
+    Args:
+        ax: The axes of the panel that get the legend.
+        sources: The axes whose labels it names, in this order; without any label there is no legend.
+    """
+    entries = [source.get_legend_handles_labels() for source in sources]
+    handles = [handle for of_source, _ in entries for handle in of_source]
+    labels = [label for _, of_source in entries for label in of_source]
+    if handles:
+        ax.legend(handles, labels, loc="upper left", bbox_to_anchor=(1.05, 1.0), borderaxespad=0.0, fontsize=8.5)
 
 
 def save_figure(

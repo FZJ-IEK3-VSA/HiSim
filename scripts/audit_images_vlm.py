@@ -37,12 +37,14 @@ from hisim.components.advanced_battery_bslib import Battery  # noqa: E402
 from hisim.components.building import Building  # noqa: E402
 from hisim.components.electricity_meter import ElectricityMeter  # noqa: E402
 from hisim.components.heat_distribution_system import HeatDistribution  # noqa: E402
+from hisim.components.heating_curve import HeatingCurveController  # noqa: E402
 from hisim.components.lpg_household import LpgHousehold  # noqa: E402
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib  # noqa: E402
+from hisim.components.room_thermostat import RoomThermostat  # noqa: E402
 from hisim.components.simple_water_storage import SimpleDHWStorage  # noqa: E402
 from hisim.components.weather import Weather  # noqa: E402
+from hisim.economics.cost_overview import cost_overview_of  # noqa: E402
 from hisim.economics.exports import ExportFileNames  # noqa: E402
-from hisim.economics.perspectives import headline_perspective_id  # noqa: E402
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult  # noqa: E402
 from hisim.economics.serialization import read_results  # noqa: E402
 from hisim.economics.timeline import CostCategory  # noqa: E402
@@ -50,6 +52,7 @@ from hisim.economics.views import monthly_burden_series  # noqa: E402
 from hisim.postprocessing.energy_balance.figure.graph import GraphBuilder  # noqa: E402
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs  # noqa: E402
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics  # noqa: E402
+from hisim.postprocessing.overview_charts.columns import ThermalGeneratorSeries  # noqa: E402
 from hisim.postprocessing.overview_charts.econ_waterfall import CHART_STEM as COST_CHART_STEM  # noqa: E402
 from scripts.chat_client import ChatClientError, ChatSettings, chat_payload, content_hash, read_verdicts, request_answer, strip_code_fence, write_verdicts  # noqa: E402
 from scripts.plausibility_audit_lib.checks_p0 import ConsistencyChecks, is_cooling_enabled  # noqa: E402
@@ -269,11 +272,15 @@ class GroundTruth:
     )
     #: The outputs behind the charts of the whole system.
     OVERVIEW_OUTPUTS: ClassVar[Tuple[str, ...]] = (
-        Building.TemperatureIndoorAir, Weather.TemperatureOutside,
+        Building.TemperatureIndoorAir, Building.TemperatureInternalSurface, Building.SetHeatingTemperatureOfStepInCelsius, RoomThermostat.SetHeatingTemperatureInCelsius,
+        Weather.TemperatureOutside, HeatingCurveController.HeatingSeason,
         MoreAdvancedHeatPumpHPLib.COP, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerTotal,
         MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW,
-        MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt,
-        HeatDistribution.EffectiveSupplyTemperatureInCelsius, HeatDistribution.WaterTemperatureOutput,
+        MoreAdvancedHeatPumpHPLib.ThermalPowerDrawnForCooling,
+        MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt, MoreAdvancedHeatPumpHPLib.DefrostTimeInSeconds,
+        *ThermalGeneratorSeries.SPACE_HEATING_OUTPUTS, *ThermalGeneratorSeries.HOT_WATER_OUTPUTS,
+        *ThermalGeneratorSeries.UNDIVIDED_OUTPUTS, *ThermalGeneratorSeries.SIMPLE_HEAT_PUMP_OUTPUTS,
+        HeatDistribution.EffectiveSupplyTemperatureInCelsius, HeatDistribution.WaterTemperatureOutput, HeatDistribution.HeatDrawnForCoolingInWatt,
         SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius, SimpleDHWStorage.ThermalEnergyUnmetDHWInWattHour, Battery.StateOfCharge,
         ElectricityMeter.ElectricityFromGridInWatt, ElectricityMeter.ElectricityToGridInWatt, LpgHousehold.WaterConsumption,
     )
@@ -366,18 +373,31 @@ class GroundTruth:
 
         A perspective is one way to count the costs, ``operating`` for instance, and the last part of the file name. A
         chart of all perspectives gets the parts of the first, which the cost audit is made for. The overview chart of the
-        costs draws the headline perspective and does not name it in its file name.
+        costs draws the headline perspective without naming it in its file name, and sums the categories to bars, so its bars
+        and devices are there as well.
         """
         results = {} if self._costs is None else self._costs.results
-        if not results:
+        if self._costs is None or not results:
             return {"perspectives": {}}
         stem = PurePosixPath(image).stem
-        if stem == COST_CHART_STEM:
-            drawn: Optional[str] = headline_perspective_id(results)
+        overview = cost_overview_of(self._costs) if stem == COST_CHART_STEM else None
+        drawn: Optional[str]
+        chart: Dict[str, Any] = {}
+        if overview is not None:
+            total = overview.npv_in_euro
+            drawn = overview.perspective
+            chart = {
+                "bars_in_euro": {part.name: self.rounded(part.npv_in_euro) for part in overview.parts},
+                "range_of_the_total_in_euro": [self.rounded(total.minimum), self.rounded(total.maximum)],
+                "investment_and_further_costs_of_the_devices_in_euro": {
+                    device.name: [self.rounded(device.investment_npv_in_euro), self.rounded(device.further_npv_in_euro)] for device in overview.devices
+                },
+            }
         else:
             drawn = max((perspective for perspective in results if stem.endswith(f"_{perspective}")), key=len, default=None)
         detailed = drawn or next(iter(results))
         return {
+            **chart,
             "drawn_perspective": drawn,
             "perspectives": {perspective: self._cost_totals(result) for perspective, result in results.items()},
             "perspective_of_the_parts": detailed,

@@ -601,10 +601,11 @@ row is struck from the table, which keeps the question and the option chosen nex
   (`electrolyzer_type`, `nom_load`, `max_load`). A missing table file is not caught; the `FileNotFoundError`
   carries the path. **Field check**: all nine variants carry all six fields the two controllers read, so nothing
   had to be invented; five of them (`KumaTecPEM40100`, `McPhy - McLyzer 3200`, `NEL - MC250`, `NEL - MC500`,
-  `SunfireHYLINKSOEC`) write `standby_load` as `null`, which the readers passed through before and still do --
-  only presence is checked, because `.get` never defaulted a written `null` either. Result-neutral: the live
-  setup `electrolyzer_with_renewables` builds `HTecME450` through two of the readers and its recorded twin is
-  unchanged. Tested in `tests/test_electrolyzer_manufacturer_table.py`.
+  `SunfireHYLINKSOEC`) write `standby_load` as `null`, which the readers pass on: only presence is checked,
+  because `.get` never defaulted a written `null` either (the L1 controller's configuration refuses such a row
+  since 2026-12-28, as the controller holds the machine at that load). Result-neutral at the time: the live
+  setup `electrolyzer_with_renewables` builds `HTecME450` through two of the readers and its recorded twin did
+  not change. Tested in `tests/test_electrolyzer_manufacturer_table.py`.
 - **D-32** `[answered 2026-09-11]` **(a) both key groups go, one commit each.** Postprocessing reads the Weather
   component's `config.location` directly instead of `SingletonDictKeyEnum.LOCATION`; the six Building 5R1C keys go once
   this branch's D-16 move has put `controller_mpc` and `controller_pid` in `obsolete/`, after which they have no reader

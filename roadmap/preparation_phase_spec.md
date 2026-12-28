@@ -54,8 +54,8 @@ its own sizing, unless it calls `Simulator.prepare_series` earlier (D14).
 temperature), so they are not functions of fixed inputs.
 
 **D3 — The LPG is batched** (owner, 2026-12-21). Every configuration states its LPG job descriptions (calcspecs);
-the store removes duplicates, takes what is cached, submits all the rest at once and then waits. Failures are
-reported together, before sizing.
+duplicates are removed and what is cached is taken (`PreparedDiskCache`), all the rest is submitted at once and
+waited for. Failures are reported together, before sizing.
 
 **D4 — The LPG connector is split by proposal B** (owner, 2026-12-21): a service layer `hisim/lpg/` that is not a
 component (the calcspec record, one source class per source, the result reader, a store keyed by calcspec, the
@@ -244,8 +244,8 @@ One class, `PreparationPhase` in a new package `hisim/preparation/`, with one en
   the household's two steps for CHR01's daily electricity instead of constructing a connector.
 - **`CalculationScope` and the write guard.** The phase runs inside the calculation's scope like the rest of the
   run. It writes only into the cache directories, which the registry already allows: cache entries through
-  `hisim.caching`, the pylpg working directories and the unpacked service zips below the first writable cache
-  directory. It never uses the default temporary directory, because the result directory may not exist yet.
+  `hisim.caching`, their lock files (`hisim/preparation/disk_cache.py`), the count of computed households, the pylpg
+  working directories and the unpacked service zips below the first writable cache directory. It never uses the default temporary directory, because the result directory may not exist yet.
 - **One store per calculation.** The executor creates the `PreparedSeriesStore` where it creates the SimRepository
   today and hands it to the simulator; a `Simulator` built without one creates its own. It is dropped with the
   simulator at the end of the run.
@@ -320,11 +320,13 @@ main reads a wind series.
   passes. A cycle fails the plan. The order in which components were added to the simulator no longer matters for
   the dependencies; the order of the household configurations decides the LPG seeds (§4.7).
 - **Per kind**, the phase collects every configuration's requests, computes their keys, drops duplicates, takes
-  what the store and the cache hold, and hands the rest to `produce_missing` in one call. Two PV systems with the
+  what the store and the cache hold, and hands the rest to `produce_missing`: what is kept on disk in one call, what is
+  not (shipped profiles) in another. Two PV systems with the
   same module, tilt and azimuth are one request. The cache part is written once, in `PreparedDiskCache`
   (`hisim/preparation/disk_cache.py`): look up in every cache directory, lock each missing entry
   (`<cache>/locks/<kind>_<digest>.lock`), look up again, let the producer compute the rest, and save each result before
-  the next one is asked for. Two processes sharing a cache so compute an entry once.
+  the next one is asked for. So two processes sharing a cache compute an entry once,
+  except on Windows, which has no `fcntl` and therefore no locks.
 - **Failures.** A producer reports which requests failed and goes on with the others of its kind. The phase stops
   after the first kind with failures and raises one `PreparationError` listing every failed request with its
   configuration's name and the producer's message. In energy-system mode this is a new entry of the error
@@ -392,9 +394,10 @@ the pipeline's first two steps, the TABULA row and the areas.
   - **To correct in the next PR that moves these keys anyway.** A package's `__init__.py` is part of the key of its
     producer, so PR 12 and PR 13 left two of them as they were. The weather's was corrected on 2026-12-22, when the
     correction of the ERA5 reader moved the weather's keys. In
-    `hisim/components/generic_pv_system/__init__.py` the docstring still says that `pv_system.py` looks the cache up;
-    that moved to `preparation.py`. The names `read_pv_series`
-    and `write_pv_series` still point there, so `pv_system.py` imports them from `preparation.py` only to pass them on.
+    `hisim/components/generic_pv_system/__init__.py` the docstring still says that `preparation.py` looks the cache up;
+    that moved to `hisim/preparation/disk_cache.py`, and the weather's `__init__.py` needs the same correction again
+    (bead `hisim-stale-cache-texts-in-keyed-files-c6w2`). The names `read_pv_series`
+    and `write_pv_series` still point to `pv_system.py`, which imports them from `preparation.py` only to pass them on.
     `hisim/components/building/solar_gains.py` and `hisim/components/generic_pv_system/calculation.py` still say that the
     weather component publishes the weather's key to the SimRepository for them; the phase hands it to the steps. The
     PV system's `calculation.py` also still names the fact `weather_identity`, which PR 15 removed without moving a key.

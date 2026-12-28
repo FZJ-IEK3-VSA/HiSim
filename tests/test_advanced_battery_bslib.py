@@ -9,7 +9,8 @@ import pytest
 from hisim import component as cp, loadtypes as lt, log
 from hisim.components import advanced_battery_bslib
 from hisim.config import ComponentID
-from hisim.contracts.kpi_structure import KpiTagEnumClass
+from hisim.contracts.kpi_names import BatteryKpiNames
+from hisim.contracts.kpi_structure import KpiHelperClass, KpiTagEnumClass
 from hisim.contracts.run_record import PostProcessingInput, RunParameters
 from hisim.postprocessing.kpi_computation.compute_kpis import KpiGenerator
 from hisim.postprocessing.kpi_computation.kpi_preparation import KpiPreparation
@@ -397,17 +398,21 @@ class TestStoredEnergyAndLosses:
     def test_the_battery_kpis_subtract_the_stored_energy_the_filter_collects(self) -> None:
         """Catches the KPI filter not collecting the battery's stored-energy output into the losses.
 
-        The battery's real outputs go through ``filter_results_according_to_postprocessing_flags`` and then
-        ``compute_battery_kpis``: one hour of charging at 4 kW from empty, then half an hour of discharging at 3 kW.
+        The battery's real outputs go through ``filter_results_according_to_postprocessing_flags`` and then into the
+        energies of the building's batteries: one hour of charging at 4 kW from empty, then half an hour of discharging at 3 kW.
         The losses must be charged minus discharged minus the state-of-charge change times the capacity, a few percent
         of the charge, not the energy the battery still holds.
         """
         battery, outputs, frame = self.run_steps([4000.0] * 60 + [-3000.0] * 30, state_of_charge_at_start=0.0)
-        preparation = self.bare_kpi_preparation(battery)
-        filtered = preparation.filter_results_according_to_postprocessing_flags(
+        filtered = self.bare_kpi_preparation(battery).filter_results_according_to_postprocessing_flags(
             all_outputs=outputs, results=frame, building_objects_in_district=battery.component_id.building_label
         )
-        charged, discharged, losses = preparation.compute_battery_kpis(result_dataframe=filtered)
+        charged, discharged, losses = KpiHelperClass.battery_energies_in_kilowatt_hour(
+            charging_power_in_watt=filtered["battery_charge"],
+            discharging_power_in_watt=filtered["battery_discharge"],
+            stored_energy_increase_in_watt_hour=filtered["battery_stored_energy_increase_in_watt_hour"],
+            time_resolution_in_seconds=60,
+        )
         stored_increase_in_kilowatt_hour = (
             frame.iloc[-1, outputs.index(battery.state_of_charge_channel)] * self.CAPACITY_IN_WATT_HOUR / 1e3
         )
@@ -677,29 +682,28 @@ class TestStandbyInTheKpis:
 
     @pytest.mark.base
     def test_the_standby_energy_is_reported_apart_and_not_counted_in_the_charging(self) -> None:
-        """Catches a standby draw booked as charging, or per-instance battery KPIs disagreeing with the derived totals.
+        """Catches a standby draw booked as charging, and losses that do not follow from the state of charge.
 
         Two hours of charging at 2 kW, twenty-five hours of charged idling (4 W = 0.10 kWh), and an hour and a half
-        of discharging at 2 kW: the battery reports 4.0 kWh charged, 3.0 kWh discharged, its storage-adjusted losses,
-        and 0.1 kWh standby, matching ``KpiPreparation.compute_battery_kpis`` identically, while the 0.10 kWh standby
-        counts with the building's consumption.
+        of discharging at 2 kW: the battery reports 4.0 kWh charged, 3.0 kWh discharged and 0.1 kWh standby, and the
+        standby counts with the building's consumption. The cells of 10 kWh go from a state of charge of 0.2 to 0.2637,
+        so they hold 0.637 kWh more, and 4 - 3 - 0.637 = 0.363 kWh are lost.
         """
         battery, outputs, frame = TestStoredEnergyAndLosses.run_steps([2000.0] * 120 + [0.0] * 1500 + [-2000.0] * 90, 0.2)
         entries = {entry.name: entry.value for entry in battery.get_component_kpi_entries(outputs, frame)}
         standby_in_kilowatt_hour = frame.iloc[:, outputs.index(battery.standby_power_channel)].sum() * 60 / 3.6e6
         assert standby_in_kilowatt_hour == pytest.approx(0.10)
-        preparation = TestStoredEnergyAndLosses.bare_kpi_preparation(battery)
-        filtered = preparation.filter_results_according_to_postprocessing_flags(
+        state_of_charge_at_end = frame.iloc[-1, outputs.index(battery.state_of_charge_channel)]
+        assert state_of_charge_at_end == pytest.approx(0.2637, abs=1e-4)
+        assert entries == {
+            BatteryKpiNames.CHARGING_ENERGY: pytest.approx(4.0),
+            BatteryKpiNames.DISCHARGING_ENERGY: pytest.approx(3.0),
+            BatteryKpiNames.LOSSES: pytest.approx(4.0 - 3.0 - (state_of_charge_at_end - 0.2) * 10.0),
+            BatteryKpiNames.STANDBY_ENERGY: pytest.approx(0.1),
+        }
+        filtered = TestStoredEnergyAndLosses.bare_kpi_preparation(battery).filter_results_according_to_postprocessing_flags(
             all_outputs=outputs, results=frame, building_objects_in_district=battery.component_id.building_label
         )
-        charged, discharged, losses = preparation.compute_battery_kpis(result_dataframe=filtered)
-        assert (charged, discharged) == pytest.approx((4.0, 3.0))
-        assert entries == {
-            advanced_battery_bslib.Battery.CHARGING_ENERGY_KPI: pytest.approx(charged, abs=1e-12),
-            advanced_battery_bslib.Battery.DISCHARGING_ENERGY_KPI: pytest.approx(discharged, abs=1e-12),
-            advanced_battery_bslib.Battery.LOSSES_KPI: pytest.approx(losses, abs=1e-12),
-            advanced_battery_bslib.Battery.STANDBY_ENERGY_KPI: pytest.approx(0.1),
-        }
         assert filtered["total_consumption"].sum() * 60 / 3.6e6 == pytest.approx(standby_in_kilowatt_hour)
 
     @pytest.mark.base
@@ -714,12 +718,15 @@ class TestStandbyInTheKpis:
     def test_get_component_kpi_entries_refuses_missing_required_output(
         self, channel_attr: str, expected_name: str
     ) -> None:
-        """Catches any missing required battery output silently reporting 0.0 kWh instead of failing loudly."""
+        """Catches a missing battery output, or one in kW or kWh, silently counted instead of failing loudly."""
         battery, outputs, frame = TestStoredEnergyAndLosses.run_steps([0.0] * 10, 0.5)
-        missing_channel = getattr(battery, channel_attr)
-        without_output = [out for out in outputs if out is not missing_channel]
-        with pytest.raises(ValueError, match=expected_name):
+        channel = getattr(battery, channel_attr)
+        without_output = [out for out in outputs if out is not channel]
+        with pytest.raises(ValueError, match=f"{expected_name} in Wh? once; the run has it 0 times"):
             battery.get_component_kpi_entries(without_output, frame)
+        channel.unit = {lt.Units.WATT: lt.Units.KILOWATT, lt.Units.WATT_HOUR: lt.Units.KWH}[channel.unit]
+        with pytest.raises(ValueError, match=f"{expected_name} in Wh? once; the run has it 0 times"):
+            battery.get_component_kpi_entries(outputs, frame)
 
     @pytest.mark.base
     def test_one_and_two_batteries_report_source_qualified_kpis_summing_to_building_totals(self) -> None:
@@ -765,9 +772,9 @@ class TestStandbyInTheKpis:
 
         one_finder = build_generator([(bat_a, out_a, frame_a)]).finder
         for kpi_name in (
-            advanced_battery_bslib.Battery.CHARGING_ENERGY_KPI,
-            advanced_battery_bslib.Battery.DISCHARGING_ENERGY_KPI,
-            advanced_battery_bslib.Battery.LOSSES_KPI,
+            BatteryKpiNames.CHARGING_ENERGY,
+            BatteryKpiNames.DISCHARGING_ENERGY,
+            BatteryKpiNames.LOSSES,
         ):
             assert one_finder.value(name=kpi_name, source="BatteryA") == pytest.approx(
                 one_finder.value(name=kpi_name, derived=True), abs=1e-12
@@ -775,9 +782,9 @@ class TestStandbyInTheKpis:
 
         two_finder = build_generator([(bat_a, out_a, frame_a), (bat_b, out_b, frame_b)]).finder
         for kpi_name in (
-            advanced_battery_bslib.Battery.CHARGING_ENERGY_KPI,
-            advanced_battery_bslib.Battery.DISCHARGING_ENERGY_KPI,
-            advanced_battery_bslib.Battery.LOSSES_KPI,
+            BatteryKpiNames.CHARGING_ENERGY,
+            BatteryKpiNames.DISCHARGING_ENERGY,
+            BatteryKpiNames.LOSSES,
         ):
             addr_a, entry_a = two_finder.one(name=kpi_name, source="BatteryA")
             addr_b, entry_b = two_finder.one(name=kpi_name, source="BatteryB")

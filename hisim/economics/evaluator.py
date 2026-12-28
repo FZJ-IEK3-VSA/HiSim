@@ -169,7 +169,7 @@ class EvaluationInputs:
     tariff_contracts: Dict[EnergyCarrier, TariffContract] = field(default_factory=dict)
     # Tariff ids whose price signal a controller consumed during the run (§4.6 boundary):
     consumed_tariff_ids: List[str] = field(default_factory=list)
-    # For the system cost per unit of heat: a figure the setup declared for a whole year, and the
+    # For the levelized cost of heat: a figure the setup declared for a whole year, and the
     # useful heat the simulation delivered over its own period (the heat the rooms received plus
     # the hot water drawn at the taps, read from the energy balance's ports by `heat_flows`).
     # `annual_heat_demand()` picks one.
@@ -689,16 +689,12 @@ class EconomicEvaluator:
         )
 
         facts_by_subject = {subject_facts.subject: subject_facts.facts for subject_facts in inputs.cost_facts}
-        heat_basis = HeatCostBasis.for_single_stage(
-            inputs.annual_heat_demand(),
-            inputs.port_energies,
-            params.observation_period_in_years,
-        )
+        heat = HeatCostBasis.for_single_stage(inputs.port_energies)
 
         return LifecycleCostResult(
             perspective_id=perspective.id,
             parameters=params,
-            timeline=timeline,
+            timeline=heat.marked(timeline),
             lifecycle_co2_result=co2_result,
             subsidy_decisions=build.decisions,
             sunk_cost_written_off_in_euro=build.sunk_cost,
@@ -708,7 +704,8 @@ class EconomicEvaluator:
             source_resolver=self._source_resolver(),
             scope_payer=perspective.actor_scope.to_actor(),
             subject_metadata=SubjectMetadata.from_facts_map(facts_by_subject),
-            heat_cost_basis=heat_basis,
+            annual_heat_demand_in_kwh=inputs.annual_heat_demand(),
+            heat_subjects=heat.heat_subjects,
             # Physical context of the evaluation, so the derived views and the plausibility
             # report never read `EvaluationInputs`:
             annual_energy_quantities_by_carrier=annual_energy_quantities(

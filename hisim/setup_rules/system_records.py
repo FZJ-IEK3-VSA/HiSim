@@ -142,12 +142,6 @@ class SystemRecords:
             checks="the run has at least one component and one column", lives="hisim/setup_rules/components.py:NotEmpty",
         ),
         RuleRecord(
-            rule_id="components.priced_run_within_a_year", codes=("CB-15",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
-            when="build, on the components as added, before the run prepares anything", enforcement="E",
-            checks="with COMPUTE_LIFECYCLE_COSTS or an option implying it: the run simulates 366 days at most",
-            lives="hisim/setup_rules/components.py:PricedRunWithinAYear",
-        ),
-        RuleRecord(
             rule_id="energy_ports.loop_pairing", codes=("EP-01",), nature=RuleNature.LAW, target="energy_ports", stage=RuleStage.BUILD,
             when="build; again after the run", enforcement="E", checks="an end's other end declares the loop; a loop has exactly one supplier",
             lives="hisim/setup_rules/energy_ports.py:LoopPairing",

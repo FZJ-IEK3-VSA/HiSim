@@ -229,3 +229,26 @@ class TestTheWayIn:
         passed = engine.call_args.args[0]
         assert isinstance(passed, EconomicsInput)
         assert passed.port_energies == balance.port_energies()
+
+
+class TestTheEnergyThatWentIntoHeating:
+    """The heat part of a port of a device with two useful outputs is a part of what the port consumed."""
+
+    @staticmethod
+    def port(role: lt.EnergyRole, heat_in_kwh: float) -> PortEnergy:
+        """A port with 17 kWh of electricity, `heat_in_kwh` of which went into heating."""
+        return PortEnergy(
+            "AirConditioner", "Power", role, ELECTRICITY, None, "Meter", PeerKind.METER, 17.0, heat_energy_of_simulated_period_in_kwh=heat_in_kwh
+        )
+
+    @pytest.mark.parametrize("heat_in_kwh", [0.0, 11.0, 17.0, 17.0 + 1e-9])
+    def test_a_part_of_the_consumption_is_kept_in_the_file(self, heat_in_kwh: float) -> None:
+        """From nothing to everything, with the rounding of a sum over a year."""
+        port = self.port(CONSUMPTION, heat_in_kwh)
+        assert PortEnergy.from_json(port.to_json()) == port
+
+    @pytest.mark.parametrize("role, heat_in_kwh", [(CONSUMPTION, 18.0), (CONSUMPTION, -1.0), (CONSUMPTION, float("nan")), (PRODUCTION, 5.0)])
+    def test_anything_else_is_refused(self, role: lt.EnergyRole, heat_in_kwh: float) -> None:
+        """More than was taken, less than nothing, no number, or a part of what the port gave out."""
+        with pytest.raises(ValueError, match="no part of what it consumed"):
+            self.port(role, heat_in_kwh)

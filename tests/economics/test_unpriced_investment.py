@@ -218,12 +218,21 @@ class TestTheWithheldEvaluation:
 
     def test_the_totals_but_the_sunk_cost_are_null(self):
         """The NPV contains the unknown investment; the book value written off does not."""
-        totals = UnpricedInvestment.withheld_evaluation(_evaluation_block())["totals"]
+        totals = UnpricedInvestment.withheld_evaluation(_evaluation_block(), [WINDOWS], frozenset())["totals"]
         assert totals == {"npv_in_euro": None, "sunk_cost_written_off_in_euro": _band(5.0)}
+
+    @pytest.mark.parametrize("heat_subjects, stated", [(frozenset(), True), (frozenset({"HeatPump"}), True), (frozenset({"HeatPump", WINDOWS}), False)])
+    def test_the_levelized_cost_of_heat_goes_only_with_an_unpriced_heat_subject(self, heat_subjects, stated):
+        """The figure counts heat costs, so windows without a price leave it as it is; a heat pump without one does not."""
+        block = _evaluation_block()
+        block["totals"]["levelized_cost_of_heat_in_euro_per_kwh"] = _band(0.2)
+        totals = UnpricedInvestment.withheld_evaluation(block, [WINDOWS], heat_subjects)["totals"]
+        assert totals["levelized_cost_of_heat_in_euro_per_kwh"] == (_band(0.2) if stated else None)
+        assert totals["npv_in_euro"] is None
 
     def test_the_npv_split_keeps_only_the_energy_and_co2_categories(self):
         """By category the energy and carbon-price entries stay; by payer every entry mixes the investment in."""
-        withheld = UnpricedInvestment.withheld_evaluation(_evaluation_block())
+        withheld = UnpricedInvestment.withheld_evaluation(_evaluation_block(), [WINDOWS], frozenset())
         assert withheld["by_category"] == {
             "INVESTMENT": None,
             "ENERGY_WORKING": _band(20.0),
@@ -234,7 +243,7 @@ class TestTheWithheldEvaluation:
 
     def test_the_series_and_loans_lose_their_money_and_keep_their_years(self):
         """Every annual total, cumulative row and loan amount is null; years, events and loan terms stay."""
-        withheld = UnpricedInvestment.withheld_evaluation(_evaluation_block())
+        withheld = UnpricedInvestment.withheld_evaluation(_evaluation_block(), [WINDOWS], frozenset())
         year = withheld["annual"][0]
         assert (year["total_nominal_in_euro"], year["total_discounted_in_euro"]) == (None, None)
         assert year["by_group"][CostGroup.ENERGY.value] == _band(1.0)
@@ -247,11 +256,11 @@ class TestTheWithheldEvaluation:
     def test_rows_energy_co2_and_subsidies_stay_and_the_input_is_unchanged(self):
         """The per-subject rows and the price-free blocks are kept as they were; a cash purchase stays None."""
         block = _evaluation_block()
-        withheld = UnpricedInvestment.withheld_evaluation(block)
+        withheld = UnpricedInvestment.withheld_evaluation(block, [WINDOWS], frozenset())
         for key in ("by_subject", "energy_year1", "co2", "subsidies"):
             assert withheld[key] == block[key]
         assert block["totals"]["npv_in_euro"] == _band(100.0)
-        assert UnpricedInvestment.withheld_evaluation({**block, "financing": None})["financing"] is None
+        assert UnpricedInvestment.withheld_evaluation({**block, "financing": None}, [WINDOWS], frozenset())["financing"] is None
 
 
 class TestTheWithheldComparison:

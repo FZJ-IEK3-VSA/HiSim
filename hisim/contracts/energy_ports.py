@@ -12,10 +12,10 @@ import enum
 import math
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Protocol, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Protocol, Tuple
 
 from hisim import hydronics, loadtypes as lt
-from hisim.contracts.carriers import EnergyCarrier
+from hisim.contracts.carriers import EnergyCarrier, PricedCarriers
 from hisim.physics_constants import PhysicsConfig
 
 
@@ -390,9 +390,9 @@ class MeteredExchange:
         carrier: The carrier the meter counts.
         import_output: The meter's output that counts what enters the house, a power or an energy.
         export_output: The meter's output that counts what leaves it, or None for a carrier that is only bought.
-        billing_carrier: Optional pricing carrier when the meter's bill uses a different carrier than its energy-balance
-            carrier (for example, a gas meter supplied from an LPG tank counts ``NATURAL_GAS`` in the energy balance
-            and bills ``EnergyCarrier.LPG``); None bills under the pricing carrier matching ``carrier``.
+        billing_carrier: What the carrier is bought as, where that is not the usual purchase. For example, a gas meter
+            behind an LPG tank counts ``NATURAL_GAS`` and is billed as ``LPG``. None for the usual purchase
+            (:attr:`pricing_carrier`).
     """
 
     carrier: lt.EnergyBalanceCarrier
@@ -401,14 +401,18 @@ class MeteredExchange:
     billing_carrier: Optional[EnergyCarrier] = None
 
     def __post_init__(self) -> None:
-        """Refuse an exchange of a carrier no meter counts, or whose import and export are the same output.
+        """Store both carriers as enum members and refuse an exchange that cannot be counted or billed.
+
+        The value of a member is accepted for the member: ``"electricity"`` is stored as ``ELECTRICITY``.
 
         Raises:
-            ValueError: If the carrier is not electricity or a bought carrier (:attr:`EnergyPort.METERED_CARRIERS`),
-                if ``import_output`` and ``export_output`` coincide, or if ``billing_carrier`` is not an
-                :class:`~hisim.contracts.carriers.EnergyCarrier`.
+            ValueError: If a carrier is no member of its enum; if no meter counts ``carrier`` (it is not in
+                :attr:`EnergyPort.METERED_CARRIERS`); if ``import_output`` and ``export_output`` coincide; or if
+                ``carrier`` cannot be bought as ``billing_carrier`` (:class:`~hisim.contracts.carriers.PricedCarriers`),
+                such as natural gas as electricity.
         """
-        if lt.EnergyBalanceCarrier(self.carrier) not in EnergyPort.METERED_CARRIERS:
+        object.__setattr__(self, "carrier", lt.EnergyBalanceCarrier(self.carrier))
+        if self.carrier not in EnergyPort.METERED_CARRIERS:
             raise ValueError(
                 f"A metered exchange counts electricity or a carrier bought through a meter, not {self.carrier.value}: no "
                 "meter stands at the system boundary of it."
@@ -417,10 +421,45 @@ class MeteredExchange:
             raise ValueError(
                 f"A metered exchange names two outputs, one per direction; got {self.import_output!r} for both."
             )
-        if self.billing_carrier is not None and not isinstance(self.billing_carrier, EnergyCarrier):
-            raise ValueError(
-                f"MeteredExchange.billing_carrier must be an EnergyCarrier or None, got {self.billing_carrier!r}."
-            )
+        if self.billing_carrier is not None:
+            object.__setattr__(self, "billing_carrier", EnergyCarrier(self.billing_carrier))
+            purchases = PricedCarriers.BY_BALANCE_CARRIER[self.carrier]
+            if self.billing_carrier not in purchases:
+                raise ValueError(
+                    f"A meter of {self.carrier.value} cannot be billed as {self.billing_carrier.value}, only as "
+                    f"{' or '.join(purchase.value for purchase in purchases)}."
+                )
+
+    @property
+    def pricing_carrier(self) -> EnergyCarrier:
+        """The carrier whose price and emission factor the bill uses: ``billing_carrier``, or the usual purchase of ``carrier``.
+
+        For example, ``DISTRICT_HEATING`` for an exchange of ``DISTRICT_HEAT``.
+        """
+        return self.billing_carrier or PricedCarriers.BY_BALANCE_CARRIER[self.carrier][0]
+
+    @staticmethod
+    def declared_by(component: Any) -> Tuple["MeteredExchange", ...]:
+        """Return the exchanges a component or one of its frozen records declares; empty when it meters nothing.
+
+        The energy balance and the bills read the exchanges here, so a carrier declared twice, which would be counted
+        and billed twice, is refused for both. A component states its exchanges by a method, a record holds them.
+
+        Args:
+            component: The component, its run record or its economics record.
+
+        Returns:
+            One exchange per carrier the component meters.
+
+        Raises:
+            ValueError: If two of the exchanges have the same carrier.
+        """
+        declared = getattr(component, "metered_exchanges", ())
+        exchanges: Tuple[MeteredExchange, ...] = tuple(declared() if callable(declared) else declared)
+        carriers = [exchange.carrier.value for exchange in exchanges]
+        if len(set(carriers)) < len(carriers):
+            raise ValueError(f"{component.component_name} declares two metered exchanges of one carrier ({', '.join(carriers)}); a meter declares one per carrier.")
+        return exchanges
 
     def import_node(self) -> str:
         """The boundary node the import comes from: "grid import" for electricity, else the carrier's supply node."""

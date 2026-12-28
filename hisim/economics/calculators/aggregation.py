@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import ClassVar, Dict, List, Mapping, Optional
 
-from hisim.contracts.port_energies import MeterEnergy, PortEnergies, PortEnergy
+from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy, PortEnergies
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.annualization import annualize
@@ -120,60 +120,40 @@ def annual_energy_quantities(
 
 def annual_port_energies(
     port_energies: Optional[PortEnergies], simulated_period_fraction: float
-) -> Optional[PortEnergies]:
-    """Return the port record with every port and meter energy scaled to kWh per year, or None.
+) -> Optional[AnnualPortEnergies]:
+    """Return the run's port record scaled to one year, or None when the run has none.
 
-    The household electricity balance compares device ports and meter exchanges against the billed carrier
-    quantities, so both use the identical annualization divisor (`guard_zero` of `calculators/annualization.py`).
-    Per-step series stay out of the annualized record.
+    The household electricity balance compares the ports and meters with the billed carrier quantities, so both are
+    annualized by the same divisor (:func:`annual_energy_quantities`). For example, 400 kWh over a simulated half year
+    are 800 kWh per year.
 
     Args:
         port_energies: Declared ports, fluid-loop tags and meter exchanges over the simulated period, or None.
         simulated_period_fraction: Simulated share of a year, dimensionless.
 
     Returns:
-        A `PortEnergies` record in kWh per year, or None when `port_energies` is None.
+        The record in kWh per year, or None when `port_energies` is None.
     """
     if port_energies is None:
         return None
-    return PortEnergies(
+    return AnnualPortEnergies(
         ports=tuple(
-            PortEnergy(
+            AnnualPortEnergy(
                 subject=port.subject,
                 port=port.port,
                 role=port.role,
                 carrier=port.carrier,
-                environment=port.environment,
-                peer=port.peer,
-                peer_kind=port.peer_kind,
-                energy_of_simulated_period_in_kwh=annualize(
-                    port.energy_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
-                ),
-                energy_per_step_in_kwh=None,
-                heat_energy_of_simulated_period_in_kwh=(
-                    None
-                    if port.heat_energy_of_simulated_period_in_kwh is None
-                    else annualize(
-                        port.heat_energy_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
-                    )
-                ),
+                energy_in_kwh_per_year=annualize(port.energy_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True),
             )
             for port in port_energies.ports
         ),
         loop_tags=port_energies.loop_tags,
         meters=tuple(
-            MeterEnergy(
+            AnnualMeterEnergy(
                 meter=meter.meter,
                 carrier=meter.carrier,
-                import_output=meter.import_output,
-                export_output=meter.export_output,
-                import_of_simulated_period_in_kwh=annualize(
-                    meter.import_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
-                ),
-                export_of_simulated_period_in_kwh=annualize(
-                    meter.export_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
-                ),
-                agrees=meter.agrees,
+                import_in_kwh_per_year=annualize(meter.import_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True),
+                export_in_kwh_per_year=annualize(meter.export_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True),
             )
             for meter in port_energies.meters
         ),

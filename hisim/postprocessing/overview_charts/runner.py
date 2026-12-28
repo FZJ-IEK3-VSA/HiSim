@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Final, List, Tuple
 
 from hisim import log
-from hisim.postprocessing.overview_charts import sync_carpets
+from hisim.postprocessing.overview_charts import hp_operating_map, sync_carpets
 from hisim.postprocessing.overview_charts.common import (
     DEFAULT_DPI,
     OVERVIEW_SUBDIR,
@@ -22,6 +22,7 @@ from hisim.postprocessing.overview_charts.common import (
     OverviewChartResult,
     OverviewPackResult,
     design_supply_temp_in_celsius,
+    rated_heat_pump_power_in_kw,
 )
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 
@@ -39,6 +40,7 @@ class ChartSpec:
 
 CHART_REGISTRY: Final[Tuple[ChartSpec, ...]] = (
     ChartSpec(sync_carpets.CHART_ID, sync_carpets.CHART_STEM, sync_carpets.render_sync_carpets),
+    ChartSpec(hp_operating_map.CHART_ID, hp_operating_map.CHART_STEM, hp_operating_map.render_hp_operating_map),
 )
 
 
@@ -75,10 +77,11 @@ def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> Over
         ValueError: If the results have no regular times. That is a fault of the run and not of a chart, so it is not
             only logged.
     """
-    metadata: Dict[str, Any] = {}
-    design_supply = design_supply_temp_in_celsius(ppdt.run_record.components)
-    if design_supply is not None:
-        metadata["design_supply_temp_in_celsius"] = design_supply
+    run_values = {
+        "design_supply_temp_in_celsius": design_supply_temp_in_celsius(ppdt.run_record.components),
+        "rated_heating_power_in_kw": rated_heat_pump_power_in_kw(ppdt.run_record.components),
+    }
+    metadata: Dict[str, Any] = {name: value for name, value in run_values.items() if value is not None}
     context = OverviewChartContext(
         results=ppdt.results,
         output_dir=Path(ppdt.simulation_parameters.result_directory) / OVERVIEW_SUBDIR,

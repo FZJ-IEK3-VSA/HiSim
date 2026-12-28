@@ -27,6 +27,7 @@ from hisim import log
 from hisim.contracts.chartbase import SavedChartResolution
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.run_record import ComponentRunRecord
+from hisim.loadtypes import StatisticRole
 from hisim.postprocessing.overview_charts.columns import (
     HeatPumpSeries,
     ParsedColumn,
@@ -104,6 +105,7 @@ __all__ = [
     "load_lifecycle_jsons",
     "overview_style",
     "parse_column_name",
+    "rated_heat_pump_power_in_kw",
     "reshape_to_carpet",
     "save_figure",
     "sum_series",
@@ -181,7 +183,8 @@ class OverviewChartContext:
         lifecycle_costs: The content of ``lifecycle_costs.json``, or None.
         component_costs: The content of ``component_costs.json``, or None.
         metadata: Values of the run that no result column holds, by name; ``design_supply_temp_in_celsius`` is the
-            design supply temperature of the emitters.
+            design supply temperature of the emitters, ``rated_heating_power_in_kw`` the rated heat output of the heat
+            pumps. A name is absent where the run does not tell the value.
     """
 
     results: pd.DataFrame
@@ -368,6 +371,25 @@ def design_supply_temp_in_celsius(components: Sequence[ComponentRunRecord]) -> O
     if len(limits) > 1:
         log.warning(f"Overview charts: the emitters have different design supply temperatures, {sorted(limits)} °C, so none is drawn.")
     return limits.pop() if len(limits) == 1 else None
+
+
+def rated_heat_pump_power_in_kw(components: Sequence[ComponentRunRecord]) -> Optional[float]:
+    """Return the rated heat output of the heat pumps whose output :func:`get_hp_series` returns, summed like it.
+
+    Args:
+        components: The components of the run.
+
+    Returns:
+        The power in kW, for example 8.2; None if the run has no such heat pump.
+    """
+    ratings_in_watt = [
+        output.statistic.rated_in_watt
+        for component in components
+        if any(output.field_name == "ThermalOutputPowerSH" for output in component.outputs)
+        for output in component.outputs
+        if output.statistic is not None and output.statistic.role == StatisticRole.THERMAL_OUTPUT_POWER and output.statistic.rated_in_watt is not None
+    ]
+    return sum(ratings_in_watt) / 1000.0 if ratings_in_watt else None
 
 
 class ComponentLabels:

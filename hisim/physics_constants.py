@@ -54,6 +54,11 @@ class PhysicsConfig:
         WOOD_CHIPS_LOWER_HEATING_VALUE_IN_JOULE_PER_KG * WOOD_CHIPS_BULK_DENSITY_IN_KG_PER_M3
     )  # 15.6 MJ/kg times 268 kg/m3 = 4.1808 GJ/m3
 
+    # Road diesel, per litre as filling stations sell it. Source:
+    # https://nachhaltigmobil.schule/leistung-energie-verbrauch/, 9.8 kWh per litre of diesel, a lower heating value.
+    # Cross-check: 42.6 MJ/kg at 0.83 kg/l, the figures of the heating oil below, are 35.4 MJ/l = 9.8 kWh/l.
+    DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER: ClassVar[float] = 9.8
+
     # Init
     density_in_kg_per_m3: float
     lower_heating_value_in_joule_per_m3: float

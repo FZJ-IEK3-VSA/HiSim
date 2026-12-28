@@ -139,3 +139,13 @@ def test_fuel_meter_display_config_not_shared() -> None:
     # mutating one must not affect the other
     meter_a.my_display_config.pretty_name = "meter_a"
     assert meter_b.my_display_config.pretty_name is None
+
+
+def test_fuel_meter_refuses_what_another_meter_counts() -> None:
+    """Gas and electricity have meters of their own; the fuel meter would bill them without the peaks or the tank."""
+    for loadtype in (lt.LoadTypes.GAS, lt.LoadTypes.ELECTRICITY):
+        config = FuelMeterConfig.preset_standard("FuelMeter").resolve(
+            SizingContext(energy_carrier=loadtype, heating_value_of_fuel_in_kwh_per_liter=None, fuel_density_in_kg_per_m3=None)
+        )
+        with pytest.raises(ValueError, match="invalid fuel loadtype"):
+            FuelMeter(my_simulation_parameters=SimulationParameters.one_day_only(2021, 900), config=config)

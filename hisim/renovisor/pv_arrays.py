@@ -10,8 +10,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, ClassVar, List, Mapping, Optional, Sequence, Tuple, Union
 
+from hisim.economics.solar_faces import FaceChange, SolarFaceRecords
 from hisim.renovisor.inventory import InventoryPaths
 
 #: The azimuth and the tilt of a roof face in degrees, e.g. ``(180.0, 30.0)``.
@@ -113,7 +114,8 @@ class PvInstallation:
     """The arrays of one house before its plan and after it.
 
     Two records are the same array when they name the same face; neither their order nor their power plays a part. The
-    comparison follows the contract's note on ``faces``:
+    comparison follows the contract's note on ``faces`` (:meth:`~hisim.economics.solar_faces.SolarFaceRecords.change`, by
+    which the staged command compares two stages as well):
 
     - A record equal to the building's keeps the array.
     - One that differs only by a larger share of the face and a higher power keeps it and buys the difference.
@@ -137,13 +139,11 @@ class PvInstallation:
     #: The path the mapping report gives the options of the plan's measure.
     PLANNED_PATH: ClassVar[str] = "package.measures[id=photovoltaic_system].options"
     FACES: ClassVar[str] = "faces"
-    POWER: ClassVar[str] = "power_in_watt"
-    SHARE: ClassVar[str] = "used_area_in_percent"
-    YEAR: ClassVar[str] = "installation_year"
+    POWER: ClassVar[str] = SolarFaceRecords.POWER
     #: The fields that name the roof face, stated together or not at all.
-    ORIENTATION: ClassVar[Tuple[str, str]] = ("azimuth_in_degree", "tilt_in_degree")
+    ORIENTATION: ClassVar[Tuple[str, str]] = SolarFaceRecords.ORIENTATION
     #: The fields of a record this module calculates with.
-    NUMBERS: ClassVar[Tuple[str, ...]] = (*ORIENTATION, SHARE, POWER)
+    NUMBERS: ClassVar[Tuple[str, ...]] = (*ORIENTATION, SolarFaceRecords.SHARE, POWER)
 
     #: How a note says what happens to an array.
     FATES: ClassVar[Mapping[ArrayWork, str]] = {
@@ -200,22 +200,18 @@ class PvInstallation:
     @classmethod
     def _compared(cls, old: PvArray, old_record: Mapping[str, Any], planned: Mapping[str, Any], where: str) -> List[PvArray]:
         """Return the arrays of a face the building and the plan both name."""
-        before, now = cls._stated(old_record), cls._stated(planned)
-        if cls.SHARE not in before:
-            now.pop(cls.SHARE, None)
-        if old.power_in_watt is not None and before == now:
+        change = SolarFaceRecords.change(before=old_record, now=planned)
+        if change is FaceChange.KEPT:
             return [old]
-        differing = {name for name in {*before, *now} if before.get(name) != now.get(name)}
-        added_power_in_watt = as_float(now.get(cls.POWER) or 0.0) - (old.power_in_watt or 0.0)
-        is_larger = as_float(planned.get(cls.SHARE) or 0.0) > as_float(before.get(cls.SHARE) or 0.0)
-        if old.power_in_watt is None or not differing <= {cls.SHARE, cls.POWER} or added_power_in_watt <= 0.0 or not is_larger:
+        if change is FaceChange.EXCHANGED:
             return [cls._array(planned, ArrayWork.REPLACEMENT, where)]
+        added_power_in_watt = as_float(planned[cls.POWER]) - as_float(old_record[cls.POWER])
         return [old, PvArray(old.face, added_power_in_watt, ArrayWork.EXTENSION, where, record=planned)]
 
     @classmethod
     def _array(cls, record: Mapping[str, Any], work: ArrayWork, path: str) -> PvArray:
         """Return the array of one record; only an array of the building has a year, a bought one is bought in the plan's."""
-        power, year = record.get(cls.POWER), record.get(cls.YEAR)
+        power, year = record.get(cls.POWER), record.get(SolarFaceRecords.YEAR)
         return PvArray(
             face=cls._face(record), power_in_watt=None if power is None else as_float(power), work=work, record_path=path,
             installation_year=int(year) if work is ArrayWork.KEPT and year is not None else None,
@@ -231,13 +227,8 @@ class PvInstallation:
     @staticmethod
     def _face(record: Mapping[str, Any]) -> Optional[RoofFace]:
         """Return the face a record names, or None; the request check has refused a record naming half of one."""
-        azimuth, tilt = record.get("azimuth_in_degree"), record.get("tilt_in_degree")
+        azimuth, tilt = (record.get(name) for name in SolarFaceRecords.ORIENTATION)
         return None if azimuth is None or tilt is None else (as_float(azimuth), as_float(tilt))
-
-    @staticmethod
-    def _stated(record: Mapping[str, Any]) -> Dict[str, Any]:
-        """Return the fields a record states; a null states nothing."""
-        return {name: value for name, value in record.items() if value is not None}
 
     @staticmethod
     def _ordered(arrays: Sequence[PvArray]) -> Tuple[PvArray, ...]:

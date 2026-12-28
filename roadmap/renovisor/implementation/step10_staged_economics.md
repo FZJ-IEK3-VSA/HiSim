@@ -83,9 +83,11 @@ equals `EconomicEvaluator` on that stage, entry for entry" holds by construction
    `ANYWAY_COST_CREDIT`) of stage `k` are taken from stage `k`'s own year-0 entries for the
    subjects new in `k` (present in `S_k`, absent from `S_{k-1}` under the same asset class),
    moved to `from_year_k` and escalated with the investment escalation rate to that year.
-   Subjects carried over are not charged again. A subject whose asset class changes in `k` is renamed
-   `<subject>#exchange_stage<k>` before anything is priced (`ExchangedSubjects`), so the new device has a row
-   of its own. A subject that is larger in `S_k` than in
+   Subjects carried over are not charged again. A subject is renamed
+   `<subject>#exchange_stage<k>` before anything is priced (`ExchangedSubjects`) where its asset class changes in `k`,
+   where `economics_stage.devices` says it is another device of the same class (another type of heat generator, a battery
+   that did not only gain capacity, other solar modules), or where an earlier stage had it and `S_{k-1}` does not. So the new
+   device has a row of its own and is paid in full. A subject that is larger in `S_k` than in
    `S_{k-1}` is no longer charged a share of its year-0 figure (owner decision 2026-09-28,
    hisim-1y0m): `StagedEvaluator.split_increments` splits it, before any stage is evaluated, into
    the unit it was and one subject per enlargement, `<subject>#increment_stage<k>`
@@ -115,8 +117,9 @@ equals `EconomicEvaluator` on that stage, entry for entry" holds by construction
    stages). A plan stating neither year is refused (`parameters.price_basis_year.missing`): year 0
    is never the weather year. The staged evaluator states the age of such a purchase
    (`stated_age_in_years`, hisim-4uv9): kept, `-from_year_j`, so it is replaced
-   `from_year_j + life` into the plan; replaced by stage `k`, `from_year_k - from_year_j`, the age
-   its write-off and the anyway-cost test are taken at. This is what makes replacements
+   `from_year_j + life` into the plan; replaced by stage `k`, its age in `from_year_k`,
+   counted from `from_year_j` or from the last renewal the plan booked, which is the age its write-off
+   and the anyway-cost test are taken at. A part of the house that stage `k` replaces is aged the same way. This is what makes replacements
    and removals fall in the right years through the engine's brownfield machinery;
    the evaluator adds no second mechanism. The residual value is written down from the plan's own last
    purchase of each part, and only for a part that is in the house in the last year: one a stage up to

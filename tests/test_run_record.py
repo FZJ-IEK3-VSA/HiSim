@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import subprocess
 import sys
@@ -17,10 +18,11 @@ from hisim.components.example_component import ExampleComponent
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.contracts.cost_facts import CostRelevance
-from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoop, LoopFluid, LoopQuantity, MeteredExchange
+from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoop, FluidLoopError, LoopFluid, LoopQuantity, MeteredExchange
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
+from hisim.contracts.run_record import ComponentOutputRecord, ComponentRunRecord, PostProcessingInput, RunParameters
 from hisim.contracts.setup_kind import SetupKind
+from hisim.postprocessing.energy_balance import DeclaredPorts
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -259,6 +261,9 @@ def test_loop_device_run_record_freezes_ports_wiring_and_kpis() -> None:
     assert record.port_sets[0].pumped_flow_quantity is LoopQuantity.FLOW_OUT
     assert record.port_sets[0].channels[LoopQuantity.FLOW_OUT].field_name == "FlowOut"
     assert record.balance_port_sets == record.port_sets
+    # the component itself and its record give the same loops
+    assert ComponentRunRecord.port_sets_of(record) == record.port_sets
+    assert [port_set.label for port_set in ComponentRunRecord.port_sets_of(device)] == ["LoopDevice.space_heating"]
     assert record.outputs == tuple(output_records[id(output)] for output in device.outputs)
 
     flow_input_record = next(inp for inp in record.inputs if inp.field_name == "FlowIn")
@@ -284,6 +289,31 @@ def test_loop_device_run_record_freezes_ports_wiring_and_kpis() -> None:
     updated = pp_input.with_component_kpis({"LoopDevice": ()})
     assert updated.components[0].kpi_entries == ()
     assert pp_input.components[0].kpi_entries is not None
+
+
+def test_a_loop_kept_out_of_the_balance_stays_in_the_record() -> None:
+    """Catches a record that gives the rules about the water only the loops the balance books."""
+    device = _LoopDevice(SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600))
+    device.port_sets_in_the_energy_balance = tuple  # type: ignore[method-assign]
+
+    record = device.run_record()
+
+    assert record.balance_port_sets == ()
+    assert [port_set.label for port_set in ComponentRunRecord.port_sets_of(record)] == ["LoopDevice.space_heating"]
+    assert DeclaredPorts.booked_port_sets_of(record) == DeclaredPorts.booked_port_sets_of(device) == ()
+
+
+def test_contradicting_loops_of_a_record_are_refused() -> None:
+    """Catches a record whose balance books a loop it does not declare, or a loop without its flow out, passed without a word."""
+    record = _LoopDevice(SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)).run_record()
+
+    with pytest.raises(FluidLoopError, match="books the fluid loop LoopDevice.space_heating, which LoopDevice does not declare"):
+        dataclasses.replace(record, port_sets=())
+    (port_set,) = record.port_sets
+    channels = dict(port_set.channels)
+    del channels[LoopQuantity.FLOW_OUT]
+    with pytest.raises(FluidLoopError, match="The record of the port set LoopDevice.space_heating lacks flow_out"):
+        dataclasses.replace(port_set, channels=channels)
 
 
 def test_importing_postprocessing_loads_no_component_model_or_simulator() -> None:

@@ -326,7 +326,8 @@ class SimulationParameters:
         self.country: str = country
         if post_processing_options is None:
             post_processing_options = []
-        self.post_processing_options: List[int] = list(post_processing_options)
+        # A number that belongs to no option, such as a removed one, raises a ValueError here.
+        self.post_processing_options: List[int] = [PostProcessingOptions(option) for option in post_processing_options]
         self.logging_level: int = logging_level  # Info
         self.result_directory: str = result_directory
         self.skip_finished_results: bool = skip_finished_results
@@ -732,11 +733,13 @@ class SimulationParameters:
         self.post_processing_options.extend(PostProcessingOptions)
 
     def enable_plots_only(self) -> None:
-        """Enables line and carpet plots."""
+        """Enable the plots of single outputs and the file explorer.
+
+        The Sankey and the system overview charts are not among them; a run asks for each by its option.
+        """
         self.post_processing_options.extend([
             PostProcessingOptions.PLOT_LINE,
             PostProcessingOptions.PLOT_CARPET,
-            # PostProcessingOptions.PLOT_SANKEY,
             PostProcessingOptions.PLOT_SINGLE_DAYS,
             PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS,
             PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER,

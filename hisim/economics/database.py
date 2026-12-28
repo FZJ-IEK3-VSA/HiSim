@@ -506,10 +506,6 @@ class CostDatabase:
         years = [entry.valid_from_year for entry in self.devices.get(country, [])]
         return min(years) if years else None
 
-    #: kWh per liter of diesel. Diesel has no `PhysicsConfig` row, so the conversion uses the same 9.8 kWh/l that
-    #: `components/generic_car.py` uses to turn simulated liters into kWh; pricing must agree with the model.
-    DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER = 9.8
-
     #: The fuel each fuel carrier is, for its heating value and its calorific basis (`CalorificBasis.reported_for`).
     #: A carrier missing here burns nothing: electricity, its feed-in and district heating.
     FUEL_LOAD_TYPES: ClassVar[Mapping[EnergyCarrier, LoadTypes]] = MappingProxyType(
@@ -535,7 +531,7 @@ class CostDatabase:
         Heating values come from `hisim.physics_constants.PhysicsConfig`, on the calorific basis HiSim reports the
         fuel on (`CalorificBasis.reported_for`, the net calorific value for oil, pellets and wood chips), the one the
         boilers and meters report their kWh on, so a bill matches the physics that produced its kWh. Diesel per liter uses
-        `DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER`.
+        `PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER`, with which the car turns its liters into kWh.
 
         Args:
             entry: The price row as shipped; its `quantity_unit` says how it is quoted.
@@ -558,8 +554,8 @@ class CostDatabase:
             return EnergyContent(
                 quantity_unit="liter",
                 unit_symbol="l",
-                kwh_per_quantity_unit=self.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER,
-                source_label="HiSim generic_car diesel heating value",
+                kwh_per_quantity_unit=PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER,
+                source_label="PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER",
             )
         convertible_carriers = (EnergyCarrier.HEATING_OIL, EnergyCarrier.PELLETS, EnergyCarrier.WOOD_CHIPS)
         if entry.carrier not in convertible_carriers:

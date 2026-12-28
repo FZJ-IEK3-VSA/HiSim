@@ -108,7 +108,7 @@ car consumption independently of the LPG profile (A5).
 |---|---|---|
 | `energy_demand_kwh` | yes, ambiguous | `kpi_preparation.py` produces several demands; the contract does not say which boundary (delivered / final / primary) or which carriers |
 | `energy_label` | **no** | needs an IE BER/DEAP rating procedure; HiSim computes no rating |
-| `self_sufficiency_in_percent` | yes | "Self-sufficiency rate of electricity", "Total energy self-suffiency rate"; contract types it `string` — a defect |
+| `self_sufficiency_in_percent` | yes | "Self-sufficiency rate according to solar htw berlin", "Total energy self-suffiency rate"; contract types it `string` — a defect |
 | `emissions_kg_co2` | yes, ambiguous | "Total CO2 emissions for simulated period"; period not stated in the contract |
 | `disruption_days_by_level.{none,minor,moderate,major}` (4) | **no** | construction logistics; no model, no data |
 | `indoor_air_quality` | **no** | no model |

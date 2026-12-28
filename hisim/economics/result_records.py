@@ -182,6 +182,7 @@ class AnnualEnergyQuantities:
 class ResultRecordCodecs:
     """How the records of this module stand in ``component_costs.json`` and ``lifecycle_costs.json``."""
 
+    SUBJECT_METADATA: ClassVar[DataclassCodec[SubjectMetadata]] = DataclassCodec(SubjectMetadata)
     COMPONENT_BREAKDOWN: ClassVar[DataclassCodec[ComponentCostBreakdown]] = DataclassCodec(ComponentCostBreakdown)
     EMBODIED_CO2_BASIS: ClassVar[DataclassCodec[EmbodiedCo2Basis]] = DataclassCodec(EmbodiedCo2Basis)
     LIFECYCLE_CO2: ClassVar[DataclassCodec[LifecycleCo2Result]] = DataclassCodec(

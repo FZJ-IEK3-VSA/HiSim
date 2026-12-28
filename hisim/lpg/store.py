@@ -1,19 +1,17 @@
-"""Runs the LoadProfileGenerator source for missing calcspecs, reads its files, and serialises its cache entries.
+"""Computes the households the disk cache does not hold, reads their files, and reads and writes their cache entries.
 
-Disk-cache lookup, inter-process locking, atomic writes, duplicate removal and termination handling live once in
-:class:`hisim.preparation.disk_cache.PreparedDiskCache`. :class:`LpgProfileStore` owns only what is specific to
-LoadProfileGenerator households: selecting the source, running it for missing calcspecs, reading the generator's files
-into :class:`hisim.lpg.household_result.LpgHouseholdResult`, reading and writing one JSON cache entry, and recording
-each delivered calcspec in ``<cache>/lpg/newly_computed/<process id>.jsonl``.
+:class:`LpgProfileStore` holds what is particular to the LoadProfileGenerator's households: which source computes them,
+how its files become an :class:`hisim.lpg.household_result.LpgHouseholdResult`, how a cache entry looks, and the count
+of the households the source delivered in ``<cache>/lpg/newly_computed/<process id>.jsonl``. Looking an entry up, locking
+it and saving it is the same for every prepared series
+(:class:`hisim.preparation.disk_cache.PreparedDiskCache`).
 
 An entry's key is a producer key (:class:`hisim.caching.keys.CacheKey`): the calcspec's canonical JSON plus the code
 fingerprint of the reader, :mod:`hisim.lpg.result_files` and :mod:`hisim.lpg.household_result`. An edit to the reader
 therefore makes every entry miss once; an edit to the sources or the workspace does not.
 """
 
-import contextlib
 import dataclasses
-import functools
 import json
 import os
 from typing import Any, ClassVar, Iterator, Sequence, Tuple, Union
@@ -28,23 +26,20 @@ from hisim.lpg.result_files import LpgResultReader
 from hisim.lpg.service import LpgServiceClient, PylpgServiceSource
 from hisim.lpg.sources import LocalPylpgSource, LpgSource, ShippedProfileRequest
 from hisim.lpg.workspace import PylpgWorkspace
-from hisim.preparation.step import CountedResult, FailedRequest
+from hisim.preparation.step import FailedRequest, PreparedKind
 
 
 class LpgProfileStore:
-    """Runs the LoadProfileGenerator source for missing calcspecs, reads its result files, and serialises entries.
+    """Has a source compute households, reads their result files, and reads and writes their cache entries.
 
     Example::
 
         store = LpgProfileStore(LocalPylpgSource(base_calculation_index=1))
-        answers = list(store.results_of([calcspec_of_chr01], cache_directory))
+        [chr01] = store.results_of([calcspec_of_chr01], cache_directory)
+
+    That computes the household and saves nothing: the disk cache saves what it is given
+    (:meth:`hisim.preparation.disk_cache.PreparedDiskCache.resolve`).
     """
-
-    #: Sentinel used to advance the computed-calcspec iterator without raising ``StopIteration`` inside a generator.
-    _EXHAUSTED: ClassVar[object] = object()
-
-    #: The artifact kind of an entry's key, and the prefix of its file name.
-    ARTIFACT_KIND: ClassVar[str] = "lpg_household_result"
 
     #: Where below a cache directory the count of newly computed profiles is kept.
     NEWLY_COMPUTED_DIRECTORY: ClassVar[Tuple[str, ...]] = ("lpg", "newly_computed")
@@ -54,15 +49,15 @@ class LpgProfileStore:
     RUNNING_TEST_VARIABLE: ClassVar[str] = "PYTEST_CURRENT_TEST"
 
     def __init__(self, source: LpgSource) -> None:
-        """Bind the store to the source that computes missing households.
+        """Bind the store to the source of the households.
 
         Args:
-            source: the source of the profiles not held in the cache.
+            source: the source of the profiles the cache does not hold.
         """
         self.source = source
 
-    @classmethod
-    def key_of(cls, calcspec: LpgCalcSpec) -> CacheKey:
+    @staticmethod
+    def key_of(calcspec: LpgCalcSpec) -> CacheKey:
         """Return the cache key of a calcspec's result: its canonical JSON plus the reader's code fingerprint.
 
         Example: two runs of CHR01 in 2021, a week at 900 s and the whole year at 60 s, have one calcspec and so
@@ -74,11 +69,11 @@ class LpgProfileStore:
         Returns:
             CacheKey: the key (:meth:`hisim.caching.keys.CacheKey.for_producer` over :mod:`hisim.lpg.result_files`).
         """
-        return CacheKey.for_producer(cls.ARTIFACT_KIND, result_files, calcspec)
+        return CacheKey.for_producer(PreparedKind.LPG_HOUSEHOLD_RESULT.value, result_files, calcspec)
 
     @staticmethod
     def is_cached(request: Union[LpgCalcSpec, ShippedProfileRequest]) -> bool:
-        """Return whether a request is shared through the disk cache: computed calcspecs are, shipped profiles are not.
+        """Return whether a request's result is kept in the disk cache: a computed household's is, a shipped profile's is not.
 
         Args:
             request: one request of the ``LPG_HOUSEHOLD_RESULT`` step.
@@ -88,76 +83,64 @@ class LpgProfileStore:
         """
         return isinstance(request, LpgCalcSpec)
 
-    def results_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[Union[CountedResult, FailedRequest]]:
-        """Have the source compute the missing calcspecs and yield each read profile with its counting callback.
+    def results_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[Union[LpgHouseholdResult, FailedRequest]]:
+        """Have the source compute households, and yield each one's profile as soon as its files are read.
 
-        Each household is yielded as soon as its result files are read so the shared disk cache saves it atomically
-        and invokes its counting callback before asking the source for the next calcspec. Duplicate removal, lookup,
-        locking and atomic writes are performed by :class:`hisim.preparation.disk_cache.PreparedDiskCache`.
+        The caller saves a profile before it asks for the next answer, so a household that fails, or a run that is
+        stopped, loses none of the households computed before it. A household is counted (:meth:`count_household`) when
+        the next answer is asked for, so one that could not be saved is not counted. If the count itself cannot be
+        written, the run fails; the saved household stays in the cache and is never counted.
 
         Args:
-            calcspecs: the distinct calcspecs missing from the disk cache.
-            cache_directory: the writable cache directory the source computes below.
+            calcspecs: the households, each stated once.
+            cache_directory: the cache directory the source computes below and the count is kept in.
 
         Yields:
-            Union[CountedResult, FailedRequest]: each household's profile paired with its counting callback, or its
-            failure.
+            Union[LpgHouseholdResult, FailedRequest]: per calcspec, in the order given, its profile or its failure. A
+            failure is logged at once, the first one with the source's guidance.
         """
         log.information(f"LPG data is not in the cache; {len(calcspecs)} profiles are asked of {self.source.NAME}.")
-        failed = False
+        guidance = f" {self.source.FAILURE_GUIDANCE}"
         with self.source.result_files_of(list(calcspecs), cache_directory) as answers_of_the_source:
             for calcspec, answer in zip(calcspecs, answers_of_the_source, strict=True):
                 if isinstance(answer, FailedRequest):
-                    failed = True
+                    log.error(f"{answer.message}{guidance}")
+                    guidance = ""
                     yield answer
-                    continue
-                profile = LpgResultReader.household_result(answer)
-                yield CountedResult(result=profile, on_saved=functools.partial(self.count_household, calcspec=calcspec))
-        if failed:
-            log.error(self.source.FAILURE_GUIDANCE)
+                else:
+                    yield LpgResultReader.household_result(answer)
+                    self.count_household(cache_directory, calcspec)
 
     @classmethod
     def produce_household_results(
         cls, requests: Sequence[Union[LpgCalcSpec, ShippedProfileRequest]], simulation_parameters: Any
-    ) -> Iterator[Union[LpgHouseholdResult, CountedResult, FailedRequest]]:
-        """Yield the minute profile of every request not in the cache, in request order.
+    ) -> Iterator[Union[LpgHouseholdResult, FailedRequest]]:
+        """Yield the minute profile of every request: the preparation phase's producer of household results.
 
-        Calcspecs are computed together by the source selected by ``simulation_parameters`` (:meth:`source_for`) and
-        yielded one by one as :class:`CountedResult` or :class:`FailedRequest`. Shipped profiles are read directly
-        from their files without touching the disk cache.
+        Households are computed together by the source of the run's parameters (:meth:`source_for`), below the cache
+        directory their entries are written to; no other source steps in for a household that fails. Shipped profiles are
+        read from their files.
 
         Args:
-            requests: the missing households, calcspecs and/or shipped profiles in any order.
-            simulation_parameters: the run's ``SimulationParameters``, for its writable cache directory and source.
+            requests: either households to compute or shipped profiles, never both: the disk cache holds the first and
+                not the second (:meth:`is_cached`), so they come in calls of their own.
+            simulation_parameters: the run's ``SimulationParameters``, for its cache directories and its source.
 
         Yields:
-            Union[LpgHouseholdResult, CountedResult, FailedRequest]: per request, in the order given, its profile (with
-            its counting callback for a computed calcspec) or its failure.
+            Union[LpgHouseholdResult, FailedRequest]: per request, in the order given, its profile or its failure.
+
+        Raises:
+            ValueError: if the requests hold both.
         """
         calcspecs = [request for request in requests if isinstance(request, LpgCalcSpec)]
-        if calcspecs:
-            cache_directory = simulation_parameters.cache_locations().write_directory()
-            store = cls(cls.source_for(simulation_parameters))
-            computed = store.results_of(calcspecs, cache_directory)
-            with contextlib.ExitStack() as cleanup:
-                if hasattr(computed, "close"):
-                    cleanup.callback(computed.close)
-                for request in requests:
-                    if isinstance(request, LpgCalcSpec):
-                        answer = next(computed, cls._EXHAUSTED)
-                        if answer is cls._EXHAUSTED:
-                            return
-                        assert isinstance(answer, (LpgHouseholdResult, CountedResult, FailedRequest))
-                        yield answer
-                    else:
-                        yield LpgResultReader.household_result(request.result_files)
-                # Exhaust the generator so its post-loop failure guidance runs after the last calcspec.
-                for _ in computed:
-                    pass
-            return
-        for request in requests:
-            assert isinstance(request, ShippedProfileRequest)
+        shipped = [request for request in requests if isinstance(request, ShippedProfileRequest)]
+        if calcspecs and shipped:
+            raise ValueError("Households to compute and shipped profiles come in calls of their own.")
+        for request in shipped:
             yield LpgResultReader.household_result(request.result_files)
+        if calcspecs:
+            store = cls(cls.source_for(simulation_parameters))
+            yield from store.results_of(calcspecs, simulation_parameters.cache_locations().write_directory())
 
     @staticmethod
     def source_for(simulation_parameters: Any) -> LpgSource:
@@ -210,12 +193,10 @@ class LpgProfileStore:
     def write_entry(path: str, profile: LpgHouseholdResult) -> None:
         """Write one household's result to ``path`` as a JSON object of its fields, each record in it as another one.
 
-        JSON keeps every float exact, so :meth:`read_entry` gives back the same values bit for bit. The shared disk
-        cache (:class:`hisim.preparation.disk_cache.PreparedDiskCache`) supplies the temporary path and lands the entry
-        and its ``.meta`` file atomically.
+        JSON keeps every float exact, so :meth:`read_entry` gives back the same values bit for bit.
 
         Args:
-            path: the temporary file path to write into.
+            path: the temporary file the disk cache then moves into place.
             profile: the calcspec's profile.
         """
         with open(path, "w", encoding="utf-8") as file:
@@ -227,7 +208,7 @@ class LpgProfileStore:
 
         Args:
             path: the path of a validated entry.
-            request: unused; accepted to match the shared disk cache's reader signature.
+            request: the calcspec, which the disk cache hands to every reader; not needed here.
 
         Returns:
             LpgHouseholdResult: the result.

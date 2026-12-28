@@ -184,7 +184,7 @@ def test_the_distribution_loop_statistics_show_the_floor_heating_design_supply(t
     assert set(entry["columns"]) == {"mass_flow", "supply_temperature", "return_temperature"}
     assert entry["columns"]["mass_flow"] == "HeatDistributionSystem.WaterMassFlowHDS"
     assert entry["design_supply_limit_in_celsius"] == 35.0
-    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    assert entry["design_limit_source"] == "FLOORHEATING design point 35.0/28.0 °C"
     assert entry["steps_with_flow"] > 0
     assert entry["hours_with_flow"] == pytest.approx(entry["steps_with_flow"] * 0.25)
     assert 0.0 < entry["hours_with_flow"] <= 168.0
@@ -273,7 +273,7 @@ def test_without_a_buffer_the_distribution_system_declares_its_pipe_water_node_a
     entry = report["statistics"]["loops"][f"loop {distribution}.WaterMassFlowHDS"]
     assert (entry["supplier"], entry["receiver"]) == (generator, distribution)
     assert entry["design_supply_limit_in_celsius"] == 35.0
-    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    assert entry["design_limit_source"] == "FLOORHEATING design point 35.0/28.0 °C"
     assert 0.0 <= entry["hours_above_design_supply"] <= entry["hours_with_flow"]
     if setup == "household_district_heating_building_sizer":
         closes_in_every_step(balance_entry(results, "dhw-DHWStorage"))

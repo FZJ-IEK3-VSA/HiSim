@@ -40,7 +40,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
     SpaceHeatingPowerRange,
 )
 from hisim.components.more_advanced_heat_pump.refrigerant import HeatPumpRefrigerant, SpaceHeatingSupplyLimit
-from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopCalibration, StandardizedSeasonalCop
+from hisim.components.more_advanced_heat_pump.seasonal_cop import HeatingCompressor, ScopCalibration, StandardizedSeasonalCop
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -1836,37 +1836,19 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             )
         return thermal_power_in_watt
 
-    #: The largest standardised SCOP a configuration may state.
-    MAXIMUM_STANDARDIZED_SCOP: ClassVar[float] = 10.0
-
     @classmethod
-    def calibration_of(cls, config: MoreAdvancedHeatPumpHPLibConfig, heatpump: CarnotCopHeatPump) -> ScopCalibration:
+    def calibration_of(cls, config: MoreAdvancedHeatPumpHPLibConfig, heatpump: HeatingCompressor) -> ScopCalibration:
         """Return the SCOP calibration a configuration asks for, refusing an impossible one.
 
         Raises:
-            ConfigurationRefusedError: When the W55 rating exceeds the W35 one: each value may be
-                valid, their combination is not.
-            ValueError: When a stated SCOP is not above 1 or above :attr:`MAXIMUM_STANDARDIZED_SCOP`,
-                when the machine is neither air/water nor brine/water, the two groups EN 14825's
-                rating here covers, or when the machine's Carnot-efficiency COP cannot be calibrated to
-                the stated pair (:meth:`ScopCalibration.of`).
+            ConfigurationRefusedError: When the W55 rating exceeds the W35 one (:meth:`ScopCalibration.of`).
+            ValueError: When the machine is neither air/water nor brine/water, the two groups EN 14825's
+                rating here covers, or when :meth:`ScopCalibration.of` refuses a stated SCOP or cannot
+                calibrate the machine to it. Both errors name the component.
         """
         w35, w55 = config.standardized_scop_en14825_w35, config.standardized_scop_en14825_w55
-        given = {"standardized_scop_en14825_w35": w35, "standardized_scop_en14825_w55": w55}
-        stated: Dict[str, float] = {name: value for name, value in given.items() if value is not None}
-        if not stated:
+        if w35 is None and w55 is None:
             return ScopCalibration.uncalibrated()
-        for name, value in stated.items():
-            if not 1.0 < value <= cls.MAXIMUM_STANDARDIZED_SCOP:
-                raise ValueError(
-                    f"{config.component_id.name}: {name} is {value}; a standardised SCOP is above 1 and at "
-                    f"most {cls.MAXIMUM_STANDARDIZED_SCOP}."
-                )
-        if w35 is not None and w55 is not None and w55 > w35:
-            raise ConfigurationRefusedError(
-                f"{config.component_id.name}: the W55 SCOP {w55} is above the W35 SCOP {w35}; a unit rated for "
-                "55 °C water cannot outperform its 35 °C rating."
-            )
         if heatpump.group_id not in StandardizedSeasonalCop.RATED_GROUPS:
             raise ValueError(
                 f"{config.component_id.name}: a standardised SCOP calibrates air/water (group 1) and brine/water "
@@ -1874,15 +1856,21 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             )
         machine = f"the {StandardizedSeasonalCop.RATED_GROUPS[int(heatpump.group_id)]} Carnot-efficiency COP"
         try:
-            return ScopCalibration.of(heatpump=heatpump, scop_w35=w35, scop_w55=w55, machine=machine, part_load=PartLoadRating.of_config(config))
+            return ScopCalibration.of(
+                heatpump=heatpump, scop_w35=w35, scop_w55=w55, machine=machine, part_load=PartLoadRating.of_config(config)
+            )
+        except ConfigurationRefusedError as error:
+            raise ConfigurationRefusedError(f"{config.component_id.name}: {error}") from error
         except ValueError as error:
             raise ValueError(f"{config.component_id.name}: {error}") from error
 
     def write_to_report(self):
-        """Write configuration to the report, with the SCOP calibration factors when there are any."""
+        """Write configuration to the report, with the SCOP calibration factor of each stated SCOP."""
         lines = self.config.get_string_dict()
-        for application, factor in self.scop_calibration.factors.items():
-            lines.append(f"SCOP calibration factor {application.value}: {factor:.4f}")
+        if self.config.standardized_scop_en14825_w35 is not None:
+            lines.append(f"SCOP calibration factor W35: {self.scop_calibration.factor_at_w35_anchor:.4f}")
+        if self.config.standardized_scop_en14825_w55 is not None:
+            lines.append(f"SCOP calibration factor W55: {self.scop_calibration.factor_at_w55_anchor:.4f}")
         return lines
 
     def i_save_state(self) -> None:
@@ -2923,7 +2911,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             and outlet_in_celsius <= max_compressor_outlet
         ):
             cop = self.scop_calibration.cop_while_the_tank_warms(
-                self.heatpump.source_type,
+                source_type=self.heatpump.source_type,
                 source_temperature_in_celsius=conditions.source_temperature_in_celsius,
                 start_temperature_in_celsius=conditions.hot_water_tank_start_temperature_in_celsius,
                 end_temperature_in_celsius=conditions.hot_water_tank_end_temperature_in_celsius,

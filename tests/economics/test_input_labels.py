@@ -355,11 +355,11 @@ class TestEveryNameTheShippedDataNeedsExists:
         assert self._missing(names, NameTable.ECONOMIC_CONTEXT, context) == []
 
     def test_every_field_of_an_existing_asset_is_named(self, names):
-        """The register's stated prices, its age, installation year and size all have a text."""
+        """The register's stated prices, its age, installation year, service life and size all have a text."""
         asset = ExistingAsset(
             asset_class=ComponentType.GAS_HEATER, size=18.0, size_unit=Units.KILOWATT, installation_year=2009, stated_age_in_years=15
         )
-        records = [RegisterStatement.age_record(asset), RegisterStatement.size_record(asset)]
+        records = [RegisterStatement.age_record(asset), RegisterStatement.size_record(asset), RegisterStatement.service_life_record(asset, 25.0)]
         records += [field.record(asset, UncertainValue.exact(100.0)) for field in RegisterCostField]
         labels = _labels(names)
         assert all(labels.label(record) for record in records)

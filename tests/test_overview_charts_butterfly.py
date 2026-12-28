@@ -187,13 +187,10 @@ def test_the_months_of_several_years_have_the_year() -> None:
 
 
 def test_the_sums_of_the_months() -> None:
-    """2 kW give 1488 kWh in January; no ratio is made with a rounding error, and a gap is refused by name."""
+    """2 kW give 1488 kWh in January; no ratio is made with a rounding error."""
     power = pd.Series(2.0, index=pd.date_range("2021-01-01", periods=59 * 96, freq="15min"))
     np.testing.assert_allclose(MonthlySums.in_kwh(power, 0.25), [1488.0, 1344.0])
     np.testing.assert_allclose(MonthlySums.ratio(np.array([3.0, 1.0]), np.array([1.5, 0.0005])), [2.0, np.nan])
-    MonthlySums.refuse_not_finite({"load": power, "household": None})
-    with pytest.raises(ValueError, match="not finite in export."):
-        MonthlySums.refuse_not_finite({"load": power, "export": power.where(power.index > power.index[0])})
 
 
 def test_the_chart_is_left_out_with_the_reason(tmp_path: Path) -> None:

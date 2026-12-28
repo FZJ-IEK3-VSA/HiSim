@@ -20,6 +20,7 @@ from typing import Any, ClassVar, Dict, Final, Iterator, List, Mapping, Optional
 import matplotlib
 import numpy as np
 import pandas as pd
+from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
@@ -76,6 +77,7 @@ __all__ = [
     "OverviewPackResult",
     "ParsedColumn",
     "ThermalGeneratorSeries",
+    "add_legend_beside",
     "convert_energy_to_kwh",
     "convert_power_to_kw",
     "create_figure",
@@ -282,6 +284,20 @@ def create_figure(figsize: Tuple[float, float], *, constrained_layout: bool = Tr
     fig = Figure(figsize=figsize, layout="constrained" if constrained_layout else None)
     FigureCanvasAgg(fig)
     return fig
+
+
+def add_legend_beside(ax: Axes, sources: Sequence[Axes]) -> None:
+    """Put one legend to the right of a panel that names what is labelled on several axes, such as the two of a twin axis.
+
+    Args:
+        ax: The axes of the panel that get the legend.
+        sources: The axes whose labels it names, in this order; without any label there is no legend.
+    """
+    entries = [source.get_legend_handles_labels() for source in sources]
+    handles = [handle for of_source, _ in entries for handle in of_source]
+    labels = [label for _, of_source in entries for label in of_source]
+    if handles:
+        ax.legend(handles, labels, loc="upper left", bbox_to_anchor=(1.05, 1.0), borderaxespad=0.0, fontsize=8.5)
 
 
 def save_figure(

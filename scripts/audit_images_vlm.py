@@ -37,8 +37,10 @@ from hisim.components.advanced_battery_bslib import Battery  # noqa: E402
 from hisim.components.building import Building  # noqa: E402
 from hisim.components.electricity_meter import ElectricityMeter  # noqa: E402
 from hisim.components.heat_distribution_system import HeatDistribution  # noqa: E402
+from hisim.components.heating_curve import HeatingCurveController  # noqa: E402
 from hisim.components.lpg_household import LpgHousehold  # noqa: E402
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib  # noqa: E402
+from hisim.components.room_thermostat import RoomThermostat  # noqa: E402
 from hisim.components.simple_water_storage import SimpleDHWStorage  # noqa: E402
 from hisim.components.weather import Weather  # noqa: E402
 from hisim.economics.exports import ExportFileNames  # noqa: E402
@@ -49,6 +51,7 @@ from hisim.economics.views import monthly_burden_series  # noqa: E402
 from hisim.postprocessing.energy_balance.figure.graph import GraphBuilder  # noqa: E402
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs  # noqa: E402
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics  # noqa: E402
+from hisim.postprocessing.overview_charts.columns import ThermalGeneratorSeries  # noqa: E402
 from scripts.chat_client import ChatClientError, ChatSettings, chat_payload, content_hash, read_verdicts, request_answer, strip_code_fence, write_verdicts  # noqa: E402
 from scripts.plausibility_audit_lib.checks_p0 import ConsistencyChecks, is_cooling_enabled  # noqa: E402
 from scripts.plausibility_audit_lib.models import Severity, flatten_kpis, load_json_optional  # noqa: E402
@@ -267,10 +270,16 @@ class GroundTruth:
     )
     #: The outputs behind the charts of the whole system.
     OVERVIEW_OUTPUTS: ClassVar[Tuple[str, ...]] = (
-        Building.TemperatureIndoorAir, Weather.TemperatureOutside,
+        Building.TemperatureIndoorAir, Building.SetHeatingTemperatureOfStepInCelsius, RoomThermostat.SetHeatingTemperatureInCelsius,
+        Weather.TemperatureOutside, HeatingCurveController.HeatingSeason,
         MoreAdvancedHeatPumpHPLib.COP, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerTotal,
+        MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW,
+        MoreAdvancedHeatPumpHPLib.ThermalPowerDrawnForCooling,
+        MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt, MoreAdvancedHeatPumpHPLib.DefrostTimeInSeconds,
+        *ThermalGeneratorSeries.SPACE_HEATING_OUTPUTS, *ThermalGeneratorSeries.HOT_WATER_OUTPUTS,
+        *ThermalGeneratorSeries.UNDIVIDED_OUTPUTS, *ThermalGeneratorSeries.SIMPLE_HEAT_PUMP_OUTPUTS,
         HeatDistribution.EffectiveSupplyTemperatureInCelsius, HeatDistribution.WaterTemperatureOutput,
-        SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius, Battery.StateOfCharge,
+        SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius, SimpleDHWStorage.ThermalEnergyUnmetDHWInWattHour, Battery.StateOfCharge,
         ElectricityMeter.ElectricityFromGridInWatt, ElectricityMeter.ElectricityToGridInWatt, LpgHousehold.WaterConsumption,
     )
     #: Digits of a number in a sidecar: more than a chart prints, and few enough to keep the request small.

@@ -19,7 +19,7 @@ from matplotlib.axes import Axes
 from matplotlib.colors import Normalize
 from matplotlib.figure import Figure
 
-from hisim.postprocessing.overview_charts.columns import divide_rod_electricity, sum_series
+from hisim.postprocessing.overview_charts.columns import divide_rod_electricity, refuse_not_finite, sum_series
 from hisim.postprocessing.overview_charts.common import (
     OverviewChartContext,
     OverviewChartResult,
@@ -126,7 +126,7 @@ class HeatPumpOperation:
             "TemperatureOutputSH": hp.supply_temp_sh_in_celsius,
             "ElectricalInputPowerHeatingRod": hp.elec_rod_in_kw,
             "DefrostHeatFromCircuitInWatt": hp.defrost_heat_in_kw,
-            "DefrostTimeInSeconds": sum_series(results, field_names=("DefrostTimeInSeconds",), units=("s",)),
+            "DefrostTimeInSeconds": hp.defrost_time_in_seconds,
         }
         if hp.thermal_dhw_in_kw is not None:
             series["ThermalOutputPowerDHW"] = hp.thermal_dhw_in_kw
@@ -135,10 +135,8 @@ class HeatPumpOperation:
         missing = [name for name, column in series.items() if column is None]
         if missing:
             return None, f"The results lack {', '.join(missing)}."
+        refuse_not_finite(series)
         values = {name: column.to_numpy(dtype=float) for name, column in series.items() if column is not None}
-        not_finite = [name for name, column in values.items() if not np.isfinite(column).all()]
-        if not_finite:
-            raise ValueError(f"The results have values that are not finite in {', '.join(not_finite)}.")
 
         outdoor_temp_in_celsius = values["TemperatureOutside"]
         nothing = np.zeros(len(results), dtype=float)

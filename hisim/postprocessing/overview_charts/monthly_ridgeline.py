@@ -20,6 +20,7 @@ from scipy.ndimage import gaussian_filter1d
 
 from hisim.contracts.kpi_names import ComfortKpiNames
 from hisim.postprocessing.energy_balance.statistics import StorageTemperatureThresholds
+from hisim.postprocessing.overview_charts.columns import refuse_not_finite
 from hisim.postprocessing.overview_charts.common import (
     MIN_DAYS_FOR_MONTHLY,
     OverviewChartContext,
@@ -54,8 +55,7 @@ def lowest_in_celsius(results: pd.DataFrame, field_name: str) -> Optional[float]
     series = first_series(results, field_names=(field_name,), units=("°C",))
     if series is None:
         return None
-    if not np.isfinite(series.to_numpy(dtype=float)).all():
-        raise ValueError(f"The results have values that are not finite in {series.name!r}.")
+    refuse_not_finite({str(series.name): series})
     return float(series.min())
 
 
@@ -85,8 +85,7 @@ class MonthlyTemperatures:
         Raises:
             ValueError: If a step has no finite value; the message names the column.
         """
-        if not np.isfinite(self.temp_in_celsius.to_numpy(dtype=float)).all():
-            raise ValueError(f"The results have values that are not finite in {self.temp_in_celsius.name!r}.")
+        refuse_not_finite({str(self.temp_in_celsius.name): self.temp_in_celsius})
 
     @classmethod
     def of_the_room(cls, results: pd.DataFrame) -> Optional["MonthlyTemperatures"]:

@@ -143,19 +143,12 @@ RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the p
 component exists. The household component, `hisim/components/lpg_household.py`, uses it
 through its preparation steps.
 
-### Preparation phase and its disk cache (`hisim/preparation/`)
-The fixed input series of a run (households, weather, PV, solar gains, car driving) are prepared before sizing by the
-`PreparationStep`s the configuration classes declare. `PreparedDiskCache` (`disk_cache.py`) is the one place that looks
-their cache entries up, locks a missing one (`<cache>/locks/<kind>_<digest>.lock`, so processes sharing a cache compute
-an entry once), has the step's producer compute it and saves it. A step states only its producer and `read_entry` /
-`write_entry`; no producer touches the cache itself.
-
 ### Preparation phase (`hisim/preparation/`)
 Prepares a calculation's fixed input series before sizing (`roadmap/preparation_phase_spec.md`). A configuration class
 declares `PREPARATION_STEPS` (`step.py`: a kind, the requests a configuration makes, the producer of the misses, the
 kinds it reads); the phase (`phase.py`) plans the kinds in order (`plan.py`), asks every configuration through a view
 that refuses its sized fields (`UnsizedConfigView`; `tests/test_preparation_declarations.py` checks every declaring
-class), hands each producer its misses in one call, raises every failure of a kind together (`PreparationError`), and
+class), has the missing results produced, raises every failure of a kind together (`PreparationError`), and
 files the results in the calculation's store (`store.py`, `PreparedSeriesStore`, keyed by component name). It runs in
 `ConfigurationOutcome.attempt` for an energy-system file (a failure is `EF-4L`), in `Simulator.prepare_series` for a
 Python setup that sizes from a prepared result, and in `Simulator.prepare_calculation` for the rest. A sizing
@@ -171,7 +164,11 @@ only where it is unambiguous whose: the one component that provides them, or the
 (`PreparationStep.provider_name_of`); anything else is refused. A step may number its requests over the
 whole calculation (`PreparationStep.number_requests`): the LPG calcspecs get the seeds 1, 2, 3, ... in plan order
 (`LpgCalcSpec.numbered`), so a Python setup with several households hands them to `Simulator.prepare_series` in one call;
-a household whose number a later call would change is refused.
+a household whose number a later call would change is refused. `PreparedDiskCache` (`disk_cache.py`) is the one place
+that looks the steps' cache entries up, locks a missing one (`<cache>/locks/<kind>_<digest>.lock`, so processes sharing a
+cache compute an entry once; Windows has no locks), has the step's producer compute it and saves it. For that a step
+states `read_entry` and `write_entry`, and `is_cached` if some of its requests stay off the disk. No producer reads or
+writes an entry itself; the LPG's also uses the cache directory for its count, working directories and binaries.
 
 ### Connecting components
 Two ways to wire components together:

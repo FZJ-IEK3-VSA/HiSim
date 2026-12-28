@@ -1,9 +1,12 @@
-"""Gives a device a cost subject of its own where a stage of a plan puts another kind of device in the place of the old one.
+"""Gives a device a cost subject of its own where a stage of a plan puts another device in the place of the old one.
 
 A composed energy system names a device by its place in the house, so the gas boiler of today and the pellet boiler a later
 stage replaces it with are both "heating-Boiler". The economics price and publish one subject per name, and one row for both
 would show the gas boiler's maintenance and renewals as the pellet boiler's. The pellet boiler of stage 1 is therefore
 "heating-Boiler#exchange_stage1" in the economics.
+
+The same holds for another device of the same kind, such as a ground-source heat pump in the place of an air-source one, and
+for a device that one stage takes away and a later one has again: each is a new purchase.
 """
 
 from __future__ import annotations
@@ -15,8 +18,8 @@ from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.port_energies import PeerKind, PortEnergies
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
-from hisim.economics.staged import Stage
-from hisim.economics.staged_record import EconomicsStageRecord, StageDevice
+from hisim.economics.staged import Stage, StagedEvaluationError
+from hisim.economics.staged_record import EconomicsStageRecord, StageDevice, StageDevices
 from hisim.loadtypes import ComponentType
 
 Value = TypeVar("Value")
@@ -28,7 +31,8 @@ class _InstalledDevice:
 
     Attributes:
         asset_class: The asset class the cost facts state.
-        device: The device identity from the stage's `EconomicsStageRecord`, or None when not stated.
+        device: Which device it is, from the stage's `EconomicsStageRecord`; None for a part the record tells nothing more
+            about, such as a hot-water cylinder.
         subject: The subject name carried in the plan for that installation.
     """
 
@@ -46,20 +50,34 @@ class ExchangedSubjects:
     air-source heat pump replaced by a ground-source one, a battery with another power, or a solar array replaced on a
     smaller roof share), or a device was absent from the preceding stage after appearing earlier (removed and re-added),
     the stage gets a subject of its own (`{subject}#exchange_stage{stage}`) so it is booked as a new purchase.
+
+    A device that takes the place of the old one under another name of its own needs no such name and gets none: the air-source
+    heat pump `heating-HeatPump` after the gas boiler `heating-Boiler`, or the modules `pv-azimuth_180_tilt_30_renewed-PVSystem`
+    in the place of the building's `pv-azimuth_180_tilt_30-PVSystem`.
     """
 
     #: The device's subject: the name of its place in the house and the stage that put it there.
     NAME: ClassVar[str] = "{subject}#exchange_stage{stage}"
+
+    #: What a stage is refused with whose record leaves open which device it has.
+    UNKNOWN_DEVICE_MESSAGE: ClassVar[str] = (
+        "stage #{index} ({label!r}) has the part {subject!r} of the class {asset_class}, and {key}.{devices} of its mapping report, or of "
+        "the stage's before it, does not say which device that is, so a new one cannot be told from the old one. Translate the "
+        "stages again with this image."
+    )
 
     @classmethod
     def name(cls, subject: str, stage: int) -> str:
         """Return the subject name of the device that stage `stage` puts in the place `subject`."""
         return cls.NAME.format(subject=subject, stage=stage)
 
+    @staticmethod
+    def installed(stage: Stage) -> Dict[str, ComponentCostFacts]:
+        """Return the parts a stage has, by subject. One of size 0 is declared and not installed, so it is not among them."""
+        return {item.subject: item.facts for item in stage.inputs.cost_facts if not item.facts.is_not_installed()}
+
     @classmethod
-    def names_by_stage(
-        cls, stages: Sequence[Stage], records: Optional[Sequence[Optional[EconomicsStageRecord]]] = None
-    ) -> Tuple[Dict[str, str], ...]:
+    def names_by_stage(cls, stages: Sequence[Stage], records: Sequence[EconomicsStageRecord]) -> Tuple[Dict[str, str], ...]:
         """Return, for every stage, the place names whose device has a subject of its own, with that subject.
 
         Example: gas boiler, pellet boiler from stage 1, unchanged in stage 2 gives
@@ -69,56 +87,68 @@ class ExchangedSubjects:
 
         Args:
             stages: The plan, with the subjects as the stages' simulations name them.
-            records: Optional per-stage `EconomicsStageRecord` carrying device identities (`devices`); must match
-                `stages` in length when given.
+            records: The stages' economics stage records, one per stage, which say which device each part is (`devices`).
 
         Raises:
-            ValueError: If `records` is given and has a different length than `stages`.
+            StagedEvaluationError: If the record of a stage does not say which device a part is although it has to
+                (`_is_device_known`).
+            ValueError: If there is not one record per stage.
         """
-        if records is not None and len(records) != len(stages):
-            raise ValueError(f"records has {len(records)} entries, expected {len(stages)} (one per stage).")
         seen: Set[str] = set()
         previous: Dict[str, _InstalledDevice] = {}
         names_by_stage: List[Dict[str, str]] = []
-        for index, stage in enumerate(stages):
-            record = None if records is None else records[index]
+        for index, (stage, record) in enumerate(zip(stages, records, strict=True)):
             current: Dict[str, _InstalledDevice] = {}
             names: Dict[str, str] = {}
-            for item in stage.inputs.cost_facts:
-                if item.facts.is_not_installed():
-                    continue
-                device = None if record is None else record.devices.get(item.subject)
-                before = previous.get(item.subject)
+            for subject, facts in cls.installed(stage).items():
+                before, device = previous.get(subject), record.devices.get(subject)
+                if not cls._is_device_known(facts.asset_class, before=before, device=device):
+                    raise StagedEvaluationError(cls.UNKNOWN_DEVICE_MESSAGE.format(
+                        index=index, label=stage.label, subject=subject, asset_class=facts.asset_class.value,
+                        key=EconomicsStageRecord.KEY, devices=EconomicsStageRecord.DEVICES_KEY,
+                    ))
                 if before is None:
-                    name = cls.name(item.subject, index) if item.subject in seen else item.subject
-                elif before.asset_class is not item.facts.asset_class or cls._is_other_device(before.device, device):
-                    name = cls.name(item.subject, index)
+                    name = cls.name(subject, index) if subject in seen else subject
+                elif cls._is_other_device(facts.asset_class, before=before, device=device):
+                    name = cls.name(subject, index)
                 else:
                     name = before.subject
-                current[item.subject] = _InstalledDevice(item.facts.asset_class, device, name)
-                seen.add(item.subject)
-                if name != item.subject:
-                    names[item.subject] = name
+                current[subject] = _InstalledDevice(facts.asset_class, device, name)
+                seen.add(subject)
+                if name != subject:
+                    names[subject] = name
             previous = current
             names_by_stage.append(names)
         return tuple(names_by_stage)
 
     @staticmethod
-    def _is_other_device(before: Optional[StageDevice], now: Optional[StageDevice]) -> bool:
-        """Return whether two consecutive stages' device records describe another device rather than the same one or an extension."""
-        if before is None and now is None:
-            return False
-        if before is None or now is None:
+    def _is_device_known(asset_class: ComponentType, *, before: Optional[_InstalledDevice], device: Optional[StageDevice]) -> bool:
+        """Return whether the records say enough about a part to tell a new device from the one before.
+
+        Every battery and every solar array has a record of its kind (`StageDevices.BY_ASSET_CLASS`). Of any other part, such
+        as a heat pump or a hot-water cylinder, two consecutive stages say which device it is, or neither does.
+
+        Args:
+            asset_class: The part's asset class in the stage.
+            before: The device the stage before had in the same place, or None.
+            device: What the stage's record says about the part, or None.
+        """
+        expected = StageDevices.BY_ASSET_CLASS.get(asset_class)
+        if expected is not None:
+            return isinstance(device, expected)
+        return before is None or before.asset_class is not asset_class or (before.device is None) is (device is None)
+
+    @staticmethod
+    def _is_other_device(asset_class: ComponentType, *, before: _InstalledDevice, device: Optional[StageDevice]) -> bool:
+        """Return whether a part is another device than the one the stage before had there, not the same one or a larger one."""
+        if before.asset_class is not asset_class:
             return True
-        return not before.continued_by(now)
+        return before.device is not None and device is not None and not before.device.continued_by(device)
 
     @classmethod
     def in_stages(cls, stages: Sequence[Stage], names_by_stage: Sequence[Mapping[str, str]]) -> List[Stage]:
         """Return the plan with the subjects of every stage renamed; a stage without a new name is returned as it was."""
-        installed_by_stage = [
-            frozenset(item.subject for item in stage.inputs.cost_facts if not item.facts.is_not_installed())
-            for stage in stages
-        ]
+        installed_by_stage = [frozenset(cls.installed(stage)) for stage in stages]
         return [
             replace(stage, inputs=cls._in_inputs(stage.inputs, names, None if index == 0 else installed_by_stage[index - 1])) if names else stage
             for index, (stage, names) in enumerate(zip(stages, names_by_stage, strict=True))

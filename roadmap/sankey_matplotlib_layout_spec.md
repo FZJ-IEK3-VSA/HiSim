@@ -327,7 +327,7 @@ One entry per fluid loop the balance resolved (`DeclaredPorts.add_loops`), keyed
       "steps_with_flow": 22305, "hours_with_flow": 5576.25,
       "supply_mean_flow_weighted_in_celsius": 32.33, "return_mean_flow_weighted_in_celsius": 30.47,
       "supply_p99_flow_weighted_in_celsius": 43.07, "supply_mean_time_average_in_celsius": 32.40,
-      "design_supply_limit_in_celsius": 35.0, "design_limit_source": "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)",
+      "design_supply_limit_in_celsius": 35.0, "design_limit_source": "FLOORHEATING design point 35.0/28.0 °C",
       "hours_above_design_supply": 1257.0
     }
   }
@@ -358,10 +358,10 @@ Definitions, each a static function of `LoopStatistics` in a new module
   exceeds it. The heat distribution system declares it: `FluidLoop` (`hisim/energy_port.py`) gains an optional
   `design_supply_temperature_in_celsius` with its `design_limit_source`, which only a receiving end
   (`supplies=False`) may declare. `HeatDistribution` sets it from its emitter law's design point,
-  `EmitterDesign.at(heating_system, configured design supply, configured design return)`
-  (`hisim/components/heating_curve.py`), the configured design point of #1369 (floor heating 35/28, radiators 55/45
-  under a heat pump or 70/55 under a boiler); `design_limit_source` writes that call with the exact values (`repr`),
-  for example `"EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"`. The limit is read from every port set a component
+  `EmitterDesign.at` of the heating system and its configured design supply and return
+  (`hisim/subcomponents/emitters.py`), the configured design point of #1369 (floor heating 35/28, radiators 55/45
+  under a heat pump or 70/55 under a boiler); `design_limit_source` names the emitter type and that supply and return,
+  for example `"FLOORHEATING design point 35.0/28.0 °C"`. The limit is read from every port set a component
   declares, not only from the ends the balance books, so a distribution system without a buffer, which books no
   ports yet (bead hisim-pnw7), still gives its loop the limit. No other loop has a limit in v1 (a tank coil has no
   design supply).

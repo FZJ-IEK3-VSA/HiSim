@@ -451,13 +451,17 @@
                     "type": "number"
                   },
                   "gas_type": {
-                    "type": "string"
+                    "enum": [
+                      "HYDROGEN",
+                      "METHANE"
+                    ]
                   },
                   "operating_mode": {
-                    "type": "string"
-                  },
-                  "is_modulating": {
-                    "type": "boolean"
+                    "enum": [
+                      "HEAT",
+                      "ELECTRICITY",
+                      "BOTH"
+                    ]
                   },
                   "p_el_min": {
                     "type": "number"
@@ -484,9 +488,6 @@
                     "type": "number"
                   },
                   "eff_th_max": {
-                    "type": "number"
-                  },
-                  "temperature_max": {
                     "type": "number"
                   },
                   "delta_temperature": {
@@ -2149,6 +2150,9 @@
                       "STANDBY_LOAD",
                       "STANDBY_AND_OFF_LOAD"
                     ]
+                  },
+                  "standby_operation_time_in_seconds": {
+                    "type": "number"
                   }
                 }
               },
@@ -2186,15 +2190,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "nom_output": {
-                    "type": "number"
-                  },
-                  "min_output": {
-                    "type": "number"
-                  },
-                  "max_output": {
-                    "type": "number"
-                  },
                   "standby_load": {
                     "type": "number"
                   },
@@ -2203,6 +2198,9 @@
                       "STANDBY_LOAD",
                       "STANDBY_AND_OFF_LOAD"
                     ]
+                  },
+                  "standby_operation_time_in_seconds": {
+                    "type": "number"
                   }
                 }
               },

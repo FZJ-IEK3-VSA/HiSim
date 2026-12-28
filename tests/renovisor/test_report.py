@@ -14,6 +14,8 @@ import pytest
 
 from hisim.energy_system.metadata import RunMetadata
 from hisim.hisim_commit import HiSimCommit
+from hisim.renovisor.report import FieldLine, MappingReport
+from hisim.renovisor.vocabulary import ReportStatus
 
 
 class TestHiSimCommit:
@@ -184,3 +186,20 @@ class TestHiSimCommit:
         assert HiSimCommit.of() == "0" * 9
         monkeypatch.setenv(HiSimCommit.COMMIT_VARIABLE, "a" * 63 + "b")
         assert HiSimCommit.of() == "a" * 9
+
+
+@pytest.mark.base
+def test_a_clause_added_to_a_note_keeps_the_rest_of_the_line() -> None:
+    """The line keeps its status, target and value; a line without a note gets one, and a path without a line none."""
+    report = MappingReport(request_schema_version=2)
+    report.used("a.year", target="Boiler.config.year", value=2015, note="dates the boiler")
+    report.used("a.kind", target=None, value="gas")
+    report.append_note("a.year", "it also picks the row")
+    report.append_note("a.kind", "it decides the bill")
+    report.append_note("a.other", "nobody stated it")
+    assert report.line("a.year") == FieldLine(
+        "a.year", ReportStatus.USED, "Boiler.config.year", 2015, "dates the boiler; it also picks the row"
+    )
+    kind = report.line("a.kind")
+    assert kind is not None and kind.note == "it decides the bill"
+    assert not report.has("a.other")

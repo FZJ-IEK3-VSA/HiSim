@@ -201,44 +201,16 @@ class TestBandWidthCheck:
     def _result(
         matrix: EvaluationMatrix, total: Tuple[float, float, float], costs: Dict[CostCategory, float]
     ) -> LifecycleCostResult:
-        """A result with a year-0 timeline whose derived total and category NPVs match the requested values."""
-        from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, SubjectKind
+        """A result whose cash flows of year 0 are the `costs`, and one further credit that brings them to the band `total`."""
+        from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline
 
         reference = next(iter(matrix.results.values()))
         best, low, high = total
-        low_spread = best - low
-        high_spread = high - best
-        # Build a year-0 timeline (discount factor = 1.0) whose categories match `costs` and whose sum equals `total`.
-        # Any difference between `sum(costs)` and `best` is booked as a residual credit so gross costs stay untouched.
-        positive_sum = sum(value for value in costs.values() if value > 0)
-        timeline = CashFlowTimeline()
-        for category, value in costs.items():
-            if value > 0 and positive_sum > 0:
-                share = value / positive_sum
-                # Keep each positive-signed entry non-negative even when the total band crosses zero.
-                entry_low = max(0.0, value - low_spread * share)
-                amount = UncertainValue(best_estimate=value, minimum=entry_low, maximum=value + high_spread * share)
-            else:
-                amount = UncertainValue.exact(value)
-            timeline.entries.append(
-                CashFlowEntry(year=0, amount_in_euro=amount, category=category, subject=category.value, subject_kind=SubjectKind.COMPONENT)
-            )
-        current = timeline.npv(reference.parameters.interest_rate)
-        delta_best = best - current.best_estimate
-        delta_low = low - current.minimum
-        delta_high = high - current.maximum
-        if any(abs(delta) > 1e-9 for delta in (delta_best, delta_low, delta_high)):
-            # Book the remaining credit (with any residual low-end spread below zero) under RESIDUAL_VALUE.
-            timeline.entries.append(
-                CashFlowEntry(
-                    year=0,
-                    amount_in_euro=UncertainValue(best_estimate=delta_best, minimum=delta_low, maximum=delta_high),
-                    category=CostCategory.RESIDUAL_VALUE,
-                    subject="residual_balance",
-                    subject_kind=SubjectKind.COMPONENT,
-                )
-            )
-        return dataclasses.replace(reference, timeline=timeline)
+        booked = sum(costs.values())
+        band = UncertainValue(best_estimate=best - booked, minimum=low - booked, maximum=high - booked)
+        amounts = [*((category, UncertainValue.exact(value)) for category, value in costs.items()), (CostCategory.RESIDUAL_VALUE, band)]
+        entries = [CashFlowEntry(year=0, amount_in_euro=amount, category=category, subject=category.value) for category, amount in amounts]
+        return dataclasses.replace(reference, timeline=CashFlowTimeline(entries=entries), heat_subjects=frozenset())
 
     def test_gross_costs_are_the_costs_before_credits_and_without_loan_principal(self, matrix):
         """A residual value does not lower them, and a loan does not count its purchase twice."""

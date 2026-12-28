@@ -102,7 +102,7 @@ class SolarGainsStep:
             ValueError: if the description is refused by its ranges, or an element would pass on more radiation than it
                 receives (:meth:`BuildingModelParameters.refuse_an_inward_share_above_one`).
         """
-        description = config.description if config.description is not None else TabulaBuildingDerivation(config).description
+        description, _ = TabulaBuildingDerivation.description_and_facts_of(config)
         return BuildingModelParameters.solar_geometries_of_description(description, config.envelope_radiation_parameters())
 
     @classmethod

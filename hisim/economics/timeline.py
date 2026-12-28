@@ -786,6 +786,15 @@ class CashFlowEntry:
     provenance_ids: Tuple[int, ...] = ()
     heat_cost_share: Optional[float] = None
 
+    def __post_init__(self) -> None:
+        """Refuse a heat-cost share outside 0 to 1, which would count another amount than the entry has.
+
+        Raises:
+            ValueError: If `heat_cost_share` is neither None nor between 0 and 1.
+        """
+        if self.heat_cost_share is not None and not 0.0 <= self.heat_cost_share <= 1.0:
+            raise ValueError(f"The heat cost share of {self.subject!r} in year {self.year} is {self.heat_cost_share!r}; a share lies between 0 and 1.")
+
     def with_payer(self, payer: Actor) -> "CashFlowEntry":
         """Return a copy assigned to another payer.
 
@@ -954,11 +963,7 @@ class CashFlowTimeline:
             total = total + entry.amount_in_euro.scale(discount_factor(interest_rate, entry.year))
         return total
 
-    def npv_by(
-        self,
-        interest_rate: float,
-        key: Callable[[CashFlowEntry], Any],
-    ) -> Dict[Any, UncertainValue]:
+    def npv_by(self, interest_rate: float, key: Callable[[CashFlowEntry], Any]) -> Dict[Any, UncertainValue]:
         """Return the slot-wise NPV pivoted by an arbitrary key, such as category, subject or payer.
 
         Every "NPV by ..." figure uses this, so the buckets always sum to `npv(interest_rate)` per slot.

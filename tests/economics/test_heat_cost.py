@@ -10,7 +10,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Dict, List, Mapping, Optional, Sequence
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -42,13 +42,17 @@ from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brow
 pytestmark = pytest.mark.base
 
 HEAT = EnergyBalanceCarrier.SPACE_HEATING_HEAT
+COOLING = EnergyBalanceCarrier.COOLING
+GAS = EnergyBalanceCarrier.NATURAL_GAS
 POWER = EnergyBalanceCarrier.ELECTRICITY
 GIVES = EnergyRole.PRODUCTION
 TAKES = EnergyRole.CONSUMPTION
+STORES = EnergyRole.STORED_CHANGE
 
 
 def _port(
-    subject: str, role: EnergyRole, carrier: EnergyBalanceCarrier, energy_in_kwh: float, steps_in_kwh: Optional[Sequence[float]] = None, port: str = "port"
+    subject: str, role: EnergyRole, carrier: EnergyBalanceCarrier, energy_in_kwh: float, steps_in_kwh: Optional[Sequence[float]] = None, port: str = "port",
+    peer: str = "peer",
 ) -> PortEnergy:
     """One port of a component, with its energy per step when `steps_in_kwh` is given."""
     return PortEnergy(
@@ -57,7 +61,7 @@ def _port(
         role=role,
         carrier=carrier,
         environment=None,
-        peer="peer",
+        peer=peer,
         peer_kind=PeerKind.METER,
         energy_of_simulated_period_in_kwh=energy_in_kwh,
         energy_per_step_in_kwh=None if steps_in_kwh is None else np.array(steps_in_kwh),
@@ -182,7 +186,7 @@ class TestTheHeatSubjects:
                 _port("ElectricHeater", TAKES, POWER, 1000.0),
                 _port("Building", TAKES, HEAT, 10000.0),
                 _port("PV", GIVES, POWER, 5000.0),
-                _port("Cooler", TAKES, EnergyBalanceCarrier.COOLING, 1500.0),
+                _port("Cooler", TAKES, COOLING, 1500.0),
                 _port("Cooler", TAKES, POWER, 500.0),
                 _port("Occupancy", TAKES, POWER, 2420.0),
             ),
@@ -200,11 +204,113 @@ class TestTheHeatSubjects:
 
     @pytest.mark.parametrize("share", [-0.1, 1.1, float("nan")])
     def test_a_share_outside_zero_to_one_is_refused(self, share):
-        """No component and no carrier is a heat cost by less than nothing or more than wholly."""
+        """No cash flow is a heat cost by less than nothing or more than wholly."""
         with pytest.raises(ValueError, match="between 0 and 1"):
-            StageHeatAttribution({"HeatPump": share}, {})
-        with pytest.raises(ValueError, match="between 0 and 1"):
-            StageHeatAttribution({}, {"ELECTRICITY": share})
+            replace(_entry(0, 100.0, CostCategory.INVESTMENT, "HeatPump"), heat_cost_share=share)
+
+
+class TestDevicesThatStoodStill:
+    """A generator that gave out nothing in the simulated period stands ready for the heating, unless it can cool and another one heats."""
+
+    IDLE_BOILER = (_port("Boiler", GIVES, HEAT, 0.0), _port("Boiler", TAKES, GAS, 0.0))
+
+    @staticmethod
+    def _air_conditioner(name: str, heat_in_kwh: float = 0.0, cooling_in_kwh: float = 0.0) -> Tuple[PortEnergy, ...]:
+        """An air conditioner that can heat and cool."""
+        return (_port(name, GIVES, HEAT, heat_in_kwh), _port(name, TAKES, COOLING, cooling_in_kwh, peer="Building"))
+
+    @staticmethod
+    def _weights(*ports: PortEnergy, loop_tags: Tuple[LoopTag, ...] = ()) -> Dict[str, float]:
+        """The weights of the heat subjects of a house with these ports."""
+        return HeatCostAttribution.heat_subject_weights(PortEnergies(ports=ports, loop_tags=loop_tags))
+
+    def test_an_unused_air_conditioner_beside_a_boiler_is_no_heat_cost(self):
+        """Also in a summer week in which the boiler does not run either."""
+        assert self._weights(*_boiler_house().ports, *self._air_conditioner("Unit")) == {"Boiler": 1.0, "Unit": 0.0}
+        assert self._weights(*self.IDLE_BOILER, *self._air_conditioner("Unit")) == {"Boiler": 1.0, "Unit": 0.0}
+
+    def test_an_air_conditioner_nothing_else_heats_beside_counts(self):
+        """One unit, or two of which neither ran; as soon as one of them heated, the other is not needed for it."""
+        assert self._weights(*self._air_conditioner("Unit")) == {"Unit": 1.0}
+        assert self._weights(*self._air_conditioner("A"), *self._air_conditioner("B")) == {"A": 1.0, "B": 1.0}
+        assert self._weights(*self._air_conditioner("A", heat_in_kwh=5.0), *self._air_conditioner("B")) == {"A": 1.0, "B": 0.0}
+
+    def test_an_idle_generator_that_cannot_cool_counts(self):
+        """A boiler and a CHP that did not run in the simulated week, beside a heat pump that did."""
+        chp = (_port("CHP", GIVES, HEAT, 0.0), _port("CHP", GIVES, POWER, 0.0))
+        assert self._weights(*_heat_pump_house().ports, *self.IDLE_BOILER, *chp) == {"Boiler": 1.0, "CHP": 1.0, "HeatPump": 1.0}
+
+    @pytest.mark.parametrize("port, receives_heat, made", [
+        (_port("Boiler", GIVES, HEAT, 0.0), False, {HEAT}),
+        (_port("Pipes", GIVES, HEAT, 0.0), True, set()),
+        (_port("Tank", TAKES, HEAT, 5.0), False, set()),
+        (_port("PV", GIVES, POWER, 5.0), False, set()),
+    ])
+    def test_the_heat_carriers_a_component_makes(self, port, receives_heat, made):
+        """What it declares to give out, unless it receives the heat itself, by a port or as the end of a loop."""
+        assert HeatCostAttribution._heat_carriers_made([port], receives_heat) == made  # pylint: disable=protected-access
+
+    def test_a_component_that_passes_heat_on_is_no_other_generator(self):
+        """A tank and the pipes to the rooms give heat out, but do not replace the one unit that makes it."""
+        tank = (_port("Tank", TAKES, HEAT, 0.0), _port("Tank", GIVES, HEAT, 0.0))
+        pipes = (LoopTag("Pipes", "rooms", HEAT, supplies=False),)
+        weights = self._weights(*self._air_conditioner("Unit"), *tank, _port("Pipes", GIVES, HEAT, 0.0), loop_tags=pipes)
+        assert weights == {"Pipes": 1.0, "Tank": 1.0, "Unit": 1.0}
+
+    def test_the_standing_charge_of_an_idle_boiler_is_a_heat_cost(self):
+        """Nobody took gas in the simulated week; the boiler is all that could."""
+        shares = _shares(PortEnergies(ports=(*self.IDLE_BOILER, _port("Occupancy", TAKES, POWER, 60.0))))
+        assert dict(shares.carrier_shares) == {**dict.fromkeys(["NATURAL_GAS", "LPG"], 1.0), "ELECTRICITY": 0.0}
+
+    def test_a_bill_whose_consumers_disagree_or_are_not_declared_is_refused(self):
+        """An idle boiler and an idle stove say nothing about the gas bill, and nobody declares to burn oil."""
+        record = PortEnergies(ports=(*self.IDLE_BOILER, _port("Stove", TAKES, GAS, 0.0)))
+        for carrier in ("NATURAL_GAS", "HEATING_OIL"):
+            bill = CashFlowTimeline(entries=[_entry(1, 150.0, CostCategory.ENERGY_STANDING, carrier, SubjectKind.CARRIER)])
+            with pytest.raises(CostDataError, match=f"billed for {carrier}"):
+                HeatCostBasis.for_single_stage(1.0, record).marked(bill)
+
+
+class TestTheCoolingThatReachesTheRooms:
+    """Heat a device takes out of the heating water is no cooling of the house; heat it takes from the rooms through it is."""
+
+    @staticmethod
+    def _heat_pump(*cooling: PortEnergy) -> Tuple[PortEnergy, ...]:
+        """A heat pump that gives 900 kWh of heat."""
+        return (_port("HeatPump", GIVES, HEAT, 900.0, [900.0, 0.0]), _port("HeatPump", TAKES, POWER, 300.0, [290.0, 10.0]), *cooling)
+
+    def test_heat_drawn_back_out_of_the_buffer_is_no_cooling(self):
+        """Defrosting takes 100 kWh out of the buffer, which no room is cooled by: the heat pump stays wholly a heat cost."""
+        ports = (*self._heat_pump(_port("HeatPump", TAKES, COOLING, 100.0, [0.0, 100.0], peer="Buffer")), _port("Buffer", STORES, HEAT, 1.0))
+        record = PortEnergies(ports=ports)
+        assert dict(_shares(record).subject_weights) == {"Buffer": 1.0, "HeatPump": 1.0}
+        assert _shares(record).carrier_shares["ELECTRICITY"] == 1.0
+        assert HeatCostAttribution.with_heat_attribution(record) == record
+
+    def test_cooling_through_the_buffer_and_the_pipes_counts(self):
+        """The pipes take 100 kWh from the rooms and the buffer 100 from them, so 100 of its 400 kWh are the rooms'.
+
+        The unit cooled by 0.25 x 400 = 100 kWh beside 900 kWh of heat: 0.9. Its 10 kWh of the second step cooled.
+        """
+        ports = (
+            *self._heat_pump(_port("HeatPump", TAKES, COOLING, 400.0, [0.0, 400.0], peer="Buffer")),
+            _port("Buffer", STORES, HEAT, 1.0),
+            _port("Buffer", TAKES, COOLING, 100.0, [0.0, 100.0], peer="Pipes"),
+            _port("Pipes", TAKES, COOLING, 100.0, [0.0, 100.0], peer="Building"),
+        )
+        shares = _shares(PortEnergies(ports=ports, loop_tags=(LoopTag("Pipes", "rooms", HEAT, supplies=False),)))
+        assert shares.subject_weights["HeatPump"] == pytest.approx(0.9)
+        assert shares.carrier_shares["ELECTRICITY"] == pytest.approx(290.0 / 300.0)
+
+    def test_two_stores_that_only_exchange_heat_cool_nothing(self):
+        """Heat that goes round between them never came out of a room."""
+        ports = (
+            *self._heat_pump(_port("HeatPump", TAKES, COOLING, 40.0, [0.0, 40.0], peer="A")),
+            *(_port(name, STORES, HEAT, 1.0) for name in ("A", "B")),
+            _port("A", TAKES, COOLING, 40.0, [0.0, 40.0], peer="B"),
+            _port("B", TAKES, COOLING, 40.0, [0.0, 40.0], peer="A"),
+        )
+        assert _shares(PortEnergies(ports=ports)).subject_weights["HeatPump"] == 1.0
 
 
 class TestDevicesWithTwoUsefulOutputs:
@@ -214,7 +320,7 @@ class TestDevicesWithTwoUsefulOutputs:
     AIR_CONDITIONER = PortEnergies(
         ports=(
             _port("AirConditioner", GIVES, HEAT, 30.0, [30.0, 0.0, 0.0]),
-            _port("AirConditioner", TAKES, EnergyBalanceCarrier.COOLING, 30.0, [0.0, 30.0, 0.0]),
+            _port("AirConditioner", TAKES, COOLING, 30.0, [0.0, 30.0, 0.0]),
             _port("AirConditioner", TAKES, POWER, 17.0, [10.0, 5.0, 2.0]),
             _port("Occupancy", TAKES, POWER, 3.0, [1.0, 1.0, 1.0]),
         )
@@ -245,17 +351,33 @@ class TestDevicesWithTwoUsefulOutputs:
         shares = _shares(_chp_house(7000.0, 3000.0))
         assert shares.subject_weights["CHP"] == pytest.approx(0.7)
         assert shares.carrier_shares["NATURAL_GAS"] == pytest.approx(0.7)
-        assert shares.carrier_shares["ELECTRICITY"] == 0.0
+        assert "ELECTRICITY" not in shares.carrier_shares
+
+    def test_a_chp_that_buys_electricity_counts_with_what_it_does_not_make_itself(self):
+        """The unit takes 90 kWh for 700 kWh of heat and 10 kWh in a step in which it only makes its 50 kWh of electricity.
+
+        It buys 100 - 50 = 50 kWh, of which 90 of 100 parts went into the heat: 45 kWh, beside 50 kWh of the appliances.
+        """
+        record = PortEnergies(
+            ports=(
+                _port("CHP", GIVES, HEAT, 700.0, [700.0, 0.0]),
+                _port("CHP", GIVES, POWER, 50.0, [0.0, 50.0]),
+                _port("CHP", TAKES, POWER, 100.0, [90.0, 10.0], port="Pump"),
+                _port("Occupancy", TAKES, POWER, 50.0),
+            )
+        )
+        assert _shares(record).carrier_shares["ELECTRICITY"] == pytest.approx(45.0 / 100.0)
+        assert HeatCostAttribution.of_stage(HeatCostAttribution.with_heat_attribution(record)) == _shares(record)
 
     @pytest.mark.parametrize("heat_in_kwh, cooling_in_kwh, share", [(0.0, 2000.0, 0.0), (0.0, 0.0, 1.0), (2000.0, 0.0, 1.0), (500.0, 1500.0, 0.25)])
     def test_the_heat_in_the_useful_output(self, heat_in_kwh, cooling_in_kwh, share):
         """A unit that only cooled is no heat cost; one that never ran stands ready for the heating."""
-        ports = (_port("Unit", GIVES, HEAT, heat_in_kwh), _port("Unit", TAKES, EnergyBalanceCarrier.COOLING, cooling_in_kwh))
+        ports = (_port("Unit", GIVES, HEAT, heat_in_kwh), _port("Unit", TAKES, COOLING, cooling_in_kwh))
         assert HeatCostAttribution.heat_share_of_useful_output(ports) == share
 
     def test_a_unit_that_only_cooled_is_no_heat_subject_of_the_evaluation(self):
         """Its price does not enter the cost of heat, so an unknown price must not withhold the figure."""
-        cooled = (_port("Unit", GIVES, HEAT, 0.0), _port("Unit", TAKES, EnergyBalanceCarrier.COOLING, 900.0), _port("Unit", TAKES, POWER, 300.0))
+        cooled = (_port("Unit", GIVES, HEAT, 0.0), _port("Unit", TAKES, COOLING, 900.0), _port("Unit", TAKES, POWER, 300.0))
         assert HeatCostBasis.for_single_stage(12000.0, _heat_pump_house(*cooled)).heat_subjects == {"HeatPump"}
 
 
@@ -273,7 +395,12 @@ class TestUnknownShares:
 
     def test_one_stage_without_a_record_leaves_the_plan_without_a_figure(self):
         """The heat costs of some years only are not the plan's heat costs."""
-        assert HeatCostBasis.for_staged_plan(10000.0, [_boiler_house(), None], [0, 1]).stages is None
+        assert HeatCostBasis.for_staged_plan(10000.0, [_boiler_house(), None], [0, 1], {}).stages is None
+
+    def test_a_house_whose_only_heat_subject_just_cooled_has_no_figure(self):
+        """No cost is a heat cost there, which is not the same as heat that costs nothing."""
+        cooled = (_port("Unit", GIVES, HEAT, 0.0), _port("Unit", TAKES, COOLING, 900.0, peer="Building"), _port("Unit", TAKES, POWER, 300.0))
+        assert HeatCostAttribution.of_stage(PortEnergies(ports=cooled)) is None
 
     def test_a_disagreeing_meter_is_an_unresolved_subject_of_the_cost_run(self):
         """The bridge names the meter, so the cost run fails instead of stating a wrong cost of heat."""
@@ -332,8 +459,19 @@ class TestTheMarkedTimeline:
 
     def test_a_device_the_booking_stage_does_not_simulate_counts_as_in_the_stage_that_does(self):
         """Stage 1 removes the boiler and books the removal under the boiler's name, which only stage 0 knows."""
-        basis = HeatCostBasis.for_staged_plan(10000.0, [_boiler_house(), _heat_pump_house()], [1])
+        basis = HeatCostBasis.for_staged_plan(10000.0, [_boiler_house(), _heat_pump_house()], [1], {})
         assert self._marked(basis, [_entry(4, 500.0, CostCategory.REMOVAL, "Boiler")]) == [1.0]
+
+    def test_a_later_stage_does_not_decide_what_an_earlier_one_books(self):
+        """Stage 0 keeps a tank for the garden, which stage 1 connects to the heating; what is spent on it before is no heat cost.
+
+        The same holds for an enlargement: stage 0 cannot have booked it, so it takes no share of stage 1 from there.
+        """
+        heating_tank = _boiler_house(_port("Tank", STORES, HEAT, 5.0))
+        spent = [_entry(year, 80.0, CostCategory.MAINTENANCE, "Tank") for year in (1, 6)]
+        basis = HeatCostBasis.for_staged_plan(10000.0, [_boiler_house(), heating_tank], [0, 1], {"Tank#increment_stage1": "Tank"})
+        assert self._marked(basis, spent) == [0.0, 1.0]
+        assert self._marked(basis, [replace(entry, subject="Tank#increment_stage1") for entry in spent]) == [0.0, 1.0]
 
     def test_other_components_and_the_electricity_sold_do_not_count(self):
         """Windows, PV and the revenue; the revenue also when it is booked under the electricity bought."""
@@ -349,15 +487,15 @@ class TestTheMarkedTimeline:
 
     def test_a_carrier_without_a_share_is_refused(self):
         """A bill nobody knows the consumers of must not silently count as no heat cost."""
-        with pytest.raises(ValueError, match="'COAL'"):
+        with pytest.raises(CostDataError, match="billed for COAL"):
             HeatCostBasis.for_single_stage(1.0, _boiler_house()).marked(
                 CashFlowTimeline(entries=[_entry(1, 1.0, CostCategory.ENERGY_WORKING, "COAL", SubjectKind.CARRIER)])
             )
 
     def test_a_timeline_the_stages_were_not_recorded_for_is_refused(self):
         """Two stages for one entry: some entry would be weighed with a foreign stage's share."""
-        basis = HeatCostBasis.for_staged_plan(1.0, [_boiler_house(), _boiler_house()], [0, 1])
-        with pytest.raises(ValueError):
+        basis = HeatCostBasis.for_staged_plan(1.0, [_boiler_house(), _boiler_house()], [0, 1], {})
+        with pytest.raises(ValueError, match="1 entries, but the booking stage of 2"):
             basis.marked(CashFlowTimeline(entries=[_entry(0, 1.0, CostCategory.INVESTMENT, "Boiler")]))
 
     def test_the_heat_costs_are_the_entries_times_their_shares_discounted(self):
@@ -506,6 +644,22 @@ class TestTheLevelizedCostOfHeat:
         assert result.levelized_cost_of_heat_in_euro_per_kwh is None
         assert result.heat_cost_npv_in_euro is not None and result.heat_cost_npv_in_euro.best_estimate == pytest.approx(21200.0)
 
+    @pytest.mark.parametrize("record", [None, PortEnergies(ports=(_port("Occupancy", TAKES, POWER, 6000.0),))])
+    def test_unknown_heat_costs_are_not_stated_as_zero(self, database, record):
+        """Inputs stored without a port record, and a house in which nothing makes heat; the other figures stay."""
+        result = self.evaluate(database, self.inputs(record, {EnergyCarrier.ELECTRICITY: 6000.0}, self.HEAT_PUMP))
+        assert result.heat_cost_npv_in_euro is None and result.levelized_cost_of_heat_in_euro_per_kwh is None
+        assert not result.heat_cost_subjects
+        assert result.total_npv_in_euro.best_estimate == pytest.approx(8000.0 + 18000.0 + 1800.0)
+
+    def test_an_unused_air_conditioner_leaves_a_boilers_cost_of_heat_alone(self, database):
+        """Its 12,000 EUR would add 6,000 EUR to the 16,500 EUR of the boiler and its gas."""
+        ports = _boiler_house(_port("AirConditioner", GIVES, HEAT, 0.0), _port("AirConditioner", TAKES, COOLING, 0.0, peer="Building"))
+        bought = {EnergyCarrier.NATURAL_GAS: 12000.0, EnergyCarrier.ELECTRICITY: 3000.0}
+        result = self.evaluate(database, self.inputs(ports, bought, self.BOILER, ("AirConditioner", ComponentType.AIR_CONDITIONER_VRF, 12000.0)))
+        assert self._figures(result) == pytest.approx([16500.0, 0.165])
+        assert result.heat_subjects == {"Boiler"}
+
     def test_a_disagreeing_meter_fails_the_evaluation_and_the_staged_plan(self, database):
         """Also for stored inputs that never passed the bridge's check, in whichever stage the meter is."""
         good = self.inputs(_heat_pump_house(), {EnergyCarrier.ELECTRICITY: 6000.0}, self.HEAT_PUMP)
@@ -621,6 +775,19 @@ class TestTheStoredResult:
         assert reloaded.heat_cost_subjects == result.heat_cost_subjects
         figure = "levelized_cost_of_heat_in_euro_per_kwh"
         assert [entry.counted_share for entry in reloaded.explain(figure).entries] == [entry.counted_share for entry in result.explain(figure).entries]
+
+    def test_the_heat_costs_are_explained_like_the_figure_they_make(self, result):
+        """The same cash flows with the same shares; only the figure per kWh is divided by the heat."""
+        costs, figure = (result.explain(path) for path in ("heat_cost_npv_in_euro", "levelized_cost_of_heat_in_euro_per_kwh"))
+        assert costs.value == result.heat_cost_npv_in_euro
+        assert costs.entries == figure.entries and costs.entries
+        assert figure.divisor_parameters and not costs.divisor_parameters
+
+    @pytest.mark.parametrize("heat_subjects", [None, "HeatPump", [1]])
+    def test_a_file_that_does_not_list_the_heat_subjects_is_refused(self, result, heat_subjects):
+        """A single name would otherwise be read as its letters."""
+        with pytest.raises(CostDataError, match="lifecycle_costs.json, perspective 'new_house': heat_subjects is"):
+            result_from_json({**result.to_json(), "heat_subjects": heat_subjects}, result.timeline, result.ledger)
 
     def test_an_older_file_loses_its_whole_household_figure(self, result):
         """It divided windows and appliances by the heat as well; under the same name it would be read as heat costs."""

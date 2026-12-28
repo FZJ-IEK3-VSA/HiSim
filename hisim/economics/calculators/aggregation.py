@@ -66,8 +66,8 @@ class TimelineAggregation:
 class DeliveredHeatRecords:
     """The ledger record of the heat the levelized cost of heat divides by.
 
-    The figure is `NPV x annuity / annual heat`; its inputs are the cash-flow entries of the NPV, the discounting
-    parameters and this one record. The heat is what `EvaluationInputs.annual_heat_demand` picks: a demand the setup
+    The figure is `heat-cost NPV x annuity / annual heat`; its inputs are the cash-flow entries that are heat costs, the
+    discounting parameters and this one record. The heat is what `EvaluationInputs.annual_heat_demand` picks: a demand the setup
     declared in the economic context, recorded with the origin its builder states (else as the setup's statement), or
     the useful heat the simulation delivered (rooms plus hot water at the taps), annualized, a SIMULATION_OUTPUT.
 

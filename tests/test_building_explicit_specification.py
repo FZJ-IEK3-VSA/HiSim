@@ -240,12 +240,12 @@ def test_a_tabula_building_stated_as_its_description_has_the_same_model_paramete
     """The description of the TABULA building derivation, stated explicitly, gives every model parameter unchanged."""
     tabula = _tabula(**overrides).model_parameters()
     explicit = _explicit(tabula.description).model_parameters()
-    only_one_side = {"tabula_facts", "_element_origins", "_element_values", "_sky_facing_surfaces_origin"}
 
-    assert set(vars(tabula)) == set(vars(explicit))
-    for name, value in vars(explicit).items():
-        if name not in only_one_side and not name.startswith("_door_"):
-            assert getattr(tabula, name) == value, name
+    for name, value in vars(tabula).items():
+        if name != "tabula_facts" and not name.startswith("_"):
+            assert getattr(explicit, name) == value, name
+    assert explicit.window_geometries() == tabula.window_geometries()
+    assert explicit.opaque_surface_geometries() == tabula.opaque_surface_geometries()
     for element, values in explicit.element_values().items():
         assert values.u_value_in_watt_per_m2_per_kelvin == tabula.element_values()[element].u_value_in_watt_per_m2_per_kelvin
         assert values.adjustment_factor == tabula.element_values()[element].adjustment_factor

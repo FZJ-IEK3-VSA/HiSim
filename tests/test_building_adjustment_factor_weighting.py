@@ -10,7 +10,7 @@ element's conductance equals the sum of its sub-elements' conductances. Rows who
 positive-area sub-elements share one ``b`` stay bit-identical.
 """
 
-import dataclasses
+import math
 from types import SimpleNamespace
 from typing import Optional, Sequence, Tuple, cast
 
@@ -319,25 +319,20 @@ def test_zero_u_rows_with_a_shared_factor_keep_working(building_code: str, eleme
 
 
 @pytest.mark.base
-def test_zero_area_element_returns_the_largest_adjustment_factor() -> None:
-    """With no positive-area sub-element, the method keeps today's largest column factor without dividing."""
+def test_an_element_without_a_positive_area_takes_the_largest_factor_and_an_empty_cell_is_refused() -> None:
+    """With empty area cells no sub-element counts, so the largest factor stands; the description refuses the building."""
     row = _row_for_code(GERMAN_HOME_CODE)
-    row["A_Floor_1"] = 0.0
-    row["A_Floor_2"] = 0.0
-    row["U_Actual_Floor_1"] = 1.0
-    row["U_Actual_Floor_2"] = 2.0
+    row["A_Floor_1"] = math.nan
+    row["A_Floor_2"] = math.nan
     row["b_Transmission_Floor_1"] = 0.7
     row["b_Transmission_Floor_2"] = 0.3
-    floor_with_zero_area_guard = dataclasses.replace(
-        TabulaBuildingDerivation.FLOOR_ELEMENT, keep_u_value_when_reference_area_is_zero=True
-    )
+    config = _minimal_config(GERMAN_HOME_CODE)
 
-    u_value, adjustment_factor = TabulaBuildingDerivation.element_u_value_and_adjustment_factor(
-        _minimal_config(GERMAN_HOME_CODE), row, floor_with_zero_area_guard
-    )
+    heat_transfer = TabulaBuildingDerivation.derive_heat_transfer(config, row, 2.1)
 
-    assert u_value == 1.0
-    assert adjustment_factor == 0.7
+    assert heat_transfer.floor_adjustment_factor_from_tabula == 0.7
+    with pytest.raises(ValueError, match=rf"^TABULA building {GERMAN_HOME_CODE}: OpaqueElementDescription\.area_in_m2 must be a finite number"):
+        TabulaBuildingDerivation.derive_from_row(config, row)
 
 
 @pytest.mark.base
@@ -352,24 +347,22 @@ def test_generic_example_rows_keep_the_factor_between_the_positive_area_extremes
     )
     assert len(generic_rows) > 0
     elements = (
-        ("floor", TabulaBuildingDerivation.FLOOR_ELEMENT, "Floor", 2),
-        ("wall", TabulaBuildingDerivation.WALL_ELEMENT, "Wall", 3),
-        ("roof", TabulaBuildingDerivation.ROOF_ELEMENT, "Roof", 2),
+        ("floor", "Floor", 2),
+        ("facade", "Wall", 3),
+        ("roof", "Roof", 2),
     )
     checked = 0
     for building_code, row in generic_rows.iterrows():
         row_view = {column: SimpleNamespace(values=[value]) for column, value in row.items()}
-        config = _minimal_config(building_code)
-        for element_name, descriptor, column_element, sub_element_count in elements:
+        heat_transfer = TabulaBuildingDerivation.derive_heat_transfer(_minimal_config(building_code), row_view, 2.0)
+        for element_name, column_element, sub_element_count in elements:
             positive_area_factors = [
                 float(row[f"b_Transmission_{column_element}_{index}"])
                 for index in range(1, sub_element_count + 1)
                 if float(row[f"A_{column_element}_{index}"]) > 0
             ]
             assert positive_area_factors, (building_code, element_name)
-            _, adjustment_factor = TabulaBuildingDerivation.element_u_value_and_adjustment_factor(
-                config, row_view, descriptor
-            )
+            adjustment_factor = getattr(heat_transfer, f"{element_name}_adjustment_factor_from_tabula")
             assert min(positive_area_factors) <= adjustment_factor <= max(positive_area_factors), (
                 building_code,
                 element_name,

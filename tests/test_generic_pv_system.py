@@ -727,20 +727,38 @@ class TestPvSystemComponentKpis:
 
         assert len(entries) == 1
         entry = entries[0]
-        assert entry.name == generic_pv_system.PVSystem.PV_PRODUCTION_KPI
+        assert entry.name == "PV production"
         assert entry.unit == "kWh"
         assert entry.tag is KpiTagEnumClass.ROOFTOP_PV
         assert entry.value == pytest.approx(3.234, rel=1e-12)
 
     @pytest.mark.base
     def test_get_component_kpi_entries_refuses_missing_electricity_output(self) -> None:
-        """Catches missing ElectricityOutput silently reporting 0.0 kWh instead of failing loudly."""
+        """Catches a missing ElectricityOutput, or one in kW, silently counted instead of failing loudly."""
         pv_system = self._pv_instance("PVSystem")
         outputs = [output for output in pv_system.outputs if output is not pv_system.electricity_output_channel]
         frame = pd.DataFrame({index: [0.0] for index in range(len(outputs))})
 
-        with pytest.raises(ValueError, match="ElectricityOutput"):
+        with pytest.raises(ValueError, match="ElectricityOutput in W once; the run has it 0 times"):
             pv_system.get_component_kpi_entries(outputs, frame)
+        pv_system.electricity_output_channel.unit = lt.Units.KILOWATT
+        frame = pd.DataFrame({index: [0.0] for index in range(len(pv_system.outputs))})
+        with pytest.raises(ValueError, match="ElectricityOutput in W once; the run has it 0 times"):
+            pv_system.get_component_kpi_entries(list(pv_system.outputs), frame)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("power_in_watt", [-101.0, float("nan")])
+    def test_a_power_below_any_night_draw_is_refused(self, power_in_watt: float) -> None:
+        """Catches an array with the wrong sign reporting 0 kWh: 5 kW of modules draw at most 2 % of it, 100 W."""
+        pv_system = self._pv_instance("PVSystem")
+        frame = pd.DataFrame(
+            {
+                index: ([1234.0, power_in_watt] if output is pv_system.electricity_output_channel else [0.0, 0.0])
+                for index, output in enumerate(pv_system.outputs)
+            }
+        )
+        with pytest.raises(ValueError, match="sign of the power is wrong or a value is missing"):
+            pv_system.get_component_kpi_entries(list(pv_system.outputs), frame)
 
     @pytest.mark.base
     def test_one_and_two_pv_instances_report_source_qualified_kpis_summing_to_general_total(self) -> None:
@@ -752,7 +770,8 @@ class TestPvSystemComponentKpis:
         one_finder = one_gen.finder
         one_general = one_finder.value(name="PV production", tag=KpiTagEnumClass.GENERAL, derived=True)
         one_component = one_finder.value(name="PV production", tag=KpiTagEnumClass.ROOFTOP_PV, source="PVSouth")
-        assert one_component == one_general == pytest.approx(3.734, rel=1e-12)
+        assert one_general == pytest.approx(3.734, rel=1e-12)
+        assert one_component == pytest.approx(3.734, rel=1e-12)
 
         two_gen = self._run_kpi_generator([(pv_south, [2500.0, 1234.0, -5.0]), (pv_west, [800.0, 1500.5, -10.0])])
         two_finder = two_gen.finder

@@ -328,7 +328,7 @@ Cross-cutting cleanups that make the calculators independently reviewable:
   was over-levied). Decision: the basis deducts the **nominal sum of all SUBSIDY
   timeline entries** (§559 BGB deducts subsidies *received*). The figure is now
   derived from the finished timeline by
-  `calculators/subsidy_application.nominal_support_from_entries`, after
+  `calculators/categories.nominal_support_from_entries`, after
   financing has run — complete by construction and recoverable from the
   timeline. The per-subject display figure was split into
   `subsidies_nominal_in_euro` and `subsidies_npv_in_euro` so every reported

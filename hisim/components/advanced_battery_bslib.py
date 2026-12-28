@@ -12,6 +12,7 @@ from hisim.component import ComponentConnection, ComponentInput, ComponentOutput
 from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Min, Self, Sizable, Size, SizingLaw, Sum, concrete, preset, sized_field
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.kpi_names import BatteryKpiNames
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, StatisticRole, Units
@@ -195,18 +196,6 @@ class Battery(PhysicsComponent):
     #: about half charged. The "Battery losses" KPI does not count the energy it holds at
     #: the start as a loss: it subtracts the change of the stored energy from the charged minus the discharged energy.
     INITIAL_STATE_OF_CHARGE: ClassVar[float] = 0.5
-
-    #: The name of the KPI of the AC energy the battery charged with, without its standby draw, in kWh.
-    CHARGING_ENERGY_KPI: ClassVar[str] = "Battery charging energy"
-
-    #: The name of the KPI of the AC energy the battery discharged over the run, in kWh.
-    DISCHARGING_ENERGY_KPI: ClassVar[str] = "Battery discharging energy"
-
-    #: The name of the KPI of the energy the battery lost between charging, discharging and storage change, in kWh.
-    LOSSES_KPI: ClassVar[str] = "Battery losses"
-
-    #: The name of the KPI of the energy the battery drew while it idled, in kWh.
-    STANDBY_ENERGY_KPI: ClassVar[str] = "Battery standby energy"
 
     # Inputs
     LoadingPowerInput = "LoadingPowerInput"  # W
@@ -817,46 +806,7 @@ class Battery(PhysicsComponent):
             kpi_tag=KpiTagEnumClass.BATTERY,
         )
 
-    def _required_output_series(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-        *,
-        field_name: str,
-        unit: Units,
-    ) -> pd.Series:
-        """Return the summed result series for one required output of this battery, refusing if absent.
-
-        Args:
-            all_outputs: Every output of the run, in column order.
-            postprocessing_results: The per-step values of every output of the run, each in its declared unit.
-            field_name: The output's field name on this battery.
-            unit: The expected unit of that output.
-
-        Returns:
-            The per-step values of that output in ``unit``.
-
-        Raises:
-            ValueError: If ``all_outputs`` holds no matching output in ``unit`` for this battery.
-        """
-        indices = [
-            index
-            for index, output in enumerate(all_outputs)
-            if output.component_name == self.component_name
-            and output.field_name == field_name
-            and output.unit == unit
-        ]
-        if not indices:
-            raise ValueError(
-                f"The outputs passed to get_component_kpi_entries of battery {self.component_name} hold no "
-                f"{field_name} output in {unit.value}."
-            )
-        series: pd.Series = postprocessing_results.iloc[:, indices[0]].copy()
-        for index in indices[1:]:
-            series = series + postprocessing_results.iloc[:, index]
-        return series
-
-    def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame,) -> List[KpiEntry]:
+    def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame) -> List[KpiEntry]:
         """Return this battery's charging energy, discharging energy, losses and standby energy over the run, in kWh.
 
         Charging energy excludes the idle standby draw and losses subtract the stored-energy increase. The building's
@@ -875,21 +825,22 @@ class Battery(PhysicsComponent):
 
         Raises:
             ValueError: If ``all_outputs`` lacks ``AcBatteryPowerUsed`` in W, ``StandbyPowerInWatt`` in W, or
-                ``StoredEnergyIncreaseInWattHour`` in Wh for this battery.
+                ``StoredEnergyIncreaseInWattHour`` in Wh for this battery, or if the standby is no part of the power the
+                battery takes.
         """
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
-        ac_power_in_watt = self._required_output_series(
-            all_outputs, postprocessing_results, field_name=self.AcBatteryPowerUsed, unit=Units.WATT
+        ac_power_in_watt, standby_power_in_watt, stored_energy_increase_in_watt_hour = (
+            KpiHelperClass.output_series(
+                all_outputs=all_outputs, results=postprocessing_results, component_name=self.component_name, field_name=field_name, unit=unit
+            )
+            for field_name, unit in (
+                (self.AcBatteryPowerUsed, Units.WATT),
+                (self.StandbyPowerInWatt, Units.WATT),
+                (self.StoredEnergyIncreaseInWattHour, Units.WATT_HOUR),
+            )
         )
-        standby_power_in_watt = self._required_output_series(
-            all_outputs, postprocessing_results, field_name=self.StandbyPowerInWatt, unit=Units.WATT
-        )
-        stored_energy_increase_in_watt_hour = self._required_output_series(
-            all_outputs, postprocessing_results, field_name=self.StoredEnergyIncreaseInWattHour, unit=Units.WATT_HOUR
-        )
-
         charging_power_in_watt, discharging_power_in_watt = KpiHelperClass.battery_charging_and_discharging_power_in_watt(
-            ac_power_in_watt.to_frame(), standby_power_in_watt.clip(lower=0.0)
+            ac_power_in_watt.to_frame(), standby_power_in_watt
         )
         charging_energy_in_kwh, discharging_energy_in_kwh, losses_in_kwh = KpiHelperClass.battery_energies_in_kilowatt_hour(
             charging_power_in_watt=charging_power_in_watt,
@@ -902,34 +853,13 @@ class Battery(PhysicsComponent):
             time_resolution_in_seconds=seconds_per_timestep,
         )
         return [
-            KpiEntry(
-                name=self.CHARGING_ENERGY_KPI,
-                unit="kWh",
-                value=charging_energy_in_kwh,
-                tag=KpiTagEnumClass.BATTERY,
-                description=self.component_name,
-            ),
-            KpiEntry(
-                name=self.DISCHARGING_ENERGY_KPI,
-                unit="kWh",
-                value=discharging_energy_in_kwh,
-                tag=KpiTagEnumClass.BATTERY,
-                description=self.component_name,
-            ),
-            KpiEntry(
-                name=self.LOSSES_KPI,
-                unit="kWh",
-                value=losses_in_kwh,
-                tag=KpiTagEnumClass.BATTERY,
-                description=self.component_name,
-            ),
-            KpiEntry(
-                name=self.STANDBY_ENERGY_KPI,
-                unit="kWh",
-                value=round(standby_energy_in_kwh, 1),
-                tag=KpiTagEnumClass.BATTERY,
-                description=self.component_name,
-            ),
+            KpiEntry(name=name, unit="kWh", value=value, tag=KpiTagEnumClass.BATTERY, description=self.component_name)
+            for name, value in (
+                (BatteryKpiNames.CHARGING_ENERGY, charging_energy_in_kwh),
+                (BatteryKpiNames.DISCHARGING_ENERGY, discharging_energy_in_kwh),
+                (BatteryKpiNames.LOSSES, losses_in_kwh),
+                (BatteryKpiNames.STANDBY_ENERGY, round(standby_energy_in_kwh, 1)),
+            )
         ]
 
 

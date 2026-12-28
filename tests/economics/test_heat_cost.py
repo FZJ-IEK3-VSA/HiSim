@@ -34,6 +34,7 @@ from hisim.economics.results import EvaluationMatrix, LifecycleCostResult
 from hisim.economics.serialization import read_cash_flow_timelines, read_inputs, result_from_json, write_inputs
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.staged_exchanges import ExchangedSubjects
+from hisim.economics.staged_record import EconomicsStageRecord, StageCatalogue
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, heat_pump_stage, write_database
@@ -528,7 +529,8 @@ class TestTheLevelizedCostOfHeat:
             Stage(self.inputs(before, {EnergyCarrier.NATURAL_GAS: 12000.0, EnergyCarrier.ELECTRICITY: 3000.0}, (name, *self.BOILER[1:])), 0, "gas"),
             Stage(self.inputs(after, {EnergyCarrier.ELECTRICITY: 6000.0}, (name, *self.HEAT_PUMP[1:])), 4, "heat pump"),
         ]
-        renamed = ExchangedSubjects.in_stages(stages, ExchangedSubjects.names_by_stage(stages))
+        record = EconomicsStageRecord((), {}, (), (), {}, {}, (), StageCatalogue((), (), {}), devices={})
+        renamed = ExchangedSubjects.in_stages(stages, ExchangedSubjects.names_by_stage(stages, [record, record]))
         ports = renamed[1].inputs.port_energies
         assert ports is not None and {port.subject for port in ports.ports} == {f"{name}#exchange_stage1", "Occupancy"}
         parameters = self._parameters(EnergyCarrier.NATURAL_GAS, EnergyCarrier.ELECTRICITY)
@@ -619,3 +621,12 @@ class TestTheStoredResult:
         assert reloaded.heat_cost_subjects == result.heat_cost_subjects
         figure = "levelized_cost_of_heat_in_euro_per_kwh"
         assert [entry.counted_share for entry in reloaded.explain(figure).entries] == [entry.counted_share for entry in result.explain(figure).entries]
+
+    @pytest.mark.parametrize("keys", [("heat_cost_npv_in_euro", "heat_cost_subjects", "heat_subjects"), ("heat_cost_npv_in_euro",), ("heat_subjects",)])
+    def test_a_file_without_the_heat_costs_is_refused(self, result, keys):
+        """An older HiSim divided windows and appliances by the heat as well; under the same name that would be read as heat costs."""
+        raw = result.to_json()
+        for key in keys:
+            del raw[key]
+        with pytest.raises(CostDataError, match=keys[-1] if "heat_subjects" in keys else keys[0]):
+            result_from_json(raw, result.timeline, result.ledger)

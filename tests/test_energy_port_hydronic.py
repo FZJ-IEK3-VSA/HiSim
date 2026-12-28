@@ -171,7 +171,7 @@ def test_a_loop_s_name_is_free_text_and_its_carriers_are_the_heats() -> None:
         loop = FluidLoop("apartment 3", carrier=carrier, fluid=LoopFluid.BRINE, supplies=False, may_cool=True, pumps=False)
         assert (loop.name, loop.carrier, loop.pumps) == ("apartment 3", carrier, False)
     loop = Loops.loop(supplies=True, pumps=True)
-    assert [loop.flow_in, loop.flow_out, loop.temperature_in, loop.temperature_out] == [
+    assert [loop.flow_in, loop.flow_out, loop.temperature_in, loop.temperature_out, loop.booked_heat] == [
         FluidLoopChannel(loop, quantity) for quantity in LoopQuantity
     ]
 
@@ -183,6 +183,7 @@ def test_a_loop_s_name_is_free_text_and_its_carriers_are_the_heats() -> None:
         (LoopQuantity.FLOW_OUT, False, lt.Units.KG_PER_SEC),
         (LoopQuantity.TEMPERATURE_IN, True, lt.Units.CELSIUS),
         (LoopQuantity.TEMPERATURE_OUT, False, lt.Units.CELSIUS),
+        (LoopQuantity.BOOKED_HEAT, False, lt.Units.WATT),
     ],
 )
 def test_each_quantity_has_its_kind_and_unit(quantity: LoopQuantity, is_input: bool, unit: lt.Units) -> None:
@@ -195,6 +196,7 @@ def test_each_quantity_has_its_kind_and_unit(quantity: LoopQuantity, is_input: b
     [
         (LoopQuantity.FLOW_IN, lt.Units.CELSIUS, True, None, "is in °C; a flow_in is in kg/s"),
         (LoopQuantity.TEMPERATURE_OUT, lt.Units.WATT, False, None, "a temperature_out is in °C"),
+        (LoopQuantity.BOOKED_HEAT, lt.Units.WATT_HOUR, False, None, "is in Wh; a booked_heat is in W"),
         (LoopQuantity.FLOW_IN, lt.Units.KG_PER_SEC, False, None, "is an output; a flow_in is an input"),
         (LoopQuantity.TEMPERATURE_OUT, lt.Units.CELSIUS, True, None, "is an input; a temperature_out is an output"),
         (
@@ -229,6 +231,22 @@ def bare_component(name: str) -> Any:
     component.config = SimpleNamespace(component_id=ComponentID(name))
     component.my_display_config = None
     return component
+
+
+def test_a_member_lacks_a_quantity_of_the_fluid_but_never_the_booked_heat() -> None:
+    """Catches the booked heat, which no component has to tag, taken for a missing channel, and a missing flow passed."""
+    channel = cp.ComponentOutput("Tank", "Any", lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Tank"))
+    whole = {quantity: channel for quantity in LoopQuantity if quantity.is_of_the_fluid}
+    assert LoopQuantity.BOOKED_HEAT not in whole and not cp.FluidLoopPortSet.missing_quantities(whole)
+    del whole[LoopQuantity.FLOW_OUT]
+    assert cp.FluidLoopPortSet.missing_quantities(whole) == [LoopQuantity.FLOW_OUT]
+
+
+def test_the_channels_of_a_port_set_are_read_only() -> None:
+    """Catches a channel changed after the walk has read it, which the walk would not notice."""
+    port_set = cp.FluidLoopPortSet("Boiler", Loops.loop(supplies=True, pumps=True), {})
+    with pytest.raises(TypeError):
+        port_set.channels[LoopQuantity.FLOW_IN] = None  # type: ignore[index]
 
 
 def test_a_component_tags_its_channels_and_groups_them_into_port_sets() -> None:
@@ -312,7 +330,7 @@ def test_a_loop_tagged_by_half_is_refused_when_grouped(quantities: Tuple[LoopQua
             channels.append(
                 cp.ComponentOutput("Tank", quantity.value, lt.LoadTypes.ANY, quantity.unit, component_id=ComponentID("Tank"), fluid_loop=tag)
             )
-    missing = [quantity.value for quantity in LoopQuantity if quantity not in quantities]
+    missing = [quantity.value for quantity in LoopQuantity if quantity not in (*quantities, LoopQuantity.BOOKED_HEAT)]
     with pytest.raises(FluidLoopError, match=f"Tank tags the loop 'space_heating' by half: .* lacks {', '.join(missing)};"):
         cp.FluidLoopPortSet.group("Tank", channels)
 
@@ -361,7 +379,11 @@ class LoopRig:
     #: The tank's end: it reads the flow and the supply and publishes the return.
     RECEIVING_END = End(
         Loops.loop(supplies=False, pumps=False),
-        {LoopQuantity.FLOW_IN: "Flow", LoopQuantity.TEMPERATURE_IN: "Supply", LoopQuantity.TEMPERATURE_OUT: "Return"},
+        {
+            LoopQuantity.FLOW_IN: "Flow",
+            LoopQuantity.TEMPERATURE_IN: "Supply",
+            LoopQuantity.TEMPERATURE_OUT: "Return",
+        },
     )
 
     @staticmethod
@@ -577,51 +599,25 @@ def test_a_negative_heat_within_the_noise_stays_on_the_carrier_s_face() -> None:
 def test_the_noise_of_a_step_is_one_watt_over_the_step() -> None:
     """Catches a noise bound that does not scale with the step: 1 W over 900 s, 0.00025 kWh, is noise; 1.01 W is not.
 
-    A heating-only rig whose return is above the supply by 1.01 W books a cooling step and records it at the boiler,
-    one by 0.99 W books the negative heat on the carrier and records nothing.
+    A rig whose return is above the supply by 1.01 W books a cooling step, one by 0.99 W books the negative heat on the
+    loop's carrier.
     """
     for excess_in_watt, cools in ((0.99, False), (1.01, True)):
         report = LoopRig.cooling(60.0 + excess_in_watt / (0.1 * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K), may_cool=False)
         carriers = {series.port.carrier for series in report.declared.by_component["Boiler"] if series.loop_columns is not None}
         assert (lt.EnergyBalanceCarrier.COOLING in carriers) is cools
-        assert bool(report.declared.cooling_on_heating_only_loops) is cools
         assert all(balance.closes for balance in report.balances)
 
 
-def test_cooling_beyond_the_noise_names_the_first_step_the_count_and_the_largest_heat() -> None:
-    """Catches a breach that reports the wrong step, count or power, or one reported for noise alone."""
-    supplier = LoopRig.SUPPLY_END.port_set("Boiler")
-    breach = DeclaredPorts.cooling_beyond_the_noise(
-        np.array([1.0, -0.0001, -0.5, -0.25]), 0.00025, 900.0, supplier=supplier, heating_only_members=("Tank.space_heating",), flow="Flow"
+def test_the_heat_flow_is_mass_flow_times_specific_heat_times_the_difference() -> None:
+    """Catches a wrong sign or a wrong fluid: 0.27 kg/s of water over 10 K carry 11,286 W, and as much the other way round."""
+    heat_flow_in_watt = LoopColumns.heat_flow_in_watt(
+        mass_flow_in_kg_per_second=np.array([0.27, 0.27, 0.0]),
+        supply_temperature_in_celsius=np.array([60.0, 50.0, 60.0]),
+        return_temperature_in_celsius=np.array([50.0, 60.0, 50.0]),
+        specific_heat_in_joule_per_kilogram_kelvin=LoopFluid.WATER.specific_heat_j_per_kg_k,
     )
-    assert breach is not None
-    assert (breach.supplier, breach.loop, breach.flow, breach.first_step, breach.steps) == ("Boiler", "Boiler.space_heating", "Flow", 2, 2)
-    assert breach.largest_heat_removed_in_watt == pytest.approx(2000.0, rel=1e-12)
-    assert breach.describe("2021-01-01T00:30:00") == (
-        "the loop Boiler.space_heating heats only (Tank.space_heating says may_cool=False), and its supplier Boiler "
-        "removed heat from the water in 2 steps, first in step 2 (2021-01-01T00:30:00), up to 2,000 W"
-    )
-    assert DeclaredPorts.cooling_beyond_the_noise(
-        np.array([1.0, -0.00025]), 0.00025, 900.0, supplier=supplier, heating_only_members=("Tank.space_heating",), flow="Flow"
-    ) is None
-
-
-def test_the_heating_only_members_of_a_loop_are_its_ends_that_say_may_cool_false() -> None:
-    """Catches a loop judged by one member only: a loop may cool only if every member allows it (D19)."""
-    columns = LoopColumns(("Boiler", "Flow"), ("Boiler", "Supply"), ("Tank", "Return"))
-    swapped = LoopColumns(("Boiler", "Flow"), ("Tank", "Return"), ("Boiler", "Supply"))
-    cooling_end = Loops.loop(supplies=True, pumps=True, may_cool=True)
-    heating_end = Loops.loop(supplies=False, pumps=False, may_cool=False, name="generator")
-    wiring = SimpleNamespace(
-        ends=[
-            ("Boiler", cp.FluidLoopPortSet("Boiler", cooling_end, {}), columns, "Tank"),
-            ("Tank", cp.FluidLoopPortSet("Tank", heating_end, {}), swapped, "Boiler"),
-        ]
-    )
-    assert columns.key == swapped.key
-    assert DeclaredPorts.heating_only_members(wiring) == {columns.key: ("Tank.generator",)}  # type: ignore[arg-type]
-    wiring.ends[1] = ("Tank", cp.FluidLoopPortSet("Tank", Loops.loop(supplies=False, pumps=False, may_cool=True), {}), swapped, "Boiler")
-    assert not DeclaredPorts.heating_only_members(wiring)  # type: ignore[arg-type]
+    assert heat_flow_in_watt.tolist() == pytest.approx([11286.0, -11286.0, 0.0], rel=1e-12)
 
 
 def test_the_step_time_is_the_index_s_stamp_or_none() -> None:

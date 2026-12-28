@@ -297,11 +297,11 @@ class FluidLoopPortSet(FluidLoopEnd):
     """One component's channels of one fluid loop, keyed by the quantity each carries.
 
     The build groups a component's tagged channels by the :class:`~hisim.energy_port.FluidLoop` their tags name
-    (:meth:`group`); one group is a port set, with one channel of each of the four quantities (D1 of
-    ``roadmap/fluid_loops_spec.md``). For example, a buffer's ``generator`` set holds its inputs
-    ``WaterMassFlowRateFromHeatGenerator`` (``FLOW_IN``) and ``WaterTemperatureFromHeatGenerator``
-    (``TEMPERATURE_IN``) and its outputs ``WaterMassFlowRateToHeatGenerator`` (``FLOW_OUT``) and
-    ``WaterTemperatureToHeatGenerator`` (``TEMPERATURE_OUT``).
+    (:meth:`group`); one group is a port set, with one channel of each of the fluid's four quantities (D1 of
+    ``roadmap/fluid_loops_spec.md``) and, where the member tags it, the output with the heat it books. For example, a
+    buffer's ``generator`` set holds its inputs ``WaterMassFlowRateFromHeatGenerator`` (``FLOW_IN``) and
+    ``WaterTemperatureFromHeatGenerator`` (``TEMPERATURE_IN``) and its outputs ``WaterMassFlowRateToHeatGenerator``
+    (``FLOW_OUT``) and ``WaterTemperatureToHeatGenerator`` (``TEMPERATURE_OUT``).
 
     Attributes:
         component_name: The component the channels belong to.
@@ -309,7 +309,7 @@ class FluidLoopPortSet(FluidLoopEnd):
         channels: The channel of each quantity the component tags on the loop.
     """
 
-    channels: Dict[LoopQuantity, Union[ComponentInput, ComponentOutput]]
+    channels: Mapping[LoopQuantity, Union[ComponentInput, ComponentOutput]]
 
     def to_record(self) -> FluidLoopPortSetRecord:
         """Return a frozen plain-data snapshot of this fluid-loop port set."""
@@ -345,7 +345,7 @@ class FluidLoopPortSet(FluidLoopEnd):
 
     @staticmethod
     def half_tagged(component_name: str, channels: Sequence[Union[ComponentInput, ComponentOutput]]) -> List[str]:
-        """Return one sentence for every loop a component tags by half, without all four quantities; empty when there is none.
+        """Return one sentence for every loop a component tags by half, without all four of the fluid's quantities; empty when there is none.
 
         Rule 0 of §3.3 of ``roadmap/fluid_loops_spec.md``: a member of a loop has a flow in, a flow out, a temperature
         in and a temperature out. For example, a tank that tags its flow in and both temperatures of its loop
@@ -363,7 +363,7 @@ class FluidLoopPortSet(FluidLoopEnd):
         """
         sentences: List[str] = []
         for loop, by_quantity in FluidLoopPortSet.tagged_channels(channels).items():
-            missing = [quantity.value for quantity in LoopQuantity if quantity not in by_quantity]
+            missing = [quantity.value for quantity in FluidLoopPortSet.missing_quantities(by_quantity)]
             if missing:
                 tagged = ", ".join(f"{channel.field_name} ({quantity.value})" for quantity, channel in by_quantity.items())
                 sentences.append(

@@ -249,11 +249,12 @@ class SetupRuleRegistry:
 
     @staticmethod
     def violation_type(rules: Sequence[RuleClass]) -> Type[SetupRuleViolation]:
-        """Return the error to raise for the faults of these rules: their common ``VIOLATION``, or the base class.
+        """Return the most specific common ``VIOLATION`` class of these rules, or ``SetupRuleViolation`` when none.
 
-        Example: faults of the energy-port rules alone raise their ``EnergyPortWiringError``, so an ``except`` of the
-        error the checks raised before they moved keeps working; faults of rules with two different errors, or of no
-        rule, raise ``SetupRuleViolation``, which both errors derive from.
+        Example: faults of the energy-port rules alone raise ``EnergyPortWiringError``; faults of the fluid-loop
+        conservation rules alone raise ``FluidLoopConservationError``; faults mixing ``FluidLoopConservationError``
+        and its parent ``EnergyBalanceError`` raise ``EnergyBalanceError``; faults of unrelated families, or of no
+        rule, raise ``SetupRuleViolation``.
 
         Args:
             rules: The enforced rules that found faults.
@@ -261,8 +262,15 @@ class SetupRuleRegistry:
         Returns:
             The error class.
         """
-        types = {rule.VIOLATION for rule in rules}
-        return types.pop() if len(types) == 1 else SetupRuleViolation
+        types = [rule.VIOLATION for rule in rules]
+        if not types:
+            return SetupRuleViolation
+        # Some errors also derive from a family that is no SetupRuleViolation (EnergySystemError), which is passed over
+        return next(
+            candidate
+            for candidate in types[0].__mro__
+            if issubclass(candidate, SetupRuleViolation) and all(issubclass(error_type, candidate) for error_type in types)
+        )
 
     def rule(self, code_or_name: str) -> Optional[RuleClass]:
         """Return the rule with this code (``EP-06``) or this name (``room-heat-needs-receiver``), or ``None``."""

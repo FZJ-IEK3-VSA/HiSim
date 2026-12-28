@@ -6,9 +6,7 @@ judge it before anything else of the post-processing runs (``hisim/setup_rules/r
 declared port is NaN or infinite, when a component's balance does not close, when the two sides of a transfer
 disagree beyond the tolerance, when only one of two declared components books a transfer between them, when a fluid
 loop breaks the rules of :mod:`hisim.energy_port` (two components declaring an end on one flow, an end without its
-match, a loop pumping water the balance cannot see; :attr:`~.ports.DeclaredPorts.loop_breaches`), when the supplier
-of a loop that may not cool removes heat from its water beyond the noise
-(:attr:`~.ports.DeclaredPorts.cooling_on_heating_only_loops`), or, in a run
+match, a loop pumping water the balance cannot see; :attr:`~.ports.DeclaredPorts.loop_breaches`), or, in a run
 without undeclared components, when a meter publishes other than it reads or a metered port passes no meter
 (:mod:`.meters`); the violation names every one of them. Every run but a demo's also fails on an undeclared component
 (``AR-10``) and on an unlinked port (``AR-09``).
@@ -55,6 +53,7 @@ import pandas as pd
 
 from hisim import loadtypes as lt, log
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PortEnergies, PortEnergy
+from hisim.contracts.run_record import ComponentRunRecord
 from hisim.postprocessing.energy_balance.check import BalanceCheck, ComponentBalance, LinkBalance, NonFinitePort, Tolerance
 from hisim.postprocessing.energy_balance.meters import MeterCheck
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
@@ -446,7 +445,7 @@ class EnergyBalanceReport:
         )
         loop_tags: List[LoopTag] = []
         for component in self.components:
-            for port_set in DeclaredPorts.all_port_sets_of(component):
+            for port_set in ComponentRunRecord.port_sets_of(component):
                 loop = port_set.loop
                 loop_tags.append(LoopTag(subject=port_set.component_name, loop=loop.name, carrier=loop.carrier, supplies=loop.supplies))
         meters = tuple(

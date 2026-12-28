@@ -98,7 +98,7 @@ def stand_in(
 ) -> Any:
     """A component stand-in carrying its name, wiring and outputs; of ``component_class`` when one is given."""
     if component_class is None:
-        return SimpleNamespace(component_name=name, inputs=component_inputs, outputs=outputs)
+        return SimpleNamespace(component_name=name, inputs=component_inputs, outputs=outputs, port_sets=tuple)
     component: Any = object.__new__(component_class)
     component.component_name = name
     component.inputs = component_inputs

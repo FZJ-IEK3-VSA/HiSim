@@ -260,3 +260,20 @@ def test_the_shared_cache_keeps_the_entries_and_neither_lock_files_nor_counts(tm
     code, told, outputs = Scripts.run_cache_step("merged", tmp_path, WORK=str(work), PREFIX="cache-", MATCHED="", FRESH="false", DOWNLOAD="skipped")
     assert code == 0 and "save=true" in outputs, told
     assert sorted(path.relative_to(cache).as_posix() for path in cache.rglob("*") if path.is_file()) == sorted(kept)
+
+
+def test_a_list_of_new_files_that_cannot_be_made_fails_the_step_and_an_empty_one_does_not(tmp_path: pathlib.Path) -> None:
+    """Catches a broken comparison taken for "nothing new", which would leave a job's entries out of the shared cache unseen."""
+    lock = tmp_path / CheckoutCache.DIRECTORY_NAME / "locks" / "a.lock"
+    lock.parent.mkdir(parents=True)
+    lock.touch()
+    work = tmp_path / "work"
+
+    code, told, outputs = Scripts.run_cache_step("additions", tmp_path, WORK=str(work))
+    assert code == 0 and "has_additions=false" in outputs, told
+
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "comm").write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
+    (tools / "comm").chmod(0o755)
+    assert Scripts.run_cache_step("additions", tmp_path, WORK=str(work), PATH=f"{tools}{os.pathsep}{os.environ['PATH']}")[0] != 0

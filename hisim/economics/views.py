@@ -4054,12 +4054,13 @@ _ABSENT: Any = object()
 class LevelizedHeatCostDerivation:
     """The levelized cost of heat written out as its division: numerator, denominator and quotient.
 
-    The engine publishes `levelized cost of heat = equivalent annual heat cost / annual delivered heat`. The numerator
-    is `heat_cost_npv_in_euro` (the NPV of the heat costs alone: heat subjects, fuels, and the heating devices'
-    proportional share of the net electricity bill and standing charge). Dividing by the annuity factor equals dividing
+    The engine publishes `levelized cost of heat = equivalent annual heat cost / annual heat`. The numerator is
+    `heat_cost_npv_in_euro`, the NPV of the heat costs alone (`HeatCostNaming.COUNTED`), and the heat is the demand the
+    setup declares, else the heat delivered (rooms plus hot water). Dividing by the annuity factor equals dividing
     by the discounted sum of heat over the horizon, the form the LCOH literature uses; both forms are given. For a
     staged plan the recorded demand is already the equivalent annual heat of the horizon, so the same forms hold.
-    Every figure is read off the result, not recomputed.
+    The heat costs, the heat and the quotient are read off the result; the annual cost and the discounted heat follow
+    from them with its annuity factor.
     """
 
     perspective_id: str
@@ -4120,7 +4121,7 @@ def levelized_heat_cost_derivation(
     if published is None or heat_npv is None:  # No figure is stated without its heat costs.
         return None
     annuity = result.parameters.annuity_factor()
-    equivalent_annual = heat_npv.best_estimate * annuity
+    equivalent_annual = equivalent_annual_cost_of(heat_npv, result).best_estimate
     recorded = result.assumptions.annual_heat_demand_in_kwh if result.assumptions is not None else None
     inferred = not recorded
     if recorded:

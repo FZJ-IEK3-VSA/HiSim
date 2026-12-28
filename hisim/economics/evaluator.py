@@ -1073,8 +1073,7 @@ class EconomicEvaluator:
             modernization_levy=levy_summary,
             allocation_context=allocation_context,
             # The assumption set the report's assumptions section publishes — escalation rates as
-            # the fallback chains resolved them, the tariff terms actually billed, and the heat
-            # demand every per-kWh heat figure divides by.
+            # the fallback chains resolved them and the tariff terms actually billed.
             assumptions=self._resolve_assumptions(inputs, build),
             # The dated replacement schedule behind the timeline, which the staged evaluator
             # re-dates per stage and the OPERATING_ONLY reserve is levelized from.
@@ -1087,13 +1086,13 @@ class EconomicEvaluator:
     ) -> EconomicAssumptions:
         """Return the economic assumptions behind this run, with value and source, for the report.
 
-        Escalation rates come from a fallback chain, tariff terms from the contract the energy calculator billed under,
-        and the heat demand from `EvaluationInputs`, which presentation may not read, so they are resolved here. Only
+        Escalation rates come from a fallback chain and tariff terms from the contract the energy calculator billed under.
+        Presentation may read neither, so they are resolved here. Only
         rates that applied are recorded: one per billed carrier, one per asset class among the subjects, and the three
         general rates.
 
         Args:
-            inputs: The variant's extract: billed carriers, cost subjects, heat demand.
+            inputs: The variant's extract: billed carriers and cost subjects.
             build: The finished timeline build, read for the contracts the energy calculator used.
 
         Returns:
@@ -1130,7 +1129,6 @@ class EconomicEvaluator:
         return EconomicAssumptions(
             escalation_rates=rates,
             tariffs=tariffs,
-            annual_heat_demand_in_kwh=inputs.annual_heat_demand(),
         )
 
     def _source_resolver(self) -> Dict[str, ResolvedSource]:

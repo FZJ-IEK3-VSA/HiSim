@@ -424,18 +424,20 @@ def get_emitter_inlet_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
     return first_series(df, field_names=("EffectiveSupplyTemperatureInCelsius",), units=("°C",))
 
 
-def get_emitter_return_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
-    """Return heat distribution emitter return water temperature in °C."""
-    return first_series(df, field_names=("WaterTemperatureOutput",), component_hints=("heatdistribution", "hds", "emitter"), units=("°C",))
+def get_emitter_return_temp_in_celsius(df: pd.DataFrame, component_names: Sequence[str] = ()) -> Optional[pd.Series]:
+    """Return heat distribution emitter return water temperature in °C, of the first system or of the first of those named."""
+    hints = () if component_names else ("heatdistribution", "hds", "emitter")
+    return first_series(df, field_names=("WaterTemperatureOutput",), component_names=component_names, component_hints=hints, units=("°C",))
 
 
-def get_emitter_mass_flow_in_kg_per_second(df: pd.DataFrame) -> Optional[pd.Series]:
+def get_emitter_mass_flow_in_kg_per_second(df: pd.DataFrame, component_names: Sequence[str] = ()) -> Optional[pd.Series]:
     """Return the water the heat distribution system draws from the buffer or the generator, in kg/s.
 
     It is 0 while the emitters' pump stands still. While the valve mixes return water into a hotter supply, it is less
     than the flow through the emitters, so it does not give their heat together with the emitters' inlet temperature.
+    It is that of the first system, or of the first of those named.
     """
-    return first_series(df, field_names=("WaterMassFlowHDS",), units=("kg/s",))
+    return first_series(df, field_names=("WaterMassFlowHDS",), component_names=component_names, units=("kg/s",))
 
 
 def get_building_heat_delivered_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:

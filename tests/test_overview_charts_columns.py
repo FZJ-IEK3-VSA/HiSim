@@ -131,6 +131,21 @@ def test_the_emitters_flow_is_found_whatever_the_component_is_called() -> None:
     assert columns.get_emitter_mass_flow_in_kg_per_second(_frame({"Loop - WaterMassFlowHDS [WarmWater - L]": 0.2})) is None
 
 
+def test_the_flow_and_the_return_of_a_named_system_are_its_own() -> None:
+    """With two systems the first is taken unless one is named, whatever its name looks like."""
+    frame = _frame(
+        {
+            "hds - WaterMassFlowHDS [WarmWater - kg/s]": 0.2,
+            "Loop - WaterMassFlowHDS [WarmWater - kg/s]": 0.3,
+            "hds - WaterTemperatureOutput [Temperature - °C]": 28.0,
+            "Loop - WaterTemperatureOutput [Temperature - °C]": 31.0,
+        }
+    )
+    assert _first(columns.get_emitter_mass_flow_in_kg_per_second(frame, component_names=("Loop",))) == pytest.approx(0.3)
+    assert _first(columns.get_emitter_return_temp_in_celsius(frame, component_names=("Loop",))) == pytest.approx(31.0)
+    assert _first(columns.get_emitter_return_temp_in_celsius(frame)) == pytest.approx(28.0)
+
+
 def test_the_buffer_is_not_the_hot_water_tank() -> None:
     """A ``SimpleHotWaterStorage`` stores heating water, so its temperature is not the tank's."""
     frame = _frame({"SimpleHotWaterStorage - WaterTemperatureAtEndOfStepInCelsius [Temperature - °C]": 35.0})

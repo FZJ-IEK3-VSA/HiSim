@@ -75,14 +75,15 @@ A water loop carries no energy output: each of its members reads the fluid arriv
 leaving, each as a mass flow and a temperature, and the loop's heat is derived from them, ``m c (T_out - T_in) dt``.
 A component says which of its channels belong to a loop with a tag on the channel itself, passed to ``add_input`` or
 ``add_output`` as ``fluid_loop=`` (:class:`FluidLoopChannel`): which of the component's loops (:class:`FluidLoop`)
-and which of the four quantities (:class:`LoopQuantity`). The component's tagged channels, grouped by loop, are its
-*port sets* (:meth:`hisim.component.Component.port_sets`), four channels each; nothing else declares a loop (D8 of
-``roadmap/fluid_loops_spec.md``). Each :class:`FluidLoop` states the facts the wiring cannot tell: the heat the loop
-carries while it heats (``carrier``), its fluid (``fluid``, which gives ``c``), whether this member supplies the
-loop (``supplies``, its generator end), whether it pumps it (``pumps``) and whether it lets the loop cool
-(``may_cool``). The member that pumps publishes the flow it moves; every other member passes the flow it reads on
-unchanged, so the flow that returns to the pump owner is the flow it sent. For example, a buffer reads its
-generator's flow and supply, publishes the return and passes the flow back::
+and which quantity (:class:`LoopQuantity`). The component's tagged channels, grouped by loop, are its *port sets*
+(:meth:`hisim.component.Component.port_sets`): the four channels of the fluid and, where the component tags one, the
+output with the heat it books on the loop. Nothing else declares a loop (D8 of ``roadmap/fluid_loops_spec.md``).
+Each :class:`FluidLoop` states the facts the wiring cannot tell: the heat the loop carries while it heats
+(``carrier``), its fluid (``fluid``, which gives ``c``), whether this member supplies the loop (``supplies``, its
+generator end), whether it pumps it (``pumps``) and whether it lets the loop cool (``may_cool``). The member that
+pumps publishes the flow it moves; every other member passes the flow it reads on unchanged, so
+the flow that returns to the pump owner is the flow it sent. For example, a buffer reads its generator's flow and
+supply, publishes the return and passes the flow back::
 
     self.generator_loop = FluidLoop(
         "generator", carrier=lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT, fluid=LoopFluid.WATER,

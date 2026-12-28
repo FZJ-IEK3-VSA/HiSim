@@ -175,7 +175,7 @@ class ComponentCostFacts:
     of the request as a request value. A field without a statement is the setup's own (CONFIG_OVERRIDE).
 
     Envelope measures (insulation, windows, doors, ventilation) use the same type, sized in m², wrapped in
-    `hisim.economics.evaluator.SubjectCostFacts` and injected into `EvaluationInputs` directly.
+    `hisim.economics.facts.SubjectCostFacts` and injected into `EvaluationInputs` directly.
     """
 
     #: Size units the cost database can price against.

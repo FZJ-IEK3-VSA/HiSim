@@ -11,8 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Dict, Mapping, Optional, Sequence
 
-from hisim.economics.evaluator import SubjectCostFacts
-from hisim.economics.facts import ExistingAsset, InstallationYearOrigin
+from hisim.economics.facts import ExistingAsset, InstallationYearOrigin, SubjectCostFacts
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.service_life import LifeOrigin, SubjectLife
 from hisim.economics.staged_side_figures import PlanSideFigures

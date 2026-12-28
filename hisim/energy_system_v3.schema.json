@@ -445,52 +445,69 @@
                 "additionalProperties": false,
                 "properties": {
                   "min_operation_time_in_seconds": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "min_idle_time_in_seconds": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "gas_type": {
-                    "type": "string"
+                    "enum": [
+                      "GREEN_HYDROGEN",
+                      "GAS"
+                    ]
                   },
                   "operating_mode": {
-                    "type": "string"
-                  },
-                  "is_modulating": {
-                    "type": "boolean"
+                    "enum": [
+                      "HEAT",
+                      "ELECTRICITY",
+                      "BOTH"
+                    ]
                   },
                   "p_el_min": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 30
                   },
                   "p_th_min": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "eff_el_min": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "eff_th_min": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "mass_flow_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "p_el_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "p_th_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "eff_el_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "eff_th_max": {
-                    "type": "number"
-                  },
-                  "temperature_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "delta_temperature": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   }
                 }
               },

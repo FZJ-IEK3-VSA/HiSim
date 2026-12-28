@@ -208,9 +208,13 @@ class EvaluationInputs:
     #: as the run's energy balance computed them. None for inputs built in code without a run, and for an older
     #: ``economic_inputs.json`` without the field. Nothing prices it yet.
     port_energies: Optional[PortEnergies] = None
-    #: Effective year of the weather data the run simulated with: ``SimulationParameters.weather_year`` when set,
-    #: else the weather file's single declared calendar year, else ``None`` (a yearless source such as DWD TRY or EPW,
-    #: a multi-year file without an explicit selection, or an older ``economic_inputs.json`` without the field).
+    #: The calendar year of the weather data the run was simulated with, for example 2019 in a run of the calendar
+    #: year 2026 over a weather file of 2019 (``adapter.effective_weather_year``). None means that the year is not
+    #: known: the run has no weather or weather without one calendar year, or its ``economic_inputs.json`` is older
+    #: than this field. Nothing is calculated from it. It only tells whether stages can be compared: stages of the same
+    #: year can, and so can stages that all have an unknown year, since nothing says that they differ; a known year
+    #: beside another or an unknown one is refused. A staged document publishes an unknown year as ``null``, never as
+    #: the simulated calendar year.
     weather_year: Optional[int] = None
 
     def annual_heat_demand(self) -> Optional[float]:

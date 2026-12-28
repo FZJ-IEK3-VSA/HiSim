@@ -17,8 +17,8 @@ import numpy as np
 import pytest
 
 from hisim.components.more_advanced_heat_pump.cycling import StartUpProfile
+from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.hydronics import Water
-from hisim.subcomponents.pipe_water_node import PipeWaterNode
 
 
 class ExpGuard:

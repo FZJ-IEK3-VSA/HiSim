@@ -9,9 +9,9 @@ import pytest
 
 from hisim import loadtypes as lt, log, utils
 from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController, AirConditionerControllerConfig
+from hisim.components.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve
 from hisim.config import AUTO, ComponentID, SizingContext, concrete, law
 from hisim.economics.adapter import FactsExtractors
-from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
 

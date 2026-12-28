@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from hisim.components.air_conditioner import AirConditionerConfig
+from hisim.components.air_conditioner_rating import AirConditionerRatingPoint
 from hisim.config import ComponentID
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.bridge import _merge_context
@@ -29,7 +30,6 @@ from hisim.renovisor.simulation import Period
 from hisim.renovisor.translate import TranslatedSystem
 from hisim.renovisor.translate_editor import default_assembly_resolver
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
-from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint
 from tests.renovisor.test_translate import baseline, config_of, translate
 
 

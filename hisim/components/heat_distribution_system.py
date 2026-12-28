@@ -14,6 +14,7 @@ from hisim import loadtypes as lt, utils
 
 # EmitterDesign lives in heating_curve; lt.HeatDistributionSystemType is a leaf vocabulary.
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
+from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
@@ -25,7 +26,6 @@ from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
-from hisim.subcomponents.pipe_water_node import PipeWaterNode
 from hisim.subcomponents.pumps import ConstantFlowPump
 
 
@@ -288,7 +288,7 @@ class HeatDistribution(cp.PhysicsComponent):
     while its controller cools (``HeatDrawnForCoolingInWatt``, ``CONSUMPTION`` of ``COOLING``): the two directions of
     its signed ``ThermalPowerDelivered``, which the building computes with and which carries no port, since a port
     books one direction only. Without a buffer the water in the circuit's pipes is a store of its own
-    (:class:`hisim.subcomponents.pipe_water_node.PipeWaterNode`): the system publishes the pipe water's step mean as the
+    (:class:`hisim.components.pipe_water_node.PipeWaterNode`): the system publishes the pipe water's step mean as the
     return and books what the water stores (``ThermalEnergyIncreaseInPipeWater``, ``STORED_CHANGE``), so the heat the
     generator books is the heat delivered plus the heat stored, at every step length. Behind a buffer the pipe water is
     not modelled: the buffer is the store. Standing pipe water warmer than the room cools towards it and gives the rooms its heat.
@@ -816,7 +816,7 @@ class HeatDistribution(cp.PhysicsComponent):
         start-of-step temperature as the inlet, the circuit caps it at the emitters' maximal supply, returns that
         effective supply less what the building takes, and both ends book ``m_drawn c (T_in - T_ret)`` from the same
         values. Without a buffer the drawn flow runs through the pipe water
-        (:meth:`hisim.subcomponents.pipe_water_node.PipeWaterNode.advance`): the circuit returns the water's step mean and
+        (:meth:`hisim.components.pipe_water_node.PipeWaterNode.advance`): the circuit returns the water's step mean and
         publishes what the water stores, both this step's as well, and it always runs whole steps. Only a circuit with
         its own pump mixes; one without passes its generator's flow on at the inlet temperature
         (:meth:`refuse_an_unmixable_hot_inlet`). The heat follows

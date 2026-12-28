@@ -15,10 +15,10 @@ from hisim.components.air_conditioner import (
     AirConditionerControllerMode,
     AirConditionerControllerState,
 )
+from hisim.components.air_conditioner_rating import AirConditionerRatingPoint
 from hisim.components.building import Building
 from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
-from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint
 from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
 from tests import functions_for_testing as fft
 from tests.room_air_device import RoomAirDevice

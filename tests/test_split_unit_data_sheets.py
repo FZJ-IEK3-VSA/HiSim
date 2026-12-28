@@ -10,7 +10,7 @@ import pytest
 
 from hisim import utils
 from hisim.components.air_conditioner import AirConditionerConfig
-from hisim.subcomponents.air_conditioner_rating import TypicalSplitUnits, TypicalValue
+from hisim.components.air_conditioner_rating import TypicalSplitUnits, TypicalValue
 
 pytestmark = pytest.mark.base
 

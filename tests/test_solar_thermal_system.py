@@ -13,10 +13,10 @@ from hisim import component, hydronics, log, simulator as sim
 from hisim.components import generic_boiler, generic_district_heating, generic_electric_heating, solar_thermal_system, weather
 from hisim.components.controller_l2_energy_management_system import EMSConfig
 from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
+from hisim.components.solar_collector_node import FlatPlateCollectorCurve, flat_plate_collector_heat_w_m2
 from hisim.config import AUTO, ComponentID, SizingContext
 from hisim.loadtypes import LoadTypes, Units
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
-from hisim.subcomponents.solar_collector_node import FlatPlateCollectorCurve, flat_plate_collector_heat_w_m2
 from tests import functions_for_testing as fft
 from tests.part_load_rigs import AllInputsRig, CollectorRig, Parameters, SolarControllerRig
 

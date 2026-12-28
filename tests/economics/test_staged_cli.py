@@ -750,9 +750,8 @@ class TestTheStageMeasuresComeFromTheReport:
     of that package is ``used`` or ``approximated`` at measure level -- a value-level substitution
     such as the low-temperature radiator never changes its measure's status. So the rules are
     pinned here on a hand-written report: acted-on statuses only, catalogue order regardless of
-    package order, an id the catalogue does not know sorted last, an absent report yielding
-    nothing (the mapping read refuses it later, by name), and a report that does not parse
-    refused with the stage's position.
+    package order, an id the catalogue does not know sorted last, and an absent report or one that
+    does not parse refused with the stage's position.
     """
 
     @staticmethod
@@ -775,7 +774,7 @@ class TestTheStageMeasuresComeFromTheReport:
             ],
         )
 
-        listed = StagedCli.read_stage_measures(str(tmp_path), 1, "stage 1")
+        listed = StagedCli.read_record(str(tmp_path), 1, "stage 1").measures
 
         assert set(listed) == {"photovoltaic_system", "heating_system", "external_insulation"}
         assert list(listed) == sorted(listed, key=order.index), "catalogue order, not package order"
@@ -792,25 +791,24 @@ class TestTheStageMeasuresComeFromTheReport:
             ],
         )
 
-        assert StagedCli.read_stage_measures(str(tmp_path), 1, "stage 1") == (
+        assert StagedCli.read_record(str(tmp_path), 1, "stage 1").measures == (
             "photovoltaic_system",
             "aaa_not_in_the_catalogue",
             "zzz_not_in_the_catalogue",
         )
 
-    def test_a_directory_without_a_report_yields_nothing_here(self, tmp_path: Path) -> None:
-        """The refusal lives in the mapping read; this reader only has to tolerate the absence."""
-        listed = StagedCli.read_stage_measures(str(tmp_path), 0, "baseline")
+    def test_a_directory_without_a_report_is_refused_with_the_stage_named(self, tmp_path: Path) -> None:
+        """Without the report every row would claim a known price, so the plan is refused and the message names the stage."""
+        with pytest.raises(StagedEvaluationError, match="--stage #0 'baseline'.* carries economic_inputs.json but no mapping_report.json"):
+            StagedCli.read_record(str(tmp_path), 0, "baseline")
 
-        assert isinstance(listed, tuple)
-        assert not listed
-
-    def test_a_report_that_does_not_parse_is_refused_with_the_stage_named(self, tmp_path: Path) -> None:
-        """Broken JSON is a plan problem naming the stage, not a stack trace."""
-        (tmp_path / StagedCli.MAPPING_REPORT_FILE_NAME).write_text("{not json", encoding="utf-8")
+    @pytest.mark.parametrize("text", ["{not json", '{"subjects": ' + "1" * 5000 + "}"], ids=["no JSON", "a number of 5,000 digits"])
+    def test_a_report_that_does_not_parse_is_refused_with_the_stage_named(self, tmp_path: Path, text: str) -> None:
+        """A report that cannot be read is a plan problem naming the stage, not a stack trace."""
+        (tmp_path / StagedCli.MAPPING_REPORT_FILE_NAME).write_text(text, encoding="utf-8")
 
         with pytest.raises(StagedEvaluationError) as caught:
-            StagedCli.read_stage_measures(str(tmp_path), 2, "stage 2")
+            StagedCli.read_record(str(tmp_path), 2, "stage 2")
 
         message = str(caught.value)
         assert "--stage #2" in message

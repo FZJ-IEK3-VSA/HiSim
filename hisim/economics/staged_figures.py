@@ -53,10 +53,11 @@ class UnpricedInvestment:
     An unpriced subject -- an envelope measure without a cost block, a measure HiSim holds no price for -- is booked at
     a placeholder zero. A sum over it would state part of the investment as the whole, so an evaluation that buys
     such a subject states `null` in every figure its investment enters: the headline totals but the written-off sunk
-    cost, the NPV's split by group, category and payer (but the energy and CO2 groups), the annual and cumulative
-    series, the loans, and every difference to the reference but the CO2 and year-1 energy-bill differences. There is no
-    lower bound. The `by_subject` rows, the year-1 energy bill, the CO2 masses and the subsidy rows stay: they do not depend on the unknown price. The
-    document's top-level `unpriced_investment` names the subjects, once for every figure withheld.
+    cost and, unless the subject is a heat subject, the levelized cost of heat; the NPV's split by group, category and
+    payer (but the energy and CO2 groups); the annual and cumulative series; the loans; and every difference to the
+    reference but the CO2 and year-1 energy-bill differences. There is no lower bound. The `by_subject` rows, the year-1
+    energy bill, the CO2 masses and the subsidy rows stay: they do not depend on the unknown price. The document's
+    top-level `unpriced_investment` names the subjects, once for every figure withheld.
 
     The subjects are read off an evaluation's `by_subject` rows, so the reason names exactly the rows that say
     `unpriced: true`; a row a reader's quote priced is not one of them. Only subjects the evaluation buys count: rows
@@ -78,7 +79,8 @@ class UnpricedInvestment:
     NOTE: ClassVar[str] = (
         "the plan buys {subjects}, whose price is unknown, not zero, so its investment is unknown: every figure the "
         "investment enters (the totals, the NPV and its split, the annual and cumulative series, the loans, the "
-        "differences to the reference and the payback year) is null, with no lower bound"
+        "differences to the reference and the payback year) is null, with no lower bound; the levelized cost of heat "
+        "counts heat costs only and is null only if one of the subjects makes, stores or gives off heat"
     )
 
     #: The payback band of a plan that states none.
@@ -91,7 +93,7 @@ class UnpricedInvestment:
     #: The `totals` an unknown investment leaves stated: the book value of the reference's equipment written off.
     PRICE_FREE_TOTALS: ClassVar[FrozenSet[str]] = frozenset({"sunk_cost_written_off_in_euro"})
 
-    #: The `totals` figure that counts heat costs only and stays stated unless an unpriced subject is a heat subject.
+    #: The figure of `totals` that counts heat costs only, so the price of e.g. new windows does not enter it.
     HEAT_COST_TOTAL: ClassVar[str] = "levelized_cost_of_heat_in_euro_per_kwh"
 
     #: The `comparison` figures an unknown investment leaves stated: differences of quantities priced without it.
@@ -171,42 +173,26 @@ class UnpricedInvestment:
         }
 
     @classmethod
-    def kept_totals(cls, unpriced_subjects: Sequence[str], heat_subjects: FrozenSet[str]) -> FrozenSet[str]:
-        """Return the keys of `totals` an unknown investment does not withhold.
-
-        `sunk_cost_written_off_in_euro` always stays; `levelized_cost_of_heat_in_euro_per_kwh` counts heat costs only,
-        so it stays unless one of `unpriced_subjects` is in `heat_subjects`.
-
-        Args:
-            unpriced_subjects: The unpriced subjects the evaluation buys (:meth:`subjects`).
-            heat_subjects: The evaluation's port-derived heat subjects (`LifecycleCostResult.heat_subjects`).
-
-        Returns:
-            The keys of `totals` to leave un-withheld.
-        """
-        if any(subject in heat_subjects for subject in unpriced_subjects):
-            return cls.PRICE_FREE_TOTALS
-        return cls.PRICE_FREE_TOTALS | {cls.HEAT_COST_TOTAL}
-
-    @classmethod
     def withheld_evaluation(
-        cls, evaluation: Mapping[str, Any], kept_totals: Optional[FrozenSet[str]] = None
+        cls, evaluation: Mapping[str, Any], unpriced_subjects: Sequence[str], heat_subjects: FrozenSet[str]
     ) -> Dict[str, Any]:
         """Return an evaluation block with every figure its investment enters set to None.
 
-        Withheld: the `totals` not in `kept_totals` (defaulting to `PRICE_FREE_TOTALS`); the `by_group` stack and each
-        year's stack but `PRICE_FREE_GROUPS`; the `by_category` entries of the other groups; every `by_payer` entry;
-        each year's `total_nominal_in_euro` and `total_discounted_in_euro`; every `cumulative` row's money; each loan's
-        principal and debt service. Kept: `by_subject`, `energy_year1`, `co2`, `subsidies`, the events and the years.
+        Withheld: the `totals` but `PRICE_FREE_TOTALS` and, when no unpriced subject is a heat subject, the levelized
+        cost of heat; the `by_group` stack and each year's stack but `PRICE_FREE_GROUPS`; the `by_category` entries of
+        the other groups; every `by_payer` entry; each year's `total_nominal_in_euro` and `total_discounted_in_euro`;
+        every `cumulative` row's money; each loan's principal and debt service. Kept: `by_subject`, `energy_year1`,
+        `co2`, `subsidies`, the events and the years.
 
         Args:
             evaluation: The `reference` or `plan` block as `StagedDocument` builds it.
-            kept_totals: The keys of `totals` the unknown investment does not enter; defaults to `PRICE_FREE_TOTALS`.
+            unpriced_subjects: The unpriced subjects the evaluation buys (:meth:`subjects`).
+            heat_subjects: The components whose cash flows are heat costs (`LifecycleCostResult.heat_subjects`).
 
         Returns:
             A new block; the one given is not changed.
         """
-        kept = cls.PRICE_FREE_TOTALS if kept_totals is None else kept_totals
+        kept = cls.PRICE_FREE_TOTALS if heat_subjects.intersection(unpriced_subjects) else cls.PRICE_FREE_TOTALS | {cls.HEAT_COST_TOTAL}
         withheld = dict(evaluation)
         withheld["totals"] = {
             key: value if key in kept else None for key, value in evaluation["totals"].items()

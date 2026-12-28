@@ -339,8 +339,9 @@ class TargetSupplyTemperaturePump(Subcomponent):
     """A pump that brings the device's own return up to a supply set temperature, within a smallest and a largest flow.
 
     ``m = Q / (c (T_set - T_ret))``, supply ``T_set``. Unlike :class:`ControllerLiftPump`, the lift is computed from
-    the return the device sees in the pass, not from a temperature the controller read. No recorded system uses it
-    yet; bead hisim-hydronics-fxix.29 tries it in the boiler, the electric heater and district heating. For example,
+    the return the device sees in the pass, not from a temperature the controller read. No device uses it
+    yet: in a trial the boiler and district heating needed more forced steps with it at 900 s than with their own pumps,
+    because the return from the hot-water cylinder moves in every pass. For example,
     ``TargetSupplyTemperaturePump(maximal_mass_flow_in_kg_per_second=0.5)`` runs 0.1 kg/s for 8360 W from 40 °C to
     60 °C.
 

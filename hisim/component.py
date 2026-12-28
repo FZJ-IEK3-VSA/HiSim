@@ -22,7 +22,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 import pandas as pd
 
 from hisim import config as cfg, loadtypes as lt, log
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.energy_ports import ComponentKind, FluidLoopEnd, FluidLoopPortSetRecord, LoopChannelRef
 from hisim.contracts.kpi_structure import KpiEntry, KpiSource
 from hisim.contracts.run_record import ComponentInputRecord, ComponentOutputRecord, ComponentRunRecord
@@ -291,8 +291,8 @@ class FluidLoopPortSet(FluidLoopEnd):
     """One component's channels of one fluid loop, keyed by the quantity each carries.
 
     The build groups a component's tagged channels by the :class:`~hisim.energy_port.FluidLoop` their tags name
-    (:meth:`group`); one group is a port set, with one channel of each of the four quantities (D1 of
-    ``roadmap/fluid_loops_spec.md``). For example, a buffer's ``generator`` set holds its inputs
+    (:meth:`group`); one group is a port set, with one channel of each of the fluid's four quantities (D1 of
+    ``roadmap/fluid_loops_spec.md``) and, where the member tags it, the output with the heat it books. For example, a buffer's ``generator`` set holds its inputs
     ``WaterMassFlowRateFromHeatGenerator`` (``FLOW_IN``) and ``WaterTemperatureFromHeatGenerator``
     (``TEMPERATURE_IN``) and its outputs ``WaterMassFlowRateToHeatGenerator`` (``FLOW_OUT``) and
     ``WaterTemperatureToHeatGenerator`` (``TEMPERATURE_OUT``).
@@ -339,7 +339,7 @@ class FluidLoopPortSet(FluidLoopEnd):
 
     @staticmethod
     def half_tagged(component_name: str, channels: Sequence[Union[ComponentInput, ComponentOutput]]) -> List[str]:
-        """Return one sentence for every loop a component tags by half, without all four quantities; empty when there is none.
+        """Return one sentence for every loop a component tags by half, without all four of the fluid's quantities; empty when there is none.
 
         Rule 0 of §3.3 of ``roadmap/fluid_loops_spec.md``: a member of a loop has a flow in, a flow out, a temperature
         in and a temperature out. For example, a tank that tags its flow in and both temperatures of its loop
@@ -357,7 +357,7 @@ class FluidLoopPortSet(FluidLoopEnd):
         """
         sentences: List[str] = []
         for loop, by_quantity in FluidLoopPortSet.tagged_channels(channels).items():
-            missing = [quantity.value for quantity in LoopQuantity if quantity not in by_quantity]
+            missing = [quantity.value for quantity in LoopQuantity if quantity not in by_quantity and quantity is not LoopQuantity.BOOKED_HEAT]
             if missing:
                 tagged = ", ".join(f"{channel.field_name} ({quantity.value})" for quantity, channel in by_quantity.items())
                 sentences.append(
@@ -434,7 +434,12 @@ class SingleTimeStepValues:
         return self.values[component_input.source_output.global_index]
 
     def get_output_value(self, output: ComponentOutput) -> float:
-        """Return what an output holds: the value of the previous pass until its component sets it in this pass."""
+        """Return what one of the component's own outputs holds: the previous pass's value until it is set in this pass.
+
+        In the first pass of a step that is the value the step before ended with. A component reads only its own outputs
+        here; another component's value reaches it through an input. The read does not count for
+        :attr:`ComponentOutput.is_read`, so an output read here has to be set in every pass.
+        """
         return self.values[output.global_index]
 
     def set_output_value(self, output: ComponentOutput, value: float) -> None:
@@ -482,8 +487,8 @@ class Component:
 
     # Cost role declaration for the lifecycle cost engine (roadmap/cost_spec.md §9.2). PRICED
     # components must return facts from `get_cost_facts()` or have an adapter table entry,
-    # FREE_OF_COST components must return None, METER components provide
-    # `get_energy_flow_facts()`. Every subclass must override this in its own class body:
+    # FREE_OF_COST components must return None, METER components must declare
+    # `metered_exchanges()`, from which they are billed. Every subclass must override this in its own class body:
     # UNDECLARED is only the loadable default, and a component that still carries it aborts any
     # lifecycle-cost run it appears in — at simulation start via
     # the setup rules CB-08 and CB-09 (hisim/setup_rules/components.py), and again in the postprocessing bridge under D7.
@@ -508,6 +513,11 @@ class Component:
         and checks per step that what it publishes equals what it reads (owner decision Q-J of the complete Sankey
         spec, :class:`hisim.energy_port.MeteredExchange`). It is a method, not a class attribute, because a meter's
         carrier may be its configuration's: a gas meter counts natural gas in one house and hydrogen in the next.
+
+        The lifecycle cost engine bills what is declared here and nothing else: the import at the carrier's price, the
+        export at the feed-in terms of its contract, which by default only electricity has. A device's own consumption
+        is not priced, so no energy is billed twice. No energy manager of HiSim declares an exchange; its house needs an
+        electricity meter to be billed.
 
         Returns:
             One exchange per carrier the component meters; the default, for a component that meters nothing, is empty.
@@ -969,39 +979,16 @@ class Component:
         """
         return None
 
-    def get_energy_flow_facts(
-        self,
-        all_outputs: List,  # pylint: disable=unused-argument
-        postprocessing_results: pd.DataFrame,  # pylint: disable=unused-argument
-    ) -> Optional[EnergyFlowFacts]:
-        """Return the carrier flows a meter measured, or None for non-meters (roadmap/cost_spec.md §3.4).
+    def get_weather_years(self) -> Optional[Tuple[int, ...]]:
+        """Return the calendar years of the weather data this component gives the run, or None if it gives none.
 
-        The billing counterpart of `get_cost_facts`: only components sitting at a carrier boundary
-        (the electricity/gas/fuel/heating meters) override it, and they report the energy that
-        actually crossed that boundary over the simulated period. Billing energy exclusively at
-        those boundaries is what makes double counting impossible by construction — a device's own
-        consumption is never priced a second time.
-
-        Unlike `get_cost_facts` this hook needs the results frame, because the answer is an
-        integral over the whole run rather than a property of the configuration.
-
-        It is the *first* thing `hisim.economics.bridge` asks a component about its flows; a
-        component that returns None here is billed from its declared `metered_exchanges()`
-        instead. One determinant of the richer `BillingDeterminants` of §8.4 cannot be expressed
-        in this record — the capacity-charge peaks — and it comes from the electricity exchange's
-        import output when the component also declares `metered_exchanges()`. The energy itself is
-        always kWh, whatever the carrier; fuels the market quotes per ton or per liter are
-        converted on the price side (D26), so a meter never has to report anything but kWh. A
-        meter that uses only this hook without `metered_exchanges()` is billed without capacity
-        charges, and it must declare `cost_relevance = METER` itself, since the relevance
-        inference cannot call a hook that needs the results frame.
-
-        Args:
-            all_outputs: All component outputs, positionally aligned with the result columns.
-            postprocessing_results: The simulation results frame.
+        Only a weather source overrides this. For example, a weather that read a file of 2019 answers ``(2019,)``, also
+        in a run of the calendar year 2026. The lifecycle costs record the year, so that stages simulated with
+        different weather are not compared.
 
         Returns:
-            The measured flows for one carrier, or None if this component is not a meter.
+            The years in ascending order; ``()`` for weather without a known calendar year, such as a test reference
+            year; None for a component that is no weather source.
         """
         return None
 
@@ -1129,7 +1116,7 @@ class Component:
             energy_ports_exempt_because=stated_exemption if isinstance(stated_exemption, str) else None,
             outputs=frozen_outputs,
             inputs=frozen_inputs,
-            metered_exchanges=tuple(self.metered_exchanges()),
+            metered_exchanges=MeteredExchange.declared_by(self),
             port_sets=tuple(port_set.to_record() for port_set in self.port_sets()),
             balance_port_sets=tuple(port_set.to_record() for port_set in self.port_sets_in_the_energy_balance()),
             kpi_entries=kpi_entries,

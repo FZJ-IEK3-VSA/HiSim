@@ -22,6 +22,7 @@ from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Opti
 
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.economics.actors import TenancyFact
+from hisim.economics.calculators.heat_cost import HeatCosts
 from hisim.economics.carriers import bill_subjects
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.input_labels import InputLabels, InputNames, SubjectNaming
@@ -65,17 +66,12 @@ class PlanAttribution:
     def decisions(result: StagedResult, evaluation: LifecycleCostResult, staged: bool) -> List[Tuple[Optional[int], SubsidyDecision]]:
         """Return every subsidy decision of an evaluation, with the stage that made it.
 
-        The plan's decisions are those of the stages starting within the observation period, in stage order. The
-        reference's decisions carry no stage.
+        The plan's decisions are its stages' decisions in stage order, so they are read stage by stage. The reference's
+        decisions carry no stage.
         """
         if not staged:
             return [(None, decision) for decision in evaluation.subsidy_decisions]
-        return [
-            (index, decision)
-            for index, stage_result in enumerate(result.per_stage)
-            if result.stage_starts_within_horizon(index)
-            for decision in stage_result.subsidy_decisions
-        ]
+        return [(index, decision) for index, stage_result in enumerate(result.per_stage) for decision in stage_result.subsidy_decisions]
 
 
 class InputListError(ValueError):
@@ -226,12 +222,10 @@ class StagedInputs:
         pointers: Dict[str, List[int]] = {}
         for key in self.DISCOUNTED_TOTALS:
             pointers[f"{prefix}/totals/{key}"] = self._discounted(scoped)
-        heat_entries = (
-            [entry for entry in scoped if entry.subject in set(result.heat_cost_subjects) and entry.category is not CostCategory.FEED_IN_REVENUE]
-            if result.heat_cost_npv_in_euro is not None
-            else scoped
+        # Always with the heat it divides by: a stated figure of 0 euro per kWh, for a payer who bears no heat costs, rests on it too.
+        pointers[f"{prefix}/totals/levelized_cost_of_heat_in_euro_per_kwh"] = self.ids_of(
+            HeatCosts.entries(result.scoped_timeline()), self._discounting, result.delivered_heat_provenance_ids
         )
-        pointers[f"{prefix}/totals/levelized_cost_of_heat_in_euro_per_kwh"] = self._discounted(heat_entries, result.delivered_heat_provenance_ids)
         pointers[f"{prefix}/totals/monthly_cost_year1_in_euro"] = self.ids_of(entry for entry in scoped if entry.year == 1)
         pointers[f"{prefix}/totals/investment_year0_in_euro"] = self.ids_of(
             entry for entry in full if entry.year == 0 and entry.category in self.INVESTMENT_CATEGORIES

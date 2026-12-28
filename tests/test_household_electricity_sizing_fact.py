@@ -331,12 +331,12 @@ def test_the_facts_command_sizes_a_household_without_a_run(monkeypatch: pytest.M
 
 
 class _ProfileLoads:
-    """Counts the profile loads of the occupancy: a shipped profile's files parsed, the profile store asked.
+    """Counts the profile loads of the occupancy: a shipped profile's files parsed, the disk cache asked for households.
 
-    The occupancy reads a shipped profile with :meth:`LpgResultReader.household_result` and the minute profiles of the
-    households the generator computes with :meth:`LpgProfileStore.results_of` (from its cache entries or the
-    generator). Both are wrapped, so a test sees how often a run loads what, and the generator is replaced by a constant
-    profile per calcspec (:meth:`LpgProfileStore.compute`).
+    The occupancy's step reads a shipped profile with :meth:`LpgResultReader.household_result` and has the households the
+    generator computes answered by :meth:`PreparedDiskCache.resolve`, from the cache or by the generator. Both are
+    wrapped, so a test sees how often a run loads what, and the generator (:meth:`LpgProfileStore.results_of`) is
+    replaced by a constant profile per calcspec.
     """
 
     #: The minutes of a generated profile: three days from 1 January 2021, which the one-day runs here read.
@@ -359,10 +359,10 @@ class _ProfileLoads:
             minute_profile: LpgHouseholdResult = read_minute_profile(result_files)
             return minute_profile
 
-        def counted_resolve(_cls: Any, step: Any, requests: Sequence[Any], simulation_parameters: Any, **kwargs: Any) -> List[Any]:
+        def counted_resolve(_cls: Any, step: Any, requests: Sequence[Any], simulation_parameters: Any) -> List[Any]:
             if step.kind is PreparedKind.LPG_HOUSEHOLD_RESULT and any(isinstance(r, LpgCalcSpec) for r in requests):
                 self.requests_loaded += 1
-            return resolve(step, requests, simulation_parameters, **kwargs)
+            return resolve(step, requests, simulation_parameters)
 
         def generate(
             _store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec], _cache_directory: str

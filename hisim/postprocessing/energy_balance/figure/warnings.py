@@ -183,7 +183,7 @@ class WarningsCollector:
             if found_node is None:
                 continue
             role = graph.roles[name]
-            title = style.node_style(name, found_node.class_name, role).title_in_one_line
+            title = DataPanelBuilder.title_of(name, inputs, style, role)
             raw.extend(cls._errors_for_node(found_node, role, title, inputs))
             raw.extend(cls._plausibility_for_node(graph, found_node, title, inputs, plausibility))
 
@@ -372,7 +372,7 @@ class DataPanelBuilder:
             th = inputs.state_for(node.name, lt.StatisticRole.THERMAL_OUTPUT_POWER.value)
             if th is None:
                 continue
-            title = style.node_style(node.name, node.class_name, Role.GENERATOR).title_in_one_line
+            title = DataPanelBuilder.title_of(node.name, inputs, style, Role.GENERATOR)
             rows: List[Tuple[str, str]] = []
             if th.get("runtime_hours") is not None:
                 rows.append(("Runtime", f"{float(th['runtime_hours']):,.0f} h"))
@@ -421,7 +421,7 @@ class DataPanelBuilder:
         rows: List[Tuple[str, str]] = []
         for node, prefix in (*cls.nodes_with_prefix(graph, Role.BUFFER), *cls.nodes_with_prefix(graph, Role.HOT_WATER_TANK)):
             role = graph.roles[node.name]
-            title = style.node_style(node.name, node.class_name, role).title_in_one_line
+            title = DataPanelBuilder.title_of(node.name, inputs, style, role)
             st = inputs.state_for(node.name, lt.StatisticRole.STORAGE_TEMPERATURE.value)
             if st is not None and st.get("min_in_celsius") is not None and st.get("max_in_celsius") is not None:
                 rows.append((f"{prefix}{title} range", f"{float(st['min_in_celsius']):.1f}–{float(st['max_in_celsius']):.1f} °C"))

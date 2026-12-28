@@ -66,7 +66,7 @@ energy_systems/README.md 1.
 5 drawn terminals, 6 controllers, 2 templates, 20 "real flows with no terminal"), `resolve_device_energy_flows` (519),
 and in bridge.py `_device_energy_flows` (283), `_require_no_unplaced_electricity` (348), the call at 757. Counts:
 adapter.py 17, tests/test_economics_extraction.py 12 (binds every key and constant to the real classes), bridge.py 11,
-views.py, results.py, evaluator.py 1 each, hisim/setup_rules/inventory.py:1083 1,
+views.py, results.py, evaluator.py 1 each, hisim/setup_rules/system_records.py 1 (`run.economics`),
 roadmap/declarative_energy_systems/p4_component_sweep_requirements.md 2, roadmap/system_kinds_spec.md 1,
 .beads/issues.jsonl 1.
 
@@ -188,7 +188,8 @@ resolved there, `negated` and the supplier's sign of a loop, so no reader repeat
   subjects, by subject name (G8).
 - **Priced carrier**: `EnergyPort.METERED_CARRIERS` (energy_port.py:365): electricity and the seven bought carriers.
 - **Net consumption** of carrier `c` by `s`: its `CONSUMPTION` ports of `c` minus its `PRODUCTION` ports of `c`; `s` is a
-  consumer of `c` when it is positive. A home battery counts its losses; an EV battery all its charge (it gives
+  consumer of `c` when it is positive. A home battery counts its losses: the electricity balance also takes off the
+  rise of its stored energy (its `STORED_CHANGE` port), which is neither used nor lost; an EV battery all its charge (it gives
   `VEHICLE_ELECTRICITY`, not electricity); PV, CHP and fuel cell are producers.
 - **Carrier heat share** of `c`: the net consumption of `c` by heat subjects over the net consumption of `c` by all
   consumers, per stage (one simulation), applied to every year the stage is active, as #1276 did; a device with two
@@ -415,7 +416,7 @@ PR 6a is dropped (D4); its 6b and 6c are PR 6 and PR 7 here.
   `losses / unattributed` node keeps only a meter's residual. Removes adapter.py:409-544, bridge.py:283-377,
   carriers.py:37-55 and 100-131, `energy_attribution_by_subject_in_kwh` (evaluator.py:211-215) and
   `annual_energy_attribution_by_subject_in_kwh` (results.py:652-660, staged.py:2540, aggregation.py:91), replaced by
-  annual port energies. `setup_rules/inventory.py:1083` text.
+  annual port energies. The text of `run.economics` in `setup_rules/system_records.py`.
 - Tests: `tests/test_economics_extraction.py` (the binding test of `DeviceEnergySpecs` goes; a generic test that every
   class with `cost_relevance` `PRICED` or `METER` declares ports or an exchange comes), `test_economics_views_charts_b.py`,
   `test_economics_sections_b.py`, `test_economics_engine_actors.py`, `test_multiple_pv_arrays.py`,
@@ -431,8 +432,9 @@ figure changes.
   (electricity_meter.py:682-739). `HeatingMeter` loses its billing row (G2, D7).
 - Tests: `tests/test_economics_adapter_contract.py` (its meter half goes), `test_economics_extraction.py`, a bill
   equality test on a short run (same kWh, same peaks).
-- Interaction: the base hook `Component.get_energy_flow_facts` (component.py:901) and `EnergyFlowFacts` stay for
-  hisim-seam-contracts-3f1a and hisim-seam-economics-input-5d07 to decide.
+- The base hook `Component.get_energy_flow_facts` and `EnergyFlowFacts` go as well, since no component implements the
+  hook any more. A meter that declares no exchange becomes an unresolved subject; `HeatingMeter` counts heat inside the
+  house and is declared `FREE_OF_COST`.
 
 **PR 6. The published carrier names follow the merged model: the feed-in is electricity's export direction, district
 heating is `DISTRICT_HEAT`** (hisim-economics-ports-25a0.5). Partner (D4).

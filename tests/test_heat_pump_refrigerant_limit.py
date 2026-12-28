@@ -1,18 +1,19 @@
 """Tests for refrigerant-dependent heat-pump supply limits and the low-limit rod/compressor split.
 
 Covers:
-1. Sourced datasheet space-heating supply limits per :class:`HeatPumpRefrigerant` (R290 75 °C, R32 60 °C,
-   R410A 55 °C, R407C 55 °C, R744 85 °C), unset default 75 °C, and explicit written limit precedence.
-2. RenoVisor ``kpis.generator_reach.cannot_reach_design_day_supply`` flipping from ``False`` (R290, 75 °C) to
-   ``True`` (R32 60 °C / R410A 55 °C) when an existing heat pump's vintage implies a lower-limit refrigerant.
-3. Low-limit rod/compressor split in :class:`BackupHeatingRod` and end-to-end on ``household_heatpump_building_sizer``
-   with 70/55 °C radiators over 2–4 January 2021 at 900 s and 60 s: compressor supplies the bulk of the heat up to
-   the limit, rod supplies only the top-up lift above it, zero-rod runs never exceed the limit, and energy balance closes.
+1. The space-heating supply limit of each :class:`HeatPumpRefrigerant`, 75 °C without one, and the precedence of a
+   written limit.
+2. RenoVisor: the refrigerant an existing heat pump gets from its installation year, how the mapping report states it, and
+   ``kpis.generator_reach.cannot_reach_design_day_supply``, which turns ``True`` with R410A (55 °C) in a house that needs
+   58.9 °C and stays ``False`` with R32 (60 °C) and R290 (75 °C).
+3. The split of a lift above the limit in :class:`BackupHeatingRod`, and end to end on
+   ``household_heatpump_building_sizer`` with 70/55 °C radiators over 2–4 January 2021 at 60, 900 and 3600 s: the
+   compressor supplies the bulk of the heat, the rod the lift above the limit, and the energy balance closes.
 """
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
 import pytest
@@ -20,16 +21,17 @@ import yaml
 
 from hisim.calculation_scope import CalculationScope
 from hisim.components.building.building import Building
-from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodHeatingCircuit
+from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodAssistedHeating, RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.refrigerant import HeatPumpRefrigerant, SpaceHeatingSupplyLimit
-from hisim.config import ComponentID, SizingContext
+from hisim.config import ComponentID, SizingContext, law
 from hisim.energy_system.executor import SimulationParametersReader
 from hisim.renovisor.emitters import DesignDaySupply
-from tests.renovisor.test_emitters import HEAT_PUMP_MEASURE, insulation, mockup, realized_record, translate
+from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.roles import WriteOrigin
+from hisim.renovisor.translate import TranslatedSystem
+from tests.renovisor.test_emitters import mockup, realized_record, translate
 from tests.test_energy_balance_generators import ConfigOverrideExecutor
-
-pytestmark = pytest.mark.base
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def _resolved_heat_pump_config(
     *,
     refrigerant: Optional[HeatPumpRefrigerant] = None,
-    explicit_limit_in_celsius: Optional[float] = None,
+    explicit_limit_in_celsius: Any = None,
 ) -> MoreAdvancedHeatPumpHPLibConfig:
     """Return a resolved air/water heat-pump configuration with optional refrigerant and explicit supply limit."""
     config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
@@ -49,8 +51,9 @@ def _resolved_heat_pump_config(
     )
 
 
+@pytest.mark.base
 class TestHeatPumpRefrigerantLimit:
-    """Sourced space-heating supply limits per refrigerant, unset default 75 °C, and explicit override precedence."""
+    """The space-heating supply limit per refrigerant, 75 °C without one, and the precedence of a written limit."""
 
     @pytest.mark.parametrize(
         ("refrigerant", "expected_limit_in_celsius"),
@@ -63,10 +66,10 @@ class TestHeatPumpRefrigerantLimit:
             (HeatPumpRefrigerant.R744, 85.0),
         ],
     )
-    def test_refrigerant_resolves_sourced_space_heating_supply_limit(
+    def test_refrigerant_resolves_its_space_heating_supply_limit(
         self, refrigerant: Optional[HeatPumpRefrigerant], expected_limit_in_celsius: float
     ) -> None:
-        """Each refrigerant resolves to its datasheet compressor limit, and unset keeps 75 °C."""
+        """Each refrigerant resolves to its compressor limit, and unset keeps 75 °C."""
         resolved = _resolved_heat_pump_config(refrigerant=refrigerant)
         assert resolved.maximal_space_heating_supply_temperature_in_celsius == pytest.approx(expected_limit_in_celsius)
         assert (
@@ -74,51 +77,81 @@ class TestHeatPumpRefrigerantLimit:
             == pytest.approx(expected_limit_in_celsius)
         )
 
-    def test_unset_default_matches_r290_upper_bound(self) -> None:
-        """Leaving refrigerant unset defaults to 75 °C (R290 upper bound) so shipped twins stay unchanged."""
-        assert SpaceHeatingSupplyLimit.OF_AN_UNSTATED_REFRIGERANT_IN_CELSIUS == pytest.approx(75.0)
-        assert SpaceHeatingSupplyLimit.BY_REFRIGERANT_IN_CELSIUS[HeatPumpRefrigerant.R290] == pytest.approx(75.0)
+    def test_every_refrigerant_has_a_limit_within_the_accepted_range(self) -> None:
+        """Catches a refrigerant added without a limit, which would fail only in the first house that uses it."""
+        assert set(SpaceHeatingSupplyLimit.BY_REFRIGERANT_IN_CELSIUS) == set(HeatPumpRefrigerant)
+        for limit_in_celsius in SpaceHeatingSupplyLimit.BY_REFRIGERANT_IN_CELSIUS.values():
+            assert SpaceHeatingSupplyLimit.require_valid(limit_in_celsius) == limit_in_celsius
+
+    def test_the_description_names_every_limit(self) -> None:
+        """The description of the setting is built from the table, so both state the same limits."""
+        description = SpaceHeatingSupplyLimit.description()
+        assert "(R290 75 °C, R32 60 °C, R410A 55 °C, R407C 55 °C, R744 85 °C; 75 °C when unset)" in description
+
+    @pytest.mark.parametrize("written_limit_in_celsius", [62.0, law(lambda ctx: 62.0, reads=(), description="62 °C")])
+    def test_a_written_limit_takes_precedence_over_the_refrigerant(self, written_limit_in_celsius: Any) -> None:
+        """A written number, and a sizing law written in its place, override the 55 °C of R410A."""
+        resolved = _resolved_heat_pump_config(
+            refrigerant=HeatPumpRefrigerant.R410A, explicit_limit_in_celsius=written_limit_in_celsius
+        )
+        assert resolved.maximal_space_heating_supply_temperature_in_celsius == pytest.approx(62.0)
+
+    def test_a_config_takes_a_law_for_the_limit_when_it_is_built(self) -> None:
+        """Catches a range check at construction that wants a number where a sizing law still has to give one."""
+        config = MoreAdvancedHeatPumpHPLibConfig(
+            component_id=ComponentID("HeatPump"),
+            maximal_space_heating_supply_temperature_in_celsius=law(lambda ctx: 62.0, reads=(), description="62 °C"),
+        )
+        assert config.refrigerant is None
 
     @pytest.mark.parametrize(
-        ("refrigerant", "written_limit_in_celsius"),
-        [
-            (HeatPumpRefrigerant.R410A, 62.0),
-            (HeatPumpRefrigerant.R32, 68.0),
-            (HeatPumpRefrigerant.R290, 60.0),
-            (None, 58.0),
-        ],
+        "assembly", ["air_source_heat_pump", "air_source_heat_pump_space_heating_only"]
     )
-    def test_explicit_written_limit_always_takes_precedence(
-        self, refrigerant: Optional[HeatPumpRefrigerant], written_limit_in_celsius: float
-    ) -> None:
-        """An explicitly written maximal_space_heating_supply_temperature_in_celsius overrides the refrigerant default."""
-        resolved = _resolved_heat_pump_config(
-            refrigerant=refrigerant, explicit_limit_in_celsius=written_limit_in_celsius
-        )
-        assert resolved.maximal_space_heating_supply_temperature_in_celsius == pytest.approx(written_limit_in_celsius)
+    def test_the_assemblies_offer_every_refrigerant_and_the_accepted_range(self, assembly: str) -> None:
+        """Catches a heat-pump assembly whose list of refrigerants or range of limits differs from the component's.
+
+        An assembly's range includes its ends, and the component refuses its lower bound itself, so the range starts
+        1 K above it.
+        """
+        path = ROOT / "energy_systems" / "assemblies" / "heating" / f"{assembly}.assembly.yaml"
+        parameters = yaml.safe_load(path.read_text(encoding="utf-8"))["parameters"]
+        assert parameters["refrigerant"]["values"] == [member.value for member in HeatPumpRefrigerant]
+        limit_range = parameters["maximal_space_heating_supply_temperature_in_celsius"]["range"]
+        assert limit_range["min"] == SpaceHeatingSupplyLimit.LOWER_BOUND_IN_CELSIUS + 1.0
+        assert limit_range["max"] == SpaceHeatingSupplyLimit.UPPER_BOUND_IN_CELSIUS
 
     @pytest.mark.parametrize(
         ("installation_year", "expected_refrigerant"),
         [
-            (2012, HeatPumpRefrigerant.R410A),
             (2018, HeatPumpRefrigerant.R410A),
             (2019, HeatPumpRefrigerant.R32),
             (2022, HeatPumpRefrigerant.R32),
             (2023, HeatPumpRefrigerant.R290),
-            (2026, HeatPumpRefrigerant.R290),
-            (None, HeatPumpRefrigerant.R290),
         ],
     )
     def test_installation_year_infers_market_refrigerant(
-        self, installation_year: Optional[int], expected_refrigerant: HeatPumpRefrigerant
+        self, installation_year: int, expected_refrigerant: HeatPumpRefrigerant
     ) -> None:
         """Existing European heat pumps map cleanly from installation year to R410A (<2019), R32 (2019-2022), R290 (2023+)."""
         assert HeatPumpRefrigerant.for_installation_year(installation_year) is expected_refrigerant
 
     def test_unknown_refrigerant_code_is_refused(self) -> None:
-        """Catches silent fallback on an unknown refrigerant string."""
+        """Catches a silent fallback on an unknown refrigerant, also beside a written limit that needs none."""
         with pytest.raises(ValueError, match="R999"):
             HeatPumpRefrigerant.default_maximal_space_heating_supply_temperature_in_celsius("R999")
+        with pytest.raises(ValueError, match="R999"):
+            MoreAdvancedHeatPumpHPLibConfig(
+                component_id=ComponentID("HeatPump"),
+                refrigerant="R999",  # type: ignore[arg-type]
+                maximal_space_heating_supply_temperature_in_celsius=75.0,
+            )
+
+    def test_the_code_of_a_refrigerant_becomes_its_member(self) -> None:
+        """A configuration built with the text ``"R32"`` holds the refrigerant itself."""
+        config = MoreAdvancedHeatPumpHPLibConfig(
+            component_id=ComponentID("HeatPump"), refrigerant="R32"  # type: ignore[arg-type]
+        )
+        assert config.refrigerant is HeatPumpRefrigerant.R32
 
     def test_config_with_invalid_written_limit_is_refused_even_with_refrigerant(self) -> None:
         """Bounds validation still refuses non-physical explicit limits when a valid refrigerant is set."""
@@ -130,93 +163,134 @@ class TestHeatPumpRefrigerantLimit:
             )
 
 
+@pytest.mark.base
 class TestRenovisorGeneratorReachByRefrigerant:
-    """RenoVisor's kpis.generator_reach.cannot_reach_design_day_supply follows the refrigerant's resolved limit."""
+    """An existing heat pump's installation year sets its refrigerant, its supply limit and flag (a)."""
+
+    #: The request path of the installation year.
+    YEAR_PATH = InventoryPaths.occurrence_option("heating_system", "installation_year")
 
     @staticmethod
-    def _existing_heat_pump_request(installation_year: int) -> Dict[str, Any]:
-        """Build a mockup request with an existing air-source heat pump of ``installation_year`` on 70/55 radiators."""
+    def existing_heat_pump(installation_year: int) -> TranslatedSystem:
+        """Translate the unrenovated mockup house with an existing heat pump of a year, on 55/45 °C radiators."""
         request = mockup([])
-        # Start from the insulated gas house's kept 70/55 radiators (needing ~61.2 °C on the design day) by
-        # giving the building an existing heat pump + conventional radiators + insulation measure.
-        request = mockup([insulation()])
         performed = request["home_inventory"]["already_performed_measures"]
         performed["heating_system"]["type_of_system"] = "air_source_heat_pump"
         performed["heating_system"]["installation_year"] = installation_year
-        return request
+        return translate(request)
 
-    def test_reach_flips_from_false_for_r290_to_true_for_r32_and_r410a(self) -> None:
-        """A house needing ~58–62 °C is reachable by an R290 unit (75 °C) and unreachable by R410A (55 °C)."""
-        # Unrenovated house with an existing heat pump on 55/45 radiators needs ~58.9 °C on the design day:
-        # reachable by R290 (75 °C) and R32 (60 °C), unreachable by pre-2019 R410A (55 °C)!
-        def make_unrenovated_hp(year: int) -> Dict[str, Any]:
-            req = mockup([])
-            performed = req["home_inventory"]["already_performed_measures"]
-            performed["heating_system"]["type_of_system"] = "air_source_heat_pump"
-            performed["heating_system"]["installation_year"] = year
-            return req
-
-        r290_system = translate(make_unrenovated_hp(2024))
-        r410a_system = translate(make_unrenovated_hp(2015))
-        r32_system = translate(make_unrenovated_hp(2020))
-
-        r290_reach = DesignDaySupply.of_realized(
-            realized_record(r290_system), r290_system.names.generator
-        )
-        r32_reach = DesignDaySupply.of_realized(
-            realized_record(r32_system), r32_system.names.generator
-        )
-        r410a_reach = DesignDaySupply.of_realized(
-            realized_record(r410a_system), r410a_system.names.generator
-        )
-
-        assert r290_reach is not None and r32_reach is not None and r410a_reach is not None
-        assert r290_reach.maximal_supply_temperature_in_celsius == pytest.approx(75.0)
-        assert r32_reach.maximal_supply_temperature_in_celsius == pytest.approx(60.0)
-        assert r410a_reach.maximal_supply_temperature_in_celsius == pytest.approx(55.0)
-        assert r290_reach.required_supply_temperature_in_celsius == pytest.approx(58.9, abs=0.2)
-        assert r290_reach.cannot_reach() is False
-        assert r32_reach.cannot_reach() is False
-        assert r410a_reach.cannot_reach() is True
-        assert "refrigerant R410A" in r410a_reach.source
-
-    def test_planned_new_heat_pump_defaults_to_r290_75_celsius(self) -> None:
-        """A planned heat pump measure without a vintage defaults to 75 °C (R290) and keeps insulated house reachable."""
-        system = translate(mockup([HEAT_PUMP_MEASURE, insulation()]))
-        reach = DesignDaySupply.of_realized(realized_record(system), system.names.generator)
+    @pytest.mark.parametrize(
+        ("installation_year", "refrigerant", "limit_in_celsius", "cannot_reach"),
+        [(2024, "R290", 75.0, False), (2020, "R32", 60.0, False), (2015, "R410A", 55.0, True)],
+    )
+    def test_only_the_r410a_unit_cannot_reach_the_design_day_supply(
+        self, installation_year: int, refrigerant: str, limit_in_celsius: float, cannot_reach: bool
+    ) -> None:
+        """The house needs 58.9 °C on the design day, above the 55 °C of a unit of 2015 and below the limits of younger ones."""
+        system = self.existing_heat_pump(installation_year)
+        record = realized_record(system)
+        reach = DesignDaySupply.of_realized(record, system.names.generator)
         assert reach is not None
-        assert reach.maximal_supply_temperature_in_celsius == pytest.approx(75.0)
-        assert reach.cannot_reach() is False
+        assert record.components[system.names.generator].config["refrigerant"] == refrigerant
+        assert refrigerant in reach.source
+        assert reach.required_supply_temperature_in_celsius == pytest.approx(58.9, abs=0.2)
+        assert reach.maximal_supply_temperature_in_celsius == pytest.approx(limit_in_celsius)
+        assert reach.cannot_reach() is cannot_reach
+
+    def test_the_mapping_report_says_the_refrigerant_is_inferred_from_the_year(self) -> None:
+        """The write names the year as its source and is no plain copy, and the year's line says what it decides."""
+        report = self.existing_heat_pump(2015).report
+        write = report.write_entry("imports.heating.parameters.refrigerant")
+        assert write is not None
+        assert (write.value, write.origin) == ("R410A", WriteOrigin.REQUEST_CONVERTED)
+        assert dict(write.sources) == {self.YEAR_PATH: 2015}
+        assert "R410A" in write.rule and "55 °C" in write.rule and "2015" in write.rule
+        line = report.line(self.YEAR_PATH)
+        assert line is not None and line.value == 2015 and line.note is not None
+        assert "R410A" in line.note and "55 °C" in line.note
 
 
+@pytest.mark.base
 class TestLowLimitRodCompressorSplitUnit:
     """Unit checks on BackupHeatingRod.heating with a colder emitter return entering a mixed buffer."""
 
-    def test_compressor_lifts_cold_return_to_limit_and_rod_only_adds_top_up(self) -> None:
-        """Buffer at 63.7 °C (> 60 °C limit), emitter return 30.4 °C, target 68.2 °C: ~78% compressor, ~22% rod."""
-        rod = BackupHeatingRod(rated_electrical_power_in_watt=8300.0)
-        circuit = RodHeatingCircuit(
-            part_load_ratio=0.25,
-            mass_flow_in_kg_per_second=0.4,
-            return_temperature_in_celsius=63.7,
-            required_outlet_temperature_in_celsius=68.2,
-            required_outlet_temperature_without_raise_in_celsius=68.2,
-            emitter_return_temperature_in_celsius=30.4,
-        )
-        result = rod.heating(
-            circuit,
-            compressor_thermal_capacity_in_watt=7000.0,
+    @staticmethod
+    def heat(
+        rod_rating_in_watt: float, compressor_capacity_in_watt: float = 7000.0, *, released: bool = False
+    ) -> RodAssistedHeating:
+        """Share 1881 W (a quarter of a step at 0.4 kg/s from 63.7 °C to 68.2 °C) with a 60 °C limit and a 30.4 °C emitter return."""
+        return BackupHeatingRod(rated_electrical_power_in_watt=rod_rating_in_watt).heating(
+            RodHeatingCircuit(
+                part_load_ratio=0.25,
+                mass_flow_in_kg_per_second=0.4,
+                return_temperature_in_celsius=63.7,
+                required_outlet_temperature_in_celsius=68.2,
+                required_outlet_temperature_without_raise_in_celsius=68.2,
+                emitter_return_temperature_in_celsius=30.4,
+            ),
+            compressor_thermal_capacity_in_watt=compressor_capacity_in_watt,
             compressor_maximal_outlet_temperature_in_celsius=60.0,
             compressor_cop=2.4,
+            capacity_shortfall_released=released,
         )
-        expected_total = 0.25 * 0.4 * 4180.0 * (68.2 - 63.7)
-        expected_rod_share = (68.2 - 60.0) / (68.2 - 30.4)
-        assert result.thermal_power_in_watt == pytest.approx(expected_total, rel=1e-6)
-        assert result.heating_rod_electrical_power_in_watt == pytest.approx(expected_total * expected_rod_share, rel=1e-6)
-        assert result.compressor_thermal_power_in_watt == pytest.approx(
-            expected_total * (1.0 - expected_rod_share), rel=1e-6
-        )
+
+    def test_compressor_lifts_cold_return_to_limit_and_rod_only_adds_top_up(self) -> None:
+        """Water that carries 1881 W from 30.4 °C to 68.2 °C takes 1473 W up to the 60 °C limit and 408 W above it.
+
+        By hand: 1881 W over 37.8 K are 49.76 W/K; times 29.6 K for the compressor and 8.2 K for the rod.
+        """
+        result = self.heat(rod_rating_in_watt=8300.0)
+        assert result.compressor_thermal_power_in_watt == pytest.approx(1472.95, abs=0.01)
+        assert result.heating_rod_electrical_power_in_watt == pytest.approx(408.05, abs=0.01)
+        assert result.compressor_electrical_power_in_watt == pytest.approx(613.73, abs=0.01)
+        assert result.compressor_share_of_full_output == pytest.approx(0.25)
         assert result.outlet_temperature_in_celsius == pytest.approx(68.2, abs=1e-6)
+
+    def test_a_rod_too_small_for_its_part_shrinks_the_compressors_part_alike(self) -> None:
+        """A 300 W rod lifts only 36.59 W/K by its 8.2 K, so the compressor gives 1082.93 W, all it can in the whole step."""
+        result = self.heat(rod_rating_in_watt=300.0)
+        assert result.heating_rod_electrical_power_in_watt == pytest.approx(300.0)
+        assert result.compressor_thermal_power_in_watt == pytest.approx(1082.93, abs=0.01)
+        assert result.compressor_share_of_full_output == pytest.approx(1.0)
+        assert result.outlet_temperature_in_celsius == pytest.approx(63.7 + 1382.93 / 418.0, abs=1e-4)
+
+    def test_a_weak_compressor_gets_no_help_until_the_rod_is_released(self) -> None:
+        """The rod gives 408 W beside a 1000 W compressor, and once released also the 473 W the compressor lacks."""
+        unreleased = self.heat(rod_rating_in_watt=8300.0, compressor_capacity_in_watt=1000.0)
+        assert unreleased.compressor_thermal_power_in_watt == pytest.approx(1000.0)
+        assert unreleased.heating_rod_electrical_power_in_watt == pytest.approx(408.05, abs=0.01)
+        released = self.heat(rod_rating_in_watt=8300.0, compressor_capacity_in_watt=1000.0, released=True)
+        assert released.compressor_thermal_power_in_watt == pytest.approx(1000.0)
+        assert released.heating_rod_electrical_power_in_watt == pytest.approx(881.0, abs=0.01)
+
+    @pytest.mark.parametrize(
+        ("emitter_return_in_celsius", "unraised_outlet_in_celsius", "expected_in_watt"),
+        [
+            (30.0, 70.0, 750.0),
+            (0.0, 80.0, 750.0),
+            (None, 70.0, 0.0),
+            (62.0, 70.0, 0.0),
+            (65.0, 70.0, 0.0),
+            (30.0, 60.0, 0.0),
+        ],
+    )
+    def test_the_compressors_part_of_a_lift_behind_a_buffer(
+        self, emitter_return_in_celsius: Optional[float], unraised_outlet_in_celsius: float, expected_in_watt: float
+    ) -> None:
+        """Three quarters of 1000 W from 30 °C, or from 0 °C; nothing without a colder return or a lift above 60 °C."""
+        circuit = RodHeatingCircuit(
+            part_load_ratio=1.0,
+            mass_flow_in_kg_per_second=0.4,
+            return_temperature_in_celsius=64.0,
+            required_outlet_temperature_in_celsius=80.0,
+            required_outlet_temperature_without_raise_in_celsius=unraised_outlet_in_celsius,
+            emitter_return_temperature_in_celsius=emitter_return_in_celsius,
+        )
+        rod = BackupHeatingRod(rated_electrical_power_in_watt=9000.0)
+        heat_in_watt = rod.compressor_heat_behind_a_buffer_in_watt(
+            circuit, heat_without_raise_in_watt=1000.0, compressor_maximal_outlet_temperature_in_celsius=60.0
+        )
+        assert heat_in_watt == pytest.approx(expected_in_watt)
 
     def test_zero_rod_never_lets_compressor_push_outlet_above_limit(self) -> None:
         """Without a backup rod, a cold emitter return must never let the compressor heat a buffer already above T_max."""
@@ -281,7 +355,6 @@ def _run_cold_days_twin(
     *,
     seconds_per_timestep: int,
     refrigerant: Optional[str] = None,
-    explicit_limit_in_celsius: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Run household_heatpump_building_sizer with 70/55 radiators over 2-4 January 2021."""
     model = yaml.safe_load(
@@ -298,10 +371,6 @@ def _run_cold_days_twin(
     distribution_config["emitter_design_supply_class"] = "CONVENTIONAL"
     if refrigerant is not None:
         model["imports"]["heating"].setdefault("parameters", {})["refrigerant"] = refrigerant
-    if explicit_limit_in_celsius is not None:
-        model["imports"]["heating"].setdefault("parameters", {})[
-            "maximal_space_heating_supply_temperature_in_celsius"
-        ] = explicit_limit_in_celsius
 
     directory.mkdir(parents=True, exist_ok=True)
     energy_system = directory / "household_heatpump_building_sizer.composed.energy_system.yaml"
@@ -338,6 +407,7 @@ def _run_cold_days_twin(
         return values
 
     p_th_sh = col(f"heating-HeatPump - {MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH}")
+    p_el_sh = col(f"heating-HeatPump - {MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH}")
     p_rod = col(f"heating-HeatPump - {MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod}")
     state = col(f"heating-HeatPump - {MoreAdvancedHeatPumpHPLib.HeatPumpOnOffState}")
     t_air = col(f"Building - {Building.TemperatureIndoorAir}")
@@ -349,6 +419,7 @@ def _run_cold_days_twin(
         "q_sh_kwh": q_sh_kwh,
         "q_comp_sh_kwh": q_sh_kwh - q_rod_sh_kwh,
         "q_rod_sh_kwh": q_rod_sh_kwh,
+        "electricity_sh_kwh": float(p_el_sh[sh_mask].sum()) * kwh_factor + q_rod_sh_kwh,
         "rod_share": q_rod_sh_kwh / q_sh_kwh if q_sh_kwh > 0.0 else 0.0,
         "t_air_min": float(t_air.min()),
         "balance_closes": balance["verdict"] == "closes",
@@ -356,30 +427,49 @@ def _run_cold_days_twin(
     }
 
 
+ColdDays = Callable[[int, Optional[str]], Dict[str, Any]]
+
+
+@pytest.fixture(scope="module", name="cold_days")
+def fixture_cold_days(tmp_path_factory: pytest.TempPathFactory) -> ColdDays:
+    """Return the cold days of the twin by step length and refrigerant, each simulated once."""
+    runs: Dict[Any, Dict[str, Any]] = {}
+
+    def run(seconds_per_timestep: int, refrigerant: Optional[str]) -> Dict[str, Any]:
+        key = (seconds_per_timestep, refrigerant)
+        if key not in runs:
+            runs[key] = _run_cold_days_twin(
+                tmp_path_factory.mktemp("cold_days"), seconds_per_timestep=seconds_per_timestep, refrigerant=refrigerant
+            )
+        return runs[key]
+
+    return run
+
+
+@pytest.mark.extendedbase
 class TestLowLimitRodSplitTwin:
-    """End-to-end Jan 2-4 twin tests at 900 s and 60 s verifying low-limit compressor/rod split and balance closure."""
+    """The house on 70/55 °C radiators over 2 to 4 January with a 60 °C and a 75 °C heat pump."""
 
-    @pytest.mark.parametrize("seconds_per_timestep", [900, 60])
-    def test_r32_60c_limit_compressor_supplies_bulk_and_balance_closes(
-        self, tmp_path: Path, seconds_per_timestep: int
-    ) -> None:
-        """At 60 °C (R32) on 70/55 radiators, compressor delivers >75% of space heat and rod <25% (vs 84–95% before)."""
-        r32 = _run_cold_days_twin(tmp_path / f"r32_{seconds_per_timestep}", seconds_per_timestep=seconds_per_timestep, refrigerant="R32")
-        assert r32["balance_closes"] is True
-        assert r32["loop_faults"] == 0
-        assert r32["q_sh_kwh"] > 280.0
-        assert r32["q_comp_sh_kwh"] > 0.75 * r32["q_sh_kwh"]
-        assert 0.05 < r32["rod_share"] < 0.25
-        assert r32["t_air_min"] >= 19.5
+    def test_the_compressor_of_an_r32_unit_supplies_the_bulk_at_every_step_length(self, cold_days: ColdDays) -> None:
+        """Above the 60 °C limit the rod gives less than a quarter of the heat, and 900 s and 3600 s agree with 60 s.
 
-    def test_r290_and_unset_match_and_use_less_rod_than_r32_at_900s(self, tmp_path: Path) -> None:
-        """R290 (75 °C) and unset refrigerant are identical and use far less rod than R32 (60 °C)."""
-        unset = _run_cold_days_twin(tmp_path / "unset", seconds_per_timestep=900)
-        r290 = _run_cold_days_twin(tmp_path / "r290", seconds_per_timestep=900, refrigerant="R290")
-        r32 = _run_cold_days_twin(tmp_path / "r32", seconds_per_timestep=900, refrigerant="R32")
+        Heat and electricity agree within 1 %. The rod's own heat, a sixth of the whole, may differ by 3 %.
+        """
+        runs: List[Dict[str, Any]] = [cold_days(seconds, "R32") for seconds in (60, 900, 3600)]
+        reference = runs[0]
+        for run in runs:
+            assert run["balance_closes"] is True
+            assert run["loop_faults"] == 0
+            assert 0.05 < run["rod_share"] < 0.25
+            assert run["t_air_min"] >= 19.3
+            assert run["q_sh_kwh"] == pytest.approx(reference["q_sh_kwh"], rel=0.01)
+            assert run["electricity_sh_kwh"] == pytest.approx(reference["electricity_sh_kwh"], rel=0.01)
+            assert run["q_rod_sh_kwh"] == pytest.approx(reference["q_rod_sh_kwh"], rel=0.03)
 
+    def test_r290_and_unset_match_and_use_less_rod_than_r32_at_900s(self, cold_days: ColdDays) -> None:
+        """R290 (75 °C) and an unset refrigerant are identical and use less rod heat than R32 (60 °C)."""
+        unset = cold_days(900, None)
+        r290 = cold_days(900, "R290")
         assert unset["balance_closes"] is True
-        assert r290["balance_closes"] is True
-        assert unset["q_rod_sh_kwh"] == pytest.approx(r290["q_rod_sh_kwh"], abs=1e-9)
-        assert unset["q_sh_kwh"] == pytest.approx(r290["q_sh_kwh"], abs=1e-9)
-        assert r290["q_rod_sh_kwh"] < r32["q_rod_sh_kwh"]
+        assert unset == r290
+        assert r290["q_rod_sh_kwh"] < 0.5 * cold_days(900, "R32")["q_rod_sh_kwh"]

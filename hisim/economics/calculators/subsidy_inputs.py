@@ -70,6 +70,7 @@ class SubsidyInputRecords:
         "building.construction_year": ParameterProvenance.CALENDAR_YEAR_UNIT,
         "building.existing_heating.installation_year": ParameterProvenance.CALENDAR_YEAR_UNIT,
         "building.existing_heating.stated_age_in_years": "a",
+        "building.existing_heating.stated_service_life_in_years": "a",
         "building.existing_heating.anyway_share": "1",
         "building.existing_heating.removal_cost_in_euro": "EUR",
         "building.existing_heating.replacement_cost_override_in_euro": "EUR",

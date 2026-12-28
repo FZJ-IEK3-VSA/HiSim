@@ -27,13 +27,15 @@ A port names no other component; the other side is found from the wiring (comple
 * A meter is a node (owner decision Q-J, 2026-10-20): a component that declares what it meters
   (:meth:`hisim.component.Component.metered_exchanges`) stands between the boundary and the devices whose flows it
   reads. A *metered* port (:attr:`EnergyPort.is_metered`: the ``CONSUMPTION`` or ``PRODUCTION`` port of electricity
-  or of a bought carrier) is an output port; it watches its own output, whatever its role, and its peer is the
-  component that reads it: a meter of its carrier, or a component that moves energy. The wiring is traced through
-  exempt components to the first meter, so a heat pump whose electricity the energy manager reads and passes on
+  or of a bought carrier, but not of a car's diesel, which is bought past the meters,
+  :attr:`EnergyPort.BOUGHT_PAST_THE_METERS`) is an output port; it watches its own output, whatever its role, and its
+  peer is the component that reads it: a meter of its carrier, or a component that moves energy. The wiring is traced
+  through exempt components to the first meter, so a heat pump whose electricity the energy manager reads and passes on
   summed to the electricity meter links to that meter. There is no derived junction: what the meter publishes is
   checked against what it reads, never assumed.
 * A port that finds no peer takes its carrier's boundary default (:meth:`EnergyPort.default_boundary`): a bought
-  carrier's ``CONSUMPTION`` port that carrier's supply node ("natural gas supply"), ambient heat and the sun their
+  carrier's ``CONSUMPTION`` port that carrier's supply node ("natural gas supply"; a car's vehicle diesel, which no
+  meter counts, "diesel supply"), ambient heat and the sun their
   nodes, a ``LOSS`` port of sunlight ``UNCONVERTED_SUNLIGHT`` and every other ``LOSS`` port ``HEAT_LOSS_TO_OUTDOORS``
   (owner decision D-e of ``roadmap/device_location_spec.md``). Electricity and heat have no default; such a port is *unlinked*. A
   metered port whose peer is no meter and no component is *unmetered*, which the balance reports.
@@ -61,8 +63,9 @@ The input that reads the flow carries the paired port, so the transfer links and
 carries the fuel, as electricity or heat is. A metered carrier is otherwise booked on the output a meter reads; a fuel
 handed over between two components passes no meter, so its input port is allowed on a mass flow and nowhere else. The
 fuels with a stated heating value are :attr:`EnergyPort.MASS_FLOW_FUELS`: hydrogen, natural gas, heating oil, pellets
-and wood chips. A fuel without one, diesel today, joins with an entry in ``PhysicsConfig`` that names its source and a
-line in that mapping. For example, ``EnergyPort(PRODUCTION, HYDROGEN)`` on an output of 1e-3 kg/s counts 119.96 kW
+and wood chips. Another fuel joins with an entry in ``PhysicsConfig`` that gives its heating value per kilogram and names
+its source, and a line in that mapping; diesel has a value per litre only, so a car's diesel is booked on an output in W.
+For example, ``EnergyPort(PRODUCTION, HYDROGEN)`` on an output of 1e-3 kg/s counts 119.96 kW
 of hydrogen, 29.99 kWh in a step of 900 s.
 
 Fluid loops

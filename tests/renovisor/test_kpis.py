@@ -1,10 +1,10 @@
 """The KPI block: which HiSim figures it reads, how it scales them, and what it mocks.
 
-The test that matters most here is the drift check. The three names :class:`KpiSources` reads are
+The test that matters most here is the drift check. The names :class:`KpiSources` reads are
 HiSim internals, not contract fields, and a rename in ``kpi_preparation.py`` would otherwise turn
-into a result payload that quietly lost its energy demand. So the names are looked for in the
-source file itself, exactly as the bindings table's resolution check does for component fields
-(challenge C22).
+into a result payload that quietly lost its energy demand. So the names, or the shared constant that
+holds one, are looked for in the source file itself, exactly as the bindings table's resolution check
+does for component fields (challenge C22).
 
 The rest is the behaviour a reader of ``result.json`` depends on: an annual figure from a
 part-year run is scaled and labelled ``PARTIAL``, a rate is not scaled at all, the mocked
@@ -16,7 +16,7 @@ import datetime
 import json
 import math
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Mapping, Optional
 
 import pytest
 
@@ -24,6 +24,7 @@ from hisim.components.building.building import Building
 from hisim.config import ComponentID, DisplayConfig
 from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass, HumanCheck
 from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_names import ElectricityRateKpiNames
 from hisim.contracts.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.economics.provenance import ProvenanceLedger
@@ -49,7 +50,7 @@ KPI_PREPARATION = (
 )
 
 
-def document_of(values: Dict[str, float]) -> KpiDocument:
+def document_of(values: Mapping[str, Optional[float]]) -> KpiDocument:
     """Return a KPI document carrying *values*, in the three-level shape HiSim writes.
 
     Args:
@@ -140,8 +141,10 @@ def build(document: Any, period: Period, layers: EnvelopeLayers, co2: Any = None
 def test_every_kpi_name_the_table_reads_exists_in_kpi_preparation() -> None:
     """Challenge C22: a renamed HiSim KPI is a failing build, not a silently absent field."""
     source = KPI_PREPARATION.read_text(encoding="utf-8")
+    constants = {ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE: "ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE"}
+    assert set(constants) <= set(KpiSources.all_names())
     for name in KpiSources.all_names():
-        assert f'"{name}"' in source, f"{name} is no longer a KPI name in kpi_preparation.py"
+        assert constants.get(name, f'"{name}"') in source, f"{name} is no longer a KPI name in kpi_preparation.py"
 
 
 def test_an_annual_figure_from_a_short_run_is_scaled_and_partial() -> None:
@@ -185,6 +188,32 @@ def test_an_absent_single_source_kpi_makes_the_field_missing() -> None:
     assert KpiField.ENERGY_DEMAND.value not in block.values
     reasons = {entry.field: entry.reason for entry in block.missing}
     assert KpiSources.ENERGY_DEMAND_NAME in reasons[f"kpis.{KpiField.ENERGY_DEMAND.value}"]
+
+
+@pytest.mark.parametrize(
+    ("kpis", "reason"),
+    [
+        (
+            {KpiSources.SELF_SUFFICIENCY_NAME: None},
+            "the self-sufficiency is undefined: the run consumed no electricity or has no electricity meter",
+        ),
+        ({}, "the run's all_kpis.json has no KPI 'Self-sufficiency rate according to solar htw berlin'"),
+    ],
+)
+def test_a_missing_self_sufficiency_says_whether_it_is_undefined_or_not_in_the_file(kpis: Dict[str, Any], reason: str) -> None:
+    """Catches a run that consumed no electricity being told that the KPI is not in its file, and the other way round."""
+    block = build(document_of(kpis), one_day(), layers_of())
+
+    assert KpiField.SELF_SUFFICIENCY.value not in block.values
+    reasons = {entry.field: entry.reason for entry in block.missing}
+    assert reasons[f"kpis.{KpiField.SELF_SUFFICIENCY.value}"] == reason
+
+
+@pytest.mark.parametrize("value", ["n/a", True])
+def test_a_kpi_that_is_not_a_number_is_refused(value: Any) -> None:
+    """Catches a damaged KPI file passing for a run without electricity consumption."""
+    with pytest.raises(ValueError, match=f"has the value {value!r}, which is not a number"):
+        document_of({KpiSources.SELF_SUFFICIENCY_NAME: value}).number(KpiSources.SELF_SUFFICIENCY_NAME)
 
 
 def test_a_run_without_a_kpi_file_leaves_every_computed_field_missing() -> None:
@@ -357,55 +386,35 @@ def test_the_kpi_document_refuses_a_name_two_components_report() -> None:
         document.has("Total energy from grid")
 
 
-def test_the_kpi_document_reads_the_derived_total_beside_per_component_pv_and_battery_kpis() -> None:
-    """Catches per-instance PV or battery KPIs colliding with the building-level derived totals in KpiDocument.
+def test_the_kpi_document_reads_the_dwellings_own_figure_beside_those_of_its_components() -> None:
+    """Catches the figure of one array or battery published as the dwelling's, whatever the order of the entries.
 
-    With 1 or 2 PV arrays and 1 or 2 batteries, ``all_kpis.json`` carries both the building's derived total
-    (``source: null``) and each instance's source-qualified entry under the same name; ``KpiDocument`` must
-    read the building total rather than failing as ambiguous, while still refusing two derived totals (two buildings).
+    A run writes the entries of the components before the totals; the arrays stand in another group than their total.
     """
-    document = KpiDocument(
-        {
-            "BUI1": {
-                "General": {
-                    "PV production": {"name": "PV production", "unit": "kWh", "value": 10.0, "tag": "General", "source": None},
-                },
-                "Rooftop PV": {
-                    **component_entries("PVSouth", KpiTagEnumClass.ROOFTOP_PV, {"PV production": ("kWh", 6.0)}),
-                    **component_entries("PVWest", KpiTagEnumClass.ROOFTOP_PV, {"PV production": ("kWh", 4.0)}),
-                },
-                "Battery": {
-                    "Battery charging energy": {
-                        "name": "Battery charging energy", "unit": "kWh", "value": 5.0, "tag": "Battery", "source": None
-                    },
-                    "Battery losses": {
-                        "name": "Battery losses", "unit": "kWh", "value": 0.7, "tag": "Battery", "source": None
-                    },
-                    **component_entries(
-                        "BatteryA", KpiTagEnumClass.BATTERY, {"Battery charging energy": ("kWh", 3.0), "Battery losses": ("kWh", 0.4)}
-                    ),
-                    **component_entries(
-                        "BatteryB", KpiTagEnumClass.BATTERY, {"Battery charging energy": ("kWh", 2.0), "Battery losses": ("kWh", 0.3)}
-                    ),
-                },
-            }
-        }
-    )
+    def total(name: str, value: float, tag: KpiTagEnumClass) -> Dict[str, Any]:
+        return {name: {"name": name, "unit": "kWh", "value": value, "tag": tag.value, "source": None}}
 
-    assert document.number("PV production") == 10.0
-    assert document.unit("PV production") == "kWh"
-    assert document.has("PV production") is True
-    assert document.number("Battery charging energy") == 5.0
-    assert document.number("Battery losses") == 0.7
+    batteries = {
+        **component_entries("BatteryA", KpiTagEnumClass.BATTERY, {"Battery losses": ("kWh", 0.4)}),
+        **component_entries("BatteryB", KpiTagEnumClass.BATTERY, {"Battery losses": ("kWh", 0.3)}),
+    }
+    one_array = {"Rooftop PV": component_entries("PVSouth", KpiTagEnumClass.ROOFTOP_PV, {"PV production": ("kWh", 6.0)})}
+    general = {"General": total("PV production", 10.0, KpiTagEnumClass.GENERAL)}
+    all_losses = total("Battery losses", 0.7, KpiTagEnumClass.BATTERY)
 
-    two_buildings = KpiDocument(
-        {
-            "BUI1": {"General": {"PV production": {"name": "PV production", "unit": "kWh", "value": 6.0, "tag": "General", "source": None}}},
-            "BUI2": {"General": {"PV production": {"name": "PV production", "unit": "kWh", "value": 4.0, "tag": "General", "source": None}}},
-        }
-    )
-    with pytest.raises(ValueError, match="2 KPIs named 'PV production'"):
-        two_buildings.number("PV production")
+    for battery_group in ({**batteries, **all_losses}, {**all_losses, **batteries}):
+        document = KpiDocument({"BUI1": {**one_array, "Battery": battery_group, **general}})
+        assert document.number("PV production", derived=True) == 10.0
+        assert document.unit("PV production", derived=True) == "kWh"
+        assert document.has("PV production", derived=True)
+        assert document.number("Battery losses", derived=True) == 0.7
+        assert document.number("something else", derived=True) is None
+        with pytest.raises(ValueError, match=r"3 KPIs named 'Battery losses'"):
+            document.number("Battery losses")
+
+    for refused in ({"BUI1": one_array}, {"BUI1": general, "BUI2": one_array}, {"BUI1": general, "BUI2": general}):
+        with pytest.raises(ValueError, match="KPIs named 'PV production'"):
+            KpiDocument(refused).number("PV production", derived=True)
 
 
 def test_the_kpi_document_reads_a_file_written_by_the_run(tmp_path: Path) -> None:

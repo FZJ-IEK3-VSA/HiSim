@@ -51,7 +51,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 19.999999999975596
+    "value": 19.99999999996994
   },
   "BUI1.Building.Building heating load (Building)": {
     "building": "BUI1",
@@ -186,7 +186,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 19.9999999998689
+    "value": 19.99999999986892
   },
   "BUI1.Building.Minimum building indoor air temperature reached (Building)": {
     "building": "BUI1",
@@ -231,7 +231,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 1684.572592086572
+    "value": 1671.6883342184472
   },
   "BUI1.Building.Solar energy gains (Building)": {
     "building": "BUI1",
@@ -718,14 +718,6 @@
     "tag": "General",
     "unit": "%",
     "value": 47.42331112294564
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 45.30320160793078
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",

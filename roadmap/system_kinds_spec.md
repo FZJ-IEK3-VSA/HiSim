@@ -251,7 +251,11 @@ hisim/setup_rules/
   rule.py            SetupRule (the base class), Fault, RuleStage, SetupRuleViolation (the error)
   kinds.py           SetupKind (D5); nothing else
   registry.py        SetupRuleRegistry: collect(), rules_for(stage, kind), run(stage, subject, kind)
-  inventory.py       RuleRecord, Inventory.RECORDS: every rule id with its family, stage, nature and where it lives
+  inventory.py       Inventory.RECORDS: every rule id with its family, stage, nature and where it lives
+  rule_record.py     RuleRecord and RuleNature, what the inventory writes down about one check
+  document_records.py  the records of the checks of an energy-system file
+  system_records.py  the records of the checks of the components, connections, results, costs, run and house
+  gate_records.py    the records of the checks of the CI
   subjects.py        the subject of each stage: LoadedDocument, BuiltSystem, RunResults
   document.py        the structural rules on a loaded document (EF-05, EF-06, EF-08, EF-11, ..., EF-57)
   bindings.py        classes, presets, constructors, config fields (EF-10, EF-13, ..., EF-1B, EF-43)
@@ -579,8 +583,8 @@ one (§4.2); a row without one applies to every kind. The id column writes `<fam
 one, else allocated by the family's PR in the row order of the scheme of §4.1 (D13). Paths are relative to the
 repository root; `es/` is `hisim/energy_system/`, `eb/` is
 `hisim/postprocessing/energy_balance/`, `cmp/` is `hisim/components/`. Since PR 1 the records live as data in
-`hisim/setup_rules/inventory.py` (`Inventory.RECORDS`, one `RuleRecord` per row below, the paths written out), which
-is their source from then on: a family PR updates the records it moves there, not these tables.
+`hisim/setup_rules/document_records.py`, `system_records.py` and `gate_records.py` (joined as `Inventory.RECORDS` in
+`inventory.py`, one `RuleRecord` per row below, the paths written out), which are their source from then on: a family PR updates the records it moves there, not these tables.
 
 ### 6.1 Reading the document (declarative mode, stage LOAD)
 
@@ -683,7 +687,7 @@ run when HiSim is imported, concern the code and not a setup, and stay (L, not m
 | `assemblies.library_valid` (EF-75) | the assembly file passes the library check (the 45 problems `LibraryChecker.check` lists: name equals path, members load, parameters described with defaults, units and ranges, constraints consistent, variants cover the selector, ports and placeholders name members, a `tests:` contract with bounds, monotone and expect entries) | `es/assemblies/library.py:LibraryChecker.check`, `require_valid` | build; CI `tests/assemblies/test_assembly_library.py` | E | L | `assemblies.py` (the checker moves whole; its problems are one rule with 45 messages) |
 | `assemblies.parameter_valid` (EF-76) | an import parameter has the type, value and range its declaration states | `es/assemblies/parameters.py:select` | build | E | L | `assemblies.py` |
 | `assemblies.constraint_holds` (EF-77) | `exactly_one_of` / `all_or_none_of` hold | same | build | E | L | `assemblies.py` |
-| `assemblies.parameter_unit` (EF-78, EF-79) | a parameter's unit equals its field's; a fed field has a unit | `es/assemblies/library.py:LibraryChecker._unit` | build / CI | E | L | `assemblies.py` |
+| `assemblies.parameter_unit` (EF-78, EF-79) | a parameter's unit equals its field's; a fed field has a unit; the position of an instance feeds only a whole number without a unit | `es/assemblies/library.py:LibraryChecker._unit` | build / CI | E | L | `assemblies.py` |
 | `assemblies.port_has_a_partner` (EF-7A) | a required port finds a candidate; a many-fact port a provider | `es/assemblies/binding.py:PortBinder.decide` | build | E | L | `assemblies.py` |
 | `assemblies.port_unambiguous` (EF-7B) | several candidates need a verb | same | build | E | L | `assemblies.py` |
 | `assemblies.required_port_not_declined` (EF-7C) | no `none:` on a required port | same | build | E | L | `assemblies.py` |
@@ -772,7 +776,7 @@ by the declaration; it is noted for the commercial use, not scoped.
 | KPI consistency | self-sufficiency, relative demand, self-consumption ≤ 100 %; batteries publish their stored-energy increase; KPI entries have a source, a tag, a unique address | `hisim/postprocessing/kpi_computation/kpi_preparation.py`, `kpi_structure.py`, `kpi_address.py` | post-processing | E | L (the HTW Berlin definitions are a prosumer household's, noted) | stays |
 | building-sizer KPI JSON | a building object has a positive conditioned floor area | was `PostProcessor.write_kpis_to_json_for_building_sizer` | post-processing | E | B | gone with the file, which HiSim no longer writes |
 | scenario KPIs read `BUI1` | `write_kpis_in_dict` reads the default building label | `PostProcessor.write_kpis_in_dict` | post-processing | E (KeyError) | R-shaped (one house) | stays; a district bead |
-| economics | `DeviceEnergySpecs` rows for every electricity publisher; useful-heat sources are `Building.TheoreticalHeatingEnergyDemand` and `SimpleDHWStorage.ThermalEnergyConsumptionDHW`; `EconomicContext` (tenancy, envelope), perspectives (owner-occupier, landlord, tenant), the subsidy context (dwelling units, household size) | `hisim/economics/bridge.py`, `adapter.py`, `perspectives.py`, `subsidies/context.py` | post-processing | E | **R** (the cost engine is a household's) | stays; scoped when the engine runs for a commercial case |
+| economics | declared energy ports and metered exchanges for electricity balance and delivered heat; `EconomicContext` (tenancy, envelope), perspectives (owner-occupier, landlord, tenant), the subsidy context (dwelling units, household size) | `hisim/economics/bridge.py`, `adapter.py`, `perspectives.py`, `subsidies/context.py` | post-processing | E | **R** (the cost engine is a household's) | stays; scoped when the engine runs for a commercial case |
 
 ### 6.7 Recording (the twin, not the run)
 
@@ -802,7 +806,7 @@ waivers of §4.2 are written against them.
 | rooftop PV needs a roof area; a buffer needs the generator's power | `cmp/generic_pv_system/config.py:_rooftop_power_in_watt`; `simple_water_storage.py:_buffer_volume_in_liter` | build | B / L | |
 | domestic hot water | tap 45 °C, fresh water 10 °C, 2,000 kWh/a per household | `cmp/configuration.py:HouseholdWarmWaterDemandConfig` | per step | R | per use for commercial |
 | heating-curve design day | the reference temperature is below the set point; the load fraction ≥ 0 | `cmp/heating_curve.py:HeatingCurveController.__init__` | build / step | B | |
-| comfort bands | heating set < cooling set, finite, positive hysteresis | `cmp/air_conditioner.py:AirConditionerController.__init__` | build | B | the band's values by use |
+| comfort bands | the building's two set points may overlap, because it heats only in the heating season and cools only outside it; with `both_set_points_every_step` heating ≤ cooling | `cmp/building/building.py:Building.set_temperature_held_in_celsius` | build / step | B | the band's values by use |
 | cooling through the emitter needs floor heating; HDS cooling needs `cooling_enabled` | `cmp/more_advanced_heat_pump/controller_space_heating.py`; `heat_distribution_system.py` | build / step | B | |
 | a household occupancy | one household per connector (more through the LPG); a predefined profile exists; a car's profile is published by exactly one occupancy; a car runs on electricity or diesel | `cmp/loadprofilegenerator_utsp_connector.py`; `lpg_car_information.py`; `generic_car.py:CarConfig.for_household` | build | R | |
 | substation DHW share | in parallel mode the DHW load is below the connected load | `cmp/generic_district_heating.py`; `generic_electric_heating.py` | per step | B | |

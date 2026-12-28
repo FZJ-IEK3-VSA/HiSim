@@ -477,6 +477,18 @@ class TestEuroPerKilowattHourBasis:
         assert "PhysicsConfig PELLETS" in record.detail
         assert "0.083886 EUR/kWh" in record.detail
 
+    def test_a_diesel_quote_per_litre_names_the_constant_it_is_divided_by(self):
+        """Catches a provenance sentence that sends its reader to a heating value that is not where it says."""
+        database, shipped = self._shipped_entry(EnergyCarrier.DIESEL)
+        content = database.energy_content_of(dataclasses.replace(shipped, quantity_unit="liter"))
+        assert (content.quantity_unit, content.unit_symbol) == ("liter", "l")
+        owner, constant = content.source_label.split(".")
+        assert owner == PhysicsConfig.__name__ and getattr(PhysicsConfig, constant) == content.kwh_per_quantity_unit
+        detail = database.conversion_detail(
+            dataclasses.replace(shipped, converted_from=content), "working_price_in_euro_per_kwh"
+        )
+        assert "9.8 kWh/l" in detail and content.source_label in detail
+
     def test_a_kwh_quoted_carrier_records_no_conversion_detail(self):
         """Nothing was divided, so there is nothing to explain (and no misleading sentence)."""
         from hisim.economics.provenance import ProvenanceLedger

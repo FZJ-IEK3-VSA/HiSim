@@ -12,6 +12,7 @@ import pandas as pd
 
 from hisim import log
 from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_names import BatteryKpiNames, ElectricityRateKpiNames, PhotovoltaicKpiNames
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
 from hisim.contracts.run_record import ComponentRunRecord
 from hisim.loadtypes import ComponentType, DistrictNames, InandOutputType, Units
@@ -195,7 +196,7 @@ class KpiPreparation:
         # nets it against the production, so the KPIs count it as consumption rather than drop it.
         # A battery's standby draw is a part of its charge-discharge column; it is consumption, not charging.
         battery_standby_in_watt = (
-            in_watt(battery_standby_ids).clip(lower=0).sum(axis=1)
+            in_watt(battery_standby_ids).sum(axis=1)
             if battery_standby_ids
             else pd.Series(0.0, index=results.index)
         )
@@ -208,10 +209,10 @@ class KpiPreparation:
             in_watt(buildings_consumption_ids).clip(lower=0).sum(axis=1)
             - building_production_in_watt.clip(upper=0).sum(axis=1)
         )
-        result_dataframe["total_production"] = production_in_watt.clip(lower=0).sum(axis=1)
-        result_dataframe["building_production"] = building_production_in_watt.clip(lower=0).sum(axis=1)
-        result_dataframe["pv_production"] = in_watt(pv_production_ids).clip(lower=0).sum(axis=1)
-        result_dataframe["windturbine_production"] = in_watt(windturbine_production_ids).clip(lower=0).sum(axis=1)
+        result_dataframe["total_production"] = KpiHelperClass.generated_power_in_watt(production_in_watt)
+        result_dataframe["building_production"] = KpiHelperClass.generated_power_in_watt(building_production_in_watt)
+        result_dataframe["pv_production"] = KpiHelperClass.generated_power_in_watt(in_watt(pv_production_ids))
+        result_dataframe["windturbine_production"] = KpiHelperClass.generated_power_in_watt(in_watt(windturbine_production_ids))
         result_dataframe["battery_charge"], result_dataframe["battery_discharge"] = (
             KpiHelperClass.battery_charging_and_discharging_power_in_watt(in_watt(battery_charge_discharge_ids), battery_standby_in_watt)
         )
@@ -230,7 +231,7 @@ class KpiPreparation:
         """Refuse a battery whose charging power is counted but whose stored-energy change is not.
 
         The battery losses are charged minus discharged energy minus the increase of the stored energy
-        (:meth:`compute_battery_kpis`). A battery that flags its charging power with ``CHARGE_DISCHARGE`` and
+        (:meth:`KpiHelperClass.battery_energies_in_kilowatt_hour`). A battery that flags its charging power with ``CHARGE_DISCHARGE`` and
         ``ComponentType.BATTERY`` but publishes no ``STORED_ENERGY_INCREASE`` output would add nothing to the
         stored-energy column, so the energy it holds at the end would silently be booked as lost. The reverse, a
         stored-energy output without a counted charging power, would subtract energy that was never charged.
@@ -310,16 +311,6 @@ class KpiPreparation:
             factors.append(factor_per_unit[output.unit])
         return pd.DataFrame(results.iloc[:, column_ids]) * factors
 
-    def compute_total_energy_from_power_timeseries(
-        self, power_timeseries_in_watt: pd.Series, timeresolution: int
-    ) -> float:
-        """Computes the energy in kWh from a power timeseries in W."""
-        if power_timeseries_in_watt.empty:
-            return 0.0
-
-        energy_in_kilowatt_hour = float(power_timeseries_in_watt.sum() * timeresolution / 3.6e6)
-        return energy_in_kilowatt_hour
-
     def compute_electricity_consumption_and_production_and_battery_kpis(
         self,
         result_dataframe: pd.DataFrame,
@@ -333,30 +324,30 @@ class KpiPreparation:
         """
 
         # sum consumption and production over time
-        total_electricity_consumption_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        total_electricity_consumption_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["total_consumption"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
-        building_electricity_consumption_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        building_electricity_consumption_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["building_consumption"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
 
-        total_electricity_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        total_electricity_production_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["total_production"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
-        pv_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        pv_production_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["pv_production"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
-        windturbine_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        windturbine_production_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["windturbine_production"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
-        building_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        building_production_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["building_production"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
 
         # compute battery kpis
@@ -364,7 +355,12 @@ class KpiPreparation:
             battery_charging_energy_in_kilowatt_hour,
             battery_discharging_energy_in_kilowatt_hour,
             battery_losses_in_kilowatt_hour,
-        ) = self.compute_battery_kpis(result_dataframe=result_dataframe)
+        ) = KpiHelperClass.battery_energies_in_kilowatt_hour(
+            charging_power_in_watt=result_dataframe["battery_charge"],
+            discharging_power_in_watt=result_dataframe["battery_discharge"],
+            stored_energy_increase_in_watt_hour=result_dataframe["battery_stored_energy_increase_in_watt_hour"],
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
+        )
 
         # if battery losses are not zero, add to total consumption because this is what is consumed by battery indepently from charging and discharging
         total_electricity_consumption_in_kilowatt_hour = (
@@ -391,7 +387,7 @@ class KpiPreparation:
             tag=kpi_tag,
         )
         pv_production_entry = KpiEntry(
-            name="PV production", unit="kWh", value=pv_production_in_kilowatt_hour, tag=kpi_tag
+            name=PhotovoltaicKpiNames.PRODUCTION, unit="kWh", value=pv_production_in_kilowatt_hour, tag=kpi_tag
         )
         windturbine_production_entry = KpiEntry(
             name="Windturbine production", unit="kWh", value=windturbine_production_in_kilowatt_hour, tag=kpi_tag
@@ -408,19 +404,19 @@ class KpiPreparation:
                 name="Building production", unit="kWh", value=building_production_in_kilowatt_hour, tag=kpi_tag
             )
         battery_charging_entry = KpiEntry(
-            name="Battery charging energy",
+            name=BatteryKpiNames.CHARGING_ENERGY,
             unit="kWh",
             value=battery_charging_energy_in_kilowatt_hour,
             tag=KpiTagEnumClass.BATTERY,
         )
         battery_discharging_entry = KpiEntry(
-            name="Battery discharging energy",
+            name=BatteryKpiNames.DISCHARGING_ENERGY,
             unit="kWh",
             value=battery_discharging_energy_in_kilowatt_hour,
             tag=KpiTagEnumClass.BATTERY,
         )
         battery_losses_entry = KpiEntry(
-            name="Battery losses",
+            name=BatteryKpiNames.LOSSES,
             unit="kWh",
             value=battery_losses_in_kilowatt_hour,
             tag=KpiTagEnumClass.BATTERY,
@@ -495,9 +491,8 @@ class KpiPreparation:
     ) -> pd.DataFrame:
         """Compute self-consumption, self-consumption rate, and grid injection when electricity production is positive.
 
-        Electricity self-sufficiency is emitted solely via
-        :meth:`compute_self_sufficiency_according_to_solar_htw_berlin` (``100 * (1 - grid_import / total_consumption)``),
-        which uses a consistent boundary including battery losses on both sides.
+        The self-sufficiency is not among them: :meth:`compute_self_sufficiency_according_to_solar_htw_berlin` derives
+        it from the grid import, because the self-consumption leaves out the battery losses that the consumption holds.
         """
 
         if electricity_production_in_kilowatt_hour > 0:
@@ -525,14 +520,14 @@ class KpiPreparation:
                 .sum()
             )
 
-            grid_injection_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            grid_injection_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
                 power_timeseries_in_watt=grid_injection_series_in_watt[grid_injection_series_in_watt > 0],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
+                time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
             )
 
-            self_consumption_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            self_consumption_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
                 power_timeseries_in_watt=self_consumption_series_in_watt,
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
+                time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
             )
 
             self_consumption_rate_in_percent = 100 * (
@@ -558,7 +553,7 @@ class KpiPreparation:
             name="Self-consumption of electricity", unit="kWh", value=self_consumption_in_kilowatt_hour, tag=kpi_tag
         )
         self_consumption_rate_entry = KpiEntry(
-            name="Self-consumption rate of electricity", unit="%", value=self_consumption_rate_in_percent, tag=kpi_tag
+            name=ElectricityRateKpiNames.SELF_CONSUMPTION_RATE, unit="%", value=self_consumption_rate_in_percent, tag=kpi_tag
         )
 
         # update kpi collection dict
@@ -571,47 +566,24 @@ class KpiPreparation:
         )
         return result_dataframe
 
-    def compute_battery_kpis(self, result_dataframe: pd.DataFrame) -> Tuple[float, float, float]:
-        """Return the batteries' charged energy, discharged energy and losses over the run, in kWh.
-
-        A battery's own KPIs come from the same function (:meth:`KpiHelperClass.battery_energies_in_kilowatt_hour`).
-
-        Args:
-            result_dataframe: The frame of :meth:`filter_results_according_to_postprocessing_flags`, with the columns
-                ``battery_charge`` and ``battery_discharge`` in W and ``battery_stored_energy_increase_in_watt_hour``
-                in Wh per step.
-
-        Returns:
-            The charged energy, the discharged energy and the losses, in kWh.
-        """
-        return KpiHelperClass.battery_energies_in_kilowatt_hour(
-            charging_power_in_watt=result_dataframe["battery_charge"],
-            discharging_power_in_watt=result_dataframe["battery_discharge"],
-            stored_energy_increase_in_watt_hour=result_dataframe["battery_stored_energy_increase_in_watt_hour"],
-            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
-        )
-
     def get_electricity_to_and_from_grid_from_electricity_meter(
         self,
         building_objects_in_district: str,
     ) -> Tuple[Optional[float], Optional[float]]:
-        """Get electricity to and from grid from electricity meter."""
+        """Return what the electricity meters of a building or district bought from and fed into the grid, in kWh.
 
-        total_energy_from_grid_in_kwh: Optional[float] = None
-        total_energy_to_grid_in_kwh: Optional[float] = None
+        A meter is found by the tag of its KPIs, not by its name, which the energy system chooses freely: ``meter`` is
+        read like ``ElectricityMeter``. Several meters are added up, as in
+        :meth:`compute_purchased_energy_and_self_sufficiency`.
+
+        Returns:
+            The import and the export, each ``None`` if no electricity meter reports it.
+        """
+        totals_in_kwh: Dict[str, float] = {}
         for kpi_entry in self.kpi_collection_dict_unsorted[building_objects_in_district].values():
-            if (
-                isinstance(kpi_entry["description"], str)
-                and ComponentType.ELECTRICITY_METER.value in kpi_entry["description"]
-            ):
-                if kpi_entry["name"] == "Total energy from grid" and kpi_entry["unit"] == "kWh":
-                    total_energy_from_grid_in_kwh = kpi_entry["value"]
-                elif kpi_entry["name"] == "Total energy to grid" and kpi_entry["unit"] == "kWh":
-                    total_energy_to_grid_in_kwh = kpi_entry["value"]
-            else:
-                continue
-
-        return total_energy_from_grid_in_kwh, total_energy_to_grid_in_kwh
+            if kpi_entry["tag"] == KpiTagEnumClass.ELECTRICITY_METER.value:
+                totals_in_kwh[kpi_entry["name"]] = totals_in_kwh.get(kpi_entry["name"], 0.0) + kpi_entry["value"]
+        return totals_in_kwh.get("Total energy from grid"), totals_in_kwh.get("Total energy to grid")
 
     def compute_relative_electricity_demand(
         self,
@@ -657,11 +629,18 @@ class KpiPreparation:
         relative_electricity_demand_in_percent: Optional[float],
         building_objects_in_district: str,
         kpi_tag: KpiTagEnumClass,
-        name: str = "Self-sufficiency rate according to solar htw berlin",
+        name: str = ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE,
     ) -> None:
-        """Return the self-sufficiency rate according to solar htw berlin.
+        """Write the self-sufficiency rate according to solar htw berlin into the KPI collection.
+
+        The rate is 100 % minus the relative electricity demand, both of the total consumption with the battery losses.
+        Example: 5 kWh bought of 10 kWh consumed are a relative demand of 50 % and a self-sufficiency of 50 %. Without a
+        relative demand (:meth:`compute_relative_electricity_demand`) the entry is written with no value.
 
         https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiedener-Kennzahlen-zur-Bewertung-von-PV-Batteriesystemen.pdf.
+
+        Raises:
+            ValueError: If the relative demand is negative, which would be a self-sufficiency over 100 %.
         """
         if relative_electricity_demand_in_percent is None:
             self_sufficiency_rate_in_percent = None
@@ -689,7 +668,7 @@ class KpiPreparation:
         kpi_tag: KpiTagEnumClass,
         name: str = "Self-consumption rate according to solar htw berlin",
     ) -> None:
-        """Return self-consumption according to solar htw berlin.
+        """Write the self-consumption rate according to solar htw berlin into the KPI collection.
 
         https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiedener-Kennzahlen-zur-Bewertung-von-PV-Batteriesystemen.pdf.
         https://academy.dualsun.com/hc/en-us/articles/360018456939-How-is-the-self-consumption-rate-calculated-on-MyDualSun.
@@ -771,20 +750,16 @@ class KpiPreparation:
     ) -> Optional[float]:
         """Calculate self-sufficiency including all energy consumptions for all loadtypes.
 
-        Please note that the fuel meter has a self-sufficiency of 0% (all energy is pruchased).
+        It is the mean of the self-sufficiencies of electricity, gas and other fuels, weighted by their consumption;
+        other fuels are always bought, so theirs is 0 %. A system that consumes no electricity has no electricity rate,
+        with or without a meter, but the rate then weighs nothing: of 100 kWh of gas with 50 kWh of it bought, the
+        total self-sufficiency is 50 %.
 
-        Two of the three inputs can legitimately be absent, and this used to assume neither was.
-        The electricity rate is ``None`` for a system with no electricity meter, because the grid
-        exchange is then unknown -- the two functions that produce it say so deliberately -- and
-        multiplying that ``None`` was the TypeError that stopped every meterless setup in
-        post-processing. The total consumption is zero for a system that consumes no energy at all,
-        and dividing by it is the ZeroDivisionError beside it.
-
-        Both cases mean the same thing: the figure is undefined rather than zero, and the entry is
-        emitted without a value. A system whose electricity balance is unknown does not have a
-        known total-energy self-sufficiency, and reporting one would be inventing it.
+        Returns:
+            The rate in %, or ``None`` if it is undefined: electricity is consumed and its rate is ``None``, because
+            without an electricity meter nobody knows how much of it was bought, or nothing is consumed at all.
         """
-        if self_sufficency_rate_for_electricity_in_percent is None:
+        if self_sufficency_rate_for_electricity_in_percent is None and total_electricity_consumption_in_kwh > 0:
             return None
         total_energy_consumption_in_kwh = (
             total_electricity_consumption_in_kwh + total_gas_consumption_in_kwh + other_fuel_consumption_in_kwh
@@ -796,11 +771,11 @@ class KpiPreparation:
         )
         self_suffciency_other_fuels_in_percent = 0
         total_self_sufficient_energy_consumption_in_kwh = (
-            self_sufficency_rate_for_electricity_in_percent * total_electricity_consumption_in_kwh
+            (self_sufficency_rate_for_electricity_in_percent or 0.0) * total_electricity_consumption_in_kwh
             + self_sufficiency_gas_in_percent * total_gas_consumption_in_kwh
             + self_suffciency_other_fuels_in_percent * other_fuel_consumption_in_kwh
         )
-        if total_energy_consumption_in_kwh == 0:
+        if total_energy_consumption_in_kwh <= 0:
             return None
         total_energy_self_sufficiency_in_percent = (
             total_self_sufficient_energy_consumption_in_kwh / total_energy_consumption_in_kwh
@@ -843,7 +818,7 @@ class KpiPreparation:
         # calculate total energy self-sufficiency for gas, heat and electricity
         total_energy_self_sufficiency_in_percent = self.get_total_energy_self_sufficiency(
             self_sufficency_rate_for_electricity_in_percent=self.kpi_collection_dict_unsorted[building_object][
-                "Self-sufficiency rate according to solar htw berlin"
+                ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE
             ]["value"],
             total_electricity_consumption_in_kwh=self.kpi_collection_dict_unsorted[building_object][
                 "Total electricity consumption"
@@ -873,12 +848,15 @@ class KpiPreparation:
             }
         )
 
-    def create_overall_district_kpi_collection(self, district_name: str) -> Tuple[
-        float,
-        float,
-        float,
-    ]:
-        """Overall kpis for districts."""
+    def create_overall_district_kpi_collection(self, district_name: str) -> Tuple[float, float]:
+        """Write the summed energies of a district into the KPI collection.
+
+        Args:
+            district_name: The district the entries are collected under.
+
+        Returns:
+            The electricity production and the electricity consumption of the whole district, in kWh.
+        """
         electricity_consumption_all_single_buildings_in_kilowatt_hour = 0.0
         electricity_produktion_all_single_buildings_in_kilowatt_hour = 0.0
         self_consumption_all_single_buildings_in_kilowatt_hour = 0.0
@@ -1004,7 +982,6 @@ class KpiPreparation:
         return (
             overall_production_district_in_kilowatt_hour,
             overall_consumption_district_in_kilowatt_hour,
-            overall_self_consumption_district_in_kilowatt_hour,
         )
 
     def get_all_component_kpis(self, component_records: Sequence[ComponentRunRecord]) -> None:

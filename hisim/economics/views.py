@@ -23,7 +23,7 @@ from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.calculators.categories import nominal_support_from_entries
 from hisim.economics.calculators.financing_application import FinancingConstants
 from hisim.economics.carriers import EnergyCarrier, bill_subjects
-from hisim.economics.electricity_balance import (  # noqa: F401 # re-exported as part of the views API
+from hisim.economics.electricity_balance import (  # noqa: F401 # the report reads these through views, the one module it may import
     EnergyBalanceFlows,
     EnergyBalanceLayout,
     EnergyBalanceNode,
@@ -817,9 +817,6 @@ class ViewTolerances:
     #: Balance below this counts as repaid; guards `LoanAmortization.loan_free_year` against
     #: float residue.
     BALANCE_EPSILON = 0.01
-    #: Relative tolerance for the kWh attribution check of the energy balance, where quantities
-    #: are large enough that an absolute euro epsilon means nothing.
-    QUANTITY_RELATIVE_EPSILON = 1e-6
     #: Relative tolerance on "the replacement arrived exactly when the life ran out". The
     #: engine spaces replacements at the rounded service life and the depreciation life is
     #: recovered by inverting the residual formula, so the two agree to a few ulps and must be
@@ -2876,7 +2873,7 @@ def energy_balance_flows(result: LifecycleCostResult) -> EnergyBalanceFlows:
         The terminals, the house's electricity total, and the three derived figures the caption states.
 
     Raises:
-        CostDataError: If the result carries no usable device electricity flows, or if a grid node disagrees with the
+        CostDataError: If the result carries too little electricity to draw, or if a grid node disagrees with the
             metered quantity.
     """
     bills = carrier_year_one_bills(result)
@@ -3869,21 +3866,19 @@ def levelized_heat_cost_derivation(
         result: The perspective to explain.
 
     Returns:
-        The derivation, or None when the perspective publishes no levelized cost of heat (no heat demand, unknown
-            port-derived attribution) or the result predates the heat-cost numerator.
+        The derivation, or None when the perspective publishes no levelized cost of heat (no annual heat, or unknown
+            heat shares).
 
     Raises:
         CostDataError: If the stated division does not reproduce the published figure.
     """
     published = result.levelized_cost_of_heat_in_euro_per_kwh
     heat_npv = result.heat_cost_npv_in_euro
-    if published is None or heat_npv is None:
+    if published is None or heat_npv is None:  # No figure is stated without its heat costs.
         return None
     annuity = result.parameters.annuity_factor()
     equivalent_annual = heat_npv.best_estimate * annuity
-    recorded = (
-        result.assumptions.annual_heat_demand_in_kwh if result.assumptions is not None else None
-    )
+    recorded = result.assumptions.annual_heat_demand_in_kwh if result.assumptions is not None else None
     inferred = not recorded
     if recorded:
         heat_demand = recorded
@@ -3901,13 +3896,18 @@ def levelized_heat_cost_derivation(
         heat_demand = equivalent_annual / published.best_estimate
     if not heat_demand:
         return None
-    counted = set(result.heat_cost_subjects)
     return LevelizedHeatCostDerivation(
-        perspective_id=result.perspective_id, heat_cost_npv_in_euro=heat_npv.best_estimate,
-        annuity_factor=annuity, equivalent_annual_heat_cost_in_euro=equivalent_annual,
-        annual_heat_demand_in_kwh=heat_demand, discounted_heat_in_kwh=heat_demand / annuity,
+        perspective_id=result.perspective_id,
+        heat_cost_npv_in_euro=heat_npv.best_estimate,
+        annuity_factor=annuity,
+        equivalent_annual_heat_cost_in_euro=equivalent_annual,
+        annual_heat_demand_in_kwh=heat_demand,
+        # The annuity factor is `i(1+i)^T / ((1+i)^T - 1)` or `1/T`, both strictly positive for
+        # every parameter set `EconomicParameters.__post_init__` admits, so there is no zero to
+        # guard against here.
+        discounted_heat_in_kwh=heat_demand / annuity,
         levelized_cost_in_euro_per_kwh=published.best_estimate,
-        attributed_subjects=tuple(dict.fromkeys(entry.subject for entry in result.scoped_timeline().entries if entry.subject in counted)),
+        attributed_subjects=result.heat_cost_subjects,
         demand_inferred_from_published=inferred,
     )
 

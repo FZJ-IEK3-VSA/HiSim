@@ -16,6 +16,7 @@ from typing import ClassVar, Dict, List, Optional, Tuple
 # The view layer, for the two shared captions at the foot of this module. `views` is on the
 # presentation layer's allowed surface (`tests/test_economics_import_lint.py`).
 from hisim.economics import views
+from hisim.economics.results import HeatCostNaming
 
 
 @dataclass(frozen=True)
@@ -804,9 +805,9 @@ class ReportProse:
             ),
             calculation=(
                 (
-                    "The flows come from the simulation's component outputs, aggregated to annual sums; flow "
-                    "conservation holds at every node. The diagram keeps one scale for every ribbon — thickness"
-                    " is kilowatt hours everywhere — which is why euros are annotations here rather than "
+                    "The flows come from the energy ports the components declare and from the electricity meter, scaled "
+                    "to one year; what the two disagree on is drawn as a node of its own, so flow conservation holds at every "
+                    "node. The diagram keeps one scale for every ribbon — thickness is kilowatt hours everywhere — which is why euros are annotations here rather than "
                     "ribbons: a diagram that changed units midway would have no honest widths."
                 ),
             ),
@@ -1417,11 +1418,8 @@ class ReportProse:
                  )),
                 ("Levelized cost of heat (LCOH)",
                  (
-                     "the annualized net present value of heat costs only divided by the heat delivered (rooms "
-                     "plus hot water). It counts heat generators, heat storages and emitters, heating fuels, and "
-                     "the heating devices' proportional share of the net electricity bill (after PV "
-                     "self-consumption) and standing charge; appliance electricity, PV, batteries, feed-in "
-                     "revenue and the building envelope are excluded."
+                     "the annualized net present value of the heat costs only, divided by the annual heat (rooms "
+                     f"plus hot water). {HeatCostNaming.COUNTED}."
                  )),
                 ("Machine-readable export",
                  (

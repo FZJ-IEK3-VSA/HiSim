@@ -25,6 +25,7 @@ from hisim.lpg.workspace import PylpgWorkingDirectoryInUseError, PylpgWorkspace
 from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.step import FailedRequest
 from tests.lpg.test_calcspec import chr01_calcspec
+from tests.preparation.doubles import parameters_with_cache
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -281,11 +282,11 @@ def test_a_reader_that_fails_leaves_no_directory_while_its_exception_is_held(tmp
     monkeypatch.setattr(LpgResultReader, "household_result", unreadable)
     step = dataclasses.replace(
         LpgHouseholdConfig.PREPARATION_STEPS[0],
-        produce_missing=lambda calcspecs, _params: LpgProfileStore(batch.source).results_of(calcspecs, str(tmp_path)),
+        produce_missing=lambda calcspecs, _parameters: LpgProfileStore(batch.source).results_of(calcspecs, str(tmp_path)),
     )
 
     with pytest.raises(ValueError, match="is cut off") as held:
-        PreparedDiskCache.resolve(step, [chr01_calcspec(1), chr01_calcspec(2)], None, cache_locations=str(tmp_path))
+        PreparedDiskCache.resolve(step, [chr01_calcspec(1), chr01_calcspec(2)], parameters_with_cache(tmp_path))
 
     assert held.value.__traceback__ is not None
     assert len(batch.on_disk_before_each_calculation) == 1, "no household is computed after the reader failed"

@@ -72,8 +72,14 @@ Owner, 2026-10-10, replacing the prototype's design of 2026-10-09 (heat-to-targe
    `WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius` (its end temperature with that circuit's
    flow at 0 and the tap draw and the other coil as in the same pass; `T_wo` below). `PartLoadRule` draws its line from
    `T_wo` instead of `T_start`, so the ratio no longer alternates when a tap draw takes more than the remaining rise. A
-   controller with a hot-water tank must be wired to it. At and below the threshold, where no controller reads the two
-   ports, they carry the end temperature.
+   controller with a hot-water tank must be wired to an end temperature and to the same one without its own circuit. At and
+   below the threshold, where no controller reads the ports without a circuit, they carry the end temperature. *Amended
+   2026-12-26 (hisim-stratified-charge-end-signal-5e39):* a hot-water tank also publishes
+   `ChargeControlTemperatureAtEndOfStepInCelsius` and `ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius`,
+   and the backups' part-load controls read these by default; the solar pump stays with the sensor's two. They belong to
+   the primary coil and to its sensor, both of which the tank's configuration places, so a layered tank does say what its
+   backup's temperature is; it still decides nothing. The mixed cylinder repeats its one temperature
+   (`roadmap/stratified_water_storage_spec.md`, D13). A file may wire a control to the sensor's pair instead.
 8. **The L1 controller owns the fraction and its target.** It already owns the device's on/off, mode and set point;
    it now also sets the fraction (§4). The target is published by the controller and by nobody else.
 9. **Collector and backup both set their ratio** against their own targets on the same tank. No priority rule is
@@ -187,11 +193,13 @@ length nobody runs.
 - **Requested ratio**: the PLR the controller commands its device to run in a pass, published on the controller's
   `RequestedPartLoadRatio*` output. Under `force_convergence` that output carries the actual ratio instead (§4.1).
 - **Actual ratio** (`r_actual`): the PLR the device reports it ran with in a pass, on its `ActualPartLoadRatio*` output:
-  the requested ratio while it follows its controller; in a pass in which the distribution circuit's valve moved while the
-  buffer is held at its floor, the ratio that draws the heat the controller allows
-  (`PartLoadCommand.draw_budget_in_watt`; in a settled step again the requested ratio); 1 for a whole step the device
-  runs on its own against its controller (a minimum running time kept inside the device, as the parked heat pump's and the
-  boiler's); 0 while it does not run.
+  the requested ratio while it follows its controller; in a pass in which the distribution circuit's draw changed, mostly
+  because its valve moved, while the buffer is held at its floor, the ratio that draws the heat the controller allows
+  (`PartLoadCommand.draw_budget_in_watt`, the heat for the rooms and for the water in the pipes; in a settled step and in a
+  forced pass the requested ratio. Agreed by the owner on 2026-12-27 for the `HeatDistribution` alone, as an exception to
+  the rule that a device runs what its controller requests. It needs a supply that does not move with the draw, so behind a
+  layered buffer it seldom applies); 1 for a whole step the device runs on its own against its controller (a minimum running
+  time kept inside the device, as the parked heat pump's and the boiler's); 0 while it does not run.
 - **Full load**: what the device does when it runs: its flow `m_full` at its supply temperature `T_sup`, its heat and
   its fuel or electricity by its own law.
 - **Target**: the store temperature at which the controller ends the charge; the controller publishes it.
@@ -212,7 +220,7 @@ length nobody runs.
 |---|---|
 | Store (physics) | Integrates its node with the inflows it receives and publishes `WaterTemperatureAtEndOfStepInCelsius` and, per charging circuit, the end temperature without that circuit, `T_wo`. |
 | L1 controller | Decides on/off and mode as before. Through a `PartLoadControl` it reads the store's end temperature, its end temperature without the device's circuit and the ratio its device ran, applies `PartLoadRule` and publishes the PLR and its target. |
-| Device (physics) | Reads the PLR through a `PartLoadCommand`. Below 1 it publishes `PLR · m_full` at the full-load supply temperature and books the heat that flow carries; fuel or electricity follow from its own law. It publishes the ratio it ran with. |
+| Device (physics) | Reads the PLR through a `PartLoadCommand`. Below 1 it publishes `PLR · m_full` at the full-load supply temperature and books the heat that flow carries; fuel or electricity follow from its own law. It publishes the ratio it ran with. The `HeatDistribution` may convert the PLR first (§3, "Actual ratio"). |
 
 `PartLoadControl` publishes, in every pass:
 
@@ -222,7 +230,8 @@ length nobody runs.
 - under `force_convergence`, above the threshold, the actual ratio (`publish_held`); at and below it the ratio keeps the
   value of the last unforced pass, as every other output of the controller does.
 
-Neither part keeps state; nothing is reset in `i_save_state`. A run that the device enforces itself against its
+Neither part keeps state; nothing is reset in `i_save_state`. For the conversion above the `HeatDistribution` reads its own
+outputs of the pass before, which a settled step does not depend on. A run that the device enforces itself against its
 controller (a minimum running time kept inside the device) runs the whole step and reports 1.
 
 ### 4.2 The rule
@@ -311,7 +320,10 @@ The space-heating buffer (`SimpleHotWaterStorage`) follows once it is a node (st
 ## 7. Two devices on one store
 
 The gas + solar and heat pump + solar twins charge one cylinder with a collector and a backup. Both controllers apply
-the rule to the same end temperature, each with its own actual ratio and target, and nothing ranks them (decision 9):
+the rule, each with its own actual ratio and target, and nothing ranks them (decision 9). In a mixed cylinder both read
+the same end temperature, which the points below assume. In a layered one the collector's controller reads the upper
+sensor and the backup's the charge-control temperature, which is at most as warm: the backup then gives way a little
+later, once the sun has warmed the layers down to its coil's outlet:
 
 - with equal targets nothing settles the split once both devices together reach the target. Each takes the other's
   share of the same pass as given and fills up only the rest, so both ratios change in every pass until the forced one:

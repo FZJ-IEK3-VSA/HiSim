@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
 import numpy as np
 import pandas as pd
@@ -10,6 +10,10 @@ from dataclasses_json import LetterCase, config as dataclasses_json_config, data
 
 if TYPE_CHECKING:
     from hisim.config import ComponentID, DisplayConfig
+    from hisim.loadtypes import Units
+
+#: An energy in kWh: one number for a run, or a series with one number per step.
+EnergyInKilowattHour = TypeVar("EnergyInKilowattHour", float, pd.Series)
 
 
 class KpiTagEnumClass(Enum):
@@ -483,6 +487,9 @@ class KpiEntry:
 class KpiHelperClass:
     """Class for providing some helper functions for calculating KPIs."""
 
+    #: How far a part may exceed the sum it belongs to by the rounding of floats, as a share of that sum.
+    ROUNDING_SHARE: ClassVar[float] = 1e-9
+
     @staticmethod
     def compute_total_energy_from_power_timeseries(power_timeseries_in_watt: pd.Series, time_resolution_in_seconds: float) -> float:
         """Compute total energy in kWh from a power time series in watts.
@@ -495,7 +502,12 @@ class KpiHelperClass:
 
         Returns:
             The total energy in kilowatt-hours as a float.
+
+        Raises:
+            ValueError: If the time step is not longer than 0 s, which would turn every power into no energy.
         """
+        if not time_resolution_in_seconds > 0:
+            raise ValueError(f"The time step of a power series must be longer than 0 s, not {time_resolution_in_seconds} s.")
         if power_timeseries_in_watt.empty:
             return 0.0
 
@@ -503,38 +515,84 @@ class KpiHelperClass:
         return energy_in_kilowatt_hour
 
     @staticmethod
-    def compute_storage_losses_in_kilowatt_hour(
-        *,
-        charged_energy_in_kilowatt_hour: float,
-        discharged_energy_in_kilowatt_hour: float,
-        stored_energy_increase_in_kilowatt_hour: float,
-    ) -> float:
-        """Return the energy a storage lost over a run: what went in, minus what came out, minus what it still holds.
+    def output_series(
+        *, all_outputs: Sequence[Any], results: pd.DataFrame, component_name: str, field_name: str, unit: "Units"
+    ) -> pd.Series:
+        """Return the values of one output of a component over the run, found by the position of its declaration.
 
-        Charged minus discharged energy is the loss only for a storage that ends the run as full as it started. A
-        storage that ends fuller holds part of the charged energy, and one that ends emptier gave up energy it held at
-        the start, so the change of the stored energy is subtracted. For example, a battery charged with 10 kWh and
-        discharged by 2 kWh that holds 7 kWh more at the end than at the start lost 1 kWh, not 8 kWh.
+        A component reads its own outputs with it to calculate its KPIs. Example: ``field_name="ElectricityOutput"`` of
+        "PVSouth" in W is the column of that array and of no other.
 
         Args:
-            charged_energy_in_kilowatt_hour: The energy that went into the storage over the run, in kWh, as a
-                magnitude: at least 0.
-            discharged_energy_in_kilowatt_hour: The energy that came out of the storage over the run, in kWh, as a
-                magnitude: at least 0, not the negative sum of a signed charging power.
-            stored_energy_increase_in_kilowatt_hour: The stored energy at the end of the run minus the stored energy at
-                its start, in kWh; negative when the storage ends emptier than it started.
+            all_outputs: Every output of the run, in the order of the columns.
+            results: The values per step, one column per output.
+            component_name: The component's name in the run.
+            field_name: The output's field name.
+            unit: The unit the caller calculates in.
 
         Returns:
-            The losses over the run, in kWh.
+            The values per step.
 
         Raises:
-            ValueError: If the charged or the discharged energy is negative, which is a signed sum passed where a
+            ValueError: If the component does not have exactly one such output in that unit.
+        """
+        found = [
+            index
+            for index, output in enumerate(all_outputs)
+            if output.component_name == component_name and output.field_name == field_name and output.unit == unit
+        ]
+        if len(found) != 1:
+            raise ValueError(
+                f"The KPIs of {component_name} need its output {field_name} in {unit.value} once; the run has it {len(found)} times."
+            )
+        series: pd.Series = results.iloc[:, found[0]]
+        return series
+
+    @staticmethod
+    def generated_power_in_watt(production_in_watt: pd.DataFrame) -> pd.Series:
+        """Return what producers generate together per step, in W, without what they draw.
+
+        A producer's negative output is electricity it draws, such as an inverter's standby at night; it counts as
+        consumption and not as less production. Example: one array at 2000 W and one at -10 W generate 2000 W.
+
+        Args:
+            production_in_watt: The signed AC power per step, one column per producer.
+        """
+        return pd.Series(np.clip(production_in_watt.to_numpy(dtype=float), 0.0, None).sum(axis=1), index=production_in_watt.index)
+
+    @staticmethod
+    def compute_storage_losses_in_kilowatt_hour(
+        *,
+        charged_energy_in_kilowatt_hour: EnergyInKilowattHour,
+        discharged_energy_in_kilowatt_hour: EnergyInKilowattHour,
+        stored_energy_increase_in_kilowatt_hour: EnergyInKilowattHour,
+    ) -> EnergyInKilowattHour:
+        """Return the energy a storage lost: what went in, minus what came out, minus what it holds more than before.
+
+        The three energies are those of a run, or series with those of each step. Charged minus discharged energy is the
+        loss only for a storage that ends as full as it started. A storage that ends fuller holds part of the charged
+        energy, and one that ends emptier gave up energy it held at the start, so the change of the stored energy is
+        subtracted. For example, a battery charged with 10 kWh and discharged by 2 kWh that holds 7 kWh more at the end
+        than at the start lost 1 kWh, not 8 kWh.
+
+        Args:
+            charged_energy_in_kilowatt_hour: The energy that went into the storage, in kWh, as a magnitude: at least 0.
+            discharged_energy_in_kilowatt_hour: The energy that came out of the storage, in kWh, as a magnitude: at
+                least 0, not the negative sum of a signed charging power.
+            stored_energy_increase_in_kilowatt_hour: The stored energy at the end minus the stored energy at the start,
+                in kWh; negative when the storage ends emptier than it started.
+
+        Returns:
+            The losses, in kWh.
+
+        Raises:
+            ValueError: If a charged or a discharged energy is negative, which is a signed sum passed where a
                 magnitude belongs.
         """
-        if charged_energy_in_kilowatt_hour < 0 or discharged_energy_in_kilowatt_hour < 0:
+        if np.any(charged_energy_in_kilowatt_hour < 0) or np.any(discharged_energy_in_kilowatt_hour < 0):
             raise ValueError(
-                "The charged and the discharged energy of a storage are magnitudes, at least 0; got "
-                f"{charged_energy_in_kilowatt_hour} kWh charged and {discharged_energy_in_kilowatt_hour} kWh "
+                "The charged and the discharged energy of a storage are magnitudes, at least 0; got at the lowest "
+                f"{np.min(charged_energy_in_kilowatt_hour)} kWh charged and {np.min(discharged_energy_in_kilowatt_hour)} kWh "
                 "discharged."
             )
         return (
@@ -543,28 +601,45 @@ class KpiHelperClass:
             - stored_energy_increase_in_kilowatt_hour
         )
 
-    @staticmethod
+    @classmethod
     def battery_charging_and_discharging_power_in_watt(
-        charge_discharge_power_in_watt: pd.DataFrame, standby_power_in_watt: pd.Series
+        cls, charge_discharge_power_in_watt: pd.DataFrame, standby_power_in_watt: pd.Series
     ) -> Tuple[pd.Series, pd.Series]:
         """Return the power batteries charge with, without their standby draw, and the power they discharge with, in W.
 
         A battery publishes one signed AC power, positive while it charges, of which its standby draw is a part; the
-        standby is consumption, not charging. The building's battery KPIs pass all batteries of the building, a
-        battery's own KPIs pass that one, so both follow one rule. For example, 2004 W with 4 W of standby are 2000 W
-        of charging, and -1000 W are 1000 W of discharging.
+        standby is consumption, not charging. The building's KPIs and the charts pass all batteries, a battery's own KPIs
+        pass that one, so all follow one rule. For example, an idle battery's 4 W beside another's 2000 W, with 4 W of
+        standby, are 2000 W of charging, and -1000 W are 1000 W of discharging.
 
         Args:
             charge_discharge_power_in_watt: The signed AC power per step, one column per battery.
-            standby_power_in_watt: The standby draw of these batteries together, per step, at least 0.
+            standby_power_in_watt: The standby draw of these batteries together, per step.
 
         Returns:
             The charging and the discharging power per step, summed over the batteries, both at least 0.
+
+        Raises:
+            ValueError: If the two do not have the same steps, or if in some step the standby is negative, more than the
+                batteries take, or a value is missing.
         """
-        charging_power_in_watt = (
-            charge_discharge_power_in_watt.clip(lower=0).sum(axis=1) - standby_power_in_watt
-        ).clip(lower=0.0)
-        return charging_power_in_watt, charge_discharge_power_in_watt.clip(upper=0).sum(axis=1) * (-1)
+        steps = charge_discharge_power_in_watt.index
+        if not steps.equals(standby_power_in_watt.index):
+            raise ValueError("The power and the standby draw of the batteries are not given for the same steps.")
+        power_in_watt = charge_discharge_power_in_watt.to_numpy(dtype=float)
+        taken_in_watt = np.clip(power_in_watt, 0.0, None).sum(axis=1)
+        standby_in_watt = standby_power_in_watt.to_numpy(dtype=float)
+        # A missing value fails the comparison as well.
+        is_part_of_it = (standby_in_watt >= 0.0) & (standby_in_watt <= taken_in_watt * (1.0 + cls.ROUNDING_SHARE))
+        if not is_part_of_it.all():
+            step = int(np.argmin(is_part_of_it))
+            raise ValueError(
+                "The standby draw of batteries is a part of the power they take, at least 0; in step "
+                f"{step} it is {standby_in_watt[step]} W of {taken_in_watt[step]} W."
+            )
+        charging_power_in_watt = np.maximum(taken_in_watt - standby_in_watt, 0.0)  # below 0 by rounding only
+        discharging_power_in_watt = -np.clip(power_in_watt, None, 0.0).sum(axis=1)
+        return pd.Series(charging_power_in_watt, index=steps), pd.Series(discharging_power_in_watt, index=steps)
 
     @staticmethod
     def battery_energies_in_kilowatt_hour(
@@ -588,7 +663,18 @@ class KpiHelperClass:
 
         Returns:
             The charged energy, the discharged energy and the losses, in kWh.
+
+        Raises:
+            ValueError: If the three do not have the same steps, or if a power is negative or missing in some step.
         """
+        for power_in_watt in (charging_power_in_watt, discharging_power_in_watt):
+            if not power_in_watt.index.equals(stored_energy_increase_in_watt_hour.index):
+                raise ValueError("The powers and the stored energy of the batteries are not given for the same steps.")
+            if not (power_in_watt >= 0.0).all():
+                raise ValueError(
+                    "The charging and the discharging power of batteries are magnitudes, at least 0 in every step; "
+                    f"the lowest is {power_in_watt.min()} W."
+                )
         charged, discharged = (
             KpiHelperClass.compute_total_energy_from_power_timeseries(
                 power_timeseries_in_watt=power_in_watt, time_resolution_in_seconds=time_resolution_in_seconds

@@ -1,53 +1,32 @@
-"""Tests for the shared prepared-series disk cache (hisim/preparation/disk_cache.py).
+"""Tests for the disk cache of the prepared series (hisim/preparation/disk_cache.py).
 
-Covers the single disk-cache lifecycle shared by every prepared series kind: lookup without locking, per-entry locking
-in sorted order (no deadlock on opposite-order overlapping batches), re-checking under lock, streaming save-and-count
-as each result arrives, recovery after failure or SIGKILL, SIGTERM cleanup, Windows fallback without ``fcntl``, and a
-real two-process concurrency test for every disk-cached :class:`PreparedKind`.
+One small step stands for every kind, because all of them go through the same class: its requests are numbers and its
+results ten times the number. The tests that need a second process start one; none waits for a fixed time.
 """
 
 import dataclasses
-import json
 import multiprocessing
 import os
 import pathlib
 import signal
+import stat
 import sys
 import tempfile
 import threading
-import time
-from multiprocessing.synchronize import Barrier as ProcessBarrier, Event as ProcessEvent
-from typing import Any, Callable, ClassVar, Iterator, List, Optional, Sequence, Tuple, Union
-from unittest import mock
+from multiprocessing.synchronize import Event as ProcessEvent
+from typing import Any, Callable, ClassVar, Iterator, List, Sequence, Union
 
-import numpy as np
-import pandas as pd
 import pytest
 
+from hisim import log
 from hisim.caching import CacheEntryMetadata
 from hisim.caching.client import CacheEntry
-from hisim.caching.keys import CacheKey
-from hisim.components.building import BuildingConfig, solar_gains
-from hisim.components.building.preparation import SolarGainSeries, SolarGainsStep
-from hisim.components.car_driving import CarDrivingConfig, CarDrivingSeries
-from hisim.components.generic_car_profile import CarProfileInputs
-from hisim.components.generic_pv_system import PvSeriesColumn, PVSystemConfig
-from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep
-from hisim.components.lpg_household import LpgHouseholdConfig
-from hisim.components.weather import WeatherConfig
-from hisim.components.weather.preparation import WeatherSeriesStep, WeatherYearSeries
-from hisim.loadtypes import LpgSourceKind
 from hisim.lpg import household_result
-from hisim.lpg.calcspec import LpgCalcSpec
-from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
-from hisim.lpg.result_files import LpgResultFiles, LpgResultReader
-from hisim.lpg.sources import LocalPylpgSource
 from hisim.preparation.disk_cache import PreparedDiskCache
-from hisim.preparation.step import CountedResult, FailedRequest, PreparationStep, PreparedKind, PreparedResult
-from hisim.simulationparameters import SimulationParameters
-from tests import functions_for_testing as fft
-from tests.lpg.test_calcspec import chr01_calcspec
-from tests.preparation.doubles import NumberRequest, numbers_of
+from hisim.preparation.file_locks import FileLocks
+from hisim.preparation.step import FailedRequest, PreparationStep, PreparedKind
+from tests.preparation.doubles import NumberRequest, Producer, Steps, TimeLimit, numbers_of, parameters_with_cache
+from tests.preparation.test_file_locks import is_locked
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -59,542 +38,381 @@ __status__ = "development"
 pytestmark = pytest.mark.base
 
 
-def read_number_entry(path: str, request: NumberRequest) -> int:
-    """Read one integer cache entry written by :func:`write_number_entry`."""
-    del request
-    return int(pathlib.Path(path).read_text(encoding="utf-8"))
+@pytest.fixture(name="time_limit", autouse=True)
+def fixture_time_limit() -> Iterator[None]:
+    """End a test that waits for a lock for ever."""
+    with TimeLimit.on_the_block():
+        yield
 
 
-def write_number_entry(path: str, value: int) -> None:
-    """Write one integer cache entry as plain text."""
-    pathlib.Path(path).write_text(str(value), encoding="utf-8")
+class Numbers:
+    """Asks the cache in a directory for numbers, and finds their entries and lock files."""
+
+    #: How long a test waits for another process or thread before it fails, in s. A passing test never waits that long.
+    TIME_LIMIT_IN_SECONDS: ClassVar[float] = 30.0
+
+    @staticmethod
+    def resolve(cache_directory: pathlib.Path, produce_missing: Any, *numbers: int) -> List[Any]:
+        """Return the answers to the numbers, from the cache or from the producer."""
+        return PreparedDiskCache.resolve(
+            Steps.numbers_on_disk(produce_missing), [NumberRequest(number) for number in numbers], parameters_with_cache(cache_directory)
+        )
+
+    @staticmethod
+    def entry(cache_directory: pathlib.Path, number: int) -> CacheEntry:
+        """Look a number's entry up."""
+        return PreparedDiskCache.lookup(Steps.numbers_on_disk(Producer()).cache_key_of(NumberRequest(number)), str(cache_directory))
+
+    @classmethod
+    def lock_file(cls, cache_directory: pathlib.Path, number: int) -> pathlib.Path:
+        """Return where a number's lock file lies."""
+        return cache_directory / "locks" / f"{pathlib.Path(cls.entry(cache_directory, number).path).stem}.lock"
+
+    @staticmethod
+    def refuse(requests: Sequence[NumberRequest], _parameters: Any) -> List[int]:
+        """A producer that must not be asked."""
+        raise AssertionError(f"the producer was asked for {requests}")
 
 
-def number_step(produce_missing: Callable[[Sequence[NumberRequest], Any], Any]) -> PreparationStep:
-    """Return a disk-cached :class:`PreparationStep` over :class:`NumberRequest`."""
-    return PreparationStep(
-        kind=PreparedKind.WEATHER_SERIES,
-        requests_of=numbers_of,
-        produce_missing=produce_missing,
-        key_module=household_result,
-        read_entry=read_number_entry,
-        write_entry=write_number_entry,
-    )
-
-
-class DiskCall(threading.Thread):
-    """One caller of :meth:`PreparedDiskCache.resolve` in a daemon thread with a miss synchronisation hook."""
-
-    TIME_LIMIT_IN_SECONDS: ClassVar[float] = 20.0
-    WATCHED_IN_SECONDS: ClassVar[float] = 0.3
-
-    def __init__(
-        self,
-        cache_directory: pathlib.Path,
-        step: PreparationStep,
-        numbers: Sequence[int],
-        after_first_lookups: Callable[[], Any] = lambda: None,
-    ) -> None:
-        """Bind the caller to its cache directory, its step and the numbers it asks for, and start it."""
-        super().__init__(daemon=True)
-        self.cache_directory = cache_directory
-        self.step = step
-        self.requests = [NumberRequest(number) for number in numbers]
-        self.after_first_lookups = after_first_lookups
-        self.has_missed = threading.Event()
-        self.answer: Optional[List[Any]] = None
-        self.failure: Optional[Exception] = None
-        self.start()
-
-    def run(self) -> None:
-        """Resolve the requests, signalling once the initial unlocked lookups have finished."""
-        try:
-            self.answer = PreparedDiskCache.resolve(self.step, self.requests, None, cache_locations=str(self.cache_directory))
-        except RuntimeError as failure:
-            self.failure = failure
-
-    def results(self) -> Optional[List[Any]]:
-        """Wait for the thread and return its results, failing the test on a deadlock."""
-        self.join(self.TIME_LIMIT_IN_SECONDS)
-        assert not self.is_alive(), "the shared disk cache did not answer: a caller waits for a lock nobody releases"
-        return self.answer
-
-
-def _hold_until_killed(cache_directory: pathlib.Path, is_computing: ProcessEvent) -> None:
-    """Miss NumberRequest(5) in a separate process and block inside the producer until SIGKILL."""
+def _compute_five_in_a_process(cache_directory: pathlib.Path, is_computing: ProcessEvent, may_finish: ProcessEvent, fails: bool) -> None:
+    """Miss the number 5, tell that it is being computed in a working directory, and finish or fail when allowed to."""
 
     def produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[int]:
-        is_computing.set()
-        time.sleep(DiskCall.TIME_LIMIT_IN_SECONDS)
-        for request in requests:
-            yield request.number * 10
-
-    PreparedDiskCache.resolve(number_step(produce), [NumberRequest(5)], None, cache_locations=str(cache_directory))
-
-
-def _compute_with_tempdir_until_terminated(cache_directory: pathlib.Path) -> None:
-    """Create a temporary directory inside the producer and wait until SIGTERM triggers cleanup."""
-
-    def produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[int]:
-        with tempfile.TemporaryDirectory(prefix="work_", dir=str(cache_directory)) as folder:
-            pathlib.Path(folder, "begun").touch()
-            time.sleep(DiskCall.TIME_LIMIT_IN_SECONDS)
+        with tempfile.TemporaryDirectory(prefix="work_", dir=str(cache_directory)):
+            is_computing.set()
+            assert may_finish.wait(Numbers.TIME_LIMIT_IN_SECONDS)
+            if fails:
+                raise RuntimeError("the producer died")
             for request in requests:
                 yield request.number * 10
 
-    PreparedDiskCache.resolve(number_step(produce), [NumberRequest(5)], None, cache_locations=str(cache_directory))
+    Numbers.resolve(cache_directory, produce, 5)
 
 
-def _two_process_worker(
-    kind_value: str,
-    cache_directory_str: str,
-    counter_path_str: str,
-    missed_barrier: ProcessBarrier,
-    result_path_str: str,
+class OtherProcess:
+    """A process of its own that is computing the number 5 and holds its lock."""
+
+    def __init__(self, cache_directory: pathlib.Path, fails: bool = False) -> None:
+        """Start the process, whose computation may fail in the end, and wait until it computes."""
+        context = multiprocessing.get_context("spawn")
+        is_computing = context.Event()
+        self.may_finish = context.Event()
+        self.process = context.Process(target=_compute_five_in_a_process, args=(cache_directory, is_computing, self.may_finish, fails), daemon=True)
+        self.process.start()
+        assert is_computing.wait(Numbers.TIME_LIMIT_IN_SECONDS), "the other process never began to compute"
+
+    def ended(self) -> Any:
+        """Wait for the end of the process and return its exit code."""
+        self.process.join(Numbers.TIME_LIMIT_IN_SECONDS)
+        return self.process.exitcode
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["computed", "failed"])
+def test_an_entry_another_process_is_computing_is_waited_for_and_read_or_computed_here(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fails: bool
 ) -> None:
-    """Run one prepared kind in an isolated process, synchronising right after the initial cache miss.
+    """Catches two processes computing one entry: without a lock this one never waits, without a second look it computes again.
 
-    Both processes observe ``entry.exists == False`` before either acquires the lock, then race to lock, re-check,
-    compute (appending a line to ``counter_path_str``), save, and write a deterministic summary to ``result_path_str``.
+    If the other process fails, this one has to get the lock and compute the entry itself.
     """
-    kind = PreparedKind(kind_value)
-    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-    parameters.cache_directories = [cache_directory_str]
-    parameters.lpg_source = LpgSourceKind.LOCAL_PYLPG
+    other = OtherProcess(tmp_path, fails)
+    assert is_locked(Numbers.lock_file(tmp_path, 5))
+    held = FileLocks.held
 
-    original_lookup = PreparedDiskCache.lookup
-    first_lookup_done = False
+    def let_the_other_finish(paths: Sequence[str], open_flags: int) -> Any:
+        other.may_finish.set()
+        return held(paths, open_flags)
 
-    def synchronised_lookup(key: CacheKey, cache_locations: Any) -> CacheEntry:
-        nonlocal first_lookup_done
-        entry = original_lookup(key, cache_locations)
-        if not first_lookup_done:
-            first_lookup_done = True
-            assert not entry.exists, f"expected initial cache miss for {kind.name}"
-            missed_barrier.wait(timeout=DiskCall.TIME_LIMIT_IN_SECONDS)
-        return entry
+    monkeypatch.setattr(FileLocks, "held", let_the_other_finish)
 
-    mock.patch.object(PreparedDiskCache, "lookup", staticmethod(synchronised_lookup)).start()
+    producer = Producer()
+    assert Numbers.resolve(tmp_path, producer, 5) == [50]
+    assert producer.calls == ([[5]] if fails else [])
+    assert other.ended() == (1 if fails else 0)
+    assert Numbers.entry(tmp_path, 5).exists
 
-    def record_computation() -> None:
-        with open(counter_path_str, "a", encoding="utf-8") as handle:
-            handle.write(f"{os.getpid()}\n")
 
-    step: PreparationStep
-    request: Any
-    summary: Any
+def test_a_killed_process_releases_its_lock(tmp_path: pathlib.Path) -> None:
+    """Catches a lock that outlives its process, for which every later run would wait for ever."""
+    other = OtherProcess(tmp_path)
+    assert is_locked(Numbers.lock_file(tmp_path, 5))
 
-    if kind is PreparedKind.WEATHER_SERIES:
-        step = WeatherConfig.PREPARATION_STEPS[0]
-        [request] = WeatherSeriesStep.requests_of(WeatherConfig.preset_aachen("Weather"), parameters, {})
+    other.process.kill()
 
-        def produce_weather(requests: Sequence[Any], params: Any) -> Iterator[WeatherYearSeries]:
-            del params
-            for _req in requests:
-                record_computation()
-                time.sleep(0.05)
-                yield fft.synthetic_weather_year(24, seconds_per_timestep=3600, first_irradiance=123.0)
+    assert other.ended() == -signal.SIGKILL
+    assert Numbers.resolve(tmp_path, Producer(), 5) == [50]
 
-        step = dataclasses.replace(step, produce_missing=produce_weather)
-        [weather] = PreparedDiskCache.resolve(step, [request], parameters)
-        summary = {"t_out_0": float(weather.temperature_outside_in_celsius[0]), "dni_0": float(weather.direct_normal_irradiance_in_watt_per_square_meter[0])}
 
-    elif kind is PreparedKind.PV_POWER_RATIO_SERIES:
-        step = PVSystemConfig.PREPARATION_STEPS[0]
-        upstream = {PreparedKind.WEATHER_SERIES: (PreparedResult(key="a" * 64, result=fft.synthetic_weather_year(24)),)}
-        [request] = PvSeriesStep.requests_of(PVSystemConfig.preset_rooftop("PV"), parameters, upstream)
+def test_a_terminated_process_removes_its_working_directory(tmp_path: pathlib.Path) -> None:
+    """Catches ``SIGTERM`` ending the process at once, which leaves up to 5 GB in the cache."""
+    other = OtherProcess(tmp_path)
+    assert list(tmp_path.glob("work_*"))
 
-        def produce_pv(requests: Sequence[Any], params: Any) -> Iterator[PvPowerRatioSeries]:
-            del params
-            for req in requests:
-                record_computation()
-                time.sleep(0.05)
-                frame = pd.DataFrame({column.value: np.full(req.number_of_timesteps, 0.25 + index * 0.1) for index, column in enumerate(PvSeriesColumn)})
-                yield PvPowerRatioSeries.of_frame(frame, req.number_of_timesteps, "test")
+    other.process.terminate()
 
-        step = dataclasses.replace(step, produce_missing=produce_pv)
-        [pv] = PreparedDiskCache.resolve(step, [request], parameters)
-        summary = {"ac_0": float(pv.ac_power_ratio[0]), "dc_0": float(pv.dc_power_ratio[0]), "len": len(pv.ac_power_ratio)}
-
-    elif kind is PreparedKind.BUILDING_SOLAR_GAIN_SERIES:
-        step = BuildingConfig.PREPARATION_STEPS[0]
-        upstream = {PreparedKind.WEATHER_SERIES: (PreparedResult(key="a" * 64, result=fft.synthetic_weather_year(24)),)}
-        [request] = SolarGainsStep.requests_of(BuildingConfig.preset_german_single_family_home("Building"), parameters, upstream)
-
-        def produce_gains(requests: Sequence[Any], params: Any) -> Iterator[SolarGainSeries]:
-            del params
-            for req in requests:
-                record_computation()
-                time.sleep(0.05)
-                frame = pd.DataFrame(
-                    {
-                        solar_gains.SeriesColumn.THROUGH_WINDOWS.value: np.full(req.timesteps, 42.5),
-                        solar_gains.SeriesColumn.THROUGH_OPAQUE_ELEMENTS.value: np.full(req.timesteps, 11.25),
-                    }
-                )
-                yield SolarGainSeries.of_frame(frame, req.timesteps, "test")
-
-        step = dataclasses.replace(step, produce_missing=produce_gains)
-        [gains] = PreparedDiskCache.resolve(step, [request], parameters)
-        summary = {"win_0": float(gains.solar_gain_through_windows_in_watt[0]), "opq_0": float(gains.solar_gain_through_opaque_elements_in_watt[0])}
-
-    elif kind is PreparedKind.CAR_DRIVING_SERIES:
-        step = CarDrivingConfig.PREPARATION_STEPS[0]
-        minutes = 3 * 24 * 60
-        request = CarProfileInputs(
-            lpg_result_key="b" * 64,
-            car_name="Car 1",
-            profile_start="2021-01-01T00:00:00",
-            seconds_per_timestep=3600,
-            timesteps=24,
-            window_start="2021-01-01T00:00:00",
-            location_code_per_minute=[1] * minutes,
-            driven_distance_per_minute_in_meter=[10.0] * minutes,
-        )
-
-        def produce_car(requests: Sequence[Any], params: Any) -> Iterator[CarDrivingSeries]:
-            del params
-            for req in requests:
-                record_computation()
-                time.sleep(0.05)
-                frame = pd.DataFrame({CarProfileInputs.LOCATION_COLUMN: [1] * req.timesteps, CarProfileInputs.DISTANCE_COLUMN: [600.0] * req.timesteps})
-                yield CarDrivingSeries.of_frame(frame, req.timesteps, "test")
-
-        step = dataclasses.replace(step, produce_missing=produce_car)
-        [car] = PreparedDiskCache.resolve(step, [request], parameters)
-        summary = {"loc_0": int(car.location_code[0]), "dist_0": float(car.driven_distance_in_meter[0])}
-
-    elif kind is PreparedKind.LPG_HOUSEHOLD_RESULT:
-        step = LpgHouseholdConfig.PREPARATION_STEPS[0]
-        request = chr01_calcspec(5)
-
-        def fake_answer_of(source: LocalPylpgSource, calculation_index: int, calcspec: LpgCalcSpec, cache_directory: str) -> LpgResultFiles:
-            del source, calculation_index, cache_directory
-            record_computation()
-            time.sleep(0.05)
-            return LpgResultFiles(str(calcspec.random_seed), "", "", "", "", "")
-
-        def fake_reader(cls: Any, files: LpgResultFiles) -> LpgHouseholdResult:
-            del cls
-            seed = int(files.electricity)
-            return LpgHouseholdResult(
-                start_time="2021-01-01T00:00:00",
-                persons_at_high_activity=[1.0, 1.0],
-                persons_at_low_activity=[0.0, 0.0],
-                electricity_per_minute_in_kwh=[float(seed), float(seed)],
-                electricity_without_flexible_appliances_per_minute_in_kwh=[float(seed) / 2, float(seed) / 2],
-                warm_water_per_minute_in_liter=[0.5, 0.5],
-                inner_device_heat_gains_per_minute_in_kwh=[0.1, 0.1],
-                cars=[LpgCarRecord("Car 1", "CHR01", [1, 1], [0.0, 0.0])],
-                flexibility_events=[],
-            )
-
-        mock.patch.object(LocalPylpgSource, "answer_of", fake_answer_of).start()
-        mock.patch.object(LpgResultReader, "household_result", classmethod(fake_reader)).start()
-        [household] = PreparedDiskCache.resolve(step, [request], parameters)
-        summary = {"elec_0": float(household.electricity_per_minute_in_kwh[0]), "car": household.cars[0].car_name}
-
-    else:
-        raise ValueError(f"Unexpected kind: {kind}")
-
-    pathlib.Path(result_path_str).write_text(json.dumps(summary), encoding="utf-8")
-
-
-@pytest.mark.parametrize(
-    "kind",
-    [
-        PreparedKind.WEATHER_SERIES,
-        PreparedKind.PV_POWER_RATIO_SERIES,
-        PreparedKind.BUILDING_SOLAR_GAIN_SERIES,
-        PreparedKind.CAR_DRIVING_SERIES,
-        PreparedKind.LPG_HOUSEHOLD_RESULT,
-    ],
-    ids=lambda kind: kind.value,
-)
-def test_two_processes_missing_the_same_entry_of_any_kind_compute_it_once(tmp_path: pathlib.Path, kind: PreparedKind) -> None:
-    """Catches missing inter-process locking or re-lookup on any prepared kind: two processes compute the entry once."""
-    cache_directory = tmp_path / "cache"
-    cache_directory.mkdir()
-    counter_path = tmp_path / "computations.txt"
-    result_paths = [tmp_path / f"result_{index}.json" for index in range(2)]
-    context = multiprocessing.get_context("spawn")
-    barrier = context.Barrier(2)
-
-    processes = [
-        context.Process(
-            target=_two_process_worker,
-            args=(kind.value, str(cache_directory), str(counter_path), barrier, str(result_paths[index])),
-        )
-        for index in range(2)
-    ]
-    for process in processes:
-        process.start()
-    for process in processes:
-        process.join(DiskCall.TIME_LIMIT_IN_SECONDS)
-        assert not process.is_alive(), f"worker for {kind.name} hung"
-        assert process.exitcode == 0, f"worker for {kind.name} failed with exit code {process.exitcode}"
-
-    computations = counter_path.read_text(encoding="utf-8").splitlines()
-    assert len(computations) == 1, f"{kind.name} was computed {len(computations)} times across two processes instead of once"
-    first_result = json.loads(result_paths[0].read_text(encoding="utf-8"))
-    second_result = json.loads(result_paths[1].read_text(encoding="utf-8"))
-    assert first_result == second_result
-    assert len(list(cache_directory.glob(f"{kind.value}_*.cache"))) == 1
-    assert len(list((cache_directory / "locks").glob(f"{kind.value}_*.lock"))) == 1
-    if kind is PreparedKind.LPG_HOUSEHOLD_RESULT:
-        counts = list((cache_directory / "lpg" / "newly_computed").glob("*.jsonl"))
-        lines = [line for path in counts for line in path.read_text(encoding="utf-8").splitlines()]
-        assert len(lines) == 1
-
-
-def test_step_requires_both_read_entry_and_write_entry_or_neither() -> None:
-    """Catches a step declaring only half of its disk-cache codec."""
-    with pytest.raises(ValueError, match="must state both read_entry and write_entry"):
-        PreparationStep(
-            kind=PreparedKind.WEATHER_SERIES,
-            requests_of=numbers_of,
-            produce_missing=lambda requests, _params: [],
-            key_module=household_result,
-            read_entry=read_number_entry,
-        )
-    with pytest.raises(ValueError, match="must state both read_entry and write_entry"):
-        PreparationStep(
-            kind=PreparedKind.WEATHER_SERIES,
-            requests_of=numbers_of,
-            produce_missing=lambda requests, _params: [],
-            key_module=household_result,
-            write_entry=write_number_entry,
-        )
-
-
-def test_tampered_metadata_is_discarded_and_recomputed(tmp_path: pathlib.Path) -> None:
-    """Catches a tampered cache entry read as a hit instead of recomputed."""
-    calls: List[List[int]] = []
-
-    def produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[int]:
-        calls.append([request.number for request in requests])
-        for request in requests:
-            yield request.number * 10
-
-    step = number_step(produce)
-    assert PreparedDiskCache.resolve(step, [NumberRequest(5)], None, cache_locations=str(tmp_path)) == [50]
-    entry = PreparedDiskCache.lookup(step.cache_key_of(NumberRequest(5)), str(tmp_path))
-    assert entry.exists
-    metadata = pathlib.Path(CacheEntryMetadata.metadata_filepath(entry.path))
-    assert metadata.read_text(encoding="utf-8") == step.cache_key_of(NumberRequest(5)).material
-
-    metadata.write_text("another key", encoding="utf-8")
-    assert PreparedDiskCache.resolve(step, [NumberRequest(5)], None, cache_locations=str(tmp_path)) == [50]
-    assert calls == [[5], [5]]
-
-
-def test_an_entry_two_threads_miss_is_computed_once_and_a_disjoint_entry_does_not_wait(tmp_path: pathlib.Path) -> None:
-    """Catches a caller that recomputes after waiting, or one blocked by a lock on an entry it does not need."""
-    is_computing = threading.Event()
-    may_finish = threading.Event()
-    second_batches: List[List[int]] = []
-    counted: List[int] = []
-
-    def first_produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[CountedResult]:
-        is_computing.set()
-        assert may_finish.wait(DiskCall.TIME_LIMIT_IN_SECONDS)
-        for request in requests:
-            yield CountedResult(result=request.number * 10, on_saved=lambda _dir, num=request.number: counted.append(num))
-
-    def second_produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[CountedResult]:
-        second_batches.append([request.number for request in requests])
-        for request in requests:
-            yield CountedResult(result=request.number * 10, on_saved=lambda _dir, num=request.number: counted.append(num))
-
-    first = DiskCall(tmp_path, number_step(first_produce), [5])
-    assert is_computing.wait(DiskCall.TIME_LIMIT_IN_SECONDS)
-
-    second = DiskCall(tmp_path, number_step(second_produce), [5, 3])
-    disjoint = DiskCall(tmp_path, number_step(lambda reqs, _p: [r.number * 10 for r in reqs]), [7])
-    assert disjoint.results() == [70]
-    may_finish.set()
-
-    assert first.results() == [50]
-    assert second.results() == [50, 30]
-    assert second_batches == [[3]]
-    assert sorted(counted) == [3, 5]
-
-
-def test_overlapping_batches_in_opposite_order_both_finish(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Catches locks taken in request order instead of sorted order, which deadlocks overlapping opposite-order batches."""
-    import fcntl  # pylint: disable=import-outside-toplevel  # does not exist on Windows
-
-    flock = fcntl.flock
-
-    def lock_and_pause(lock_file: Any, operation: int) -> None:
-        flock(lock_file, operation)
-        time.sleep(0.05)
-
-    monkeypatch.setattr(fcntl, "flock", lock_and_pause)
-    both_missed = threading.Barrier(2, timeout=DiskCall.TIME_LIMIT_IN_SECONDS)
-    original_lookup = PreparedDiskCache.lookup
-    counts_by_thread: dict[int, int] = {}
-
-    def barrier_lookup(key: CacheKey, locations: Any) -> CacheEntry:
-        entry = original_lookup(key, locations)
-        tid = threading.get_ident()
-        counts_by_thread[tid] = counts_by_thread.get(tid, 0) + 1
-        if counts_by_thread[tid] == 2:
-            both_missed.wait()
-        return entry
-
-    monkeypatch.setattr(PreparedDiskCache, "lookup", staticmethod(barrier_lookup))
-    computed: List[int] = []
-    lock = threading.Lock()
-
-    def produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[int]:
-        for request in requests:
-            with lock:
-                computed.append(request.number)
-            yield request.number * 10
-
-    first = DiskCall(tmp_path, number_step(produce), [5, 7])
-    second = DiskCall(tmp_path, number_step(produce), [7, 5])
-
-    assert first.results() == [50, 70]
-    assert second.results() == [70, 50]
-    assert sorted(computed) == [5, 7]
-
-
-def test_a_caller_waits_for_a_failing_producer_and_then_computes_itself(tmp_path: pathlib.Path) -> None:
-    """Catches a failure leaving the entry locked or letting a waiting caller run concurrently."""
-    is_computing = threading.Event()
-    may_finish = threading.Event()
-    failure = RuntimeError("producer died")
-    second_batches: List[List[int]] = []
-
-    def failing_produce(requests: Sequence[NumberRequest], _parameters: Any) -> List[int]:
-        del requests
-        is_computing.set()
-        assert may_finish.wait(DiskCall.TIME_LIMIT_IN_SECONDS)
-        raise failure
-
-    def second_produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[int]:
-        second_batches.append([request.number for request in requests])
-        for request in requests:
-            yield request.number * 10
-
-    first = DiskCall(tmp_path, number_step(failing_produce), [5])
-    assert is_computing.wait(DiskCall.TIME_LIMIT_IN_SECONDS)
-
-    second = DiskCall(tmp_path, number_step(second_produce), [5])
-    second.join(DiskCall.WATCHED_IN_SECONDS)
-    assert not second_batches, "the second caller computed beside the first"
-    may_finish.set()
-
-    assert first.results() is None and first.failure is failure
-    assert second.results() == [50]
-    assert second_batches == [[5]]
-
-
-def test_a_process_killed_while_computing_releases_its_lock(tmp_path: pathlib.Path) -> None:
-    """Catches a lock that another process does not observe or that outlives a killed process."""
-    is_computing = multiprocessing.Event()
-    process = multiprocessing.Process(target=_hold_until_killed, args=(tmp_path, is_computing), daemon=True)
-    process.start()
-    assert is_computing.wait(DiskCall.TIME_LIMIT_IN_SECONDS)
-
-    batches: List[List[int]] = []
-
-    def produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[int]:
-        batches.append([request.number for request in requests])
-        for request in requests:
-            yield request.number * 10
-
-    call = DiskCall(tmp_path, number_step(produce), [5])
-    call.join(DiskCall.WATCHED_IN_SECONDS)
-    assert not batches, "the entry was computed beside the other process"
-    process.kill()
-    process.join(DiskCall.TIME_LIMIT_IN_SECONDS)
-
-    assert call.results() == [50]
-    assert batches == [[5]]
-
-
-def test_a_terminated_process_cleans_up_its_producer_working_directory(tmp_path: pathlib.Path) -> None:
-    """Catches a SIGTERM killing a producer without running its cleanup ``finally`` block."""
-    process = multiprocessing.get_context("spawn").Process(target=_compute_with_tempdir_until_terminated, args=(tmp_path,))
-    process.start()
-    give_up = time.monotonic() + DiskCall.TIME_LIMIT_IN_SECONDS
-    while not list(tmp_path.glob("work_*/begun")) and time.monotonic() < give_up:
-        time.sleep(0.01)
-    assert list(tmp_path.glob("work_*/begun")), "the producer never began"
-    process.terminate()
-    process.join(DiskCall.TIME_LIMIT_IN_SECONDS)
-
-    assert process.exitcode == 143
+    assert other.ended() == 143
     assert not list(tmp_path.glob("work_*"))
 
 
-def test_leaving_on_termination_restores_the_callers_signal_handler() -> None:
-    """Catches a SIGTERM handler left behind after the block or overwriting a non-default handler."""
+def test_only_the_missing_entries_are_locked_while_they_are_computed(tmp_path: pathlib.Path) -> None:
+    """Catches a warm run that waits for a cold one, or a caller kept from an entry nobody else needs."""
+    assert Numbers.resolve(tmp_path, Producer(), 3) == [30]
+
+    def produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[int]:
+        assert requests == [NumberRequest(5)]
+        assert is_locked(Numbers.lock_file(tmp_path, 5)) and not is_locked(Numbers.lock_file(tmp_path, 3))
+        assert Numbers.resolve(tmp_path, Numbers.refuse, 3) == [30], "a hit needs no lock"
+        assert Numbers.resolve(tmp_path, Producer(), 7) == [70], "another entry has another lock"
+        yield 50
+
+    assert Numbers.resolve(tmp_path, produce, 3, 5) == [30, 50]
+    assert not any(is_locked(path) for path in (tmp_path / "locks").iterdir())
+
+
+def test_a_hit_takes_no_lock(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a warm run that locks what it reads, even for a moment: it would wait for whoever holds the lock."""
+    Numbers.resolve(tmp_path, Producer(), 3)
+    taken: List[str] = []
+    held = FileLocks.held
+
+    def recorded(paths: Sequence[str], open_flags: int) -> Any:
+        taken.extend(paths)
+        return held(paths, open_flags)
+
+    monkeypatch.setattr(FileLocks, "held", recorded)
+    assert Numbers.resolve(tmp_path, Numbers.refuse, 3) == [30]
+    assert not taken
+    assert Numbers.resolve(tmp_path, Producer(), 3, 5) == [30, 50]
+    assert taken == [str(Numbers.lock_file(tmp_path, 5))]
+
+
+def test_every_batch_takes_its_locks_in_the_same_order(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches locks taken in the order of the requests: two processes needing 5 and 7, and 7 and 5, would wait for each other for ever."""
+    taken: List[List[str]] = []
+    held = FileLocks.held
+
+    def recorded(paths: Sequence[str], open_flags: int) -> Any:
+        taken.append([os.path.basename(path) for path in paths])
+        return held(paths, open_flags)
+
+    monkeypatch.setattr(FileLocks, "held", recorded)
+    Numbers.resolve(tmp_path / "one", Producer(), 5, 7, 6)
+    Numbers.resolve(tmp_path / "other", Producer(), 6, 7, 5)
+
+    assert len(taken[0]) == 3 and taken[0] == taken[1]
+
+
+def test_lock_files_are_empty_apart_from_the_entries_and_as_open_to_others_as_the_cache(tmp_path: pathlib.Path) -> None:
+    """Catches a lock file only its maker may open: everybody else who may write to a shared cache would fail at that entry."""
+    tmp_path.chmod(0o770)  # no usual umask gives a new file or directory these permissions by itself
+
+    Numbers.resolve(tmp_path, Producer(), 5, 7)
+
+    assert stat.S_IMODE((tmp_path / "locks").stat().st_mode) == 0o770
+    lock_files = sorted((tmp_path / "locks").iterdir())
+    assert lock_files == sorted(Numbers.lock_file(tmp_path, number) for number in (5, 7))
+    assert {(stat.S_IMODE(path.stat().st_mode), path.stat().st_size) for path in lock_files} == {(0o660, 0)}
+    assert {path.stat().st_gid for path in [tmp_path / "locks", *lock_files]} == {tmp_path.stat().st_gid}
+
+
+def test_a_lock_file_another_user_made_keeps_its_permissions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a run that fails, or changes a stranger's file, because the lock file belongs to somebody else."""
+    Numbers.resolve(tmp_path, Producer(), 5)
+    lock_file = Numbers.lock_file(tmp_path, 5)
+    lock_file.chmod(0o666)
+    pathlib.Path(Numbers.entry(tmp_path, 5).path).unlink()
+    monkeypatch.setattr(os, "geteuid", lambda: lock_file.stat().st_uid + 1)
+
+    assert Numbers.resolve(tmp_path, Producer(), 5) == [50]
+    assert stat.S_IMODE(lock_file.stat().st_mode) == 0o666
+
+
+def test_a_file_system_that_refuses_the_permissions_is_a_warning(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a run that fails on such a file system although it can lock there, or one that says nothing."""
+    told: List[str] = []
+
+    def refuse(path: str, _mode: int) -> None:
+        raise PermissionError(1, "Operation not permitted", path)
+
+    monkeypatch.setattr(os, "chmod", refuse)
+    monkeypatch.setattr(log, "warning", told.append)
+
+    with PreparedDiskCache.exclusive_access_to([Numbers.entry(tmp_path, 5)]):
+        assert is_locked(Numbers.lock_file(tmp_path, 5))
+    assert len(told) == 2 and "locks" in told[0] and Numbers.lock_file(tmp_path, 5).name in told[1]
+
+
+def test_a_system_without_fcntl_makes_no_lock_files(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a Windows run that fills its cache with lock files nobody can lock."""
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+
+    assert Numbers.resolve(tmp_path, Producer(), 5) == [50]
+    assert Numbers.entry(tmp_path, 5).exists and not (tmp_path / "locks").exists()
+
+
+def test_entries_of_two_cache_directories_are_not_locked_together(tmp_path: pathlib.Path) -> None:
+    """Catches lock files in a directory where the other processes do not look for them."""
+    entries = [Numbers.entry(tmp_path / name, 5) for name in ("one", "other")]
+    with pytest.raises(ValueError, match="must lie in one cache directory"):
+        with PreparedDiskCache.exclusive_access_to(entries):
+            pytest.fail("the block ran")
+
+
+def test_each_result_is_saved_before_the_next_is_asked_for_and_a_failure_is_not_saved(tmp_path: pathlib.Path) -> None:
+    """Catches results kept back until the end of the batch, which an interrupted run would lose, or a failure cached."""
+    on_disk: List[List[int]] = []
+
+    def produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[Union[int, FailedRequest]]:
+        for request in requests:
+            yield FailedRequest("seven failed") if request.number == 7 else request.number * 10
+            on_disk.append([number for number in (5, 7, 9) if Numbers.entry(tmp_path, number).exists])
+
+    assert Numbers.resolve(tmp_path, produce, 5, 7, 9) == [50, FailedRequest("seven failed"), 90]
+    assert on_disk == [[5], [5], [5, 9]], "after the last answer the producer is asked for its end, once that answer is saved"
+
+
+def test_a_result_that_cannot_be_written_ends_the_batch_and_leaves_no_file(tmp_path: pathlib.Path) -> None:
+    """Catches a half-written entry read as a hit, the producer told that the result is saved, or its directories left while the error is held."""
+    events: List[str] = []
+
+    def produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[int]:
+        try:
+            for request in requests:
+                yield request.number * 10
+                events.append("saved")
+        finally:
+            events.append("tidied up")
+
+    def write_half(path: str, number: int) -> None:
+        pathlib.Path(path).write_text(str(number)[:1], encoding="utf-8")
+        raise OSError("no space left")
+
+    step = dataclasses.replace(Steps.numbers_on_disk(produce), write_entry=write_half)
+    with pytest.raises(OSError, match="no space left") as held:
+        PreparedDiskCache.resolve(step, [NumberRequest(5), NumberRequest(7)], parameters_with_cache(tmp_path))
+
+    assert held.value.__traceback__ is not None and events == ["tidied up"]
+    assert [path.name for path in tmp_path.iterdir()] == ["locks"]
+    assert not is_locked(Numbers.lock_file(tmp_path, 5))
+
+
+@pytest.mark.parametrize("make_step", [Steps.numbers, Steps.numbers_on_disk], ids=["in memory", "on disk"])
+@pytest.mark.parametrize(("given", "said"), [((), "fewer"), ((10,), "fewer"), ((10, 20, 30), "more")])
+def test_a_producer_that_does_not_answer_every_request_once_fails_the_batch(
+    tmp_path: pathlib.Path, make_step: Callable[[Any], PreparationStep], given: Sequence[int], said: str
+) -> None:
+    """Catches a request that silently gets no answer, or answers the producer gave to nobody."""
+    step = make_step(lambda _requests, _parameters: list(given))
+    with pytest.raises(ValueError, match=rf"The producer of LPG_HOUSEHOLD_RESULT gave {said} answers than the 2 request\(s\) it got"):
+        PreparedDiskCache.resolve(step, [NumberRequest(1), NumberRequest(2)], parameters_with_cache(tmp_path))
+
+
+def test_a_producer_with_too_many_answers_is_closed_while_its_error_is_held(tmp_path: pathlib.Path) -> None:
+    """Catches the producer's directories left in the cache for as long as somebody keeps the error."""
+    tidied_up: List[bool] = []
+
+    def produce(_requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[int]:
+        try:
+            yield 50
+            yield 60
+        finally:
+            tidied_up.append(True)
+
+    with pytest.raises(ValueError, match="gave more answers") as held:
+        Numbers.resolve(tmp_path, produce, 5)
+
+    assert held.value.__traceback__ is not None and tidied_up == [True]
+
+
+def test_a_mixed_batch_is_answered_in_order_and_only_what_belongs_on_disk_is_filed(tmp_path: pathlib.Path) -> None:
+    """Catches a result filed under another request's key, a request computed twice, or one written that must stay off the disk."""
+    producer = Producer()
+    step = dataclasses.replace(Steps.numbers_on_disk(producer), is_cached=lambda request: request.number != 7)
+    requests = [NumberRequest(number) for number in (5, 7, 9, 7, 5)]
+
+    assert PreparedDiskCache.resolve(step, requests, parameters_with_cache(tmp_path)) == [50, 70, 90, 70, 50]
+    assert producer.calls == [[7], [5, 9]]
+    assert {number: pathlib.Path(Numbers.entry(tmp_path, number).path).read_text(encoding="utf-8") for number in (5, 9)} == {5: "50", 9: "90"}
+    assert not Numbers.entry(tmp_path, 7).exists
+
+    assert PreparedDiskCache.resolve(step, requests, parameters_with_cache(tmp_path)) == [50, 70, 90, 70, 50]
+    assert producer.calls == [[7], [5, 9], [7]]
+
+
+def test_a_step_without_an_entry_format_never_asks_for_a_cache_directory() -> None:
+    """Catches a step kept in memory that needs a cache directory; without parameters the question for one would fail."""
+    assert PreparedDiskCache.resolve(Steps.numbers(Producer()), [NumberRequest(5)], None) == [50]
+    assert PreparedDiskCache.resolve(Steps.numbers(Producer()), [], None) == []
+
+
+def test_an_entry_whose_metadata_names_another_key_is_computed_again(tmp_path: pathlib.Path) -> None:
+    """Catches an entry read although nothing shows that it belongs to the request."""
+    producer = Producer()
+    Numbers.resolve(tmp_path, producer, 5)
+    metadata = pathlib.Path(CacheEntryMetadata.metadata_filepath(Numbers.entry(tmp_path, 5).path))
+    assert metadata.read_text(encoding="utf-8") == Steps.numbers(producer).cache_key_of(NumberRequest(5)).material
+
+    metadata.write_text("another key", encoding="utf-8")
+
+    assert Numbers.resolve(tmp_path, producer, 5) == [50]
+    assert producer.calls == [[5], [5]]
+
+
+@pytest.mark.parametrize(
+    ("half", "said"),
+    [
+        ({"read_entry": lambda path, request: 0}, "must state both read_entry and write_entry"),
+        ({"write_entry": lambda path, result: None}, "must state both read_entry and write_entry"),
+        ({"is_cached": lambda request: True}, "states is_cached, but no read_entry"),
+    ],
+    ids=["read only", "write only", "neither"],
+)
+def test_a_step_states_all_the_disk_cache_needs_or_nothing(half: Any, said: str) -> None:
+    """Catches a step that writes entries nobody can read, or chooses requests for a disk cache it does not use."""
+    with pytest.raises(ValueError, match=said):
+        PreparationStep(
+            kind=PreparedKind.WEATHER_SERIES, requests_of=numbers_of, produce_missing=Producer(), key_module=household_result, **half
+        )
+
+
+@pytest.mark.parametrize("make_step", [Steps.numbers, Steps.numbers_on_disk], ids=["in memory", "on disk"])
+def test_every_producer_may_tidy_up_when_the_run_is_told_to_end(tmp_path: pathlib.Path, make_step: Callable[[Any], PreparationStep]) -> None:
+    """Catches ``SIGTERM`` ending the process at once while a producer works whose results stay off the disk."""
+    handlers: List[Any] = []
+
+    def produce(_requests: Sequence[NumberRequest], _parameters: Any) -> List[int]:
+        handlers.append(signal.getsignal(signal.SIGTERM))
+        return [50]
+
+    before = signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    try:
+        assert PreparedDiskCache.resolve(make_step(produce), [NumberRequest(5)], parameters_with_cache(tmp_path)) == [50]
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    assert len(handlers) == 1 and handlers[0] is not signal.SIG_DFL
+
+
+def test_leaving_on_termination_puts_the_handler_back_and_keeps_a_foreign_one() -> None:
+    """Catches a handler left behind after the block, or one somebody else set replaced; in another thread nothing is set."""
     before = signal.getsignal(signal.SIGTERM)
+    seen_in_a_thread: List[Any] = []
+
+    def in_a_thread() -> None:
+        with PreparedDiskCache.leaving_on_termination():
+            seen_in_a_thread.append(signal.getsignal(signal.SIGTERM))
+
     try:
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
         with PreparedDiskCache.leaving_on_termination():
             assert signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL
         assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+        thread = threading.Thread(target=in_a_thread)
+        thread.start()
+        thread.join()
+        assert seen_in_a_thread == [signal.SIG_DFL]
 
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         with PreparedDiskCache.leaving_on_termination():
             assert signal.getsignal(signal.SIGTERM) is signal.SIG_IGN
     finally:
         signal.signal(signal.SIGTERM, before)
-
-
-def test_only_a_batch_with_a_miss_takes_locks_one_per_missing_entry(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Catches a lock taken on a warm hit, which would serialise warm runs behind cold ones."""
-    import fcntl  # pylint: disable=import-outside-toplevel  # does not exist on Windows
-
-    locked: List[str] = []
-    monkeypatch.setattr(fcntl, "flock", lambda lock_file, operation: locked.append(os.path.relpath(lock_file.name, tmp_path)))
-    step = number_step(lambda reqs, _p: [r.number * 10 for r in reqs])
-
-    PreparedDiskCache.resolve(step, [NumberRequest(5), NumberRequest(5)], None, cache_locations=str(tmp_path))
-    PreparedDiskCache.resolve(step, [NumberRequest(5)], None, cache_locations=str(tmp_path))
-    expected_lock = os.path.join("locks", f"{step.kind.value}_{step.key_of(NumberRequest(5))}.lock")
-    assert locked == [expected_lock]
-    PreparedDiskCache.resolve(step, [NumberRequest(5), NumberRequest(3)], None, cache_locations=str(tmp_path))
-    assert len(locked) == 2
-
-
-def test_lock_files_are_empty_and_windows_without_fcntl_creates_none(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Catches lock files holding bytes, lying beside entries, or failing when ``fcntl`` is absent."""
-    names = ["weather_series_aaa", "pv_series_bbb"]
-    with PreparedDiskCache.exclusive_access_to(names, str(tmp_path / "linux")):
-        lock_files = [path for path in (tmp_path / "linux").rglob("*") if path.is_file()]
-    assert {path.name for path in lock_files} == {f"{name}.lock" for name in names}
-    assert all(path.parent == tmp_path / "linux" / "locks" and path.stat().st_size == 0 for path in lock_files)
-
-    monkeypatch.setitem(sys.modules, "fcntl", None)
-    with PreparedDiskCache.exclusive_access_to(names, str(tmp_path / "windows")):
-        assert not (tmp_path / "windows").exists()
-
-
-def test_each_result_is_saved_and_counted_immediately_and_failed_requests_are_not_saved(tmp_path: pathlib.Path) -> None:
-    """Catches results buffered until the end of a batch, or a FailedRequest cached or counted."""
-    saved_before_next: List[Tuple[int, List[int]]] = []
-    counted: List[int] = []
-
-    def produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[Union[CountedResult, FailedRequest]]:
-        for request in requests:
-            saved_before_next.append((request.number, list(counted)))
-            if request.number == 7:
-                yield FailedRequest("seven failed")
-            else:
-                yield CountedResult(result=request.number * 10, on_saved=lambda _dir, num=request.number: counted.append(num))
-
-    step = number_step(produce)
-    first = PreparedDiskCache.resolve(step, [NumberRequest(5), NumberRequest(7), NumberRequest(9)], None, cache_locations=str(tmp_path))
-
-    assert first == [50, FailedRequest("seven failed"), 90]
-    assert saved_before_next == [(5, []), (7, [5]), (9, [5])]
-    assert counted == [5, 9]
-    assert PreparedDiskCache.lookup(step.cache_key_of(NumberRequest(5)), str(tmp_path)).exists
-    assert not PreparedDiskCache.lookup(step.cache_key_of(NumberRequest(7)), str(tmp_path)).exists
-    assert PreparedDiskCache.lookup(step.cache_key_of(NumberRequest(9)), str(tmp_path)).exists

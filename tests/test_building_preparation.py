@@ -15,10 +15,11 @@ from hisim.components.building.preparation import SolarGainSeries, SolarGainsSte
 from hisim.components.building.solar_gains import SolarGainsInputs
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig
 from hisim.components.weather.preparation import WeatherSeriesStep
+from hisim.config.laws import ConfigSizingError
 from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.plan import PreparationPlan, PreparationPlanError
-from hisim.preparation.step import PreparationReadsSizedFieldError, PreparationStep, PreparedKind, PreparedResult, UnsizedConfigView
+from hisim.preparation.step import PreparationStep, PreparedKind, PreparedResult, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore, SeriesNotPreparedError
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
@@ -108,7 +109,8 @@ def test_the_prepared_key_is_the_key_the_solar_gains_always_had() -> None:
 def test_the_gains_do_not_depend_on_anything_the_sizing_decides() -> None:
     """Catches a request that needs the design temperature or the technical room, which the phase does not know yet.
 
-    The two are the building's sized fields. A house with neither, and houses with different ones, give one key.
+    The two are the building's sized fields. A house with neither, and houses with different ones, give one key. The whole
+    model parameters would need the design temperature and refuse such a house, so the step takes the geometry alone.
     """
     unsized = BuildingConfig.preset_german_single_family_home("Building")
     sized = [
@@ -117,8 +119,8 @@ def test_the_gains_do_not_depend_on_anything_the_sizing_decides() -> None:
     ]
 
     assert len({Given.key(config) for config in [unsized, *sized]}) == 1
-    with pytest.raises(PreparationReadsSizedFieldError, match="heating_reference_temperature_in_celsius"):
-        BuildingConfig.model_parameters(UnsizedConfigView(unsized, PreparedKind.BUILDING_SOLAR_GAIN_SERIES))  # type: ignore[arg-type]  # a view of one
+    with pytest.raises(ConfigSizingError):
+        UnsizedConfigView(unsized, PreparedKind.BUILDING_SOLAR_GAIN_SERIES).model_parameters()
 
 
 @pytest.mark.parametrize(

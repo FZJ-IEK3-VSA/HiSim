@@ -713,12 +713,12 @@ class TestResultQuantities:
         result = evaluator.evaluate(inputs, GREENFIELD_GROSS)
         annual_ports = result.annual_port_energies
         assert annual_ports is not None
-        assert annual_ports.meters[0].import_of_simulated_period_in_kwh == pytest.approx(2000.0)
-        assert annual_ports.meters[0].export_of_simulated_period_in_kwh == pytest.approx(480.0)
-        assert annual_ports.ports[0].energy_of_simulated_period_in_kwh == pytest.approx(3600.0)
+        assert annual_ports.meters[0].import_in_kwh_per_year == pytest.approx(2000.0)
+        assert annual_ports.meters[0].export_in_kwh_per_year == pytest.approx(480.0)
+        assert annual_ports.ports[0].energy_in_kwh_per_year == pytest.approx(3600.0)
         # The metered carrier total and the meter's own exchange scale by the identical divisor.
         assert result.annual_energy_quantities_by_carrier["ELECTRICITY"].bought_in_kwh == pytest.approx(
-            annual_ports.meters[0].import_of_simulated_period_in_kwh
+            annual_ports.meters[0].import_in_kwh_per_year
         )
 
     def test_a_run_without_port_energies_reports_none(self, database):

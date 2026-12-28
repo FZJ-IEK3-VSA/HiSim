@@ -192,7 +192,7 @@ class SimulationParametersFile:
         "EXPORT_MONTHLY_RESULTS": ("all_results_monthly.csv",),
     }
     LIFECYCLE_OPTIONS: ClassVar[Mapping[str, Tuple[str, ...]]] = {
-        "COMPUTE_LIFECYCLE_COSTS": ("lifecycle_costs.json", "economic_inputs.json"),
+        "COMPUTE_LIFECYCLE_COSTS": ("lifecycle_costs.json", "cash_flow_timeline.csv", "economic_inputs.json"),
         "LIFECYCLE_COST_REPORT": ("lifecycle_report.html",),
         "LIFECYCLE_COST_AUDIT_HEATMAP": (),
     }

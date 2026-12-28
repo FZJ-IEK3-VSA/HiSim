@@ -343,8 +343,7 @@ class EnergyUnitConversion:
             raise CostDataError(
                 f"Output {column} is declared in {unit!r}, which is neither an energy nor a power "
                 f"unit the cost engine converts ({', '.join(sorted(EnergyUnitConversion.BY_UNIT))}"
-                "). Converting it anyway would put a number orders of magnitude wrong into the "
-                "energy balance or onto a bill."
+                "). Converting it anyway would put a number orders of magnitude wrong onto a bill."
             )
         return total * factor(seconds_per_timestep)
 
@@ -358,8 +357,8 @@ def _sum_output_column(
 ) -> Optional[float]:
     """Sum one output column to kWh by its declared unit; None if the output does not exist.
 
-    Uses `EnergyUnitConversion`, so the kWh a carrier is billed for and the kWh the energy balance shows are the same
-    conversion of the same column.
+    It reads the meters' columns the bill is made from. The household electricity balance does not come from here but
+    from the port record, and refuses to be drawn when its grid exchange is not the billed one.
 
     Args:
         component_name: The meter's runtime name.
@@ -641,8 +640,7 @@ def build_evaluation_inputs(
     """
     if isinstance(wrapped_components, EconomicsInput):
         _refuse_live_arguments(
-            all_outputs=all_outputs, postprocessing_results=postprocessing_results,
-            simulation_parameters=simulation_parameters, port_energies=port_energies,
+            all_outputs=all_outputs, postprocessing_results=postprocessing_results, simulation_parameters=simulation_parameters, port_energies=port_energies
         )
         components: Sequence[Any] = wrapped_components.components
         outputs: Sequence[Any] = wrapped_components.outputs

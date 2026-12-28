@@ -765,7 +765,7 @@ class TestTheDocumentSaysWhatItDidNotDraw:
         """Its counterpart on a real document: sections and chapters, each with its reason."""
         block = report.split("Not drawn for this run", maxsplit=1)[1].split("</div>")[0]
         assert "<b>Energy balance</b>" in block  # a section of the building chapter
-        assert "fewer than two device energy flows" in block
+        assert "fewer than two devices with electricity flows" in block
         assert "<b>Who pays whom</b>" in block  # a section of a story chapter
         assert "<b>Society</b>" in block  # and a whole chapter
         assert 'id="society-society-statement"' not in report

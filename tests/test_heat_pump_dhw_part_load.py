@@ -216,20 +216,11 @@ def test_the_priority_limit_counts_the_share_of_the_step_the_charge_runs() -> No
     assert not yields
 
 
-@pytest.mark.parametrize("share", [-0.1, 1.5, float("nan")])
-def test_a_charged_share_outside_0_to_1_is_refused(share: float) -> None:
-    """A share of the step is a fraction; anything else is a wiring or controller error."""
-    limit = HotWaterPriorityLimit(
-        maximum_hot_water_priority_time_in_seconds=900.0, space_heating_interval_after_hot_water_priority_in_seconds=900.0
-    )
-    with pytest.raises(ValueError, match="charged share"):
-        limit.decide(
-            timer=HotWaterPriorityTimer(),
-            charge_requested=True,
-            space_heating_requested=True,
-            seconds_per_timestep=900.0,
-            charged_share_of_step=share,
-        )
+@pytest.mark.parametrize("actual_ratio", [-0.1, 1.5, float("nan")])
+def test_a_reported_ratio_outside_0_to_1_is_refused_before_the_priority_limit_counts_it(actual_ratio: float) -> None:
+    """The limit takes the share of a charge unchecked, so the controller has to refuse the ratio it is computed from."""
+    with pytest.raises(ValueError, match="is a fraction from 0 to 1"):
+        ControllerPass.first_pass(900, {ControllerPass.START: 39.0, ControllerPass.END: 50.0, ControllerPass.ACTUAL: actual_ratio})
 
 
 def test_the_controller_s_priority_timer_counts_the_requested_ratio_of_its_charge() -> None:

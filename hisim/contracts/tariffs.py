@@ -376,11 +376,17 @@ class TariffContract:
     evidence: Optional[ContractEvidence] = None
 
     def __post_init__(self) -> None:
-        """Check that the evidence statement rates the sources the contract cites.
+        """Check that the evidence statement rates the sources the contract cites, and that its capacity charge can be billed.
+
+        A capacity charge is billed on the peaks of the metered power, which the bill has for electricity alone; under a
+        gas contract it would be billed on a peak of 0 kW, that is not at all.
 
         Raises:
-            CostDataError: If `evidence` names other source ids than `source_ids`.
+            CostDataError: If `evidence` names other source ids than `source_ids`, or a contract for another carrier than
+                electricity has a capacity charge.
         """
+        if self.capacity_charge.kind != CapacityChargeKind.NONE and self.carrier != EnergyCarrier.ELECTRICITY:
+            raise CostDataError(f"Tariff {self.id}: only electricity is billed by its peak power, not {self.carrier.value}, so it can have no capacity charge.")
         if self.evidence is not None and tuple(self.evidence.source_ids) != tuple(self.source_ids):
             raise CostDataError(f"Tariff {self.id}: its evidence rates the sources {self.evidence.source_ids}, but it cites {self.source_ids}.")
 

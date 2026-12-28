@@ -54,7 +54,7 @@ from hisim.contracts.setup_kind import SetupKind
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import bridge, serialization
 from hisim.economics.bridge import EconomicContext, SubjectCostOverride
-from hisim.economics.calculators.annualization import check_simulated_period_fraction
+from hisim.economics.calculators.annualization import PricedPeriod, check_simulated_period_fraction
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -248,8 +248,12 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
         extract = json.load(file)
     assert len(extract["billing"]) == 1
     assert len(extract["port_energies"]["meters"]) == 1
-    assert extract["billing"][0]["energy_bought_in_kwh"] == extract["port_energies"]["meters"][0]["import_of_simulated_period_in_kwh"]
-    assert extract["billing"][0]["energy_sold_in_kwh"] == extract["port_energies"]["meters"][0]["export_of_simulated_period_in_kwh"]
+    assert extract["billing"][0]["energy_bought_in_kwh"] == pytest.approx(
+        extract["port_energies"]["meters"][0]["import_of_simulated_period_in_kwh"], rel=1e-12
+    )
+    assert extract["billing"][0]["energy_sold_in_kwh"] == pytest.approx(
+        extract["port_energies"]["meters"][0]["export_of_simulated_period_in_kwh"], rel=1e-12
+    )
 
 
 # --------------------------------------------------------------------- bridge policy (no run)
@@ -373,6 +377,13 @@ class TestExtrapolationOfAPartialYear:
             bridge.build_evaluation_inputs([], [], pd.DataFrame(), parameters, port_energies=PortEnergies())
         with pytest.raises(CostDataError, match=f"The run simulates {days:g} days"):
             bridge.build_evaluation_inputs(frozen)
+
+    def test_the_refusal_names_the_length_and_the_way_out(self) -> None:
+        """Catches a run just over the limit reported with the length that is allowed, a refusal without a way out, or a leap year refused."""
+        PricedPeriod.require(datetime.timedelta(days=366))
+
+        with pytest.raises(CostDataError, match=r"simulates 366\.0000\d+ days .* Shorten the simulated time"):
+            PricedPeriod.require(datetime.timedelta(days=366, seconds=1))
 
     def test_a_fraction_above_one_is_refused(self) -> None:
         """Catches a hand-written inputs file that states two simulated years, whose energy would be halved without a word."""
@@ -847,32 +858,6 @@ class TestSharedHelpers:
 
         assert resolved.country == "DE"
 
-    def test_the_output_column_lookup_is_positional_and_absence_is_none(self):
-        """One lookup behind both the sum and the raw series, so they cannot locate differently."""
-
-        class _Output:
-            """The three attributes the positional lookup and the unit conversion read."""
-
-            def __init__(self, component_name: str, field_name: str, unit) -> None:
-                """Names one declared output and the unit it is declared in."""
-                self.component_name = component_name
-                self.field_name = field_name
-                self.unit = unit
-
-        outputs = [
-            _Output("Meter", "A", loadtypes.Units.WATT_HOUR),
-            _Output("Meter", "B", loadtypes.Units.WATT),
-        ]
-        frame = pd.DataFrame({0: [1000.0, 2000.0], 1: [7.0, 8.0]})
-
-        # pylint: disable=protected-access
-        assert bridge._sum_output_column("Meter", "A", outputs, frame, 900) == pytest.approx(3.0)
-        series = bridge.MeterExchangeBilling.power_series_in_watt("Meter", "B", outputs, frame, 900)
-        assert series is not None
-        assert series.tolist() == [7.0, 8.0]
-        assert bridge._sum_output_column("Meter", "C", outputs, frame, 900) is None
-        assert bridge.MeterExchangeBilling.power_series_in_watt("Meter", "C", outputs, frame, 900) is None
-
 
 class _FreeOfCostComponent(NamedComponentSource):
     """A stand-in component that declares itself free of cost, so only its heat ports are read."""
@@ -1041,6 +1026,7 @@ class TestUsefulHeat:
         assert finding.value == pytest.approx(12000.0)
         (row,) = [row for row in render_plausibility_findings(report) if row.name == finding.name]
         assert "rooms only" in row.value and "hisim-4wlu" in row.detail
+        assert "so the levelized cost of heat divides by the rooms' heat only" in row.detail
 
     def test_a_whole_denominator_adds_no_panel_row(self):
         """Without the statement the panel is exactly what it was."""

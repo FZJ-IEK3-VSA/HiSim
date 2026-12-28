@@ -185,34 +185,31 @@ def test_a_forced_pass_above_600_s_holds_the_ratio_the_heat_pump_ran() -> None:
 
 def test_the_priority_limit_counts_the_share_of_the_step_the_charge_runs() -> None:
     """A 900 s charge that runs 0.4 of its first step has had 360 s of priority, so it keeps the second step too."""
-    runs, timer = HotWaterPriorityLimit.decide(
+    limit = HotWaterPriorityLimit(
+        maximum_hot_water_priority_time_in_seconds=900.0, space_heating_interval_after_hot_water_priority_in_seconds=900.0
+    )
+    runs, timer = limit.decide(
         timer=HotWaterPriorityTimer(),
         charge_requested=True,
         space_heating_requested=True,
-        maximum_priority_time_in_seconds=900.0,
-        space_heating_interval_in_seconds=900.0,
         seconds_per_timestep=900.0,
         charged_share_of_step=0.4,
     )
     assert runs
     assert timer.charge_time_in_seconds == pytest.approx(360.0)
-    runs_again, timer = HotWaterPriorityLimit.decide(
+    runs_again, timer = limit.decide(
         timer=timer,
         charge_requested=True,
         space_heating_requested=True,
-        maximum_priority_time_in_seconds=900.0,
-        space_heating_interval_in_seconds=900.0,
         seconds_per_timestep=900.0,
         charged_share_of_step=1.0,
     )
     assert runs_again
     assert timer.charge_time_in_seconds == pytest.approx(1260.0)
-    yields, _ = HotWaterPriorityLimit.decide(
+    yields, _ = limit.decide(
         timer=timer,
         charge_requested=True,
         space_heating_requested=True,
-        maximum_priority_time_in_seconds=900.0,
-        space_heating_interval_in_seconds=900.0,
         seconds_per_timestep=900.0,
         charged_share_of_step=1.0,
     )
@@ -222,13 +219,14 @@ def test_the_priority_limit_counts_the_share_of_the_step_the_charge_runs() -> No
 @pytest.mark.parametrize("share", [-0.1, 1.5, float("nan")])
 def test_a_charged_share_outside_0_to_1_is_refused(share: float) -> None:
     """A share of the step is a fraction; anything else is a wiring or controller error."""
+    limit = HotWaterPriorityLimit(
+        maximum_hot_water_priority_time_in_seconds=900.0, space_heating_interval_after_hot_water_priority_in_seconds=900.0
+    )
     with pytest.raises(ValueError, match="charged share"):
-        HotWaterPriorityLimit.decide(
+        limit.decide(
             timer=HotWaterPriorityTimer(),
             charge_requested=True,
             space_heating_requested=True,
-            maximum_priority_time_in_seconds=900.0,
-            space_heating_interval_in_seconds=900.0,
             seconds_per_timestep=900.0,
             charged_share_of_step=share,
         )

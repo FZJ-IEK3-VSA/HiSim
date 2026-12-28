@@ -12,7 +12,7 @@ Where they came from:
   - `test_the_description_reaches_scenario_json_without_the_scenario_evaluation`, from
     `tests/test_postprocessing_run_metadata.py` -- that `scenario.json` carried the run's own
     name and description even when the scenario-evaluation option was not selected. That file
-    keeps its other test, which pins the pyam `scenario` column.
+    went later, with the scenario-evaluation export its other test checked.
   - `test_postprocessing_option_write_component_configs_to_json` and
     `test_postprocessing_option_write_configs_for_scenario_evaluation_to_json`, from
     `tests/test_postprocessing_options.py` -- that each option produced the two files.

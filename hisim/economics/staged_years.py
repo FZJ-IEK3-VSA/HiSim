@@ -44,6 +44,21 @@ class StageYears:
         return cls(installed=installed, active=installed[:1] + installed[:-1])
 
     @staticmethod
+    def number_in_period(from_years: Sequence[int], horizon: int) -> int:
+        """Return how many stages of a plan count: those that start by the last year of the observation period.
+
+        A plan may end with stages of the first year after it. Nothing of them happens within the period, so they enter no
+        figure. The start years ascend, so the stages that count are the first ones and keep their indices.
+
+        Example: stages of the years 0, 4, 20 and 21 with a horizon of 20 give 3.
+
+        Args:
+            from_years: The start year of each stage, ascending, the first one 0.
+            horizon: The last year index T of the horizon.
+        """
+        return sum(1 for from_year in from_years if from_year <= horizon)
+
+    @staticmethod
     def _last_started(from_years: Sequence[int], year: int) -> int:
         """Return the index of the last stage that starts by the end of a year."""
         return max(index for index, from_year in enumerate(from_years) if from_year <= year)

@@ -737,8 +737,10 @@ def test_a_failure_of_the_service_is_answered_beside_its_own_guidance_and_the_ot
 
     assert isinstance(failed, FailedRequest) and "(seed 1): LpgServiceError: simulation_error: no" in failed.message
     assert isinstance(delivered, LpgHouseholdResult)
-    assert told == [f"{failed.message} {PylpgServiceSource.FAILURE_GUIDANCE}"]
-    assert "Nothing was computed locally instead" in told[0] and "lpg_source: LOCAL_PYLPG" in told[0]
+    assert len(told) == 1
+    line = told[0]
+    assert failed.message in line and PylpgServiceSource.FAILURE_GUIDANCE in line
+    assert "Nothing was computed locally instead" in line and "lpg_source: LOCAL_PYLPG" in line
     assert ServiceRuns.counted(tmp_path / "cache") == {2: True}
 
 

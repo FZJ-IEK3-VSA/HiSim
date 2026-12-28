@@ -7,7 +7,8 @@ and values it in all three band slots. The package returns abstract awards (`Sub
 `calculators/subsidy_application.py` turns them into timeline entries.
 
 ``context`` holds the applicant and building facts, ``catalog`` the scheme data and its loader, ``assessment`` the
-condition evaluation and question derivation, ``solver`` the cumulation solver. This module re-exports them all.
+condition evaluation and question derivation, ``solver`` the cumulation solver for one measure, ``dwelling`` the choice
+of who gets a grant the dwelling is paid only once. This module re-exports them all.
 """
 
 
@@ -53,7 +54,7 @@ from hisim.economics.subsidies.catalog import (
     referenced_fields,
     scheme_context_fields,
 )
-from hisim.economics.subsidies.context import (  # noqa: F401 # _enumerate_context_fields unit-tested directly
+from hisim.economics.subsidies.context import (
     ApplicantActor,
     ApplicantProfile,
     DwellingType,
@@ -62,9 +63,10 @@ from hisim.economics.subsidies.context import (  # noqa: F401 # _enumerate_conte
     SubsidyContextFields,
     SubsidyDataError,
     SubsidyPackageContext,
-    _enumerate_context_fields,
+    _enumerate_context_fields,  # noqa: F401 # unit-tested directly
     question_targets,
 )
+from hisim.economics.subsidies.dwelling import EarlierGrants, solve_dwelling_cumulation
 from hisim.economics.subsidies.solver import (  # noqa: F401 # used by tests
     CapRatios,
     CumulationLimits,
@@ -73,11 +75,8 @@ from hisim.economics.subsidies.solver import (  # noqa: F401 # used by tests
     UnpricedMeasures,
     _combination_awards,
     _eligible_cost_basis,
-    claimed_once_per_dwelling,
-    once_per_dwelling_conflicts,
     scheme_maximum,
     solve_cumulation,
-    solve_dwelling_cumulation,
 )
 
 __all__ = [
@@ -91,6 +90,7 @@ __all__ = [
     "Condition",
     "CumulationLimits",
     "DwellingType",
+    "EarlierGrants",
     "EligibilityStatus",
     "EligibleCostSpec",
     "HeritageStatus",
@@ -123,12 +123,10 @@ __all__ = [
     "TieredPerUnitBenefit",
     "UnpricedMeasures",
     "assess_schemes",
-    "claimed_once_per_dwelling",
     "describe_condition",
     "evaluate_condition",
     "failed_condition_descriptions",
     "ineligibility_reason",
-    "once_per_dwelling_conflicts",
     "parse_benefit",
     "parse_condition",
     "question_targets",

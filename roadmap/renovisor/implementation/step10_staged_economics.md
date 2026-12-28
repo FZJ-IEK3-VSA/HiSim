@@ -115,8 +115,9 @@ equals `EconomicEvaluator` on that stage, entry for entry" holds by construction
    stages). A plan stating neither year is refused (`parameters.price_basis_year.missing`): year 0
    is never the weather year. The staged evaluator states the age of such a purchase
    (`stated_age_in_years`, hisim-4uv9): kept, `-from_year_j`, so it is replaced
-   `from_year_j + life` into the plan; replaced by stage `k`, `from_year_k - from_year_j`, the age
-   its write-off and the anyway-cost test are taken at. This is what makes replacements
+   `from_year_j + life` into the plan; replaced by stage `k`, its age in `from_year_k`,
+   counted from `from_year_j` or from the last renewal the plan booked, which is the age its write-off
+   and the anyway-cost test are taken at. A part of the house that stage `k` replaces is aged the same way. This is what makes replacements
    and removals fall in the right years through the engine's brownfield machinery;
    the evaluator adds no second mechanism. The residual value is written down from the plan's own last
    purchase of each part, and only for a part that is in the house in the last year: one a stage up to

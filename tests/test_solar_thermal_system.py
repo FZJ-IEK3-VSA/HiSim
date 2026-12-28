@@ -560,9 +560,9 @@ class CollectorPhysics:
             pump: The pump, the preset's for that area when None.
 
         Returns:
-            The operating point (:meth:`SolarThermalSystem.collector_operating_point`).
+            The operating point (:func:`collector_operating_point`).
         """
-        return solar_thermal_system.SolarThermalSystem.collector_operating_point(
+        return solar_thermal_system.collector_operating_point(
             pump=cls.pump_for(area_m2) if pump is None else pump,
             curve=cls.CURVE,
             inlet_temperature_in_celsius=inlet_temperature_in_celsius,

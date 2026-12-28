@@ -1074,6 +1074,36 @@
     "unit": "kWh",
     "value": 631.1
   },
+  "BUI1.Wood Chip Boiler.Number of starts (ConventionalWoodChipBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalWoodChipBoiler",
+      "name": "ConventionalWoodChipBoiler",
+      "path": []
+    },
+    "tag": "Wood Chip Boiler",
+    "unit": "-",
+    "value": 81.0
+  },
+  "BUI1.Wood Chip Boiler.Operating hours (ConventionalWoodChipBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalWoodChipBoiler",
+      "name": "ConventionalWoodChipBoiler",
+      "path": []
+    },
+    "tag": "Wood Chip Boiler",
+    "unit": "h",
+    "value": 82.2
+  },
   "BUI1.Wood Chip Boiler.Thermal energy delivered for domestic hot water (ConventionalWoodChipBoiler)": {
     "building": "BUI1",
     "name": "Thermal energy delivered for domestic hot water",

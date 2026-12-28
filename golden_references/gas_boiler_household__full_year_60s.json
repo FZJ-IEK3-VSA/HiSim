@@ -488,6 +488,36 @@
     "unit": "kWh",
     "value": 11552.4
   },
+  "BUI1.Gas Boiler.Number of starts (boiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "boiler",
+      "name": "boiler",
+      "path": []
+    },
+    "tag": "Gas Boiler",
+    "unit": "-",
+    "value": 546.0
+  },
+  "BUI1.Gas Boiler.Operating hours (boiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "boiler",
+      "name": "boiler",
+      "path": []
+    },
+    "tag": "Gas Boiler",
+    "unit": "h",
+    "value": 4427.6
+  },
   "BUI1.Gas Boiler.Thermal energy delivered for domestic hot water (boiler)": {
     "building": "BUI1",
     "name": "Thermal energy delivered for domestic hot water",

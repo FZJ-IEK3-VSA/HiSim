@@ -11,7 +11,8 @@ from typing import Callable, Optional, Tuple
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.generic_boiler import BoilerEfficiencySources, BoilerType, BoilerVintage, CombustionEfficiencyCurve
+from hisim.components.generic_boiler import BoilerEfficiencySources, BoilerType
+from hisim.components.generic_boiler_burner import BoilerVintage, CombustionEfficiencyCurve
 
 
 class Fuel:

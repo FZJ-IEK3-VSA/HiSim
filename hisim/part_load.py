@@ -8,8 +8,8 @@ runs whole steps, so a fine-step run is the reference without any adaptation. Th
 iterated mixed node (:class:`hisim.hydronics.MixedNode`) that sees its own temperature change within the step, and
 every ratio is 1 (decision 23 of ``roadmap/hydronic_part_load_spec.md``).
 
-The module holds five pieces, none of which knows a particular component. Which rule a controller uses depends on the
-kind of store its device charges or draws from:
+None of the pieces of this module knows a particular component. Which rule a controller uses depends on the kind of
+store its device charges or draws from:
 
 * a step-mean store, the hot-water cylinder (:class:`hisim.hydronics.MixedNode`), uses :class:`PartLoadRule` and
   :class:`PartLoadControl` (decision 11 of ``roadmap/hydronic_part_load_spec.md``): the boiler's hot-water charge and
@@ -48,6 +48,9 @@ The pieces:
   of those rules and publishes the requested ratio (and, for a generator, the target).
 * :class:`PartLoadCommand` is the part of a device that reads the requested ratio its controller commands and reports
   the actual ratio it ran with; devices on either kind of store use it.
+* :class:`PartLoadRunTimeEstimator` turns the share of a step a device ran into its run time and its starts
+  (:class:`StepRunTimeAndStarts`), and :class:`OperatingTimeAndStartsOutputs` publishes both and sums them to KPIs; the
+  boiler's burner and the solar pump use them.
 
 Terms:
 
@@ -70,10 +73,15 @@ Terms:
   on the next step, as a fine-step run does.
 """
 
-from typing import ClassVar, Optional, Tuple
+import math
+from dataclasses import dataclass
+from typing import ClassVar, List, NamedTuple, Optional, Sequence, Tuple
+
+import pandas as pd
 
 from hisim import loadtypes as lt
 from hisim.component import Component, ComponentInput, ComponentOutput, SingleTimeStepValues
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 
 
 class PartLoadRule:
@@ -980,3 +988,201 @@ class StartOfStepPartLoadControl:
         return PartLoadRule.validated_ratio(
             stsv.get_input_value(self.actual_ratio_channel), f"{self.actual_ratio_channel.fullname} (actual ratio)"
         )
+
+
+class StepRunTimeAndStarts(NamedTuple):
+    """How long a part-loaded device ran in one step, in s, and how often it started.
+
+    A ``NamedTuple`` rather than a frozen dataclass because devices compute one in every pass of every step.
+    """
+
+    #: Run time of the device in this step, in s, from 0 to the step length.
+    run_time_in_seconds: float
+    #: Starts counted in this step, dimensionless, at least 0: 0 or 1 where the device runs through the step or the
+    #: step is at most the part-load threshold long, and an estimate, often a fraction, where it cycles in a longer one.
+    starts_in_step: float
+
+
+@dataclass(frozen=True)
+class PartLoadRunTimeEstimator:
+    """Run time and starts of a device in one step, from the share of the step it runs.
+
+    At and below the part-load threshold, and in a longer step the device runs through, a start is an off-to-on
+    change: a step in which the device runs counts 1 start if it did not run in the step before, else 0.
+
+    In a longer step that the device runs only in part (share ``tau`` between 0 and 1) it cycles inside the step:
+
+    * with a minimum run or idle time, as a pellet burner has, its shortest possible cycle at that share lasts
+      ``max(t_run_min / tau, t_idle_min / (1 - tau))``, and the step counts its length over that cycle. For example,
+      30 and 15 minutes at a share of 0.5 give a cycle of 60 minutes, 0.25 starts in 15 minutes;
+    * with neither, as a solar pump, the step counts 1 start.
+
+    The device ran in such a step, so a step it runs through afterwards continues the last cycle and counts no start.
+
+    The minimum times enter in seconds, not in whole steps, even where a step is longer than they are and the device
+    can no longer hold them from step to step: the estimate stands for the cycles a run at a fine step resolves, and
+    there the device keeps them. The heat pump does not use this law. Its controller knows the buffer's hysteresis
+    band, estimates the cycles from it and publishes whole starts, because the heat pump books a heat loss per start.
+
+    A device builds one estimator from its constants and calls :meth:`step` in every pass.
+    """
+
+    #: How far below 1 a share of the step still counts as the whole step, dimensionless: it absorbs the rounding of a
+    #: share that is a sum of two circuits' shares.
+    WHOLE_STEP_TOLERANCE: ClassVar[float] = 1e-9
+
+    #: The step length, in s, above 0.
+    seconds_per_timestep: float
+    #: Whether the step is above the part-load threshold (:meth:`SimulationParameters.runs_part_load`).
+    runs_part_load: bool
+    #: The shortest time the device runs once started, in s, at least 0.
+    minimum_running_time_in_seconds: float
+    #: The shortest time the device rests once stopped, in s, at least 0.
+    minimum_idle_time_in_seconds: float
+
+    def __post_init__(self) -> None:
+        """Refuse a step length that is not finite and above 0 s, and a minimum time that is not finite and at least 0 s.
+
+        Raises:
+            ValueError: If one of the three times is out of its range.
+        """
+        if not 0.0 < self.seconds_per_timestep < math.inf:
+            raise ValueError(f"seconds_per_timestep must be a finite number above 0 s, got {self.seconds_per_timestep!r}.")
+        for name in ("minimum_running_time_in_seconds", "minimum_idle_time_in_seconds"):
+            seconds = getattr(self, name)
+            if not 0.0 <= seconds < math.inf:
+                raise ValueError(f"{name} must be a finite number of at least 0 s, got {seconds!r}.")
+
+    def cycling_starts_per_step(self, run_time_fraction: float) -> float:
+        """Return the estimated starts in a step above the threshold that the device runs only in part.
+
+        Args:
+            run_time_fraction: The share of the step the device runs, above 0 and below 1.
+
+        Returns:
+            The starts, dimensionless, above 0: the step length over the shortest cycle, or 1 without minimum times.
+        """
+        shortest_cycle_in_seconds = max(
+            self.minimum_running_time_in_seconds / run_time_fraction,
+            self.minimum_idle_time_in_seconds / (1.0 - run_time_fraction),
+        )
+        return self.seconds_per_timestep / shortest_cycle_in_seconds if shortest_cycle_in_seconds > 0.0 else 1.0
+
+    def step(self, *, run_time_fraction: float, was_running: bool) -> StepRunTimeAndStarts:
+        """Return the run time and the starts of one step.
+
+        Args:
+            run_time_fraction: The share of the step the device runs, from 0 to 1.
+            was_running: Whether the device ran in the previous step.
+
+        Returns:
+            The run time, in s, and the starts.
+
+        Raises:
+            ValueError: If ``run_time_fraction`` is outside [0, 1] or NaN.
+        """
+        run_time_fraction = PartLoadRule.validated_ratio(run_time_fraction, "run_time_fraction")
+        if run_time_fraction <= 0.0:
+            return StepRunTimeAndStarts(run_time_in_seconds=0.0, starts_in_step=0.0)
+        if self.runs_part_load and run_time_fraction < 1.0 - self.WHOLE_STEP_TOLERANCE:
+            starts_in_step = self.cycling_starts_per_step(run_time_fraction)
+        else:
+            starts_in_step = 0.0 if was_running else 1.0
+        return StepRunTimeAndStarts(
+            run_time_in_seconds=run_time_fraction * self.seconds_per_timestep, starts_in_step=starts_in_step
+        )
+
+
+class OperatingTimeAndStartsOutputs:
+    """The operating time and the starts a part-loaded device publishes per step, and the two KPIs summed from them.
+
+    Both outputs declare :attr:`hisim.loadtypes.OutputAggregation.SUM`, so daily, monthly and whole-run summaries add
+    them up. The starts of a step may be a fraction (:class:`PartLoadRunTimeEstimator`); only the KPI rounds their sum
+    to a whole number.
+    """
+
+    def __init__(
+        self,
+        device: Component,
+        *,
+        operating_time_output_name: str,
+        starts_output_name: str,
+        device_description: str,
+    ) -> None:
+        """Register the two outputs on ``device``.
+
+        Args:
+            device: The device that runs.
+            operating_time_output_name: The field name of the operating-time output.
+            starts_output_name: The field name of the starts output.
+            device_description: What runs, as the output descriptions name it, for example "the solar pump".
+        """
+        self.operating_time_channel: ComponentOutput = device.add_output(
+            object_name=device.component_name,
+            field_name=operating_time_output_name,
+            load_type=lt.LoadTypes.TIME,
+            unit=lt.Units.SECONDS,
+            output_description=(
+                f"Operating time of {device_description} in this step, in s: the share of the step it runs times the "
+                "step length."
+            ),
+            aggregation=lt.OutputAggregation.SUM,
+        )
+        self.starts_channel: ComponentOutput = device.add_output(
+            object_name=device.component_name,
+            field_name=starts_output_name,
+            load_type=lt.LoadTypes.ANY,
+            unit=lt.Units.ANY,
+            output_description=(
+                f"Number of starts of {device_description} in this step, dimensionless: off-to-on changes at and below "
+                "the part-load threshold, and an estimate of the cycles, which may be a fraction, in a longer step it "
+                "runs only in part."
+            ),
+            aggregation=lt.OutputAggregation.SUM,
+        )
+
+    def publish(self, stsv: SingleTimeStepValues, step_result: StepRunTimeAndStarts) -> None:
+        """Write this step's operating time (in s) and starts to the device's outputs."""
+        stsv.set_output_value(self.operating_time_channel, step_result.run_time_in_seconds)
+        stsv.set_output_value(self.starts_channel, step_result.starts_in_step)
+
+    @staticmethod
+    def total_of(channel: ComponentOutput, all_outputs: Sequence[ComponentOutput], results: pd.DataFrame) -> float:
+        """Return the sum of one output over the run, in the output's unit.
+
+        Args:
+            channel: The output to add up.
+            all_outputs: Every output of the run, in the order of the columns of ``results``.
+            results: The run's result table, one column per output.
+
+        Returns:
+            The sum over all steps.
+
+        Raises:
+            ValueError: If the output is not among ``all_outputs``.
+        """
+        for position, output in enumerate(all_outputs):
+            if output is channel:
+                return float(results.iloc[:, position].sum())
+        raise ValueError(f"The output {channel.full_name} is not among the outputs of this run, so it has no total.")
+
+    def kpi_entries(
+        self, all_outputs: Sequence[ComponentOutput], results: pd.DataFrame, *, tag: KpiTagEnumClass
+    ) -> List[KpiEntry]:
+        """Return the KPIs "Operating hours", in h, and "Number of starts" of the device over the run.
+
+        Args:
+            all_outputs: Every output of the run, in the order of the columns of ``results``.
+            results: The run's result table, one column per output.
+            tag: The KPI group of the device.
+
+        Returns:
+            The two entries.
+        """
+        operating_time_in_hours = self.total_of(self.operating_time_channel, all_outputs, results) / 3600.0
+        number_of_starts = self.total_of(self.starts_channel, all_outputs, results)
+        description = self.operating_time_channel.component_name
+        return [
+            KpiEntry(name="Operating hours", unit="h", value=round(operating_time_in_hours, 1), tag=tag, description=description),
+            KpiEntry(name="Number of starts", unit="-", value=round(number_of_starts), tag=tag, description=description),
+        ]

@@ -10,6 +10,7 @@ import numpy as np
 
 from hisim import hydronics
 from hisim.subcomponents.base import Subcomponent
+from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
 
 
 def flat_plate_collector_heat_w_m2(
@@ -407,3 +408,68 @@ class SolarCollectorThermalNode(Subcomponent):
             active_flow_fraction=flowing_fraction,
             stored_change_j=self.heat_capacity_in_joule_per_kelvin * (end_c - t0_c),
         )
+
+
+def collector_operating_point(
+    *,
+    pump: FixedLiftPump,
+    curve: FlatPlateCollectorCurve,
+    inlet_temperature_in_celsius: float,
+    ambient_temperature_in_celsius: float,
+    irradiance_in_watt_per_m2: float,
+    area_m2: float,
+) -> PumpOperatingPoint:
+    """Return the flow and the supply of a collector field and its temperature-sensor pump, at an inlet.
+
+    First the pump's target lift: the collector heat at a mean temperature half the target lift above the inlet,
+    and the pump's flow for that heat (:meth:`FixedLiftPump.operating_point`). Within the pump's bounds that is
+    the point, and the supply is the inlet plus the target lift. Outside them the pump runs the nearer bound, and
+    the collector's heat depends on its own outlet, so the collector evaluates its lift again at that flow
+    (:meth:`FlatPlateCollectorCurve.lift_at_mass_flow_in_kelvin`): below the target lift at the smallest flow,
+    above it at the largest. Without heat even at the bound the pump stands: no flow, the water at the inlet.
+    The heat is what the water carries, ``c m (T_sup - T_in)``. For example, 4 m² of the flat-plate preset at a
+    45 °C inlet in 20 °C air with a 20 K target lift and 10 to 40 kg/(m² h) run 0.0236 kg/s to 65 °C (1975 W) at
+    800 W/m², and the smallest flow, 0.0111 kg/s, with a 4.9 K lift (227 W) at 200 W/m².
+
+    Args:
+        pump: The collector's pump, a temperature-sensor pump whose bounds are for the whole field.
+        curve: The collector's efficiency curve.
+        inlet_temperature_in_celsius: The collector's inlet temperature, in °C.
+        ambient_temperature_in_celsius: The outside air temperature, in °C.
+        irradiance_in_watt_per_m2: The irradiance on the collector plane, in W/m².
+        area_m2: The collector area, in m².
+
+    Returns:
+        The operating point.
+    """
+    heat_in_watt = (
+        curve.heat_in_watt_per_m2(
+            inlet_temperature_in_celsius=inlet_temperature_in_celsius,
+            inlet_to_mean_temperature_difference_in_kelvin=pump.target_lift_in_kelvin / 2,
+            ambient_temperature_in_celsius=ambient_temperature_in_celsius,
+            irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
+        )
+        * area_m2
+    )
+    point = pump.operating_point(
+        heat_power_in_watt=max(heat_in_watt, 0.0), return_temperature_in_celsius=inlet_temperature_in_celsius
+    )
+    if not point.flow_is_clamped:
+        return point
+    lift_in_kelvin = curve.lift_at_mass_flow_in_kelvin(
+        inlet_temperature_in_celsius=inlet_temperature_in_celsius,
+        ambient_temperature_in_celsius=ambient_temperature_in_celsius,
+        irradiance_in_watt_per_m2=irradiance_in_watt_per_m2,
+        mass_flow_in_kg_per_second_per_m2=point.mass_flow_in_kg_per_second / area_m2,
+    )
+    if lift_in_kelvin <= 0.0:
+        return PumpOperatingPoint(
+            mass_flow_in_kg_per_second=0.0,
+            supply_temperature_in_celsius=inlet_temperature_in_celsius,
+            flow_is_clamped=False,
+        )
+    return PumpOperatingPoint(
+        mass_flow_in_kg_per_second=point.mass_flow_in_kg_per_second,
+        supply_temperature_in_celsius=inlet_temperature_in_celsius + lift_in_kelvin,
+        flow_is_clamped=True,
+    )

@@ -7,7 +7,7 @@ from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 import pytest
 
 from hisim import hydronics, loadtypes as lt, simulator as sim
-from hisim.components import generic_boiler
+from hisim.components import generic_boiler, generic_boiler_burner
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
 from hisim.config import ComponentID, DisplayConfig, SizingContext
 from hisim.energy_port import LoopQuantity
@@ -722,7 +722,7 @@ def test_the_burner_never_runs_below_its_minimal_power(control_signal: float, ex
     burner = generic_boiler.BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
     )
     assert burner.commanded_power_in_watt(control_signal) == expected_power_in_watt
 
@@ -746,7 +746,7 @@ def test_the_burner_reads_its_efficiency_off_the_curve_at_its_load_ratio(
     burner = generic_boiler.BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
     )
     efficiency = burner.efficiency_at(burner_power_in_watt, return_temperature_in_celsius)
     assert efficiency == pytest.approx(expected_efficiency, rel=1e-12)
@@ -761,7 +761,7 @@ def test_a_burner_with_a_single_power_burns_at_its_full_load_efficiency() -> Non
     burner = generic_boiler.BurnerModulation(
         minimal_power_in_watt=10000.0,
         maximal_power_in_watt=10000.0,
-        efficiency_curve=generic_boiler.CombustionEfficiencyCurve(0.92, 0.92),
+        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.92, 0.92),
     )
     assert burner.efficiency_at(10000.0, 50.0) == pytest.approx(0.92, rel=1e-12)
 
@@ -784,7 +784,7 @@ def test_a_fired_circuit_books_the_heat_its_pump_s_water_carries_and_the_fuel_fo
     burner = generic_boiler.BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
     )
     mass_flow_in_kg_per_second = 17540.0 / (hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * 30.0)
     firing = generic_boiler.GenericBoiler.fired_circuit(
@@ -1779,7 +1779,7 @@ def test_the_actual_control_signal_is_the_burner_power_it_ran_over_its_maximal_p
     burner = generic_boiler.BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
     )
     assert generic_boiler.GenericBoiler.actual_control_signal(
         burner, commanded_signal=commanded_signal, actual_ratio=actual_ratio

@@ -307,6 +307,8 @@ components:
       maximal_flow_temperature_in_celsius: 80.0
       minimal_lift_at_maximal_power_in_kelvin: 5.0
       pumps_space_heating_loop: false # overrides preset default True
+      minimum_firing_time_in_seconds: null
+      minimum_pause_in_seconds: null
     inputs:
       - boiler_controller
       - input: WaterInputTemperatureSh

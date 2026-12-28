@@ -6,7 +6,25 @@ from enum import Enum, unique
 from typing import ClassVar, List, NamedTuple, Optional
 
 from hisim import hydronics, loadtypes as lt
+from hisim.physics_constants import PhysicsConfig
 from hisim.subcomponents.base import Subcomponent
+
+
+@unique
+class BoilerType(str, Enum):
+    """Set Boiler Types.
+
+    CONVENTIONAL uses only the heat of combustion, i.e. the lower heating value
+    of the fuel; CONDENSING additionally recovers the heat of the water vapour
+    in the waste gases, i.e. the higher heating value. The type picks the basis
+    of the boiler's efficiency curve (:meth:`BoilerEfficiencySources.curve_basis`),
+    not the basis its fuel is reported on, which is the fuel's own. Every member carries its
+    own name as its value so that a serialized boiler configuration names the
+    type explicitly instead of encoding it as an integer.
+    """
+
+    CONVENTIONAL = "CONVENTIONAL"
+    CONDENSING = "CONDENSING"
 
 
 @unique
@@ -482,6 +500,22 @@ class BoilerFiring(NamedTuple):
     stream: hydronics.FluidStream
 
 
+class CommandedFiring(NamedTuple):
+    """The firing of the circuit a controller commands, and the shares of the step it was asked for and takes.
+
+    For example, a 2-20 kW modulating burner commanded 20 kW at a ratio of 0.05 burns at its 2 kW minimum, so its
+    requested ratio is 0.05 and its run-time fraction 0.5. A ``NamedTuple``, not a dataclass, because the boiler
+    returns one in every pass of every step (``coding_style.md``, §2 rule 12).
+    """
+
+    #: The circuit's fuel, flow, supply and heat, averaged over the step.
+    firing: BoilerFiring
+    #: The part-load ratio the circuit fired at, from 0 to 1.
+    requested_ratio: float
+    #: The share of the step the burner burns for the circuit, from 0 to 1; 0 for a firing without fuel.
+    run_time_fraction: float
+
+
 class BurnerState(NamedTuple):
     """Whether a boiler's burner is lit, and for how long it has been lit or out, at the end of a step.
 
@@ -549,6 +583,17 @@ class BurnerTimes(Subcomponent):
     #: The shortest time the burner stays out once it went out, in s, at least 0.
     minimum_pause_in_seconds: float
 
+    def __post_init__(self) -> None:
+        """Refuse negative or non-finite minimum firing or pause times when the subcomponent is built."""
+        if not math.isfinite(self.minimum_firing_time_in_seconds) or self.minimum_firing_time_in_seconds < 0.0:
+            raise ValueError(
+                f"BurnerTimes.minimum_firing_time_in_seconds must be finite and at least 0 s, got {self.minimum_firing_time_in_seconds!r}."
+            )
+        if not math.isfinite(self.minimum_pause_in_seconds) or self.minimum_pause_in_seconds < 0.0:
+            raise ValueError(
+                f"BurnerTimes.minimum_pause_in_seconds must be finite and at least 0 s, got {self.minimum_pause_in_seconds!r}."
+            )
+
     @classmethod
     def of_fuel(cls, energy_carrier: lt.LoadTypes) -> "BurnerTimes":
         """Return the minimum times of a burner of this fuel: pellets and wood chips have them, every other fuel none.
@@ -574,6 +619,29 @@ class BurnerTimes(Subcomponent):
             )
         return cls(minimum_firing_time_in_seconds=0.0, minimum_pause_in_seconds=0.0)
 
+    @classmethod
+    def resolved(
+        cls,
+        energy_carrier: lt.LoadTypes,
+        *,
+        minimum_firing_time_in_seconds: Optional[float] = None,
+        minimum_pause_in_seconds: Optional[float] = None,
+    ) -> "BurnerTimes":
+        """Return burner minimum times for ``energy_carrier``, applying any explicit non-None overrides."""
+        defaults = cls.of_fuel(energy_carrier)
+        return cls(
+            minimum_firing_time_in_seconds=(
+                defaults.minimum_firing_time_in_seconds
+                if minimum_firing_time_in_seconds is None
+                else minimum_firing_time_in_seconds
+            ),
+            minimum_pause_in_seconds=(
+                defaults.minimum_pause_in_seconds
+                if minimum_pause_in_seconds is None
+                else minimum_pause_in_seconds
+            ),
+        )
+
     @staticmethod
     def whole_steps(seconds: float, seconds_per_timestep: float) -> int:
         """Return how many whole timesteps a time in seconds holds at a step length, rounded down."""
@@ -585,11 +653,12 @@ class BurnerTimes(Subcomponent):
         return cls.whole_steps(seconds, seconds_per_timestep) * seconds_per_timestep
 
     def times_shorter_than_a_step(self, seconds_per_timestep: float) -> List[str]:
-        """Return the names of the minimum times that are above 0 but shorter than one step, so have no effect.
+        """Return the names of the minimum times that are above 0 but shorter than one step, so hold no step.
 
         The burner counts its minimum times in whole steps, rounded down, so a pellet burner's 30 minutes of minimum
         firing time and 15 minutes of minimum pause hold nothing at hourly steps: the burner then lights and goes out
-        as asked. For example, ``BurnerTimes.of_fuel(lt.LoadTypes.PELLETS).times_shorter_than_a_step(3600.0)`` is
+        as asked. Above the part-load threshold they still set how many starts a step is counted with
+        (:class:`hisim.part_load.PartLoadRunTimeEstimator`). For example, ``BurnerTimes.of_fuel(lt.LoadTypes.PELLETS).times_shorter_than_a_step(3600.0)`` is
         ``["minimum firing time", "minimum pause"]``, and at 900 s it is empty. The boiler logs one warning per name,
         the way the controller warns about its own minimum times (:meth:`GenericBoilerController.whole_timesteps`).
 
@@ -597,7 +666,7 @@ class BurnerTimes(Subcomponent):
             seconds_per_timestep: The step length, in s.
 
         Returns:
-            The names of the times without effect, possibly none.
+            The names of these times, possibly none.
         """
         return [
             name
@@ -633,3 +702,474 @@ class BurnerTimes(Subcomponent):
         ):
             return False
         return asked_to_burn
+
+
+class BoilerEfficiencySources:
+    """The sourced test points of every boiler type and vintage, and the curve a configured boiler gets from them.
+
+    Every number is a class constant with its source. Gas and oil boilers installed before 2000 follow IWU 2002
+    (Diefenbach, Loga, Born, Grossklos, Herbert, "Energetische Kenngroessen fuer Heizungsanlagen im Bestand",
+    Institut Wohnen und Umwelt, Darmstadt, 1 November 2002, https://www.iwu.de/fileadmin/publikationen/energie/
+    werkzeuge/2002_IWU_DiefenbachEtAl_Energetische-Kenngr%C3%B6%C3%9Fen-f%C3%BCr-Heizungsanlagen-im_Bestand.pdf):
+    Tab. 2 gives ``eta_k,70`` at a 70 °C mean boiler temperature and Tab. 3 ``eta_30%`` at the type's mean boiler
+    temperature, both on the NCV for a 20 kW boiler, and eq. 2-1 moves both to other sizes. A current boiler (no
+    stated year, or installed from 2000 on) takes a current product's data. Pellet and wood-chip boilers take their
+    product data whatever the year, since IWU's solid-fuel rows describe log boilers. Hydrogen has no published curve
+    and takes the gas boiler's (owner decision of 2026-10-20, a stated estimate).
+
+    HiSim's conventional boiler is IWU's low-temperature boiler ("Kessel mit gleitender Temperaturregelung") in the
+    1980s and 1990s rows, and its standard boiler ("Spezialkessel") in the 1970s, the only conventional row of that
+    decade. A condensing boiler has no 1970s row and takes the 1980s one.
+    """
+
+    #: ``g`` of a condensing gas (and hydrogen) boiler on the GCV, per K of return below 60 °C: BRE, SAP 10 Technical
+    #: Paper S10TP-12 issue 1.2 (2023), §4.5, theoretical maximum gross efficiency of a gas condensing boiler 97.3 %
+    #: at a 30 °C and 88.3 % at a 60 °C return, 9.0 points over 30 K. The paper's Fig. 2 gas curve gives the same,
+    #: 96.82 % and 87.54 %, 0.0031 per K.
+    CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN: ClassVar[float] = 0.0030
+    #: ``g`` of a condensing oil boiler on the GCV, per K of return below 60 °C: BRE, SAP 10 Technical Paper
+    #: S10TP-12 issue 1.2 (2023), §4.1, Fig. 2 "Boiler efficiency - return water temperature relationship by fuel"
+    #: (p. 18), oil curve 96.74 % at a 30 °C and 90.83 % at a 60 °C return (GCV, read off the figure's vector data),
+    #: 5.9 points over 30 K, 0.00197 per K; linear between the two returns as for gas. Oil gains less than gas because
+    #: its flue gas carries less water vapour: the latent heat is about 6.2 % of its GCV against 9.8 % for natural
+    #: gas, and 0.0030 * 6.2 / 9.8 = 0.0019. Cross-check: Viessmann, Planungsanleitung Vitorondens 200-T /
+    #: Vitoladens 300-C / Vitoladens 300-T, document 5811441 DE (4/2025), technical data: the rated heat output at
+    #: 50/30 °C and at 80/60 °C for the same rated heat input gives 0.0022 per K (0.0018 to 0.0023 over 18 ratings).
+    CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN: ClassVar[float] = 0.0020
+
+    #: Current condensing gas boiler: Viessmann Vitodens 200-W B2HF-11 (10 kW), product fiche to (EU) 811/2013 and
+    #: 813/2013, document 5593552-01: eta_4 = 87.7 % (full load, 80/60 °C), eta_1 = 97.8 % (30 % load, 30 °C
+    #: return), GCV.
+    VITODENS_200W_B2HF_11: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
+        0.877, 0.978, lt.CalorificBasis.GROSS, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN
+    )
+    #: Current condensing oil boiler: Buderus Logano plus GB125-22 (22 kW, article 7736604146), product fiche to
+    #: (EU) 811/2013 and 813/2013, document 6721825297 (2020/10): eta_4 = 91.0 %, eta_1 = 97.5 %, GCV.
+    LOGANO_PLUS_GB125_22: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
+        0.910, 0.975, lt.CalorificBasis.GROSS, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN
+    )
+    #: Current conventional (low-temperature) boiler: Buderus Logano G125-21 (21 kW oil low-temperature boiler),
+    #: Planungsunterlage Logano G125 (Ausgabe 08/2004), section 1.4, "Kennwerte zur Ermittlung der
+    #: Anlagen-Aufwandszahl nach DIN 4701-10": eta_100% = 93.7 %, eta_30% = 96.0 %, NCV. No Ecodesign fiche exists:
+    #: 813/2013 bars non-condensing boilers up to 400 kW from sale for space heating since 2015 (B1 boilers aside),
+    #: so this is the newest household low-temperature boiler data found. Used for gas as well, as IWU 2002 gives gas
+    #: and oil low-temperature boilers the same rows.
+    LOGANO_G125_21: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.937, 0.960, lt.CalorificBasis.NET)
+    #: Pellet boiler: Froeling PE1 Pellet 15, "Produktdaten PE1 Pellet" T6390021_de, data to (EU) 2015/1189:
+    #: eta_n = 87.8 % (nominal load), eta_p = 84.5 % (30 % load), GCV.
+    FROELING_PE1_PELLET_15: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.878, 0.845, lt.CalorificBasis.GROSS)
+    #: Wood-chip boiler: Hargassner Eco-HK 20 (6-20 kW), brochure "Hackgut" 2020, technical data, "Wirkungsgrad
+    #: Volllast / Teillast 93,9 / 91,4 %", NCV (its smallest load, 6 kW, is 30 %).
+    HARGASSNER_ECO_HK_20: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.939, 0.914, lt.CalorificBasis.NET)
+
+    #: IWU 2002, "Gas-Niedertemperatur-/Brennwertkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3
+    #: "Gas-Brennwertkessel" eta_30% = 0.97 at 30 °C; NCV, 20 kW.
+    IWU_GAS_CONDENSING_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
+        0.89, 0.97, lt.CalorificBasis.NET, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
+    )
+    #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 1.01; NCV, 20 kW.
+    IWU_GAS_CONDENSING_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
+        0.92, 1.01, lt.CalorificBasis.NET, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
+    )
+    #: IWU 2002, "Oel-Niedertemperaturkessel/Brennwertkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3
+    #: "Oel-Brennwertkessel" eta_30% = 0.94 at 30 °C; NCV, 20 kW.
+    IWU_OIL_CONDENSING_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
+        0.89, 0.94, lt.CalorificBasis.NET, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
+    )
+    #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 0.97; NCV, 20 kW.
+    IWU_OIL_CONDENSING_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
+        0.92, 0.97, lt.CalorificBasis.NET, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
+    )
+    #: IWU 2002, "Gas-/Oel-Niedertemperaturkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3 eta_30% = 0.88 at
+    #: 40 °C; NCV, 20 kW (the gas and the oil rows are equal).
+    IWU_LOW_TEMPERATURE_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
+        0.89, 0.88, lt.CalorificBasis.NET, follows_size_law=True
+    )
+    #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 0.92 at 40 °C; NCV, 20 kW.
+    IWU_LOW_TEMPERATURE_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
+        0.92, 0.92, lt.CalorificBasis.NET, follows_size_law=True
+    )
+    #: IWU 2002, "Gas-Spezialkessel", 70er Jahre: Tab. 2 eta_k,70 = 0.85, Tab. 3 eta_30% = 0.80 at 50 °C; NCV, 20 kW.
+    IWU_GAS_STANDARD_1970S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
+        0.85, 0.80, lt.CalorificBasis.NET, follows_size_law=True
+    )
+    #: IWU 2002, "Oel-Spezialkessel", 70er Jahre: Tab. 2 eta_k,70 = 0.84, Tab. 3 eta_30% = 0.79 at 50 °C; NCV, 20 kW.
+    IWU_OIL_STANDARD_1970S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
+        0.84, 0.79, lt.CalorificBasis.NET, follows_size_law=True
+    )
+
+    #: IWU 2002 eq. 2-1, ``eta_k,70 = eta_k,70,20kW - 0.0195 + 0.015 lg Q_n`` (Q_n in kW), constant term,
+    #: dimensionless. IWU applies it to eta_30% as well ("setze: eta_30% statt eta_K,70").
+    SIZE_LAW_OFFSET: ClassVar[float] = -0.0195
+    #: IWU 2002 eq. 2-1, the coefficient of ``lg Q_n``, dimensionless per decade of kW.
+    SIZE_LAW_SLOPE_PER_DECADE_OF_KILOWATT: ClassVar[float] = 0.015
+
+    #: Wood pellets, GCV over NCV, dimensionless: 18.89 / 17.52 MJ/kg, measured on the A1 test pellets of TUeV SUeD
+    #: report 2212100-1 (Froeling P1 Pellet 10 to EN 303-5). ``PhysicsConfig`` has only the NCV of pellets.
+    PELLETS_GROSS_OVER_NET: ClassVar[float] = 18.89 / 17.52
+    #: Wood chips at 15 % water content (the basis of HiSim's UBA heating value), GCV over NCV, dimensionless, a
+    #: stated estimate: EN ISO 18125 Annex E, ``q_net,ar = (q_gr,d - 212.2 H_d - 0.8 (O_d + N_d)) (1 - M/100) -
+    #: 24.43 M`` (J/g, contents in % of dry mass), with q_gr,d = 20 000 J/g, H_d = 6.0 %, O_d + N_d = 43.2 % (stated
+    #: estimates for wood, not taken from a cited table) and M = 15: q_net = 15 522 J/g against q_gr = 17 000 J/g,
+    #: 1.095. The same inputs give UBA's 15.6 MJ/kg NCV within 0.5 %.
+    WOOD_CHIPS_GROSS_OVER_NET: ClassVar[float] = 17000.0 / 15522.0
+
+    #: ``F(1)``, the correction for temperature controls that both regulations subtract from the active-mode
+    #: seasonal efficiency of a boiler, dimensionless: 3 %, Commission communication 2014/C 207/02, point 4.4(a)
+    #: (for 813/2013), and Regulation (EU) 2015/1189, Annex IV, point 4(a). The other corrections, auxiliary
+    #: electricity F(2), standby loss F(3) and ignition burner F(4), need product data HiSim does not model, and are
+    #: left out.
+    TEMPERATURE_CONTROL_CORRECTION: ClassVar[float] = 0.03
+
+    @classmethod
+    def gross_over_net(cls, energy_carrier: lt.LoadTypes) -> float:
+        """Return a fuel's GCV over its NCV, dimensionless: the factor between its two efficiency bases.
+
+        ``eta_NCV = eta_GCV * GCV / NCV``. Gas, oil and hydrogen take ``PhysicsConfig``'s own two heating values
+        (natural gas 39.819 / 35.895 = 1.109, heating oil 37.682 / 35.358 = 1.066, hydrogen 12.745 / 10.783 =
+        1.182); pellets and wood chips, which have only an NCV there, take :attr:`PELLETS_GROSS_OVER_NET` and
+        :attr:`WOOD_CHIPS_GROSS_OVER_NET`.
+
+        Args:
+            energy_carrier: The fuel.
+
+        Returns:
+            The ratio of the gross to the net calorific value.
+        """
+        if energy_carrier == lt.LoadTypes.PELLETS:
+            return cls.PELLETS_GROSS_OVER_NET
+        if energy_carrier == lt.LoadTypes.WOOD_CHIPS:
+            return cls.WOOD_CHIPS_GROSS_OVER_NET
+        properties = PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=energy_carrier)
+        return properties.higher_heating_value_in_joule_per_m3 / properties.lower_heating_value_in_joule_per_m3
+
+    @classmethod
+    def curve_basis(cls, energy_carrier: lt.LoadTypes, boiler_type: BoilerType) -> lt.CalorificBasis:
+        """Return the basis a boiler's efficiency curve and burner powers are stated on, and on which its curve stays at most 1.
+
+        A condensing boiler recovers the latent heat of its flue gas, so its heat is bounded by the fuel's GCV; a
+        conventional one loses it, so its heat is bounded by the NCV. The curve basis is the GCV for a condensing
+        boiler of a fuel whose two heating values differ in ``PhysicsConfig``, and the NCV for every other boiler
+        (pellets and wood chips have only an NCV there). It is not the basis the boiler reports its fuel on, which is
+        the fuel's own (:meth:`hisim.loadtypes.CalorificBasis.reported_for`): :meth:`reported_over_curve_basis` moves
+        the one to the other. For example, a condensing gas boiler has its curve on the GCV, a conventional oil and
+        every pellet boiler on the NCV.
+
+        Args:
+            energy_carrier: The fuel the boiler burns.
+            boiler_type: Condensing or conventional.
+
+        Returns:
+            The calorific basis of the boiler's curve and burner powers.
+        """
+        properties = PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=energy_carrier)
+        has_gross_value = (
+            properties.higher_heating_value_in_joule_per_m3 > properties.lower_heating_value_in_joule_per_m3
+        )
+        if boiler_type == BoilerType.CONDENSING and has_gross_value:
+            return lt.CalorificBasis.GROSS
+        return lt.CalorificBasis.NET
+
+    @classmethod
+    def reported_over_curve_basis(cls, energy_carrier: lt.LoadTypes, boiler_type: BoilerType) -> float:
+        """Return the kWh of fuel on its reported basis per kWh on the boiler's curve basis, dimensionless.
+
+        The boiler burns by a curve on its curve basis (:meth:`curve_basis`) and reports its fuel on the fuel's basis
+        (:meth:`hisim.loadtypes.CalorificBasis.reported_for`), the one its price and emission factor are stated on.
+        The factor is 1 where the two agree, the fuel's GCV/NCV (:meth:`gross_over_net`) for a curve on the NCV and a
+        fuel reported on the GCV, and its inverse for a curve on the GCV and a fuel reported on the NCV. Hydrogen
+        takes the gas boiler's curve, but the factor is hydrogen's own: it converts the fuel, not the curve. For
+        example, a conventional gas boiler gives 1.109 (gas is reported on the GCV), a condensing oil boiler
+        1 / 1.066 = 0.938 (oil is reported on the NCV), a condensing gas, a conventional oil and every pellet boiler 1.
+
+        Args:
+            energy_carrier: The fuel the boiler burns.
+            boiler_type: Condensing or conventional.
+
+        Returns:
+            The fuel energy on the reported basis over the same fuel's energy on the curve basis.
+        """
+        curve_basis = cls.curve_basis(energy_carrier, boiler_type)
+        reported_basis = lt.CalorificBasis.reported_for(energy_carrier)
+        if curve_basis == reported_basis:
+            return 1.0
+        if curve_basis == lt.CalorificBasis.NET:
+            return cls.gross_over_net(energy_carrier)
+        return 1.0 / cls.gross_over_net(energy_carrier)
+
+    @classmethod
+    def test_points(
+        cls, energy_carrier: lt.LoadTypes, boiler_type: BoilerType, vintage: BoilerVintage
+    ) -> EfficiencyTestPoints:
+        """Return the source row of a boiler of this fuel, type and vintage.
+
+        Hydrogen takes the gas row of its type. For example, a condensing gas boiler of the 1990s gets
+        :attr:`IWU_GAS_CONDENSING_1990S`, a conventional oil boiler with no stated year :attr:`LOGANO_G125_21`, and
+        a pellet boiler of 1985 :attr:`FROELING_PE1_PELLET_15`.
+
+        Args:
+            energy_carrier: The fuel the boiler burns.
+            boiler_type: Condensing or conventional.
+            vintage: The boiler's vintage.
+
+        Returns:
+            The two test points of the source.
+
+        Raises:
+            ValueError: If no source covers the fuel (every carrier but gas, oil, hydrogen, pellets and wood chips).
+        """
+        if energy_carrier == lt.LoadTypes.PELLETS:
+            return cls.FROELING_PE1_PELLET_15
+        if energy_carrier == lt.LoadTypes.WOOD_CHIPS:
+            return cls.HARGASSNER_ECO_HK_20
+        if energy_carrier not in (lt.LoadTypes.GAS, lt.LoadTypes.OIL, lt.LoadTypes.GREEN_HYDROGEN):
+            raise ValueError(
+                f"No sourced combustion efficiency for a boiler burning {energy_carrier}: the sources cover gas, oil, "
+                "hydrogen (as gas), pellets and wood chips."
+            )
+        is_oil = energy_carrier == lt.LoadTypes.OIL
+        if boiler_type == BoilerType.CONDENSING:
+            rows = {
+                BoilerVintage.CURRENT: cls.LOGANO_PLUS_GB125_22 if is_oil else cls.VITODENS_200W_B2HF_11,
+                BoilerVintage.NINETIES: cls.IWU_OIL_CONDENSING_1990S if is_oil else cls.IWU_GAS_CONDENSING_1990S,
+                BoilerVintage.EIGHTIES: cls.IWU_OIL_CONDENSING_1980S if is_oil else cls.IWU_GAS_CONDENSING_1980S,
+                BoilerVintage.SEVENTIES: cls.IWU_OIL_CONDENSING_1980S if is_oil else cls.IWU_GAS_CONDENSING_1980S,
+            }
+        else:
+            rows = {
+                BoilerVintage.CURRENT: cls.LOGANO_G125_21,
+                BoilerVintage.NINETIES: cls.IWU_LOW_TEMPERATURE_1990S,
+                BoilerVintage.EIGHTIES: cls.IWU_LOW_TEMPERATURE_1980S,
+                BoilerVintage.SEVENTIES: cls.IWU_OIL_STANDARD_1970S if is_oil else cls.IWU_GAS_STANDARD_1970S,
+            }
+        return rows[vintage]
+
+    @staticmethod
+    def require_finite_positive_power(maximal_power_in_watt: float) -> None:
+        """Refuse a boiler power the efficiency's size law cannot use: not finite, or not above 0 W.
+
+        The curve is built once per run, while the component is constructed, so this check runs at build time and
+        never in a simulated step.
+
+        Args:
+            maximal_power_in_watt: The boiler's maximal burner power, in W.
+
+        Raises:
+            ValueError: If the power is not finite or not above 0 W.
+        """
+        if not math.isfinite(maximal_power_in_watt) or maximal_power_in_watt <= 0.0:
+            raise ValueError(
+                f"The boiler's maximal_thermal_power_in_watt must be a finite power above 0 W, got "
+                f"{maximal_power_in_watt!r}: the efficiency's size law and the pump's largest flow need it."
+            )
+
+    @classmethod
+    def size_correction(cls, maximal_power_in_watt: float) -> float:
+        """Return IWU 2002 eq. 2-1's correction of a 20 kW efficiency to a boiler's size, dimensionless.
+
+        ``-0.0195 + 0.015 lg(P_n / 1 kW)``; 0 at 20 kW, -0.0045 at 10 kW. ``P_n`` is the maximal burner power, which
+        HiSim's ``maximal_thermal_power_in_watt`` holds (it is the fuel input, hisim-component-physics-4g9.29); the
+        rated heat output is about 8 % lower, which moves the correction by 0.0005.
+
+        Args:
+            maximal_power_in_watt: The boiler's maximal burner power, in W, above 0.
+
+        Returns:
+            The correction to add to both 20 kW efficiencies.
+
+        Raises:
+            ValueError: If the power is not finite or not above 0 W.
+        """
+        cls.require_finite_positive_power(maximal_power_in_watt)
+        return cls.SIZE_LAW_OFFSET + cls.SIZE_LAW_SLOPE_PER_DECADE_OF_KILOWATT * math.log10(
+            maximal_power_in_watt / 1000.0
+        )
+
+    @classmethod
+    def unscaled_curve(
+        cls,
+        *,
+        energy_carrier: lt.LoadTypes,
+        boiler_type: BoilerType,
+        installation_year: Optional[int],
+        maximal_power_in_watt: float,
+    ) -> CombustionEfficiencyCurve:
+        """Return a boiler's curve from its source row, moved to its size and put on its curve basis.
+
+        Hydrogen takes the gas boiler's curve as it is: the same efficiencies on the same basis. For example, a
+        20 kW condensing gas boiler of 1995 gets IWU's 0.92 / 1.01 (NCV) on the GCV, 0.829 / 0.910.
+
+        Args:
+            energy_carrier: The fuel the boiler burns.
+            boiler_type: Condensing or conventional.
+            installation_year: The year the boiler was installed, or ``None`` for a current boiler.
+            maximal_power_in_watt: The maximal burner power, in W, above 0.
+
+        Returns:
+            The curve on the boiler's curve basis (:meth:`curve_basis`).
+        """
+        size_correction = cls.size_correction(maximal_power_in_watt)
+        source_carrier = lt.LoadTypes.GAS if energy_carrier == lt.LoadTypes.GREEN_HYDROGEN else energy_carrier
+        points = cls.test_points(source_carrier, boiler_type, BoilerVintage.of_installation_year(installation_year))
+        efficiency_at_full_load = points.efficiency_at_full_load
+        efficiency_at_part_load = points.efficiency_at_part_load
+        if points.follows_size_law:
+            efficiency_at_full_load += size_correction
+            efficiency_at_part_load += size_correction
+        gross_over_net = cls.gross_over_net(source_carrier)
+        curve_basis = cls.curve_basis(source_carrier, boiler_type)
+        gain_per_kelvin = points.condensing_gain_on_gross_basis_per_kelvin
+        if curve_basis == lt.CalorificBasis.NET:
+            gain_per_kelvin *= gross_over_net
+        if points.calorific_basis == lt.CalorificBasis.NET and curve_basis == lt.CalorificBasis.GROSS:
+            efficiency_at_full_load /= gross_over_net
+            efficiency_at_part_load /= gross_over_net
+        elif points.calorific_basis == lt.CalorificBasis.GROSS and curve_basis == lt.CalorificBasis.NET:
+            efficiency_at_full_load *= gross_over_net
+            efficiency_at_part_load *= gross_over_net
+        return CombustionEfficiencyCurve(
+            efficiency_at_full_load=efficiency_at_full_load,
+            efficiency_at_part_load=efficiency_at_part_load,
+            condensing_gain_per_kelvin=gain_per_kelvin,
+        )
+
+    @classmethod
+    def gross_to_curve_basis_factor(cls, energy_carrier: lt.LoadTypes, boiler_type: BoilerType) -> float:
+        """Return the factor that puts an efficiency on the GCV onto the boiler's curve basis, dimensionless.
+
+        It is the fuel's GCV/NCV for a boiler whose curve is on the NCV (:meth:`curve_basis`) and 1 for one whose curve
+        is on the GCV. Hydrogen takes the gas boiler's curve as it is, so it takes the gas factor as well. For
+        example, a conventional gas boiler gives 1.109, a condensing gas boiler 1, a pellet boiler 1.078.
+
+        Args:
+            energy_carrier: The fuel the boiler burns.
+            boiler_type: Condensing or conventional.
+
+        Returns:
+            ``eta_curve_basis / eta_GCV``.
+        """
+        source_carrier = lt.LoadTypes.GAS if energy_carrier == lt.LoadTypes.GREEN_HYDROGEN else energy_carrier
+        if cls.curve_basis(source_carrier, boiler_type) == lt.CalorificBasis.NET:
+            return cls.gross_over_net(source_carrier)
+        return 1.0
+
+    @classmethod
+    def highest_seasonal_efficiency(
+        cls,
+        *,
+        energy_carrier: lt.LoadTypes,
+        boiler_type: BoilerType,
+        installation_year: Optional[int],
+        maximal_power_in_watt: float,
+    ) -> float:
+        """Return the highest stated seasonal efficiency ``eta_s`` (GCV) this boiler can take, dimensionless.
+
+        A stated ``eta_s`` scales the boiler's curve by ``s = (eta_s + 0.03) k / eta_son`` (:meth:`curve`), so the
+        curve's highest point becomes ``s H``, with ``eta_son = 0.85 eta_30 + 0.15 eta_100`` and ``H`` the highest
+        point of the unscaled curve, both on the curve basis, and ``k`` from :meth:`gross_to_curve_basis_factor`. The
+        scaled curve must stay at or below 1 on its curve basis: above it, the heat exceeds the fuel burnt for it and
+        the combustion loss turns negative. Solving ``s H <= 1`` gives the ceiling ``eta_s <= eta_son / (H k) - 0.03``.
+        For a condensing gas or oil boiler, whose curve is on the GCV, that is 1 on the GCV (current condensing gas
+        0.9545). A non-condensing boiler and every pellet and wood-chip boiler has its curve on the NCV, where a
+        non-condensing boiler cannot reach 1 either, so its ceiling lies a fuel's GCV/NCV lower: current conventional
+        gas 0.8682, conventional oil 0.9050, pellets 0.8678, wood chips 0.8624. :meth:`curve` refuses exactly what lies
+        above it, and the RenoVisor request check calls it to refuse such a request before anything runs.
+
+        Only the IWU rows whose two test points differ depend on the size, through eq. 2-1 (the 1990s and 1980s
+        condensing, the 1980s low-temperature and the 1970s standard rows): it adds the same correction to both
+        points, so their ceiling rises with the power, by 0.2 points for the 1970s conventional gas row between
+        1 kW (0.8253) and 400 kW (0.8274).
+
+        Args:
+            energy_carrier: The fuel the boiler burns.
+            boiler_type: Condensing or conventional.
+            installation_year: The year the boiler was installed, or ``None`` for a current boiler.
+            maximal_power_in_watt: The maximal burner power, in W, above 0.
+
+        Returns:
+            The highest ``eta_s`` on the GCV whose scaled curve stays at or below 1 on the curve basis.
+
+        Raises:
+            ValueError: If the power is not finite or not above 0 W, or no source covers the fuel.
+        """
+        unscaled = cls.unscaled_curve(
+            energy_carrier=energy_carrier,
+            boiler_type=boiler_type,
+            installation_year=installation_year,
+            maximal_power_in_watt=maximal_power_in_watt,
+        )
+        gross_to_curve_basis = cls.gross_to_curve_basis_factor(energy_carrier, boiler_type)
+        return (
+            unscaled.active_mode_seasonal_efficiency() / (unscaled.highest_efficiency() * gross_to_curve_basis)
+            - cls.TEMPERATURE_CONTROL_CORRECTION
+        )
+
+    @classmethod
+    def curve(
+        cls,
+        *,
+        energy_carrier: lt.LoadTypes,
+        boiler_type: BoilerType,
+        installation_year: Optional[int],
+        maximal_power_in_watt: float,
+        seasonal_efficiency: Optional[float],
+    ) -> CombustionEfficiencyCurve:
+        """Return the curve a configured boiler burns by: its type's curve, scaled to a stated seasonal efficiency.
+
+        Without a stated seasonal efficiency the curve is :meth:`unscaled_curve`. With one, the curve is scaled so
+        that its active-mode seasonal efficiency minus :attr:`TEMPERATURE_CONTROL_CORRECTION`, on the GCV, is the
+        stated value: ``s = (eta_s + 0.03) * k / (0.85 eta_30 + 0.15 eta_100)``, where ``k`` is the fuel's GCV/NCV
+        for a boiler whose curve is on the NCV and 1 for one on the GCV (:meth:`gross_to_curve_basis_factor`). For
+        example, a stated 0.90 on the current condensing gas curve gives ``s = 0.93 / 0.963 = 0.966``. A stated value
+        above :meth:`highest_seasonal_efficiency` is refused: it would lift the curve above 1 on its curve basis.
+
+        Args:
+            energy_carrier: The fuel the boiler burns.
+            boiler_type: Condensing or conventional.
+            installation_year: The year the boiler was installed, or ``None`` for a current boiler.
+            maximal_power_in_watt: The maximal burner power, in W, above 0.
+            seasonal_efficiency: The Ecodesign seasonal space heating efficiency ``eta_s`` on the GCV,
+                dimensionless, or ``None``.
+
+        Returns:
+            The curve on the boiler's curve basis.
+
+        Raises:
+            ValueError: If the stated value is above :meth:`highest_seasonal_efficiency`, so the scaled curve would
+                exceed 1 somewhere on the boiler's curve basis: the GCV for a condensing gas, oil or
+                hydrogen boiler, the NCV for every other one.
+        """
+        unscaled = cls.unscaled_curve(
+            energy_carrier=energy_carrier,
+            boiler_type=boiler_type,
+            installation_year=installation_year,
+            maximal_power_in_watt=maximal_power_in_watt,
+        )
+        if seasonal_efficiency is None:
+            return unscaled
+        gross_to_curve_basis = cls.gross_to_curve_basis_factor(energy_carrier, boiler_type)
+        highest_seasonal_efficiency = cls.highest_seasonal_efficiency(
+            energy_carrier=energy_carrier,
+            boiler_type=boiler_type,
+            installation_year=installation_year,
+            maximal_power_in_watt=maximal_power_in_watt,
+        )
+        if seasonal_efficiency > highest_seasonal_efficiency:
+            on_net_basis = cls.curve_basis(energy_carrier, boiler_type) == lt.CalorificBasis.NET
+            basis = "net" if on_net_basis else "gross"
+            year = f"installed in {installation_year}" if installation_year is not None else "a current one"
+            hint = (
+                "the boiler's efficiency curve is stated on the net calorific value, on which a boiler that does not "
+                "condense cannot exceed 1: its heat would exceed the fuel it burns"
+                if on_net_basis
+                else "the stated value must be the Ecodesign seasonal space heating efficiency eta_s of the energy "
+                "label, on the gross calorific value"
+            )
+            raise ValueError(
+                f"A seasonal efficiency of {seasonal_efficiency!r} is above {highest_seasonal_efficiency:.4f}, the "
+                f"highest a {boiler_type.value} {energy_carrier.value} boiler of {maximal_power_in_watt:g} W "
+                f"({year}) can take: it would scale the boiler's curve above 1 on the {basis} calorific value; "
+                f"{hint}."
+            )
+        target_on_curve_basis = (seasonal_efficiency + cls.TEMPERATURE_CONTROL_CORRECTION) * gross_to_curve_basis
+        return unscaled.scaled(target_on_curve_basis / unscaled.active_mode_seasonal_efficiency())

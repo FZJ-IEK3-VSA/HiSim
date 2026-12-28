@@ -836,7 +836,7 @@ the registered provider of that carrier, its meter (every bought carrier passes 
 `roadmap/complete_energy_sankeys_spec.md`; `carriers_to_meter` in `testing/isolation.py` finds the carriers by
 building the system once without running it, since a component declares its energy ports when it is constructed:
 the residents beside a boiler, a PV array and a battery get the electricity meter); one simulated day at 900 s per step (an assembly declares no resolution), the energy-balance
-check and `i_doublecheck` on. The day is 1 January 2021 unless the test names another under `day`: a solar collector does
+check and `i_doublecheck` on. The day is 1 January 2021 unless the test names another day of 2021 under `day`: a solar collector does
 not run on 1 January, and an air conditioner not before summer (owner, 2026-12-27). The test partners are data, one `test_partners.yaml` per library: a site entry per partner class, circuit end, carrier,
 consumer or fact, each naming the partners it requires; a requirement a member of the assembly has the class of is
 met by that member and does not join (D32). A test that needs more than its ports ask for names further partners of that
@@ -884,7 +884,8 @@ tests:
   rises with W35 only below an outlet of about 38.5-39 °C, where the test day charges since #1083).
   An `increasing` or `decreasing` entry whose KPI is the same at every point from every deterministic base fails, since it
   would pass with the sign of the physics reversed (owner, 2026-12-26); from single bases a KPI may stay flat. The PR gate
-  sweeps from one base after the other until the KPI moves, in most entries once.
+  sweeps from one base after the other until the KPI moves, in most entries once. An entry of any direction that no
+  deterministic base can test, because a member refuses the points, fails too.
 - `expect` pins the results at the defaults to a band (v1; per preset in the design, D26), like the goldens do
   exactly; a band is wider than a golden and states the modeller's plausibility judgement.
 - **Required (D24):** every parameter has a `default`; every numeric parameter has a `range`; every energy-carrying or
@@ -1385,7 +1386,7 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   (drifts) and hand-written Python tests per assembly
   (no generic harness, no `describe`). Amended (owner, 2026-10-19): the nightly tier runs daily at 02:00 UTC in its
   own workflow, `assemblies-nightly.yml`, instead of as a job of `golden-year.yml` on every PR commit. Amended (owner,
-  2026-12-26 and 2026-12-27): an `increasing` or `decreasing` entry that is flat from every base fails, and an assembly may
+  2026-12-26 and 2026-12-27): an `increasing` or `decreasing` entry that is flat from every deterministic base fails, and an assembly may
   name the day of its runs and further test partners (`tests.day`, `tests.partners`).
 
 - **D25 — Buffer or no buffer is a different assembly, and the pump owner follows the circuit (owner, 2026-10-04):**

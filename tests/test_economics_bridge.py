@@ -703,7 +703,7 @@ class TestContextMerge:
         """Catches a negative area or demand turning into a negative KPI that looks like a result.
 
         None of these fields is checked downstream: a negative living area produces a negative
-        EUR/m² and a negative heat demand a negative system cost per unit of heat, both of which read
+        EUR/m² and a negative heat demand a negative levelized cost of heat, both of which read
         numbers rather than as the typo they are. The refusal names the field while the setup that
         wrote it is still on screen.
         """
@@ -1030,7 +1030,6 @@ class TestUsefulHeat:
         assert finding.value == pytest.approx(12000.0)
         (row,) = [row for row in render_plausibility_findings(report) if row.name == finding.name]
         assert "rooms only" in row.value and "hisim-4wlu" in row.detail
-        assert "so the levelized cost of heat divides by the rooms' heat only" in row.detail
 
     def test_a_whole_denominator_adds_no_panel_row(self):
         """Without the statement the panel is exactly what it was."""

@@ -355,8 +355,8 @@ class MeterOutputContracts:
 def _declared_output_name(component: Any, constant_name: str, table_name: str) -> str:
     """Return the output column name a component class publishes under the given class constant.
 
-    Every adapter table that names columns (meter contracts, energy-balance specs, useful-heat sources) resolves
-    through this function, so a table can only ask for a column the class declares.
+    The meter contracts name their columns by class constant and resolve them through this function, so a contract can
+    only ask for a column the class declares.
 
     Args:
         component: The component instance; only its class is read.

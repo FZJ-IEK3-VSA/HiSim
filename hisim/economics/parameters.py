@@ -9,6 +9,7 @@ re-simulating. Scenario axes vary these fields.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
 
 from hisim.contracts.provenance import StatedProvenance
@@ -226,7 +227,7 @@ class ParameterCodecs:
     STATED_ENERGY_PRICE: ClassVar[DataclassCodec[StatedEnergyPrice]] = DataclassCodec(
         StatedEnergyPrice, omit_empty_fields=(StatedEnergyPrice.WORKING_PRICE_KEY, StatedEnergyPrice.STANDING_CHARGE_KEY)
     )
-    _OPTIONS: ClassVar[Mapping[str, Any]] = {
+    _OPTIONS: ClassVar[Mapping[str, Any]] = MappingProxyType({
         "omit_empty_fields": (EconomicParameters.STATED_ORIGINS_KEY,),
         "enum_spellings": {
             "energy_price_escalation_rates": EnumSpelling.VALUE_OR_NAME,
@@ -234,7 +235,7 @@ class ParameterCodecs:
             "energy_prices": EnumSpelling.VALUE_OR_NAME,
         },
         "nested": {StatedEnergyPrice: STATED_ENERGY_PRICE.as_field(), StatedProvenance: contract_field(StatedProvenance)},
-    }
+    })
     #: A parameters file a person writes: a key left out keeps the engine's default.
     ECONOMIC_PARAMETERS: ClassVar[DataclassCodec[EconomicParameters]] = DataclassCodec(EconomicParameters, **_OPTIONS)
     #: The parameters in ``lifecycle_costs.json``, which HiSim writes with every key.

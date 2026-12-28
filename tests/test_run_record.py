@@ -19,7 +19,7 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoop, LoopFluid, LoopQuantity, MeteredExchange
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
+from hisim.contracts.run_record import ComponentOutputRecord, ComponentRunRecord, PostProcessingInput, RunParameters
 from hisim.contracts.setup_kind import SetupKind
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
@@ -259,6 +259,9 @@ def test_loop_device_run_record_freezes_ports_wiring_and_kpis() -> None:
     assert record.port_sets[0].pumped_flow_quantity is LoopQuantity.FLOW_OUT
     assert record.port_sets[0].channels[LoopQuantity.FLOW_OUT].field_name == "FlowOut"
     assert record.balance_port_sets == record.port_sets
+    # the component itself and its record give the same loops
+    assert ComponentRunRecord.port_sets_of(record) == record.port_sets
+    assert [port_set.label for port_set in ComponentRunRecord.port_sets_of(device)] == ["LoopDevice.space_heating"]
     assert record.outputs == tuple(output_records[id(output)] for output in device.outputs)
 
     flow_input_record = next(inp for inp in record.inputs if inp.field_name == "FlowIn")

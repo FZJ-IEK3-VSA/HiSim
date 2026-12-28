@@ -388,7 +388,7 @@ def test_a_wire_into_a_retired_input_for_a_device_s_heat_is_told_about_the_chann
     assert failure.value.error_id.value == "EF-22"
     message = str(failure.value)
     assert "HeatRemovedByAirConditionerInWatt" in message
-    assert "heating_of_room_air (HEATING_OF_ROOM_AIR), cooling_of_room_air (COOLING_OF_ROOM_AIR)" in message
+    assert "'heating_of_room_air' (tags HEATING_OF_ROOM_AIR), 'cooling_of_room_air' (tags COOLING_OF_ROOM_AIR)" in message
 
 
 @pytest.mark.base

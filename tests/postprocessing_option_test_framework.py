@@ -127,6 +127,10 @@ class PostProcessingOptionTestFramework:
                 files_after_postprocessing=set(files_after_postprocessing),
             )
 
+    def run_directory_of(self, option: PostProcessingOptions) -> Path:
+        """Return the result directory of the run :meth:`run` made for an option, for assertions on its files."""
+        return self._runs_by_option[option]
+
     def _case_for_option(self, option: PostProcessingOptions) -> PreparedPostProcessingCase:
         if option in OPTIONS_USING_SINGLE_DAY_MINUTELY_BASELINE:
             if self._single_day_minutely_case is None:
@@ -173,8 +177,6 @@ def _prepare_case(
     end_date: datetime.datetime,
     seconds_per_timestep: int,
     test_name_prefix: str,
-    scenario_name: str = "",
-    description: str = "",
     post_processing_options: Sequence[PostProcessingOptions] | None = None,
 ) -> PreparedPostProcessingCase:
     """Run one system setup once, so that several option tests can post-process its results.
@@ -186,9 +188,6 @@ def _prepare_case(
         end_date: Moment the simulated period ends.
         seconds_per_timestep: Resolution of the run.
         test_name_prefix: Prefix of the result directory this run owns.
-        scenario_name: The name the run gives itself, as a setup function would set it; the
-            simulator falls back to the module file name when it is empty.
-        description: The run's one-line description, as the Python entry point would set it.
         post_processing_options: The options the simulator itself sees, for a test of what the
             simulator prepares for them; the aggregates are then left as the simulator made them.
             When None, the run has no options and every aggregate is computed afterwards, so
@@ -208,8 +207,6 @@ def _prepare_case(
 
     energy_system_path = ENERGY_SYSTEMS / f"{setup_module_name}.energy_system.yaml"
     simulator = build_energy_system(energy_system_path, simulation_parameters).simulator
-    simulator.scenario_name = scenario_name
-    simulator.description = description
 
     simulator.prepare_simulation_directory()
     log.current_logger().reset()
@@ -230,15 +227,11 @@ def _prepare_case(
     (
         ppdt.results_cumulative,
         ppdt.results_monthly,
-        ppdt.results_daily,
-        ppdt.results_hourly,
     ) = simulator.get_std_results(ppdt.results)
     ppdt.run_record = replace(
         ppdt.run_record,
         results_cumulative=ppdt.results_cumulative,
         results_monthly=ppdt.results_monthly,
-        results_daily=ppdt.results_daily,
-        results_hourly=ppdt.results_hourly,
     )
 
     return PreparedPostProcessingCase(simulator=simulator, ppdt=ppdt)
@@ -290,15 +283,12 @@ def _clone_ppdt(
         wrapped_components=case.ppdt.wrapped_components,
         mode=case.ppdt.mode,
         setup_function=case.ppdt.setup_function,
-        module_filename=case.ppdt.module_filename,
         execution_time_in_s=case.ppdt.execution_time_in_s,
         scenario_name=case.ppdt.scenario_name,
         description=case.ppdt.description,
         setup_kind=case.ppdt.setup_kind,
         results_monthly=case.ppdt.results_monthly,
-        results_hourly=case.ppdt.results_hourly,
         results_cumulative=case.ppdt.results_cumulative,
-        results_daily=case.ppdt.results_daily,
         kpi_collection_dict={},
         run_record=run_record,
     )

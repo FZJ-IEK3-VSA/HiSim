@@ -422,7 +422,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   `approximated` since the machine is rated at the design temperature, not at -10 °C; the SCOPs
   calibrate the Carnot-efficiency COP law;
   `storage_volume_in_liter` pins the buffer; `electric_backup_heater: false` removes the heat pump's rod.
-  An output below the heating load runs and its line says so, the building's and a plan's. What a generator of
+  An output below the heating load runs and its line says so, the building's and a plan's; so does a heat pump's that
+  covers the load but not the margin for defrosting HiSim's own sizing adds. What a generator of
   the stated kind does not take is listed with a condition in `not_implemented_yet.yaml`, and a plan does not
   write it to the house. A rating stated as null is `defaulted` with the value the run uses (the size the
   generator's sizing law gives, the output a rating beside it pinned, the SCOP of the pooled law, or `none` where
@@ -435,7 +436,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):
   T_dd (`design_day_supply_temperature_in_celsius`) against the generator's reachable supply
   (`maximal_supply_temperature_in_celsius`), which is the heat pump's resolved
-  `maximal_space_heating_supply_temperature_in_celsius` (75 °C by default for a new or unstated R290 unit;
+  `maximal_space_heating_supply_temperature_in_celsius` (75 °C by default for a planned unit
+  and for an existing one without an `installation_year`;
   for an existing heat pump whose `installation_year` is stated, the translator infers `refrigerant` —
   `R410A` → 55 °C before 2019, `R32` → 60 °C for 2019–2022, `R290` → 75 °C from 2023 on — and the resolved
   limit follows it) or the boiler's
@@ -632,8 +634,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   unit is simulated with its size there. The stated efficiency counts for the stated capacity and is lower at more power. The points are reported `approximated`. So are they when
   another point than the one nearest 35 °C has an efficiency above that of a loss-free refrigerant cycle (19.2 at 20 °C, 14.4 at
   25 °C), which is lowered to it. No request states the smallest power at which the unit runs without stopping. It is the share that is
-  typical of 32 split units of 8 makers for the unit's size, for example 26 % for 3.5 kW and 23 % from 7.1 kW on, and so is the
-  efficiency at that power. A multi-split or VRF system counts as one outdoor unit. A unit without
+  typical of 32 split units of 8 makers for the unit's size, for example 26 % for 3.5 kW and 23 % from 7.1 kW on. The efficiency at that
+  power is the stated one at full power times a ratio typical of the size, which 5 to 6 of these makers state: 1.19 for 3.5 kW. A multi-split or
+  VRF system counts as one outdoor unit with the same shares, although none is among the 32. A unit without
   cooling points, also one that states heating points, is sized for its house and reported `defaulted`: the cooling the
   house needs at its set point on all but the three days of the weather year with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0 or
   7.1 kW, above that to the next 0.5 kW up to 50 kW, with the efficiency at 35 °C that is typical of the size, for example 3.7 for 3.5 kW. Example: a Dutch terraced house of 110 m2 as
@@ -1009,7 +1012,8 @@ to write a document with a band that has no list.
 `plan_start_year` (a calendar year, 1900–2100) is the year the plan starts in, the reader's own
 "now". Every `annual[].calendar_year` of the result is `plan_start_year + year`, and `null` when
 the block states none: the document never dates a plan from its weather. `weather_year` is the year
-of the weather the stages were simulated with (`simulation_year` up to schema version 4). Version 5
+of the weather the stages were simulated with, `null` when their `economic_inputs.json` states none
+(`simulation_year` up to schema version 4). Version 5
 of the document (renovisorissues #57) makes three changes: `simulation_year` is renamed
 `weather_year` (the old key is refused), `plan_start_year` is a required key of the block (`null`
 when unstated), and `annual[].calendar_year` counts from it alone. A block that states no
@@ -1017,7 +1021,8 @@ when unstated), and `annual[].calendar_year` counts from it alone. A block that 
 one is stated, and clamped to the earliest year the country's device data covers; `origins` then
 says `"price_basis_year": "plan_start_year"`.
 The plan's year 0 is `plan_start_year`, else the price basis year: the house's own equipment is aged
-at it, and what a stage buys counts as installed in year 0 + the stage's `from_year`.
+at it, and what a stage buys counts as installed in year 0 + the stage's `from_year`. What a stage
+replaces has the age it has in the year it is replaced, counted from its last renewal.
 
 A stage is paid for in its `from_year` and saves energy from the year after, for every `from_year`: a
 stage of year 0 saves from year 1, one of year 4 from year 5. Until then the energy bill, the running
@@ -1057,7 +1062,7 @@ evaluation (`lifecycle_costs.json`) or, for a stage directory that holds only th
 mapping report, from the `country` and `price_basis_year` keys `economic_inputs.json` carries — so
 a value here is only checked against theirs and is refused when it differs; stages that state
 neither anywhere over a file that states neither is a refusal too, never a silently substituted
-`"DE"` and never a basis year re-derived from the weather year (a stated `plan_start_year` then
+`"DE"` and never a basis year re-derived from the simulation year (a stated `plan_start_year` then
 anchors the basis year, clamped to the device data). What the file does not name stays what the stages were priced
 under. A `--perspective` flag must agree with a `perspective_id` in the file. The subsidy
 catalogue needs no flag: `--subsidy-catalog` wins where it is given, and otherwise the shipped

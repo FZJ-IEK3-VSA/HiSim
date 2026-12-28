@@ -67,15 +67,6 @@ class SolarGainSeries:
         through_opaque_elements.setflags(write=False)
         return cls(solar_gain_through_windows_in_watt=through_windows, solar_gain_through_opaque_elements_in_watt=through_opaque_elements)
 
-    def to_frame(self) -> pd.DataFrame:
-        """Return the two solar-gain series as the producer's frame, to write into a CSV cache entry."""
-        return pd.DataFrame(
-            {
-                solar_gains.SeriesColumn.THROUGH_WINDOWS.value: self.solar_gain_through_windows_in_watt,
-                solar_gains.SeriesColumn.THROUGH_OPAQUE_ELEMENTS.value: self.solar_gain_through_opaque_elements_in_watt,
-            }
-        )
-
 
 class SolarGainsStep:
     """The functions of the step ``BUILDING_SOLAR_GAIN_SERIES``, which :class:`~hisim.components.building.BuildingConfig` declares."""
@@ -208,7 +199,14 @@ class SolarGainsStep:
         """Write one solar-gain series to ``path`` as CSV for the shared disk cache.
 
         Args:
-            path: the temporary file path provided by the shared disk cache.
+            path: the temporary file the disk cache then moves into place.
             series: the computed series.
         """
-        series.to_frame().to_csv(path, sep=",", decimal=".", index=False)
+        frame = pd.DataFrame(
+            {
+                solar_gains.SeriesColumn.THROUGH_WINDOWS.value: series.solar_gain_through_windows_in_watt,
+                solar_gains.SeriesColumn.THROUGH_OPAQUE_ELEMENTS.value: series.solar_gain_through_opaque_elements_in_watt,
+            },
+            copy=False,
+        )
+        frame.to_csv(path, sep=",", decimal=".", index=False)

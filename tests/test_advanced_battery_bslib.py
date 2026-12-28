@@ -88,35 +88,32 @@ class TestTheChargingLimits:
         capacity_in_watt_hour=11100.0,
         rated_charging_power_in_watt=11100.0,
         minimum_charging_power_in_watt=30.0,
-        recharge_threshold_state_of_charge=0.98,
+        charging_deviation_in_watt=0.0,
     )
 
-    #: State of charge, whether the recharge hysteresis blocks, step length in s, and the maximum in W.
+    #: State of charge, step length in s, and the maximum in W.
     MAXIMA: ClassVar = [
-        (0.0, False, 60, 11100.0),
-        (0.5, False, 60, 11100.0),
-        (0.999, False, 60, 666.0),
-        (0.999, False, 900, 44.4),
-        (0.9995, False, 900, 0.0),
-        (0.995, False, 900, 222.0),
-        (1.0, False, 60, 0.0),
-        (1.0000001, False, 60, 0.0),
-        (0.99, True, 60, 0.0),
-        (0.98, True, 60, 0.0),
-        (0.97, True, 60, 11100.0),
-        (0.97, False, 3600, 333.0),
+        (0.0, 60, 11100.0),
+        (0.5, 60, 11100.0),
+        (0.999, 60, 666.0),
+        (0.999, 900, 44.4),
+        (0.9995, 900, 0.0),
+        (0.995, 900, 222.0),
+        (1.0, 60, 0.0),
+        (1.0000001, 60, 0.0),
+        (0.97, 3600, 333.0),
     ]
 
     @pytest.mark.base
-    @pytest.mark.parametrize(("state_of_charge", "blocked", "seconds_per_timestep", "expected_in_watt"), MAXIMA)
-    def test_every_maximum_of_the_table(self, state_of_charge: float, blocked: bool, seconds_per_timestep: int, expected_in_watt: float) -> None:
+    @pytest.mark.parametrize(("state_of_charge", "seconds_per_timestep", "expected_in_watt"), MAXIMA)
+    def test_every_maximum_of_the_table(self, state_of_charge: float, seconds_per_timestep: int, expected_in_watt: float) -> None:
         """Catches a maximum beyond the rated power or what fills the battery in the step, or one it refuses.
 
         The battery refuses any power while it is full and any power at or below its minimum charging power: 0.9995 at
         900 s could fill at 22.2 W, below the minimum of 30 W, so the maximum is 0 W there.
         """
         maximum_in_watt = advanced_battery_bslib.Battery.maximum_charging_power_in_watt(
-            self.PARAMETERS, state_of_charge=state_of_charge, recharging_is_blocked=blocked, seconds_per_timestep=seconds_per_timestep
+            self.PARAMETERS, state_of_charge=state_of_charge, seconds_per_timestep=seconds_per_timestep
         )
         assert maximum_in_watt == pytest.approx(expected_in_watt)
 
@@ -125,17 +122,18 @@ class TestTheChargingLimits:
         """Catches a zero step length turning into an infinite filling power."""
         with pytest.raises(ValueError, match="positive"):
             advanced_battery_bslib.Battery.maximum_charging_power_in_watt(
-                self.PARAMETERS, state_of_charge=0.5, recharging_is_blocked=False, seconds_per_timestep=0
+                self.PARAMETERS, state_of_charge=0.5, seconds_per_timestep=0
             )
 
     @pytest.mark.base
     def test_the_adapter_reads_the_bslib_battery(self) -> None:
-        """Catches an adapter that reads the wrong bslib attributes: the generic system's minimum is the 30 W idle loss."""
+        """Catches an adapter that reads the wrong bslib attributes: SG1's minimum is the idle loss, S2 has a deviation."""
         battery = battery_with_set_point_input()[0]
         assert battery.charging_parameters.capacity_in_watt_hour == 10000.0
         assert battery.charging_parameters.rated_charging_power_in_watt == 5000.0
         assert battery.charging_parameters.minimum_charging_power_in_watt == pytest.approx(30.0)
-        assert battery.charging_parameters.recharge_threshold_state_of_charge == 0.98
+        assert battery.charging_parameters.charging_deviation_in_watt == 0.0
+        assert battery_with_set_point_input(system_id="S2")[0].charging_parameters.charging_deviation_in_watt == -1.5
 
     @pytest.mark.base
     @pytest.mark.parametrize(
@@ -145,7 +143,6 @@ class TestTheChargingLimits:
             ("rated_charging_power_in_watt", float("inf")),
             ("minimum_charging_power_in_watt", float("nan")),
             ("minimum_charging_power_in_watt", -1.0),
-            ("recharge_threshold_state_of_charge", -0.5),
         ],
     )
     def test_a_parameter_that_is_not_finite_or_is_negative_is_refused(self, field_name: str, value: float) -> None:
@@ -154,10 +151,11 @@ class TestTheChargingLimits:
             dataclasses.replace(self.PARAMETERS, **{field_name: value})
 
     @pytest.mark.base
-    def test_a_recharge_threshold_above_1_is_refused(self) -> None:
-        """Catches a recharge threshold above a full battery, which would let a blocked battery charge past full."""
-        with pytest.raises(ValueError, match=r"recharge_threshold_state_of_charge must be a state of charge of at"):
-            dataclasses.replace(self.PARAMETERS, recharge_threshold_state_of_charge=1.5)
+    @pytest.mark.parametrize("deviation_in_watt", [1.5, float("nan")])
+    def test_a_charging_deviation_above_0_is_refused(self, deviation_in_watt: float) -> None:
+        """Catches a system that could charge past full, where bslib carries a flag from one pass into the next."""
+        with pytest.raises(ValueError, match=rf"charging_deviation_in_watt must be at most 0, got {deviation_in_watt!r}"):
+            dataclasses.replace(self.PARAMETERS, charging_deviation_in_watt=deviation_in_watt)
 
     @pytest.mark.base
     def test_a_dc_coupled_bslib_system_is_refused_when_the_battery_is_built(self) -> None:
@@ -275,17 +273,19 @@ class TestTheChargingLimits:
         assert stsv.values[battery.dc_battery_power_channel.global_index] == 0.0
 
     @pytest.mark.base
-    def test_the_battery_is_safe_to_iterate(self) -> None:
+    @pytest.mark.parametrize("system_id", ["SG1", "S2"])
+    @pytest.mark.parametrize("state_of_charge", [0.5, 0.995, 1.0])
+    def test_the_battery_is_safe_to_iterate(self, system_id: str, state_of_charge: float) -> None:
         """Catches limits that depend on an earlier pass of the step or on the set point of the pass.
 
         The iteration-safety test: save, run passes with other set points, restore and run with set point X; every
-        output must equal that of a fresh save followed by one pass with X. Both ``BatteryState`` and bslib's
-        internal ``_threshold`` flag are restored on ``i_restore_state``.
+        output must equal that of a fresh save followed by one pass with X. Near full, 4,000 W offered in an earlier
+        pass is more than the battery can take, so anything bslib remembers of having filled it shows here.
         """
 
         def outputs_after(earlier_set_points_in_watt: List[float]) -> List[float]:
-            battery, set_point, stsv = battery_with_set_point_input()
-            battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.5)
+            battery, set_point, stsv = battery_with_set_point_input(system_id=system_id)
+            battery.state = advanced_battery_bslib.BatteryState(state_of_charge=state_of_charge)
             battery.i_save_state()
             for set_point_in_watt in earlier_set_points_in_watt:
                 stsv.values[set_point.global_index] = set_point_in_watt
@@ -297,69 +297,6 @@ class TestTheChargingLimits:
             return list(stsv.values)
 
         assert outputs_after([4000.0, -3000.0, 50.0]) == outputs_after([])
-
-    @pytest.mark.base
-    def test_set_recharging_is_blocked_updates_bslib_threshold_flag(self) -> None:
-        """Catches an adapter setter that fails to write bslib's internal ``_threshold`` flag."""
-        battery = battery_with_set_point_input()[0]
-        assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
-        advanced_battery_bslib.BslibChargingParameters.set_recharging_is_blocked(battery.ac_coupled_battery_object, True)
-        assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is True
-        advanced_battery_bslib.BslibChargingParameters.set_recharging_is_blocked(battery.ac_coupled_battery_object, False)
-        assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
-
-    @pytest.mark.base
-    def test_restore_state_resets_bslib_hysteresis_flag_when_a_pass_triggers_it(self) -> None:
-        """Catches ``ACBatMod._threshold`` leaking from an earlier pass into the next pass of the same step.
-
-        With a positive stationary charging deviation (``_P_AC2BAT_DEV > 0``), an aggressive earlier pass can end with
-        ``soc > 1`` and set bslib's internal ``_threshold`` to ``True``. Calling ``i_restore_state`` must restore both
-        ``BatteryState.recharging_is_blocked`` and ``ACBatMod._threshold`` so the next pass matches a fresh save bit
-        for bit instead of being blocked above the recharge threshold.
-        """
-
-        def run_with_positive_deviation(earlier_set_points_in_watt: List[float]) -> Tuple[List[float], bool]:
-            battery, set_point, stsv = battery_with_set_point_input()
-            # Simulate a future bslib system with a positive stationary charging deviation that can push soc > 1.
-            battery.ac_coupled_battery_object._P_AC2BAT_DEV = 500.0  # pylint: disable=protected-access  # testing bslib internal flag
-            battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.995, recharging_is_blocked=False)
-            battery.i_save_state()
-            for set_point_in_watt in earlier_set_points_in_watt:
-                stsv.values[set_point.global_index] = set_point_in_watt
-                battery.i_restore_state()
-                battery.i_simulate(0, stsv, False)
-                assert battery.state.recharging_is_blocked is True
-                assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is True
-            stsv.values[set_point.global_index] = 500.0
-            battery.i_restore_state()
-            assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
-            battery.i_simulate(0, stsv, False)
-            return list(stsv.values), battery.state.recharging_is_blocked
-
-        outputs_after_trigger, blocked_after_trigger = run_with_positive_deviation([4000.0])
-        fresh_outputs, fresh_blocked = run_with_positive_deviation([])
-        assert outputs_after_trigger == fresh_outputs
-        assert blocked_after_trigger == fresh_blocked
-
-    @pytest.mark.base
-    def test_simulate_syncs_recharging_is_blocked_from_state_and_clears_at_threshold(self) -> None:
-        """Catches ``i_simulate`` ignoring ``BatteryState.recharging_is_blocked`` when called without ``i_restore_state``.
-
-        When ``recharging_is_blocked`` is ``True`` at ``soc = 0.99`` (above the 0.98 threshold), bslib blocks charging
-        and keeps the flag set; at ``soc = 0.98`` (at the threshold), bslib clears the flag on the step.
-        """
-        battery, set_point, stsv = battery_with_set_point_input()
-        battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.99, recharging_is_blocked=True)
-        stsv.values[set_point.global_index] = 1000.0
-        battery.i_simulate(0, stsv, False)
-        assert stsv.values[battery.maximum_charging_power_channel.global_index] == 0.0
-        assert stsv.values[battery.dc_battery_power_channel.global_index] == 0.0
-        assert battery.state.recharging_is_blocked is True
-
-        battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.98, recharging_is_blocked=True)
-        stsv.values[set_point.global_index] = 0.0
-        battery.i_simulate(1, stsv, False)
-        assert battery.state.recharging_is_blocked is False
 
 
 def battery_with_set_point_input(
@@ -816,12 +753,9 @@ class TestStandbyInTheKpis:
                 wrapped_components=[],
                 mode=1,
                 setup_function="test",
-                module_filename="test_advanced_battery_bslib",
                 execution_time_in_s=0.0,
                 results_monthly=None,
-                results_hourly=None,
                 results_cumulative=None,
-                results_daily=None,
                 run_record=run_record,
             )
             return KpiGenerator(
@@ -974,7 +908,7 @@ class TestTheDischargeStopsAtEmpty:
     @pytest.mark.base
     @pytest.mark.parametrize("system_id", ["SG1", "S2"])
     def test_hard_charging_near_full_never_exceeds_state_of_charge_one(self, system_id: str) -> None:
-        """Confirms bead 4g9.82 AC2: neither generic SG1 nor tested S2 can overcharge past soc = 1.0."""
+        """Catches a bslib system that charges past full, for the generic SG1 and the tested S2."""
         for start_soc in (0.99, 0.999, 1.0):
             battery, set_point, stsv = battery_with_set_point_input(system_id=system_id)
             battery.state = advanced_battery_bslib.BatteryState(state_of_charge=start_soc)

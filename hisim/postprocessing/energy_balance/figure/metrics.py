@@ -20,9 +20,9 @@ from typing import Any, Callable, ClassVar, Dict, FrozenSet, List, Mapping, Opti
 import yaml
 
 from hisim import loadtypes as lt
-from hisim.contracts.kpi_names import ComfortKpiNames
+from hisim.contracts.kpi_names import ComfortKpiNames, ElectricityRateKpiNames
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, DrawnNode, FlowKind, GraphBuilder, Role
-from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs
+from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs
 
 
 @dataclass(frozen=True)
@@ -310,8 +310,8 @@ class Metrics:
     GRID_KPIS: ClassVar[Tuple[Tuple[str, str], ...]] = (("Total energy from grid", "grid import"), ("Total energy to grid", "grid export"))
     #: The caption's rate KPIs, in %, each with its label.
     RATE_KPIS: ClassVar[Tuple[Tuple[str, str], ...]] = (
-        ("Self-consumption rate of electricity", "self-consumption"),
-        ("Self-sufficiency rate according to solar htw berlin", "self-sufficiency"),
+        (ElectricityRateKpiNames.SELF_CONSUMPTION_RATE, "self-consumption"),
+        (ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE, "self-sufficiency"),
     )
     #: Comfort KPIs read on a Building node (§7.1).
     MIN_INDOOR_TEMP_KPI: ClassVar[str] = ComfortKpiNames.MINIMUM_INDOOR_AIR_TEMPERATURE
@@ -454,21 +454,26 @@ class Metrics:
         """Return a hot-water tank's heat to the taps per person of the household over the run, in kWh, or None without either.
 
         The household counts with its size, not with the people at home on average: who is out draws hot water as well. The size is
-        the most people at home at once, so a run without a time at which all are at home counts too few. Example: 1,500 kWh in a
-        household of two, 1.3 of them at home on average, are 750 kWh each.
+        the most people at home in any step, so a run without a whole step with all at home counts too few. Example: 1,500 kWh
+        in a household of two, 1.3 of them at home on average, are 750 kWh each. A run without a household has no such value.
 
         Raises:
-            KeyError: If the report states occupants without ``maximum_occupants``, as one written before that value existed.
+            SankeyInputError: If the report states occupants without ``maximum_occupants``, as one written before that value
+                existed.
         """
         taps_kwh = -sum(
             f.value_kwh
             for f in node.flows_where(is_input=False, kind=FlowKind.BOUNDARY, carrier=lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT.value)
         )
-        occ_entries = inputs.states_of_role(lt.StatisticRole.OCCUPANTS.value)
-        persons = sum(float(e["maximum_occupants"] or 0.0) for _, _, e in occ_entries)
-        if taps_kwh <= 0.0 or persons <= 0.0:
+        if taps_kwh <= 0.0:
             return None
-        return taps_kwh / persons
+        persons = 0.0
+        for component, output, entry in inputs.states_of_role(lt.StatisticRole.OCCUPANTS.value):
+            maximum = entry.get("maximum_occupants")
+            if maximum is None:
+                raise SankeyInputError(f"the balance report states no maximum_occupants for {component}.{output}; calculate the run again")
+            persons += float(maximum)
+        return taps_kwh / persons if persons > 0.0 else None
 
     @staticmethod
     def equivalent_full_cycles(node: DrawnNode, inputs: SankeyInputs) -> Optional[float]:

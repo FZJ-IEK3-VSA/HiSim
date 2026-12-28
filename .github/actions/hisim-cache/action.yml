@@ -28,8 +28,9 @@ description: >
   the cache is dropped from the additions and from the merged entry. So a cache saved before the
   image shipped them keeps them, and the first merge in an image that ships them drops them.
   pylpg_work/ (calculation directories), unfinished installs, lpg/newly_computed/ (each process's
-  count of the LPG profiles it computed, which belongs to the run that wrote it), locks/ and
-  lpg/locks/ (the empty files that keep two processes from computing one entry twice) are never kept.
+  count of the LPG profiles it computed, which belongs to the run that wrote it) and locks/ (the empty
+  files that keep two processes from computing one entry twice; an older HiSim keeps them in lpg/locks/)
+  are never kept.
 
   A pull request from a fork only restores: it uploads and saves nothing.
 

@@ -15,6 +15,7 @@ realized configuration of the translated twins, which is what the run's realized
 
 import copy
 import dataclasses
+import math
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
@@ -35,7 +36,7 @@ from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.emitters import DesignDay, DesignDaySupply, EmitterDesignPoint, EmitterOrigin, EmitterRating, GeneratorReach, HouseDesignCondition, RealizedDesignDay
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.kpis import HeatingAdequacySources, KpiField
-from hisim.renovisor.request import Request
+from hisim.renovisor.request import Heating, Request
 from hisim.renovisor.result import ResultBuilder
 from hisim.renovisor.roles import ComposedRoleTable, WriteRole
 from hisim.renovisor.translate import Targets, TranslatedSystem, Translator
@@ -166,6 +167,36 @@ class TestHouseDesignCondition:
             )
             assert condition.heating_load_in_watt == pytest.approx(curve.building_heating_load_in_watt)
             assert condition.room_set_temperature_in_celsius == curve.set_heating_temperature_for_building_in_celsius
+
+    def test_a_stated_output_names_the_shortfall_it_leaves(self) -> None:
+        """A boiler needs the load, a heat pump also its margin for defrosting; whatever covers both has no sentence."""
+        house = HouseDesignCondition(heating_load_in_watt=11439.0, room_set_temperature_in_celsius=21.0)
+
+        below = house.shortfall_note(11000.0, defrost_margin=1.1)
+        while_defrosting = house.shortfall_note(12000.0, defrost_margin=1.1)
+
+        assert below is not None and "below the house's heating load of 11439 W" in below
+        assert while_defrosting is not None and "but not the 10% more that defrosting takes" in while_defrosting
+        assert house.shortfall_note(13000.0, defrost_margin=1.1) is None
+        assert house.shortfall_note(12000.0, defrost_margin=1.0) is None
+
+    @pytest.mark.parametrize(("output_in_watt", "defrost_margin"), [(math.nan, 1.1), (0.0, 1.1), (12000.0, math.nan), (12000.0, 0.9), (12000.0, math.inf)])
+    def test_an_impossible_output_or_margin_is_refused(self, output_in_watt: float, defrost_margin: float) -> None:
+        """Catches a number that is none passing as an output that covers the house."""
+        house = HouseDesignCondition(heating_load_in_watt=11439.0, room_set_temperature_in_celsius=21.0)
+
+        with pytest.raises(ValueError, match="A rated output lies above 0 W"):
+            house.shortfall_note(output_in_watt, defrost_margin=defrost_margin)
+
+    @pytest.mark.parametrize(("w35", "w55", "margin"), [(None, None, 1.1039), (6.0, 4.5, 1.1188)])
+    def test_the_defrost_margin_is_the_one_hisim_sizes_with(self, w35: Optional[float], w55: Optional[float], margin: float) -> None:
+        """At -3 °C and 45 °C water, for the pooled machine and for one with stated SCOPs."""
+        house = HouseDesignCondition(heating_load_in_watt=11439.0, room_set_temperature_in_celsius=21.0)
+        heating = Heating(type_of_system=HeatGenerator.AIR_SOURCE_HEAT_PUMP, heatpump_scop_en14825_w35=w35, heatpump_scop_en14825_w55=w55)
+
+        assert house.heat_pump_defrost_margin(
+            heating, design_temperature_in_celsius=-3.0, flow_temperature_in_celsius=45.0
+        ) == pytest.approx(margin, abs=1e-4)
 
 
 def _building_config(system: TranslatedSystem) -> Dict[str, Any]:

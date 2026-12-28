@@ -6,7 +6,7 @@ realized record states for a TABULA building, and which KPIs an explicit buildin
 """
 
 import hashlib
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
@@ -17,10 +17,12 @@ from hisim import loadtypes as lt
 from hisim.components.building import Building, BuildingConfig, UnclearRoofError
 from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
+from hisim.components.building.thermal_mass import ZoneSurfaceHeatCapacity, derive_iso_13790_thermal_mass
 from hisim.config import ComponentID, ConfigBase
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system, run_energy_system
 from hisim.energy_system.record import ConfigBlockWriter
+from hisim.simulationparameters import SimulationParameters
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 #: The minimal mockup, whose building the reader tests replace by an explicit one.
@@ -189,6 +191,31 @@ class TestAHandWrittenDescription:
         config.sky_temperature_difference_in_kelvin = 22.0
 
         assert config.model_parameters().sky_radiation_loss_in_watt == pytest.approx(2 * 1.98 * 40.5)
+
+    def test_the_building_cools_down_with_a_thermal_mass_derived_from_its_surfaces(self) -> None:
+        """100 m² with 50000 J/(m²K), 100 m² with 100000 J/(m²K) and 50 m² of windows are C_m = 15 MJ/K, A_m = 180 m², A_tot = 250 m².
+
+        H_op = 15 + 30 + 25 = 70, H_w = 20 + 3 = 23, H_ve = 51, H_ms = 9.1 · 180 = 1638, H_is = 3.45 · 250 = 862.5 and
+        H_em = 1 / (1/70 - 1/1638) = 73.125 W/K. Without gains and heating the mass loses heat to 0 °C outside through
+        1 / (1/(1 / (1/51 + 1/862.5) + 23) + 1/1638) + 73.125 = 141.316 W/K, half of which is 70.658 W/K. C_m / 3600 s is
+        4166.667 W/K, so 20 °C become 20 · (4166.667 - 70.658) / (4166.667 + 70.658) = 19.33300 °C in one hour.
+        """
+        surfaces = (ZoneSurfaceHeatCapacity(100.0, 50_000.0), ZoneSurfaceHeatCapacity(100.0, 100_000.0), ZoneSurfaceHeatCapacity(50.0, 0.0))
+        description = replace(_hand_written(), **asdict(derive_iso_13790_thermal_mass(surfaces)))
+        config = _explicit(description)
+        config.sky_temperature_difference_in_kelvin = 0.0
+        building = Building(my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600), config=config)
+
+        assert building.get_conductances() == pytest.approx((23.0, 1638.0, 70.0, 73.125, 862.5, 51.0))
+        mass_temperature_after_the_hour_in_celsius = building.calc_crank_nicolson(
+            internal_heat_gains_in_watt=0.0,
+            solar_heat_gains_in_watt=0.0,
+            outside_temperature_in_celsius=0.0,
+            thermal_mass_temperature_prev_in_celsius=20.0,
+            thermal_power_delivered_in_watt=0.0,
+            ventilation_conductance_in_watt_per_kelvin=51.0,
+        )[5]
+        assert mass_temperature_after_the_hour_in_celsius == pytest.approx(19.33300, abs=1e-5)
 
     def test_every_value_names_the_description_as_its_origin(self) -> None:
         """Origin ``description``, the description's b, not from a row; the door's and the surfaces' report lines say the same."""

@@ -18,8 +18,9 @@ from hisim import hydronics
 from hisim.components.more_advanced_heat_pump.carnot_cop import HeatSourceType
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.part_load import PartLoadRule
 from hisim.subcomponents.priority import HotWaterPriorityLimit, HotWaterPriorityTimer
 from tests.part_load_rigs import AllInputsRig, Parameters
@@ -276,8 +277,9 @@ class HotWaterStep:
 
     @staticmethod
     def outputs(position: PositionHotWaterStorageInSystemSetup, **values: float) -> Dict[str, float]:
-        """Every output of one hot-water step with the inputs above, overridden by field name."""
-        return SingleStep.step(SingleStep.heat_pump(position), {**HotWaterStep.HOT_WATER, **values})
+        """Every output of one hot-water step with the inputs above, overridden by field name, after a day of hot water."""
+        heat_pump = SingleStep.after_running(SingleStep.heat_pump(position), 2)
+        return SingleStep.step(heat_pump, {**HotWaterStep.HOT_WATER, **values})
 
 
 @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))

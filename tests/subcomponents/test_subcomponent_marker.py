@@ -152,7 +152,6 @@ def test_the_subcomponent_classes_are_found() -> None:
             "EmitterDesign",
             "ScopCalibration",
             "DiverterValve",
-            "DualCircuitHotWater",
             "HotWaterPriorityLimit",
             "FlatPlateCollectorCurve",
         }

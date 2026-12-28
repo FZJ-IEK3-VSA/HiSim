@@ -469,6 +469,17 @@ class ElementOrigin:
     adjustment_factor_from_tabula_row: bool
 
 
+@dataclass(frozen=True)
+class ElementOrigins:
+    """Where the values of the five envelope elements of a building came from, one :class:`ElementOrigin` for each."""
+
+    floor: ElementOrigin
+    wall: ElementOrigin
+    roof: ElementOrigin
+    window: ElementOrigin
+    door: ElementOrigin
+
+
 @checking_written_values
 @dataclass_json(undefined=Undefined.RAISE)
 @dataclass(frozen=True)

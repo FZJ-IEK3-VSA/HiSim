@@ -278,11 +278,12 @@ contract reads a changed or missing figure as new modules. A plan that keeps an 
 building states them.
 Example: the building has 3 kWp in bad condition; a plan with 3 kWp in good condition, or with no condition, buys 3 kWp.
 
-Every stage of a plan is compared with the building, not with the stage before it. So two plans are priced too low:
-modules bought in one stage and exchanged for others on the same face in a later one cost only what their power adds,
-and an array of the building that one stage takes down and a later one states again costs nothing. The same holds for
-every device a later stage exchanges for one of the same kind, such as an air-source heat pump for a ground-source one
-(bead hisim-pv-stage-against-stage-7c1e).
+The translation compares every stage with the building. `python -m hisim.economics staged` also compares it with the stage
+before, by the same rules. Modules bought in one stage and exchanged for others on the same face in a later one are paid
+both times, and an array of the building that one stage takes down and a later one states again is bought new. The same
+holds for the heat generator and the battery: a ground-source heat pump after an air-source one, or a battery of 5 kWh whose
+power changes, is paid in full. A battery that gains capacity and keeps at least its power pays for the added capacity.
+A heat generator of the same type in another size is no exchange: more power pays for what is added, less costs nothing.
 
 The measure's `cost` block, in euro per kWp, prices every array that is bought; without one the cost database does. A
 reader's quote is for the whole measure, whatever number of arrays it buys. An extension by less than 200 W, about half
@@ -422,7 +423,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   `approximated` since the machine is rated at the design temperature, not at -10 °C; the SCOPs
   calibrate the Carnot-efficiency COP law;
   `storage_volume_in_liter` pins the buffer; `electric_backup_heater: false` removes the heat pump's rod.
-  An output below the heating load runs and its line says so, the building's and a plan's. What a generator of
+  An output below the heating load runs and its line says so, the building's and a plan's; so does a heat pump's that
+  covers the load but not the margin for defrosting HiSim's own sizing adds. What a generator of
   the stated kind does not take is listed with a condition in `not_implemented_yet.yaml`, and a plan does not
   write it to the house. A rating stated as null is `defaulted` with the value the run uses (the size the
   generator's sizing law gives, the output a rating beside it pinned, the SCOP of the pooled law, or `none` where
@@ -435,7 +437,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):
   T_dd (`design_day_supply_temperature_in_celsius`) against the generator's reachable supply
   (`maximal_supply_temperature_in_celsius`), which is the heat pump's resolved
-  `maximal_space_heating_supply_temperature_in_celsius` (75 °C by default for a new or unstated R290 unit;
+  `maximal_space_heating_supply_temperature_in_celsius` (75 °C by default for a planned unit
+  and for an existing one without an `installation_year`;
   for an existing heat pump whose `installation_year` is stated, the translator infers `refrigerant` —
   `R410A` → 55 °C before 2019, `R32` → 60 °C for 2019–2022, `R290` → 75 °C from 2023 on — and the resolved
   limit follows it) or the boiler's
@@ -632,8 +635,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   unit is simulated with its size there. The stated efficiency counts for the stated capacity and is lower at more power. The points are reported `approximated`. So are they when
   another point than the one nearest 35 °C has an efficiency above that of a loss-free refrigerant cycle (19.2 at 20 °C, 14.4 at
   25 °C), which is lowered to it. No request states the smallest power at which the unit runs without stopping. It is the share that is
-  typical of 32 split units of 8 makers for the unit's size, for example 26 % for 3.5 kW and 23 % from 7.1 kW on, and so is the
-  efficiency at that power. A multi-split or VRF system counts as one outdoor unit. A unit without
+  typical of 32 split units of 8 makers for the unit's size, for example 26 % for 3.5 kW and 23 % from 7.1 kW on. The efficiency at that
+  power is the stated one at full power times a ratio typical of the size, which 5 to 6 of these makers state: 1.19 for 3.5 kW. A multi-split or
+  VRF system counts as one outdoor unit with the same shares, although none is among the 32. A unit without
   cooling points, also one that states heating points, is sized for its house and reported `defaulted`: the cooling the
   house needs at its set point on all but the three days of the weather year with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0 or
   7.1 kW, above that to the next 0.5 kW up to 50 kW, with the efficiency at 35 °C that is typical of the size, for example 3.7 for 3.5 kW. Example: a Dutch terraced house of 110 m2 as
@@ -688,12 +692,17 @@ copies. The staged command reads one key of the report, `economics_stage`: a pla
 
 ```json
 "economics_stage": {
-  "schema_version": 2,
+  "schema_version": 3,
   "measures": ["heating_system"],
   "subjects": {"HeatPump": "heating_system", "GenericBoiler": null},
   "unpriced_subjects": [], "costless_subjects": [], "subject_notes": {},
   "replaces_subjects": {"HeatPump": ["GenericBoiler"]},
   "energy_effect_not_simulated": [],
+  "devices": {
+    "heating-HeatPump": {"kind": "heat_generator", "type_of_system": "air_source_heat_pump"},
+    "battery-battery-Battery": {"kind": "battery", "capacity_in_kwh": 5.0, "power_in_watt": 2500.0},
+    "pv-azimuth_180_tilt_30-PVSystem": {"kind": "pv_array", "face": {"azimuth_in_degree": 180, "tilt_in_degree": 30, "power_in_watt": 3000}}
+  },
   "catalogue": {
     "measure_ids": ["external_insulation", "...", "heating_system", "..."],
     "costless_measure_ids": ["temperature_setpoints"],
@@ -705,13 +714,13 @@ copies. The staged command reads one key of the report, `economics_stage`: a pla
 
 `measures` are the measures the translation acted on (`used` or `approximated`), in catalogue
 order; the five subject keys repeat the report's own; `energy_effect_not_simulated` repeats the
-report's list of the measures whose energy effect HiSim does not simulate (version 2 of the record;
-each is one of `measures`); `catalogue` holds the tables a quote is
+report's list of the measures whose energy effect HiSim does not simulate (each is one of `measures`);
+`devices` says which device the heat generator, the battery and every solar array is (the type the request names, the rated
+capacity and power, the face record as sent), by which a later stage's device is told from the one before; `catalogue` holds the tables a quote is
 checked against (every measure id, the measures that cost nothing, and per measure the rule naming
 the subject a quote prices; `"may_buy_several": true` in the rule of `photovoltaic_system` says that one stage
-may buy several arrays, of which the first by name carries the quote). A report written by an image from before the record existed has no
-`economics_stage`, and one with a version-1 record lacks the list; both are refused, translate that
-stage again.
+may buy several arrays, of which the first by name carries the quote). A report without `economics_stage`, or with a record of an
+older version, is refused; translate that stage again.
 
 Its `--parameters` file is the document's own `parameters` block, so a reader can feed a
 document's assumptions back in unchanged:
@@ -896,12 +905,16 @@ payback year means that world does not stay repaid within the horizon.
 
 `totals.levelized_cost_of_heat_in_euro_per_kwh` counts heat costs only (schema version 15,
 renovisorissues #107, owner decisions of 2026-11-13, 2026-11-25 D1–D3 and 2026-12-26 Option B): the
-port-declared heat subjects' own cash flows, heating fuels, and each year's proportional share
+port-declared heat subjects' own cash flows, heating fuels, and the proportional share
 `heating_kWh / total_electricity_kWh` of the net electricity bill (after PV self-consumption) and
-electricity standing charge, annualized and divided by annual delivered heat. Appliance electricity,
+electricity standing charge, annualized and divided by the annual heat. A device that also cools or
+produces electricity counts with the share of heat in its useful output, and each cash flow with the
+shares of the stage that booked it. Appliance electricity,
 EV charging, PV, batteries, feed-in revenue and the building envelope are excluded, so adding PV
-visibly lowers heat-pump LCOH while leaving gas-boiler LCOH unchanged. It is `null` when delivered
-heat is zero, port attribution is unavailable or incomplete, or an unpriced heat subject is bought.
+visibly lowers heat-pump LCOH while leaving gas-boiler LCOH unchanged. It is `null` when no
+heat is delivered, the run has no port record, nothing in the house makes heat, or an unpriced heat
+subject is bought. When a meter read another amount of energy than the components declare on their
+ports, the shares cannot be known and the cost run fails instead.
 The rule is written out in `roadmap/cost_spec.md`, §3.7.
 
 `plan.totals.investment_year0_in_euro` is the same money as its split: in each of `min`, `best` and
@@ -1009,7 +1022,8 @@ to write a document with a band that has no list.
 `plan_start_year` (a calendar year, 1900–2100) is the year the plan starts in, the reader's own
 "now". Every `annual[].calendar_year` of the result is `plan_start_year + year`, and `null` when
 the block states none: the document never dates a plan from its weather. `weather_year` is the year
-of the weather the stages were simulated with (`simulation_year` up to schema version 4). Version 5
+of the weather the stages were simulated with, `null` when their `economic_inputs.json` states none
+(`simulation_year` up to schema version 4). Version 5
 of the document (renovisorissues #57) makes three changes: `simulation_year` is renamed
 `weather_year` (the old key is refused), `plan_start_year` is a required key of the block (`null`
 when unstated), and `annual[].calendar_year` counts from it alone. A block that states no
@@ -1017,7 +1031,8 @@ when unstated), and `annual[].calendar_year` counts from it alone. A block that 
 one is stated, and clamped to the earliest year the country's device data covers; `origins` then
 says `"price_basis_year": "plan_start_year"`.
 The plan's year 0 is `plan_start_year`, else the price basis year: the house's own equipment is aged
-at it, and what a stage buys counts as installed in year 0 + the stage's `from_year`.
+at it, and what a stage buys counts as installed in year 0 + the stage's `from_year`. What a stage
+replaces has the age it has in the year it is replaced, counted from its last renewal.
 
 A stage is paid for in its `from_year` and saves energy from the year after, for every `from_year`: a
 stage of year 0 saves from year 1, one of year 4 from year 5. Until then the energy bill, the running
@@ -1057,7 +1072,7 @@ evaluation (`lifecycle_costs.json`) or, for a stage directory that holds only th
 mapping report, from the `country` and `price_basis_year` keys `economic_inputs.json` carries — so
 a value here is only checked against theirs and is refused when it differs; stages that state
 neither anywhere over a file that states neither is a refusal too, never a silently substituted
-`"DE"` and never a basis year re-derived from the weather year (a stated `plan_start_year` then
+`"DE"` and never a basis year re-derived from the simulation year (a stated `plan_start_year` then
 anchors the basis year, clamped to the device data). What the file does not name stays what the stages were priced
 under. A `--perspective` flag must agree with a `perspective_id` in the file. The subsidy
 catalogue needs no flag: `--subsidy-catalog` wins where it is given, and otherwise the shipped

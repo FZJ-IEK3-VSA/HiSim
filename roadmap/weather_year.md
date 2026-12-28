@@ -35,12 +35,16 @@ Nothing reads the data year. Sun position (`produce_weather_series`: pvlib `get_
    - `get_unique_key` gets `###weather=W` **only when set**.
    - `ParameterNormalisation.normalise` and `ParameterFileWriter` write `weather_year` only when set, and `ParameterFileName` gets a `_weatherW` suffix only when set.
    - `WeatherSeriesInputs` gets `weather_year: Optional[int]`.
-   - The LPG, car and solar-thermal caches key on W when set.
+   - Everything computed from the weather keys on W when set. The household (LPG) and car profiles do not: they read no
+     weather of HiSim, so the same profiles serve every weather year. (Until 2026-12-28 this said that they key on W too.)
    - Unset keys and records stay byte-identical.
 6. **Economics (PR D):**
    - `EvaluationInputs.weather_year: Optional[int]` is serialized in economic_inputs.json (read with `.get`), filled with the weather's effective year: W if set; otherwise the file's single declared year; otherwise None.
-   - The staged document echoes it when the stages carry it, else `simulation_year` as today (no change while unset).
-   - The staged "same year across stages" check also covers weather_year.
+   - The staged document echoes it, `null` when the stages do not know it. (Until 2026-12-28 this said: else `simulation_year`. That
+     published a calendar year as a weather year.)
+   - The staged "same year across stages" check also covers weather_year. Stages that all have no known year pass; a known year beside
+     an unknown one is refused.
+   - The weather notes its years when it is prepared; the economics ask it (`Component.get_weather_years`) and open no file.
 7. **RenoVisor (PR E):** `renovisor/simulation.py` `SimulationSetup.YEAR` splits into `CALENDAR_YEAR = 2019` and `WEATHER_YEAR = 2019`. The numbers are identical; the records gain a `weather_year` line. There is no request key. Later we ask RenoVisor whether they want a calendar year (e.g. = plan_start_year) and a weather choice (typical / extreme / 2045).
 8. **Order:** A and B now; C after hisim-midyear-windows-9g2.4 (reuse its "resolve a date against the delivered frame" helper and its reader anchor tests; 9g2.4's leap refusal stays for the unset case only); then D and E.
 

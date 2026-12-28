@@ -522,11 +522,12 @@ class StateStatistics:
 
     @staticmethod
     def occupants(people_at_home: np.ndarray) -> Dict[str, Any]:
-        """Return the mean number of people at home over the run, and the most at home at once.
+        """Return the mean number of people at home over the run, and the most in any step.
 
-        The mean is lower than the size of the household, because people go out. The most at once is its size in every run in
-        which all of them are at home together for a whole step once, such as a night; a step's number is the mean of its
-        minutes, rounded down. Example: two people who both go to work have a mean of 1.3 and a maximum of 2.
+        A step's number is the mean of its minutes, rounded down. The mean over the run is lower than the size of the
+        household, because people go out. The largest step's number is that size in every run in which all of them are at home
+        together for a whole step once, such as a night. Example: two people who both go to work have a mean of 1.3 and a
+        maximum of 2; if they only meet for half an hour of an hourly step, that step counts 1.
 
         Args:
             people_at_home: The number of people at home per step, whole numbers.

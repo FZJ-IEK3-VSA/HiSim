@@ -648,29 +648,31 @@ class TestSerializationRoundtrip:
 
     def test_roundtrip_preserves_and_annualizes_port_energies_onto_the_result(self, tmp_path):
         """Port energies survive `economic_inputs.json` and reach `LifecycleCostResult.annual_port_energies`."""
-        from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
+        from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy, LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
         from hisim.economics.serialization import read_inputs, write_inputs
         from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 
         inputs = self._inputs()
         inputs.port_energies = PortEnergies(
             ports=(
-                PortEnergy("Battery", "Charge", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, None, "ElectricityMeter", PeerKind.METER, 400.0),
+                PortEnergy("Battery", "Charge", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, None, "ElectricityMeter", PeerKind.METER, 400.0, None, 5e-7),
                 PortEnergy("Battery", "Discharge", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, None, "ElectricityMeter", PeerKind.METER, 340.0),
             ),
+            loop_tags=(LoopTag("Boiler", "space_heating", EnergyBalanceCarrier.SPACE_HEATING_HEAT, supplies=True),),
             meters=(MeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, "FromGrid", "ToGrid", 2500.0, 100.0, agrees=True),),
         )
         write_inputs(inputs, str(tmp_path))
         reloaded = read_inputs(str(tmp_path))
         assert reloaded.port_energies == inputs.port_energies
-        parameters = EconomicParameters(price_basis_year=2024)
-        perspective = Perspective(id="gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none())
-        result = EconomicEvaluator(CostDatabase(), parameters).evaluate(reloaded, perspective)
-        assert result.annual_port_energies is not None
-        assert result.annual_port_energies.ports[0].energy_of_simulated_period_in_kwh == pytest.approx(800.0)
-        assert result.annual_port_energies.ports[1].energy_of_simulated_period_in_kwh == pytest.approx(680.0)
-        assert result.annual_port_energies.meters[0].import_of_simulated_period_in_kwh == pytest.approx(5000.0)
-        assert result.annual_port_energies.meters[0].export_of_simulated_period_in_kwh == pytest.approx(200.0)
+        perspective = Perspective(
+            id="gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none()
+        )
+        result = EconomicEvaluator(CostDatabase(), EconomicParameters(price_basis_year=2024)).evaluate(reloaded, perspective)
+        # Half a year was simulated, so every energy doubles; the loop tag states none and stays.
+        charge = AnnualPortEnergy("Battery", "Charge", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 800.0)
+        discharge = AnnualPortEnergy("Battery", "Discharge", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 680.0)
+        meters = (AnnualMeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, 5000.0, 200.0),)
+        assert result.annual_port_energies == AnnualPortEnergies((charge, discharge), inputs.port_energies.loop_tags, meters)
 
     def test_an_extract_with_legacy_attribution_key_still_reads(self):
         """An older archive carrying the retired attribution key still loads with `port_energies=None`."""
@@ -716,27 +718,26 @@ class TestSerializationRoundtrip:
     def test_result_roundtrip_preserves_the_additive_result_fields(self, tmp_path):
         """The result fields the report reads survive `lifecycle_costs.json` unchanged.
 
-        One assertion per group added on the result side — the energy attribution, the anyway
+        One assertion per group added on the result side — the port energies per year, the anyway
         share with its basis, the levy verdict and the resolved assumptions — because each of them
         is read by exactly one section of the report and a lost one is invisible everywhere else.
         """
         from dataclasses import replace
 
-        from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
+        from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy
         from hisim.economics.exports import write_cash_flow_timeline, write_lifecycle_costs_json
         from hisim.economics.result_records import EmbodiedCo2Basis
         from hisim.economics.results import AnywayBasisKinds, AnywayCredit, EconomicAssumptions, EvaluationMatrix, ModernizationLevySummary, RateOrigin, ResolvedRate
         from hisim.economics.serialization import read_results
         from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 
-        parameters = EconomicParameters(price_basis_year=2024)
         perspective = Perspective(
             id="gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none()
         )
-        result = EconomicEvaluator(CostDatabase(), parameters).evaluate(self._inputs(), perspective)
-        expected_ports = PortEnergies(
-            ports=(PortEnergy("PVSystem", "Out", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, None, "ElectricityMeter", PeerKind.METER, 4200.0),),
-            meters=(MeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, "FromGrid", "ToGrid", 2000.0, 1000.0, agrees=True),),
+        result = EconomicEvaluator(CostDatabase(), EconomicParameters(price_basis_year=2024)).evaluate(self._inputs(), perspective)
+        expected_ports = AnnualPortEnergies(
+            ports=(AnnualPortEnergy("PVSystem", "Out", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 4200.0),),
+            meters=(AnnualMeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, 2000.0, 1000.0),),
         )
         result.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh = {"ELECTRICITY": 0.38}
         result.lifecycle_co2_result.embodied_basis_by_subject = {

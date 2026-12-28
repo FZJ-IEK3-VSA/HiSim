@@ -173,7 +173,8 @@ class CarBattery(PhysicsComponent):
             e_bat_custom=self.e_bat_custom,
         )
         #: The capacity the state of charge is a share of, in Wh: bslib's own, since a named system such as S2 (8.99 kWh)
-        #: has one whatever the configuration says.
+        #: has one whatever the configuration says. ``of_battery`` also refuses a system whose bslib model would keep a state
+        #: of its own between passes.
         self.capacity_in_watt_hour = BslibChargingParameters.of_battery(self.bat, system_id=self.system_id).capacity_in_watt_hour
 
         # Define component inputs

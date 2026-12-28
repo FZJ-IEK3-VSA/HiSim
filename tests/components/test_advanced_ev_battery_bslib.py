@@ -166,6 +166,33 @@ class OneStep:
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("state_of_charge", [0.5, 0.999, 1.0])
+def test_a_pass_does_not_depend_on_the_earlier_passes_of_its_step(state_of_charge: float) -> None:
+    """Catches anything the car battery or its bslib model remembers from an earlier pass, such as having been filled."""
+
+    def outputs_after(earlier_commands_in_watt: List[float]) -> Dict[str, float]:
+        step = OneStep(seconds_per_timestep=60)
+        step.battery.state = EVBatteryState(soc=state_of_charge)
+        step.battery.i_save_state()
+        for command_in_watt in earlier_commands_in_watt:
+            step.battery.i_restore_state()
+            step.run(command_in_watt)
+        step.battery.i_restore_state()
+        return step.run(1200.0)
+
+    assert outputs_after([11000.0, -3000.0]) == outputs_after([])
+
+
+@pytest.mark.base
+def test_a_bslib_system_the_adapter_refuses_is_refused_when_the_car_battery_is_built() -> None:
+    """Catches a car battery that takes its bslib system past the checks of the house battery's adapter."""
+    config = CarBatteryConfig.preset_standard("CarBattery")
+    config.system_id = "S3"
+    with pytest.raises(ValueError, match="The bslib system 'S3' cannot be simulated as an AC-coupled battery"):
+        CarBattery(my_simulation_parameters=SimulationParameters.one_day_only(2021, 900), config=config)
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("location", list(lt.InstallationLocation))
 def test_the_car_battery_charges_from_the_meter_and_discharges_into_its_car_past_every_meter(
     location: lt.InstallationLocation,

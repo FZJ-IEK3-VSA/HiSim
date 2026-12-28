@@ -8,13 +8,18 @@ from typing import Any, ClassVar, Dict, FrozenSet, Iterator, Optional, Tuple
 
 import pytest
 
+from hisim.config.base import AddressStep
+from hisim.energy_system.assemblies.addresses import member_units
+from hisim.energy_system.assemblies.parameters import select
 from hisim.energy_system.assemblies.reader import AssemblyReader
+from hisim.energy_system.assemblies.resolver import ResolvedAssembly
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
-from hisim.energy_system.imports_model import ValuePlaceholder
+from hisim.energy_system.imports_model import DerivedPlaceholder, ValuePlaceholder
 from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.rules.assemblies import LibraryChecker
+from hisim.energy_system.source_lines import LineIndex
 from tests.assemblies.helpers import EMPTY_CONTRACT, Library, Mocks, Real, expand_text, site
 
 KeyPath = Tuple[Any, ...]
@@ -156,14 +161,38 @@ def test_a_placeholder_is_read_where_it_is_replaced_and_refused_at_every_other_p
 
 
 @pytest.mark.assemblies
-@pytest.mark.parametrize("path", [("components", "Boiler", "config", "a"), ("components", "Tank", "constructor", "build", "a")])
+@pytest.mark.parametrize(
+    ("placeholder", "expected"),
+    [({"$derived": name.value}, {"instance_index": 2, "instance_key": "AUTO"}[name.value]) for name in DerivedPlaceholder]
+    + [({"$param": "power"}, 1), ({"$param": "mode"}, "x")],
+    ids=str,
+)
+def test_an_accepted_placeholder_becomes_its_value_at_every_place(placeholder: Dict[str, str], expected: Any) -> None:
+    """Catches a place that is read and not replaced, a derived name without a value, or the key ``AUTO`` taken for "not stated"."""
+    document = RawDocument.parse_text(Files.ASSEMBLY, "file")
+    for path in sorted(Files.VALUES | ({Files.PRESET} if placeholder == {"$param": "mode"} else set()), key=str):
+        model = AssemblyReader.build(Files.with_value(document, path, placeholder), "file")
+        assembly = ResolvedAssembly("test/places", Path("file"), "", model, LineIndex.empty("file"))
+        step = AddressStep("import_key", "AUTO")
+        units, refused = member_units(assembly, select(model, "file", {}, "import"), step, assembly.lines.location(), instance_index=2)
+        assert not refused
+        block: Any = {unit.entry.name: unit.entry for unit in units}[path[path.index("components") + 1]].model_dump()
+        *keys, last = path[path.index("components") + 2:]
+        block = block | {"constructor": {"build": (block["constructor"] or {}).get("arguments")}}
+        for key in keys:
+            block = block[key]
+        assert block[last] == expected, path
+
+
+@pytest.mark.assemblies
 @pytest.mark.parametrize(
     "value",
     [{"$derived": "instance_idx"}, {"$derived": 1}, {"$derived": "instance_index", "extra": 1}, {"$param": 1}, {"$param": "power", "extra": 1}],
     ids=["unknown-name", "number", "second-key", "param-number", "param-second-key"],
 )
-def test_an_unknown_or_malformed_placeholder_is_refused_where_it_stands(path: KeyPath, value: Dict[str, Any]) -> None:
+def test_an_unknown_or_malformed_placeholder_is_refused_where_it_stands(value: Dict[str, Any]) -> None:
     """Catches a name outside the list, a name that is no text or a second key being kept as a value."""
+    path = ("components", "Boiler", "config", "a")
     refusal = Files.refusal(Files.ASSEMBLY, path, value)
     assert refusal is not None
     assert (refusal.error_id, refusal.location) == (EnergySystemErrorId.ASSEMBLY_SHAPE, ".".join(("file",) + path))
@@ -182,22 +211,36 @@ def test_every_placeholder_of_a_tree_is_found_with_its_path_and_the_tree_is_repl
     values: Dict[str, Dict[str, Any]] = {"$derived": {"index": 2}, "$param": {"index": "p"}}
     assert ValuePlaceholder.substitute(tree, values) == {"a": 2, "b": [1, ("p",)], "c": {"d": "index"}}
     assert tree == before
-    malformed = {"$derived": 1, "e": {"$param": "index"}}
+    malformed = {"e": {"$param": "index"}, "$derived": 1, "$param": "index"}
     assert list(ValuePlaceholder.walk(malformed)) == [ValuePlaceholder("$derived", None), ValuePlaceholder("$param", "index", ("e",))]
+    for unknown in (malformed, {"$param": "other"}, {"$fact": "index"}):
+        with pytest.raises(ValueError, match="No value is known"):
+            ValuePlaceholder.substitute(unknown, {"$param": {"index": 1, "None": 1}, "$derived": {"index": 1, "None": 1}})
 
 
 @pytest.mark.assemblies
-@pytest.mark.parametrize(("field", "problems"), [("installation_year", 0), ("efficiency", 0), ("power_in_watt", 1)])
-def test_the_library_check_refuses_the_instance_index_on_a_field_in_a_physical_unit(
-    tmp_path: Path, field: str, problems: int
+@pytest.mark.parametrize(
+    ("member", "refused_place"),
+    [
+        (f"{{class: {Mocks.CLASSES}.MockBoiler, config: {{installation_year: {{$derived: instance_index}}}}}}", None),
+        (f"{{class: {Mocks.CLASSES}.MockOccupancy, config: {{residents: {{$derived: instance_index}}}}}}", "config.residents"),
+        (f"{{class: {Mocks.CLASSES}.MockBoiler, config: {{efficiency: {{$derived: instance_index}}}}}}", "config.efficiency"),
+        (f"{{class: {Mocks.CLASSES}.MockBoiler, config: {{power_in_watt: {{$derived: instance_index}}}}}}", "config.power_in_watt"),
+        (f"{{class: {Mocks.CLASSES}.MockBoiler, config: {{installation_year: {{a: {{$derived: instance_index}}}}}}}}", "config.installation_year.a"),
+        ("{class: hisim.components.csvloader.CSVLoader, constructor: {for_csv_file: {column: {$derived: instance_index}}}}", None),
+        ("{class: hisim.components.csvloader.CSVLoader, constructor: {for_csv_file: {multiplier: {$derived: instance_index}}}}", "constructor.multiplier"),
+    ],
+    ids=["whole-number", "whole-number-with-unit", "share", "power", "inside-a-field", "whole-number-argument", "decimal-argument"],
+)
+def test_the_library_check_lets_the_instance_index_feed_only_a_whole_number_without_a_unit(
+    tmp_path: Path, member: str, refused_place: Optional[str]
 ) -> None:
-    """Catches the position of an instance being taken for a power in watt, or refused on a field that is a plain number."""
+    """Catches the position of an instance being taken for a power or a share, or refused where a plain whole number stands."""
     library = Library(tmp_path)
-    member = f"Boiler: {{class: {Mocks.CLASSES}.MockBoiler, preset: condensing, config: {{{field}: {{$derived: instance_index}}}}}}"
-    library.add("test/unit", f"schema_version: 6\nkind: assembly\nname: test/unit\ncomponents:\n  {member}\n{EMPTY_CONTRACT}")
+    library.add("test/unit", f"schema_version: 6\nkind: assembly\nname: test/unit\ncomponents:\n  Member: {member}\n{EMPTY_CONTRACT}")
     found = LibraryChecker(library.resolver().resolve("test/unit", "test")).check()
-    assert len(found) == problems
-    assert all(EnergySystemErrorId.PARAMETER_UNIT_MISMATCH.value in problem and field in problem for problem in found)
+    assert len(found) == (0 if refused_place is None else 1)
+    assert all(EnergySystemErrorId.PARAMETER_UNIT_MISMATCH.value in problem and f"'{refused_place}'" in problem for problem in found)
 
 
 @pytest.mark.assemblies
@@ -222,7 +265,7 @@ def test_each_electric_car_of_an_import_carries_its_position_as_the_weight_of_it
 
 @pytest.mark.assemblies
 def test_the_instance_key_reaches_a_nested_config_value_and_a_constructor_argument(tmp_path: Path) -> None:
-    """Catches a key not replaced below a field or in an argument, or an import without instances not giving its own key."""
+    """Catches a key not replaced below a field or in an argument, a value written beside it lost, or an import without its own key."""
     library = Library(tmp_path)
     library.add(
         "test/keys",
@@ -250,4 +293,8 @@ components:
         constructor = flat.components[f"{name}-Profile"].constructor
         assert constructor is not None
         assert (constructor.arguments["column"], constructor.arguments["column_name"]) == (index, key)
-        assert flat.components[f"{name}-Charger"].config["charging_station_set"]["Name"] == key
+        assert flat.components[f"{name}-Charger"].config == {
+            "charging_station_set": {"Name": key, "Guid": {"StrVal": "78dae308-24c4-45cc-8bdf-b001d61f45c2"}},
+            "lower_threshold_charging_power_in_watt": 1100.0,
+            "battery_set_soc": 0.4,
+        }

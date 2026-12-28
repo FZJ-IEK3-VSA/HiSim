@@ -58,6 +58,7 @@ class OneStep:
             component: A component built with :meth:`parameters`.
         """
         self.component = component
+        component.i_prepare_simulation()
         self.sources: Dict[str, cp.ComponentOutput] = {}
         for component_input in component.inputs:
             source = cp.ComponentOutput(

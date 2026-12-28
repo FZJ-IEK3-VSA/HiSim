@@ -42,11 +42,12 @@ Within one timestep the simulator:
    :py:meth:`~hisim.component.SingleTimeStepValues.is_close_enough_to_previous`,
    which checks that *every* output differs by at most ``0.0001``.
 
-#. **Forces convergence if needed** — after more than 10 iteration
-   attempts ``force_convergence`` is set to ``True``, which causes
-   ``i_simulate`` to skip its normal L2-signal evaluation and align
-   outputs to the saved state instead. If more than 100 iterations are
-   reached the simulation raises a ``ValueError`` with a list of the
+#. **Forces convergence if needed** — from the 13th pass of a step on
+   ``force_convergence`` is ``True``. A controller with a memory then holds
+   the decision of its last unforced pass and saves the state that belongs
+   to it, while the physics calculates as in every other pass. If a step
+   takes more passes than allowed (100 for steps of up to 60 s, more for
+   longer ones) the simulation raises a ``ValueError`` with a list of the
    still-changing outputs.
 
 #. **Commits the result** — the converged values are appended to the

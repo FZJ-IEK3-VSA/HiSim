@@ -55,7 +55,7 @@ class _StepOutputs(NamedTuple):
     distributed_load_in_kilowatt: float
     off_count: float
     standby_count: float
-    curtailed_load_in_kilowatt: float
+    curtailed_energy_in_kilowatt_hour: float
 
 
 def build_controller(
@@ -115,7 +115,7 @@ def _read_outputs(setup: _ControllerSetup) -> _StepOutputs:
         distributed_load_in_kilowatt=setup.stsv.values[setup.controller.distributed_load.global_index],
         off_count=setup.stsv.values[setup.controller.total_off_count.global_index],
         standby_count=setup.stsv.values[setup.controller.standby_count_total.global_index],
-        curtailed_load_in_kilowatt=setup.stsv.values[setup.controller.curtailed_load.global_index],
+        curtailed_energy_in_kilowatt_hour=setup.stsv.values[setup.controller.curtailed_load.global_index],
     )
 
 
@@ -357,9 +357,9 @@ def test_electrolyzer_controller_curtails_offered_load_above_maximum() -> None:
         standby_load=5.0,
     )
     setup = build_controller(seconds_per_timestep=60, config=config)
-    # 1,700 kW offered in W against 1,000 kW max_load -> 700 kW curtailed, starting cold from OFF.
+    # 1,700 kW offered in W against 1,000 kW max_load -> 700 kW curtailed for 60 s, starting cold from OFF.
     outputs = _step_controller(setup, 1700.0, timestep=1)
-    assert outputs.curtailed_load_in_kilowatt == pytest.approx(700.0, rel=1e-9, abs=1e-9)
+    assert outputs.curtailed_energy_in_kilowatt_hour == pytest.approx(700.0 / 60.0, rel=1e-9)
     assert outputs.distributed_load_in_kilowatt == pytest.approx(0.0, abs=1e-12)
     assert outputs.mode == elc.ElectrolyzerController.MODE_OFF
 
@@ -713,13 +713,24 @@ def test_aborted_start_discards_timer_structurally_and_restarts_full_duration() 
     assert step6.distributed_load_in_kilowatt == pytest.approx(20.0, abs=1e-12)
 
 
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900, 3600])
+def test_the_curtailed_energy_does_not_depend_on_the_step_length(seconds_per_timestep: int) -> None:
+    """Catches a sum of powers over the steps: an hour at 40 kW above the maximum load curtails 40 kWh at every step length."""
+    setup = build_controller(seconds_per_timestep=seconds_per_timestep, config=_config_with_standby_band())
+    for timestep in range(3600 // seconds_per_timestep):
+        outputs = _step_controller(setup, 150.0, timestep=timestep)
+
+    assert outputs.curtailed_energy_in_kilowatt_hour == pytest.approx(40.0, rel=1e-9)
+    assert setup.controller.curtailed_load.unit == lt.Units.KWH
+
+
 def test_write_to_report_includes_state_counters() -> None:
     """Catches a broken report summary or stale counter lookup in ``write_to_report``."""
-    setup = build_controller(seconds_per_timestep=60, config=_config_with_standby_band())
+    setup = build_controller(seconds_per_timestep=3600, config=_config_with_standby_band())
     _step_controller(setup, 150.0, timestep=0)
     report = "\n".join(setup.controller.write_to_report())
     assert f"Component Name{setup.controller.component_name}" in report
-    assert "Total curtailed load: 40.0 [kW]" in report
+    assert "Total curtailed load: 40.0 [kWh]" in report
     assert "Number of times the system was switched off: 0 [#]" in report
     assert "Number of times the system was switched to standby mode: 0 [#]" in report
 
@@ -902,10 +913,10 @@ def test_save_restore_iteration_safety_across_all_states_and_timers(
 
     baseline = elc.ElectrolyzerControllerState(
         machine_state=saved_machine_state,
-        command=elc.ElectrolyzerCommand(distributed_load_in_kilowatt=37.0, mode_signal=1),
         off_count=3,
         standby_count=2,
-        curtailed_load_in_kilowatt=42.5,
+        curtailed_energy_in_kilowatt_hour=42.5,
+        target_load_in_kilowatt=37.0,
     )
     fresh.controller.state_of_last_free_pass = baseline
     fresh.controller.i_save_state()

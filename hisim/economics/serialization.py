@@ -17,6 +17,7 @@ import os
 from typing import Any, Dict, Optional
 
 from hisim import log
+from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
 from hisim.contracts.port_energies import PortEnergies
@@ -952,8 +953,17 @@ def result_from_json(
         ledger: That perspective's provenance ledger, if ``cost_provenance.json`` was present.
 
     Returns:
-        The reconstructed result, equivalent to what the evaluator produced.
+        The reconstructed result, equivalent to what the evaluator produced. An older file states a cost per kWh of heat
+            that is not made of heat costs alone; it is left out with a warning.
+
+    Raises:
+        CostDataError: If the components whose costs are heat costs are not stated as a list of names.
     """
+    heat_subjects = raw.get("heat_subjects", [])
+    if not isinstance(heat_subjects, list) or not all(isinstance(subject, str) for subject in heat_subjects):
+        raise CostDataError(
+            f"lifecycle_costs.json, perspective {raw['perspective']!r}: heat_subjects is {heat_subjects!r}, not a list of names. Evaluate the run again."
+        )
     co2 = raw.get("lifecycle_co2", {})
     heat_cost_npv = UncertainValue.optional_from_json(raw.get("heat_cost_npv_in_euro"))
     levelized_cost_of_heat = UncertainValue.optional_from_json(raw.get("levelized_cost_of_heat_in_euro_per_kwh"))
@@ -995,7 +1005,7 @@ def result_from_json(
         monthly_cost_year1_in_euro=UncertainValue.optional_from_json(raw.get("monthly_cost_year1_in_euro")),
         levelized_cost_of_heat_in_euro_per_kwh=levelized_cost_of_heat,
         heat_cost_npv_in_euro=heat_cost_npv,
-        heat_subjects=frozenset(str(subject) for subject in raw.get("heat_subjects", ())),
+        heat_subjects=frozenset(heat_subjects),
         timeline=timeline if timeline is not None else CashFlowTimeline(),
         lifecycle_co2_result=LifecycleCo2Result(
             embodied_co2_in_kg=co2.get("embodied_co2_in_kg", 0.0),

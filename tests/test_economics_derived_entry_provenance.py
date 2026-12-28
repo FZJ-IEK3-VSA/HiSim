@@ -22,11 +22,9 @@ from hisim.economics.calculators.co2 import build_co2_damage_entries
 from hisim.economics.calculators.energy import CarrierEmissions
 from hisim.economics.calculators.financing_application import LoanTerm, LoanTermRecords, Year0NetInvestment, build_financing_flows, resolve_loan_plan
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
-from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.evaluator import EconomicEvaluator
-from hisim.economics.facts import BillingDeterminants
 from hisim.economics.financing import FinancingPlan, LoanType
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
@@ -461,8 +459,7 @@ class TestCo2DamageCitesTheDamageCostAndTheEmissions:
 
     def test_an_evaluated_damage_cites_each_carriers_emission_factor_and_purchase(self, database):
         """End to end with a gas bill under macroeconomic accounting."""
-        inputs = make_inputs()
-        inputs.billing.append(BillingDeterminants(carrier=EnergyCarrier.NATURAL_GAS, energy_bought_in_kwh=12000.0))
+        inputs = make_inputs(gas_in_kwh=12000.0)
         view = Perspective(id="macro", installation_context=InstallationContext.BROWNFIELD, accounting=Accounting.MACROECONOMIC)
         result = EconomicEvaluator(database, PARAMETERS).evaluate(inputs, view)
         assert _parameters_cited(result, CostCategory.CO2_DAMAGE) == {

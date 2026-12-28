@@ -19,10 +19,8 @@ import pytest
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import evaluator as evaluator_module
-from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
-from hisim.economics.facts import BillingDeterminants
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
@@ -164,9 +162,7 @@ class TestTheReferenceSetups:
         for label, parameters in PARAMETER_SETS.items():
             evaluator = EconomicEvaluator(database, parameters, SubsidyCatalog.load(parameters.country))
             for with_gas in (False, True):
-                inputs = make_inputs()
-                if with_gas:
-                    inputs.billing.append(BillingDeterminants(carrier=EnergyCarrier.NATURAL_GAS, energy_bought_in_kwh=12000.0))
+                inputs = make_inputs(gas_in_kwh=12000.0 if with_gas else 0.0)
                 for view in PERSPECTIVES + EXTRA_VIEWS:
                     problems += LedgerCompleteness.problems_of_result(f"{label}/gas={with_gas}/{view.id}", evaluator.evaluate(inputs, view))
         return problems + tracker.problems

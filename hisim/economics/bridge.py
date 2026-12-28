@@ -21,14 +21,7 @@ from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Optional,
 import pandas as pd
 
 from hisim import log
-from hisim.contracts.cost_facts import (
-    ComponentCostFacts,
-    CostRelevance,
-    PricedPeriod,
-    describe_undeclared_class,
-    describe_undeclared_class_name,
-    missing_meter_column_error,
-)
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, describe_undeclared_class, describe_undeclared_class_name, missing_meter_column_error
 from hisim.contracts.economics_input import ComponentEconomicsRecord, EconomicsInput
 from hisim.contracts.kpi_structure import KpiSource
 from hisim.contracts.port_energies import PortEnergies
@@ -36,6 +29,7 @@ from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import adapter, heat_flows
 from hisim.economics.audit import build_input_audit, write_cost_audit
+from hisim.economics.calculators.annualization import PricedPeriod
 from hisim.economics.calculators.heat_cost import HeatCostAttribution
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.database import CostDatabase, CostDataError

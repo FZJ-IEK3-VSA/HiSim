@@ -137,18 +137,21 @@ def annualize_optional(value: Optional[float], fraction: float, guard_zero: bool
 
 
 def check_simulated_period_fraction(fraction: float) -> None:
-    """Reject a non-positive simulated period fraction and warn when a partial year is extrapolated.
+    """Reject a simulated period fraction outside (0, 1] and warn when a partial year is extrapolated.
 
-    Called once by `calculators/energy.build_energy_flows` before any bill is annualized.
+    Called once by `calculators/energy.build_energy_flows` before any bill is annualized. For example, 2.0 in a
+    hand-written inputs file states two simulated years, which the cost model does not price; a leap year is stated as 1.0.
 
     Args:
         fraction: Simulated share of a year, dimensionless.
 
     Raises:
-        ValueError: If `fraction` is zero or negative.
+        ValueError: If `fraction` is zero, negative or above 1.
     """
     if fraction <= 0:
         raise ValueError("simulated_period_fraction must be > 0.")
+    if fraction > 1:
+        raise ValueError(f"simulated_period_fraction must be at most 1, one simulated year, not {fraction}.")
     if fraction < 0.999:
         log.warning(
             f"Simulated period covers {fraction:.2%} of a year; energy flows are annualized "

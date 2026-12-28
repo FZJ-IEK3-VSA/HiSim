@@ -87,7 +87,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHWConfig(ConfigBase):
         or below the 40 °C switch-on point and start and end on the same reading.
 
         The hot-water priority times are checked by
-        :meth:`~hisim.subcomponents.priority.HotWaterPriorityLimit.require_valid_times`.
+        :class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`.
 
         Raises:
             ValueError: If ``charge_end_below_target_in_kelvin`` is not a finite number above 0 K and below
@@ -103,10 +103,13 @@ class MoreAdvancedHeatPumpHPLibControllerDHWConfig(ConfigBase):
                 f"{end_in_kelvin!r} K: at 0 K the capped supply never brings the tank to the end of the charge, and "
                 "at the band or above the charge ends where it starts."
             )
-        HotWaterPriorityLimit.require_valid_times(
-            maximum_priority_time_in_seconds=self.maximum_hot_water_priority_time_in_seconds,
-            space_heating_interval_in_seconds=self.space_heating_interval_after_hot_water_priority_in_seconds,
-            controller_description="The heat pump's hot-water controller",
+        self.hot_water_priority_limit()  # building it refuses invalid times
+
+    def hot_water_priority_limit(self) -> HotWaterPriorityLimit:
+        """Return the priority limit of the two configured times, which refuses invalid ones."""
+        return HotWaterPriorityLimit(
+            maximum_hot_water_priority_time_in_seconds=self.maximum_hot_water_priority_time_in_seconds,
+            space_heating_interval_after_hot_water_priority_in_seconds=self.space_heating_interval_after_hot_water_priority_in_seconds,
         )
 
     @preset
@@ -254,6 +257,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
             my_display_config=my_display_config,
         )
         self.config: MoreAdvancedHeatPumpHPLibControllerDHWConfig = config
+        self.hot_water_priority_limit = config.hot_water_priority_limit()
 
         self.water_temperature_input_channel: ComponentInput = self.add_input(
             self.component_name,
@@ -619,12 +623,10 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
             start_temperature_in_celsius=storage_temperature_in_celsius,
             target_temperature_in_celsius=self.charge_end_temperature_in_celsius(supply_temperature_set_in_celsius),
         )
-        charges, timer = HotWaterPriorityLimit.decide(
+        charges, timer = self.hot_water_priority_limit.decide(
             timer=state.hot_water_priority_timer,
             charge_requested=charge == HeatPumpDhwState.ON,
             space_heating_requested=stsv.get_input_value(self.space_heating_state_channel) == 1,
-            maximum_priority_time_in_seconds=self.config.maximum_hot_water_priority_time_in_seconds,
-            space_heating_interval_in_seconds=self.config.space_heating_interval_after_hot_water_priority_in_seconds,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
             charged_share_of_step=running_ratio,
         )

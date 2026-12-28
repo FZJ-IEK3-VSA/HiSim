@@ -12,7 +12,6 @@ import enum
 import json
 import math
 from dataclasses import dataclass, field
-from datetime import timedelta
 from types import MappingProxyType
 from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple, Union
 
@@ -90,42 +89,6 @@ class CostRelevance(str, enum.Enum):
     PRICED = "PRICED"  # must return ComponentCostFacts
     FREE_OF_COST = "FREE_OF_COST"  # controllers, weather, idealized devices
     METER = "METER"  # must provide EnergyFlowFacts / BillingDeterminants
-
-
-class PricedPeriod:
-    """How long a run with lifecycle costs may simulate: one year at most, a leap year included.
-
-    The limit counts days, not calendar years. The cost model takes 365 days as a full year and books a run of 366 days
-    as one year too, without scaling it down.
-    """
-
-    _LONGEST: ClassVar[timedelta] = timedelta(days=366)
-
-    @classmethod
-    def refusal(cls, duration: timedelta) -> Optional[str]:
-        """Return the sentence that refuses lifecycle costs for a run of this length, or None for a run of up to a year.
-
-        The cost model takes the energy of the run as the energy of one year and scales a shorter run up to it. It has
-        no rule for a second simulated year. For example, 730 days are refused, 366 days are not. The setup rule
-        ``CB-15`` (``hisim/setup_rules/components.py``) and the bridge share the sentence.
-
-        Args:
-            duration: The time the run simulates.
-        """
-        if duration <= cls._LONGEST:
-            return None
-        # 15 digits, because a run one second over the limit must not read as "366 days".
-        return (
-            f"The run simulates {duration / timedelta(days=1):.15g} days and asks for lifecycle costs, which are computed from the energy of "
-            f"one year ({cls._LONGEST.days} days at most). Shorten the simulated time to one calendar year at most."
-        )
-
-    @classmethod
-    def require(cls, duration: timedelta) -> None:
-        """Refuse a run longer than a year with a ``CostDataError`` that holds the sentence of :meth:`refusal`."""
-        refusal = cls.refusal(duration)
-        if refusal is not None:
-            raise CostDataError(refusal)
 
 
 def describe_undeclared_class_name(class_name: str, module_name: str) -> str:

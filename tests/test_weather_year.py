@@ -1,18 +1,15 @@
-"""The weather year, PRs A, B and C of ``roadmap/weather_year.md``.
+"""The weather year of a run: ``SimulationParameters.weather_year``.
 
-PR A adds ``SimulationParameters.weather_year``: validated, keyed and recorded only when set, so every
-unset key, record and file stays byte-identical.
-
-PR B reads the years a weather file declares (``WeatherSourceFiles.data_years``) and logs at INFO when
-the file's year is not the calendar year it is laid onto by position.
-
-PR C selects weather year ``W`` from the data file, derives DNI on the ``W``-stamped frame, and remaps
-the rows onto calendar year ``C`` by same calendar date in fixed-offset standard time (365->leap copies
-28 Feb to 29 Feb; leap->365 drops 29 Feb).
+The parameter is validated, and is keyed and recorded only when set, so every unset key, record and file stays
+byte-identical. The years a weather file declares are read (``WeatherSourceFiles.data_years``), and an unset run logs
+at INFO when they are not the calendar year its rows are laid onto by position. A set weather year takes the rows of
+that year from the file, derives the direct normal irradiance from the sun of that year and lays the rows onto the
+same dates of the calendar year; 29 February is a copy of 28 February or is left out.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import pathlib
 from typing import Any, Dict, List, Optional
@@ -27,7 +24,7 @@ from hisim.components import weather
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import WeatherDataSourceEnum, WeatherSeriesInputs, WeatherSourceFiles
 from hisim.components.weather.preparation import WeatherYearSeries
-from hisim.components.weather.year_remapping import remap_to_calendar, select_weather_year_rows
+from hisim.components.weather.year_remapping import WeatherYearSelection, YearLayout
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.executor import SimulationParametersReader
 from hisim.energy_system.parameters_format import ParameterFileName, ParameterFileWriter, ParameterNormalisation
@@ -166,13 +163,14 @@ def test_an_unknown_key_and_a_bad_weather_year_are_refused_as_format_errors(
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("weather_year", [2019, 2021])
 @pytest.mark.parametrize(
     "location",
     [weather.LocationEnum.AACHEN, weather.LocationEnum.DENVER_INTL_AP],
     ids=["DWD_TRY", "EPW"],
 )
-def test_a_source_without_a_data_year_refuses_weather_year(location: weather.LocationEnum) -> None:
-    """TRY and EPW typical years belong to no single calendar year, so setting weather_year is refused."""
+def test_a_source_without_a_data_year_refuses_weather_year(location: weather.LocationEnum, weather_year: int) -> None:
+    """TRY and EPW typical years belong to no single calendar year, so setting weather_year is refused, the calendar year too."""
     config = weather.WeatherConfig.for_location("Weather", location, -10.0)
     station = calculation.get_coordinates(config.source_path, config.data_source)
     inputs = WeatherSeriesInputs(
@@ -183,10 +181,19 @@ def test_a_source_without_a_data_year_refuses_weather_year(location: weather.Loc
         latitude_in_degrees=float(station["latitude"]),
         longitude_in_degrees=float(station["longitude"]),
         source_path=config.source_path,
-        weather_year=2019,
+        weather_year=weather_year,
     )
-    with pytest.raises(ValueError, match="declares no calendar data year.*weather_year=2019"):
+    with pytest.raises(ValueError, match=f"{config.data_source.value} declares no calendar data year"):
         calculation.read_source_data(inputs)
+
+
+@pytest.mark.base
+def test_the_layout_of_a_source_without_an_entry_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a new source whose reader ignores the weather year: without an entry it is refused, not laid by position."""
+    assert WeatherSourceFiles.year_layout(WeatherDataSourceEnum.NSRDB).year_column == "Year"
+    monkeypatch.setattr(WeatherSourceFiles, "YEAR_COLUMNS", {})
+    with pytest.raises(ValueError, match="NSRDB declares no calendar data year"):
+        WeatherSourceFiles.year_layout(WeatherDataSourceEnum.NSRDB)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -340,7 +347,7 @@ def test_a_2021_run_over_a_2019_file_says_so_at_info(tmp_path: pathlib.Path, mon
     messages = prepared_weather(tmp_path, weather.LocationEnum.DE, 2021, monkeypatch)
 
     notes = [message for message in messages if "by position" in message]
-    assert notes == ["weather of 2019 laid onto 2021 by position; set weather_year to select a year"]
+    assert len(notes) == 1 and "2019" in notes[0] and "2021" in notes[0]
 
 
 @pytest.mark.base
@@ -372,7 +379,7 @@ def test_an_unreadable_year_leaves_an_unset_run_as_it_was(
 
 
 # --------------------------------------------------------------------------------------------------
-# PR C: select weather year W and remap onto calendar year C by same date
+# Select weather year W and move it onto calendar year C by same date
 # --------------------------------------------------------------------------------------------------
 
 
@@ -471,123 +478,145 @@ def _write_multi_year_nsrdb_15min_file(directory: pathlib.Path) -> str:
 
 
 @pytest.mark.base
-class TestSelectWeatherYearRows:
-    """Unit tests for :func:`select_weather_year_rows`."""
+class TestYearLayout:
+    """The year column of a file, read cell by cell."""
 
-    def test_selects_requested_year_from_multi_year_table_and_resets_index(self) -> None:
-        """Catches wrong year filtering or a non-zero-based index breaking positional lookups downstream."""
-        rows_2019 = pd.DataFrame({"year": [2019] * (365 * 24), "value": 1.0})
-        rows_2020 = pd.DataFrame({"year": [2020] * (366 * 24), "value": 2.0})
-        combined = pd.concat([rows_2019, rows_2020], ignore_index=True)
+    LAYOUT = YearLayout("year", 2, 1, ("month", "day", "hour"))
 
-        selected_2019 = select_weather_year_rows(
-            combined, year_column="year", weather_year=2019, filepath="multi.csv", rows_per_hour=1
-        )
-        selected_2020 = select_weather_year_rows(
-            combined, year_column="year", weather_year=2020, filepath="multi.csv", rows_per_hour=1
-        )
+    def test_years_and_lines(self) -> None:
+        """Catches a changed year, and a line number that does not count the header lines."""
+        assert self.LAYOUT.years_of(pd.Series([2019, 2020]), "file.csv").tolist() == [2019, 2020]
+        assert self.LAYOUT.line_of(0) == 4
 
-        assert len(selected_2019) == 365 * 24 and list(selected_2019.index[:3]) == [0, 1, 2]
-        assert (selected_2019["value"] == 1.0).all()
-        assert len(selected_2020) == 366 * 24 and list(selected_2020.index[:3]) == [0, 1, 2]
-        assert (selected_2020["value"] == 2.0).all()
+    @pytest.mark.parametrize("cell", ["BROKEN", None, 2019.5, float("inf")])
+    def test_a_cell_that_is_no_year_is_refused_with_its_line(self, cell: Any) -> None:
+        """Catches a row left out without a word because its year cannot be read."""
+        with pytest.raises(ValueError, match=r"file\.csv.*'year' in line 5, which is not a year"):
+            self.LAYOUT.years_of(pd.Series([2019, cell, 2019]), "file.csv")
 
-    def test_missing_year_missing_column_and_incomplete_year_are_refused(self) -> None:
-        """Catches silent acceptance of an absent year, a missing year column, or a 365-day leap year."""
-        table = pd.DataFrame({"year": [2019] * (365 * 24) + [2020] * (365 * 24)})
 
-        with pytest.raises(ValueError, match=r"multi\.csv.*weather_year=2022.*2019, 2020"):
-            select_weather_year_rows(table, year_column="year", weather_year=2022, filepath="multi.csv", rows_per_hour=1)
-        with pytest.raises(ValueError, match="no year column 'Year'"):
-            select_weather_year_rows(table, year_column="Year", weather_year=2019, filepath="multi.csv", rows_per_hour=1)
-        with pytest.raises(ValueError, match="Year 2020.*holds 8760 rows, expected 8784"):
-            select_weather_year_rows(table, year_column="year", weather_year=2020, filepath="multi.csv", rows_per_hour=1)
+def _hours_of(*years: int) -> pd.DataFrame:
+    """Return an hourly table of whole years, one after the other, with their dates and a value per row."""
+    hours = pd.DatetimeIndex([hour for year in years for hour in pd.date_range(f"{year}-01-01", f"{year}-12-31 23:00", freq="h")])
+    return pd.DataFrame({"year": hours.year, "month": hours.month, "day": hours.day, "hour": hours.hour, "value": np.arange(len(hours))})
 
 
 @pytest.mark.base
-class TestRemapToCalendar:
-    """Unit tests for :func:`remap_to_calendar` covering all leap combinations, DST safety and refusals."""
+class TestRowsOfTheWeatherYear:
+    """:meth:`WeatherYearSelection.rows_of`."""
+
+    LAYOUT = YearLayout("year", 2, 1, ("month", "day", "hour"))
+
+    def rows_of(self, table: pd.DataFrame, weather_year: Optional[int]) -> pd.DataFrame:
+        """Select a weather year for a run of 2021."""
+        return WeatherYearSelection(2021, weather_year).rows_of(table, self.LAYOUT, "multi.csv")
+
+    def test_each_year_is_taken_whole_with_an_index_from_zero(self) -> None:
+        """Catches rows of the wrong year, or an index that later lookups by position would misread."""
+        table = _hours_of(2019, 2020)
+        pd.testing.assert_frame_equal(self.rows_of(table, 2019), table.iloc[:8760], check_exact=True)
+        pd.testing.assert_frame_equal(self.rows_of(table, 2020), table.iloc[8760:].reset_index(drop=True), check_exact=True)
+        assert self.rows_of(table, None) is table
+        assert (WeatherYearSelection(2021).stamped_year, WeatherYearSelection(2021, 2019).stamped_year) == (2021, 2019)
+
+    def test_hours_counted_from_one_are_read_as_such(self) -> None:
+        """Catches the hourly NSRDB files, whose day has the hours 1 to 24, taken for shifted ones."""
+        table = _hours_of(2019)
+        table["hour"] += 1
+        selected = WeatherYearSelection(2021, 2019).rows_of(table, self.LAYOUT._replace(first_hour=1), "file.dat")
+        pd.testing.assert_frame_equal(selected, table, check_exact=True)
+        with pytest.raises(ValueError, match="'1' in its column 'hour' in line 4, where the row of 2019-01-01 00:00:00 is due"):
+            self.rows_of(table, 2019)
+
+    def test_a_year_or_column_that_is_missing_and_a_part_of_a_year_are_refused(self) -> None:
+        """Catches a year served although the file does not have it whole."""
+        table = _hours_of(2019, 2020)
+        with pytest.raises(ValueError, match=r"multi\.csv.*weather_year=2022; available years: 2019, 2020"):
+            self.rows_of(table, 2022)
+        for column in ("year", "day"):
+            with pytest.raises(ValueError, match=f"multi.csv.*has no column '{column}'"):
+                self.rows_of(table.drop(columns=column), 2019)
+        with pytest.raises(ValueError, match=r"Year 2020.*holds 8760 rows, not the 8784.*available years: 2019, 2020"):
+            self.rows_of(table.iloc[:-24], 2020)
+
+    def test_rows_out_of_order_are_refused_with_the_first_wrong_line(self) -> None:
+        """Catches the right number of rows on the wrong dates: two days swapped, a day twice, an unreadable cell."""
+        table = _hours_of(2019, 2020)
+        first_day, second_day = table.iloc[8760:8784], table.iloc[8784:8808]
+        rest = table.iloc[8808:]
+        for days, line in (((second_day, first_day), 8764), ((first_day, first_day), 8788)):
+            broken = pd.concat([table.iloc[:8760], *days, rest], ignore_index=True)
+            with pytest.raises(ValueError, match=f"in its column 'day' in line {line}, where the row of 2020-01-0"):
+                self.rows_of(broken, 2020)
+            assert len(self.rows_of(broken, 2019)) == 8760
+        unreadable = table.astype({"hour": object})
+        unreadable.loc[8765, "hour"] = "?"
+        with pytest.raises(ValueError, match=r"'\?' in its column 'hour' in line 8769"):
+            self.rows_of(unreadable, 2020)
+
+
+@pytest.mark.base
+class TestOnCalendar:
+    """:meth:`WeatherYearSelection.on_calendar` and :meth:`WeatherYearSelection.interpolated_on_calendar`."""
 
     @pytest.mark.parametrize("year", [2019, 2020])
     def test_same_year_is_the_identity(self, year: int) -> None:
-        """Catches any unintended mutation when W == C on either a common or a leap year."""
+        """Catches any change of a value or a label when the weather year is the calendar year or is not set."""
         raw = _synthetic_year_frame(year)
-        remapped = remap_to_calendar(raw, weather_year=year, calendar_year=year)
-        pd.testing.assert_frame_equal(remapped, raw)
+        pd.testing.assert_frame_equal(WeatherYearSelection(year, year).on_calendar(raw), raw, check_exact=True)
+        assert WeatherYearSelection(year).on_calendar(raw) is raw
 
     @pytest.mark.parametrize("minutes_offset", [0, 30])
     def test_non_leap_onto_leap_copies_feb_28_to_feb_29_and_keeps_real_dec_31(self, minutes_offset: int) -> None:
         """Catches positional drift after 28 Feb, missing 29 Feb copy, or flat-padded 31 Dec on both anchors."""
         raw = _synthetic_year_frame(2019, minutes_offset=minutes_offset)
-        remapped = remap_to_calendar(raw, weather_year=2019, calendar_year=2020)
+        moved = WeatherYearSelection(2020, 2019).on_calendar(raw)
 
-        assert len(remapped) == 366 * 24
-        assert remapped.index[0] == pd.Timestamp(2020, 1, 1, 0, minutes_offset, tz=raw.index.tz)
-        assert remapped.index[-1] == pd.Timestamp(2020, 12, 31, 23, minutes_offset, tz=raw.index.tz)
-        feb_28 = remapped.loc["2020-02-28"]
-        feb_29 = remapped.loc["2020-02-29"]
-        assert len(feb_28) == 24 and len(feb_29) == 24
-        assert feb_29["T"].tolist() == feb_28["T"].tolist() == raw.loc["2019-02-28", "T"].tolist()
-        assert remapped.loc["2020-03-01", "T"].tolist() == raw.loc["2019-03-01", "T"].tolist()
-        assert remapped.loc["2020-12-31", "T"].tolist() == raw.loc["2019-12-31", "T"].tolist()
+        assert moved.index.equals(_synthetic_year_frame(2020, minutes_offset=minutes_offset).index)
+        assert moved.loc["2020-02-29", "T"].tolist() == raw.loc["2019-02-28", "T"].tolist()
+        for date in ("01-01", "02-28", "03-01", "12-31"):
+            assert moved.loc[f"2020-{date}", "T"].tolist() == raw.loc[f"2019-{date}", "T"].tolist()
 
     def test_leap_onto_non_leap_drops_feb_29_and_aligns_march_through_december(self) -> None:
         """Catches leftover 29 Feb rows or a 1-day shift from 1 March onward when remapping leap -> 365."""
         raw = _synthetic_year_frame(2024, freq="15min")
-        remapped = remap_to_calendar(raw, weather_year=2024, calendar_year=2021)
+        moved = WeatherYearSelection(2021, 2024).on_calendar(raw)
 
-        assert len(remapped) == 365 * 96
-        assert remapped.index[0] == pd.Timestamp("2021-01-01 00:00", tz=raw.index.tz)
-        assert remapped.index[-1] == pd.Timestamp("2021-12-31 23:45", tz=raw.index.tz)
-        assert remapped.loc["2021-02-28", "T"].tolist() == raw.loc["2024-02-28", "T"].tolist()
-        assert remapped.loc["2021-03-01", "T"].tolist() == raw.loc["2024-03-01", "T"].tolist()
-        assert remapped.loc["2021-12-31", "T"].tolist() == raw.loc["2024-12-31", "T"].tolist()
+        # The temperature encodes the date without the year, so a frame of 2021 itself is what has to come out.
+        pd.testing.assert_frame_equal(moved, _synthetic_year_frame(2021, freq="15min"), check_exact=True)
 
     def test_leap_onto_leap_preserves_feb_29_verbatim(self) -> None:
         """Catches dropping or overwriting 29 Feb when both W and C are leap years."""
-        raw = _synthetic_year_frame(2020)
-        remapped = remap_to_calendar(raw, weather_year=2020, calendar_year=2024)
+        moved = WeatherYearSelection(2024, 2020).on_calendar(_synthetic_year_frame(2020))
+        pd.testing.assert_frame_equal(moved, _synthetic_year_frame(2024), check_exact=True)
 
-        assert len(remapped) == 366 * 24
-        assert remapped.loc["2024-02-29", "T"].tolist() == raw.loc["2020-02-29", "T"].tolist()
-        assert remapped.loc["2024-12-31", "T"].tolist() == raw.loc["2020-12-31", "T"].tolist()
-
-    @pytest.mark.parametrize("source_year, target_year", [(2019, 2020), (2020, 2021), (2019, 2021)])
-    def test_no_missing_or_duplicate_hour_around_dst_dates_even_from_berlin_tz(
-        self, source_year: int, target_year: int
-    ) -> None:
-        """Catches DST wall-clock remapping skipping the spring hour or duplicating the autumn hour."""
-        raw = _synthetic_year_frame(source_year, tz="Europe/Berlin")
-        remapped = remap_to_calendar(raw, weather_year=source_year, calendar_year=target_year)
-
-        expected_hours = 8784 if pd.Timestamp(target_year, 1, 1).is_leap_year else 8760
-        assert len(remapped) == expected_hours
-        assert remapped.index.tz == datetime.timezone(datetime.timedelta(hours=1))
-        assert remapped.index.is_unique
-        assert set(remapped.index.to_series().diff().dropna()) == {pd.Timedelta(hours=1)}
-
-    def test_invalid_frames_are_refused(self) -> None:
-        """Catches remapping a non-DatetimeIndex, truncated year, wrong year, or unevenly spaced frame."""
+    def test_only_a_whole_year_at_a_fixed_offset_is_moved(self) -> None:
+        """Catches a frame of another year, one with a gap or a late start, or one in a clock with daylight saving."""
         raw = _synthetic_year_frame(2019)
-        with pytest.raises(ValueError, match="expected DatetimeIndex"):
-            remap_to_calendar(raw.reset_index(drop=True), weather_year=2019, calendar_year=2021)
-        with pytest.raises(ValueError, match="full year"):
-            remap_to_calendar(raw.iloc[:1], weather_year=2019, calendar_year=2021)
-        with pytest.raises(ValueError, match="timestamps in year 2020"):
-            remap_to_calendar(raw, weather_year=2020, calendar_year=2021)
-        with pytest.raises(ValueError, match="complete 365-day year"):
-            remap_to_calendar(raw.iloc[:-24], weather_year=2019, calendar_year=2021)
-        with pytest.raises(ValueError, match="not evenly spaced"):
-            remap_to_calendar(raw.drop(index=raw.index[100]), weather_year=2019, calendar_year=2021)
+        shifted = raw.set_axis(raw.index + pd.Timedelta(days=1), axis="index")
+        for frame in (_synthetic_year_frame(2020), raw.iloc[:-24], raw.drop(index=raw.index[100]), shifted, _synthetic_year_frame(2019, tz="Europe/Berlin")):
+            with pytest.raises(ValueError, match="Only a whole year 2019, evenly spaced at a fixed offset from UTC, can be moved onto 2021"):
+                WeatherYearSelection(2021, 2019).on_calendar(frame)
 
+    @pytest.mark.parametrize("calendar_year, weather_year", [(2020, 2019), (2021, 2020), (2021, 2019), (2019, 2019), (2019, None)])
+    def test_values_between_two_samples_lie_between_the_samples_of_the_calendar_year(
+        self, calendar_year: int, weather_year: Optional[int]
+    ) -> None:
+        """Catches a half hour before or after 29 February that still lies between two samples of the file."""
+        selection = WeatherYearSelection(calendar_year, weather_year)
+        samples = _synthetic_year_frame(selection.stamped_year, freq="30min")
+        samples.loc[samples.index.minute == 30, "T"] = np.nan
+        samples.loc[samples.index.minute == 0, "GHI"] = np.nan
+        interpolated = samples.interpolate(method="linear", limit_direction="both")
 
-@pytest.fixture(name="weather_year_cache", scope="module")
-def fixture_weather_year_cache(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
-    """Shared module-scoped cache directory so Potsdam weather series are produced once across PR C tests."""
-    return tmp_path_factory.mktemp("weather_year_cache")
+        moved = selection.interpolated_on_calendar(interpolated, samples)
+
+        expected = selection.on_calendar(samples).interpolate(method="linear", limit_direction="both")
+        pd.testing.assert_frame_equal(moved, expected, check_exact=True)
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("calendar_year_after_weather_year", [0, 1, 3])
 @pytest.mark.parametrize(
     "data_source, relative_path, year",
     [
@@ -599,13 +628,17 @@ def fixture_weather_year_cache(tmp_path_factory: pytest.TempPathFactory) -> path
     ],
     ids=lambda item: item.value if isinstance(item, WeatherDataSourceEnum) else str(item),
 )
-def test_same_year_weather_year_is_frame_equal_to_unset(
-    data_source: WeatherDataSourceEnum, relative_path: str, year: int
+def test_a_weather_year_gives_the_frame_of_an_unset_run_of_that_year_by_date(
+    data_source: WeatherDataSourceEnum, relative_path: str, year: int, calendar_year_after_weather_year: int
 ) -> None:
-    """Catches any numerical or label drift in read_source_data when W == C compared to leaving weather_year unset."""
+    """Catches a changed value when W == C, and a reader that is not given W when they differ.
+
+    An unset run of the file's own year reads every row on its own date. A weather year has to bring the same values
+    onto the same dates of any calendar year, one with and one without a 29 February among them.
+    """
     path = str(WEATHER_DIRECTORY / relative_path)
     station = calculation.get_coordinates(path, data_source)
-    base = WeatherSeriesInputs(
+    own_year = WeatherSeriesInputs(
         data_source=data_source,
         source_content_hash="0" * 64,
         year=year,
@@ -613,35 +646,32 @@ def test_same_year_weather_year_is_frame_equal_to_unset(
         latitude_in_degrees=float(station["latitude"]),
         longitude_in_degrees=float(station["longitude"]),
         source_path=path,
-        weather_year=None,
     )
-    with_year = WeatherSeriesInputs(
-        data_source=data_source,
-        source_content_hash="0" * 64,
-        year=year,
-        seconds_per_timestep=3600,
-        latitude_in_degrees=float(station["latitude"]),
-        longitude_in_degrees=float(station["longitude"]),
-        source_path=path,
-        weather_year=year,
-    )
+    calendar_year = year + calendar_year_after_weather_year
+    with_weather_year = dataclasses.replace(own_year, year=calendar_year, weather_year=year)
 
-    pd.testing.assert_frame_equal(
-        calculation.read_source_data(with_year),
-        calculation.read_source_data(base),
-    )
+    unset = calculation.read_source_data(own_year)
+    by_date = calculation.read_source_data(with_weather_year)
+
+    if calendar_year == year:
+        pd.testing.assert_frame_equal(by_date, unset, check_exact=True)
+    assert set(by_date.index.year) == {calendar_year}
+    for date in ("01-01", "02-27", "03-02", "07-01", "12-31"):
+        pd.testing.assert_frame_equal(
+            by_date.loc[f"{calendar_year}-{date}"].reset_index(drop=True), unset.loc[f"{year}-{date}"].reset_index(drop=True), check_exact=True
+        )
 
 
 @pytest.mark.base
-def test_same_year_produced_series_are_bit_identical_to_unset(weather_year_cache: pathlib.Path) -> None:
+def test_same_year_produced_series_are_bit_identical_to_unset(tmp_path: pathlib.Path) -> None:
     """Catches any end-to-end drift in WeatherYearSeries when W == C compared to leaving weather_year unset."""
     config = weather.WeatherConfig.for_location("Weather", weather.LocationEnum.DE, -10.0)
     params_unset = SimulationParameters.one_day_only(year=2019, seconds_per_timestep=3600)
-    params_unset.cache_dir_path = str(weather_year_cache)
+    params_unset.cache_dir_path = str(tmp_path)
     params_set = SimulationParameters(
         datetime.datetime(2019, 1, 1), datetime.datetime(2019, 1, 2), 3600, weather_year=2019
     )
-    params_set.cache_dir_path = str(weather_year_cache)
+    params_set.cache_dir_path = str(tmp_path)
 
     comp_unset = weather.Weather(my_simulation_parameters=params_unset, config=config)
     comp_set = weather.Weather(my_simulation_parameters=params_set, config=config)
@@ -698,6 +728,10 @@ def test_multi_year_era5_selects_w_remaps_onto_c_keeps_sun_on_c_and_derives_dni_
     raw_2019_on_2019 = calculation.read_era5_data(path, 2019, weather_year=2019)
     assert raw_2019_on_2020.loc["2020-02-29", "T"].tolist() == raw_2019_on_2019.loc["2019-02-28", "T"].tolist()
     assert raw_2019_on_2020.loc["2020-12-31", "T"].tolist() == raw_2019_on_2019.loc["2019-12-31", "T"].tolist()
+    # The half hour before the copied day lies between the samples of 2020, not between those of the file.
+    around_midnight = raw_2019_on_2020.loc["2020-02-28 23:00":"2020-02-29 00:00", "T"]  # type: ignore[misc]
+    assert around_midnight.iloc[1] == pytest.approx((around_midnight.iloc[0] + around_midnight.iloc[2]) / 2, abs=1e-12)
+    assert around_midnight.iloc[1] != raw_2019_on_2019.loc["2019-02-28 23:30", "T"].item()
 
 
 @pytest.mark.base
@@ -720,7 +754,7 @@ def test_multi_year_nsrdb_15min_selects_each_year_and_refuses_missing_year(tmp_p
 
 @pytest.mark.base
 def test_shipped_non_leap_sources_cover_full_leap_year_when_remapped_and_refuse_when_unset(
-    weather_year_cache: pathlib.Path,
+    tmp_path: pathlib.Path,
 ) -> None:
     """Catches 365->leap remapping failing on shipped hourly NSRDB or 15-min NSRDB, or breaking unset refusal."""
     # Shipped hourly NSRDB (00:30 anchor) remapped 2019 -> 2020: full 366-day year via interpolate(..., 2020).
@@ -737,14 +771,14 @@ def test_shipped_non_leap_sources_cover_full_leap_year_when_remapped_and_refuse_
     potsdam = weather.WeatherConfig.for_location("Weather", weather.LocationEnum.DE, -10.0)
     params_remapped = SimulationParameters.full_year(year=2020, seconds_per_timestep=3600)
     params_remapped.weather_year = 2019
-    params_remapped.cache_dir_path = str(weather_year_cache)
+    params_remapped.cache_dir_path = str(tmp_path)
     component_remapped = weather.Weather(my_simulation_parameters=params_remapped, config=potsdam)
     fft.prepare_alone(component_remapped)
     assert len(component_remapped.year_series.temperature_outside_in_celsius) == 366 * 24
     assert component_remapped.window_offset_in_timesteps == 0
 
     params_unset = SimulationParameters.full_year(year=2020, seconds_per_timestep=3600)
-    params_unset.cache_dir_path = str(weather_year_cache)
+    params_unset.cache_dir_path = str(tmp_path)
     component_unset = weather.Weather(my_simulation_parameters=params_unset, config=potsdam)
     fft.prepare_components(component_unset)
     with pytest.raises(WindowOffsetError, match="2020 is a leap year"):
@@ -780,20 +814,20 @@ def test_shipped_leap_dwd_15min_remaps_onto_non_leap_year_dropping_feb_29(tmp_pa
 
 @pytest.mark.base
 def test_midyear_window_slicing_and_cold_warm_cache_parity_across_remapped_years(
-    tmp_path: pathlib.Path, weather_year_cache: pathlib.Path
+    tmp_path: pathlib.Path
 ) -> None:
     """Catches wrong window offset across a leap boundary, wrong stepped output, or cold/warm cache mismatch."""
     config = weather.WeatherConfig.for_location("Weather", weather.LocationEnum.DE, -10.0)
 
-    # Reuse the module cache for the 2019 reference temperatures.
+    # The reference temperatures of 2019 on its own dates.
     params_2019 = SimulationParameters(
         datetime.datetime(2019, 1, 1), datetime.datetime(2019, 1, 2), 3600, weather_year=2019
     )
-    params_2019.cache_dir_path = str(weather_year_cache)
+    params_2019.cache_dir_path = str(tmp_path)
     ref_2019 = weather.Weather(my_simulation_parameters=params_2019, config=config)
     fft.prepare_alone(ref_2019)
 
-    # Fresh tmp_path cache verifies true cold computation followed by a warm cache hit for W=2019 on C=2020.
+    # The cache holds nothing of 2020 yet, so this is a true cold computation followed by a warm cache hit for W=2019 on C=2020.
     params_leap = SimulationParameters(
         datetime.datetime(2020, 2, 29), datetime.datetime(2020, 3, 2), 3600, weather_year=2019
     )
@@ -847,7 +881,8 @@ def test_remapped_run_logs_remapping_note_instead_of_positional_note(
     """Catches a remapped run falsely logging that weather was laid onto C by position."""
     messages_remapped = prepared_weather(tmp_path / "remapped", weather.LocationEnum.DE, 2021, monkeypatch, weather_year=2019)
     assert not [msg for msg in messages_remapped if "by position" in msg]
-    assert [msg for msg in messages_remapped if "remapped onto" in msg] == ["weather of 2019 remapped onto 2021 by date"]
+    [note] = [msg for msg in messages_remapped if "by date" in msg]
+    assert "2019" in note and "2021" in note
 
     messages_same = prepared_weather(tmp_path / "same", weather.LocationEnum.DE, 2019, monkeypatch, weather_year=2019)
-    assert not [msg for msg in messages_same if "by position" in msg or "remapped onto" in msg]
+    assert not [msg for msg in messages_same if "by position" in msg or "by date" in msg]

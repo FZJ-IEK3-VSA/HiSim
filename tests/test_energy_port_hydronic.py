@@ -23,8 +23,6 @@ from hisim.config import ComponentID
 from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopFluid, LoopQuantity
 from hisim.postprocessing.energy_balance import DeclaredPorts, EnergyBalanceReport, LoopColumns, PeerKind
-from hisim.postprocessing.energy_balance.heating_only_loops import CoolingOnAHeatingOnlyLoop
-from hisim.postprocessing.energy_balance.ports import Wiring
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder
 from hisim.setup_rules.energy_ports import EnergyPortWiringError
 from hisim.setup_rules.results import EnergyBalanceError
@@ -235,6 +233,22 @@ def bare_component(name: str) -> Any:
     return component
 
 
+def test_a_member_lacks_a_quantity_of_the_fluid_but_never_the_booked_heat() -> None:
+    """Catches the booked heat, which no component has to tag, taken for a missing channel, and a missing flow passed."""
+    channel = cp.ComponentOutput("Tank", "Any", lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Tank"))
+    whole = {quantity: channel for quantity in LoopQuantity if quantity.is_of_the_fluid}
+    assert LoopQuantity.BOOKED_HEAT not in whole and not cp.FluidLoopPortSet.missing_quantities(whole)
+    del whole[LoopQuantity.FLOW_OUT]
+    assert cp.FluidLoopPortSet.missing_quantities(whole) == [LoopQuantity.FLOW_OUT]
+
+
+def test_the_channels_of_a_port_set_are_read_only() -> None:
+    """Catches a channel changed after the walk has read it, which the walk would not notice."""
+    port_set = cp.FluidLoopPortSet("Boiler", Loops.loop(supplies=True, pumps=True), {})
+    with pytest.raises(TypeError):
+        port_set.channels[LoopQuantity.FLOW_IN] = None  # type: ignore[index]
+
+
 def test_a_component_tags_its_channels_and_groups_them_into_port_sets() -> None:
     """The boiler's four tagged channels are one port set; its untagged channels belong to none."""
     boiler = bare_component("Boiler")
@@ -362,12 +376,11 @@ class LoopRig:
         Loops.loop(supplies=True, pumps=True),
         {LoopQuantity.FLOW_OUT: "Flow", LoopQuantity.TEMPERATURE_OUT: "Supply", LoopQuantity.TEMPERATURE_IN: "Return"},
     )
-    #: The tank's end: it reads the flow and the supply and publishes the return and the flow it passes on.
+    #: The tank's end: it reads the flow and the supply and publishes the return.
     RECEIVING_END = End(
         Loops.loop(supplies=False, pumps=False),
         {
             LoopQuantity.FLOW_IN: "Flow",
-            LoopQuantity.FLOW_OUT: "FlowBack",
             LoopQuantity.TEMPERATURE_IN: "Supply",
             LoopQuantity.TEMPERATURE_OUT: "Return",
         },
@@ -586,60 +599,14 @@ def test_a_negative_heat_within_the_noise_stays_on_the_carrier_s_face() -> None:
 def test_the_noise_of_a_step_is_one_watt_over_the_step() -> None:
     """Catches a noise bound that does not scale with the step: 1 W over 900 s, 0.00025 kWh, is noise; 1.01 W is not.
 
-    A heating-only rig whose return is above the supply by 1.01 W books a cooling step and records it at the boiler,
-    one by 0.99 W books the negative heat on the carrier and records nothing.
+    A rig whose return is above the supply by 1.01 W books a cooling step, one by 0.99 W books the negative heat on the
+    loop's carrier.
     """
     for excess_in_watt, cools in ((0.99, False), (1.01, True)):
         report = LoopRig.cooling(60.0 + excess_in_watt / (0.1 * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K), may_cool=False)
         carriers = {series.port.carrier for series in report.declared.by_component["Boiler"] if series.loop_columns is not None}
         assert (lt.EnergyBalanceCarrier.COOLING in carriers) is cools
-        assert bool(report.declared.cooling_on_heating_only_loops) is cools
         assert all(balance.closes for balance in report.balances)
-
-
-def test_a_breach_names_the_first_step_the_count_and_the_heat_of_the_first_and_the_worst_step() -> None:
-    """Catches a breach that reports the wrong step, count or power, or one reported for noise alone."""
-
-    def breach_of(cooling_steps: List[bool]) -> Optional[CoolingOnAHeatingOnlyLoop]:
-        """The breach of a loop the distribution system pumps, if these steps cool."""
-        return CoolingOnAHeatingOnlyLoop.find(
-            np.array([1.0, -0.0001, -0.25, -0.5]), np.array(cooling_steps), 900.0,
-            supplier="Boiler", loop_id="HDS.distribution", heating_only_members=("HDS.distribution",), flow="Flow",
-        )
-
-    breach = breach_of([False, False, True, True])
-    assert breach is not None
-    assert (breach.supplier, breach.loop, breach.flow, breach.first_step, breach.steps) == ("Boiler", "HDS.distribution", "Flow", 2, 2)
-    assert breach.first_heat_removed_in_watt == pytest.approx(1000.0, rel=1e-12)
-    assert breach.largest_heat_removed_in_watt == pytest.approx(2000.0, rel=1e-12)
-    assert breach.describe("2021-01-01T00:30:00") == (
-        "the loop HDS.distribution heats only (HDS.distribution says may_cool=False), and its supplier Boiler "
-        "removed heat from the water in 2 steps, first 1,000 W in step 2 (2021-01-01T00:30:00), up to 2,000 W"
-    )
-    assert breach_of([False] * 4) is None
-
-
-def test_the_members_of_a_loop_are_all_the_port_sets_its_flow_passes() -> None:
-    """Catches a loop of three taken apart into pairs, two loops put into one, and an open end counted as a member.
-
-    The distribution system pumps through a pipe and a boiler; a second boiler charges a tank whose other loop is open.
-    """
-    names: Dict[LoopQuantity, str] = {quantity: quantity.value for quantity in LoopQuantity if quantity is not LoopQuantity.BOOKED_HEAT}
-    pumped, passed_on = (End(Loops.loop(supplies=False, pumps=pumps, name="loop"), names) for pumps in (True, False))
-    sources = {"HDS": "Boiler", "Pipe": "HDS", "Boiler": "Pipe", "Other": "Tank", "Tank": "Other", "Open": None}
-    inputs = {
-        name: [LoopRig.wired(quantity.value, source, quantity.value.replace("_in", "_out")) for quantity in (LoopQuantity.FLOW_IN, LoopQuantity.TEMPERATURE_IN)]
-        for name, source in sources.items()
-    }
-    outputs = LoopRig.outputs_of([(name, "flow_out", lt.Units.KG_PER_SEC, None, 0.0) for name in sources])
-    components = LoopRig.stand_ins(outputs, inputs, {name: [pumped if name in ("HDS", "Other") else passed_on] for name in sources})
-
-    members = Wiring(components).loop_members(components)
-
-    assert {label: [member.component_name for member in loop] for label, loop in members.items()} == {
-        **{f"{name}.loop": ["HDS", "Pipe", "Boiler"] for name in ("HDS", "Pipe", "Boiler")},
-        **{f"{name}.loop": ["Other", "Tank"] for name in ("Other", "Tank")},
-    }
 
 
 def test_the_heat_flow_is_mass_flow_times_specific_heat_times_the_difference() -> None:

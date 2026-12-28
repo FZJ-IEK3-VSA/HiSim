@@ -20,7 +20,7 @@ from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, Subje
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin, StageStart
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective
-from hisim.economics.serialization import asset_from_json, asset_to_json
+from hisim.economics.serialization import InputCodecs
 from hisim.economics.service_life import LifeOrigin, SubjectLife
 from hisim.economics.staged import InvestmentOverride, Stage, StagedEvaluator, StagedResult
 from hisim.economics.staged_standing_units import StandingUnits
@@ -510,14 +510,12 @@ class TestTheRecords:
             replace(HeatingPlan.boiler(2010), **life)
 
     def test_the_inputs_file_keeps_the_age_the_life_and_the_number_of_units(self) -> None:
-        """What a register entry states is the same after writing and reading; an older file has none of it."""
+        """What a register entry states is the same after writing and reading."""
         plain = HeatingPlan.boiler(2010, ComponentType.HEAT_PUMP)
         for entry in (
             replace(plain, stated_age_in_years=3, stated_service_life_in_years=25.0, count=2), replace(plain, lifetime_of_asset_class=ComponentType.HEAT_PUMP),
         ):
-            assert asset_from_json(json.loads(json.dumps(asset_to_json(entry)))) == entry
-        new_keys = ("stated_age_in_years", "stated_service_life_in_years", "lifetime_of_asset_class", "count")
-        assert asset_from_json({key: value for key, value in asset_to_json(plain).items() if key not in new_keys}) == plain
+            assert InputCodecs.EXISTING_ASSET.from_json(json.loads(json.dumps(InputCodecs.EXISTING_ASSET.as_json(entry)))) == entry
 
     def test_the_record_of_a_stated_service_life(self) -> None:
         """25 years for a boiler are recorded under the register's name."""

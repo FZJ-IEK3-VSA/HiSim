@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Type
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field, StrictInt
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.port_energies import AnnualPortEnergies
@@ -25,10 +25,9 @@ from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.calculators.aggregation import build_breakdowns, levelized_cost_of_heat
 from hisim.economics.calculators.heat_cost import HeatCosts
-from hisim.economics.codec import DataclassCodec, FiniteFloat, PerSlotSpec, StrictInt, UncertainField, contract_field, enum_field, file_model, validated
+from hisim.economics.codec import DataclassCodec, FiniteFloat, PerSlotSpec, SchemaVersions, UncertainField, contract_field, enum_field, file_model, validated
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters, ParameterCodecs
-from hisim.economics.perspectives import Perspective
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
 from hisim.economics.result_records import AnnualEnergyQuantities, ComponentCostBreakdown, LifecycleCo2Result, ResultRecordCodecs, SubjectMetadata
 from hisim.economics.subsidies import SubsidyDecision
@@ -128,21 +127,6 @@ class ModernizationLevySummary:
         verdict = self.binding_mechanism_by_slot.best_estimate
         return verdict is not None and LevyBindingMechanism.names_a_cap(verdict)
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.MODERNIZATION_LEVY.as_json(self)
-
-    @staticmethod
-    def from_json(raw: Optional[dict]) -> Optional["ModernizationLevySummary"]:
-        """Inverse of `to_json`; `None` stays `None` (a run without a levy).
-
-        Raises:
-            ValueError: If a verdict is filed under an unknown slot name, which no reader would ever see.
-        """
-        if not raw:
-            return None
-        return ResultCodecs.MODERNIZATION_LEVY.from_json(raw)
-
 
 class RateOrigin(str, enum.Enum):
     """The step of the escalation fallback chain that produced a rate.
@@ -168,19 +152,6 @@ class ResolvedRate:
     rate: float
     origin: RateOrigin
     source_ids: List[str] = field(default_factory=list)
-
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.RESOLVED_RATE.as_json(self)
-
-    @staticmethod
-    def from_json(raw: dict) -> "ResolvedRate":
-        """Inverse of `to_json`.
-
-        Raises:
-            ValueError: If `origin` is not a step of the escalation fallback chain.
-        """
-        return ResultCodecs.RESOLVED_RATE.from_json(raw)
 
 
 @dataclass(frozen=True)
@@ -244,19 +215,6 @@ class TariffAssumption:
             source_ids=list(contract.source_ids),
         )
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.TARIFF_ASSUMPTION.as_json(self)
-
-    @staticmethod
-    def from_json(raw: dict) -> "TariffAssumption":
-        """Inverse of `to_json`.
-
-        Raises:
-            ValueError: If `feed_in_kind` is not a `FeedInKind`, or the kind and the rate disagree.
-        """
-        return ResultCodecs.TARIFF_ASSUMPTION.from_json(raw)
-
 
 @dataclass(frozen=True)
 class EconomicAssumptions:
@@ -274,17 +232,6 @@ class EconomicAssumptions:
     escalation_rates: Dict[str, ResolvedRate] = field(default_factory=dict)
     tariffs: Dict[str, TariffAssumption] = field(default_factory=dict)
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.ECONOMIC_ASSUMPTIONS.as_json(self)
-
-    @staticmethod
-    def from_json(raw: Optional[dict]) -> Optional["EconomicAssumptions"]:
-        """Inverse of `to_json`; `None` stays `None` (a result without the field)."""
-        if not raw:
-            return None
-        return ResultCodecs.ECONOMIC_ASSUMPTIONS.from_json(raw)
-
 
 @dataclass(frozen=True)
 class ReferenceAreas:
@@ -301,10 +248,6 @@ class ReferenceAreas:
         """Return the area per-area figures use: living area when known, else heated floor area."""
         return self.living_area_in_m2 or self.heated_floor_area_in_m2
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.REFERENCE_AREAS.as_json(self)
-
 
 class AnywayBasisKinds:
     """Names for the basis of an anyway credit, one per way a credit arises.
@@ -313,14 +256,15 @@ class AnywayBasisKinds:
     = credit`. For a like-for-like replacement the basis is the escalated cost of replacing the old asset with its own
     kind. For a coupled measure (`energy_related_cost_share < 1`) it is the non-energy share of the new measure's gross
     cost, such as the scaffolding and render a facade job needs even without insulation. The kind travels with the
-    basis so captions can word it from a stored file. `UNRECORDED` is what a credit without a stated basis says.
+    basis so captions can word it from a stored file. `UNRECORDED` is what a credit without a named kind
+    says, whether or not its basis is recorded.
     """
 
     #: The escalated like-for-like replacement cost of the asset being replaced.
     LIKE_FOR_LIKE = "like-for-like cost"
     #: The non-energy share of the new measure's own gross cost (a coupled measure).
     NON_ENERGY_SHARE = "non-energy share of the measure's gross cost"
-    #: A stored result that carries a basis but no name for it.
+    #: A credit without a named kind: its basis is not recorded, or it is recorded and nothing says what it is.
     UNRECORDED = "basis"
 
     #: All valid basis-kind values.
@@ -334,7 +278,8 @@ class AnywayCredit:
     An anyway credit is the avoided cost of work the building needed regardless: ``share x basis = credit``. One
     record holds share, basis and basis kind together, so a basis or kind cannot stand without the share it belongs
     to; :attr:`credit_in_euro` computes ``share * basis_in_euro`` when a basis is recorded. ``basis_in_euro`` may be
-    absent, and ``basis_kind`` is ``AnywayBasisKinds.UNRECORDED`` then; naming a kind without recording its basis is refused.
+    absent, and ``basis_kind`` is ``AnywayBasisKinds.UNRECORDED`` then, as it is for a basis nobody named; naming a kind
+    without recording its basis is refused.
     """
 
     share: float
@@ -790,9 +735,9 @@ class EvaluationMatrix:
     """
 
     #: The version of the layout of ``lifecycle_costs.json``; `serialization.read_results` refuses every other one.
-    SCHEMA_VERSION: ClassVar[int] = 1
+    SCHEMA_VERSION: ClassVar[int] = SchemaVersions.CURRENT
     #: The key that carries it. It stands at the top of the file beside the perspective ids; `Perspective` refuses it as an id.
-    SCHEMA_VERSION_KEY: ClassVar[str] = Perspective.SCHEMA_VERSION_KEY
+    SCHEMA_VERSION_KEY: ClassVar[str] = SchemaVersions.KEY
 
     results: Dict[str, LifecycleCostResult] = field(default_factory=dict)
 
@@ -849,17 +794,6 @@ class VariantComparison:
                 "without its per-slot neutrality verdict."
             )
         return neutral
-
-    def to_json(self) -> dict:
-        """Serialize the comparison."""
-        if self.discounted_payback_years is None:
-            raise ValueError(
-                f"The comparison of perspective {self.perspective_id!r} has no discounted payback "
-                "years to serialize."
-            )
-        if self.warm_rent_change_per_month_in_euro is not None:
-            self.require_warm_rent_neutral_per_slot()
-        return ResultCodecs.VARIANT_COMPARISON.as_json(self)
 
     @property
     def discounted_payback_envelope(self) -> "PaybackEnvelope":
@@ -1076,30 +1010,32 @@ def compare(
 
 
 class ResultCodecs:
-    """How the assumption records and a variant comparison stand in the result files, and the model that writes one perspective."""
+    """How the assumption records stand in ``lifecycle_costs.json``, and the model that writes and reads one perspective.
+
+    HiSim writes the file itself, with every key, so a missing one is refused at every depth: the default of its field would
+    be a figure nobody calculated.
+    """
 
     MODERNIZATION_LEVY: ClassVar[DataclassCodec[ModernizationLevySummary]] = DataclassCodec(
-        ModernizationLevySummary, per_slot_fields={"binding_mechanism_by_slot": PerSlotSpec(omit_none=True, missing_as_none=True)}
+        ModernizationLevySummary,
+        requires_every_key=True,
+        per_slot_fields={"binding_mechanism_by_slot": PerSlotSpec(omit_none=True, missing_as_none=True)},
     )
-    RESOLVED_RATE: ClassVar[DataclassCodec[ResolvedRate]] = DataclassCodec(ResolvedRate)
-    TARIFF_ASSUMPTION: ClassVar[DataclassCodec[TariffAssumption]] = DataclassCodec(TariffAssumption)
+    RESOLVED_RATE: ClassVar[DataclassCodec[ResolvedRate]] = DataclassCodec(ResolvedRate, requires_every_key=True)
+    TARIFF_ASSUMPTION: ClassVar[DataclassCodec[TariffAssumption]] = DataclassCodec(TariffAssumption, requires_every_key=True)
     ECONOMIC_ASSUMPTIONS: ClassVar[DataclassCodec[EconomicAssumptions]] = DataclassCodec(
-        EconomicAssumptions, nested={ResolvedRate: RESOLVED_RATE.as_field(), TariffAssumption: TARIFF_ASSUMPTION.as_field()}
+        EconomicAssumptions,
+        requires_every_key=True,
+        nested={ResolvedRate: RESOLVED_RATE.as_field(), TariffAssumption: TARIFF_ASSUMPTION.as_field()},
     )
-    REFERENCE_AREAS: ClassVar[DataclassCodec[ReferenceAreas]] = DataclassCodec(ReferenceAreas)
-    VARIANT_COMPARISON: ClassVar[DataclassCodec[VariantComparison]] = DataclassCodec(
-        VariantComparison,
-        per_slot_fields={"warm_rent_neutral_per_slot": PerSlotSpec(none_as_empty=True)},
-        json_names={"reference_id": "reference", "variant_id": "variant", "perspective_id": "perspective"},
-    )
+    REFERENCE_AREAS: ClassVar[DataclassCodec[ReferenceAreas]] = DataclassCodec(ReferenceAreas, requires_every_key=True)
 
     #: One perspective of ``lifecycle_costs.json``, written from a `LifecycleCostResult` and its anyway credits and read back by
-    #: `serialization.result_from_json`. A key is neither missing nor unknown there.
+    #: `serialization.result_from_json`.
     PERSPECTIVE: ClassVar[Type[BaseModel]] = file_model(
         "PerspectiveCodec",
-        refuses_unknown_keys=True,
         perspective_id=(str, Field(alias="perspective")),
-        parameters=(ParameterCodecs.ECONOMIC_PARAMETERS.as_field(), ...),
+        parameters=(ParameterCodecs.STORED_PARAMETERS.as_field(), ...),
         total_npv_in_euro=(UncertainField, ...),
         equivalent_annual_cost_in_euro=(UncertainField, ...),
         monthly_equivalent_cost_in_euro=(UncertainField, ...),
@@ -1111,7 +1047,8 @@ class ResultCodecs:
         levelized_cost_of_heat_in_euro_per_kwh=(Optional[UncertainField], ...),
         heat_cost_npv_in_euro=(Optional[UncertainField], ...),
         heat_cost_subjects=(List[str], ...),
-        heat_subjects=(Annotated[List[str], BeforeValidator(sorted)], ...),
+        # A set has no order, so the file would differ from run to run.
+        heat_subjects=(Annotated[List[str], BeforeValidator(lambda value: sorted(value) if isinstance(value, frozenset) else value)], ...),
         annual_heat_demand_in_kwh=(Optional[FiniteFloat], ...),
         subject_metadata=(Dict[str, ResultRecordCodecs.SUBJECT_METADATA.as_field()], ...),
         sunk_cost_written_off_in_euro=(UncertainField, ...),

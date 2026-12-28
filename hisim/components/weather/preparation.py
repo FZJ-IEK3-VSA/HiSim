@@ -133,7 +133,8 @@ class WeatherYearSeries:
             int: the row.
 
         Raises:
-            WindowOffsetError: if the series do not cover the window, as a source of 365 days does not cover a leap year.
+            WindowOffsetError: if the series do not cover the window, as a source of 365 days laid onto a leap year by position
+                does not cover 31 December. Laid by date, with a weather year, it does.
         """
         return WindowOffset.resolve(
             labels=self.standard_time_labels,
@@ -153,8 +154,9 @@ class WeatherSeriesStep:
 
         Everything the calculation depends on is taken from the configuration and the simulation parameters, and nothing
         else: the data file enters as the hash of its contents rather than as its path. The run's window is not part of
-        it, because the series cover the source's whole year and the component takes the window out of them. The
-        component's name and its building are not part of the calculation, so they are not part of its key either.
+        it, because the series cover a whole year -- the source's, laid by position, or with a weather year the calendar
+        year -- and the component takes the window out of them. The component's name and its building are not part of the
+        calculation, so they are not part of its key either.
 
         Example: a day, a July week and the whole of 2021 over Aachen at 900 s give the same request.
 
@@ -168,10 +170,11 @@ class WeatherSeriesStep:
         """
         del upstream
         station = calculation.get_coordinates(filepath=config.source_path, source_enum=config.data_source)
+        content_hash = WeatherSourceFiles.content_hash(config.data_source, config.source_path)
         return [
             WeatherSeriesInputs(
                 data_source=config.data_source,
-                source_content_hash=WeatherSourceFiles.content_hash(config.data_source, config.source_path),
+                source_content_hash=WeatherSeriesInputs.hash_of_rows(content_hash, simulation_parameters.weather_year),
                 year=simulation_parameters.year,
                 seconds_per_timestep=simulation_parameters.seconds_per_timestep,
                 latitude_in_degrees=float(station["latitude"]),

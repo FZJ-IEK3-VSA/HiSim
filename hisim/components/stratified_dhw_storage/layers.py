@@ -1,4 +1,4 @@
-"""Pure sub-stepped N-layer solver for a stratified domestic-hot-water cylinder.
+"""Pure sub-stepped N-layer solver for a stratified water tank: the hot-water cylinder and the space-heating buffer.
 
 The solver integrates ``N >= 2`` equal-volume horizontal water layers (layer 1 at the bottom, layer ``N`` at the top)
 over one simulation step of length ``dt_s`` by running ``n`` explicit upwind sub-steps of length ``dt_s / n`` with
@@ -44,7 +44,7 @@ class InvertedCoilPortsError(StratifiedTankConfigError):
 
 
 class InvertedSensorPocketsError(StratifiedTankConfigError):
-    """A tank's upper sensor pocket lies below its lower one, or below the outlet of the backup's coil."""
+    """A tank's sensor pockets are not in the order of their names from top to bottom, or the backup's lies below its coil's outlet."""
 
 
 class ConductionStabilityError(StratifiedTankConfigError):
@@ -57,7 +57,8 @@ class CoilPorts:
 
     #: Layer where the coil's supply water enters (1-based, 1..N).
     inlet_layer: int
-    #: Layer where the coil's return water leaves (1-based, 1..N, at or below ``inlet_layer``).
+    #: Layer where the coil's return water leaves (1-based, 1..N). It lies at or below ``inlet_layer``, except in a tank
+    #: that allows upward circuits (:attr:`StratifiedLayers.allow_upward_circuits`).
     outlet_layer: int
 
 
@@ -132,6 +133,10 @@ class StratifiedLayers(Subcomponent):
     mains_water_temperature_c: float
     #: Full simulation step duration ``dt``, in s.
     dt_s: float
+    #: Whether circuits with ``outlet_layer > inlet_layer`` (upward through-flow, e.g. a space-heating distribution
+    #: draw returning at the bottom and drawing from the top) are allowed; False by default for downward DHW coils.
+    #: It holds for every circuit of the tank, so the component that sets it checks the direction of each circuit itself.
+    allow_upward_circuits: bool = False
 
     def __post_init__(self) -> None:
         """Validate all build-time invariants (§4.7, D6)."""
@@ -185,7 +190,7 @@ class StratifiedLayers(Subcomponent):
                     f"Coil {index} outlet_layer must be an integer in 1..{self.number_of_layers}, "
                     f"got {ports.outlet_layer!r}."
                 )
-            if ports.outlet_layer > ports.inlet_layer:
+            if not self.allow_upward_circuits and ports.outlet_layer > ports.inlet_layer:
                 raise InvertedCoilPortsError(
                     f"Coil {index} outlet_layer ({ports.outlet_layer}) lies above inlet_layer ({ports.inlet_layer})."
                 )
@@ -210,6 +215,7 @@ class StratifiedLayers(Subcomponent):
         tap_temperature_c: float,
         mains_water_temperature_c: float,
         dt_s: float,
+        allow_upward_circuits: bool = False,
     ) -> "StratifiedLayers":
         """Build :class:`StratifiedLayers` from cylindrical tank geometry (``H = 4 R``) and fractional port heights.
 
@@ -224,10 +230,11 @@ class StratifiedLayers(Subcomponent):
             heat_transfer_coefficient_w_per_m2_k: Wall U-value ``U``, in W/(m² K), >= 0.
             effective_vertical_conductivity_w_per_m_k: Effective vertical conductivity ``lambda_eff``, in W/(m K), >= 0.
             coil_height_fractions: Sequence of ``(inlet_height_fraction, outlet_height_fraction)`` pairs in ``[0, 1]``
-                with ``outlet_height_fraction <= inlet_height_fraction``.
+                with ``outlet_height_fraction <= inlet_height_fraction`` unless ``allow_upward_circuits``.
             tap_temperature_c: Warm tap temperature ``T_warm``, in °C, above ``mains_water_temperature_c``.
             mains_water_temperature_c: Cold mains water temperature ``T_cold``, in °C.
             dt_s: Simulation step duration ``dt``, in s, > 0.
+            allow_upward_circuits: Whether a circuit may leave the tank above the height it enters, as one that draws heat does.
 
         Returns:
             A validated :class:`StratifiedLayers` instance.
@@ -239,7 +246,7 @@ class StratifiedLayers(Subcomponent):
             NegativeHeatLossCoefficientError: If U-value or conductivity is negative or non-finite.
             ValveTemperatureOrderError: If ``tap_temperature_c`` is not above ``mains_water_temperature_c``.
             PortHeightOutOfRangeError: If any coil height lies outside ``[0, 1]``.
-            InvertedCoilPortsError: If any coil's outlet height exceeds its inlet height.
+            InvertedCoilPortsError: If any coil's outlet height exceeds its inlet height without ``allow_upward_circuits``.
             ConductionStabilityError: If ``2 UA_cond dt / C_k > 1`` at the full step length.
         """
         if not _is_plain_int(number_of_layers) or number_of_layers < 2:
@@ -266,7 +273,7 @@ class StratifiedLayers(Subcomponent):
         for index, (inlet_height, outlet_height) in enumerate(coil_height_fractions):
             inlet_layer = cls.layer_of_height(inlet_height, number_of_layers)
             outlet_layer = cls.layer_of_height(outlet_height, number_of_layers)
-            if outlet_height > inlet_height:
+            if not allow_upward_circuits and outlet_height > inlet_height:
                 raise InvertedCoilPortsError(
                     f"Coil {index} outlet height ({outlet_height!r}) lies above inlet height ({inlet_height!r})."
                 )
@@ -299,6 +306,7 @@ class StratifiedLayers(Subcomponent):
             tap_temperature_c=tap_temperature_c,
             mains_water_temperature_c=mains_water_temperature_c,
             dt_s=dt_s,
+            allow_upward_circuits=allow_upward_circuits,
         )
 
     @classmethod

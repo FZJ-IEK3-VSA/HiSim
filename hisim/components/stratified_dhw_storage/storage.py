@@ -872,14 +872,13 @@ class StratifiedDHWStorage(SimpleWaterStorage):
                     )
                 )
         heat_loss_in_kilowatt_hour = self.standby_heat_loss_kpi_value_in_kilowatt_hour(all_outputs, postprocessing_results)
-        if heat_loss_in_kilowatt_hour is not None:
-            list_of_kpi_entries.append(
-                KpiEntry(
-                    name="Standby heat loss of DHW storage",
-                    unit="kWh",
-                    value=heat_loss_in_kilowatt_hour,
-                    tag=KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER,
-                    description=self.component_name,
-                )
+        list_of_kpi_entries.append(
+            KpiEntry(
+                name="Standby heat loss of DHW storage",
+                unit="kWh",
+                value=heat_loss_in_kilowatt_hour,
+                tag=KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER,
+                description=self.component_name,
             )
+        )
         return list_of_kpi_entries

@@ -271,7 +271,9 @@ components:
     order: 6
     ports:
       buffer:
-        partner: SimpleHotWaterStorage
+        partner:
+          - SimpleHotWaterStorage
+          - StratifiedHotWaterStorage
   HeatingCurveController:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: building_derived

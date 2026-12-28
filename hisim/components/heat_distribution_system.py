@@ -692,6 +692,7 @@ class HeatDistribution(cp.PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_district_heating())
         if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL:
             self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+            self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
 
     def get_default_connections_from_heat_distribution_controller(
         self,
@@ -713,28 +714,13 @@ class HeatDistribution(cp.PhysicsComponent):
             cp.ComponentConnection(HeatDistribution.ResidenceTemperatureIndoorAir, "Building", "TemperatureIndoorAirAtStartOfStepInCelsius")
         ]
 
-    def get_default_connections_from_simple_hot_water_storage(
-        self,
-    ) -> List[cp.ComponentConnection]:
-        """Get simple hot water storage default connections."""
-        connections = []
-        hws_classname = "SimpleHotWaterStorage"
-        connections.append(
-            cp.ComponentConnection(
-                HeatDistribution.WaterTemperatureInput,
-                hws_classname,
-                "WaterTemperatureToHeatDistribution",
-            )
-        )
-        # the circuit's own flow, passed back by the buffer: the distribution loop's fourth wire
-        connections.append(
-            cp.ComponentConnection(
-                HeatDistribution.WaterMassFlowInput,
-                hws_classname,
-                "WaterMassFlowRateToHeatDistributionSystem",
-            )
-        )
-        return connections
+    def get_default_connections_from_simple_hot_water_storage(self, storage_classname: str = "SimpleHotWaterStorage") -> List[cp.ComponentConnection]:
+        """Get space-heating buffer default connections (supply temperature and passed-through flow)."""
+        return [
+            cp.ComponentConnection(HeatDistribution.WaterTemperatureInput, storage_classname, "WaterTemperatureToHeatDistribution"),
+            # the circuit's own flow, passed back by the buffer: the distribution loop's fourth wire
+            cp.ComponentConnection(HeatDistribution.WaterMassFlowInput, storage_classname, "WaterMassFlowRateToHeatDistributionSystem"),
+        ]
 
     def get_default_connections_from_district_heating(
         self,
@@ -1727,6 +1713,7 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
         self.add_default_connections(self.get_default_connections_from_heat_distribution())
 
     def get_default_connections_from_building(self):
@@ -1745,21 +1732,15 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         ]
 
     @staticmethod
-    def get_default_connections_from_simple_hot_water_storage() -> List[cp.ComponentConnection]:
-        """Return the connections of the buffer's end temperatures the circuit's fraction is set from.
-
-        Returns:
-            The two connections.
-        """
+    def get_default_connections_from_simple_hot_water_storage(storage_classname: str = "SimpleHotWaterStorage") -> List[cp.ComponentConnection]:
+        """Return the connections of the buffer's end temperatures the circuit's fraction is set from."""
         return [
             cp.ComponentConnection(
-                HeatDistributionController.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
-                "SimpleHotWaterStorage",
-                "WaterTemperatureAtEndOfStepInCelsius",
+                HeatDistributionController.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"
             ),
             cp.ComponentConnection(
                 HeatDistributionController.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius,
-                "SimpleHotWaterStorage",
+                storage_classname,
                 "WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius",
             ),
         ]

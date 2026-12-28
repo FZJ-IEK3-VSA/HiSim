@@ -99,10 +99,10 @@ partners:
       inputs: [Building, RoomThermostat, HeatingCurveController, {$port: distribution}, {$port: buffer}]
       ports:
         distribution: {partner: HeatDistribution, optional: true}
-        buffer: {partner: SimpleHotWaterStorage, optional: true}
+        buffer: {partner: [SimpleHotWaterStorage, StratifiedHotWaterStorage], optional: true}
   HeatDistributionSystem:
     # The other end of a heating assembly's space_heating circuit: it pumps and owns the return leg.
-    serves: {circuit: space_heating, other_end: [SimpleHotWaterStorage]}
+    serves: [{circuit: space_heating, other_end: [SimpleHotWaterStorage]}, {circuit: space_heating, other_end: [StratifiedHotWaterStorage]}]
     requires: [Building, HeatDistributionController]
     component:
       class: hisim.components.heat_distribution_system.HeatDistribution

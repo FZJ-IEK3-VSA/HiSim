@@ -33,6 +33,7 @@ from hisim.economics.adapter import FactsExtractors
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile
+from hisim.energy_system.schema_classes import ComponentClassScan
 from hisim.renovisor.composer import AssemblyComposer, GeneratorBlueprints
 from hisim.renovisor.economics import DeviceAssets, TwinEquipment
 from hisim.renovisor.pv_arrays import PvArray
@@ -87,18 +88,27 @@ def test_the_check_refuses_the_house_with_an_electric_car() -> None:
 def test_every_equipment_row_is_a_component_class_of_a_twin_and_of_the_adapter() -> None:
     """A renamed class would otherwise drop out of the register without a word.
 
-    Each row's ``component_class`` is the name of a ``Component`` subclass one of the selectable
-    twins wires, and a key of the cost adapter's table the register reads its facts through.
+    Each row's primary ``component_class`` is the name of a ``Component`` subclass one of the
+    selectable twins wires, and a key of the cost adapter's table the register reads its facts
+    through. So is each of its ``additional_component_classes``, except the classes no twin wires yet: those are
+    named here one by one, are component classes and keys of the adapter's table too, and leave the list with the first
+    twin that wires them.
     """
+    wired_by_no_twin_yet = {"StratifiedHotWaterStorage"}
     twin_classes = {
         component_class.__name__: component_class
         for house in ComposedHouses.every_house()
         for component_class in components_of(AssemblyComposer.compose(*house)).values()
     }
+    known_component_classes = {
+        component_class.__name__: component_class for component_class in ComponentClassScan.collect()
+    }
+    assert not wired_by_no_twin_yet & set(twin_classes)
     for equipment in TwinEquipment.ALL:
         for class_name in equipment.all_component_classes():
-            assert class_name in twin_classes, (equipment, class_name)
-            assert issubclass(twin_classes[class_name], Component), (equipment, class_name)
+            classes = known_component_classes if class_name in wired_by_no_twin_yet else twin_classes
+            assert class_name in classes, (equipment, class_name)
+            assert issubclass(classes[class_name], Component), (equipment, class_name)
             assert class_name in FactsExtractors.BY_CLASS_NAME, (equipment, class_name)
 
 

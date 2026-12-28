@@ -27,6 +27,7 @@ from hisim import loadtypes as lt
 from hisim.components.building.building import Building
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig, SimpleHotWaterStorage, SimpleHotWaterStorageConfig, SimpleWaterStorageState
 from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, StratifiedDHWStorageConfig
+from hisim.components.stratified_hot_water_storage import StratifiedHotWaterStorage, StratifiedHotWaterStorageConfig
 from hisim.components.weather import Weather
 from hisim.config import ComponentID, ConfigSizingError, SizingContext
 from hisim.energy_port import EnergyPort
@@ -34,9 +35,9 @@ from tests.part_load_rigs import AllInputsRig, Parameters
 from tests.test_energy_balance_generators import ConfigOverrideExecutor
 
 #: Any tank.
-Tank = Union[SimpleHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage]
+Tank = Union[SimpleHotWaterStorage, StratifiedHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage]
 #: Any tank class.
-TankClass = Union[type[SimpleHotWaterStorage], type[SimpleDHWStorage], type[StratifiedDHWStorage]]
+TankClass = Union[type[SimpleHotWaterStorage], type[StratifiedHotWaterStorage], type[SimpleDHWStorage], type[StratifiedDHWStorage]]
 
 
 class Tanks:
@@ -49,6 +50,7 @@ class Tanks:
     #: The carrier each tank stores, which its standby loss is a loss of outside the heated zone.
     CARRIER: ClassVar[Dict[str, lt.EnergyBalanceCarrier]] = {
         SimpleHotWaterStorage.__name__: lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+        StratifiedHotWaterStorage.__name__: lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT,
         SimpleDHWStorage.__name__: lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT,
         StratifiedDHWStorage.__name__: lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT,
     }
@@ -78,7 +80,7 @@ class Tanks:
     ) -> float:
         """Return ``UA (T - T_surrounding)`` of one step: the buffer's start temperature at 900 s, the tank's step mean.
 
-        The layered tank has the same temperature in every layer before its first step and takes that step at once
+        A layered tank has the same temperature in every layer before its first step and takes that step at once
         while no water moves, so its loss is computed from the start temperature too.
 
         Args:
@@ -94,7 +96,7 @@ class Tanks:
                 tank.tank.loss_coefficient_in_watt_per_kelvin
                 * (outputs[SimpleDHWStorage.StepMeanWaterTemperatureToHeatGeneratorInCelsius] - surrounding_in_celsius)
             )
-        if isinstance(tank, StratifiedDHWStorage):
+        if isinstance(tank, (StratifiedDHWStorage, StratifiedHotWaterStorage)):
             return float(sum(tank.layers.layer_loss_coefficients_w_per_k) * (tank.INITIAL_TEMPERATURE_IN_CELSIUS - surrounding_in_celsius))
         assert isinstance(tank, SimpleHotWaterStorage)
         return float(
@@ -123,6 +125,14 @@ class Tanks:
             buffer_config.installation_location = location
             buffer: SimpleHotWaterStorage = SimpleHotWaterStorage(parameters, buffer_config)
             return buffer
+        if tank_class is StratifiedHotWaterStorage:
+            layered_buffer_config = StratifiedHotWaterStorageConfig(
+                component_id=ComponentID(name="Buffer"),
+                volume_heating_water_storage_in_liter=cls.BUFFER_VOLUME_IN_LITER,
+                installation_location=location,
+            )
+            layered_buffer: StratifiedHotWaterStorage = StratifiedHotWaterStorage(my_simulation_parameters=parameters, config=layered_buffer_config)
+            return layered_buffer
         if tank_class is StratifiedDHWStorage:
             layered_config = StratifiedDHWStorageConfig(
                 component_id=ComponentID(name="DHWStorage"),
@@ -141,7 +151,7 @@ class Tanks:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage])
+@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, StratifiedHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage])
 @pytest.mark.parametrize("location", list(lt.InstallationLocation))
 def test_the_three_temperature_inputs_are_wired_by_the_same_defaults_in_every_location(
     tank_class: TankClass, location: lt.InstallationLocation
@@ -165,7 +175,7 @@ def test_the_three_temperature_inputs_are_wired_by_the_same_defaults_in_every_lo
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage])
+@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, StratifiedHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage])
 def test_the_two_released_heat_outputs_have_the_same_ports_in_every_location(tank_class: TankClass) -> None:
     """The two released-heat outputs carry the same energy ports in every location.
 
@@ -188,7 +198,7 @@ def test_every_location_picks_a_temperature_input() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage])
+@pytest.mark.parametrize("tank_class", [SimpleHotWaterStorage, StratifiedHotWaterStorage, SimpleDHWStorage, StratifiedDHWStorage])
 @pytest.mark.parametrize("location", list(lt.InstallationLocation))
 def test_each_location_picks_its_temperature_and_fills_its_own_released_heat_output(
     tank_class: TankClass, location: lt.InstallationLocation

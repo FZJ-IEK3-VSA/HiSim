@@ -583,6 +583,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_weather())
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
         self.add_default_connections(self.get_default_connections_from_energy_management_system())
         self.add_default_connections(self.get_default_connections_from_more_advanced_heat_pump())
 
@@ -613,19 +614,18 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         ]
 
     @staticmethod
-    def get_default_connections_from_simple_hot_water_storage() -> List[ComponentConnection]:
+    def get_default_connections_from_simple_hot_water_storage(storage_classname: str = "SimpleHotWaterStorage") -> List[ComponentConnection]:
         """Return the connections of the buffer's temperatures at the start and at the end of the step.
 
         The sensor is the buffer's start-of-step temperature, which no pass of the step moves, so the on/off decision
         cannot cycle with the temperatures the buffer publishes to its circuits.
         """
         ctrl = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
-        buf = "SimpleHotWaterStorage"
         return [
-            ComponentConnection(ctrl.WaterTemperatureInput, buf, "WaterTemperatureAtStartOfStepInCelsius"),
-            ComponentConnection(ctrl.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius, buf, "WaterTemperatureAtEndOfStepInCelsius"),
+            ComponentConnection(ctrl.WaterTemperatureInput, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(ctrl.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(
-                ctrl.WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius, buf, "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
+                ctrl.WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
             ),
         ]
 

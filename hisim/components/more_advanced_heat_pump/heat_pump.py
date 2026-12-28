@@ -1732,6 +1732,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL:
             self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+            self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
 
         if self.with_domestic_hot_water_preparation:
             self.add_default_connections(self.get_default_connections_from_heat_pump_controller_dhw())
@@ -1770,16 +1771,14 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ComponentConnection(MoreAdvancedHeatPumpHPLib.PressureOutsideInPascal, "Weather", "Pressure"),
         ]
 
-    def get_default_connections_from_simple_hot_water_storage(self):
-        """Get simple hot water storage default connections."""
+    def get_default_connections_from_simple_hot_water_storage(self, storage_classname: str = "SimpleHotWaterStorage"):
+        """Get space-heating buffer default connections."""
         return [
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH, "SimpleHotWaterStorage", "WaterTemperatureToHeatGenerator"),
+            ComponentConnection(self.TemperatureInputSecondarySH, storage_classname, "WaterTemperatureToHeatGenerator"),
             # the machine's own flow, passed back by the buffer: the space-heating loop's fourth wire
-            ComponentConnection(MoreAdvancedHeatPumpHPLib.ReturningMassFlowSH, "SimpleHotWaterStorage", "WaterMassFlowRateToHeatGenerator"),
+            ComponentConnection(self.ReturningMassFlowSH, storage_classname, "WaterMassFlowRateToHeatGenerator"),
             # the buffer's committed start temperature, at which the machine publishes its space-heating power range
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius, "SimpleHotWaterStorage", "WaterTemperatureAtStartOfStepInCelsius"
-            ),
+            ComponentConnection(self.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
         ]
 
     def get_default_connections_from_simple_dhw_storage(self, dhw_classname: str = "SimpleDHWStorage"):

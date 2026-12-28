@@ -288,10 +288,11 @@ class SimulationParameters:
                 collector's pump (:class:`~hisim.components.solar_thermal_system.SolarThermalSystemController`) and the air
                 conditioner, whose store is the room (:class:`~hisim.components.air_conditioner.AirConditionerController`);
                 every other device, district heating and the electric heaters among them, runs whole steps at any step
-                length. The space-heating buffer chooses its model by the same
+                length. The mixed space-heating buffer chooses its model by the same
                 threshold: an iterated mixed node at and below it, a start-of-step node above it, which relies on the
-                fractions. It refuses a step above 600 s with a threshold at or above that step
-                (:meth:`~hisim.components.simple_water_storage.SimpleHotWaterStorage.check_mixed_node_step_is_safe`).
+                fractions. It and the layered buffer refuse a step above 600 s with a threshold at or above that step
+                (:meth:`~hisim.components.simple_water_storage.SimpleHotWaterStorage.check_mixed_node_step_is_safe`,
+                :meth:`~hisim.components.stratified_hot_water_storage.StratifiedHotWaterStorage.build`).
                 ``None`` (the default) means
                 :attr:`PART_LOAD_ABOVE_SECONDS_DEFAULT`, 600 s; a number at least 0 otherwise, anything else raises
                 :class:`PartLoadThresholdError`.

@@ -601,8 +601,8 @@ class SimpleWaterStorage(cp.PhysicsComponent):
 
     def standby_heat_loss_kpi_value_in_kilowatt_hour(
         self, all_outputs: List, postprocessing_results: pd.DataFrame
-    ) -> Optional[float]:
-        """Return the tank's standby heat loss over the run, in kWh, from its two columns; None without them.
+    ) -> float:
+        """Return the tank's standby heat loss over the run, in kWh, from its two columns.
 
         Args:
             all_outputs: Every output of the run, in the order of the result columns.
@@ -610,6 +610,9 @@ class SimpleWaterStorage(cp.PhysicsComponent):
 
         Returns:
             :meth:`standby_heat_loss_in_kilowatt_hour` of the tank's two released-heat columns.
+
+        Raises:
+            KeyError: If one of the two columns, which every tank declares, is missing.
         """
         columns = {
             output.field_name: index
@@ -618,8 +621,6 @@ class SimpleWaterStorage(cp.PhysicsComponent):
             and output.field_name in (self.HeatToHeatedZoneInWatt, self.HeatLossInWatt)
             and output.unit == lt.Units.WATT
         }
-        if len(columns) != 2:
-            return None
         return self.standby_heat_loss_in_kilowatt_hour(
             heat_to_heated_zone_in_watt=postprocessing_results.iloc[:, columns[self.HeatToHeatedZoneInWatt]],
             heat_loss_in_watt=postprocessing_results.iloc[:, columns[self.HeatLossInWatt]],
@@ -1622,16 +1623,15 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         """Calculates KPIs for the respective component and return all KPI entries as list."""
         list_of_kpi_entries: List[KpiEntry] = []
         heat_loss_in_kilowatt_hour = self.standby_heat_loss_kpi_value_in_kilowatt_hour(all_outputs, postprocessing_results)
-        if heat_loss_in_kilowatt_hour is not None:
-            list_of_kpi_entries.append(
-                KpiEntry(
-                    name="Standby heat loss of Hot water storage",
-                    unit="kWh",
-                    value=heat_loss_in_kilowatt_hour,
-                    tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
-                    description=self.component_name,
-                )
+        list_of_kpi_entries.append(
+            KpiEntry(
+                name="Standby heat loss of Hot water storage",
+                unit="kWh",
+                value=heat_loss_in_kilowatt_hour,
+                tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
+                description=self.component_name,
             )
+        )
         return list_of_kpi_entries
 
 
@@ -2609,14 +2609,13 @@ class SimpleDHWStorage(SimpleWaterStorage):
                         )
                     )
         heat_loss_in_kilowatt_hour = self.standby_heat_loss_kpi_value_in_kilowatt_hour(all_outputs, postprocessing_results)
-        if heat_loss_in_kilowatt_hour is not None:
-            list_of_kpi_entries.append(
-                KpiEntry(
-                    name="Standby heat loss of DHW storage",
-                    unit="kWh",
-                    value=heat_loss_in_kilowatt_hour,
-                    tag=KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER,
-                    description=self.component_name,
-                )
+        list_of_kpi_entries.append(
+            KpiEntry(
+                name="Standby heat loss of DHW storage",
+                unit="kWh",
+                value=heat_loss_in_kilowatt_hour,
+                tag=KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER,
+                description=self.component_name,
             )
+        )
         return list_of_kpi_entries

@@ -154,6 +154,10 @@ class InterchangeableProviders:
             "MoreAdvancedHeatPumpHPLibConfig",
             "DistrictHeatingConfig",
         },
+        "storage_heat_capacity_in_joule_per_kelvin": {
+            "SimpleHotWaterStorageConfig",
+            "StratifiedHotWaterStorageConfig",
+        },
     }
 
 
@@ -196,6 +200,7 @@ class PilotWireFormat:
         "SimpleDHWStorageConfig": ("standard",),
         "StratifiedDHWStorageConfig": ("standard",),
         "SimpleHotWaterStorageConfig": ("buffer",),
+        "StratifiedHotWaterStorageConfig": ("buffer",),
         "MoreAdvancedHeatPumpHPLibConfig": ("air_water",),
         "ElectricHeatingConfig": ("resistive",),
         "DistrictHeatingConfig": ("standard",),
@@ -263,6 +268,7 @@ class PilotWireFormat:
         "SimpleDHWStorageConfig": (),
         "StratifiedDHWStorageConfig": (),
         "SimpleHotWaterStorageConfig": (),
+        "StratifiedHotWaterStorageConfig": (),
         "MoreAdvancedHeatPumpHPLibConfig": (),
         "ElectricHeatingConfig": (),
         "DistrictHeatingConfig": (),
@@ -369,6 +375,7 @@ class PilotWireFormat:
         "SimpleDHWStorageConfig": (),
         "StratifiedDHWStorageConfig": (),
         "SimpleHotWaterStorageConfig": ("storage_heat_capacity_in_joule_per_kelvin",),
+        "StratifiedHotWaterStorageConfig": ("storage_heat_capacity_in_joule_per_kelvin",),
         "WeatherConfig": ("heating_reference_temperature_in_celsius",),
         "LpgHouseholdConfig": ("household_electricity_consumption_in_kwh_per_year",),
         "ElectricityMeterConfig": (),
@@ -460,6 +467,7 @@ def test_the_scan_finds_the_converted_classes(scan):
         "SimpleDHWStorageConfig",
         "StratifiedDHWStorageConfig",
         "SimpleHotWaterStorageConfig",
+        "StratifiedHotWaterStorageConfig",
     } <= names
 
 
@@ -726,6 +734,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     from hisim.components.simple_water_storage import SimpleDHWStorageConfig, SimpleHotWaterStorageConfig
     from hisim.components.solar_thermal_system import SolarThermalSystemConfig, SolarThermalSystemControllerConfig
     from hisim.components.stratified_dhw_storage.storage import StratifiedDHWStorageConfig
+    from hisim.components.stratified_hot_water_storage.storage import StratifiedHotWaterStorageConfig
     from hisim.components.sumbuilder import SumBuilderConfig
     from hisim.components.transformer_rectifier import TransformerConfig
     from hisim.components.weather import WeatherConfig
@@ -748,6 +757,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "SimpleDHWStorageConfig": SimpleDHWStorageConfig,
         "StratifiedDHWStorageConfig": StratifiedDHWStorageConfig,
         "SimpleHotWaterStorageConfig": SimpleHotWaterStorageConfig,
+        "StratifiedHotWaterStorageConfig": StratifiedHotWaterStorageConfig,
         "MoreAdvancedHeatPumpHPLibConfig": MoreAdvancedHeatPumpHPLibConfig,
         "ElectricHeatingConfig": ElectricHeatingConfig,
         "DistrictHeatingConfig": DistrictHeatingConfig,

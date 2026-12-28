@@ -94,3 +94,10 @@ def test_no_energy_port_is_drawn_with_its_field_name() -> None:
         if port in names or any(is_raw(name) for name in names):
             raw.append(f"{class_name}.{port}")
     assert not raw, f"give these ports a name under port_names in sankey_style.yaml: {raw}"
+
+
+@pytest.mark.parametrize("tank", ["SimpleHotWaterStorage", "StratifiedHotWaterStorage", "SimpleDHWStorage", "StratifiedDHWStorage"])
+def test_every_tank_calls_its_heat_loss_a_standby_loss(tank: str) -> None:
+    """Catches a tank class without its own entry: its loss would be drawn with the general name of any heat loss."""
+    flow = Flow("N|p", "N", "N.HeatLossInWatt", 1.0, None, FlowKind.LOSS, "")
+    assert SankeyStyle.load().flow_name(flow, tank) == "Standby loss"

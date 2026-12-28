@@ -64,7 +64,7 @@ components:
       - Building
       - {$port: buffer}
     ports:
-      buffer: {partner: SimpleHotWaterStorage}               # the buffer's end temperatures, for the circuit's fraction
+      buffer: {partner: [SimpleHotWaterStorage, StratifiedHotWaterStorage]}  # the buffer's end temperatures, for the circuit's fraction
   HeatingCurveController:
     order: 6
     class: hisim.components.heating_curve.HeatingCurveController

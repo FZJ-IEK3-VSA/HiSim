@@ -38,14 +38,17 @@ controller (#941).
   2026-12-05, decision 21 of `roadmap/hydronic_part_load_spec.md`); a generator at full power gets signal 1 and the
   fraction. The space-heating buffer, its boilers and its heat pump do this since hydronic stage D, above the
   part-load threshold; the heat pump's hot-water charge runs whole steps until its part load (#916). The
-  space-heating buffer is a two-mode buffer (owner, 2026-10-17, `roadmap/two_mode_buffer_spec.md`): it is iterated up
-  to 600 s, start-of-step above. At and below the threshold it is an iterated mixed node that publishes its step mean
+  mixed space-heating buffer, `SimpleHotWaterStorage`, is a two-mode buffer (owner, 2026-10-17,
+  `roadmap/two_mode_buffer_spec.md`): it is iterated up to 600 s, start-of-step above. At and below the threshold it is an iterated mixed node that publishes its step mean
   to its circuits, and every circuit runs whole steps; in both modes its controllers read its start-of-step
   temperature (`WaterTemperatureAtStartOfStepInCelsius`), so their decision cannot cycle with the step mean. Why: a committed start value does not
   move while the step iterates, so the coupling itself needs no iteration between store and generator; the fractions
   of a store's circuit ends read each other's fractions of the pass before and settle together within a few passes.
-  The space-heating buffer refuses whole steps above 600 s: a run with longer steps and a part-load threshold at or
-  above its step is refused when the buffer is built. Today the hot-water cylinder of stage C (#909) still returns the step
+  The layered buffer, `StratifiedHotWaterStorage` (`roadmap/stratified_buffer_spec.md`), has one mode at every step
+  length: it moves its water in sub-steps of at most 60 s, returns to each circuit the mean over them of the layer the
+  circuit leaves from, and publishes the mean of all layers to the controllers. Both buffers refuse whole steps above
+  600 s: a run with longer steps and a part-load threshold at or above its step is refused when the buffer is built.
+  Today the hot-water cylinder of stage C (#909) still returns the step
   mean of its temperature to its generators (`StepMeanWaterTemperatureToHeatGeneratorInCelsius`), while the
   controllers decide on its start-of-step temperatures (part-load spec, decision 3): the backups' on the upper sensor's,
   `WaterTemperatureAtStartOfStepInCelsius`, and the solar controller's switch-on on the lower sensor's,

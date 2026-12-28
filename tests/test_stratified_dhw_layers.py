@@ -1,4 +1,4 @@
-"""Unit tests T1 to T8 and T14 of the pure sub-stepped stratified DHW layer solver.
+"""Unit tests T1 to T8 of the pure sub-stepped stratified DHW layer solver.
 
 Covers the properties of ``hisim.components.stratified_dhw_storage.layers`` that §6 of
 ``roadmap/stratified_water_storage_spec.md`` lists for the solver:
@@ -14,7 +14,6 @@ Covers the properties of ``hisim.components.stratified_dhw_storage.layers`` that
        worked out by hand, step-length invariance)
 * T8 — build-time refusals (N < 2 / non-int, heights outside [0, 1], inverted coil, step length, tap and mains
        temperatures, volume and coefficients, conduction stability at dt, and no refusal for large flows or coarse steps)
-* T14 — ``layer_of_height`` boundary mapping and floating-point boundary guard
 """
 
 import dataclasses
@@ -274,14 +273,15 @@ def test_t2_worked_steps_from_spec_section_4_3() -> None:
 
 def test_t2_same_layer_coil_moves_no_through_flow_and_matches_mixed_node_as_a_to_zero() -> None:
     """T2: a coil with inlet == outlet generates zero through-flow and matches MixedNode for small a."""
+    # At N = 5, layer 3's centre is h = 0.5 -> single-layer weight ((3, 1.0),).
     tank = make_preset_tank(
         number_of_layers=5,
         dt_s=60.0,
         u_w_per_m2_k=0.0,
         lambda_w_per_m_k=0.0,
-        coil_height_fractions=((0.55, 0.55),),
+        coil_height_fractions=((0.5, 0.5),),
     )
-    assert tank.coil_ports == (CoilPorts(inlet_layer=3, outlet_layer=3),)
+    assert tank.coil_ports == (CoilPorts(inlet_weights=((3, 1.0),), outlet_weights=((3, 1.0),)),)
     assert StratifiedLayers.through_flows(
         number_of_layers=5,
         coil_ports=tank.coil_ports,
@@ -305,6 +305,27 @@ def test_t2_same_layer_coil_moves_no_through_flow_and_matches_mixed_node_as_a_to
     assert res.t_end_c_per_layer[3] == 60.0
     assert res.t_end_c_per_layer[4] == 70.0
     assert res.t_end_c_per_layer[2] == pytest.approx(mixed.t_end_c, abs=1e-6)
+
+    # Fractional same-height coil (h = 0.55 at N = 5 -> ((3, 0.75), (4, 0.25))): zero through-flow & exact closure.
+    tank_frac = make_preset_tank(
+        number_of_layers=5,
+        dt_s=60.0,
+        u_w_per_m2_k=0.0,
+        lambda_w_per_m_k=0.0,
+        coil_height_fractions=((0.55, 0.55),),
+    )
+    assert StratifiedLayers.through_flows(
+        number_of_layers=5,
+        coil_ports=tank_frac.coil_ports,
+        coil_flows_kg_per_s=(0.05,),
+        tap_draw_kg_per_s=0.0,
+    ) == (0.0, 0.0, 0.0, 0.0)
+    res_frac = tank_frac.step(t0_c_per_layer=t0, coil_streams=(Inflow(0.05, 55.0),), demand_kg_per_s=0.0, t_amb_c=20.0)
+    assert res_frac.t_end_c_per_layer[0] == 20.0
+    assert res_frac.t_end_c_per_layer[1] == 30.0
+    assert res_frac.t_end_c_per_layer[4] == 70.0
+    assert res_frac.coil_return_c_per_coil[0] == pytest.approx(0.75 * 40.0 + 0.25 * 60.0, abs=1e-12)
+    assert_energy_closes(tank_frac, t0, res_frac)
 
 
 # --- T3: Pure conduction -------------------------------------------------------------------------------------
@@ -762,7 +783,7 @@ def test_t8_a_solver_built_without_a_geometry_refuses_the_same_values(field: str
 
 
 def test_calls_that_do_not_fit_the_tank_are_refused() -> None:
-    """A missing layer or stream, an earlier sub-step count below 1, a negative draw or a tank of no layers is refused, not integrated."""
+    """A missing layer or stream, an earlier sub-step count below 1 or a negative draw is refused, not integrated."""
     tank = make_preset_tank(number_of_layers=5, dt_s=60.0)
     streams = (Inflow(0.1, 60.0), Inflow(0.0, 20.0))
     with pytest.raises(ValueError, match="Expected 5 layer temperatures, got 1"):
@@ -776,8 +797,6 @@ def test_calls_that_do_not_fit_the_tank_are_refused() -> None:
         tank.through_flows(number_of_layers=5, coil_ports=tank.coil_ports, coil_flows_kg_per_s=(0.1,), tap_draw_kg_per_s=0.0)
     with pytest.raises(NegativeMassFlowError):
         tank.through_flows(number_of_layers=5, coil_ports=tank.coil_ports, coil_flows_kg_per_s=(0.1, 0.0), tap_draw_kg_per_s=-0.1)
-    with pytest.raises(InvalidNumberOfLayersError):
-        StratifiedLayers.layer_of_height(0.5, 0)
 
 
 def test_t8_no_refusal_for_large_flows_or_coarse_steps() -> None:
@@ -807,26 +826,146 @@ def test_t8_refuses_negative_and_nan_flows_and_demand(bad: float) -> None:
         tank.step(t0_c_per_layer=t0, coil_streams=(Inflow(0.0, 60.0), Inflow(0.0, 20.0)), demand_kg_per_s=bad, t_amb_c=20.0)
 
 
-# --- T14: layer_of_height ------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "weights, error, message",
+    [
+        ((), StratifiedTankConfigError, "at least one"),
+        (((0, 1.0),), PortHeightOutOfRangeError, "integer >= 1, got 0"),
+        (((2.0, 1.0),), PortHeightOutOfRangeError, "integer >= 1, got 2.0"),
+        (((True, 1.0),), PortHeightOutOfRangeError, "integer >= 1, got True"),
+        (((1, 1.0), (2, 0.0)), PortHeightOutOfRangeError, "got 0.0"),
+        (((1, 1.5), (2, -0.5)), PortHeightOutOfRangeError, "got 1.5"),
+        (((1, math.nan), (2, 0.5)), PortHeightOutOfRangeError, "got nan"),
+        (((1, math.inf),), PortHeightOutOfRangeError, "got inf"),
+        (((3, 0.5), (3, 0.5)), StratifiedTankConfigError, "every layer once"),
+        (((1, 0.5), (2, 0.4)), StratifiedTankConfigError, "add up to 1, got 0.9"),
+        (((1, 0.5), (2, 0.5 + 1e-12)), StratifiedTankConfigError, "add up to 1"),
+    ],
+)
+def test_t8_a_port_refuses_weights_that_do_not_divide_the_whole_flow(weights: Any, error: Type[HydronicsError], message: str) -> None:
+    """T8: no weight, no layer number, a weight that is no share, a layer named twice or a wrong sum is refused, at inlet and outlet."""
+    whole = ((1, 1.0),)
+    with pytest.raises(error, match=message):
+        CoilPorts.refuse_invalid_weights(weights, "inlet_weights")
+    with pytest.raises(error, match=f"outlet_weights.*{message}"):
+        CoilPorts(inlet_weights=whole, outlet_weights=weights)
+    with pytest.raises(error, match=f"inlet_weights.*{message}"):
+        CoilPorts(inlet_weights=weights, outlet_weights=whole)
 
 
-def test_t14_layer_of_height_boundaries_defaults_and_float_guard() -> None:
-    """T14: boundary goes to layer below, default heights at N=5/10/20, float-product guard, and range refusal."""
-    # N = 10: a height above a boundary belongs to the layer above it; heights on a boundary are in the list below.
-    assert StratifiedLayers.layer_of_height(0.11, 10) == 2
-    assert StratifiedLayers.layer_of_height(0.19, 10) == 2
+def test_t8_a_port_takes_the_weights_of_any_height() -> None:
+    """T8: the rounding of a height's two weights never makes the port refuse them."""
+    rng = random.Random(41)
+    for _ in range(2000):
+        CoilPorts.refuse_invalid_weights(StratifiedLayers.height_weights(rng.random(), rng.randint(2, 40)), "inlet_weights")
 
-    # Six default heights (primary in/out, secondary in/out, upper/lower pockets) at N = 5, 10, 20
-    default_heights = (1.0, 0.5, 0.25, 0.0, 0.7, 0.1)
-    assert tuple(StratifiedLayers.layer_of_height(h, 5) for h in default_heights) == (5, 3, 2, 1, 4, 1)
-    assert tuple(StratifiedLayers.layer_of_height(h, 10) for h in default_heights) == (10, 5, 3, 1, 7, 1)
-    assert tuple(StratifiedLayers.layer_of_height(h, 20) for h in default_heights) == (20, 10, 5, 1, 14, 2)
 
-    # Floating-point product just above a whole number: 0.07 * 100 = 7.000000000000001 -> layer 7, not 8
-    assert 0.07 * 100 > 7.0
-    assert StratifiedLayers.layer_of_height(0.07, 100) == 7
+def test_t8_a_tank_refuses_a_port_above_its_top_layer_and_water_that_a_coil_moves_upward() -> None:
+    """T8: a port in layer 11 of 10 is refused, and so is a coil that moves water upward across any boundary.
 
-    # Out-of-range heights refused
-    for bad in (-1e-6, 1.0 + 1e-6, math.nan):
-        with pytest.raises(PortHeightOutOfRangeError):
-            StratifiedLayers.layer_of_height(bad, 10)
+    The second coil's inlet and outlet have the same mean height, layer 5; but half of the outlet lies above the inlet, and
+    the water for it would rise from layer 5 to layer 6.
+    """
+    layer_5, around_layer_5 = ((5, 1.0),), ((4, 0.5), (6, 0.5))
+    above_the_top = CoilPorts(inlet_weights=((11, 1.0),), outlet_weights=layer_5)
+    with pytest.raises(PortHeightOutOfRangeError, match="layer 11 of a tank of 10 layers"):
+        dataclasses.replace(make_preset_tank(), coil_ports=(above_the_top,))
+    partly_upward = CoilPorts(inlet_weights=layer_5, outlet_weights=around_layer_5)
+    with pytest.raises(InvertedCoilPortsError, match="moves water upward"):
+        dataclasses.replace(make_preset_tank(), coil_ports=(partly_upward,))
+    dataclasses.replace(make_preset_tank(), coil_ports=(partly_upward,), allow_upward_circuits=True)
+
+
+# --- Ports between the centres of two layers -----------------------------------------------------------------
+
+
+def test_a_coil_between_two_layers_moves_its_shares_across_each_boundary() -> None:
+    """1 kg/s from an inlet at 0.7 to an outlet at 0.2 of ten layers sinks by halves at both ends; the tap adds its draw everywhere."""
+    tank = make_preset_tank(number_of_layers=10, coil_height_fractions=((0.7, 0.2),))
+    assert tank.coil_ports[0].inlet_weights == ((7, 0.5), (8, 0.5))
+    assert tank.coil_ports[0].outlet_weights == ((2, 0.5), (3, 0.5))
+    coil_alone = (0.0, -0.5, -1.0, -1.0, -1.0, -1.0, -0.5, 0.0, 0.0)
+    for tap_draw_kg_per_s in (0.0, 0.25):
+        flows = StratifiedLayers.through_flows(
+            number_of_layers=10, coil_ports=tank.coil_ports, coil_flows_kg_per_s=(1.0,), tap_draw_kg_per_s=tap_draw_kg_per_s
+        )
+        assert flows == pytest.approx([flow + tap_draw_kg_per_s for flow in coil_alone], abs=1e-14)
+
+
+def test_fractional_coil_ports_continuous_sweep_and_exact_closure_across_layer_counts() -> None:
+    """Sweeping fractional coil port heights gives continuous return/heat and exact closure across N in {2, 5, 10, 20}."""
+    # Sweep primary outlet height smoothly across layer boundaries at N = 5 (0.20, 0.40, 0.60).
+    t0 = (15.0, 22.0, 38.0, 54.0, 60.0)
+    prev_ret = None
+    prev_heat = None
+    for idx in range(21):
+        h_out = 0.30 + 0.01 * idx  # 0.30 .. 0.50, crossing the 0.40 layer boundary
+        tank = make_preset_tank(number_of_layers=5, dt_s=900.0, coil_height_fractions=((0.92, h_out),))
+        res = tank.step(t0_c_per_layer=t0, coil_streams=(Inflow(0.25, 65.0),), demand_kg_per_s=0.03, t_amb_c=18.0)
+        assert_energy_closes(tank, t0, res)
+        expected_heat = 0.25 * 4180.0 * (65.0 - res.coil_return_c_per_coil[0]) * 900.0  # kg/s * J/(kg K) * K * s
+        assert res.coil_heat_j_per_coil[0] == pytest.approx(expected_heat, rel=1e-14)
+        if prev_ret is not None and prev_heat is not None:
+            # Smooth, monotone response: moving outlet up by 0.01 raises return and lowers heat with no jump at 0.40.
+            assert 0.0 < res.coil_return_c_per_coil[0] - prev_ret < 1.5
+            assert 0.0 < prev_heat - res.coil_heat_j_per_coil[0] < 1.5e6
+        prev_ret = res.coil_return_c_per_coil[0]
+        prev_heat = res.coil_heat_j_per_coil[0]
+
+    # Exact energy closure and per-layer mass conservation for random fractional heights across N in {2, 5, 10, 20}.
+    rng = random.Random(9843)
+    for n_layers in (2, 5, 10, 20):
+        for allow_upward in (False, True):
+            for _ in range(15):
+                h_a = rng.uniform(0.0, 1.0)
+                h_b = rng.uniform(0.0, 1.0)
+                if not allow_upward and h_b > h_a:
+                    h_a, h_b = h_b, h_a
+                h_c = rng.uniform(0.0, 1.0)
+                h_d = rng.uniform(0.0, 1.0)
+                if not allow_upward and h_d > h_c:
+                    h_c, h_d = h_d, h_c
+                tank = StratifiedLayers.from_tank_geometry(
+                    volume_in_liter=DEFAULT_VOLUME_L,
+                    number_of_layers=n_layers,
+                    heat_transfer_coefficient_w_per_m2_k=DEFAULT_U_W_PER_M2_K,
+                    effective_vertical_conductivity_w_per_m_k=DEFAULT_LAMBDA_W_PER_M_K,
+                    coil_height_fractions=((h_a, h_b), (h_c, h_d)),
+                    tap_temperature_c=DEFAULT_TAP_C,
+                    mains_water_temperature_c=DEFAULT_MAINS_C,
+                    dt_s=900.0,
+                    allow_upward_circuits=allow_upward,
+                )
+                profile = tuple(rng.uniform(12.0, 75.0) for _ in range(n_layers))
+                streams = (Inflow(rng.uniform(0.0, 0.4), rng.uniform(25.0, 75.0)), Inflow(rng.uniform(0.0, 0.15), rng.uniform(20.0, 80.0)))
+                demand = rng.uniform(0.0, 0.12)
+                res = tank.step(t0_c_per_layer=profile, coil_streams=streams, demand_kg_per_s=demand, t_amb_c=18.0)
+                assert_energy_closes(tank, profile, res)
+                for stream, t_ret, q_j in zip(streams, res.coil_return_c_per_coil, res.coil_heat_j_per_coil, strict=True):
+                    expected_heat = stream.mass_flow_kg_per_s * 4180.0 * (stream.temperature_c - t_ret) * 900.0
+                    assert q_j == pytest.approx(expected_heat, rel=1e-13)
+
+                # Per-layer mass balance: total inflow == total outflow for every layer.
+                flows = StratifiedLayers.through_flows(
+                    number_of_layers=n_layers,
+                    coil_ports=tank.coil_ports,
+                    coil_flows_kg_per_s=tuple(s.mass_flow_kg_per_s for s in streams),
+                    tap_draw_kg_per_s=demand,
+                )
+                outflows = StratifiedLayers.layer_outflows_kg_per_s(
+                    number_of_layers=n_layers,
+                    coil_ports=tank.coil_ports,
+                    coil_flows_kg_per_s=tuple(s.mass_flow_kg_per_s for s in streams),
+                    tap_draw_kg_per_s=demand,
+                )
+                inflows = [0.0] * n_layers
+                inflows[0] += demand
+                for ports, stream in zip(tank.coil_ports, streams, strict=True):
+                    for layer, w in ports.inlet_weights:
+                        inflows[layer - 1] += stream.mass_flow_kg_per_s * w
+                for b_idx, f_val in enumerate(flows):
+                    if f_val > 0.0:
+                        inflows[b_idx + 1] += f_val
+                    elif f_val < 0.0:
+                        inflows[b_idx] += -f_val
+                assert inflows == pytest.approx(list(outflows), abs=1e-13)

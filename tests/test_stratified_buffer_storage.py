@@ -599,13 +599,14 @@ def test_whole_steps_above_600_seconds_are_refused() -> None:
 def test_the_circuits_and_the_sensors_of_the_preset_read_their_own_layers() -> None:
     """The preset's generators read the bottom layer, its heating circuit the top one, and each sensor pocket its own.
 
-    The pockets stand in the middle of the layers 8, 5 and 2, so each of them reads one layer and no mixture.
+    The upper and the lower pocket stand in the middle of the layers 8 and 2 and read that layer alone. The mid pocket at
+    0.5 stands between the layers 5 and 6 and reads both by half.
     """
     config = StratifiedHotWaterStorageConfig.preset_buffer("Buffer")
     config.volume_heating_water_storage_in_liter = 400.0
     config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     config.upper_sensor_height_as_fraction_of_height = 0.75
-    config.mid_sensor_height_as_fraction_of_height = 0.45
+    config.mid_sensor_height_as_fraction_of_height = 0.5
     config.lower_sensor_height_as_fraction_of_height = 0.15
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     buffer: StratifiedHotWaterStorage = StratifiedHotWaterStorage(my_simulation_parameters=parameters, config=config)
@@ -619,7 +620,7 @@ def test_the_circuits_and_the_sensors_of_the_preset_read_their_own_layers() -> N
         StratifiedHotWaterStorage.WaterTemperatureToSecondaryHeatGenerator: 1,
         StratifiedHotWaterStorage.WaterTemperatureToHeatDistribution: 10,
         StratifiedHotWaterStorage.UpperSensorWaterTemperatureAtStartOfStepInCelsius: 8,
-        StratifiedHotWaterStorage.MidSensorWaterTemperatureAtStartOfStepInCelsius: 5,
+        StratifiedHotWaterStorage.MidSensorWaterTemperatureAtStartOfStepInCelsius: 5.5,
         StratifiedHotWaterStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius: 2,
     }
     outputs = {output.field_name: _output_value(stsv, output) for output in buffer.outputs}

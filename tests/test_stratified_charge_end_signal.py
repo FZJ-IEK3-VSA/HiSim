@@ -1,12 +1,12 @@
 """The layered hot-water cylinder's charge-control temperature, by which a backup ends its charge inside a long step.
 
 The backup's controller starts and stops at the upper sensor pocket. Above 600 s it also commands which fraction of the
-step the backup runs, and reads for that the mean temperature of the layers from the backup coil's outlet to that pocket.
+step the backup runs, and reads for that the mean temperature from the height of the backup coil's outlet to that pocket.
 These tests drive single steps of the cylinder without a house around it:
 
 * the mean rises with every bit more of flow, its largest jump is smaller than the largest one of the pocket's
   temperature, and it never exceeds that temperature;
-* the layers it covers follow the configured heights, for tanks of 2, 5, 10 and 20 layers;
+* it follows the configured heights for every number of layers;
 * a boiler and its controller, wired by their default connections, end a charge on it before the simulator would force
   the step, without a draw and with one, and leave the pocket a few kelvin above the target, so that the controller stops
   the boiler in the next step.
@@ -32,12 +32,17 @@ pytestmark = pytest.mark.base
 
 def test_charge_control_signal_rises_smoothly_and_stays_below_upper_pocket() -> None:
     """With more and more flow in a 900 s step, the mean rises steadily and stays at or below the upper pocket's temperature."""
-    storage = build_layered_cylinder(seconds_per_timestep=900, number_of_layers=10)
+    storage = build_layered_cylinder(
+        seconds_per_timestep=900,
+        number_of_layers=10,
+        primary_coil_outlet_height_as_fraction_of_height=0.5,
+        upper_sensor_height_as_fraction_of_height=0.7,
+    )
     stsv, fakes = wire_inputs(storage)
     storage.i_prepare_simulation()
 
-    # Four cold layers below six lukewarm ones, charged with 65 °C at 21 flows between none and all.
-    t0 = (15.0, 15.0, 15.0, 15.0, 30.0, 40.0, 45.0, 45.0, 45.0, 45.0)
+    # Sharp stratified front: cold lower half, a lukewarm upper half of different temperatures charged with 65 °C at 21 flows between none and all.
+    t0 = (15.0, 15.0, 15.0, 15.0, 40.0, 41.0, 43.0, 46.0, 46.0, 46.0)
     storage.state = StratifiedTankState(layer_temperatures_in_celsius=t0)
     storage.i_save_state()
 
@@ -51,8 +56,8 @@ def test_charge_control_signal_rises_smoothly_and_stays_below_upper_pocket() -> 
         cc_start = output_value(stsv, storage.charge_control_temperature_at_start_of_step_channel)
         cc_end = output_value(stsv, storage.charge_control_temperature_at_end_of_step_channel)
         pocket_end = output_value(stsv, storage.water_temperature_at_end_of_step_in_celsius_channel)
-        assert cc_start == storage.charge_control_temperature_in_celsius(t0)
-        assert cc_start < output_value(stsv, storage.water_temperature_at_start_of_step_channel) - 1.0
+        # the mean from 0.5 to 0.7 is 1/16, 7/16, 7/16 and 1/16 of the layers 5 to 8
+        assert cc_start == pytest.approx((40.0 + 7.0 * 41.0 + 7.0 * 43.0 + 46.0) / 16.0, abs=1e-12)
         assert cc_end <= pocket_end + 1e-12
         cc_end_values.append(cc_end)
         pocket_end_values.append(pocket_end)
@@ -67,30 +72,40 @@ def test_charge_control_signal_rises_smoothly_and_stays_below_upper_pocket() -> 
 
 
 @pytest.mark.parametrize(
-    "number_of_layers, outlet_height, sensor_height, expected_range, expected_mean_in_celsius",
+    "number_of_layers, outlet_height, sensor_height, highest_cold_layer, expected_in_celsius",
     [
-        (2, 0.5, 0.7, (1, 2), 40.0),
-        (5, 0.5, 0.7, (3, 4), 40.0),
-        (10, 0.5, 0.7, (5, 7), 140.0 / 3.0),
-        (20, 0.5, 0.7, (10, 14), 52.0),
-        (10, 0.3, 0.9, (3, 9), 380.0 / 7.0),
+        (2, 0.5, 0.7, 1, 48.0),
+        (5, 0.5, 0.7, 3, 40.0),
+        (10, 0.5, 0.7, 5, 57.5),
+        (20, 0.5, 0.7, 10, 58.75),
+        (10, 0.3, 0.9, 3, 20.0 + 40.0 * 47.0 / 48.0),
+        (10, 0.6, 0.7, 6, 55.0),
+        (10, 0.7, 0.7, 7, 40.0),
     ],
 )
-def test_charge_control_zone_follows_the_heights_and_the_number_of_layers(
-    number_of_layers: int, outlet_height: float, sensor_height: float, expected_range: Tuple[int, int], expected_mean_in_celsius: float
+def test_charge_control_temperature_follows_the_heights_and_the_number_of_layers(
+    number_of_layers: int, outlet_height: float, sensor_height: float, highest_cold_layer: int, expected_in_celsius: float
 ) -> None:
-    """The zone reaches from the layer of the primary coil's outlet to the one of the upper pocket, and every layer counts the same.
+    """It is the mean from the outlet to the pocket, for a sharp front and an even rise.
 
-    The zone's lowest layer and all below it are at 20 °C, all others at 60 °C, so the mean tells how many layers it covers.
+    The front lies above the lowest layer that counts: up to there 20 °C, above it 60 °C. For example, the mean from 0.5 to
+    0.7 of a tank of ten layers counts the cold layer 5 by 1/16, so it is 57.5 °C.
     """
     storage = build_layered_cylinder(
         number_of_layers=number_of_layers,
         primary_coil_outlet_height_as_fraction_of_height=outlet_height,
         upper_sensor_height_as_fraction_of_height=sensor_height,
     )
-    assert storage.charge_control_layer_range == expected_range
-    profile = tuple(20.0 if layer <= expected_range[0] else 60.0 for layer in range(1, number_of_layers + 1))
-    assert storage.charge_control_temperature_in_celsius(profile) == pytest.approx(expected_mean_in_celsius, abs=1e-12)
+    weights = storage.charge_control_weights
+    assert sum(weight for _, weight in weights) == pytest.approx(1.0, abs=1e-13)
+    assert all(weight > 0.0 for _, weight in weights)
+    assert weights[0][0] == highest_cold_layer
+    front = tuple(20.0 if layer <= highest_cold_layer else 60.0 for layer in range(1, number_of_layers + 1))
+    assert storage.charge_control_temperature_in_celsius(front) == pytest.approx(expected_in_celsius, abs=1e-12)
+    # 15 °C at the bottom and 55 °C at the top, the same rise everywhere
+    even_rise = tuple(15.0 + 40.0 * (layer - 0.5) / number_of_layers for layer in range(1, number_of_layers + 1))
+    expected_of_the_rise = 15.0 + 40.0 * (outlet_height + sensor_height) / 2.0
+    assert storage.charge_control_temperature_in_celsius(even_rise) == pytest.approx(expected_of_the_rise, abs=1e-12)
 
 
 @pytest.mark.parametrize("draw_liter", [0.0, 6.0], ids=["no_draw", "with_draw"])

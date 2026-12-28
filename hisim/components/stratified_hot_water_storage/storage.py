@@ -21,7 +21,7 @@ import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
 from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, PositionHotWaterStorageInSystemSetup, SimpleHotWaterStorageConfig, SimpleWaterStorage
-from hisim.components.stratified_dhw_storage.layers import InvertedCoilPortsError, InvertedSensorPocketsError, LayerStep, StratifiedLayers
+from hisim.components.stratified_dhw_storage.layers import InvertedCoilPortsError, InvertedSensorPocketsError, LayerStep, LayerWeights, StratifiedLayers
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
@@ -351,7 +351,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the layer at the heat distribution's outlet height (the top one by "
+                "Sub-step mean temperature at the heat distribution's outlet height (the top layer by "
                 "default), the supply temperature sent to the heat distribution system."
             ),
             fluid_loop=self.distribution_loop.temperature_out,
@@ -362,7 +362,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the layer at the primary generator's outlet height (the bottom one by "
+                "Sub-step mean temperature at the primary generator's outlet height (the bottom layer by "
                 "default), the return temperature sent back to the primary heat generator."
             ),
             fluid_loop=self.generator_loop.temperature_out if parallel else None,
@@ -373,7 +373,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "Sub-step mean temperature of the layer at the secondary generator's outlet height (the bottom one by "
+                "Sub-step mean temperature at the secondary generator's outlet height (the bottom layer by "
                 "default), the return temperature sent back to the secondary heat generator."
             ),
             fluid_loop=self.secondary_generator_loop.temperature_out if parallel else None,
@@ -638,13 +638,13 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
             dt_s=float(self.seconds_per_timestep),
             allow_upward_circuits=True,
         )
-        self.upper_sensor_layer: int = StratifiedLayers.layer_of_height(
+        self.upper_sensor_weights: LayerWeights = StratifiedLayers.height_weights(
             cfg.upper_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
-        self.mid_sensor_layer: int = StratifiedLayers.layer_of_height(
+        self.mid_sensor_weights: LayerWeights = StratifiedLayers.height_weights(
             cfg.mid_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
-        self.lower_sensor_layer: int = StratifiedLayers.layer_of_height(
+        self.lower_sensor_weights: LayerWeights = StratifiedLayers.height_weights(
             cfg.lower_sensor_height_as_fraction_of_height, self.layers.number_of_layers
         )
         sensor_heights = (
@@ -845,9 +845,18 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         stsv.set_output_value(self.thermal_power_from_heat_generator_channel, heat_primary_j / dt_s)
         stsv.set_output_value(self.thermal_power_from_secondary_heat_generator_channel, heat_secondary_j / dt_s)
 
-        stsv.set_output_value(self.upper_sensor_channel, start_temperatures[self.upper_sensor_layer - 1])
-        stsv.set_output_value(self.mid_sensor_channel, start_temperatures[self.mid_sensor_layer - 1])
-        stsv.set_output_value(self.lower_sensor_channel, start_temperatures[self.lower_sensor_layer - 1])
+        stsv.set_output_value(
+            self.upper_sensor_channel,
+            StratifiedLayers.weighted_temperature(start_temperatures, self.upper_sensor_weights),
+        )
+        stsv.set_output_value(
+            self.mid_sensor_channel,
+            StratifiedLayers.weighted_temperature(start_temperatures, self.mid_sensor_weights),
+        )
+        stsv.set_output_value(
+            self.lower_sensor_channel,
+            StratifiedLayers.weighted_temperature(start_temperatures, self.lower_sensor_weights),
+        )
         for channel, temp_c in zip(self.layer_temperature_channels, start_temperatures, strict=True):
             stsv.set_output_value(channel, temp_c)
         stsv.set_output_value(self.number_of_substeps_channel, float(layer_step.number_of_substeps))

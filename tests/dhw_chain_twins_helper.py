@@ -14,7 +14,7 @@ import yaml
 
 from hisim import hydronics
 from hisim.calculation_scope import CalculationScope
-from hisim.components.generic_boiler import GenericBoiler
+from hisim.components.generic_boiler import GenericBoiler, GenericBoilerController
 from hisim.components.generic_district_heating import DistrictHeating
 from hisim.components.generic_electric_heating import ElectricHeating
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
@@ -122,8 +122,13 @@ class DhwTwins:
 
     #: The same share for a file with the stratified cylinder. Its layers answer a change of the charge less evenly than a
     #: mixed tank, so some charges have not settled to the simulator's tolerance when ``force_convergence`` begins with the
-    #: 13th pass. In the gas houses with a collector these are 26 of the window's 1,920 steps (1.4 %), with 16 passes at most.
-    MAXIMAL_FORCED_STEP_SHARE_WITH_LAYERS: ClassVar[float] = 0.02
+    #: 13th pass: the boiler heats the return of the pass before, so the ratio swings around its value and settles slowly.
+    #: In the gas houses with a collector these are 42 of the window's 1,920 steps (2.2 %). What counts is where such a
+    #: charge ends (:attr:`FORCED_CHARGE_TOLERANCE_IN_KELVIN`).
+    MAXIMAL_FORCED_STEP_SHARE_WITH_LAYERS: ClassVar[float] = 0.03
+
+    #: How far from its target a charge of a layered tank may end in a forced step that it fills only in part, in K.
+    FORCED_CHARGE_TOLERANCE_IN_KELVIN: ClassVar[float] = 0.1
 
     @classmethod
     @cache
@@ -191,10 +196,14 @@ class DhwTwins:
 
     @classmethod
     def maximal_forced_step_share(cls, results: pd.DataFrame) -> float:
-        """The bound on the forced steps of a run, by its kind of tank: only the stratified cylinder reports its substeps."""
+        """The bound on the forced steps of a run, by its kind of tank."""
+        return cls.MAXIMAL_FORCED_STEP_SHARE_WITH_LAYERS if cls.has_layers(results) else cls.MAXIMAL_FORCED_STEP_SHARE
+
+    @classmethod
+    def has_layers(cls, results: pd.DataFrame) -> bool:
+        """Whether the run's tank is the stratified cylinder: only that one reports its substeps."""
         marker = f"{cls.tank_name(results)} - {StratifiedDHWStorage.NumberOfSubsteps} ["
-        has_layers = any(name.startswith(marker) for name in results.columns)
-        return cls.MAXIMAL_FORCED_STEP_SHARE_WITH_LAYERS if has_layers else cls.MAXIMAL_FORCED_STEP_SHARE
+        return any(name.startswith(marker) for name in results.columns)
 
     @classmethod
     def circuit_generators(cls, simulator) -> Dict[str, str]:
@@ -343,6 +352,22 @@ def partial_part_load_steps(results: pd.DataFrame) -> np.ndarray:
     return running
 
 
+def largest_miss_of_a_forced_charge_in_kelvin(results: pd.DataFrame, forced: Tuple[bool, ...]) -> float:
+    """Return how far from its target the farthest hot-water charge ended among the forced steps a charge fills in part, in K.
+
+    A charge that fills only a part of the step has to end at the controller's target. A forced step stops the search for
+    that part early, so the miss tells whether the charge had settled in substance. It is 0 without such a step.
+    """
+    ends = [column for column in results.columns if f" - {StratifiedDHWStorage.ChargeControlTemperatureAtEndOfStepInCelsius} [" in column]
+    targets = [column for column in results.columns if f" - {GenericBoilerController.TargetTemperatureDhwInCelsius} [" in column]
+    ratios = [column for column in results.columns if f" - {GenericBoilerController.RequestedPartLoadRatioDhw} [" in column]
+    assert (len(ends), len(targets), len(ratios)) == (1, 1, 1), (ends, targets, ratios)
+    ratio = results[ratios[0]].to_numpy(dtype=float)
+    is_meant = np.array(forced, dtype=bool) & (ratio > 0.0) & (ratio < 1.0)
+    misses = np.abs(results[ends[0]].to_numpy(dtype=float) - results[targets[0]].to_numpy(dtype=float))[is_meant]
+    return float(misses.max(initial=0.0))
+
+
 def check_file(name: str, tmp_path_factory: pytest.TempPathFactory) -> None:
     """Run one file and apply the three checks."""
     results, passes, forced, circuits = DhwTwins.run(name, str(tmp_path_factory.mktemp(name.replace(".", "_"))))
@@ -358,3 +383,6 @@ def check_file(name: str, tmp_path_factory: pytest.TempPathFactory) -> None:
             f"ratio strictly between 0 and 1 are {forced_part_load_steps}, which the part-load rule should settle.",
             summary,
         )
+        if DhwTwins.has_layers(results):
+            miss_in_kelvin = largest_miss_of_a_forced_charge_in_kelvin(results, forced)
+            assert miss_in_kelvin <= DhwTwins.FORCED_CHARGE_TOLERANCE_IN_KELVIN, (miss_in_kelvin, summary)

@@ -131,10 +131,11 @@ model's validity is checked at run time"; revised 2026-11-28). The combined rule
 many layers per step is a larger `n`: at most 174 sub-steps in a 3600 s step at N = 20 in the prototype), so the
 run-time refusal `LayerFlowExceedsLayerMassError` and the check of every step's flows against the layer mass are
 dropped. What the build refuses (§4.7): N below 2 or not an integer, a height outside [0, 1], a coil whose outlet lies
-above its inlet, an upper pocket below the lower one or, since the amendment of D13, below the primary coil's outlet,
+above its inlet, an upper pocket below the lower one or, since the amendment of D13, below the primary coil's outlet, a
+lower pocket below the secondary coil's outlet,
 and the conduction stability condition `2 UA_cond dt / C_k ≤ 1` evaluated at the full step length, since a pass without
-flow runs one sub-step of the whole step (N = 40 at 3600 s gives 2.4 and is refused; N = 20 gives 0.59, N = 10 gives
-0.15). The evidence supports no refusal of a flow: none failed under the combined rule in 26 full-year runs.
+flow runs one sub-step of the whole step (with the preset tank and its 1.5 W/(m K), N = 10 at 3600 s gives 0.22, N = 20
+0.89 and N = 21 0.98; from N = 22 on it is refused). The evidence supports no refusal of a flow: none failed under the combined rule in 26 full-year runs.
 Consequence: the stratified cylinder runs at 60 s, 900 s and 3600 s; the recorded solar twins and RenoVisor's solar
 houses use it (D12).
 
@@ -159,7 +160,9 @@ estimates; bead hisim-stratified-cylinder-defaults-1eff sources them (manufactur
 similar).
 *Amendment (2026-12-27, bead `hisim-stratified-cylinder-defaults-1eff`):* The heights are now taken from data sheets of
 European bivalent solar cylinders of about 300 l (§4.7): the backup coil from 0.82 to 0.60 of the height, the solar coil
-from 0.32 to 0.10, the upper pocket at 0.70 and the lower one at 0.14. The conductivity stays an estimate.
+from 0.32 to 0.10, the upper pocket at 0.70 and the lower one at 0.14. The conductivity is 1.5 W/(m K), water plus the steel
+shell. With these defaults 10 layers collect 2.5 % (Dublin) and 3.7 % (Aachen) less than 40 layers over a year at 900 s and 5
+layers 7.4 and 10.1 % less (§7.4), so 10 layers stay the default.
 
 **D9 — The return outputs keep their names** (owner, 2026-11-25: renamed in their own PR with a heads-up, the old
 Q6; revised 2026-11-28: the rename is dropped). The decision of 2026-11-25 renamed
@@ -387,9 +390,9 @@ Layer k has the height `H/N`, the mass `M/N` (24.8 kg at N = 10), the side area 
 layers add one cap each. Its loss coefficient `UA_k = U · (its surface)`, with `U =
 heat_transfer_coefficient_in_watt_per_m2_per_kelvin` (0.36 W/(m² K)); `Σ UA_k` is the mixed cylinder's `UA`
 (0.831 W/K for the preset tank), so the standby loss of a uniform tank is the same in both classes (T6). The
-conduction between layers k and k+1 is `UA_cond = λ_eff A / (H/N)`, with `λ_eff` the effective vertical
-conductivity of water plus wall (§4.7, a configured field with a default of 1.0 W/(m K)): 1.06 W/K for N = 5,
-2.13 W/K for N = 10 and 4.26 W/K for N = 20 on the preset tank.
+conduction between layers k and k+1 is `UA_cond = λ_eff A / (H/N)`, with `λ_eff` the effective vertical conductivity of
+water plus shell (§4.7, 1.5 W/(m K)): 1.60 W/K for N = 5, 3.19 W/K for N = 10 and 6.38 W/K for N = 20 on the preset tank.
+Its stability number `2 UA_cond dt / C_k` is 0.22 at N = 10 and 0.89 at N = 20 at 3600 s, and 0.89 at N = 40 at 900 s.
 
 **A port height is a mixture of two layers** (2026-12-26, bead `hisim-stratified-fractional-heights-9b4e`). A coil's
 inlet or outlet or a sensor pocket at the height `h` (§3) lies between the centres `c_k = (k - 0.5) / N` of two
@@ -685,26 +688,22 @@ the surrounding system decides:
 
 | Field | Default | Meaning and source |
 |---|---|---|
-| `number_of_layers` | 10 | N, at least 2. The owner's choice of 2026-11-28 (D8): collector heat 3 to 4 % below N = 40 at about a tenth more loop time than N = 5, where N = 20 is within 1 % at a third to half more (§7.4, §7.5). |
-| `primary_coil_inlet_height_as_fraction_of_height` | 0.82 | the backup coil's top: Viessmann 1362 mm (0.839), Buderus 1118 mm (0.814), Reflex 1424 mm (0.816), mean 0.823 |
-| `primary_coil_outlet_height_as_fraction_of_height` | 0.60 | the backup coil's bottom, so the backup keeps the upper 40 % warm: Viessmann 1002 mm (0.603), Buderus 813 mm (0.575), Reflex 1064 mm (0.596), TWL 895 mm (0.708), median 0.600 |
-| `secondary_coil_inlet_height_as_fraction_of_height` | 0.32 | the middle of the solar coil, not its top: a real coil gives off its heat along its whole length, while here its water enters at one height, and hot summer supply entering at the top (about 0.52) would leave the lower part cold. Viessmann 267 to 882 mm (0.322), Buderus 318 to 722 mm (0.345), Reflex 254 to 964 mm (0.318), TWL 205 to 795 mm (0.303), mean 0.322 |
-| `secondary_coil_outlet_height_as_fraction_of_height` | 0.10 | the solar coil's bottom: Viessmann 0.121, Buderus 0.187, Reflex 0.100, TWL 0.000, mean 0.102 |
-| `upper_sensor_height_as_fraction_of_height` | 0.70 | the backup's pocket, in the middle of the backup coil, where Wolf puts it (sensor at 1154 mm, coil from 974 to 1334 mm): Viessmann 0.721, Buderus 0.695, Reflex 0.706, mean 0.707 |
-| `lower_sensor_height_as_fraction_of_height` | 0.14 | the solar pocket, just above the solar coil's bottom: Viessmann 340 mm (0.169), TWL 315 mm (0.113), mean 0.141 |
-| `effective_vertical_conductivity_in_watt_per_meter_kelvin` | 1.0 | water's 0.6 W/(m K) (VDI Heat Atlas) plus the steel wall's share; store tests after EN 12977-3 give 0.6 to 2 W/(m K) for cylinders with internal coils |
+| `number_of_layers` | 10 | N, at least 2. The owner's choice of 2026-11-28 (D8): 2.5 to 3.7 % less collector heat than with 40 layers, where 5 layers give 7.4 to 10.1 % and 20 layers 0.7 to 1.2 % less (§7.4). |
+| `primary_coil_inlet_height_as_fraction_of_height` | 0.82 | the backup coil's top |
+| `primary_coil_outlet_height_as_fraction_of_height` | 0.60 | the backup coil's bottom, so the backup keeps the upper 40 % warm |
+| `secondary_coil_inlet_height_as_fraction_of_height` | 0.32 | the middle of the solar coil, not its top: a real coil gives off its heat along its whole length, while here its water enters at one height, and hot summer supply entering at the top (about 0.52) would leave the lower part cold; bead hisim-layered-tank-coil-heat-along-height-c5m1 |
+| `secondary_coil_outlet_height_as_fraction_of_height` | 0.10 | the solar coil's bottom |
+| `upper_sensor_height_as_fraction_of_height` | 0.70 | the backup's pocket, in the middle of the backup coil |
+| `lower_sensor_height_as_fraction_of_height` | 0.14 | the solar pocket, just above the solar coil's bottom |
+| `effective_vertical_conductivity_in_watt_per_meter_kelvin` | 1.5 | water at 50 °C, 0.64 W/(m K), plus the conduction of the steel shell along a tank of 250 l, 0.92 W/(m K); the shell's share falls with the size of the tank, to 0.64 W/(m K) at 750 l (bead hisim-layered-tank-shell-conduction-by-size-n3t7) |
 
-The heights come from data sheets of bivalent solar cylinders of about 300 l, each counted from the cold-water connection (0)
-to the hot-water connection (1), the span of water that moves through the tank: Viessmann Vitocell 100-B type CVBC 300 l
-(data sheet 5811513, connections at 83 and 1607 mm), Buderus Logalux SM300/5 (80 and 1355 mm), Reflex Storatherm Solar
-SB 300/2 (90 and 1725 mm), TWL SO 300 (205 and 1180 mm), and Wolf SEM-2-300 for the place of the upper sensor. For
-example, 1002 mm on the Viessmann cylinder is (1002 − 83) / (1607 − 83) = 0.603.
+The numbers behind each default, with the data sheets and their dimensions, stand at the class and its fields. The heights
+come from bivalent solar cylinders of about 300 l by Viessmann, Buderus, Reflex, TWL and Wolf, each counted from the
+cold-water connection (0) to the hot-water connection (1), the span of water that moves through the tank.
 
 There is no field for the sub-stepping: the combined rule and its 60 s floor are the model (§4.4), and a file cannot
-switch them off or change the length. The conductivity is an estimate from the literature named; the preset's docstring
-and the field comment say so (modelling guide §5), and bead hisim-stratified-cylinder-defaults-1eff replaces it by a
-sourced value (D8). The tap's draw at the top and refill at
-the bottom are not configurable: every cylinder does that.
+switch them off or change the length. The tap's draw at the top and refill at the bottom are not configurable:
+every cylinder does that.
 
 Presets: `preset_standard(name)` on the stratified class is the bivalent cylinder above, with the volume and the
 location left `AUTO` as the mixed class's `preset_standard` leaves them, so a file switches classes and keeps
@@ -714,8 +713,9 @@ The refusals at build (`StratifiedDHWStorage.build`): N below 2 or not an intege
 class's job, and a layered tank of one layer would be a third model, the mixed node with a start-of-step valve, that
 nobody asked for); a height outside [0, 1]; a coil whose outlet lies above its inlet (a charging coil is fed at its top;
 a file would state the reverse only by mistake); an upper pocket below the lower one, or below the primary coil's outlet
-(D13, amendment), by the configured heights and not by their layers; the conduction condition `2 UA_cond dt / C_k ≤ 1`
-at the step length (§4.4; it binds only at N = 40 and 3600 s on the preset tank, where it is 2.4). Nothing about the
+(D13, amendment), and a lower pocket below the secondary coil's outlet, whose collector would never warm its own sensor,
+by the configured heights and not by their layers; the conduction condition `2 UA_cond dt / C_k ≤ 1` at the step length
+(§4.4; the preset tank takes at most 21 layers at 3600 s and 42 at 900 s). Nothing about the
 flows (D6).
 
 Twins and assemblies: the three recorded solar twins have the stratified class (D12, §5); every other recorded twin
@@ -918,8 +918,9 @@ Unit tests of the pure functions, `base`, in `tests/test_stratified_dhw_layers.p
   while the layers are rolled back, after `i_save_state` the next step starts at the floor, and the published
   balance closes on a raised pass and on a flow-free pass.
 - **T8 refusals at build.** N below 2 or not an integer, a height outside [0, 1], a coil whose outlet lies above its
-  inlet, an upper pocket below the lower one or below the primary coil's outlet, the conduction condition at the step
-  length (N = 40 at 3600 s refused, N = 20 accepted); and no refusal for any flow or for a step length of 900 or 3600 s
+  inlet, an upper pocket below the lower one or below the primary coil's outlet, a lower pocket below the secondary
+  coil's outlet, the conduction condition at the step length (on the preset tank 21 layers accepted and 22 refused at
+  3600 s, 42 and 43 at 900 s); and no refusal for any flow or for a step length of 900 or 3600 s
   (D6).
 - **T14 heights and intervals of heights** (`tests/test_stratified_dhw_layer_heights.py`). The weights of §4.2: one layer at
   a centre and beyond the outermost ones, a linear profile read exactly, no jump along the height; the interval's weights
@@ -1217,7 +1218,7 @@ brackets against 60 s):
 
 Both houses keep the limits of the four-week test.
 
-**Steps the simulator forces** (672 steps of 900 s from 11 January and from 12 April 2021; a step with 13 or more passes):
+**Steps the simulator forces** (with 1.0 W/(m K); 672 steps of 900 s from 11 January and from 12 April 2021; a step with 13 or more passes):
 
 | Twin | Week | Blend, provisional heights | Zone mean, provisional heights | Zone mean, heights of §4.7 |
 |---|---|---|---|---|
@@ -1234,6 +1235,53 @@ simulator forced them, and all 12 end within 0.06 K of the target. In five of th
 calculated: a pass takes away 37 to 58 % of the remaining distance, and without the delay between supply and return it would be
 64 to 80 %. At the heat pump the ratio was still moving in 8 of 26, and most of the others run the whole step; a charge that
 runs a part of it ends up to 1.1 K beside its target.
+
+**With 1.5 W/(m K) as well, the defaults of §4.7** (2026-12-27, full years, predefined occupancy, zone mean). The step length,
+N = 10, the two solar twins on Aachen 2021; kWh, in brackets against 60 s:
+
+| Twin | Step | Collector, year | Backup heat, year | Backup final, year | Backup final, four weeks | Unmet, year |
+|---|---|---|---|---|---|---|
+| heat pump | 60 s | 1741.4 | 1348.7 | 477.6 | 70.14 | 0.20 |
+| heat pump | 900 s | 1733.9 (−0.43 %) | 1357.6 (+0.67 %) | 488.5 (+2.29 %) | 71.24 (+1.57 %) | 0.97 |
+| heat pump | 3600 s | 1700.8 (−2.33 %) | 1392.6 (+3.26 %) | 487.1 (+1.99 %) | 69.75 (−0.56 %) | 1.18 |
+| gas | 60 s | 1821.6 | 1263.9 | 1374.1 | 212.92 | 0.00 |
+| gas | 900 s | 1807.0 (−0.80 %) | 1283.3 (+1.54 %) | 1389.7 (+1.14 %) | 212.91 (−0.01 %) | 0.00 |
+| gas | 3600 s | 1781.8 (−2.18 %) | 1307.6 (+3.46 %) | 1413.0 (+2.83 %) | 214.61 (+0.79 %) | 0.00 |
+
+The four weeks are not net of the heat left in the tank here. Net of it, with the houses' own occupancy, as
+`tests/test_dhw_chain_time_resolution.py` compares them, the heat pump is +1.43 % at 900 s and −0.75 % at 3600 s and the boiler
+−0.36 % and +0.37 %, within the limits of 1.5 % and 3 %.
+
+What the conductivity alone changes, 1.5 against 1.0 W/(m K), in the year at 900 s and N = 10, kWh:
+
+| Twin | Collector | Backup heat | Backup final | Standby |
+|---|---|---|---|---|
+| heat pump | 1752.0 to 1733.9 (−1.03 %) | 1338.2 to 1357.6 (+1.45 %) | 479.5 to 488.5 (+1.88 %) | 242.8 to 244.1 (+0.56 %) |
+| gas | 1824.6 to 1807.0 (−0.96 %) | 1263.8 to 1283.3 (+1.54 %) | 1366.2 to 1389.7 (+1.72 %) | 238.3 to 240.1 (+0.73 %) |
+
+More conduction carries heat down to the collector's coil, whose water then returns warmer.
+
+The number of layers at 900 s; kWh/a, in brackets against N = 40. The Dublin house is the RenoVisor mockup (140 m², three
+residents, 250 l) with an air-source heat pump and 4 m² of collector on the Dublin weather of 2019; it is not the house of
+hp4 above:
+
+| Case | N | Collector | Backup heat | Backup final | Standby | Share | Collector inlet, °C | Forced steps |
+|---|---|---|---|---|---|---|---|---|
+| Dublin, heat pump, 4 m² | 5 | 1761.2 (−7.38 %) | 1282.6 (+14.83 %) | 428.0 (+17.89 %) | 192.1 | 57.9 % | 40.03 | 334 |
+| Dublin, heat pump, 4 m² | 10 | 1853.9 (−2.50 %) | 1174.9 (+5.18 %) | 389.6 (+7.33 %) | 179.6 | 61.2 % | 37.21 | 366 |
+| Dublin, heat pump, 4 m² | 20 | 1887.7 (−0.72 %) | 1134.0 (+1.53 %) | 371.4 (+2.32 %) | 173.2 | 62.5 % | 35.81 | 421 |
+| Dublin, heat pump, 4 m² | 40 | 1901.4 | 1117.0 | 363.0 | 170.2 | 63.0 % | 35.00 | 451 |
+| heat-pump twin (Aachen) | 5 | 1618.4 (−10.08 %) | 1487.5 (+16.49 %) | 532.7 (+18.06 %) | 258.0 | 52.1 % | 44.91 | 787 |
+| heat-pump twin (Aachen) | 10 | 1733.9 (−3.66 %) | 1357.6 (+6.32 %) | 488.5 (+8.27 %) | 244.1 | 56.1 % | 41.42 | 784 |
+| heat-pump twin (Aachen) | 20 | 1778.4 (−1.18 %) | 1302.0 (+1.97 %) | 464.3 (+2.90 %) | 234.0 | 57.7 % | 39.61 | 799 |
+| heat-pump twin (Aachen) | 40 | 1799.7 | 1276.9 | 451.2 | 229.1 | 58.5 % | 38.56 | 819 |
+
+With 5 layers the results lie further from those of 40 than with 10: 2.8 to 3.0 times for the collector's heat, 2.6 to 2.9 times for
+the backup's heat and 2.2 to 2.4 times for its final energy. So 10 layers stay the default (D8).
+
+No run comes near the limit of 90 °C, because the collector's pump stops when the upper pocket starts a step above 80 °C: the
+hottest layer reaches 80.1 °C here, and 80.0 °C in the Dublin house with 10 m² of collector, beside the heat pump and beside a gas
+boiler, with 10 and with 20 layers. Every step of every run closes within 5e-11 Wh.
 
 ### 7.5 Cost (full years, wall seconds of the simulation loop; the cylinder's `i_simulate` including the layer step; E3)
 
@@ -1456,8 +1504,9 @@ Decided by the owner on 2026-11-28, second round, on the rewritten spec:
   `StepMeanWaterTemperatureTo{Heat,SecondaryHeat}GeneratorInCelsius` are true for both and stay: no rename PR, no
   re-recording for it, no heads-up for it; each class's output description says what its mean is (§4.5). Bead
   hisim-dhw-return-outputs-rename-653d is closed.
-- **A port height on a layer boundary goes to the layer below it**: `k = max(1, ceil(h N))`, capped at N (§4.2,
-  §4.6, §3). At N = 10 the lower pocket at 0.1 then reads layer 1, the layer the solar coil leaves from, as at N = 5;
+- **A port height on a layer boundary goes to the layer below it** (until 2026-12-26; since then a height is divided
+  between two layers, §4.2): `k = max(1, ceil(h N))`, capped at N (§4.2,
+  §4.6, §3). At N = 10 the lower pocket, then at 0.1, reads layer 1, the layer the solar coil leaves from, as at N = 5;
   the backup coil leaves layer 5 and the upper pocket is layer 7. `layer_of_height` keeps its name and its test gets
   the boundary cases (T14). The measurements of §7 ran with the prototype's mapping (§4.6).
 - **The solar-thermal measure buys the bivalent cylinder** (D12 revised, §4.8): installed by the measure, in the year
@@ -1482,7 +1531,7 @@ Epic hisim-hydronics-fxix.
 |---|---|---|
 | hisim-hydronics-fxix.1 (P3) | this spec: the buffer's path deleted, the sub-stepped layer step, `StratifiedDHWStorage` with the interface test and the default connections, the controllers' pocket wiring, the solar houses' switch with the cylinder under the solar measure, and the measurements of §6; closes with PR 5 | PR 1 to 5 |
 | hisim-dhw-return-outputs-rename-653d (closed 2026-11-28, D9) | the rename of the two return outputs: dropped, the names are true for both classes; the descriptions of §4.5 are PR 3's | – |
-| hisim-stratified-cylinder-defaults-1eff (P3, D8) | sources the coil and pocket heights and `λ_eff` from manufacturer data sheets, VDI 6002, EN 12977 or similar, and re-checks N = 10 against the sourced heights; names RenoVisor's equipment register | – |
+| hisim-stratified-cylinder-defaults-1eff (closed 2026-12-26, D8) | the coil and pocket heights from manufacturers' data sheets and `λ_eff` from water plus steel shell (§4.7), and N = 10 measured again with them (§7.4) | #1915, #1919 |
 | hisim-stratified-fractional-heights-9b4e (closed 2026-12-26, D8) | coil inlets and outlets and sensor pockets at fractional positions within a layer (linear interpolation between layer centres), exact sub-step energy closure, and remeasured layer convergence in §7.4 (default remains N = 10) | – |
 | hisim-solar-price-includes-cylinder-7a3c (P2, new, D12, `external`, under hisim-cost-data-l07) | asks the cost-data owner on renovisorissues whether the `SOLAR_THERMAL_SYSTEM` price per m² includes a bivalent cylinder, so the solar measure does not price the cylinder twice | – |
 | hisim-stratified-storage-coarse-0392 (closed 2026-11-28) | the coarse model: superseded by D1's combined rule, with the evidence of §7 | – |

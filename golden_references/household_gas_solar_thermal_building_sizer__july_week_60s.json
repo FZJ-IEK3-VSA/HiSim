@@ -5,7 +5,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 23.787188288385185
+    "value": 23.786473314145596
   },
   "BUI1.Battery.Battery discharging energy": {
     "building": "BUI1",
@@ -13,7 +13,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 16.132359550773202
+    "value": 16.13169288410654
   },
   "BUI1.Battery.Battery losses": {
     "building": "BUI1",
@@ -21,7 +21,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 3.8453542656579756
+    "value": 3.845305945863909
   },
   "BUI1.Battery.Battery standby energy (Battery)": {
     "building": "BUI1",
@@ -411,7 +411,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 4.42329014066067
+    "value": 4.42328249169781
   },
   "BUI1.Electricity Meter.Min power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -471,7 +471,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 743.1127436309924
+    "value": 743.1114586052321
   },
   "BUI1.Energy Management System.Domestic hot water solar thermal system electricity from grid (SolarThermalSystem)": {
     "building": "BUI1",
@@ -486,7 +486,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 0.0006666666666666666
+    "value": 0.0
   },
   "BUI1.Energy Management System.Priority for AcBatteryPowerUsedFromBattery (L2EMSElectricityController)": {
     "building": "BUI1",
@@ -734,7 +734,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 743.1127436309924
+    "value": 743.1114586052321
   },
   "BUI1.General.PV production": {
     "building": "BUI1",
@@ -766,7 +766,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 1285.994456118575
+    "value": 1285.968216640382
   },
   "BUI1.General.Ratio between Windturbine production and total consumption": {
     "building": "BUI1",
@@ -782,7 +782,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 1285.994456118575
+    "value": 1285.968216640382
   },
   "BUI1.General.Relative electricity demand from grid": {
     "building": "BUI1",
@@ -790,7 +790,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 0.027240900240159214
+    "value": 0.027240344415828545
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -798,7 +798,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 59.114602676410975
+    "value": 59.11593600974431
   },
   "BUI1.General.Self-consumption rate according to solar htw berlin": {
     "building": "BUI1",
@@ -806,7 +806,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 8.244338926253295
+    "value": 8.24449759448924
   },
   "BUI1.General.Self-consumption rate of electricity": {
     "building": "BUI1",
@@ -814,7 +814,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 7.29916085301238
+    "value": 7.299325486013873
   },
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
@@ -822,7 +822,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 99.97275909975984
+    "value": 99.97275965558417
   },
   "BUI1.General.Self-sufficiency rate of electricity": {
     "building": "BUI1",
@@ -830,7 +830,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 93.86680391291651
+    "value": 93.8670057792695
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -838,7 +838,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 62.97711247445225
+    "value": 62.97839748799151
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",
@@ -1222,7 +1222,7 @@
     },
     "tag": "Solar Thermal",
     "unit": "-",
-    "value": 18.0
+    "value": 17.0
   },
   "BUI1.Solar Thermal.Operating hours (SolarThermalSystem)": {
     "building": "BUI1",
@@ -1237,7 +1237,7 @@
     },
     "tag": "Solar Thermal",
     "unit": "h",
-    "value": 50.4
+    "value": 50.5
   },
   "BUI1.Solar Thermal.Thermal energy delivered for domestic hot water (SolarThermalSystem)": {
     "building": "BUI1",

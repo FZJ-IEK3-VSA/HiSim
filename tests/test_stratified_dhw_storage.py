@@ -463,19 +463,33 @@ def test_t9_stratified_balance_closes_and_loops_pass(tmp_path: Path, seconds_per
 # ======================================================================================================================
 
 
-def test_t13_build_time_refusals_and_preset_sizing() -> None:
-    """T13: build-time refusals (D6, §4.7), ``preset_standard`` defaults, sizing law and temperature check."""
-    # Preset defaults (D8).
-    preset = StratifiedDHWStorageConfig.preset_standard("DHWStorage")
-    assert preset.number_of_layers == 10
-    assert preset.primary_coil_inlet_height_as_fraction_of_height == 0.82
-    assert preset.primary_coil_outlet_height_as_fraction_of_height == 0.60
-    assert preset.secondary_coil_inlet_height_as_fraction_of_height == 0.32
-    assert preset.secondary_coil_outlet_height_as_fraction_of_height == 0.10
-    assert preset.upper_sensor_height_as_fraction_of_height == 0.70
-    assert preset.lower_sensor_height_as_fraction_of_height == 0.14
-    assert preset.effective_vertical_conductivity_in_watt_per_meter_kelvin == 1.0
+def test_the_preset_reaches_the_layers_of_the_tank() -> None:
+    """The heights and the conductivity of ``preset_standard`` become the ports, pockets and conduction of the built tank.
 
+    For example, the coil's inlet at 0.82 lies between the centres of the layers 8 (0.75) and 9 (0.85), at seven tenths of the way.
+    """
+    config = StratifiedDHWStorageConfig.preset_standard("DHWStorage").resolve(
+        SizingContext(number_of_apartments=1, technical_room_location=lt.InstallationLocation.UNHEATED_SPACE)
+    )
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    storage = StratifiedDHWStorage(my_simulation_parameters=parameters, config=config)
+    primary, secondary = storage.layers.coil_ports
+    for weights, expected in (
+        (primary.inlet_weights, {8: 0.3, 9: 0.7}),
+        (primary.outlet_weights, {6: 0.5, 7: 0.5}),
+        (secondary.inlet_weights, {3: 0.3, 4: 0.7}),
+        (secondary.outlet_weights, {1: 0.5, 2: 0.5}),
+        (storage.upper_sensor_weights, {7: 0.5, 8: 0.5}),
+        (storage.lower_sensor_weights, {1: 0.1, 2: 0.9}),
+        (storage.charge_control_weights, {6: 0.125, 7: 0.75, 8: 0.125}),
+    ):
+        assert dict(weights) == pytest.approx(expected, abs=1e-12)
+    # 1.5 W/(m K) over 0.2307 m2 and a tenth of 1.084 m
+    assert storage.layers.interlayer_conductance_w_per_k == pytest.approx(3.192, abs=5e-4)
+
+
+def test_t13_build_time_refusals_and_preset_sizing() -> None:
+    """T13: build-time refusals (D6, §4.7), sizing law and temperature check."""
     # Sizing law matches SimpleDHWStorageConfig (250 l/apartment, at least 1 apartment).
     for apartments, expected_liters in ((0, 250.0), (1, 250.0), (3, 750.0)):
         resolved = StratifiedDHWStorageConfig.preset_standard("DHWStorage").resolve(
@@ -514,12 +528,17 @@ def test_t13_build_time_refusals_and_preset_sizing() -> None:
         build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.3, primary_coil_outlet_height_as_fraction_of_height=0.7)
     build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.7, primary_coil_outlet_height_as_fraction_of_height=0.7)
 
-    with pytest.raises(ConductionStabilityError):
-        build_layered_cylinder(seconds_per_timestep=3600, number_of_layers=40)
+    # The collector's coil warms nothing below its outlet either.
+    with pytest.raises(InvertedSensorPocketsError, match="below the outlet of its secondary coil"):
+        build_layered_cylinder(lower_sensor_height_as_fraction_of_height=0.1, secondary_coil_outlet_height_as_fraction_of_height=0.2)
+    build_layered_cylinder(lower_sensor_height_as_fraction_of_height=0.2, secondary_coil_outlet_height_as_fraction_of_height=0.2)
 
-    # N=20 at 3600 s is stable and accepted (D6).
-    accepted = build_layered_cylinder(seconds_per_timestep=3600, number_of_layers=20)
-    assert accepted.layers.number_of_layers == 20
+    # The conduction number is 0.978 with 21 layers at 3600 s and 1.073 with 22; at 900 s it is 0.978 with 42 and 1.025 with 43.
+    for seconds_per_timestep, most_layers in ((3600, 21), (900, 42)):
+        accepted = build_layered_cylinder(seconds_per_timestep=seconds_per_timestep, number_of_layers=most_layers)
+        assert accepted.layers.number_of_layers == most_layers
+        with pytest.raises(ConductionStabilityError):
+            build_layered_cylinder(seconds_per_timestep=seconds_per_timestep, number_of_layers=most_layers + 1)
 
     # Non-positive volume refused.
     with pytest.raises(hydronics.NonPositiveHeatCapacityError):

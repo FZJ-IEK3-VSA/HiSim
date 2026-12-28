@@ -49,6 +49,8 @@ Note on the package layout:
     building derivation, which turns a TABULA code and its overrides into a description.
     ``envelope.py`` computes the solar radiation the opaque envelope absorbs and the heat the
     envelope radiates to the sky (ISO 13790 11.3) from the sky-facing surfaces, the solar windows and the door.
+    ``thermal_mass.py`` derives the thermal mass of a building described without TABULA from the heat capacities of
+    its surfaces (ISO 13790 12.3.1.1). It is imported by its module and not re-exported here.
     ``solar_gains.py`` joined them later: the static producer of the solar
     gains through windows, walls and roof, whose cache key carries a fingerprint of its own source and of the window optics
     (``roadmap/cache_service_spec.md`` §3). It is not re-exported here -- a producer is

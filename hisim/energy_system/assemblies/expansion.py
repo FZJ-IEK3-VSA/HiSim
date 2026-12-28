@@ -131,8 +131,8 @@ class ImportExpander:
                     selection,
                     AddressStep(key, instance_key),
                     origin,
-                    installation_year=written.installation_year,
                     instance_index=instance_index,
+                    installation_year=written.installation_year,
                 )
                 self.refusals.extend(dataclasses.replace(refusal, key_path=block) for refusal in refused)
                 members.units.extend(units)

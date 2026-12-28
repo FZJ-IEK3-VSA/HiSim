@@ -116,17 +116,6 @@ class PvPowerRatioSeries:
             solar_power_on_modules_ratio=arrays[PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO],
         )
 
-    def to_frame(self) -> pd.DataFrame:
-        """Return the three ratio series as the producer's frame, to write into a binary cache entry."""
-        return pd.DataFrame(
-            {
-                PvSeriesColumn.AC_POWER_RATIO.value: self.ac_power_ratio,
-                PvSeriesColumn.DC_POWER_RATIO.value: self.dc_power_ratio,
-                PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value: self.solar_power_on_modules_ratio,
-            },
-            columns=[column.value for column in PvSeriesColumn],
-        )
-
 
 class PvSeriesStep:
     """The functions of the step ``PV_POWER_RATIO_SERIES``, which :class:`~hisim.components.generic_pv_system.PVSystemConfig` declares."""
@@ -305,7 +294,16 @@ class PvSeriesStep:
         """Write one PV ratio series to ``path`` as a binary NumPy entry for the shared disk cache.
 
         Args:
-            path: the temporary file path provided by the shared disk cache.
+            path: the temporary file the disk cache then moves into place.
             series: the computed series.
         """
-        write_pv_series(series.to_frame(), path)
+        frame = pd.DataFrame(
+            {
+                PvSeriesColumn.AC_POWER_RATIO.value: series.ac_power_ratio,
+                PvSeriesColumn.DC_POWER_RATIO.value: series.dc_power_ratio,
+                PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value: series.solar_power_on_modules_ratio,
+            },
+            columns=[column.value for column in PvSeriesColumn],
+            copy=False,
+        )
+        write_pv_series(frame, path)

@@ -13,6 +13,7 @@ import pytest
 
 from hisim import cli
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.contracts.kpi_names import BatteryKpiNames
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.postprocessing.energy_balance.figure.geometry import Side
 from hisim.postprocessing.energy_balance.figure.graph import Chains, DrawnGraph, DrawnNode, Flow, FlowKind, GraphBuilder, Link, Role, Roles, TreeEdge, Trees
@@ -395,7 +396,7 @@ def test_generator_collector_storage_cooler_lines() -> None:
     assert Metrics.cooler_line(cooler) == "EER 3.0"
     assert Metrics.storage_line(battery, SankeySystems.inputs({}, [])) == "round trip 80 %"
     standby_inputs = SankeySystems.inputs(
-        {}, [], kpis=[("BUI1", KpiTagEnumClass.BATTERY, Metrics.BATTERY_STANDBY_KPI, "Bat", 1.0, "kWh")]
+        {}, [], kpis=[("BUI1", KpiTagEnumClass.BATTERY, BatteryKpiNames.STANDBY_ENERGY, "Bat", 1.0, "kWh")]
     )
     assert Metrics.storage_line(battery, standby_inputs) == "round trip 89 %"
 

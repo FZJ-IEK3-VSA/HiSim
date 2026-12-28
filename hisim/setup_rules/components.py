@@ -1,22 +1,21 @@
 """The component-build rules: what the components of a run, as added and as connected, must obey before the first step.
 
-The rules read one of two subjects of the build stage. Six of them read the components as they were added
+The rules read one of two subjects of the build stage. Five of them read the components as they were added
 (``AddedSystem``), which the simulator hands over first thing in ``Simulator.run_all_timesteps``, before it prepares
 a result directory or a component: an empty run (``CB-14``), a class without one kind (``CB-01``), a name added twice
-(``CB-02``), and, when lifecycle costs were requested, a class that declares no cost role (``CB-08``), a ``PRICED``
-class nothing can describe (``CB-09``) or a run of more than 366 days (``CB-15``). The others read the components with
-their inputs connected (``BuiltSystem``), before the first step: two outputs of one name (``CB-03``), a connection
-whose load types or units differ (``CB-04``, ``CB-05``), a mandatory input left unconnected (``CB-06``), an automatic
-connection that finds nothing (``CB-07``), an input resolved to an output no component owns (``CB-10``), a kind the
-evaluation order does not place (``CB-11``), and, only logged, the cycles the evaluation order has to break (``CB-12``,
-``CB-13``).
+(``CB-02``), and, when lifecycle costs were requested, a class that declares no cost role (``CB-08``) or a ``PRICED``
+class nothing can describe (``CB-09``). The others read the components with their inputs connected
+(``BuiltSystem``), before the first step: two outputs of one name (``CB-03``), a connection whose load types or units
+differ (``CB-04``, ``CB-05``), a mandatory input left unconnected (``CB-06``), an automatic connection that finds
+nothing (``CB-07``), an input resolved to an output no component owns (``CB-10``), a kind the evaluation order does
+not place (``CB-11``), and, only logged, the cycles the evaluation order has to break (``CB-12``, ``CB-13``).
 
 The simulator used to refuse each of these at the first one, when the component was added, when its inputs were
 connected or at the first step; here every rule reports every fault, and the registry raises them together. The
-rules of the cost declarations keep the errors they raised before they moved, ``UndeclaredCostRelevanceError``
-(``CB-08``) and ``UnpriceableComponentError`` (``CB-09``); the other rules raise ``SetupRuleViolation``, a
-``ValueError`` as before. The component layer, the evaluation order and the cost adapter are imported when a rule runs,
-not with the module, so that collecting the rules imports no component module.
+cost rules keep the errors they raised before they moved, ``UndeclaredCostRelevanceError`` and
+``UnpriceableComponentError``; the other rules raise ``SetupRuleViolation``, a ``ValueError`` as before. The
+component layer, the evaluation order and the cost adapter are imported when a rule runs, not with the module, so that
+collecting the rules imports no component module.
 """
 
 from __future__ import annotations
@@ -525,34 +524,6 @@ class PricedHasCostFacts(CostDeclarationRule):
                 "rather than after the last one.\n" + bullets
             )
         ]
-
-
-class PricedRunWithinAYear(SetupRule[AddedSystem]):
-    """What it checks: a run that requests lifecycle costs simulates one year at most, a leap year included.
-
-    Why: the cost model takes the energy of the run as the energy of one year and scales a shorter run up to it. It has
-    no rule for a second simulated year. ``SimulationParameters`` already refuses every window that is not within one
-    calendar year, with or without costs, so no run built from them breaks this rule; it states the limit of the cost
-    model itself, which has to hold as well if the window is ever allowed to be longer.
-
-    Example of a fault: ``The run simulates 730 days and asks for lifecycle costs, which are computed from the energy of
-    one year (366 days at most). ...``
-
-    How to fix: shorten the simulated time to one calendar year at most.
-    """
-
-    CODE = "CB-15"
-    NAME = "priced-run-within-a-year"
-    STAGE = RuleStage.BUILD
-    ENFORCED = True
-
-    def check(self, subject: AddedSystem) -> Sequence[Fault]:
-        """Return a fault for a run longer than a year that requests lifecycle costs."""
-        # The cost contracts are imported when the rule runs, as in the two rules above.
-        from hisim.contracts.cost_facts import PricedPeriod  # pylint: disable=import-outside-toplevel
-
-        refusal = PricedPeriod.refusal(subject.duration) if CostDeclarationRule.requested(subject) else None
-        return [] if refusal is None else [self.fault(refusal)]
 
 
 class SourceOutputRegistered(SetupRule[BuiltSystem]):

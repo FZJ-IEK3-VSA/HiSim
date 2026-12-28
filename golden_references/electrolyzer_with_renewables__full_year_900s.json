@@ -36,7 +36,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 8.120677618025132
+    "value": 1.1641532182693482e-13
   },
   "BUI1.Electricity Meter.Max power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -66,7 +66,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 0.05043406086102227
+    "value": 1.5282833344860165e-16
   },
   "BUI1.Electricity Meter.Mean power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -81,7 +81,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 574.5510765257696
+    "value": 576.0865007572312
   },
   "BUI1.Electricity Meter.Min power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -126,7 +126,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 441.80237314255504
+    "value": 1.2514647096395494e-12
   },
   "BUI1.Electricity Meter.Total energy to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -141,7 +141,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 5033067.430365742
+    "value": 5046517.746633344
   },
   "BUI1.Electrolyzer.Electrical energy consumed (Electrolyzer)": {
     "building": "BUI1",
@@ -156,7 +156,7 @@
     },
     "tag": "Electrolyzer",
     "unit": "kWh",
-    "value": 5272971.759719817
+    "value": 5259079.641079107
   },
   "BUI1.Electrolyzer.Hydrogen produced (Electrolyzer)": {
     "building": "BUI1",
@@ -171,7 +171,7 @@
     },
     "tag": "Electrolyzer",
     "unit": "kg",
-    "value": 96211.22606094874
+    "value": 96707.546382119
   },
   "BUI1.Electrolyzer.Operating time (Electrolyzer)": {
     "building": "BUI1",
@@ -186,7 +186,7 @@
     },
     "tag": "Electrolyzer",
     "unit": "h",
-    "value": 6499.75
+    "value": 6591.5
   },
   "BUI1.Gas Meter.Total gas consumption (HydrogenMeter)": {
     "building": "BUI1",
@@ -224,7 +224,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 5033067.430365742
+    "value": 5046517.746633344
   },
   "BUI1.General.PV production": {
     "building": "BUI1",
@@ -240,7 +240,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 441.80237314255504
+    "value": 1.2514647096395494e-12
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -272,7 +272,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 195.4419226447838
+    "value": 195.9581921371773
   },
   "BUI1.General.Relative electricity demand from grid": {
     "building": "BUI1",
@@ -280,7 +280,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 0.008378622023306128
+    "value": 2.3796268454738413e-17
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -288,7 +288,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 5272529.957346171
+    "value": 5259079.641078568
   },
   "BUI1.General.Self-consumption rate according to solar htw berlin": {
     "building": "BUI1",
@@ -296,7 +296,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 51.16180808337204
+    "value": 51.031293414871215
   },
   "BUI1.General.Self-consumption rate of electricity": {
     "building": "BUI1",
@@ -304,7 +304,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 51.16180808337203
+    "value": 51.03129341487119
   },
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
@@ -312,7 +312,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 99.9916213779767
+    "value": 100.0
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -320,7 +320,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 5272971.759719313
+    "value": 5259079.641078568
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",
@@ -336,7 +336,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 99.99
+    "value": 100.0
   },
   "BUI1.General.Windturbine production": {
     "building": "BUI1",

@@ -2,13 +2,16 @@
 
 ``bridge.build_evaluation_inputs`` records each simulated component's KPI source
 (``EvaluationInputs.component_sources``, ``roadmap/kpi_address_spec.md``) so the staged document's
-cost rows can say which subject is a HiSim component, and asks each for the years of its weather. The economics tests drive the bridge with
+cost rows can say which subject is a HiSim component, and asks each for the years of its weather and for what it meters. The economics tests drive the bridge with
 duck-typed stand-ins that carry a ``component_name`` and little else; deriving from this class
 gives them the source a real component of that name records, built the same way
 (:meth:`hisim.component.Component.kpi_source`).
 """
 
+from typing import Tuple
+
 from hisim.config import ComponentID, DisplayConfig
+from hisim.contracts.energy_ports import MeteredExchange
 from hisim.contracts.kpi_structure import KpiSource
 
 
@@ -30,6 +33,10 @@ class NamedComponentSource:
     def kpi_source(self) -> KpiSource:
         """The KPI source a plain component of this name, with no display name, records."""
         return plain_component_source(self.component_name)
+
+    def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
+        """No exchange: the double meters nothing."""
+        return ()
 
     def get_weather_years(self) -> None:
         """No years: the double is no weather source."""

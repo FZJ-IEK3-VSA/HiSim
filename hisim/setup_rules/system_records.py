@@ -113,6 +113,16 @@ class SystemRecords:
             ),
         ),
         RuleRecord(
+            rule_id="components.metered_exchanges_readable", codes=("CB-15",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
+            when="build, on the components as added, before the run prepares anything", enforcement="E",
+            checks=(
+                "no component declares a carrier or an output in two metered exchanges; with lifecycle costs requested, a METER "
+                "declares an exchange and a FREE_OF_COST component none"
+            ),
+            lives="hisim/setup_rules/components.py:MeteredExchangesReadable",
+            note="the energy balance and the bill read the exchanges through the same functions (hisim/contracts/metering.py)",
+        ),
+        RuleRecord(
             rule_id="components.source_output_registered", codes=("CB-10",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
             when="build", enforcement="E", checks="every connected input's source output belongs to an added component",
             lives="hisim/setup_rules/components.py:SourceOutputRegistered",

@@ -1,6 +1,6 @@
 """Tests for the air-conditioner household building-sizer composed energy system.
 
-Covers four concerns:
+Covers five concerns:
 
 1.  That a :class:`~hisim.components.building.Building` whose
     ``HeatingByResidents`` and ``HeatingByDevices`` inputs are left unconnected
@@ -9,25 +9,29 @@ Covers four concerns:
 2.  That ``energy_systems/air_conditioner_household_building_sizer.composed.energy_system.yaml``
     builds the expected eight-component graph (Building, RoomThermostat, Household, Weather,
     HeatingCurveController, AirConditioner, AirConditionerController, ElectricityMeter) with the
-    AC → Building HeatRemovedByAirConditionerInWatt connection, the residents' heat gains
+    AC → Building connection of the cooling, the residents' heat gains
     and the heating curve's heating season wired to the building, and that all mandatory inputs resolve.
 3.  That the expanded composed energy system declares the same eight
     components and expected presets, and its building and cooling assembly wire together.
 4.  That the composed energy system completes a KPI run in which the residents warm the building and
     consume electricity.
+5.  That a second imported air conditioner cools the same building without a change to it.
 """
 
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from hisim import component as cp, utils
 from hisim.calculation_scope import CalculationScope
 from hisim.components import building, weather
 from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController, AirConditionerControllerConfig
+from hisim.components.building.device_channels import DeviceHeatChannels
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.lpg_household import LpgHousehold
@@ -137,7 +141,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
     with a short one-day simulation, then verifies:
     - exactly eight components (Building, RoomThermostat, Household, Weather, HeatingCurveController,
       AirConditioner, AirConditionerController, ElectricityMeter);
-    - the AC → Building HeatRemovedByAirConditionerInWatt connection is set;
+    - the building reads the AC's cooling on its channel for it;
     - ``prepare_calculation`` and ``connect_all_components`` succeed (all
       mandatory inputs resolve), the meter reads the residents' and the air conditioner's
       electricity, and the building's two heat-gain inputs read the residents.
@@ -181,7 +185,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
             for wrapped in my_sim.wrapped_components
             if isinstance(wrapped.my_component, ElectricityMeter)
         )
-        cooling_input = my_building.heat_removed_by_air_conditioner_channel
+        (cooling_input,) = my_building.get_channel_inputs(DeviceHeatChannels.COOLING)
         assert cooling_input.src_object_name == my_air_conditioner.component_name
         assert cooling_input.src_field_name == my_air_conditioner.HeatDrawnForCoolingInWatt
 
@@ -216,6 +220,32 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
     assert (my_air_conditioner.component_name, AirConditioner.ElectricalPowerConsumption) in meter_sources
 
 
+@pytest.mark.extendedbase
+def test_two_units_cool_one_house_without_a_change_to_the_building(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A second import of the unit is all a second unit takes: the building reads both, and loses what both draw from its rooms.
+
+    A hot July day of the composed house. The run itself fails when a component's energy balance does not close. Catches a building
+    that reads one unit only, whose books the second unit's cooling would be missing from.
+    """
+    LocalLpgStandIn.install(monkeypatch, 3_000.0)
+    document = yaml.safe_load(_ENERGY_SYSTEM_YAML.read_text(encoding="utf-8"))
+    document["imports"]["bedroom"] = {**document["imports"]["cooling"], "order": 8}
+    two_units = tmp_path / _ENERGY_SYSTEM_YAML.name
+    two_units.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    parameters = SimulationParameters(datetime(2021, 7, 20), datetime(2021, 7, 21), 900, result_directory=str(tmp_path / "results"))
+    with CalculationScope.open(label=str(two_units), run_directory=parameters.result_directory):
+        simulator = build_energy_system(two_units, parameters).simulator
+        my_building = next(wrapped.my_component for wrapped in simulator.wrapped_components if isinstance(wrapped.my_component, building.Building))
+        readers = {item.src_object_name for item in my_building.get_channel_inputs(DeviceHeatChannels.COOLING)}
+        simulator.run_all_timesteps()
+
+    assert readers == {"cooling-AirConditioner", "bedroom-AirConditioner"}
+    results = simulator.results_data_frame
+    cooling = [column for column in results.columns if AirConditioner.HeatDrawnForCoolingInWatt in column]
+    assert len(cooling) == 2
+    assert results[cooling].sum().min() > 0, "one of the units never cooled"
+
+
 # ==============================================================================
 # 3. Canonical composed energy system expands to the expected component graph
 # ==============================================================================
@@ -240,8 +270,7 @@ def test_recorded_twin_structure() -> None:
         "hisim.components.electricity_meter.ElectricityMeter",
     }
     assert len(components) == 8
-    # The building reads the air conditioner, residents' heat gains and heating season.
-    assert "cooling-AirConditioner" in components["Building"]["inputs"]
+    # The building reads the residents' heat gains and the heating season. The unit it finds by tag when the run is wired: the test of the graph above.
     assert "Household" in components["Building"]["inputs"]
     assert "HeatingCurveController" in components["Building"]["inputs"]
 

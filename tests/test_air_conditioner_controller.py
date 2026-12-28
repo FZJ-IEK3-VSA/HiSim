@@ -21,6 +21,7 @@ from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.air_conditioner_rating import AirConditionerRatingPoint
 from tests import functions_for_testing as fft
+from tests.room_air_device import RoomAirDevice
 from tests.test_building_window_airing import AiredBuilding
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
@@ -440,7 +441,6 @@ class SolvedStep:
             room_in_celsius,
             room_in_celsius,
             windows_are_open=windows_are_open,
-            has_air_conditioner=True,
         )
         self.building = aired.building
         unit_config = AirConditionerConfig(
@@ -456,11 +456,8 @@ class SolvedStep:
         self.steps_before = 0
         self.heating_power_in_watt = heating_power_in_watt
         self.sources = aired.source_outputs
-        for name in ("heat_removed_by_air_conditioner_channel", "heat_delivered_by_air_conditioner_channel"):
-            del self.sources[name]
+        RoomAirDevice.wire(self.building, self.unit)
         outputs = {output.field_name: output for component in (self.building, self.unit, self.controller) for output in component.outputs}
-        self.building.heat_removed_by_air_conditioner_channel.source_output = outputs[AirConditioner.HeatDrawnForCoolingInWatt]
-        self.building.heat_delivered_by_air_conditioner_channel.source_output = outputs[AirConditioner.HeatDeliveredInWatt]
         by_input = {
             AirConditioner.OutdoorAirTemperature: self.sources["temperature_outside_channel"],
             AirConditionerController.EffectiveSetHeatingTemperatureInCelsius: self.sources["effective_set_heating_temperature_channel"],

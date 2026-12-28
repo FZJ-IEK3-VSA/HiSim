@@ -39,6 +39,8 @@ generated:
   Building:
     german_single_family_home:
       - [Battery, HeatToHeatedZoneInWatt, HEATING, WATT, [HEAT_TO_BUILDING], 999]
+      - [AirConditioner, HeatDeliveredInWatt, HEATING, WATT, [HEATING_OF_ROOM_AIR], 999]
+      - [AirConditioner, HeatDrawnForCoolingInWatt, COOLING, WATT, [COOLING_OF_ROOM_AIR], 999]
       - [PVSystem, HeatToHeatedZoneInWatt, HEATING, WATT, [HEAT_TO_BUILDING], 999]
       - [SimpleDHWStorage, HeatToHeatedZoneInWatt, HEATING, WATT, [HEAT_TO_BUILDING], 999]
       - [SimpleHotWaterStorage, HeatToHeatedZoneInWatt, HEATING, WATT, [HEAT_TO_BUILDING], 999]
@@ -113,8 +115,6 @@ static:
       - [HeatDistribution, HeatDrawnForCoolingInWatt, HeatRemovedByCoolingInWatt]
       - [ElectricHeating, ThermalOutputShPower, ThermalPowerDelivered]
       - [ElectricHeating, ThermalOutputShPower, HeatReceivedInWatt]
-      - [AirConditioner, HeatDrawnForCoolingInWatt, HeatRemovedByAirConditionerInWatt]
-      - [AirConditioner, HeatDeliveredInWatt, HeatDeliveredByAirConditionerInWatt]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
       - [RoomThermostat, SetHeatingTemperatureInCelsius, SetHeatingTemperatureInCelsius]
       - [RoomThermostat, SetCoolingTemperatureInCelsius, SetCoolingTemperatureInCelsius]

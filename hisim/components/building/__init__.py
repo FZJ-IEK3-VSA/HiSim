@@ -60,6 +60,8 @@ Note on the package layout:
     ``rc_network.py`` holds ``BuildingRcNetwork``, the 5R1C network arithmetic (conductances,
     node temperatures, losses, theoretical demand) that ``Building`` inherits as a mixin; it is
     not re-exported, because ``Building`` carries its methods.
+    ``device_channels.py`` holds the channels on which the heat of devices reaches ``Building``. It is
+    not re-exported either: a device marks its outputs and never names the building's channels.
 
 """
 

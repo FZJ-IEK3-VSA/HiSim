@@ -202,7 +202,8 @@ class InputExists(WiringRule):
     declare.``.
 
     How to fix: name an input the target declares (the message lists them); a feed's input is derived, so write a
-    feed instead of a wire into it.
+    feed instead of a wire into it. For a target that grows its inputs, such as a building for the heat of its devices, the
+    message lists its channels too.
     """
 
     CODE = "EF-22"
@@ -230,9 +231,30 @@ class InputExists(WiringRule):
                     alternatives=tuple(port.field_name for port in target.inputs),
                     alternatives_label="inputs",
                     offending_value=wire.target_input,
+                    remedy=self.channels_remedy(wire.target_name, target),
                 )
                 faults.append(self.refuse(subject, refusal, wire.target_input))
         return faults
+
+    @staticmethod
+    def channels_remedy(target_name: str, target: Component) -> Optional[str]:
+        """Return the sentence that names the channels of a component that grows its inputs, ``None`` for any other component.
+
+        Example: a building gives ``'Building' also grows an input for every output fed on one of its channels:
+        'device_heat' (tags HEAT_TO_BUILDING), ...``, so a file that wires a device's heat to a named input learns how to state it.
+
+        Args:
+            target_name: The component's name in the file.
+            target: The component the wire leads into.
+        """
+        channels = DynamicConnectionResolver.channels_of(target)
+        if not channels:
+            return None
+        listed = ", ".join(channel.describe() for channel in channels)
+        return (
+            f"'{target_name}' also grows an input for every output fed on one of its channels: {listed}. List the source's "
+            f"name alone under the inputs of '{target_name}' to feed what it marks for them."
+        )
 
 
 class DerivedPort:

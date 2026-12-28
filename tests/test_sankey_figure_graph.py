@@ -548,6 +548,14 @@ def test_a_source_class_wins_over_the_plain_source_port_and_an_own_port_wins_ove
 
 
 @pytest.mark.base
+def test_the_shipped_table_names_the_heat_of_an_air_conditioner_at_the_building() -> None:
+    """Catches the heat of the unit losing its name when the building grows its input for it from a tag."""
+    label = "Building.HeatDeliveredInWattFromcooling-AirConditioner"
+    heat = Flow(f"B|{label}", "B", label, 2.0, "space_heating_heat", FlowKind.LINK, "cooling-AirConditioner", source_label="cooling-AirConditioner.HeatDeliveredInWatt")
+    assert SankeyStyle.load().flow_name(heat, "Building", "AirConditioner") == "Heat from\nthe air conditioner"
+
+
+@pytest.mark.base
 def test_style_load_reads_the_shipped_table() -> None:
     """The shipped style table loads, names the heat pump, backup rod, and plain source-port fallback."""
     style = SankeyStyle.load()

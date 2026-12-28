@@ -794,6 +794,10 @@ class InandOutputType(str, enum.Enum):
 
     # Heating
     HEAT_TO_BUILDING = "HeatToBuilding"
+    #: The heat a device gives to the air of the room it stands in, to warm it, in W, >= 0. The building it is wired to adds it up.
+    HEATING_OF_ROOM_AIR = "HeatingOfRoomAir"
+    #: The heat a device takes from the air of the room it stands in, to cool it, in W, >= 0. The building it is wired to adds it up.
+    COOLING_OF_ROOM_AIR = "CoolingOfRoomAir"
     HEAT_TO_BUFFER = "HeatToBuffer"
     THERMAL_PRODUCTION = "ThermalProduction"
     FUEL_CONSUMPTION = "FuelConsumption"

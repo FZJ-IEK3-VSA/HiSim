@@ -53,6 +53,7 @@ python_tests(
         "test_building_both_set_points.py": {"dependencies": ["simulation_parameters:files"]},
         "test_building_characterization.py": {"dependencies": ["tests/goldens:files"]},
         "test_building_comfort_kpis.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_building_device_channels.py": {"dependencies": ["hisim/components/building", "simulation_parameters:files"], "tags": ["repo_lint"]},
         "test_building_device_heat.py": {"dependencies": ["simulation_parameters:files"]},
         "test_building_energy_ports.py": {"dependencies": ["simulation_parameters:files"]},
         "test_building_explicit_specification.py": {"dependencies": ["hisim/components/building", "hisim/components/electricity_meter.py", "hisim/components/gas_meter.py", "hisim/components/generic_boiler.py", "hisim/components/heat_distribution_system.py", "hisim/components/heating_curve.py", "hisim/components/lpg_household.py", "hisim/components/room_thermostat.py", "hisim/components/weather", "roadmap/declarative_energy_systems:yamls", "simulation_parameters:files"]},

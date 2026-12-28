@@ -665,7 +665,7 @@ def test_the_heat_pump_house_runs_a_day_with_the_balance_closed_and_its_record_r
     observers = record["metadata"]["imports"]["observers"]
     assert [(item["observer"], item["selection"], len(item["feeds"])) for item in observers] == [
         # the inverter's, the buffer's, the cylinder's and the battery's heat released into the heated zone
-        ("Building", "[{flow: HEAT_TO_BUILDING}]", 4),
+        ("Building", "[{flow: HEAT_TO_BUILDING, HEATING_OF_ROOM_AIR, COOLING_OF_ROOM_AIR}]", 4),
         ("control-EMS", "declared", len(written)),
         # residents, PV, the heat pump's five electricity ports (its backup heating rod's among them) and the
         # battery's two

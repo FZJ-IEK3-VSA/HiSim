@@ -1,4 +1,4 @@
-"""Tests for the site Building's ``HEAT_TO_BUILDING`` tag selector (D39)."""
+"""Tests for the site Building's tag selector of the heat devices give to its heated zone or take from it (D39)."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def test_the_test_building_reads_the_heat_every_located_device_beside_it_release
     ):
         assembly = resolver.resolve(path, "test")
         document = isolation_document(assembly, ParameterSpace(assembly.model).defaults(), registry)
-        assert document["components"]["Building"]["observes"] == [{"flow": "HEAT_TO_BUILDING"}], path
+        assert document["components"]["Building"]["observes"] == [{"flow": ["HEAT_TO_BUILDING", "HEATING_OF_ROOM_AIR", "COOLING_OF_ROOM_AIR"]}], path
         assert not {
             port
             for port in (document["components"]["Building"].get("optional-bind") or {})
@@ -89,7 +89,7 @@ def test_the_test_building_observes_as_every_composed_building_does() -> None:
     registry = TestPartnerRegistry.from_directories([Real.LIBRARY])
     partner = dict(registry.partners["Building"].component)
     obsolete = {"pv_heat", "battery_heat", "cylinder_heat", "buffer_heat"}
-    assert partner["observes"] == [{"flow": "HEAT_TO_BUILDING"}]
+    assert partner["observes"] == [{"flow": ["HEAT_TO_BUILDING", "HEATING_OF_ROOM_AIR", "COOLING_OF_ROOM_AIR"]}]
     assert not obsolete & set(partner.get("ports") or {})
     assert not any(isinstance(item, Mapping) and item.get("$port") in obsolete for item in partner.get("inputs") or [])
     composed = sorted(Real.ENERGY_SYSTEMS.glob("*.composed.energy_system.yaml"))
@@ -122,7 +122,7 @@ def test_building_heat_selector_allows_zero_heat_releasing_devices(tmp_path: Pat
 def test_building_heat_selector_still_refuses_unmatched_non_empty_selector(tmp_path: Path) -> None:
     """Catches allow_empty masking a typo or wrong flow selector on Building instead of raising EF-7S."""
     bad_building = Real.BUILDING.replace(
-        "observes: [{flow: HEAT_TO_BUILDING}]",
+        "observes: [{flow: [HEAT_TO_BUILDING, HEATING_OF_ROOM_AIR, COOLING_OF_ROOM_AIR]}]",
         "observes: [{flow: ELECTRICITY_CONSUMPTION_UNCONTROLLED}]",
     )
     text = site(

@@ -700,7 +700,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": null
+    "value": 99.99999999999997
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -732,7 +732,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": null
+    "value": 2.842170943040401e-14
   },
   "BUI1.General.Self-sufficiency rate of electricity": {
     "building": "BUI1",
@@ -764,7 +764,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": null
+    "value": 0.0
   },
   "BUI1.General.Windturbine production": {
     "building": "BUI1",

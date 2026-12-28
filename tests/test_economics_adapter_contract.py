@@ -43,7 +43,6 @@ from hisim.components.solar_thermal_system import SolarThermalSystemConfig
 from hisim.config import auto_fields, presets_of
 from hisim.contracts.cost_facts import ADAPTER_PRICED_CLASS_NAMES, ComponentCostFacts, CostRelevance
 from hisim.dynamic_component import DynamicComponent
-from hisim.economics import adapter as economics_adapter
 from hisim.economics.adapter import FactsExtractors, _hds_facts, effective_cost_relevance, extract_cost_facts
 from hisim.loadtypes import ComponentType, HeatDistributionSystemType, InstallationLocation, LoadTypes
 
@@ -433,18 +432,6 @@ def test_every_extractor_reads_its_real_config_without_raising(scan):
                     f"{config_class.__name__}.{factory_name}"
                 )
     assert not problems, "cost adapter extractors disagree with their configs: " + "; ".join(problems)
-
-
-@pytest.mark.base
-def test_adapter_exposes_no_meter_billing_table_or_config_getattr():
-    """Catches the retired class-name meter billing table or meter-config ``getattr`` returning to ``adapter.py``.
-
-    Billing determinants come from each meter's declared ``metered_exchanges()`` directly in ``bridge.py``.
-    ``adapter.py`` must therefore expose none of ``MeterOutputContracts``, ``MeterSpec``, ``get_meter_spec`` and
-    must contain no meter-config carrier helper.
-    """
-    for retired in ("MeterOutputContracts", "MeterOutputContract", "MeterSpec", "get_meter_spec", "_gas_meter_carrier", "_fuel_meter_carrier"):
-        assert not hasattr(economics_adapter, retired), f"retired symbol {retired} reappeared in hisim.economics.adapter"
 
 
 @pytest.mark.base

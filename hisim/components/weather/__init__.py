@@ -19,6 +19,8 @@ Note on the package layout:
       function body counts as much as one at the top -- spans about 35 modules, among them the enums of
       ``hisim.loadtypes``, the logger and the modules of the building. Hashing those into every weather key
       would throw the cached series away on edits that cannot change a single number in it.
+    - ``year_remapping.py`` -- the part of the producer that takes one year out of a weather file and lays it
+      onto the run's calendar year by date (:class:`WeatherYearSelection`).
     - ``config.py`` -- :class:`WeatherConfig`, the station catalogue :class:`LocationEnum` and the
       sizing fact ``heating_reference_temperature_in_celsius``.
     - ``preparation.py`` -- the weather's step of the preparation phase: it looks the series up in the

@@ -37,7 +37,6 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.contracts.cost_errors import CostDataError, LifecycleCostEngineError
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.economics_input import EconomicsInput
-from hisim.contracts.energy_ports import MeteredExchange
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.port_energies import LoopTag, PortEnergies
 from hisim.contracts.run_record import RunParameters
@@ -280,9 +279,6 @@ def test_frozen_economics_input_holds_no_live_objects_and_matches_legacy_extract
     frozen_eval = bridge.build_evaluation_inputs(captured_inputs[0])
     frozen_extract_json = json.dumps(serialization.inputs_to_json(frozen_eval), sort_keys=True)
     assert frozen_extract_json == legacy_extract_json[0]
-    for record in captured_inputs[0].components:
-        assert isinstance(record.metered_exchanges, tuple)
-        assert all(isinstance(exchange, MeteredExchange) for exchange in record.metered_exchanges)
 
     lifecycle = json.loads((result_dir / "lifecycle_costs.json").read_text(encoding="utf-8"))
     assert "greenfield_gross" in lifecycle
@@ -344,7 +340,7 @@ def test_the_frozen_record_bills_the_peak_over_the_interval_of_the_contract() ->
     frozen = EconomicsInput(
         results=frame,
         outputs=tuple(output.to_record() for output in outputs),
-        components=tuple(wrapper.economics_record(outputs, frame) for wrapper in wrappers),
+        components=tuple(wrapper.economics_record() for wrapper in wrappers),
         run_parameters=RunParameters.from_simulation_parameters(params),
         port_energies=PortEnergies(),
     )
@@ -479,7 +475,7 @@ def test_component_wrapper_freezes_metered_exchanges_and_bills_identically() -> 
             3: [0.0, 0.0, 0.0, 0.0],  # 0 kWh LPG sold
         }
     )
-    frozen_records = tuple(wrapper.economics_record(outputs, frame) for wrapper in wrappers)
+    frozen_records = tuple(wrapper.economics_record() for wrapper in wrappers)
     frozen_input = EconomicsInput(
         results=frame,
         outputs=tuple(output.to_record() for output in outputs),

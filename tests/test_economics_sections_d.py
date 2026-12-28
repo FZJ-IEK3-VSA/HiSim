@@ -300,7 +300,9 @@ class TestHeatCostKpiIsNamedForWhatItMeasures:
         body = caption.group(1)
         assert body.index("EUR/a &divide;") < body.index("equivalently NPV")
         assert "&divide; discounted heat sum" in body
-        assert HeatCostNaming.COUNTED in body
+        assert "the heating devices' proportional share of the net electricity bill" in body
+        assert "a device that also cools or produces electricity counts with the share of heat in its useful output" in body
+        assert "appliance electricity, PV, a battery, feed-in revenue and the envelope are not" in body
 
     def test_the_caption_names_every_subject_the_numerator_covers(self, report):
         """The heat pump and the electricity count toward the cost of heat; the windows do not."""

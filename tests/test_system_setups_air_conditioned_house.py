@@ -61,9 +61,9 @@ def test_air_conditioned_house(tmp_path: Path) -> None:
     silent no-op, and ``all_kpis.json`` must then contain a value for every KPI
     in :class:`ExpectedKpis`.
 
-    The air conditioner is the house's only heating, and its controller decides on the air temperature of the building
-    and the heat of the unit. So a unit that heats and a room within a kelvin of its set temperature show that the run
-    connected the three; without that the unit would stay off and every KPI above would still be there.
+    The air conditioner is the house's only heating, and its controller decides on the air temperature of the building, the set
+    temperature and season it is given and the smallest power share of the unit. So a unit that heats and a room within a kelvin of
+    its set temperature show that the run connected them; without that the unit would stay off and every KPI above would still be there.
     """
     sim_params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     sim_params.result_directory = str(tmp_path / "results")

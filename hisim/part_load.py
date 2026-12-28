@@ -40,9 +40,8 @@ The pieces:
   target or a floor (``lowering_ratio``: the distribution circuit's floor, or the cooling target of a heat pump that
   cools the buffer). Both solve the same line: the share run times the change needed over the change measured. Each
   lands in one pass once the store's other circuits' actual ratios stand; the circuit ends of one store read each
-  other's actual ratios of the pass before and settle together within a few passes. A controller that knows what its
-  store would do without the device and how far a watt moves it computes the signal-step itself, without a measured run,
-  and splits it with ``signal_and_ratio``, as the air conditioner's controller does.
+  other's actual ratios of the pass before and settle together within a few passes. A controller that
+  finds the signal-step itself splits it with ``signal_and_ratio``, as the air conditioner's controller does.
 * :class:`StartOfStepPartLoadControl` is the part of an L1 controller that reads a start-of-step store's end
   temperature, its end temperature without the device's circuit and the actual ratio the device reports, applies one
   of those rules and publishes the requested ratio (and, for a generator, the target).

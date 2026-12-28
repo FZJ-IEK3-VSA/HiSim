@@ -2,7 +2,8 @@
 
 Status: decided (owner, 2026-12-25) and built in three steps (§9): the unit with its controller, the switch of RenoVisor, and
 the deletion of `SimpleAirConditioner`. A fourth step took the building's two extra outputs away again (Q5). The five questions of §8
-were decided on 2026-12-26; what they still ask for has a bead each (§9). Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
+were decided on 2026-12-26; what they still ask for has a bead each (§9). **The controller of §4.2 to §4.4, its ramp in D3, its terms in §3 and Q4 are history:**
+`roadmap/air_conditioner_redesign_spec.md` replaces it with a room thermostat and measures again. Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
 Builds on: `roadmap/hydronic_part_load_spec.md`, #1638, #1755, #1845, #1869.
 
 ## 1. Problem
@@ -52,12 +53,15 @@ of the step before, except the state the controller itself keeps. Only the first
 correct it.
 
 **D3 — At steps of up to 600 s the unit runs like a real one** (owner, 2026-12-25): with a minimum power, a ramp, a minimum
-run time and a minimum idle time. The 60 s run is the reference.
+run time and a minimum idle time. The 60 s run is the reference. *The ramp is gone since the room thermostat of
+`roadmap/air_conditioner_redesign_spec.md`; the rest stands.*
 
 **D4 — Above 600 s the part-load rule of the heat pump applies** (owner, 2026-12-25), switched by the same setting,
 `SimulationParameters.part_load_above_seconds`. It is calibrated against the 60 s reference.
 
 ## 3. Terms
+
+The first two belong to the controller that was replaced; the present one works without them.
 
 - **Air without the unit**: the indoor air temperature the current step would end with if the unit were off, in °C.
 - **Response**: how far one watt taken from the room lowers the indoor air of the current step, in K/W. The controller learns it.

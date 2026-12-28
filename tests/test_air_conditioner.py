@@ -115,6 +115,15 @@ def test_a_unit_that_runs_only_at_full_power_has_no_point_at_part_load(cooling_s
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("signal", [-0.64, 0.64, -0.01])
+def test_a_unit_refuses_less_than_its_smallest_power(signal: float) -> None:
+    """Catches a controller that asks a compressor for a power it cannot hold, which would deliver heat no real unit delivers."""
+    config = Units.with_points(heating_points=[AirConditionerRatingPoint(7.0, 2500.0, 4.0)])
+    with pytest.raises(ValueError, match="ModulatingPowerSignal: the unit runs at 0.65"):
+        Units.step(config, TemperatureOutside=20.0, TemperatureIndoorAir=24.0, ModulatingPowerSignal=signal)
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("size", SplitUnitSizes.ALL, ids=lambda size: f"{size.nominal_cooling_power_in_watt:g} W")
 def test_the_unit_draws_what_the_data_sheet_states_at_nominal_and_at_minimum_power(size: SplitUnitSize) -> None:
     """For every size of the product flyer, cooling at 35 °C and heating at 7 °C, given only the points at nominal power."""
@@ -279,13 +288,9 @@ def test_the_unit_calculates_in_a_forced_pass_like_in_any_other(monkeypatch: pyt
 
 @pytest.mark.base
 def test_a_unit_without_heating_points_cannot_heat() -> None:
-    """It publishes 0 W as its greatest heating power, and its cooling power and minimum share also at rest; every other output is then 0."""
+    """It publishes 0 as its smallest heating share, and its smallest cooling share also at rest; every other output is then 0."""
     values = Units.step(Units.with_points(minimum_power_share=0.4), TemperatureOutside=30.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=0.0)
-    assert values[AirConditioner.GreatestHeatingPowerInWatt] == 0.0
-    assert values[AirConditioner.GreatestCoolingPowerInWatt] == 2000.0
-    assert values[AirConditioner.MinimumPowerShare] == 0.4
-    limits = (AirConditioner.GreatestCoolingPowerInWatt, AirConditioner.MinimumPowerShare)
-    assert {name: value for name, value in values.items() if value != 0.0 and name not in limits} == {}
+    assert {name: value for name, value in values.items() if value != 0.0} == {AirConditioner.MinimumCoolingPowerShare: 0.4}
 
 
 @pytest.mark.base

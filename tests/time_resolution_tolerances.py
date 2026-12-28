@@ -132,14 +132,15 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
             "is +2.53 %) to leave room for an end-of-period defrost event started and not finished at 60 s."
         ),
     ),
-    "air_conditioner_energies": RelaxedResolutionTolerance(
-        tolerance=0.03,
+    "air_conditioner_with_a_large_smallest_power": RelaxedResolutionTolerance(
+        tolerance=0.025,
         bead_id="hisim-air-conditioner-one-percent-r2m8",
-        measured_drift=0.028,
+        measured_drift=0.0214,
         reason=(
-            "While an air conditioner cycles, a step above 600 s only estimates the average of the swing of the air, and an air "
-            "0.05 K off already costs 1 % of the cooling. From May to September the house in Aachen needs 2.3 % less cooling at "
-            "900 s and 2.8 % less at 3600 s than at 60 s (roadmap/air_conditioner_spec.md, Q4)."
+            "The house in Aachen with its own 2 kW unit, which cannot run below 65 % of its power, in the week from 2 August 2021: "
+            "110.8 kWh of cooling at 900 s and 110.9 kWh at 3600 s against 108.6 kWh at 60 s (+2.0 % and +2.1 %), and 1.5 % and 1.7 % "
+            "more electricity. From May to September it is +1.5 % and +1.4 % of cooling. A long step only estimates the average of the "
+            "swing between start and stop, and the higher the smallest power, the wider the swing. A 3.5 kW unit holds 1 %."
         ),
     ),
     "legacy_cluster_house_yearly_similarity": RelaxedResolutionTolerance(

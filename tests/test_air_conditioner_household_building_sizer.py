@@ -30,7 +30,7 @@ import yaml
 from hisim import component as cp, utils
 from hisim.calculation_scope import CalculationScope
 from hisim.components import building, weather
-from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController, AirConditionerControllerConfig
+from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController
 from hisim.components.building.device_channels import DeviceHeatChannels
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.heating_curve import HeatingCurveController
@@ -288,7 +288,6 @@ def test_recorded_twin_structure() -> None:
 
     assert components["cooling-AirConditionerController"]["preset"] == "standard"
     assert "config" not in components["cooling-AirConditionerController"]
-    assert AirConditionerControllerConfig.preset_standard("AirConditionerController").hysteresis_in_kelvin == 1.0
 
 
 @pytest.mark.system_setups

@@ -1,11 +1,12 @@
 """A cooled or heated week with an air conditioner needs the same energy at 900 s and 3600 s as at 60 s.
 
-At 60 s the unit runs with a ramp and minimum run and idle times; above 600 s its controller calculates which part of the step it
-runs instead. The weeks are ones in which a rule for long steps that aims at the wrong air temperature deviates by up to 7 %.
+At 60 s the unit follows the room at its smallest power or more, and starts and stops with minimum run and idle times. Above 600 s
+it runs the whole step at the power the room asks for, or a part of the step at its smallest power where that is less. The weeks
+are ones in which a rule for long steps that holds another air temperature deviates by up to 7 %.
 """
 
 from pathlib import Path
-from typing import Any, ClassVar, Dict, NamedTuple
+from typing import Any, ClassVar, Dict, NamedTuple, Optional
 
 import pytest
 import yaml
@@ -17,14 +18,17 @@ from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERAN
 
 
 class Week(NamedTuple):
-    """One week of one house, and how closely long steps must agree with 60 s there."""
+    """One week of one house."""
 
     file_name: str
     start_date: str
     end_date: str
     #: The output that carries the heat the unit moves in this week.
     heat_output: str
-    relative_tolerance: float
+    #: The rating point of the unit; ``None`` keeps the one the house states.
+    cooling_point: Optional[Dict[str, float]] = None
+    #: How far a long step may lie from 60 s.
+    relative_tolerance: float = COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
 
 class WeekRun:
@@ -34,20 +38,22 @@ class WeekRun:
     #: The step length every other one is compared with, in s.
     REFERENCE_SECONDS: ClassVar[int] = 60
     LONG_STEPS_IN_SECONDS: ClassVar[tuple[int, ...]] = (900, 3600)
-    #: A 3.5 kW unit, whose smallest power is 37 % of it; the house in Aachen has one of 2 kW otherwise.
-    COOLING_POINT: ClassVar[Dict[str, float]] = {"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 3500.0, "efficiency": 3.27}
+    #: A 3.5 kW unit, whose smallest power is 37 % of it; the house in Aachen has one of 2 kW otherwise, which runs at 65 % or more.
+    LARGER_UNIT: ClassVar[Dict[str, float]] = {"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 3500.0, "efficiency": 3.27}
     WEEKS: ClassVar[Dict[str, Week]] = {
         "cooling in Seville": Week(
-            "air_conditioned_house.energy_system.yaml", "2021-07-05", "2021-07-12", AirConditioner.HeatDrawnForCoolingInWatt,
-            COARSE_STEP_ENERGY_RELATIVE_TOLERANCE,
+            "air_conditioned_house.energy_system.yaml", "2021-07-05", "2021-07-12", AirConditioner.HeatDrawnForCoolingInWatt
         ),
         "heating in Seville": Week(
-            "air_conditioned_house.energy_system.yaml", "2021-01-04", "2021-01-11", AirConditioner.HeatDeliveredInWatt,
-            COARSE_STEP_ENERGY_RELATIVE_TOLERANCE,
+            "air_conditioned_house.energy_system.yaml", "2021-01-04", "2021-01-11", AirConditioner.HeatDeliveredInWatt
         ),
         "cooling in Aachen": Week(
             "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-08-02", "2021-08-09",
-            AirConditioner.HeatDrawnForCoolingInWatt, RELAXED_TOLERANCES["air_conditioner_energies"].tolerance,
+            AirConditioner.HeatDrawnForCoolingInWatt, LARGER_UNIT,
+        ),
+        "cooling in Aachen with the unit of the house": Week(
+            "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-08-02", "2021-08-09",
+            AirConditioner.HeatDrawnForCoolingInWatt, None, RELAXED_TOLERANCES["air_conditioner_with_a_large_smallest_power"].tolerance,
         ),
     }
 
@@ -63,8 +69,8 @@ class WeekRun:
         model = yaml.safe_load((cls.ROOT / "energy_systems" / week.file_name).read_text(encoding="utf-8"))
         # the profile that lies in the repository, so that no load profile has to be calculated
         model["components"]["Household"].setdefault("config", {})["data_acquisition_mode"] = "USE_PREDEFINED_PROFILE"
-        if "cooling" in model.get("imports", {}):
-            model["imports"]["cooling"]["parameters"] = {"cooling_points": [dict(cls.COOLING_POINT)]}
+        if week.cooling_point is not None:
+            model["imports"]["cooling"]["parameters"] = {"cooling_points": [dict(week.cooling_point)]}
         work.mkdir()
         energy_system = work / week.file_name
         energy_system.write_text(yaml.safe_dump(model, sort_keys=False), encoding="utf-8")
@@ -95,7 +101,7 @@ class WeekRun:
 @pytest.mark.base
 @pytest.mark.parametrize("name", WeekRun.WEEKS)
 def test_long_steps_need_the_energy_of_one_minute_steps(name: str, tmp_path: Path) -> None:
-    """The heat moved and the electricity of a week agree, within 1 % in the example house and 3 % in the one in Aachen."""
+    """The heat moved and the electricity of a week agree within 1 %, or within the registered tolerance of the week."""
     week = WeekRun.WEEKS[name]
     reference = WeekRun.energies_in_kwh(week, WeekRun.REFERENCE_SECONDS, tmp_path / "reference")
     assert reference[week.heat_output] > 20.0  # with little heat a single run of the unit would decide the comparison

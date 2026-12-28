@@ -18,7 +18,7 @@ from hisim.economics.calculators.categories import nominal_support_from_entries
 from hisim.economics.calculators.co2 import accumulate_embodied_co2, accumulate_operational_emissions, build_co2_damage_entries, finalize_total_co2
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, resolve_device, resolve_replaced_asset
 from hisim.economics.calculators.energy import CarrierEmissions, build_energy_flows
-from hisim.economics.calculators.escalation import EscalationRecords, RecordedRate, resolve_investment_escalation_rate
+from hisim.economics.calculators.escalation import EscalationRecords, RecordedRate, escalation_factor, resolve_investment_escalation_rate
 from hisim.economics.calculators.financing_application import LoanTermRecords, build_financing_flows, compute_year0_net_investment
 from hisim.economics.calculators.investment import InvestmentSchedule, build_investment_schedule
 from hisim.economics.calculators.maintenance import build_maintenance_entries
@@ -28,7 +28,7 @@ from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
-from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, QuotedPurchase
+from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, QuotedPurchase, StageStart
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, InstallationContext, Perspective, SubsidyModeKind
 from hisim.economics.provenance import ProvenanceLedger
@@ -223,8 +223,7 @@ class TimelineEvaluationContext:
     subsidy_context: SubsidyContext
     stage_purchases: StagePurchases
     quoted_purchases: Sequence[QuotedPurchase]
-    booked_price_levels: Mapping[str, float]
-    replacement_year: int
+    stage_start: StageStart
     book_anyway_credit: bool
     #: Index of a subject in the cost facts -> its subsidy decision, for the grants a dwelling gets only once. They are
     #: decided over all subjects together before the first calculator runs; empty when no subsidy is booked.
@@ -323,8 +322,8 @@ def resolve_subject(
         costing=costing,
         asset_rate=asset_rate,
         schedule=schedule,
-        booked_price_level=context.booked_price_levels.get(costing.subject, 1.0),
-        is_booked_later=costing.subject in context.booked_price_levels,
+        booked_price_level=context.stage_start.price_level(costing.subject),
+        is_booked_later=costing.subject in context.stage_start.booked_price_levels,
     )
 
 
@@ -446,7 +445,6 @@ class ReplacedAssetCalculator:
             price_basis_year=context.price_basis_year,
             ledger=context.ledger,
             ageing_reference_year=context.ageing_reference_year,
-            replacement_year=context.replacement_year,
         )
         build.sunk_cost = build.sunk_cost + replaced_outcome.sunk_cost
         build.sunk_cost_provenance_ids_by_subject[subject] = list(
@@ -463,11 +461,8 @@ class ReplacedAssetCalculator:
         replaced_rate = resolve_investment_escalation_rate(
             costing.replaced_asset.asset_class, context.parameters, context.database
         ).rate
-        credit_factor = context.level.add_credit(
-            subject,
-            like_for_like=replaced_outcome.credit_basis_kind == AnywayBasisKinds.LIKE_FOR_LIKE,
-            replaced_rate=replaced_rate,
-        )
+        like_for_like = replaced_outcome.credit_basis_kind == AnywayBasisKinds.LIKE_FOR_LIKE
+        credit_factor = context.level.add_credit(subject, like_for_like=like_for_like, replaced_rate=replaced_rate)
         if context.level.shifts:
             replaced_outcome = replace(
                 replaced_outcome,
@@ -484,9 +479,10 @@ class ReplacedAssetCalculator:
             )
         # The levy basis keeps the credit whether or not the evaluation books it: the avoided maintenance share is a
         # deduction of the law, not a flow of the plan.
-        levy_credit = replaced_outcome.credit_amount
-        if subject_ctx.booked_price_level != 1.0:
-            levy_credit = levy_credit.scale(subject_ctx.booked_price_level)
+        # An avoided replacement escalates at the old asset's rate up to the stage's year; a share of the measure's cost
+        # is booked at the measure's price level.
+        credit_level = escalation_factor(replaced_rate, context.stage_start.from_year) if like_for_like else subject_ctx.booked_price_level
+        levy_credit = replaced_outcome.credit_amount.scale(credit_level)
         build.basis.avoided_maintenance = build.basis.avoided_maintenance + levy_credit
         levy_subject.avoided_maintenance_in_euro = levy_subject.avoided_maintenance_in_euro + levy_credit
         if context.book_anyway_credit:

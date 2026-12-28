@@ -1,7 +1,7 @@
 """Discounting and aggregation: from the finished timeline to the KPIs.
 
 It filters, discounts and pivots the allocated timeline and never creates cash flows: per-subject breakdowns, the
-heat-cost NPV and levelized cost of heat (`calculators/heat_cost.py`), annualized carrier and port energy context, and
+levelized cost of heat from its heat costs (`calculators/heat_cost.py`), annualized carrier and port energy context, and
 the delivered-heat provenance record. `LifecycleCostResult` exposes the KPIs as cached properties backed by the pure
 functions here and the discounting arithmetic on `CashFlowTimeline`.
 """
@@ -15,7 +15,6 @@ from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, Sta
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.categories import EngineCategoryRules, nominal_support_from_entries
-from hisim.economics.calculators.heat_cost import HeatCostAttribution, HeatCostBasis, HeatCostNpvResult
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.result_records import AnnualEnergyQuantities, ComponentCostBreakdown, LifecycleCo2Result, SubjectMetadata
 from hisim.economics.timeline import CashFlowTimeline, CostCategory, SubjectKind
@@ -243,26 +242,6 @@ def build_breakdowns(
             lifecycle_co2_in_kg=co2_result.embodied_by_subject_in_kg.get(subject, 0.0) + operational_co2,
         )
     return breakdowns
-
-
-def derive_heat_cost(
-    scoped: CashFlowTimeline,
-    heat: HeatCostBasis,
-    interest: float,
-) -> Optional[HeatCostNpvResult]:
-    """Return the discounted heat-cost NPV and counted subjects for a scoped timeline, or None when attribution is unknown.
-
-    Args:
-        scoped: The perspective's scoped timeline.
-        heat: Port-derived heat-cost attribution basis.
-        interest: Nominal discount rate as a fraction.
-
-    Returns:
-        A `HeatCostNpvResult` when `heat.is_known`, else None.
-    """
-    if not heat.is_known:
-        return None
-    return HeatCostAttribution.heat_cost_npv(scoped, heat, interest)
 
 
 def levelized_cost_of_heat(

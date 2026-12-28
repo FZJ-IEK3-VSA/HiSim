@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../hisim/energy_system_v3.schema.json
+# Hand-written test fixture of tests/test_explicit_state_controllers.py: the controller of the fuel cell, which no recorded
+# energy system names. The random demand takes it through every phase within a day.
+schema_version: 6
+name: hydrogen_controllers
+setup_kind: demo
+description: A fuel cell controller that follows a random electrical demand in kW.
+components:
+  Demand:
+    class: hisim.components.random_numbers.RandomNumbers
+    config:
+      minimum: 0.0
+      maximum: 130.0
+      seed: 1
+  FuelCellController:
+    class: hisim.components.controller_l1_fuel_cell.FuelCellController
+    preset: pem
+    config:
+      min_output: 40.0
+      warm_start_time: 1200.0
+    inputs:
+      - input: DemandProfile
+        from: Demand.RandomNumbers

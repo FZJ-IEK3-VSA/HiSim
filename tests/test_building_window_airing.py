@@ -111,8 +111,11 @@ class AiredBuilding:
         )
 
     def residual_in_watt(self, outputs: Dict[str, float]) -> float:
-        """Return the heat entering the building minus its six losses and the heat its thermal mass stores in one step, in W."""
-        entering_in_watt = outputs[Building.TotalThermalPowerToResidence] + float(self.building.model_parameters.sky_radiation_loss_in_watt)
+        """Return the heat entering the building minus its six losses and the heat its thermal mass stores in one step, in W.
+
+        The power to the residence is net of all the heat the envelope radiates to the sky, which is added back here.
+        """
+        entering_in_watt: float = outputs[Building.TotalThermalPowerToResidence] + self.building.model_parameters.sky_radiation_loss_in_watt
         losses_in_watt = sum(
             outputs[name]
             for name in (

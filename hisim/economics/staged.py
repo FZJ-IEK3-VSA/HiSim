@@ -45,6 +45,7 @@ from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.quantities import Quantities
 from hisim.economics.result_records import SubjectMetadata
 from hisim.economics.results import (
     AnywayCredit,
@@ -1314,7 +1315,7 @@ class StagedEvaluator:
                 before = previous.get(subject)
                 if before is None or subject not in held or subject in replaced or cls._held_whole(before, facts):
                     pieces[subject] = [subject_facts]
-                elif facts.size * facts.count > before.size * before.count:
+                elif Quantities.exceeds(larger=facts.size * facts.count, smaller=before.size * before.count):
                     increment = IncrementSubjects.name(subject, index)
                     pieces[subject] = held[subject] + [cls._increment_facts(subject_facts, increment, before)]
                 elif len(held[subject]) > 1:
@@ -1324,10 +1325,7 @@ class StagedEvaluator:
                 cost_facts.extend(cls._piece_facts(subject_facts, pieces[subject]))
             # What the next stage carries is not bought there: it keeps no stated year-0 purchase.
             held = {
-                subject: [
-                    SubjectCostFacts(piece.subject, replace(piece.facts, purchase_cost_override_in_euro=None))
-                    for piece in carried
-                ]
+                subject: [SubjectCostFacts(piece.subject, replace(piece.facts, purchase_cost_override_in_euro=None)) for piece in carried]
                 for subject, carried in pieces.items()
             }
             if len(cost_facts) == len(stage.inputs.cost_facts):
@@ -1340,12 +1338,13 @@ class StagedEvaluator:
     def _held_whole(before: ComponentCostFacts, facts: ComponentCostFacts) -> bool:
         """Return whether a subject the stage before also had is one unit again rather than grown pieces.
 
-        True when it is of another class, grown from size zero, or shrunk: its quantity, size times count, is smaller.
+        True when it is of another class, grown from size zero, or shrunk: its quantity, size times count, is smaller by
+        more than a rounding error.
         """
         return (
             before.asset_class != facts.asset_class
             or before.size <= 0.0
-            or facts.size * facts.count < before.size * before.count
+            or Quantities.exceeds(larger=before.size * before.count, smaller=facts.size * facts.count)
         )
 
     @staticmethod

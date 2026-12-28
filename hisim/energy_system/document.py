@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Pattern, Tuple, Union
+from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Pattern, Tuple, Union
 
 import yaml
 
@@ -350,6 +350,28 @@ class RawDocument:
         if not isinstance(value, list):
             raise cls.malformed(location, value, "a list of names")
         return tuple(cls.string(item, location, required=True) or "" for item in value)
+
+    @classmethod
+    def nested(cls, value: Any, path: Tuple[str, ...] = ()) -> Iterator[Tuple[Tuple[str, ...], Any]]:
+        """Yield a value and every value inside its mappings and lists, in the order of the document.
+
+        A mapping or a list comes before what it holds. For example, ``{"a": [1]}`` gives the mapping at ``()``, the
+        list at ``("a",)`` and ``1`` at ``("a", "0")``.
+
+        Args:
+            value: A whole document or a part of it.
+            path: The key path of ``value``.
+
+        Yields:
+            Each value after its key path.
+        """
+        yield path, value
+        if isinstance(value, Mapping):
+            for key, item in value.items():
+                yield from cls.nested(item, path + (str(key),))
+        elif isinstance(value, (list, tuple)):
+            for index, item in enumerate(value):
+                yield from cls.nested(item, path + (str(index),))
 
     @classmethod
     def integer(cls, value: Any, location: str) -> int:

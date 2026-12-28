@@ -629,14 +629,6 @@
     "unit": "%",
     "value": 91.33273967853394
   },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 81.81504053072139
-  },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
     "name": "Total electricity consumption",
@@ -983,6 +975,36 @@
     "tag": "Oil Boiler",
     "unit": "kWh",
     "value": 601.2
+  },
+  "BUI1.Oil Boiler.Number of starts (ConventionalOilBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalOilBoiler",
+      "name": "ConventionalOilBoiler",
+      "path": []
+    },
+    "tag": "Oil Boiler",
+    "unit": "-",
+    "value": 26.0
+  },
+  "BUI1.Oil Boiler.Operating hours (ConventionalOilBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalOilBoiler",
+      "name": "ConventionalOilBoiler",
+      "path": []
+    },
+    "tag": "Oil Boiler",
+    "unit": "h",
+    "value": 167.0
   },
   "BUI1.Oil Boiler.Thermal energy delivered for domestic hot water (ConventionalOilBoiler)": {
     "building": "BUI1",

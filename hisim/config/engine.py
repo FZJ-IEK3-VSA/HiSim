@@ -113,8 +113,8 @@ class SizingFactEngine:
         """Prepares an engine run.
 
         Args:
-            seed: Starting facts (a setup's ``SizingContext.for_building`` result);
-                ``None`` means an empty context.
+            seed: Starting facts no configuration of the scenario contributes, such as the run's
+                ``SizingContext(simulation_year=...)``; ``None`` means an empty context.
             sources: Per consumer name, per fact, the qualified reference(s) it shall
                 read. Needed exactly where two or more configs declare one fact.
             prepared_series: The prepared series of the calculation being sized (a
@@ -718,11 +718,11 @@ def resolve_all(
 ) -> List[Any]:
     """Resolves every config of a scenario against the shared provider pool.
 
-    The one entry point both worlds use: the v2 executor passes the ``sizing_sources``
-    mapping it parsed from the file, Python setups pass their seed context (typically
-    ``SizingContext.for_building(...)``) and the same mapping in Python form where two
-    configs declare one fact — so the template path and the setup path are structurally
-    identical rather than parity-tested into agreement.
+    The entry point for Python code: a new :class:`SizingFactEngine` and its
+    :meth:`~SizingFactEngine.resolve_all` in one call. An energy-system run drives the same
+    engine itself, because it also keeps the engine's report. A building whose configuration is
+    not among ``configs`` can be the seed, ``building_config.sizing_context()``; one that is
+    among them contributes its facts itself, and seeding them too makes them ambiguous.
 
     Args:
         configs: Every config of the scenario, order-independent; each must carry a

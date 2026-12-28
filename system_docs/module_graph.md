@@ -2,7 +2,7 @@
 
 Which part of `hisim/` may import which. The graph itself is data, `system_docs/module_graph.yaml`; this page
 explains it. `tests/test_module_graph.py` (marker `base`) checks every import against it, with a ratchet baseline of
-today's violations, `tests/module_graph_baseline.yaml`.
+the violations allowed for now, `tests/module_graph_baseline.yaml`, which is empty.
 
 Status: the seams design for hisim-ylxf, approved by the owner on 2026-11-25 (seams spec,
 `roadmap/hisim_seams_spec.html`). Changing an edge is a change of one `may_import` line in the YAML.
@@ -60,7 +60,10 @@ the same. They are listed in a section of their own, because they load nothing a
 
 ## The ratchet
 
-The baseline lists today's violations, one per line, sorted, as (importing module, imported module, imported name or
+The baseline is empty, and `test_the_baseline_is_empty` keeps it so. An exception the owner approves is an entry in it,
+and the same pull request takes that test out until the entry is gone.
+
+It lists the violations allowed for now, one per line, sorted, as (importing module, imported module, imported name or
 `*`) with a count of statements and the bead that will remove it. Never a line number: moving code does not touch it.
 
 - A violation not in the baseline fails, and so does one with more statements than its entry's count. The message

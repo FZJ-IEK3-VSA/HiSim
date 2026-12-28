@@ -303,6 +303,24 @@ class BuildingConfig(ConfigBase):
             "technical_room_location": config.technical_room_location,
         }
 
+    def sizing_context(self) -> SizingContext:
+        """Return a context carrying the facts of :meth:`sizing_facts`, to size one configuration against this building alone.
+
+        For example ``PVSystemConfig.preset_rooftop("PV").resolve(building_config.sizing_context())``. An energy-system
+        run does not call it: its sizing engine reads the same facts through :attr:`SIZING_CONTRIBUTIONS`. A fact the
+        building does not contribute, such as the outside design temperature or the heating set point, is added with
+        :meth:`~hisim.config.context.SizingContext.with_facts`.
+
+        Returns:
+            SizingContext: the five building facts, every other fact absent.
+
+        Raises:
+            ConfigSizingError: If :attr:`heating_reference_temperature_in_celsius` is still ``AUTO``; without a weather it
+                has to be stated on this configuration first.
+        """
+        resolved = self.resolve(SizingContext())
+        return SizingContext(**self.sizing_facts(resolved, SizingContext()))
+
     @staticmethod
     def sizing_provenance(config: "BuildingConfig") -> Dict[str, Tuple[str, ...]]:
         """Names the fields each fact of :meth:`sizing_facts` is computed from.

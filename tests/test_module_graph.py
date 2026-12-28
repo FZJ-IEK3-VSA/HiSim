@@ -12,11 +12,11 @@ they load nothing at run time and so cause no import cycle.
 """
 from __future__ import annotations
 
-import shutil
 from pathlib import Path, PurePosixPath
 from typing import Dict, FrozenSet, List
 
 import pytest
+import yaml
 
 from scripts.module_graph import ImportCollector, ImportKind, ImportStatement, ModuleGraph, ModuleGraphCheck, ModuleGraphCli, ModuleGraphError, ModuleGraphRatchet
 from scripts.ratchet import BaselineEntry, BaselineFile, EntryKey, Finding, FindingKind
@@ -309,21 +309,34 @@ class TestTheRepository:
         for path in sorted((root / "hisim").glob("*.py")):
             assert graph.group_of(ImportCollector.module_name(PurePosixPath(path.relative_to(root).as_posix()))[0])
 
+    def test_the_baseline_is_empty(self, repository_check: ModuleGraphCheck) -> None:
+        """A forbidden import may not be excused by an entry; an exception the owner approves takes this test out with it."""
+        assert not repository_check.baseline
+
     def test_prune_only_deletes_or_lowers(self, tmp_path: Path) -> None:
-        """Prune must drop a stale entry and lower a count, and must not add the violations the baseline lacks."""
-        root = ModuleGraphCheck.repository_root()
+        """Prune must drop a stale entry, lower a count and keep a right one, and must not add the violations the baseline lacks."""
+        (tmp_path / "system_docs").mkdir()
+        (tmp_path / ".beads").mkdir()
+        (tmp_path / "pkg" / "low").mkdir(parents=True)
+        (tmp_path / "pkg" / "high").mkdir(parents=True)
+        (tmp_path / "system_docs" / "module_graph.yaml").write_text(
+            yaml.safe_dump(Synthetic.document(), sort_keys=False), encoding="utf-8"
+        )
+        (tmp_path / ".beads" / "issues.jsonl").write_text('{"id": "b-1"}\n', encoding="utf-8")
+        (tmp_path / "pkg" / "high" / "c.py").write_text("X = 1\nY = 2\nZ = 3\n", encoding="utf-8")
+        (tmp_path / "pkg" / "low" / "a.py").write_text("from pkg.high.c import X, Y, Z\n", encoding="utf-8")
         baseline_path = tmp_path / "baseline.yaml"
-        shutil.copy(root / ModuleGraphCheck.BASELINE_PATH, baseline_path)
-        entries = BaselineFile.read(baseline_path, ModuleGraphRatchet.LAYOUT)
-        dropped = sorted(entries)[0]
-        stale = EntryKey("imports", ("hisim.utils", "hisim.simulator", "Gone"))
-        raised = sorted(entries)[1]
-        changed = {key: entry for key, entry in entries.items() if key != dropped}
-        changed[stale] = BaselineEntry(stale, 1, entries[raised].bead)
-        changed[raised] = BaselineEntry(raised, entries[raised].count + 2, entries[raised].bead)
-        BaselineFile.write(baseline_path, changed, ModuleGraphRatchet.LAYOUT)
-        assert ModuleGraphCli.main(["prune", "--root", str(root), "--baseline", str(baseline_path)]) == 0
+        unlisted = EntryKey("imports", ("pkg.low.a", "pkg.high.c", "X"))
+        lowered = EntryKey("imports", ("pkg.low.a", "pkg.high.c", "Y"))
+        unchanged = EntryKey("imports", ("pkg.low.a", "pkg.high.c", "Z"))
+        stale = EntryKey("imports", ("pkg.low.a", "pkg.high.c", "Gone"))
+        initial = {
+            lowered: BaselineEntry(lowered, 3, "b-1"),
+            unchanged: BaselineEntry(unchanged, 1, "b-1"),
+            stale: BaselineEntry(stale, 1, "b-1"),
+        }
+        BaselineFile.write(baseline_path, initial, ModuleGraphRatchet.LAYOUT)
+        assert ModuleGraphCli.main(["prune", "--root", str(tmp_path), "--baseline", str(baseline_path)]) == 0
         pruned = BaselineFile.read(baseline_path, ModuleGraphRatchet.LAYOUT)
-        assert dropped not in pruned and stale not in pruned
-        assert pruned[raised].count == entries[raised].count
-        assert pruned == {key: entry for key, entry in entries.items() if key != dropped}
+        assert unlisted not in pruned and stale not in pruned
+        assert pruned == {lowered: BaselineEntry(lowered, 1, "b-1"), unchanged: BaselineEntry(unchanged, 1, "b-1")}

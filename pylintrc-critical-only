@@ -190,6 +190,9 @@ disable=raw-checker-failed,
         consider-using-min-builtin,
         consider-using-max-builtin,
         broad-exception-raised,
+        # cyclic-import stays off: pylint counts an import inside a function or under TYPE_CHECKING like one at
+        # module level, and reports such cycles inside energy_system, economics and renovisor. Cycles between the
+        # module groups, imports in functions included, are refused by scripts/module_graph.py.
         cyclic-import,
         consider-using-generator,
         broad-except,

@@ -111,7 +111,7 @@ def test_the_heating_limit_is_15_celsius_for_every_building_and_an_explicit_limi
     default_building = building.BuildingConfig.preset_german_single_family_home("Building")
     default_building.heating_reference_temperature_in_celsius = -7.0
     resolved = HeatingCurveControllerConfig.preset_building_derived("HeatingCurveController").resolve(
-        SizingContext.for_building(default_building).with_facts(
+        default_building.sizing_context().with_facts(
             heating_reference_temperature_in_celsius=-7.0,
             set_heating_temperature_in_celsius=20.0,
             heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
@@ -125,7 +125,7 @@ def test_the_heating_limit_is_15_celsius_for_every_building_and_an_explicit_limi
     explicit = HeatingCurveControllerConfig.preset_building_derived("HeatingCurveController")
     explicit.set_heating_threshold_outside_temperature_in_celsius = 12.0
     resolved_explicit = explicit.resolve(
-        SizingContext.for_building(default_building).with_facts(
+        default_building.sizing_context().with_facts(
             heating_reference_temperature_in_celsius=-7.0,
             set_heating_temperature_in_celsius=20.0,
             heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,

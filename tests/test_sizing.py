@@ -374,23 +374,38 @@ def test_the_batch_one_facts_are_in_the_shared_vocabulary():
 
 
 @pytest.mark.base
-def test_for_building_snapshots_the_derived_building_facts():
-    """for_building runs the TABULA lookup once and fills the building-scope facts."""
+def test_building_sizing_context_snapshots_the_derived_building_facts():
+    """BuildingConfig.sizing_context carries every fact the building contributes, and none that others do."""
     from hisim.components.building import BuildingConfig
+    from hisim.loadtypes import InstallationLocation
 
     # The design temperature the lookup runs against is the weather's (D-21). There is no weather
-    # here, so the test states it on the building; ``for_building`` snapshots the facts the
-    # building itself derives and no longer passes that one on.
+    # here, so the test states it on the building; ``sizing_context`` snapshots the facts the
+    # building itself derives and does not pass that one on.
     default_building = BuildingConfig.preset_german_single_family_home("Building")
     default_building.heating_reference_temperature_in_celsius = -7.0
-    ctx = SizingContext.for_building(default_building)
+    ctx = default_building.sizing_context()
+    contributed = {fact for contribution in BuildingConfig.SIZING_CONTRIBUTIONS for fact in contribution.facts}
+    assert {each.name for each in dataclasses.fields(ctx) if getattr(ctx, each.name) is not None} == contributed
     assert ctx.one("heating_load_in_watt") is not None and ctx.one("heating_load_in_watt") > 0
     assert ctx.heating_reference_temperature_in_celsius is None
     assert ctx.number_of_apartments == 1
     assert ctx.conditioned_floor_area_in_m2 == pytest.approx(121.2)
+    assert ctx.one("roof_area_in_m2") > 0
+    assert isinstance(ctx.technical_room_location, InstallationLocation)
     enriched = ctx.with_facts(water_mass_flow_rate_in_kg_per_second=0.27)
     assert enriched.water_mass_flow_rate_in_kg_per_second == 0.27
     assert ctx.water_mass_flow_rate_in_kg_per_second is None
+
+
+@pytest.mark.base
+def test_building_sizing_context_names_the_design_temperature_it_lacks():
+    """Without a weather a preset's design temperature is AUTO, and the refusal has to say which field to state."""
+    from hisim.components.building import BuildingConfig
+
+    building_config = BuildingConfig.preset_german_single_family_home("Building")
+    with pytest.raises(ConfigSizingError, match="heating_reference_temperature_in_celsius"):
+        building_config.sizing_context()
 
 
 @pytest.mark.base

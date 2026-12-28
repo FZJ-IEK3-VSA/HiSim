@@ -35,7 +35,7 @@ the other way round:
       description of a config class, for schema exporters, tools and tests.
     - :mod:`hisim.config.channels` — the channels an aggregating component declares it accepts
       and the record of one feed resolved onto them: the second kind of class-level declaration
-      a component makes, and the only module here that reads ``hisim.loadtypes``.
+      a component makes, and the only module here that imports ``hisim.loadtypes`` at run time.
 
 The submodules are listed in dependency order; the imports below are sorted by name, which
 changes nothing, since each module imports what it needs itself: ``names``, ``presets``, ``laws`` and ``report`` are leaves, ``context`` builds its
@@ -46,18 +46,19 @@ changes nothing, since each module imports what it needs itself: ``names``, ``pr
 report, and ``introspection`` reads all of the declaration modules without being read by
 any of them.
 
-**Layering rule.** No module in this package imports anything from the rest of HiSim at
-module level, with three sanctioned exceptions, each of them a module that imports nothing
-of HiSim itself and therefore cannot close a cycle. First, ``hisim.log``: consistent logging
-across the whole application beats a package-local workaround, and ``hisim/log.py``
-imports only the standard library. Second, ``hisim.loadtypes``, which
-:mod:`hisim.config.channels` reads: a channel declaration is made of load types, units and
-tags, that module is likewise pure standard library, and duplicating its enumerations here
-would give HiSim two vocabularies for one thing. Third,
-:meth:`hisim.config.context.SizingContext.for_building` imports the building package
-inside the method body: the building physics is what turns a ``BuildingConfig`` into
-sizing facts, and the building package necessarily imports ``ConfigBase`` from here,
-so a module-level import in the other direction would close an import cycle.
+**Layering rule.** No module in this package has an import statement for the rest of HiSim,
+with two sanctioned leaf exceptions, each of them a pure standard-library module that
+imports nothing of HiSim itself and therefore cannot close a cycle. First, ``hisim.log``:
+consistent logging across the whole application beats a package-local workaround, and
+``hisim/log.py`` imports only the standard library. Second, ``hisim.loadtypes``, which
+:mod:`hisim.config.channels` reads (and :mod:`hisim.config.context` references under
+``TYPE_CHECKING``): a channel declaration is made of load types, units and tags, that
+module is likewise pure standard library, and duplicating its enumerations here would give
+HiSim two vocabularies for one thing. No module here names a module of ``hisim.components``.
+One loads them by name when it is called: ``ConfigBase.get_main_classname`` imports the
+component its class states in ``MAIN_CLASS``, which ``system_docs/module_graph.yaml``
+registers. A context with the facts of a building comes from the building package,
+``BuildingConfig.sizing_context()``.
 
 **ConfigBase annotations rule.** ``dataclasses_json`` calls ``typing.get_type_hints`` on
 every config subclass, walking the MRO and evaluating each class's own annotations in that

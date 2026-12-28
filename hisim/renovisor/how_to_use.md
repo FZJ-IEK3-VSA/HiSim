@@ -422,7 +422,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   `approximated` since the machine is rated at the design temperature, not at -10 °C; the SCOPs
   calibrate the Carnot-efficiency COP law;
   `storage_volume_in_liter` pins the buffer; `electric_backup_heater: false` removes the heat pump's rod.
-  An output below the heating load runs and its line says so, the building's and a plan's. What a generator of
+  An output below the heating load runs and its line says so, the building's and a plan's; so does a heat pump's that
+  covers the load but not the margin for defrosting HiSim's own sizing adds. What a generator of
   the stated kind does not take is listed with a condition in `not_implemented_yet.yaml`, and a plan does not
   write it to the house. A rating stated as null is `defaulted` with the value the run uses (the size the
   generator's sizing law gives, the output a rating beside it pinned, the SCOP of the pooled law, or `none` where
@@ -435,7 +436,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):
   T_dd (`design_day_supply_temperature_in_celsius`) against the generator's reachable supply
   (`maximal_supply_temperature_in_celsius`), which is the heat pump's resolved
-  `maximal_space_heating_supply_temperature_in_celsius` (75 °C by default for a new or unstated R290 unit;
+  `maximal_space_heating_supply_temperature_in_celsius` (75 °C by default for a planned unit
+  and for an existing one without an `installation_year`;
   for an existing heat pump whose `installation_year` is stated, the translator infers `refrigerant` —
   `R410A` → 55 °C before 2019, `R32` → 60 °C for 2019–2022, `R290` → 75 °C from 2023 on — and the resolved
   limit follows it) or the boiler's

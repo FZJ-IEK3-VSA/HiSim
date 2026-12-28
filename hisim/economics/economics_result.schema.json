@@ -68,7 +68,7 @@
         },
         "weather_year": {
           "type": ["integer", "null"],
-          "description": "The year of the weather the stages were simulated with (simulation_year up to schema version 4). A fact of the run, accepted and ignored on input; it dates nothing in this document."
+          "description": "The calendar year of the weather data the stages were simulated with (simulation_year up to schema version 4); null when it is not known, as for a test reference year or for stages of an older HiSim that recorded none. A fact of the run, accepted and ignored on input; it dates nothing in this document."
         },
         "perspective_id": {"type": "string"},
         "subsidy_mode": {

@@ -572,8 +572,6 @@ class Component:
         self.component_name: str = name
         self.inputs: List[ComponentInput] = []
         self.outputs: List[ComponentOutput] = []
-        self.outputs_initialized: bool = False
-        self.inputs_initialized: bool = False
         self.my_simulation_parameters: SimulationParameters = my_simulation_parameters
         if my_simulation_parameters is None:
             raise ValueError("My Simulation parameters was None.")

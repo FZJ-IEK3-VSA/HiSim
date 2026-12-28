@@ -15,8 +15,8 @@ from dataclasses_json import dataclass_json
 from scipy.optimize import brentq
 
 from hisim import component as cp, log, utils
-from hisim.components.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve, TypicalSplitUnits, TypicalValue
-from hisim.components.refrigerant_cycle import RefrigerantCycle
+from hisim.components.air_conditioner.rating import AirConditionerRatingPoint, RatingCurve, TypicalSplitUnits, TypicalValue
+from hisim.components.air_conditioner.refrigerant_cycle import RefrigerantCycle
 from hisim.config import AUTO, ComponentID, ConfigBase, DisplayConfig, Sizable, SizingLaw, concrete, constructor, is_auto, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort
@@ -35,7 +35,7 @@ class AirConditionerConfig(ConfigBase):
 
     The unit is described by one or more **rating points** for cooling and, if it also heats, for heating. Between two
     points the capacity follows the straight line, beyond them it stays at the nearest point's. The efficiency follows the
-    Carnot law of :class:`hisim.components.refrigerant_cycle.RefrigerantCycle`, which every point meets exactly: each
+    Carnot law of :class:`hisim.components.air_conditioner.refrigerant_cycle.RefrigerantCycle`, which every point meets exactly: each
     point gives a quality grade, the share of the loss-free efficiency the unit reaches there, and the grade is interpolated
     between the points and constant beyond them. The points are taken at the indoor air temperatures of EN 14511, 27 °C for
     cooling and 20 °C for heating.
@@ -259,7 +259,7 @@ class AirConditionerConfig(ConfigBase):
         """Return what is usual among split units of the size these cooling points state.
 
         Args:
-            values: One of the tables of :class:`hisim.components.air_conditioner_rating.TypicalSplitUnits`.
+            values: One of the tables of :class:`hisim.components.air_conditioner.rating.TypicalSplitUnits`.
             cooling_points: The unit's cooling, at least one point.
         """
         return TypicalSplitUnits.at(values, cls.nominal_cooling_power_of_points_in_watt(cooling_points))
@@ -333,7 +333,7 @@ class AirConditionerConfig(ConfigBase):
 
         A unit has three powers: the cooling at 35 °C by which it is sold, the heating at 7 °C on its data sheet, and the heating on the
         coldest day, which the house needs. The usual heating over cooling power gives the second from the first
-        (:attr:`hisim.components.air_conditioner_rating.TypicalSplitUnits.HEATING_OVER_COOLING_POWER`), and the curve through the unit's
+        (:attr:`hisim.components.air_conditioner.rating.TypicalSplitUnits.HEATING_OVER_COOLING_POWER`), and the curve through the unit's
         heating points, the one the simulation follows, gives the third. The generic unit has one heating point and so the same power in
         frost as at 7 °C (:meth:`for_generic_split`), so a house that loses 7727 W at -7 °C gets a unit that heats with 7727 W and
         cools with 6754 W.

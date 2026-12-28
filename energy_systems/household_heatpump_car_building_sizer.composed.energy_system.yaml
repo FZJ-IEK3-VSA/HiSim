@@ -90,7 +90,7 @@ components:
       space_heating: {circuit: space_heating}
   CarDriving_1:
     order: 14
-    class: hisim.components.car_driving.CarDriving
+    class: hisim.components.generic_car.CarDriving
     config:
       occupancy_name: Household
       household_position: 1

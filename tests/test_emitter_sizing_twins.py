@@ -26,9 +26,10 @@ import yaml
 
 from hisim.calculation_scope import CalculationScope
 from hisim.components.building.building import Building
-from hisim.components.heat_distribution_system import EmitterDesign, HeatDistribution
+from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.room_thermostat import RoomThermostat
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
+from hisim.subcomponents.emitters import EmitterDesign
 
 
 class EmitterTwin:

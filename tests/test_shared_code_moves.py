@@ -5,7 +5,8 @@ types live in :mod:`hisim.components.shared`. No old component module exposes th
 old standalone ``lpg_car_information`` and ``lpg_local_time`` modules are removed. The LPG helpers that moved on to
 :mod:`hisim.lpg` and the subcomponents of the dual-circuit generators that moved to :mod:`hisim.subcomponents` left
 nothing behind either, nor did ``PhysicsConfig``, which lives in :mod:`hisim.physics_constants`, nor the energy ports,
-which live in :mod:`hisim.contracts.energy_ports`, nor the boiler's burner, which lives in :mod:`hisim.components.generic_boiler.burner`.
+which live in :mod:`hisim.contracts.energy_ports`, nor the parts of the components that have a folder of their own, such as the
+boiler's burner, which lives in :mod:`hisim.components.generic_boiler.burner`.
 """
 
 import importlib
@@ -14,7 +15,8 @@ import sys
 
 import pytest
 
-from hisim.components import heat_distribution_system, heating_curve
+from hisim.components import heating_curve
+from hisim.components.heat_distribution_system import heat_distribution_system
 
 
 @pytest.mark.base
@@ -46,6 +48,14 @@ def test_old_component_modules_no_longer_expose_moved_names(module: object, name
         "hisim.components.dual_circuit_system",
         "hisim.energy_port",
         "hisim.components.generic_boiler_burner",
+        "hisim.components.air_conditioner_rating",
+        "hisim.components.refrigerant_cycle",
+        "hisim.components.pipe_water_node",
+        "hisim.components.solar_collector_node",
+        "hisim.components.advanced_battery_bslib_parameters",
+        "hisim.components.generic_car_profile",
+        "hisim.components.car_driving",
+        "hisim.components.controller_l1_electrolyzer_h2",
     ],
 )
 def test_old_shared_helper_modules_are_removed(module_name: str) -> None:

@@ -507,7 +507,7 @@ class CostDatabase:
         return min(years) if years else None
 
     #: kWh per liter of diesel. Diesel has no `PhysicsConfig` row, so the conversion uses the same 9.8 kWh/l that
-    #: `components/generic_car.py` uses to turn simulated liters into kWh; pricing must agree with the model.
+    #: `components/generic_car/car.py` uses to turn simulated liters into kWh; pricing must agree with the model.
     DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER = 9.8
 
     #: The fuel each fuel carrier is, for its heating value and its calorific basis (`CalorificBasis.reported_for`).

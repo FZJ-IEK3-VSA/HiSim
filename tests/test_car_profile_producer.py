@@ -19,8 +19,8 @@ import pytest
 
 from hisim.caching import CacheClient, CacheKey, ImportClosure, ProducerLayering
 from hisim.caching.keys import CanonicalJson
-from hisim.components import generic_car_profile
-from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
+from hisim.components.generic_car import profile as car_profile
+from hisim.components.generic_car.profile import CarProfileInputs, produce_car_profile
 from hisim.lpg import local_time
 from tests.producer_probe import ProducerCopy
 
@@ -55,7 +55,7 @@ def _probe(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Producer
         directory,
         monkeypatch,
         root=ROOT,
-        modules={CONVERSION: local_time, ProducerCopy.PRODUCER: generic_car_profile},
+        modules={CONVERSION: local_time, ProducerCopy.PRODUCER: car_profile},
         rewrites={ProducerCopy.PRODUCER: {REAL_CONVERSION_IMPORT: f"from {ROOT} import {CONVERSION}"}},
     )
 
@@ -119,12 +119,12 @@ def calculation_inputs(**overrides: Any) -> CarProfileInputs:
 
 @pytest.mark.base
 def test_the_producer_obeys_the_layering_rule() -> None:
-    """The closure is the producer, the LPG time conversion, its window offset and the key module, and nothing else.
+    """The closure is the producer, the LPG time conversion, its window offset, the key module and their packages, and nothing else.
 
     Catches: the producer reaching for ``hisim.utils``, ``Component`` or the simulation parameters,
     which would make it uncallable without HiSim and its key hostage to every edit of those modules.
     """
-    closure = ImportClosure.of(generic_car_profile)
+    closure = ImportClosure.of(car_profile)
 
     ProducerLayering.check(closure)
     assert set(closure.package_modules) == {
@@ -132,12 +132,13 @@ def test_the_producer_obeys_the_layering_rule() -> None:
         "hisim.caching",
         "hisim.caching.keys",
         "hisim.components",
-        "hisim.components.generic_car_profile",
+        "hisim.components.generic_car",
+        "hisim.components.generic_car.profile",
         "hisim.lpg",
         "hisim.lpg.local_time",
         "hisim.window_offset",
     }
-    assert "hisim.components.car_driving" not in closure.package_modules
+    assert "hisim.components.generic_car.driving" not in closure.package_modules
     assert set(closure.third_party_top_levels) == {"numpy", "pandas"}
     assert not closure.dynamic_import_sites
 
@@ -151,13 +152,13 @@ def test_importing_the_producer_does_not_load_the_component() -> None:
     for other tests.
     """
     probe = (
-        "import hisim.components.generic_car_profile, sys; "
+        "import hisim.components.generic_car.profile, sys; "
         "print(' '.join(sorted(m for m in sys.modules if m.startswith('hisim.'))))"
     )
     loaded = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True).stdout.split()
 
-    assert "hisim.components.generic_car_profile" in loaded
-    assert "hisim.components.car_driving" not in loaded
+    assert "hisim.components.generic_car.profile" in loaded
+    assert "hisim.components.generic_car.driving" not in loaded
 
 
 @pytest.mark.base
@@ -271,10 +272,10 @@ def test_the_location_of_a_timestep_is_its_most_frequent_minute_the_first_on_a_t
     Catches: a rewrite of the vote that breaks ties differently, which would move the car's location in
     every timestep it changes place in the middle of.
     """
-    assert generic_car_profile.most_frequent([0, 1, 1, 2]) == 1
-    assert generic_car_profile.most_frequent([2, 1, 1, 2]) == 2
-    assert generic_car_profile.most_frequent([1, 0, 0, 1, 2]) == 1
-    assert generic_car_profile.most_frequent([0]) == 0
+    assert car_profile.most_frequent([0, 1, 1, 2]) == 1
+    assert car_profile.most_frequent([2, 1, 1, 2]) == 2
+    assert car_profile.most_frequent([1, 0, 0, 1, 2]) == 1
+    assert car_profile.most_frequent([0]) == 0
 
 
 @pytest.mark.base

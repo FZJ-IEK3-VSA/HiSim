@@ -388,7 +388,8 @@ class SystemRecords:
         RuleRecord(
             rule_id="house.heat_distribution_system_needs_building", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
             checks="a heat distribution system and its controller need a building: only a Building feeds the room temperature both must read",
-            lives="hisim/components/heat_distribution_system.py:HeatDistribution.__init__, HeatDistributionController.__init__", note="right for any heated building",
+            lives="hisim/components/heat_distribution_system/heat_distribution_system.py:HeatDistribution.__init__, HeatDistributionController.__init__",
+            note="right for any heated building",
         ),
         RuleRecord(
             rule_id="house.room_temperature_controllers_need_building", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
@@ -396,7 +397,7 @@ class SystemRecords:
                 "room-temperature controllers need a building: mandatory indoor temperature: AirConditioner, AirConditionerController, "
                 "L1CHPController, IdealizedElectricHeaterController"
             ),
-            lives="hisim/components/air_conditioner.py, generic_chp/controller.py, idealized_electric_heater.py",
+            lives="hisim/components/air_conditioner/air_conditioner.py, generic_chp/controller.py, idealized_electric_heater.py",
             note="right for any heated building",
         ),
         RuleRecord(
@@ -451,7 +452,7 @@ class SystemRecords:
         RuleRecord(
             rule_id="house.per_apartment_sizing_laws", nature=RuleNature.RESIDENTIAL, when="build", enforcement="E",
             checks="per-apartment sizing laws: DHW tank 250 l per apartment; collector 4 m² per apartment; boiler floor 2,500 W per apartment",
-            lives="hisim/components/simple_water_storage.py:SimpleDHWStorageConfig.VOLUME_LAW; solar_thermal_system.py; generic_boiler/boiler.py",
+            lives="hisim/components/simple_water_storage.py:SimpleDHWStorageConfig.VOLUME_LAW; solar_thermal_system/solar_thermal_system.py; generic_boiler/boiler.py",
             note="commercial laws per use",
         ),
         RuleRecord(
@@ -482,7 +483,7 @@ class SystemRecords:
         RuleRecord(
             rule_id="house.cooling_through_emitter_needs_floor_heating", nature=RuleNature.BUILDING, when="build / step", enforcement="E",
             checks="cooling through the emitter needs floor heating; HDS cooling needs cooling_enabled",
-            lives="hisim/components/more_advanced_heat_pump/controller_space_heating.py; heat_distribution_system.py",
+            lives="hisim/components/more_advanced_heat_pump/controller_space_heating.py; heat_distribution_system/heat_distribution_system.py",
         ),
         RuleRecord(
             rule_id="house.household_occupancy", nature=RuleNature.RESIDENTIAL, when="build", enforcement="E",
@@ -490,7 +491,7 @@ class SystemRecords:
                 "a household occupancy: one household per connector (more through the LPG); a predefined profile exists; a car's driving names one car of one "
                 "household of one occupancy; a car runs on electricity or diesel"
             ),
-            lives="hisim/components/lpg_household.py; car_driving.py:CarDrivingStep.car_of; generic_car.py:CarConfig",
+            lives="hisim/components/lpg_household.py; generic_car/driving.py:CarDrivingStep.car_of; generic_car/car.py:CarConfig",
         ),
         RuleRecord(
             rule_id="house.substation_dhw_share", nature=RuleNature.BUILDING, when="per step", enforcement="E",

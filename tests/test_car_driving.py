@@ -1,4 +1,4 @@
-"""Tests of the car's driving as a data source (hisim/components/car_driving.py): which car it is, its series, its outputs.
+"""Tests of the car's driving as a data source (hisim/components/generic_car/driving.py): which car it is, its series, its outputs.
 
 The LoadProfileGenerator is replaced by :class:`Generator`, whose households all have the same name and cars of the same
 names, as the flats of one building may have. Each car drives a distance of its own, so a car that got another's series shows.
@@ -13,9 +13,9 @@ import pytest
 from pylpg.lpgdata import Households
 
 from hisim import component as cp
-from hisim.components import car_driving
-from hisim.components.car_driving import CarDriving, CarDrivingConfig, CarDrivingSeries, CarDrivingStep, CarNotFoundError
-from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
+from hisim.components.generic_car import CarDriving, CarDrivingConfig, driving as car_driving
+from hisim.components.generic_car.driving import CarDrivingSeries, CarDrivingStep, CarNotFoundError
+from hisim.components.generic_car.profile import CarProfileInputs, produce_car_profile
 from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.energy_system.executor import build_energy_system
 from hisim.lpg.calcspec import LpgCalcSpec

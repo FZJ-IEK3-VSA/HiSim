@@ -32,7 +32,7 @@ held it (2026-11-06) until a setup can say what it is and a rule can say where i
 which about 155 refuse (an exception at load, build or after the run), 8 only log, 23 are CI gates or harness
 contracts, and 14 check a recording against its run. Twenty-one of them encode a house (eight a household,
 thirteen any heated building), and none of them says so. Examples: a heat distribution system has mandatory
-inputs only a `Building` can feed (`HeatDistribution.__init__`, `hisim/components/heat_distribution_system.py`),
+inputs only a `Building` can feed (`HeatDistribution.__init__`, `hisim/components/heat_distribution_system/heat_distribution_system.py`),
 the assembly contract `check_room_heated` requires the day-mean room air of every building within 1 K of its
 heating set point (`tests/assemblies/checks.py`), the assembly binding EF-7L requires exactly
 one provider per carrier (one site, one supply), the sizing vocabulary is the house's (`SizingContext`,

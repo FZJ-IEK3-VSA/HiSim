@@ -1,6 +1,6 @@
 """A car with a constant consumption per kilometre, electric or diesel, and its configuration.
 
-The car reads how far it drives from a :class:`hisim.components.car_driving.CarDriving`; where it is, which the charge
+The car reads how far it drives from a :class:`hisim.components.generic_car.CarDriving`; where it is, which the charge
 controller needs, the controller reads from there too.
 """
 
@@ -35,7 +35,7 @@ class CarConfig(ConfigBase):
     """What a car is: its fuel and its consumption per kilometre.
 
     Which car of which household drives it is not part of it: that is the configuration of the
-    :class:`hisim.components.car_driving.CarDriving` the car reads its distance from.
+    :class:`hisim.components.generic_car.CarDriving` the car reads its distance from.
     """
 
     MAIN_CLASS = "hisim.components.generic_car.Car"
@@ -103,7 +103,7 @@ class CarConfig(ConfigBase):
 class Car(cp.PhysicsComponent):
     """A car with a constant consumption per kilometre.
 
-    It reads the distance it drives in each step from a :class:`hisim.components.car_driving.CarDriving`, on the input
+    It reads the distance it drives in each step from a :class:`hisim.components.generic_car.CarDriving`, on the input
     ``DrivenDistanceInMeter``. Example: 1500 m in a step of 900 s at 0.15 kWh/km are 900 W.
 
     An electric car takes its electricity from its battery: its input ``ElectricityFromCarBatteryInWatt`` reads the

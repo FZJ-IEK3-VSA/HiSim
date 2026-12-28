@@ -4,7 +4,7 @@ from typing import Any, Callable, ClassVar, Dict
 
 import pytest
 
-from hisim.components.refrigerant_cycle import RefrigerantCycle
+from hisim.components.air_conditioner.refrigerant_cycle import RefrigerantCycle
 
 
 @pytest.mark.base

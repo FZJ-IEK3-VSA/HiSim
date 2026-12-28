@@ -10,8 +10,8 @@ from dataclasses_json import dataclass_json
 
 import hisim.component as cp
 from hisim import loadtypes as lt, utils
+from hisim.components.heat_distribution_system.pipe_water_node import PipeWaterNode
 from hisim.components.heating_curve import HeatingCurveController
-from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid
@@ -257,7 +257,7 @@ class HeatDistribution(cp.PhysicsComponent):
     while its controller cools (``HeatDrawnForCoolingInWatt``, ``CONSUMPTION`` of ``COOLING``): the two directions of
     its signed ``ThermalPowerDelivered``, which the building computes with and which carries no port, since a port
     books one direction only. The water in the circuit's pipes is a store of its own
-    (:class:`hisim.components.pipe_water_node.PipeWaterNode`): the system publishes the pipe water's step mean as the
+    (:class:`hisim.components.heat_distribution_system.pipe_water_node.PipeWaterNode`): the system publishes the pipe water's step mean as the
     return and books what the water stores (``ThermalEnergyIncreaseInPipeWater``, ``STORED_CHANGE``), so the heat the
     buffer or generator books is the heat delivered plus the heat stored, at every step length. Standing pipe water warmer
     than the room cools towards it and gives the rooms its heat. When the pump starts while the supply is colder than the
@@ -775,7 +775,7 @@ class HeatDistribution(cp.PhysicsComponent):
         buffer booked heat into a circuit that delivered none to the building.
 
         The circuit publishes this step's heat and temperatures. The drawn flow runs through the pipe water
-        (:meth:`hisim.components.pipe_water_node.PipeWaterNode.advance`): the circuit returns the water's step mean and
+        (:meth:`hisim.components.heat_distribution_system.pipe_water_node.PipeWaterNode.advance`): the circuit returns the water's step mean and
         publishes what the water stores, and both ends book ``m_drawn c (T_in - T_ret)`` from the same values. Only a
         circuit with its own pump mixes; one without passes its generator's flow on at the inlet temperature
         (:meth:`refuse_an_unmixable_hot_inlet`). The heat follows
@@ -789,7 +789,7 @@ class HeatDistribution(cp.PhysicsComponent):
         the fraction that draws the heat the controller allows instead
         (:meth:`hisim.part_load.PartLoadCommand.draw_budget_in_watt`). For the rest of the step the water stands in the
         pipes and gives heat to a colder room
-        (:meth:`hisim.components.pipe_water_node.PipeWaterNode.advance_part_of_a_step`).
+        (:meth:`hisim.components.heat_distribution_system.pipe_water_node.PipeWaterNode.advance_part_of_a_step`).
 
         Raises:
             ValueError: If the controller commands cooling (``State`` -1) while the configuration does not enable it, or a

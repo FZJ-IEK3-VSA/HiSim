@@ -248,7 +248,7 @@ def test_without_a_buffer_the_distribution_system_takes_the_generator_s_loop_and
 ) -> None:
     """The district-heating and the boiler house close every component and link without any undeclared node.
 
-    ``HeatDistribution`` models its pipe water with :class:`hisim.components.pipe_water_node.PipeWaterNode`
+    ``HeatDistribution`` models its pipe water with :class:`hisim.components.heat_distribution_system.pipe_water_node.PipeWaterNode`
     and declares its fluid loop, emitter delivery and pipe-water ``stored_change`` port (hisim-pnw7,
     hisim-boiler-circuit-flow-gap-g2mx). Every component and link closes per step, no component is undeclared, and the
     distribution loop still declares the floor heating's design supply.

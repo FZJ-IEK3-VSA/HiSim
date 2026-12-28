@@ -1,7 +1,7 @@
 """Tests for the one lookup behind the three readers of the electrolyzer manufacturer table.
 
 ``electrolyzer_manufacturer_config.json`` is read by three configurations: the electrolyzer's
-own (``generic_electrolyzer_h2``), its L1 controller's (``controller_l1_electrolyzer_h2``) and
+own (``generic_electrolyzer_h2.electrolyzer``), its L1 controller's (``generic_electrolyzer_h2.controller``) and
 the L2 PtX controller's (``controller_l2_ptx_energy_management_system``). The electrolyzer's
 reader has always refused a device name the table does not carry; the two controllers' readers
 answered the same name with an empty dictionary, which their per-field ``.get(key, 0.0)``
@@ -21,7 +21,8 @@ from typing import Any, Dict
 
 import pytest
 
-from hisim.components import controller_l1_electrolyzer_h2 as l1, controller_l2_ptx_energy_management_system as l2, generic_electrolyzer_h2 as electrolyzer
+from hisim.components import controller_l2_ptx_energy_management_system as l2
+from hisim.components.generic_electrolyzer_h2 import controller as l1, electrolyzer
 
 #: the device the live setup ``electrolyzer_with_renewables`` builds, through two of the readers.
 KNOWN_DEVICE = "HTecME450"

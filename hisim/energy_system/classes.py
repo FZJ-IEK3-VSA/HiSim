@@ -71,6 +71,10 @@ class ClassBinder:
             "Write 'class: hisim.components.lpg_household.LpgHousehold', and 'data_acquisition_mode: USE_COMPUTED_PROFILE' where the entry "
             "says USE_LOCAL_LPG."
         ),
+        "hisim.components.car_driving.CarDriving": "Write 'class: hisim.components.generic_car.CarDriving'.",
+        "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController": (
+            "Write 'class: hisim.components.generic_electrolyzer_h2.ElectrolyzerController'."
+        ),
     }
 
     def __init__(self, model: EnergySystemFile) -> None:
@@ -237,10 +241,11 @@ class ClassBinder:
 
     @classmethod
     def _component_classes_of(cls, module: Any) -> Tuple[str, ...]:
-        """Lists the component classes a module defines, for a "did you mean" message.
+        """Lists the component classes a module or a component's folder defines, for a "did you mean" message.
 
-        Only classes the module defines itself are listed: a component module imports plenty
-        of others, and offering those as alternatives would send the author to the wrong file.
+        Only classes defined there are listed: a component module imports plenty of others, and
+        offering those as alternatives would send the author to the wrong file. For example,
+        ``hisim.components.generic_boiler`` gives the boiler and its controller, which its ``boiler.py`` defines.
 
         Args:
             module: The imported module.
@@ -251,10 +256,10 @@ class ClassBinder:
         return tuple(
             sorted(
                 attribute_name
-                for attribute_name, attribute in vars(module).items()
-                if isinstance(attribute, type)
+                for attribute_name in dir(module)
+                if isinstance(attribute := getattr(module, attribute_name), type)
                 and issubclass(attribute, Component)
-                and attribute.__module__ == module.__name__
+                and f"{attribute.__module__}.".startswith(f"{module.__name__}.")
             )
         )
 

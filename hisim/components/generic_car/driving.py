@@ -4,7 +4,7 @@ The LoadProfileGenerator computes the driving of every car together with the hou
 are part of that household's result (:class:`hisim.lpg.household_result.LpgCarRecord`). A :class:`CarDriving` names one of
 these cars. The preparation phase finds the car in the household's result
 after the LoadProfileGenerator ran and before sizing, and puts its series onto the run's timesteps
-(:mod:`hisim.components.generic_car_profile`). In the time loop the component publishes them: the car
+(:mod:`hisim.components.generic_car.profile`). In the time loop the component publishes them: the car
 (:mod:`hisim.components.generic_car`) reads the distance, the charge controller
 (:mod:`hisim.components.controller_l1_generic_ev_charge`) the location.
 """
@@ -17,8 +17,8 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp, loadtypes as lt
-from hisim.components import generic_car_profile
-from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
+from hisim.components.generic_car import profile
+from hisim.components.generic_car.profile import CarProfileInputs, produce_car_profile
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
@@ -229,14 +229,14 @@ class CarDrivingConfig(ConfigBase):
     Example in an energy-system file, the second car of the only household of ``Occupancy``::
 
         CarDriving_2:
-          class: hisim.components.car_driving.CarDriving
+          class: hisim.components.generic_car.CarDriving
           config:
             car_name: Car 2, 22kW Charging Power, avg. Speed 30 km/h
             occupancy_name: Occupancy
             household_position: 1
     """
 
-    MAIN_CLASS = "hisim.components.car_driving.CarDriving"
+    MAIN_CLASS = "hisim.components.generic_car.CarDriving"
 
     component_id: ComponentID
     #: The car's name as the LoadProfileGenerator writes it, e.g. ``Car 2, 22kW Charging Power, avg. Speed 30 km/h``. A name
@@ -256,7 +256,7 @@ class CarDrivingConfig(ConfigBase):
             provider_name_of=CarDrivingStep.occupancy_name_of,
             requests_of=CarDrivingStep.requests_of,
             produce_missing=CarDrivingStep.produce_missing,
-            key_module=generic_car_profile,
+            key_module=profile,
             read_entry=CarDrivingStep.read_entry,
             write_entry=CarDrivingStep.write_entry,
         ),

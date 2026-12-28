@@ -14,8 +14,8 @@ artifact carries a fingerprint of exactly the code that computes it: the key is
 ``sha256(artifact kind : code fingerprint : third-party fingerprint : DTO JSON)``
 (:class:`hisim.caching.keys.CacheKey`), and the code fingerprint covers this module, the LPG time
 conversion it imports, :mod:`hisim.window_offset`, which the conversion imports, and
-:mod:`hisim.caching.keys`, which it reads its payload marker from, so an edit to any of the four makes
-every cached car series a miss.
+:mod:`hisim.caching.keys`, which it reads its payload marker from, so an edit to any of the four, or to
+the ``__init__`` of this package, makes every cached car series a miss.
 
 **The record as payload, named by its keys.** The record enters the key as the prepared key of the household's
 result and the car's name; the two minute series travel as payload that is not hashed. A household computed
@@ -24,7 +24,7 @@ with another seed or read by an edited reader has another key, and so its cars' 
 **The layering rule.** This module may import pandas, numpy, the LPG time conversion and the cache-key
 module; it may not import the component base class or the simulator
 (:class:`hisim.caching.keys.ProducerLayering`, checked by ``tests/test_car_profile_producer.py``). The step
-that asks for the series and the component that publishes them are :mod:`hisim.components.car_driving`.
+that asks for the series and the component that publishes them are :mod:`hisim.components.generic_car.driving`.
 """
 
 import collections

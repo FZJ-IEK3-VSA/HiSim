@@ -174,7 +174,7 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
 
     Components to connect to:
     (1) Car (generic_car), for what it uses to drive
-    (2) CarDriving (car_driving) of the same car, for where it is
+    (2) CarDriving (generic_car) of the same car, for where it is
     (3) Car Battery (advanced_ev_battery_bslib)
     (4) EMS (controller_l2_energy_management_system) - optional
     """

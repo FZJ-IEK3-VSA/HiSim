@@ -10,7 +10,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt, log
 from hisim.component import ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
-from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
+from hisim.components.generic_electrolyzer_h2.electrolyzer import read_electrolyzer_variant
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.explicit_state_controller import ExplicitStateController
@@ -148,7 +148,7 @@ class ElectrolyzerControllerConfig(ConfigBase):
     :meth:`preset_standard` states a 100 kW machine instead of reading one.
     """
 
-    MAIN_CLASS = "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController"
+    MAIN_CLASS = "hisim.components.generic_electrolyzer_h2.ElectrolyzerController"
 
     component_id: ComponentID
     #: Nominal electrical load of the controlled machine, in kW.

@@ -8,6 +8,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt, log
 from hisim.components import advanced_battery_bslib
+from hisim.components.advanced_battery_bslib.parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
 from hisim.config import ComponentID
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.run_record import PostProcessingInput, RunParameters
@@ -84,7 +85,7 @@ class TestTheChargingLimits:
     """The battery publishes, from its state at the step's start, the largest and smallest power it charges with."""
 
     #: A generic bslib battery of 11.1 kWh with an inverter of 11.1 kW, whose minimum is the 30 W idle loss.
-    PARAMETERS = advanced_battery_bslib.BslibChargingParameters(
+    PARAMETERS = BslibChargingParameters(
         capacity_in_watt_hour=11100.0,
         rated_charging_power_in_watt=11100.0,
         minimum_charging_power_in_watt=30.0,
@@ -302,11 +303,11 @@ class TestTheChargingLimits:
     def test_set_recharging_is_blocked_updates_bslib_threshold_flag(self) -> None:
         """Catches an adapter setter that fails to write bslib's internal ``_threshold`` flag."""
         battery = battery_with_set_point_input()[0]
-        assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
-        advanced_battery_bslib.BslibChargingParameters.set_recharging_is_blocked(battery.ac_coupled_battery_object, True)
-        assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is True
-        advanced_battery_bslib.BslibChargingParameters.set_recharging_is_blocked(battery.ac_coupled_battery_object, False)
-        assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
+        assert BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
+        BslibChargingParameters.set_recharging_is_blocked(battery.ac_coupled_battery_object, True)
+        assert BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is True
+        BslibChargingParameters.set_recharging_is_blocked(battery.ac_coupled_battery_object, False)
+        assert BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
 
     @pytest.mark.base
     def test_restore_state_resets_bslib_hysteresis_flag_when_a_pass_triggers_it(self) -> None:
@@ -329,10 +330,10 @@ class TestTheChargingLimits:
                 battery.i_restore_state()
                 battery.i_simulate(0, stsv, False)
                 assert battery.state.recharging_is_blocked is True
-                assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is True
+                assert BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is True
             stsv.values[set_point.global_index] = 500.0
             battery.i_restore_state()
-            assert advanced_battery_bslib.BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
+            assert BslibChargingParameters.recharging_is_blocked(battery.ac_coupled_battery_object) is False
             battery.i_simulate(0, stsv, False)
             return list(stsv.values), battery.state.recharging_is_blocked
 
@@ -652,7 +653,7 @@ class TestMeasuredIdleLosses:
 
         bslib multiplies the coefficient by the rating in kW, so 30 W needs 6 W per kW at 5 kW and 3 W per kW at 10 kW.
         """
-        battery = advanced_battery_bslib.BslibMeasuredIdleLosses.ac_battery(
+        battery = BslibMeasuredIdleLosses.ac_battery(
             system_id="SG1", inverter_power_in_watt=inverter_power_in_watt, capacity_in_kilowatt_hour=10.0
         )
         # pylint: disable=protected-access  # the adapter's whole job is these private bslib attributes
@@ -669,14 +670,14 @@ class TestMeasuredIdleLosses:
         """Catches a zero or negative generic inverter rating causing ZeroDivisionError or inverted scaling."""
         for bad_power in (0.0, -500.0, float("nan")):
             with pytest.raises(ValueError, match="inverter_power_in_watt"):
-                advanced_battery_bslib.BslibMeasuredIdleLosses.ac_battery(
+                BslibMeasuredIdleLosses.ac_battery(
                     system_id="SG1", inverter_power_in_watt=bad_power, capacity_in_kilowatt_hour=10.0
                 )
 
     @pytest.mark.base
     def test_a_tested_system_keeps_its_own_lab_parameters(self) -> None:
         """Catches the generic idle loss and standby written over a lab-measured system such as S2 (Siemens Junelight)."""
-        battery = advanced_battery_bslib.BslibMeasuredIdleLosses.ac_battery(
+        battery = BslibMeasuredIdleLosses.ac_battery(
             system_id="S2", inverter_power_in_watt=5000.0, capacity_in_kilowatt_hour=10.0
         )
         # pylint: disable=protected-access  # the adapter's whole job is these private bslib attributes
@@ -857,7 +858,7 @@ class TestTheDischargeStopsAtEmpty:
     """The battery caps a discharge at what its cells hold, so it never goes below empty (bead 4g9.82)."""
 
     #: SG1 with 10 kWh and 5 kW and the 30 W idle loss, as the adapter reads it.
-    PARAMETERS = advanced_battery_bslib.BslibDischargingParameters(
+    PARAMETERS = BslibDischargingParameters(
         capacity_in_watt_hour=10_000.0,
         quadratic_loss_coefficient_per_watt=37.57 * 5 / 5000.0**2,
         linear_loss_coefficient=-3.56 * 5 / 5000.0,

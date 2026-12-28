@@ -13,7 +13,7 @@ import yaml
 
 from hisim.calculation_scope import CalculationScope
 from hisim.components.heat_distribution_system import HeatDistribution
-from hisim.components.pipe_water_node import PipeWaterNode
+from hisim.components.heat_distribution_system.pipe_water_node import PipeWaterNode
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 from hisim.hydronics import UnitConversion, Water
 from tests.test_heat_distribution_mixing import NonPumpingRig

@@ -99,7 +99,7 @@ Today HiSim mixes conventions:
 | Hot water drawn at the tap | positive (`ThermalPowerConsumptionDHW`, stated in its description since #909) | `hisim/components/simple_water_storage.py` |
 | Grid balance of the energy manager | signed net, positive for a surplus to the grid, in an output whose description states no sign (`TotalElectricityToOrFromGrid`) | `hisim/components/controller_l2_energy_management_system.py` |
 | Grid exchange of the electricity meter | import and export both `>= 0` (`ElectricityFromGrid*`, `ElectricityToGrid*`), consumption and production both `>= 0`: the sums of the electricity `CONSUMPTION` and `PRODUCTION` ports it reads, stated in the descriptions since hisim-component-physics-4g9.39 | `hisim/components/electricity_meter.py` |
-| Battery power | signed (`AcBatteryPowerUsed`), the description states no sign | `hisim/components/advanced_battery_bslib.py` |
+| Battery power | signed (`AcBatteryPowerUsed`), the description states no sign | `hisim/components/advanced_battery_bslib/battery.py` |
 | Building heat demand | signed, positive for heating and negative for cooling (`TheoreticalThermalBuildingDemand`), the description states no sign | `hisim/components/building/building.py` |
 
 The rule for new code (and for an existing output when it is next touched, `component_design_principles.md`,
@@ -177,7 +177,7 @@ The rule, generalised from RenoVisor's "fail loudly, except for what is written 
   number), a datasheet (manufacturer, model, document), a measurement (where, when), the literature, or an owner
   decision with its date. Write it in the `#:` comment above the constant or in the preset's docstring.
 - **Example**, `SolarThermalSystemController.SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN` in
-  `hisim/components/solar_thermal_system.py`: "Differential solar controllers switch on at a collector-to-tank
+  `hisim/components/solar_thermal_system/solar_thermal_system.py`: "Differential solar controllers switch on at a collector-to-tank
   difference of a few kelvin, adjustable from about 2 to 16 K, with factory settings of about 6 K (RESOL DeltaSol A
   and DeltaSol ES manuals, https://www.heizungsdiscount24.de/pdf/Resol-DeltaSol-A-Anleitung.pdf). The owner chose
   7 K and 3 K on 2026-10-14."

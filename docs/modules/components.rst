@@ -79,7 +79,7 @@ is documented via autodoc.
   thermal stores (:py:mod:`~hisim.components.simple_water_storage`)
 
 * **Electric mobility** —
-  :py:mod:`~hisim.components.car_driving`,
+  :py:mod:`~hisim.components.generic_car.driving`,
   :py:mod:`~hisim.components.generic_car`,
   :py:mod:`~hisim.components.advanced_ev_battery_bslib`
 
@@ -93,7 +93,7 @@ is documented via autodoc.
   L1 device controllers
   (:py:mod:`~hisim.components.generic_chp.controller`,
   :py:mod:`~hisim.components.controller_l1_fuel_cell`,
-  :py:mod:`~hisim.components.controller_l1_electrolyzer_h2`,
+  :py:mod:`~hisim.components.generic_electrolyzer_h2.controller`,
   :py:mod:`~hisim.components.controller_l1_generic_ev_charge`,
   :py:mod:`~hisim.components.controller_l1_example_controller`),
   L2 energy-management systems

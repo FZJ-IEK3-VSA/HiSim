@@ -1,14 +1,13 @@
 """Tests of the car: its two presets, what it reads and what it uses for the distance it drives.
 
-Where the car is and how far it drives comes from its :class:`hisim.components.car_driving.CarDriving`
+Where the car is and how far it drives comes from its :class:`hisim.components.generic_car.CarDriving`
 (``test_car_driving.py``).
 """
 
 import pytest
 
 from hisim import component as cp, loadtypes as lt
-from hisim.components.car_driving import CarDriving
-from hisim.components.generic_car import Car, CarConfig
+from hisim.components.generic_car import Car, CarConfig, CarDriving
 from hisim.config import ComponentID, presets_of
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft

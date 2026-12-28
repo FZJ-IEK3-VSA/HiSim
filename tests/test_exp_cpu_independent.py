@@ -16,8 +16,8 @@ import math
 import numpy as np
 import pytest
 
+from hisim.components.heat_distribution_system.pipe_water_node import PipeWaterNode
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.hydronics import Water
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpedWater
 

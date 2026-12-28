@@ -69,6 +69,9 @@ class SubcomponentLayering:
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
     PACKAGE: ClassVar[str] = "hisim.subcomponents"
 
+    #: The folder of the components: each file or folder in it is one component.
+    COMPONENTS: ClassVar[Path] = Path("hisim/components")
+
     #: The HiSim modules a subcomponent may import, each with every module below it.
     ALLOWED_HISIM_PACKAGES: ClassVar[Tuple[str, ...]] = (
         "hisim.config",
@@ -176,24 +179,42 @@ class SubcomponentLayering:
 
     @classmethod
     def users_of(cls, module: str) -> List[str]:
-        """Return the files under ``hisim/`` outside the package that import a subcomponent module, sorted.
+        """Return the components and other modules under ``hisim/`` that import a module, sorted.
 
-        For example, ``hisim.subcomponents.pumps`` is used by ``hisim/components/generic_boiler/boiler.py``, among others.
+        A folder in ``hisim/components/`` is one component, so its files count as one user. For example,
+        ``hisim.subcomponents.pumps`` is used by ``hisim/components/generic_boiler``, among others. The modules of
+        ``hisim.subcomponents`` do not count.
 
         Args:
-            module: The dotted name of a module of the package.
+            module: The dotted name of a module of the package or of a module directly in ``hisim/components/``.
         """
-        package = cls.ROOT / Path(*cls.PACKAGE.split("."))
-        users = []
+        package, name = module.rsplit(".", maxsplit=1)
+        users = set()
         for path in sorted((cls.ROOT / cls.ROOT_PACKAGE).rglob("*.py")):
             source = path.read_text(encoding="utf-8")
-            if package in path.parents or cls.PACKAGE not in source:
-                continue
             relative_path = path.relative_to(cls.ROOT)
-            imported = [name for node in ast.walk(ast.parse(source)) for name in cls.imported_modules(node, cls.module_package(relative_path))]
-            if module in imported:
-                users.append(relative_path.as_posix())
-        return users
+            if name not in source or cls.module_name(relative_path) == module or cls.module_name(relative_path).startswith(cls.PACKAGE):
+                continue
+            for node in ast.walk(ast.parse(source)):
+                imported = cls.imported_modules(node, cls.module_package(relative_path))
+                if module in imported or (isinstance(node, ast.ImportFrom) and package in imported and name in [alias.name for alias in node.names]):
+                    in_components = relative_path.is_relative_to(cls.COMPONENTS)
+                    users.add(Path(*relative_path.parts[: len(cls.COMPONENTS.parts) + 1]).as_posix() if in_components else relative_path.as_posix())
+        return sorted(users)
+
+    @classmethod
+    def loose_parts(cls) -> List[str]:
+        """Return the modules directly in ``hisim/components/`` that define no component class, sorted.
+
+        Every component class names a base of a component kind, such as ``PhysicsComponent``; a module without one holds
+        a part. For example, a file with only the parameters of the battery is a part.
+        """
+        parts = []
+        for path in sorted((cls.ROOT / cls.COMPONENTS).glob("*.py")):
+            classes = [node for node in ast.parse(path.read_text(encoding="utf-8")).body if isinstance(node, ast.ClassDef)]
+            if path.name != "__init__.py" and not any(ast.unparse(base).endswith("Component") for item in classes for base in item.bases):
+                parts.append(cls.module_name(path.relative_to(cls.ROOT)))
+        return parts
 
     @classmethod
     def is_allowed(cls, module: str) -> bool:
@@ -301,17 +322,17 @@ class TestSubcomponentsImportOnlyTheirLayer:
         assert not SubcomponentLayering.scan(statement + "\n", Path("hisim/subcomponents/example.py"))
 
 
-def test_every_subcomponent_module_has_two_users() -> None:
-    """Catches a part of one device kept among the shared ones, away from the component that uses it."""
-    users = {}
-    for path in SubcomponentLayering.source_files():
-        if path.name not in ("__init__.py", "base.py"):
-            module = SubcomponentLayering.module_name(path.relative_to(SubcomponentLayering.ROOT))
-            users[module] = SubcomponentLayering.users_of(module)
-
-    assert users, "the scan found no subcomponent module"
-    lonely = {module: files for module, files in users.items() if len(files) < 2}
-    assert not lonely, f"Move each of these next to the component that uses it (component_design_principles.md, section C): {lonely}"
+def test_a_part_of_one_component_lies_in_the_folder_of_that_component() -> None:
+    """Catches a part of one component kept among the shared ones, or loose in hisim/components."""
+    shared = [
+        SubcomponentLayering.module_name(path.relative_to(SubcomponentLayering.ROOT))
+        for path in SubcomponentLayering.source_files()
+        if path.name not in ("__init__.py", "base.py")
+    ]
+    assert shared, "the scan found no subcomponent module"
+    users = {module: SubcomponentLayering.users_of(module) for module in shared + SubcomponentLayering.loose_parts()}
+    lonely = {module: names for module, names in users.items() if len(names) < 2}
+    assert not lonely, f"Move each of these into the folder of the component that uses it (component_design_principles.md, section C): {lonely}"
 
 
 def test_importing_every_subcomponent_loads_no_layer_above() -> None:

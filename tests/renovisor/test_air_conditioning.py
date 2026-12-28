@@ -12,8 +12,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 import pandas as pd
 import pytest
 
-from hisim.components.air_conditioner import AirConditionerConfig
-from hisim.components.air_conditioner_rating import AirConditionerRatingPoint
+from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint
 from hisim.config import ComponentID
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.bridge import _merge_context

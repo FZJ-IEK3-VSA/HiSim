@@ -23,7 +23,7 @@ from typing import ClassVar, NamedTuple, Set, Tuple, Type, Union
 import pytest
 
 from hisim import component as cp, loadtypes as lt
-from hisim.components import controller_l1_electrolyzer_h2 as elc
+from hisim.components.generic_electrolyzer_h2 import controller as elc
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft

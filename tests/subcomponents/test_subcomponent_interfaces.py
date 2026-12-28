@@ -19,7 +19,7 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler.burner import BurnerModulation, BurnerTimes, CombustionEfficiencyCurve
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop
-from hisim.components.solar_collector_node import FlatPlateCollectorCurve
+from hisim.components.solar_thermal_system.solar_collector_node import FlatPlateCollectorCurve
 from hisim.subcomponents.emitters import EmitterDesign
 
 pytestmark = pytest.mark.base

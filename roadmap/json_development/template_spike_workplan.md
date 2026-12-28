@@ -40,7 +40,7 @@ Never push; the user pushes from another machine.
 - `roadmap/declarative_energy_systems/config_defaults_spec.md` — design B: `sized_field`, laws, `SizingContext`,
   engine §8.4, template workflow §8.1/§8.3.
 - Pilots to imitate: `hisim/components/generic_boiler.py` (presets Catalog, per-preset
-  law, contributions), `hisim/components/heat_distribution_system.py`,
+  law, contributions), `hisim/components/heat_distribution_system/heat_distribution_system.py`,
   `hisim/components/building_config.py` (contributions), `hisim/sizing.py`,
   `hisim/sizing_engine.py`, `hisim/scenario_v2/` (schema, executor, templating,
   serialization), `tests/test_sizing*.py`, `tests/test_scenario_v2_templates.py`.

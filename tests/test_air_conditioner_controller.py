@@ -14,8 +14,8 @@ from hisim.components.air_conditioner import (
     AirConditionerControllerConfig,
     AirConditionerControllerMode,
     AirConditionerControllerState,
+    AirConditionerRatingPoint,
 )
-from hisim.components.air_conditioner_rating import AirConditionerRatingPoint
 from hisim.components.building import Building
 from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters

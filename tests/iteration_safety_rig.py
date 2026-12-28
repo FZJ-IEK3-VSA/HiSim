@@ -17,8 +17,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Sequence, Set, Tuple, Typ
 
 from hisim import component as cp, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
-from hisim.components.controller_l1_electrolyzer_h2 import ElectrolyzerController
-from hisim.components.generic_electrolyzer_h2 import Electrolyzer
+from hisim.components.generic_electrolyzer_h2 import Electrolyzer, ElectrolyzerController
 from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.dynamic_component import DynamicComponent

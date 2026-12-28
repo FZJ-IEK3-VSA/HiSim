@@ -29,8 +29,9 @@ from hisim.caching.client import CacheEntry
 from hisim.caching.keys import CacheKey
 from hisim.components.building import BuildingConfig, solar_gains
 from hisim.components.building.preparation import SolarGainSeries, SolarGainsStep
-from hisim.components.car_driving import CarDrivingConfig, CarDrivingSeries
-from hisim.components.generic_car_profile import CarProfileInputs
+from hisim.components.generic_car import CarDrivingConfig
+from hisim.components.generic_car.driving import CarDrivingSeries
+from hisim.components.generic_car.profile import CarProfileInputs
 from hisim.components.generic_pv_system import PvSeriesColumn, PVSystemConfig
 from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep
 from hisim.components.lpg_household import LpgHouseholdConfig

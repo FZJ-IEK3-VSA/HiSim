@@ -36,7 +36,7 @@ from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 import pytest
 
 from hisim.component import Component
-from hisim.components.air_conditioner_rating import AirConditionerRatingPoint
+from hisim.components.air_conditioner import AirConditionerRatingPoint
 from hisim.components.heat_distribution_system import HeatDistributionConfig
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig

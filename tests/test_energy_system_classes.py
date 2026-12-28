@@ -204,7 +204,8 @@ def test_a_class_path_naming_a_configuration_class_is_refused_with_the_component
     """Catches an entry naming the config class instead of the component it configures.
 
     The two live in the same module and their names differ by one suffix, so the mistake is
-    easy to make and worth a message that lists the component classes of that very module.
+    easy to make and worth a message that lists the component classes of that very module, also when a
+    folder holds them, as the boiler's does.
     """
     with pytest.raises(EnergySystemBindingError) as raised:
         validate_classes(
@@ -217,7 +218,7 @@ def test_a_class_path_naming_a_configuration_class_is_refused_with_the_component
         )
 
     assert raised.value.error_id is EnergySystemErrorId.CLASS_NOT_IMPORTABLE
-    assert "GenericBoiler" in str(raised.value)
+    assert "component classes in that module: GenericBoiler, GenericBoilerController." in str(raised.value)
 
 
 @pytest.mark.base

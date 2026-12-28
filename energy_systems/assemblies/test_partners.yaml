@@ -523,7 +523,7 @@ partners:
     serves: {partner: CarDriving}
     requires: [Household]
     component:
-      class: hisim.components.car_driving.CarDriving
+      class: hisim.components.generic_car.CarDriving
       config:
         occupancy_name: Household
         household_position: 1

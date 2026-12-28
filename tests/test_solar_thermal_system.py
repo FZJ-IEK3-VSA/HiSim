@@ -13,8 +13,8 @@ from hisim import component, hydronics, log, simulator as sim
 from hisim.components import generic_boiler, generic_district_heating, generic_electric_heating, solar_thermal_system, weather
 from hisim.components.controller_l2_energy_management_system import EMSConfig
 from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
-from hisim.components.solar_collector_node import FlatPlateCollectorCurve, flat_plate_collector_heat_w_m2
-from hisim.components.solar_thermal_system import SolarPumpState
+from hisim.components.solar_thermal_system.solar_collector_node import FlatPlateCollectorCurve, flat_plate_collector_heat_w_m2
+from hisim.components.solar_thermal_system.solar_thermal_system import SolarPumpState, plane_of_array_irradiance_w_m2
 from hisim.config import AUTO, ComponentID, SizingContext
 from hisim.loadtypes import LoadTypes, Units
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
@@ -142,7 +142,7 @@ def test_the_collector_reads_the_sun_the_weather_publishes() -> None:
     assert outputs[solar_thermal_system.SolarThermalSystem.SolarPowerOnCollector] == pytest.approx(
         area_in_m2
         * float(
-            solar_thermal_system.plane_of_array_irradiance_w_m2(
+            plane_of_array_irradiance_w_m2(
                 surface_tilt=30.0,
                 surface_azimuth=180.0,
                 apparent_zenith=30.0,
@@ -337,7 +337,7 @@ def test_the_fast_collector_equals_the_series_path(
     """The scalar collector calculation gives the old Series result bit for bit, edge cases included."""
     config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
 
-    poa = solar_thermal_system.plane_of_array_irradiance_w_m2(
+    poa = plane_of_array_irradiance_w_m2(
         config.tilt, config.azimuth, apparent_zenith, solar_azimuth, ghi, dhi
     )
     fast = flat_plate_collector_heat_w_m2(
@@ -970,10 +970,10 @@ def test_the_solar_maximum_lies_above_the_warm_water_aim_of_every_backup() -> No
     ids=[row[4] for row in PumpTransitions.TABLE],
 )
 def test_the_pump_switches_on_above_seven_kelvin_off_at_three_and_stands_while_the_storage_is_full(
-    previous_state: solar_thermal_system.SolarPumpState,
+    previous_state: SolarPumpState,
     storage_c: float,
     collector_above_storage_in_kelvin: float,
-    expected_state: solar_thermal_system.SolarPumpState,
+    expected_state: SolarPumpState,
 ) -> None:
     """Every transition of the pump's temperature-difference hysteresis, with the edges of both and the stop.
 
@@ -996,7 +996,7 @@ def test_the_pump_switches_on_above_seven_kelvin_off_at_three_and_stands_while_t
     ids=[row[3] for row in FullStorageStopTransitions.TABLE],
 )
 def test_the_full_storage_stop_sets_above_the_maximum_and_releases_three_kelvin_below_it(
-    previous_state: solar_thermal_system.SolarPumpState,
+    previous_state: SolarPumpState,
     storage_temperature_at_start_in_celsius: float,
     expected_held: bool,
 ) -> None:
@@ -1012,7 +1012,7 @@ def test_the_full_storage_stop_sets_above_the_maximum_and_releases_three_kelvin_
         storage_temperature_at_start_in_celsius=storage_temperature_at_start_in_celsius,
         upper_storage_temperature_at_start_in_celsius=storage_temperature_at_start_in_celsius,
     )
-    assert (next_pump_state is solar_thermal_system.SolarPumpState.HELD_BY_FULL_STORAGE) is expected_held
+    assert (next_pump_state is SolarPumpState.HELD_BY_FULL_STORAGE) is expected_held
 
 
 @pytest.mark.base
@@ -1216,7 +1216,7 @@ def test_an_unforced_pass_that_signals_the_pump_on_at_ratio_zero_saves_it_as_sta
     assert outputs[controller.ControlSignalToSolarThermalSystem] == 1
     assert outputs[controller.RequestedPartLoadRatio] == 0.0
     controller.i_save_state()
-    assert controller.previous_state is solar_thermal_system.SolarPumpState.IDLE
+    assert controller.previous_state is SolarPumpState.IDLE
     between = steps.values(steps.BETWEEN_THE_DIFFERENCES_IN_KELVIN)
     assert steps.signal(controller, stsv, fakes, between) == 0
 

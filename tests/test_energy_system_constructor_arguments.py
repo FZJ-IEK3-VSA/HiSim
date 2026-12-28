@@ -41,11 +41,10 @@ from pylpg.lpgdata import ChargingStationSets, Households
 from hisim import loadtypes as lt
 from hisim.component import Component, SingleTimeStepValues
 from hisim.components.building.config import BuildingConfig
-from hisim.components.controller_l1_electrolyzer_h2 import ElectrolyzerControllerConfig
 from hisim.components.controller_l1_generic_ev_charge import ChargingStationConfig
 from hisim.components.controller_l2_ptx_energy_management_system import PTXControllerConfig, PtxOperationMode
 from hisim.components.csvloader import CSVLoaderConfig
-from hisim.components.generic_electrolyzer_h2 import ElectrolyzerConfig
+from hisim.components.generic_electrolyzer_h2 import ElectrolyzerConfig, ElectrolyzerControllerConfig
 from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.components.weather import LocationEnum, WeatherConfig, WeatherDataSourceEnum
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
@@ -146,7 +145,7 @@ ELECTROLYZER_ENTRIES = """  Electrolyzer:
       for_device:
         electrolyzer_name: HTecME450
   L1ElectrolyzerController:
-    class: hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController
+    class: hisim.components.generic_electrolyzer_h2.ElectrolyzerController
     constructor:
       for_device:
         electrolyzer_name: HTecME450

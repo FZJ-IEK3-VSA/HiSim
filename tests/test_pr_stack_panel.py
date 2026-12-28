@@ -66,22 +66,22 @@ class FakeGitHub:
 
 def _large() -> List[Dict[str, Any]]:
     """The files of a pull request the panel should see."""
-    return [{"filename": "hisim/components/weather.py", "status": "modified", "changes": 101}]
+    return [{"filename": "hisim/components/weather.py", "status": "modified", "changes": 51}]
 
 
 @pytest.mark.parametrize(
     ("files", "reason"),
     [
-        ([ChangedFile("hisim/a.py", "modified", 60), ChangedFile("hisim/b.py", "added", 41)], "101 changed lines of Python in hisim/"),
-        ([ChangedFile("hisim/a.py", "modified", 100)], None),
+        ([ChangedFile("hisim/a.py", "modified", 30), ChangedFile("hisim/b.py", "added", 21)], "51 changed lines of Python in hisim/"),
+        ([ChangedFile("hisim/a.py", "modified", 50)], None),
         ([ChangedFile("tests/test_a.py", "modified", 900), ChangedFile("hisim/a.yaml", "modified", 900)], None),
-        ([ChangedFile("hisim/a.py", "removed", 2000), ChangedFile("hisim/b.py", "modified", 100)], None),
-        ([ChangedFile("hisim/a.py", "removed", 2000), ChangedFile("hisim/b.py", "modified", 101)], "101 changed lines of Python in hisim/"),
+        ([ChangedFile("hisim/a.py", "removed", 2000), ChangedFile("hisim/b.py", "modified", 50)], None),
+        ([ChangedFile("hisim/a.py", "removed", 2000), ChangedFile("hisim/b.py", "modified", 51)], "51 changed lines of Python in hisim/"),
         ([ChangedFile(GOLDEN, "modified", 2)], "1 golden references changed"),
         ([ChangedFile(GOLDEN, "added", 900), ChangedFile("golden_references/manifest.json", "modified", 9)], None),
         ([ChangedFile("golden_references/README.md", "modified", 9)], None),
     ],
-    ids=["101 lines", "100 lines", "tests and data", "a deleted file", "a deleted file and 101 lines", "a moved result", "a new reference", "the readme"],
+    ids=["51 lines", "50 lines", "tests and data", "a deleted file", "a deleted file and 51 lines", "a moved result", "a new reference", "the readme"],
 )
 def test_the_rule_asks_for_much_code_or_moved_results(files: List[ChangedFile], reason: Optional[str]) -> None:
     """Catches a rule that counts tests or data, or that misses a result that moved."""
@@ -101,7 +101,7 @@ def test_only_the_selected_pull_requests_get_the_label() -> None:
 
     result = github.label()
 
-    assert result["labelled"] == [{"pr": 7, "reason": "101 changed lines of Python in hisim/"}]
+    assert result["labelled"] == [{"pr": 7, "reason": "51 changed lines of Python in hisim/"}]
     assert github.labelled == ["7 labels[]=review: panel"]
 
 

@@ -94,6 +94,34 @@ component whose class inherits none or more than one.
     are next touched.
 11. **A component's KPIs come from its own outputs and its own configuration.** A KPI does not re-derive another
     component's physics or repeat its constants; it reads that component's outputs or KPIs instead.
+12. **A port does not name the device at its other end.** The building offers heat to its room air, not an input for an
+    air conditioner. Where the number or the kind of partners varies, the port is a tagged channel
+    (`DynamicConnectionChannel`, `InandOutputType`), and a second or another device connects without a change here.
+13. **One job, one mechanism.** Before a component gets a way of its own to find partners, size itself, share a loop or
+    book energy, look for the general one: tagged channels, energy ports, fluid loops, sizing contributions,
+    `hisim/subcomponents/`, the assemblies. If the general one falls short, extend it.
+14. **A generic device describes its kind, not one product.** Values called generic, standard, typical or default come from
+    several makers or from a standard, and the source says which. A real product keeps its own data and its own size: it
+    is not scaled or mixed with another one under its name. Neighbouring sizes of a generic device do not jump, because the
+    device has no reason to.
+
+### Six changes to try on a design
+
+A bad design runs, closes its balance and passes its tests. It shows when the next person needs a second device or another
+maker. So before building a component or a port, and again in the review, try these six changes and name
+what would have to change in *other* components. The right answer is: nothing.
+
+1. **A second one.** The house gets two of these devices.
+2. **Another kind.** A device that does the same job in another way takes its place, for example a fan coil instead of an
+   air conditioner.
+3. **A second room.** The building gets several zones that influence each other. The device needs to know its zone,
+   nothing more.
+4. **Another model behind the port.** The building, the tank or the grid is no longer linear, or is a measured series.
+5. **Another maker.** No number of one product is used for another.
+6. **The real thing.** A real thermostat, valve or inverter knows its sensors, its set points and its own device. A controller
+   that needs more, or that works out how the room answers to a watt, is wrong, also when it learns that by itself.
+
+A design that holds only for one zone, one device or one step length says so in its docstring or spec.
 
 ## C. Subcomponents
 

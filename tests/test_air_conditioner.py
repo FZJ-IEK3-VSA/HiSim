@@ -115,6 +115,15 @@ def test_a_unit_that_runs_only_at_full_power_has_no_point_at_part_load(cooling_s
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("signal", [-0.64, 0.64, -0.01])
+def test_a_unit_refuses_less_than_its_smallest_power(signal: float) -> None:
+    """Catches a controller that asks a compressor for a power it cannot hold, which would deliver heat no real unit delivers."""
+    config = Units.with_points(heating_points=[AirConditionerRatingPoint(7.0, 2500.0, 4.0)])
+    with pytest.raises(ValueError, match="ModulatingPowerSignal: the unit runs at 0.65"):
+        Units.step(config, TemperatureOutside=20.0, TemperatureIndoorAir=24.0, ModulatingPowerSignal=signal)
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("size", SplitUnitSizes.ALL, ids=lambda size: f"{size.nominal_cooling_power_in_watt:g} W")
 def test_the_unit_draws_what_the_data_sheet_states_at_nominal_and_at_minimum_power(size: SplitUnitSize) -> None:
     """For every size of the product flyer, cooling at 35 °C and heating at 7 °C, given only the points at nominal power."""

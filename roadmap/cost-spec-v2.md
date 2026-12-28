@@ -113,11 +113,11 @@ Test strategy per side, once faithful:
   testable without HiSim and is the precondition for cheap testing of the rest.
 
 Known quirks to document at the contract (not necessarily change):
-`BillingDeterminants.energy_bought_in_kwh` used to hold liters or tons after
-`MeterSpec.quantity_conversion`, so the field name lied about its unit — **fixed
-under D26**: the conversion moved to the price side, the field is kilowatt-hours
-for every carrier, and `MeterSpec` has no `quantity_conversion` any more. What
-remains is `_peaks_from_power_series` (`bridge.py:109-127`), which bakes a
+`BillingDeterminants.energy_bought_in_kwh` used to hold liters or tons, so the
+field name lied about its unit — **fixed under D26**: the conversion moved to the
+price side and the field is kilowatt-hours for every carrier. The table of meters
+that held the conversion (`MeterSpec`) is gone: a meter declares its exchanges.
+What remains is `_peaks_from_power_series` (`bridge.py`), which bakes a
 15-minute billing grid into extraction, so a different capacity-tariff regime
 requires re-running the simulation.
 

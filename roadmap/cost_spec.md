@@ -453,8 +453,8 @@ triplets; every step below is evaluated in the three slots of §3.9):
    row states, because nothing of it wears out or is left at `T`. A staged plan applies the same rule to
    its spliced residual values.
 4. **Maintenance & fixed operation**: `(maintenance_rate · I_gross + fixed_operation_cost) · (1+r_gen)^t`.
-5. **Energy costs** per carrier: year-1 cost from the metered energy (or the meter's simulated dynamic-
-   tariff cost), split into working price (escalated), standing charge (escalated with the general
+5. **Energy costs** per carrier: year-1 cost from the metered energy (with a dynamic tariff from the
+   integrated cost of §8.4, which no meter provides yet), split into working price (escalated), standing charge (escalated with the general
    rate), and CO2-price component (from the trajectory). Feed-in revenue as negative cost with its own
    escalation. If the simulated period is shorter than one year, flows are annualized by linear
    extrapolation, explicitly and with a warning. A simulated period of more than 366 days is refused:
@@ -1584,9 +1584,9 @@ Rules:
 - **Peaks are billing-interval means** (typically 15 min), computed by resampling the meter's power
   series — never instantaneous timestep values. Validation: `seconds_per_timestep` must divide the
   billing interval, otherwise the run fails at pre-check (§9.3).
-- For `DYNAMIC` supply the meter integrates cost at native resolution during postprocessing
-  (load × price series), because annual kWh × average price is exactly the error dynamic tariffs
-  exist to exploit.
+- `DYNAMIC` supply needs the cost integrated at native resolution (load × price series), because annual
+  kWh × average price is exactly the error dynamic tariffs exist to exploit. No run computes it, nor the
+  energy per band of a time-of-use tariff, yet: a meter's exchanges give energy and peaks only.
 - The billing engine is one pure function, `apply_tariff(determinants, contract) -> year-1 costs by
   category`, with a new `CostCategory.ENERGY_CAPACITY_CHARGE`. It is property-tested (e.g. a flat
   contract must reproduce `kWh × price` exactly; capacity charge is monotone in every peak).
@@ -1686,12 +1686,14 @@ implementation silently drops a component from every cost result. Countermeasure
 
 - **Mandatory class-level declaration.** Every `Component` subclass sets
   `cost_relevance: ClassVar[CostRelevance]` with values `PRICED` (must return facts),
-  `FREE_OF_COST` (controllers, weather, idealized devices — must return `None`), or `METER`
+  `FREE_OF_COST` (controllers, weather, idealized devices, a meter that counts inside the house as
+  `HeatingMeter` does — must return `None` and meter nothing at the system boundary), or `METER`
   (must declare `metered_exchanges()`). The base class default is `UNDECLARED`.
-- **Completeness check at simulation start, not end.** `Simulator.check_cost_declarations` runs at
-  the top of `run_all_timesteps`, before the result directory is prepared and before the first
-  timestep: when `COMPUTE_LIFECYCLE_COSTS` (or `LIFECYCLE_COST_REPORT`) was requested, any
-  `UNDECLARED` component aborts the run with a message naming the class and its module, so a
+- **Completeness check at simulation start, not end.** The setup rules `CB-08`, `CB-09` and `CB-15`
+  (`hisim/setup_rules/components.py`) run at the top of `run_all_timesteps`, before the result directory
+  is prepared and before the first timestep: when `COMPUTE_LIFECYCLE_COSTS` (or `LIFECYCLE_COST_REPORT`)
+  was requested, any `UNDECLARED` component aborts the run with a message naming the class and its module,
+  and so does a `METER` without a metered exchange or a `FREE_OF_COST` component with one, so a
   year-long simulation cannot run for hours and then die in postprocessing. A `PRICED` component
   whose facts don't build cannot be judged without the cost database and is caught by the
   resolution check (§9.3) instead. There is no lenient mode and no `strict_cost_completeness`
@@ -1707,7 +1709,8 @@ implementation silently drops a component from every cost result. Countermeasure
   is what makes that true rather than aspirational. The classification rule for the fleet: real
   hardware is `PRICED` even when the cost database has no row for it yet (it then fails loudly
   until someone adds the row), and `FREE_OF_COST` is reserved for controllers, weather,
-  load-profile providers, price signals and idealized or pass-through helpers. Building envelope
+  load-profile providers, price signals, idealized or pass-through helpers and `HeatingMeter`, which
+  counts heat handed over inside the house. Building envelope
   measures are *not* declared on the `Building` component; they enter as
   `EconomicContext.extra_cost_facts` per element (§3.2b), which is why `Building` itself is
   `FREE_OF_COST`.

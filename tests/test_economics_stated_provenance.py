@@ -38,7 +38,7 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry
-from hisim.economics.serialization import facts_from_json, facts_to_json, inputs_from_json, inputs_to_json
+from hisim.economics.serialization import InputCodecs, inputs_from_json, inputs_to_json
 from hisim.economics.sources import Authorship, EvidenceStatement
 from hisim.economics.tariffs import contract_from_json, contract_to_json, load_tariff_contract
 from hisim.economics.timeline import CostCategory
@@ -276,7 +276,7 @@ class TestSizeRecords:
     def test_the_statements_survive_the_inputs_file(self):
         """`economic_inputs.json` carries the statements of the facts."""
         facts = _heat_pump(stated_provenance={"size": StatedProvenance(ParameterOrigin.REQUEST, source_text="the request")})
-        assert facts_from_json(json.loads(json.dumps(facts_to_json(facts)))) == facts
+        assert InputCodecs.COST_FACTS.from_json(json.loads(json.dumps(InputCodecs.COST_FACTS.as_json(facts)))) == facts
 
     @pytest.mark.parametrize("count, size_ids", [(1, ["HP.size"]), (3, ["HP.size", "HP.count"])])
     def test_a_priced_subject_cites_its_size_and_count(self, database, count, size_ids):

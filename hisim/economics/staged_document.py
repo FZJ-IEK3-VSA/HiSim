@@ -277,7 +277,7 @@ class StagedDocument:
         belongs to `heating/gas_condensing_boiler` in the reference and to `heating/air_source_heat_pump` in the plan.
 
         Raises:
-            ValueError: If a stage's inputs carry no sources (written by an older version), or if two stages give one
+            ValueError: If a stage's inputs carry no sources (built without a run), or if two stages give one
                 subject sources of two places (`KpiSource.place`).
         """
         sources: Dict[str, KpiSource] = {}
@@ -285,8 +285,8 @@ class StagedDocument:
             stage_sources = stage.inputs.component_sources
             if stage_sources is None:
                 raise ValueError(
-                    f"Stage {index} was read from an economic_inputs.json written before it recorded "
-                    "component_sources, so no by_subject row could say whether its subject is a HiSim "
+                    f"Stage {index} states null for component_sources, as inputs built "
+                    "without a run do, so no by_subject row could say whether its subject is a HiSim "
                     "component. Re-run that stage's simulation."
                 )
             for subject, source in stage_sources.items():

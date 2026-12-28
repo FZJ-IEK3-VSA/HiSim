@@ -56,7 +56,8 @@ class DefrostSizing:
 
         Raises:
             ValueError: If the group is not 1 to 6, or, for an air/water machine, if the temperatures are no design
-                point or its COP cannot be calibrated to the stated SCOPs (:meth:`ScopCalibration.of`).
+                point, or if a stated SCOP is out of range or its COP cannot be calibrated to it
+                (:meth:`ScopCalibration.of`).
         """
         if CarnotEfficiencyCop.source_type_of(group_id) is not HeatSourceType.AIR:
             return 1.0

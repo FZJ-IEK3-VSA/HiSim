@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Type
 
 import pytest
 
@@ -21,7 +21,7 @@ from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost
 from hisim.components.more_advanced_heat_pump.defrost_sizing import DefrostSizing
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
-from hisim.config import SizingContext, concrete
+from hisim.config import ConfigurationRefusedError, SizingContext, concrete
 from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.energy_system.audit import build_audit
 from hisim.energy_system.executor import build_energy_system
@@ -132,6 +132,21 @@ class TestDefrostSizingMarginFormula:
     def test_the_margin_follows_the_stated_scops(self, w35: Optional[float], w55: Optional[float], expected_margin: float) -> None:
         """At -3 °C and 45 °C water: a better machine takes more of its heat from the air, grows more ice and needs more."""
         assert margin(t_design_c=-3.0, t_flow_c=45.0, w35=w35, w55=w55) == pytest.approx(expected_margin, abs=1e-4)
+
+    @pytest.mark.parametrize(
+        ("w35", "w55", "error", "message"),
+        [
+            (11.0, None, ValueError, "above 1 and at most 10"),
+            (None, math.nan, ValueError, "above 1 and at most 10"),
+            (3.4, 4.6, ConfigurationRefusedError, "the W55 SCOP 4.6 is above the W35 SCOP 3.4"),
+        ],
+    )
+    def test_scops_the_machine_would_refuse_get_no_margin(
+        self, w35: Optional[float], w55: Optional[float], error: Type[ValueError], message: str
+    ) -> None:
+        """Catches a rated power sized for SCOPs the heat pump itself refuses when it is built."""
+        with pytest.raises(error, match=message):
+            margin(w35=w35, w55=w55)
 
     def test_a_brine_machine_gets_none(self) -> None:
         """Its source does not frost, however cold the design temperature is, and its other values are not read."""

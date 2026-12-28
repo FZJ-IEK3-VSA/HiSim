@@ -116,20 +116,21 @@ class ElectrolyzerCommand(NamedTuple):
 class ElectrolyzerControllerState(NamedTuple):
     """Complete immutable state of :class:`ElectrolyzerController` across timesteps.
 
-    It also carries the command decided for the step, so a forced pass publishes the decision of the last unforced
-    pass. A ``NamedTuple`` is cheap to build in every pass.
+    The published command is not part of it: it follows from the machine state and the target load
+    (:meth:`ElectrolyzerController.command_for_state`), so command and machine state always agree. A ``NamedTuple`` is
+    cheap to build in every pass.
     """
 
     #: Current state of the explicit state machine (phase or timed start-up variant).
     machine_state: ElectrolyzerMachineState
-    #: Distributed load and mode signal decided for the step.
-    command: ElectrolyzerCommand
     #: Cumulative number of shutdown cycles entered from ``ON``.
     off_count: int = 0
     #: Cumulative number of standby cycles entered from ``ON``.
     standby_count: int = 0
-    #: Cumulative curtailed electrical load across timesteps, in kW.
-    curtailed_load_in_kilowatt: float = 0.0
+    #: The offered electricity the band curtailed, summed over all steps, in kWh.
+    curtailed_energy_in_kilowatt_hour: float = 0.0
+    #: The offered load clipped to the load band, in kW; the electrolyzer gets it while the machine state is ``ON``.
+    target_load_in_kilowatt: float = 0.0
 
 
 @dataclass_json
@@ -198,9 +199,8 @@ class ElectrolyzerControllerConfig(ConfigBase):
         """The controller of a 100 kW electrolyzer running between 10 and 110 kW.
 
         The field defaults are that band, a 5 kW standby load and start times of 70 s warm and
-        1800 s cold. Nothing here names a technology or a manufacturer -- the band belongs to
-        the electrolyzer this controller is sized to, and the name would only repeat it -- so
-        the preset stays ``standard``.
+        1800 s cold. They are an assumption: no data sheet or standard stands behind them. For a
+        real machine use :meth:`for_device`.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -322,6 +322,8 @@ class ElectrolyzerController(ExplicitStateController[ElectrolyzerControllerState
     ProvidedLoadInWatt: str = "ProvidedLoadInWatt"
     #: Watts per kilowatt: the offered power is read in W and compared with the loads in kW.
     WATTS_PER_KILOWATT: ClassVar[float] = 1000.0
+    #: Seconds per hour, to turn a power in kW over a step into an energy in kWh.
+    SECONDS_PER_HOUR: ClassVar[float] = 3600.0
     #: Fraction of nominal load published as ``DistributedLoad`` while the electrolyzer is in a standby-side state.
     STANDBY_LOAD_FRACTION_OF_NOMINAL: ClassVar[float] = 0.05
     #: Published ``CurrentMode`` signal when the electrolyzer is off, shutting down, or cold-starting.
@@ -428,8 +430,9 @@ class ElectrolyzerController(ExplicitStateController[ElectrolyzerControllerState
             self.component_name,
             ElectrolyzerController.CurtailedLoad,
             lt.LoadTypes.ELECTRICITY,
-            lt.Units.KILOWATT,
-            output_description="amount of curtailed load due to min and max load tresholds",
+            lt.Units.KWH,
+            output_description="The offered electricity outside the load band, summed up from the first step",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.total_off_count: ComponentOutput = self.add_output(
@@ -443,10 +446,7 @@ class ElectrolyzerController(ExplicitStateController[ElectrolyzerControllerState
 
     def initial_state(self) -> ElectrolyzerControllerState:
         """Return the state before the first step: the electrolyzer is off and every counter is zero."""
-        return ElectrolyzerControllerState(
-            machine_state=ElectrolyzerPhase.OFF,
-            command=ElectrolyzerCommand(distributed_load_in_kilowatt=0.0, mode_signal=self.MODE_OFF),
-        )
+        return ElectrolyzerControllerState(machine_state=ElectrolyzerPhase.OFF)
 
     @staticmethod
     def evaluate_load(
@@ -695,7 +695,7 @@ class ElectrolyzerController(ExplicitStateController[ElectrolyzerControllerState
     def decide(
         self, *, timestep: int, stsv: SingleTimeStepValues, state: ElectrolyzerControllerState
     ) -> ElectrolyzerControllerState:
-        """Evaluate the offered electrical load and return the next machine state, its command and the advanced counters.
+        """Evaluate the offered electrical load and return the next machine state with the advanced counters.
 
         Args:
             timestep: The step; not used.
@@ -718,25 +718,26 @@ class ElectrolyzerController(ExplicitStateController[ElectrolyzerControllerState
             cold_start_time_to_min_in_seconds=self.cold_start_time_to_min_in_seconds,
             warm_start_time_to_min_in_seconds=self.warm_start_time_to_min_in_seconds,
         )
-        command = self.command_for_state(
-            machine_state=transition.machine_state,
-            target_load_in_kilowatt=evaluation.target_load_in_kilowatt,
-            min_load_in_kilowatt=self.min_load,
-            standby_power_in_kilowatt=self.standby_power_in_kilowatt,
-        )
         return ElectrolyzerControllerState(
             machine_state=transition.machine_state,
-            command=command,
             off_count=state.off_count + transition.off_count_increment,
             standby_count=state.standby_count + transition.standby_count_increment,
-            curtailed_load_in_kilowatt=state.curtailed_load_in_kilowatt + evaluation.curtailed_load_in_kilowatt,
+            curtailed_energy_in_kilowatt_hour=state.curtailed_energy_in_kilowatt_hour
+            + evaluation.curtailed_load_in_kilowatt * self.my_simulation_parameters.seconds_per_timestep / self.SECONDS_PER_HOUR,
+            target_load_in_kilowatt=evaluation.target_load_in_kilowatt,
         )
 
     def publish(self, *, stsv: SingleTimeStepValues, state: ElectrolyzerControllerState) -> None:
-        """Write the command and the counters of the state."""
-        stsv.set_output_value(self.distributed_load, state.command.distributed_load_in_kilowatt)
-        stsv.set_output_value(self.current_mode_electrolyzer, state.command.mode_signal)
-        stsv.set_output_value(self.curtailed_load, state.curtailed_load_in_kilowatt)
+        """Write the command that follows from the state, and its counters."""
+        command = self.command_for_state(
+            machine_state=state.machine_state,
+            target_load_in_kilowatt=state.target_load_in_kilowatt,
+            min_load_in_kilowatt=self.min_load,
+            standby_power_in_kilowatt=self.standby_power_in_kilowatt,
+        )
+        stsv.set_output_value(self.distributed_load, command.distributed_load_in_kilowatt)
+        stsv.set_output_value(self.current_mode_electrolyzer, command.mode_signal)
+        stsv.set_output_value(self.curtailed_load, state.curtailed_energy_in_kilowatt_hour)
         stsv.set_output_value(self.total_off_count, state.off_count)
         stsv.set_output_value(self.standby_count_total, state.standby_count)
 
@@ -745,7 +746,7 @@ class ElectrolyzerController(ExplicitStateController[ElectrolyzerControllerState
         final_state = self.state_of_last_free_pass
         lines = list(self.controllerconfig.get_string_dict())
         lines.append(f"Component Name{self.component_name}")
-        lines.append(f"Total curtailed load: {final_state.curtailed_load_in_kilowatt} [kW]")
+        lines.append(f"Total curtailed load: {final_state.curtailed_energy_in_kilowatt_hour} [kWh]")
         lines.append(f"Number of times the system was switched off: {final_state.off_count} [#]")
         lines.append(f"Number of times the system was switched to standby mode: {final_state.standby_count} [#]")
         return lines

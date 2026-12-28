@@ -12,7 +12,7 @@ import enum
 import math
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Protocol, Tuple
+from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Protocol, Tuple
 
 from hisim import hydronics, loadtypes as lt
 from hisim.physics_constants import PhysicsConfig
@@ -447,6 +447,11 @@ class LoopQuantity(str, enum.Enum):
     BOOKED_HEAT = "booked_heat"
 
     @property
+    def is_of_the_fluid(self) -> bool:
+        """Whether every member of a loop has a channel of this quantity: the two flows and the two temperatures, not the booked heat."""
+        return self is not LoopQuantity.BOOKED_HEAT
+
+    @property
     def is_input(self) -> bool:
         """Whether a channel of this quantity is an input: the fluid arriving, its flow or its temperature."""
         return self in (LoopQuantity.FLOW_IN, LoopQuantity.TEMPERATURE_IN)
@@ -485,9 +490,10 @@ class FluidLoopError(ValueError):
     """A fluid-loop declaration that cannot describe a loop, refused when the component declares it.
 
     Raised by :class:`FluidLoop` for a malformed loop, by ``add_input`` and ``add_output`` for a loop tag that does
-    not fit its channel or repeats one of the component's, and by :meth:`hisim.component.FluidLoopPortSet.group` for a
-    loop tagged by half when its port sets are asked for outside a build. It is a ``ValueError``, as every invalid
-    declaration of this module is. The build refuses a loop tagged by half and a loop wired wrong first, with the
+    not fit its channel or repeats one of the component's, by :meth:`hisim.component.FluidLoopPortSet.group` for a
+    loop tagged by half when its port sets are asked for outside a build, by the record of a run whose port sets
+    contradict each other, and by the loop walk for a loop without exactly one pump owner. It is a ``ValueError``, as
+    every invalid declaration of this module is. The build refuses a loop tagged by half and a loop wired wrong first, with the
     fluid-loop setup rules (``hisim/setup_rules/fluid_loops.py``, ``FluidLoopWiringError``).
     """
 
@@ -628,8 +634,8 @@ class FluidLoopChannel:
         """Refuse this tag on a channel it cannot describe (§3.1 of ``roadmap/fluid_loops_spec.md``).
 
         A flow is in kg/s, a temperature in °C and the booked heat in W; the fluid arriving is read through an input, the
-        fluid leaving and the booked heat published through an output; a channel is a leg of a loop or an energy port, never both. For example, the tag
-        ``loop.flow_in`` on an output in °C is refused for its unit first.
+        fluid leaving and the booked heat published through an output; a channel is a leg of a loop or an energy port,
+        never both. For example, the tag ``loop.flow_in`` on an output in °C is refused for its unit first.
 
         Args:
             component_name: The channel's component, for the message.
@@ -678,12 +684,30 @@ class FluidLoopEnd:
     Attributes:
         component_name: The component the channels belong to.
         loop: The loop, as the component states it.
-        channels: The channel of each quantity the component tags on the loop.
+        channels: The channel of each quantity the component tags on the loop, read-only: the walk indexes them once.
     """
 
     component_name: str
     loop: FluidLoop
     channels: Mapping[LoopQuantity, LoopChannel]
+
+    def __post_init__(self) -> None:
+        """Keep a read-only copy of the channels."""
+        object.__setattr__(self, "channels", MappingProxyType(dict(self.channels)))
+
+    @staticmethod
+    def missing_quantities(channels: Mapping[LoopQuantity, LoopChannel]) -> List[LoopQuantity]:
+        """Return the quantities of the fluid these channels lack; a member of a loop has all four, and may lack a booked heat.
+
+        For example, a tank that tags its flow in and both temperatures gives ``[LoopQuantity.FLOW_OUT]``.
+
+        Args:
+            channels: A member's channels of one loop by quantity.
+
+        Returns:
+            The missing quantities, empty for a whole port set.
+        """
+        return [quantity for quantity in LoopQuantity if quantity.is_of_the_fluid and quantity not in channels]
 
     @property
     def pumped_flow_quantity(self) -> LoopQuantity:
@@ -713,8 +737,15 @@ class FluidLoopPortSetRecord(FluidLoopEnd):
     channels: Mapping[LoopQuantity, LoopChannelRef]
 
     def __post_init__(self) -> None:
-        """Freeze the channel mapping into a read-only proxy."""
-        object.__setattr__(self, "channels", MappingProxyType(dict(self.channels)))
+        """Keep a read-only copy of the channels and refuse a port set without all four quantities of the fluid.
+
+        Raises:
+            FluidLoopError: If a quantity is missing, naming the port set and what it lacks.
+        """
+        super().__post_init__()
+        missing = self.missing_quantities(self.channels)
+        if missing:
+            raise FluidLoopError(f"The record of the port set {self.label} lacks {', '.join(quantity.value for quantity in missing)}.")
 
 
 @dataclass(frozen=True)

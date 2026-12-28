@@ -34,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: "Not read any more: every run asks for all tests. Kept because scripts/pr_stack sends it."
+        description: "Not read any more: every run asks for all tests. Kept because Seneschal sends it."
         type: choice
         default: changed
         options:

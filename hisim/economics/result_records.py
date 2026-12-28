@@ -110,15 +110,6 @@ class EmbodiedCo2Basis:
                 "that multiplication, so the three numbers have to be one statement."
             )
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultRecordCodecs.EMBODIED_CO2_BASIS.as_json(self)
-
-    @staticmethod
-    def from_json(raw: dict) -> "EmbodiedCo2Basis":
-        """Inverse of `to_json`."""
-        return ResultRecordCodecs.EMBODIED_CO2_BASIS.from_json(raw)
-
 
 @dataclass
 class LifecycleCo2Result:
@@ -132,8 +123,8 @@ class LifecycleCo2Result:
     """
 
     embodied_co2_in_kg: float = 0.0  # install + replacements, no discounting
-    operational_co2_by_year_in_kg: List[float] = field(default_factory=list)  # index = year 1..T
-    operational_co2_by_carrier_in_kg: Dict[str, float] = field(default_factory=dict)
+    operational_co2_by_year_in_kg: List[float] = field(default_factory=list)  # index = year 0..T, year 0 is zero
+    operational_co2_by_carrier_in_kg: Dict[str, float] = field(default_factory=dict)  # over the whole horizon
     total_co2_in_kg: float = 0.0
     embodied_by_subject_in_kg: Dict[str, float] = field(default_factory=dict)
     #: The conversion factors behind the two mass maps above, so the report can state every mass
@@ -152,15 +143,6 @@ class LifecycleCo2Result:
     #: their inputs are the union over the carriers (and, for the total, the embodied ids).
     operational_provenance_ids_by_carrier: Dict[str, List[int]] = field(default_factory=dict)
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json.
-
-        The operational by-year array is kg per year indexed 0..T (year 0 is zero); the by-carrier map is kg over the
-        whole horizon. The embodied and the operational ids point into the perspective's ledger in
-        ``cost_provenance.json``.
-        """
-        return ResultRecordCodecs.LIFECYCLE_CO2.as_json(self)
-
 
 @dataclass(frozen=True)
 class AnnualEnergyQuantities:
@@ -174,18 +156,18 @@ class AnnualEnergyQuantities:
     bought_in_kwh: float
     sold_in_kwh: float = 0.0
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultRecordCodecs.ANNUAL_ENERGY_QUANTITIES.as_json(self)
-
 
 class ResultRecordCodecs:
-    """How the records of this module stand in ``component_costs.json`` and ``lifecycle_costs.json``."""
+    """How the records of this module stand in ``component_costs.json`` and ``lifecycle_costs.json``.
 
-    SUBJECT_METADATA: ClassVar[DataclassCodec[SubjectMetadata]] = DataclassCodec(SubjectMetadata)
-    COMPONENT_BREAKDOWN: ClassVar[DataclassCodec[ComponentCostBreakdown]] = DataclassCodec(ComponentCostBreakdown)
-    EMBODIED_CO2_BASIS: ClassVar[DataclassCodec[EmbodiedCo2Basis]] = DataclassCodec(EmbodiedCo2Basis)
+    HiSim writes both files itself, with every key. The ledger ids of the CO2 record point into the perspective's ledger in
+    ``cost_provenance.json``.
+    """
+
+    SUBJECT_METADATA: ClassVar[DataclassCodec[SubjectMetadata]] = DataclassCodec(SubjectMetadata, requires_every_key=True)
+    COMPONENT_BREAKDOWN: ClassVar[DataclassCodec[ComponentCostBreakdown]] = DataclassCodec(ComponentCostBreakdown, requires_every_key=True)
+    EMBODIED_CO2_BASIS: ClassVar[DataclassCodec[EmbodiedCo2Basis]] = DataclassCodec(EmbodiedCo2Basis, requires_every_key=True)
     LIFECYCLE_CO2: ClassVar[DataclassCodec[LifecycleCo2Result]] = DataclassCodec(
-        LifecycleCo2Result, nested={EmbodiedCo2Basis: EMBODIED_CO2_BASIS.as_field()}
+        LifecycleCo2Result, requires_every_key=True, nested={EmbodiedCo2Basis: EMBODIED_CO2_BASIS.as_field()}
     )
-    ANNUAL_ENERGY_QUANTITIES: ClassVar[DataclassCodec[AnnualEnergyQuantities]] = DataclassCodec(AnnualEnergyQuantities)
+    ANNUAL_ENERGY_QUANTITIES: ClassVar[DataclassCodec[AnnualEnergyQuantities]] = DataclassCodec(AnnualEnergyQuantities, requires_every_key=True)

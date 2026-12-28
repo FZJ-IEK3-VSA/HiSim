@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, ClassVar, Container, Dict, FrozenSet, List, Mapping, Optional, Tuple, Type, Union
 
+from hisim.economics.codec import SchemaVersions
 from hisim.economics.quantities import Quantities
 from hisim.economics.solar_faces import FaceChange, SolarFaceRecords
 from hisim.loadtypes import ComponentType
@@ -625,7 +626,7 @@ class EconomicsStageRecord:
     SCHEMA_VERSION: ClassVar[int] = 3
 
     #: The JSON keys of the record.
-    SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
+    SCHEMA_VERSION_KEY: ClassVar[str] = SchemaVersions.KEY
     MEASURES_KEY: ClassVar[str] = "measures"
     SUBJECTS_KEY: ClassVar[str] = "subjects"
     UNPRICED_SUBJECTS_KEY: ClassVar[str] = "unpriced_subjects"
@@ -698,8 +699,8 @@ class EconomicsStageRecord:
             raise StageRecordError(cls.MISSING_MESSAGE.format(key=cls.KEY))
         if not isinstance(raw, dict):
             raise StageRecordError(f"its {cls.KEY!r} record is not an object.")
-        found = raw.get(cls.SCHEMA_VERSION_KEY)
-        if found != cls.SCHEMA_VERSION or isinstance(found, bool):
+        if not SchemaVersions.is_stated(raw, cls.SCHEMA_VERSION):
+            found = raw.get(cls.SCHEMA_VERSION_KEY)
             raise StageRecordError(cls.VERSION_MESSAGE.format(key=cls.KEY, found=found, expected=cls.SCHEMA_VERSION))
         return cls(
             measures=StageRecordFields.strings(raw.get(cls.MEASURES_KEY), cls._path(cls.MEASURES_KEY)),

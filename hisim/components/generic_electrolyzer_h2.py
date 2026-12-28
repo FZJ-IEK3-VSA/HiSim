@@ -2,6 +2,7 @@
 
 import difflib
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, ClassVar, Dict, List, Sequence, Tuple
@@ -47,8 +48,8 @@ def read_electrolyzer_variant(
     A missing table file is not caught: the ``FileNotFoundError`` carries the path it looked for,
     which is what a caller needs, and no substitute for the file exists. Only the presence of a
     required field is checked, not its value: five of the nine rows write ``standby_load`` as
-    ``null``, and each configuration says itself whether it can do without that value: the L1
-    controller's refuses it, the electrolyzer's does not read it.
+    ``null``, and each configuration says itself whether it can do without that value: those of the
+    two controllers refuse it, the electrolyzer's does not read it.
 
     Args:
         electrolyzer_name: the device name as written by the setup or the configuration file.
@@ -86,6 +87,38 @@ def read_electrolyzer_variant(
             f"{', '.join(missing)}. Present: {', '.join(sorted(variant))}."
         )
     return variant
+
+
+def check_electrolyzer_load_band(
+    *,
+    name: str,
+    standby_load_in_kilowatt: float | None,
+    min_load_in_kilowatt: float,
+    nom_load_in_kilowatt: float,
+    max_load_in_kilowatt: float,
+) -> None:
+    """Refuse loads no electrolyzer can have.
+
+    For example, 10, 20, 100 and 110 kW are a load band; 10, 20, 100 and 90 kW are none. The L1 controller of the
+    electrolyzer and the L2 PtX controller are built from the same row of the manufacturer table, so both check it here.
+
+    Args:
+        name: The name of the controller, for the message.
+        standby_load_in_kilowatt: The load the machine draws while it stands by; ``None`` where the table does not know it.
+        min_load_in_kilowatt: The lowest load it runs at.
+        nom_load_in_kilowatt: Its nominal load.
+        max_load_in_kilowatt: The highest load it takes.
+
+    Raises:
+        ValueError: Unless ``0 < standby_load <= min_load <= nom_load <= max_load``, all of them stated and finite.
+    """
+    if standby_load_in_kilowatt is None:
+        raise ValueError(f"{name}: the standby_load of the electrolyzer is not known; state it in kW.")
+    if not 0.0 < standby_load_in_kilowatt <= min_load_in_kilowatt <= nom_load_in_kilowatt <= max_load_in_kilowatt < math.inf:
+        raise ValueError(
+            f"{name}: the loads must be 0 < standby_load <= min_load <= nom_load <= max_load, got standby_load {standby_load_in_kilowatt}, "
+            f"min_load {min_load_in_kilowatt}, nom_load {nom_load_in_kilowatt} and max_load {max_load_in_kilowatt} kW."
+        )
 
 
 @dataclass_json

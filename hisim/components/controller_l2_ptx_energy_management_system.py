@@ -1,7 +1,8 @@
-"""L2 PtX energy management controller and explicit state machine for buffer battery operation."""
+"""L2 controller that splits renewable power between a power-to-X plant and a battery."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum, unique
 from typing import Any, ClassVar, NamedTuple, Union, assert_never
@@ -10,7 +11,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues
-from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
+from hisim.components.generic_electrolyzer_h2 import check_electrolyzer_load_band, read_electrolyzer_variant
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.explicit_state_controller import ExplicitStateController
@@ -49,7 +50,7 @@ class PtxLoadRegime(Enum):
     ``[standby_load, min_load]``.
     """
 
-    #: Offered renewable load lies strictly below ``standby_load`` (requires battery support for standby).
+    #: Offered renewable load lies strictly below ``standby_load``, so standby needs the battery.
     BELOW_STANDBY = "BELOW_STANDBY"
     #: Offered renewable load lies in ``[standby_load, min_load)`` (covers standby without draining the battery).
     STANDBY_BAND = "STANDBY_BAND"
@@ -78,11 +79,10 @@ class PtxTimedStandby(NamedTuple):
     """Battery-backed standby state tracking elapsed hold duration before shutdown.
 
     Entered only in :attr:`PtxOperationMode.STANDBY_AND_OFF_LOAD` while offered renewable load lies
-    strictly below ``standby_load``. Built as a ``NamedTuple`` rather than a frozen dataclass to keep
-    per-pass ``i_simulate`` allocations small.
+    strictly below ``standby_load``.
     """
 
-    #: Cumulative time spent in battery-backed standby during the current low-load spell, in s (non-negative).
+    #: Time spent in battery-backed standby since the offer fell below ``standby_load``, this step included, in s.
     elapsed_standby_time_in_seconds: float
 
 
@@ -155,20 +155,23 @@ class PTXControllerConfig(ConfigBase):
     standby_load: float
     #: Which of the four control laws of :class:`PtxOperationMode` the plant is driven by.
     operation_mode: PtxOperationMode
+    #: How long the battery holds the plant in standby before it is switched off, in s; only
+    #: :attr:`PtxOperationMode.STANDBY_AND_OFF_LOAD` reads it. An assumption: no data sheet or standard stands behind it.
+    standby_operation_time_in_seconds: float = 3600.0
 
     def __post_init__(self) -> None:
-        """Normalise the operation mode and validate that the configured load band is ordered and non-negative.
+        """Refuse a plant or a mode that cannot be, see :meth:`check`."""
+        self.check()
 
-        The mode is wire format: a configuration read from JSON, from HDF5 or written by
-        hand arrives carrying the plain string the field has always been serialized as,
-        while a caller in Python passes the member. Both are accepted here and both leave
-        as the member, so only one kind of value ever reaches the control law. Allows
-        ``standby_load`` to be ``None`` because five shipped manufacturer-table rows write
-        ``standby_load`` as ``null`` and :meth:`for_device` passes that value through unchanged.
+    def check(self) -> None:
+        """Turn the operation mode into its enum member and refuse values no plant can have.
+
+        A configuration file spells the mode as a string, for example ``"StandbyLoad"``. :class:`PTXController` checks
+        again when it is built, because a configuration can be changed after it was made.
 
         Raises:
-            ValueError: If ``operation_mode`` is unknown, ``nom_load`` is not positive, any
-                load is negative, or ``standby_load <= min_load <= max_load`` does not hold.
+            ValueError: If the mode is unknown, unless ``0 < standby_load <= min_load <= nom_load <= max_load``, or if
+                ``standby_operation_time_in_seconds`` is negative; every value has to be stated and finite.
         """
         try:
             self.operation_mode = PtxOperationMode(self.operation_mode)
@@ -177,20 +180,18 @@ class PTXControllerConfig(ConfigBase):
                 f"Unknown PtX controller operation mode {self.operation_mode!r}. "
                 f"Write one of {[mode.value for mode in PtxOperationMode]}."
             ) from None
-
-        if self.nom_load <= 0.0:
-            raise ValueError(f"nom_load must be positive, got {self.nom_load} kW.")
-        if self.min_load < 0.0:
-            raise ValueError(f"min_load must be non-negative, got {self.min_load} kW.")
-        if self.standby_load is not None:
-            if self.standby_load < 0.0:
-                raise ValueError(f"standby_load must be non-negative, got {self.standby_load} kW.")
-            if self.min_load < self.standby_load:
-                raise ValueError(
-                    f"min_load ({self.min_load} kW) must be >= standby_load ({self.standby_load} kW)."
-                )
-        if self.max_load < self.min_load:
-            raise ValueError(f"max_load ({self.max_load} kW) must be >= min_load ({self.min_load} kW).")
+        check_electrolyzer_load_band(
+            name=self.component_id.name,
+            standby_load_in_kilowatt=self.standby_load,
+            min_load_in_kilowatt=self.min_load,
+            nom_load_in_kilowatt=self.nom_load,
+            max_load_in_kilowatt=self.max_load,
+        )
+        if not 0.0 <= self.standby_operation_time_in_seconds < math.inf:
+            raise ValueError(
+                f"{self.component_id.name}: standby_operation_time_in_seconds must be at least 0 s and finite, "
+                f"got {self.standby_operation_time_in_seconds} s."
+            )
 
     #: the manufacturer-table fields this controller is built from, checked before any is read.
     TABLE_FIELDS: ClassVar[tuple[str, ...]] = ("nom_load", "min_load", "max_load", "standby_load")
@@ -249,8 +250,9 @@ class PTXControllerConfig(ConfigBase):
             with any other instance.
 
         Raises:
-            ValueError: If no device of that name is in the table, or its row lacks one of the
-                four loads this controller reads.
+            ValueError: If no device of that name is in the table, its row lacks one of the four
+                loads this controller reads, or the row's loads are not a band, for example because
+                its standby load is not known.
         """
         row = cls.read_config(electrolyzer_name)
         return cls(
@@ -264,33 +266,22 @@ class PTXControllerConfig(ConfigBase):
 
 
 class PTXController(ExplicitStateController[PTXControllerState], L2ControllerComponent):
-    """L2 state-machine controller that splits renewable power between a PtX plant and a buffer battery.
+    """Splits renewable power between a power-to-X plant and a battery.
 
-    State-machine pattern: :meth:`evaluate_load` classifies the offered renewable load into a
-    :class:`PtxLoadRegime` and computes the active running load in kW; :meth:`next_state` advances
-    :data:`PtxMachineState` via exhaustive ``match`` / ``assert_never``; :meth:`command_for_state` maps
-    the resulting state to the plant and battery power targets. The memory is the immutable
-    :class:`PTXControllerState`; :class:`~hisim.explicit_state_controller.ExplicitStateController` saves
-    and restores it and holds the decision in forced passes.
+    In each step :meth:`evaluate_load` says which band the offered load falls into, :meth:`next_state` what the plant
+    then does, and :meth:`command_for_state` how the power is split. The battery takes what the plant leaves and covers
+    what it lacks.
 
-    Transition table (``dt`` = ``seconds_per_timestep``, ``T_max`` = ``STANDBY_OPERATION_TIME_IN_SECONDS``):
+    The memory is the immutable :class:`PTXControllerState`; :class:`~hisim.explicit_state_controller.ExplicitStateController`
+    saves and restores it and holds the decision in forced passes.
 
-    - ``NOMINAL_LOAD`` / ``MINIMUM_LOAD`` + any state, any regime -> ``RUNNING``
-    - ``STANDBY_LOAD`` + any state + ``ACTIVE_BAND`` -> ``RUNNING``
-    - ``STANDBY_LOAD`` + any state + ``STANDBY_BAND | BELOW_STANDBY`` -> ``STANDBY``
-    - ``STANDBY_AND_OFF_LOAD`` + any state + ``ACTIVE_BAND`` -> ``RUNNING``
-    - ``STANDBY_AND_OFF_LOAD`` + any state + ``STANDBY_BAND`` -> ``STANDBY``
-    - ``STANDBY_AND_OFF_LOAD`` + ``RUNNING | STANDBY`` + ``BELOW_STANDBY`` ->
-      ``OFF`` if ``T_max <= 0`` else ``PtxTimedStandby(dt)``
-    - ``STANDBY_AND_OFF_LOAD`` + ``PtxTimedStandby(elapsed)`` + ``BELOW_STANDBY`` ->
-      ``OFF`` if ``elapsed >= T_max`` else ``PtxTimedStandby(elapsed + dt)``
-    - ``STANDBY_AND_OFF_LOAD`` + ``OFF`` + ``BELOW_STANDBY`` -> ``OFF``
+    In :attr:`PtxOperationMode.STANDBY_AND_OFF_LOAD` the plant is held in standby from the battery for
+    ``standby_operation_time_in_seconds`` before it is switched off. The time is rounded up to whole steps: 3600 s are
+    60 steps of 60 s or 4 steps of 900 s.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
-    #: Maximum duration the plant is held in battery-backed standby before switching off, in s.
-    STANDBY_OPERATION_TIME_IN_SECONDS: ClassVar[float] = 3600.0
     #: Seconds per hour, used to integrate battery power in kW into cumulative energy in kWh.
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
 
@@ -316,15 +307,11 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
             my_display_config: Display metadata for post-processing; defaults to a fresh :class:`DisplayConfig`.
 
         Raises:
-            ValueError: If ``config.standby_load`` is ``None`` (a manufacturer-table row without a standby
-                load cannot be simulated by this controller).
+            ValueError: If the configuration was changed after it was made and is not possible any more.
         """
+        config.check()
         if my_display_config is None:
             my_display_config = DisplayConfig()
-        if config.standby_load is None:
-            raise ValueError(
-                f"PTXController '{config.component_id.name}' requires a numeric standby_load, got None."
-            )
         self.ptx_controller_config = config
 
         self.nom_load = config.nom_load
@@ -332,6 +319,7 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
         self.max_load = config.max_load
         self.standby_load = config.standby_load
         self.operation_mode = config.operation_mode
+        self.standby_operation_time_in_seconds = config.standby_operation_time_in_seconds
 
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
@@ -379,7 +367,7 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
         """Return the state before the first step: standby, with no energy exchanged with the battery.
 
         Starts in timerless :attr:`PtxOperatingPhase.STANDBY` (zero elapsed battery-backed standby time)
-        so that ``STANDBY_AND_OFF_LOAD`` holds standby for the full :attr:`STANDBY_OPERATION_TIME_IN_SECONDS`
+        so that ``STANDBY_AND_OFF_LOAD`` holds standby for the full ``standby_operation_time_in_seconds``
         before switching off if step 0 starts below ``standby_load``.
         """
         return PTXControllerState(machine_state=PtxOperatingPhase.STANDBY)
@@ -415,25 +403,10 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
             running load target in kW.
 
         Raises:
-            ValueError: If ``nom_load_in_kilowatt`` is not positive, ``standby_load_in_kilowatt`` is
-                negative, or ``standby_load_in_kilowatt <= min_load_in_kilowatt <= max_load_in_kilowatt``
-                does not hold.
+            ValueError: If the offered power is negative or not a number: a source offers power, it never draws it here.
         """
-        if nom_load_in_kilowatt <= 0.0:
-            raise ValueError(f"nom_load_in_kilowatt must be positive, got {nom_load_in_kilowatt} kW.")
-        if standby_load_in_kilowatt < 0.0:
-            raise ValueError(f"standby_load_in_kilowatt must be non-negative, got {standby_load_in_kilowatt} kW.")
-        if min_load_in_kilowatt < standby_load_in_kilowatt:
-            raise ValueError(
-                f"min_load_in_kilowatt ({min_load_in_kilowatt} kW) must be >= "
-                f"standby_load_in_kilowatt ({standby_load_in_kilowatt} kW)."
-            )
-        if max_load_in_kilowatt < min_load_in_kilowatt:
-            raise ValueError(
-                f"max_load_in_kilowatt ({max_load_in_kilowatt} kW) must be >= "
-                f"min_load_in_kilowatt ({min_load_in_kilowatt} kW)."
-            )
-
+        if not res_load_in_kilowatt >= 0.0:
+            raise ValueError(f"The renewable power offered to the PtX plant must be at least 0 kW, got {res_load_in_kilowatt} kW.")
         if res_load_in_kilowatt >= min_load_in_kilowatt:
             load_regime = PtxLoadRegime.ACTIVE_BAND
         elif res_load_in_kilowatt >= standby_load_in_kilowatt:
@@ -467,101 +440,32 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
         seconds_per_timestep: float,
         max_standby_time_in_seconds: float,
     ) -> PtxMachineState:
-        """Return the next PtX machine state from the previous state, operating mode, and load regime.
+        """Return what the plant does in a step, from what it did in the step before and the offered load.
 
-        In ``NOMINAL_LOAD`` and ``MINIMUM_LOAD`` the controller always remains in ``RUNNING``. In
-        ``STANDBY_LOAD`` it runs when ``load_regime`` is ``ACTIVE_BAND`` and holds timerless ``STANDBY``
-        otherwise. In ``STANDBY_AND_OFF_LOAD`` an ``ACTIVE_BAND`` or ``STANDBY_BAND`` step immediately
-        resets any standby timer by moving to ``RUNNING`` or ``STANDBY``; a ``BELOW_STANDBY`` step enters
-        or advances :class:`PtxTimedStandby` by ``seconds_per_timestep`` until ``elapsed_standby_time_in_seconds``
-        reaches ``max_standby_time_in_seconds``, after which the following ``BELOW_STANDBY`` step switches
-        to ``OFF``.
+        For example, with steps of 900 s and a longest standby of 3600 s, a running plant whose offer falls below the
+        standby load is ``PtxTimedStandby(900.0)`` in the first step, ``PtxTimedStandby(3600.0)`` in the fourth and
+        ``OFF`` in the fifth. With a longest standby of 0 s it is ``OFF`` in the first.
 
         Args:
-            previous_state: Machine state at the start of the step.
-            operation_mode: Configured L2 operating law.
-            load_regime: Regime of the current offered renewable load.
-            seconds_per_timestep: Simulation timestep duration, in s.
-            max_standby_time_in_seconds: Maximum battery-backed standby hold duration before shutdown, in s.
+            previous_state: What the plant did in the step before.
+            operation_mode: The configured control law.
+            load_regime: The band the offered load falls into.
+            seconds_per_timestep: The step length, in s.
+            max_standby_time_in_seconds: How long the battery holds the plant in standby, in s.
 
         Returns:
-            The next :data:`PtxMachineState`.
-
-        Raises:
-            ValueError: If ``seconds_per_timestep`` is not positive, ``max_standby_time_in_seconds`` is
-                negative, or ``previous_state`` carries a negative elapsed standby time.
+            The state of the step.
         """
-        if seconds_per_timestep <= 0.0:
-            raise ValueError(f"seconds_per_timestep must be positive, got {seconds_per_timestep} s.")
-        if max_standby_time_in_seconds < 0.0:
-            raise ValueError(
-                f"max_standby_time_in_seconds must be non-negative, got {max_standby_time_in_seconds} s."
-            )
-        if isinstance(previous_state, PtxTimedStandby) and previous_state.elapsed_standby_time_in_seconds < 0.0:
-            raise ValueError(
-                "elapsed_standby_time_in_seconds must be non-negative, "
-                f"got {previous_state.elapsed_standby_time_in_seconds} s."
-            )
-
-        result: PtxMachineState
-        match operation_mode:
-            case PtxOperationMode.NOMINAL_LOAD | PtxOperationMode.MINIMUM_LOAD:
-                result = PtxOperatingPhase.RUNNING
-            case PtxOperationMode.STANDBY_LOAD:
-                match load_regime:
-                    case PtxLoadRegime.ACTIVE_BAND:
-                        result = PtxOperatingPhase.RUNNING
-                    case PtxLoadRegime.STANDBY_BAND | PtxLoadRegime.BELOW_STANDBY:
-                        result = PtxOperatingPhase.STANDBY
-                    case _:
-                        assert_never(load_regime)
-            case PtxOperationMode.STANDBY_AND_OFF_LOAD:
-                match previous_state:
-                    case PtxOperatingPhase.RUNNING | PtxOperatingPhase.STANDBY:
-                        match load_regime:
-                            case PtxLoadRegime.ACTIVE_BAND:
-                                result = PtxOperatingPhase.RUNNING
-                            case PtxLoadRegime.STANDBY_BAND:
-                                result = PtxOperatingPhase.STANDBY
-                            case PtxLoadRegime.BELOW_STANDBY:
-                                result = (
-                                    PtxOperatingPhase.OFF
-                                    if max_standby_time_in_seconds <= 0.0
-                                    else PtxTimedStandby(elapsed_standby_time_in_seconds=seconds_per_timestep)
-                                )
-                            case _:
-                                assert_never(load_regime)
-                    case PtxTimedStandby(elapsed_standby_time_in_seconds=elapsed):
-                        match load_regime:
-                            case PtxLoadRegime.ACTIVE_BAND:
-                                result = PtxOperatingPhase.RUNNING
-                            case PtxLoadRegime.STANDBY_BAND:
-                                result = PtxOperatingPhase.STANDBY
-                            case PtxLoadRegime.BELOW_STANDBY:
-                                result = (
-                                    PtxOperatingPhase.OFF
-                                    if elapsed >= max_standby_time_in_seconds
-                                    else PtxTimedStandby(
-                                        elapsed_standby_time_in_seconds=elapsed + seconds_per_timestep
-                                    )
-                                )
-                            case _:
-                                assert_never(load_regime)
-                    case PtxOperatingPhase.OFF:
-                        match load_regime:
-                            case PtxLoadRegime.ACTIVE_BAND:
-                                result = PtxOperatingPhase.RUNNING
-                            case PtxLoadRegime.STANDBY_BAND:
-                                result = PtxOperatingPhase.STANDBY
-                            case PtxLoadRegime.BELOW_STANDBY:
-                                result = PtxOperatingPhase.OFF
-                            case _:
-                                assert_never(load_regime)
-                    case _:
-                        assert_never(previous_state)
-            case _:
-                assert_never(operation_mode)
-        return result
+        if operation_mode in (PtxOperationMode.NOMINAL_LOAD, PtxOperationMode.MINIMUM_LOAD) or load_regime is PtxLoadRegime.ACTIVE_BAND:
+            return PtxOperatingPhase.RUNNING
+        if operation_mode is PtxOperationMode.STANDBY_LOAD or load_regime is PtxLoadRegime.STANDBY_BAND:
+            return PtxOperatingPhase.STANDBY
+        if previous_state is PtxOperatingPhase.OFF:
+            return PtxOperatingPhase.OFF
+        elapsed_in_seconds = previous_state.elapsed_standby_time_in_seconds if isinstance(previous_state, PtxTimedStandby) else 0.0
+        if elapsed_in_seconds >= max_standby_time_in_seconds:
+            return PtxOperatingPhase.OFF
+        return PtxTimedStandby(elapsed_in_seconds + seconds_per_timestep)
 
     @staticmethod
     def command_for_state(
@@ -639,7 +543,7 @@ class PTXController(ExplicitStateController[PTXControllerState], L2ControllerCom
             operation_mode=self.operation_mode,
             load_regime=evaluation.load_regime,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
-            max_standby_time_in_seconds=self.STANDBY_OPERATION_TIME_IN_SECONDS,
+            max_standby_time_in_seconds=self.standby_operation_time_in_seconds,
         )
         command = self.command_for_state(
             machine_state=next_machine_state,

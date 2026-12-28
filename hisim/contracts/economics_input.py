@@ -1,7 +1,7 @@
 """Frozen economics-input contract crossing the simulator -> economics seam (hisim-seam-economics-input-5d07).
 
 The simulator freezes one :class:`EconomicsInput` at the end of a simulation run from each component's
-economics-relevant metadata, declared cost facts, declared energy-flow facts, declared metered exchanges, resolved
+economics-relevant metadata, declared cost facts, declared metered exchanges, resolved
 scalar config fields, and tariff capacity-billing interval (:class:`ComponentEconomicsRecord`), together
 with the frozen output declarations (:class:`~hisim.contracts.run_record.ComponentOutputRecord`), the run's
 per-timestep results frame, the energy balance's :class:`~hisim.contracts.port_energies.PortEnergies`, and the
@@ -20,7 +20,7 @@ from typing import Any, Optional, Tuple
 import pandas as pd
 
 from hisim.contracts.carriers import EnergyCarrier
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.energy_ports import MeteredExchange
 from hisim.contracts.kpi_structure import KpiSource
 from hisim.contracts.port_energies import PortEnergies
@@ -42,9 +42,8 @@ class ComponentEconomicsRecord:
         kpi_source: The structured :class:`~hisim.contracts.kpi_structure.KpiSource` address of the component.
         declared_cost_facts: Facts returned by the component's own ``get_cost_facts()`` hook, or ``None``.
         declared_cost_facts_error: Error text if ``get_cost_facts()`` raised :class:`CostDataError`.
-        declared_energy_flow_facts: Flows returned by ``get_energy_flow_facts()``, or ``None``.
-        declared_energy_flow_facts_error: Error text if ``get_energy_flow_facts()`` raised :class:`CostDataError`.
-        metered_exchanges: Boundary exchanges declared by ``metered_exchanges()``, empty for non-meters.
+        metered_exchanges: What the component meters at the system boundary, as its ``metered_exchanges()`` declares it;
+            empty for a component that meters nothing. A component that is no meter by its kind may declare one too.
         config_scalars: Resolved plain scalar and enum configuration fields as ``(name, value)`` pairs.
         capacity_billing_interval: Optional ``(carrier, billing_interval_in_minutes)`` read from a tariff provider's
             contract.
@@ -59,8 +58,6 @@ class ComponentEconomicsRecord:
     kpi_source: KpiSource
     declared_cost_facts: Optional[ComponentCostFacts] = None
     declared_cost_facts_error: Optional[str] = None
-    declared_energy_flow_facts: Optional[EnergyFlowFacts] = None
-    declared_energy_flow_facts_error: Optional[str] = None
     metered_exchanges: Tuple[MeteredExchange, ...] = ()
     config_scalars: Tuple[Tuple[str, Any], ...] = ()
     capacity_billing_interval: Optional[Tuple[EnergyCarrier, int]] = None

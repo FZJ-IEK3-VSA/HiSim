@@ -213,7 +213,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry(
         "hisim.components.weather.calculation:_declared_years",
         "the years declared in a weather file",
-        "path, mtime_ns, size, year column and skipped lines",
+        "path, mtime_ns, size and the YearLayout of the data source",
         StateKind.PURE,
     ),
     # -- economics --------------------------------------------------------------------------------

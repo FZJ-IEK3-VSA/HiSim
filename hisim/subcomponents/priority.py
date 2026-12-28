@@ -65,25 +65,23 @@ class HotWaterPriorityLimit(Subcomponent):
     space_heating_interval_after_hot_water_priority_in_seconds: float
 
     def __post_init__(self) -> None:
-        """Refuse a maximum priority time below 0 s, or a space-heating interval not above 0 s, naming both values.
+        """Refuse a negative time, and a limit without a space-heating interval, naming both values.
 
-        For example, 900 s and 900 s are accepted, as is a maximum time of 0 s (no limit) with any interval; a
-        negative maximum time and an interval of 0 s beside a maximum time are refused, since an interruption without
-        an interval would resume the charge on the step it was interrupted.
+        For example, 900 s and 900 s are accepted, as is a maximum time of 0 s (no limit) with an interval of 0 s or
+        more; an interval of 0 s beside a maximum time is refused, since an interruption without an interval would
+        resume the charge on the step it was interrupted.
 
         Raises:
-            ValueError: If a time is not finite, the maximum time is negative, or the maximum time is above 0 s and
-                the interval is not.
+            ValueError: If a time is negative or not finite, or the maximum time is above 0 s and the interval is 0 s.
         """
         maximum = self.maximum_hot_water_priority_time_in_seconds
         interval = self.space_heating_interval_after_hot_water_priority_in_seconds
-        finite = math.isfinite(maximum) and math.isfinite(interval)
-        limit_without_interval = maximum > 0.0 and not interval > 0.0
-        if not finite or maximum < 0.0 or limit_without_interval:
+        both_are_times = 0.0 <= maximum < math.inf and 0.0 <= interval < math.inf
+        if not both_are_times or (maximum > 0.0 and interval == 0.0):
             raise ValueError(
                 "A hot-water priority limit needs maximum_hot_water_priority_time_in_seconds of at least 0 s (0 means "
-                "no limit) and, with a limit, space_heating_interval_after_hot_water_priority_in_seconds above 0 s, "
-                f"got {maximum!r} s and {interval!r} s."
+                "no limit) and space_heating_interval_after_hot_water_priority_in_seconds of at least 0 s, above 0 s with "
+                f"a limit, got {maximum!r} s and {interval!r} s."
             )
 
     def decide(
@@ -118,18 +116,15 @@ class HotWaterPriorityLimit(Subcomponent):
             timer: The timer at the start of the step.
             charge_requested: Whether the controller's own charge rule asks for a charge in this step.
             space_heating_requested: Whether the space-heating circuit asks for heat in this step.
-            seconds_per_timestep: The step length, in s.
-            charged_share_of_step: The share of the step the charge runs if it runs, its part-load ratio, from 0 to 1;
-                1 for a controller whose charges run whole steps.
+            seconds_per_timestep: The step length, in s. The simulation parameters refuse one that is not a finite
+                number above 0.
+            charged_share_of_step: The share of the step the charge runs if it runs, its part-load ratio: the requested
+                ratio of :meth:`hisim.part_load.PartLoadControl.next_requested_ratio`, which lies from 0 to 1 because the
+                ratio the device reports is checked there; 1 for a controller whose charges run whole steps.
 
         Returns:
             Whether the charge runs in this step, and the timer at the step's end.
-
-        Raises:
-            ValueError: If ``charged_share_of_step`` lies outside [0, 1] or is NaN.
         """
-        if not 0.0 <= charged_share_of_step <= 1.0:
-            raise ValueError(f"The charged share of a step must lie from 0 to 1, got {charged_share_of_step!r}.")
         if self.maximum_hot_water_priority_time_in_seconds == 0.0 or not charge_requested:
             return charge_requested, HotWaterPriorityTimer()
         if space_heating_requested and (

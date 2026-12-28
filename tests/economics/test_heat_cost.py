@@ -621,3 +621,12 @@ class TestTheStoredResult:
         assert reloaded.heat_cost_subjects == result.heat_cost_subjects
         figure = "levelized_cost_of_heat_in_euro_per_kwh"
         assert [entry.counted_share for entry in reloaded.explain(figure).entries] == [entry.counted_share for entry in result.explain(figure).entries]
+
+    @pytest.mark.parametrize("keys", [("heat_cost_npv_in_euro", "heat_cost_subjects", "heat_subjects"), ("heat_cost_npv_in_euro",), ("heat_subjects",)])
+    def test_a_file_without_the_heat_costs_is_refused(self, result, keys):
+        """An older HiSim divided windows and appliances by the heat as well; under the same name that would be read as heat costs."""
+        raw = result.to_json()
+        for key in keys:
+            del raw[key]
+        with pytest.raises(CostDataError, match=keys[-1] if "heat_subjects" in keys else keys[0]):
+            result_from_json(raw, result.timeline, result.ledger)

@@ -45,6 +45,8 @@ from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatP
 from hisim.contracts.kpi_names import ElectricityRateKpiNames
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.results import EvaluationMatrix
+from hisim.economics.serialization import require_schema_version
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
 from hisim.renovisor.constants import ComfortGrades, GradeScale
 from hisim.renovisor.economics_only import EconomicsOnly
@@ -527,6 +529,7 @@ class LifecycleCo2:
             CO2 absent with the reason rather than fall back to the German factors.
 
         Raises:
+            CostDataError: If the lifecycle result is not of the schema version this HiSim reads.
             ValueError: If the run wrote a lifecycle result but no provenance ledger of its perspective, so the
                 figure's inputs could not be listed.
         """
@@ -537,6 +540,7 @@ class LifecycleCo2:
             document = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
+        require_schema_version(document, expected=EvaluationMatrix.SCHEMA_VERSION, source=str(path))
         perspective = cls._perspective(document)
         if perspective is None:
             return None

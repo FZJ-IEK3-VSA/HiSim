@@ -28,7 +28,6 @@ nothing about whether the numbers are right — `tests/test_economics_views_char
 and a bug caught here can mislead a reader but can never corrupt a stored result.
 """
 
-import copy
 import dataclasses
 import re
 from typing import ClassVar
@@ -270,11 +269,7 @@ class TestMonthlyBurdenSvg:
     def test_a_perspective_with_no_recurring_month_skips_the_section(self, financed_result):
         """The unreachable `if not burden.series` used to let an all-capital view draw a bare axis."""
         context = _ChapterContext(chapter=ReportChapters.THE_BUILDING)
-        capital_only = copy.deepcopy(financed_result)
-        capital_only.timeline.entries = [
-            entry for entry in capital_only.timeline.entries
-            if entry.category not in views.BurdenCategories.RECURRING
-        ]
+        capital_only = dataclasses.replace(financed_result, timeline=financed_result.timeline.without_categories(views.BurdenCategories.RECURRING))
         assert views.monthly_burden_series(capital_only).series, "the series is still one per year"
         assert _monthly_burden_section_html(capital_only, context) == ""
         assert [entry.name for entry in context.skipped] == [ReportSections.MONTHLY_BURDEN[1]]

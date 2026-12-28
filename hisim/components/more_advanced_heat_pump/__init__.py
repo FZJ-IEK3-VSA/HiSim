@@ -23,6 +23,8 @@ The package's modules:
   with raised and unraised outlets (:class:`~.backup_rod.RodHeatingCircuit`), and the resulting shared step
   (:class:`~.backup_rod.RodAssistedHeating`), and the space-heating controller's rule that releases the rod
   (:func:`~.backup_rod.next_backup_rod_release`).
+- ``refrigerant.py`` -- the refrigerants (:class:`~.refrigerant.HeatPumpRefrigerant`), the typical one of an installation
+  year, and the highest space-heating supply a compressor reaches with each (:class:`~.refrigerant.SpaceHeatingSupplyLimit`).
 - ``defrost.py`` -- the frost on an air/water machine's evaporator and the reverse cycle that melts it
   (:class:`~.defrost.AirSourceDefrost`), the ice state the heat pump saves between steps
   (:class:`~.defrost.DefrostState`) and what one step of defrosting adds to its ports
@@ -33,7 +35,7 @@ The package's modules:
 
 The modules import each other in one direction only: ``backup_rod`` <- ``heat_pump_operation`` <- ``defrost``,
 ``carnot_cop`` <- ``defrost``, ``carnot_cop`` and ``cycling`` <- ``seasonal_cop``, ``backup_rod`` <-
-``controller_space_heating`` <- ``controller_dhw``, and ``heat_pump`` imports all of them; the two ways back, the two
+``controller_space_heating`` <- ``controller_dhw``, ``refrigerant`` imports none of them, and ``heat_pump`` imports all of them; the two ways back, the two
 controllers' default connections to the heat pump, import ``heat_pump`` inside the method that needs it.
 
 This ``__init__`` re-exports the component classes, their configurations and their public nouns, so
@@ -60,11 +62,13 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibState,
     PositionHotWaterStorageInSystemSetup,
 )
+from hisim.components.more_advanced_heat_pump.refrigerant import HeatPumpRefrigerant
 
 __all__ = [
     "AccumulatedStarts",
     "HeatPumpDhwControllerState",
     "HeatPumpDhwState",
+    "HeatPumpRefrigerant",
     "HeatPumpSpaceHeatingControllerState",
     "HeatPumpSpaceHeatingMode",
     "MoreAdvancedHeatPumpHPLib",

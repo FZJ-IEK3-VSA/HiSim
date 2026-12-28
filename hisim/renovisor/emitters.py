@@ -555,7 +555,9 @@ class DesignDay:
 class GeneratorReach:
     """The hottest supply a generator delivers on the design day, flag (a)'s reachable supply.
 
-    The heat pump: its configured ``maximal_space_heating_supply_temperature_in_celsius`` (75 °C by default). Above it
+    The heat pump: its ``maximal_space_heating_supply_temperature_in_celsius`` as the run resolved it, which follows its
+    refrigerant: 55 °C with R410A, 60 °C with R32, 75 °C with R290 or an unstated one. An existing heat pump takes the
+    refrigerant of its installation year (:mod:`hisim.renovisor.heat_pump_vintage`). Above it
     the backup rod adds the lift at COP 1 up to its rated power, so a heat pump above the limit still heats, with its
     rod; the flag marks that. The limit is the machine's own configured field and does not move with the design
     temperature, so a Dutch house rated at -10 °C is rated like any other. The boiler: its configured
@@ -573,6 +575,8 @@ class GeneratorReach:
     HEAT_PUMP_MAXIMAL_SPACE_HEATING_SUPPLY_FIELD: ClassVar[str] = (
         "maximal_space_heating_supply_temperature_in_celsius"
     )
+    #: The heat pump's optional configured refrigerant.
+    HEAT_PUMP_REFRIGERANT_FIELD: ClassVar[str] = "refrigerant"
 
     #: The boiler's configured maximal flow temperature.
     BOILER_MAXIMAL_FLOW_FIELD: ClassVar[str] = "maximal_flow_temperature_in_celsius"
@@ -713,6 +717,10 @@ class DesignDaySupply:
         generator = components[generator_component]
         class_name = generator.class_path.rsplit(".", 1)[-1]
         maximal = GeneratorReach.maximal_supply_temperature_in_celsius(class_name, generator.config)
+        refrigerant = generator.config.get(GeneratorReach.HEAT_PUMP_REFRIGERANT_FIELD)
+        refrigerant_note = (
+            f" (refrigerant {refrigerant})" if class_name == GeneratorReach.HEAT_PUMP_CLASS and refrigerant else ""
+        )
         source = (
             f"realized.energy_system.yaml: the {curve_component}'s supply at "
             f"{float(curve_config['heating_reference_temperature_in_celsius']):g} °C outside for "
@@ -724,6 +732,7 @@ class DesignDaySupply:
             + ("" if generator_component == class_name else f" ({class_name})")
             + ": "
             + GeneratorReach.DESCRIPTIONS.get(class_name, GeneratorReach.NO_MAXIMAL_SUPPLY)
+            + refrigerant_note
         )
         return cls(
             required_supply_temperature_in_celsius=RealizedDesignDay.supply_temperature_in_celsius(curve_config),

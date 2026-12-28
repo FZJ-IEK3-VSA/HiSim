@@ -116,6 +116,7 @@ class OutletControlCase:
                 MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: source_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient: source_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: return_in_celsius,
+                MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: return_in_celsius,  # no colder water behind a buffer
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: set_point_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
                 MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: part_load_ratio,
@@ -270,15 +271,18 @@ class TestTheCapacityAtTheOutlet:
 class TestTheSpaceHeatingOutletLimit:
     """The configured maximal space-heating supply temperature: the compressor stops there and the rod covers the rest."""
 
-    def test_the_default_limit_is_75_degrees_and_appears_in_describe(self) -> None:
-        """Catches a missing or different default: 75 °C, the upper end of propane units' datasheets, described and preset."""
+    def test_the_default_limit_is_75_degrees_and_describe_explains_it(self) -> None:
+        """Catches a missing or different default: 75 °C without a refrigerant, computed by a law that describe spells out."""
         description = describe_config(MoreAdvancedHeatPumpHPLibConfig)
         fields = {field.name: field for field in description.fields}
         field_name = "maximal_space_heating_supply_temperature_in_celsius"
         assert field_name in fields
-        assert fields[field_name].default == pytest.approx(75.0)
-        assert fields[field_name].sizable is False
-        preset = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
+        assert fields[field_name].sizable is True
+        law_text = {field.name: field.law for field in description.sizable_fields}[field_name]
+        assert law_text is not None and "75 °C when unset" in law_text and "R32 60 °C" in law_text
+        preset = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
+            SizingContext(heating_load_in_watt=8000.0, heating_reference_temperature_in_celsius=-7.0)
+        )
         assert preset.maximal_space_heating_supply_temperature_in_celsius == pytest.approx(75.0)
 
     @pytest.mark.parametrize(

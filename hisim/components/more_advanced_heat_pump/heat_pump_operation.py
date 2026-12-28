@@ -71,6 +71,8 @@ class HeatPumpStepConditions:
     hot_water_tank_end_temperature_in_celsius: Optional[float] = None
     #: Whether the space-heating L1 controller released the backup heating rod to cover a sustained capacity shortfall.
     backup_rod_released: bool = False
+    #: Optional emitter return temperature entering the space-heating buffer, in °C, when wired.
+    emitter_return_temperature_in_celsius: Optional[float] = None
 
     def validate_air_source_temperatures(self, is_air_source: bool) -> "HeatPumpStepConditions":
         """Ensure an air-source machine's source, ambient and defrost temperatures all read the same hourly air.

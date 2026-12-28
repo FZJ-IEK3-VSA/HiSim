@@ -504,6 +504,7 @@ def test_a_hot_water_charge_after_a_cycling_step_counts_the_idle_share_as_a_star
         MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 2.0,
         MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 2.0,
         MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: return_in_celsius,
+        MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: return_in_celsius,  # no colder water behind a buffer
         MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
         MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: set_temperature_in_celsius,
         MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1.0,

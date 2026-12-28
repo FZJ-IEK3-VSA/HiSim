@@ -197,7 +197,10 @@ lasted. Bead hisim-backup-rod-runs-on-ems-raise-9485 holds the work; its verific
 *Amendment (owner, 2026-12-24, decision 8):* the compressor's maximal outlet in space heating is the setting
 `maximal_space_heating_supply_temperature_in_celsius` (bead hisim-heat-pump-outlet-limit-2vq7), 75 °C by default and the
 same at every outside temperature. The rod runs only for an unraised set point above it, not because the compressor's
-minimum output would overshoot it. A default by refrigerant or unit is bead hisim-heat-pump-limit-by-refrigerant-h7qx.
+minimum output would overshoot it. Left unwritten, the setting follows the heat pump's refrigerant (R290 75 °C, R32 60 °C,
+R410A 55 °C; 75 °C without one; bead hisim-heat-pump-limit-by-refrigerant-h7qx). Behind a mixed buffer the compressor and
+the rod share a lift above it from the emitters' colder return on, which the buffer passes on: the compressor up to the
+limit, the rod the rest.
 
 *Amendment (2026-12-26, decision 8; Option A of hisim-heat-pump-rod-release-12c3 / hisim-heat-pump-model-rework-fpqz.8):*
 the space-heating L1 controller releases the backup rod on a sustained capacity shortfall below the **unraised**

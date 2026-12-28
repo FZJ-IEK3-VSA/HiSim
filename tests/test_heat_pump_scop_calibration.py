@@ -342,6 +342,7 @@ class TestTheComponent:
         config.minimum_thermal_output_power_in_watt = 1800.0
         config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
         config.heating_reference_temperature_in_celsius = -7.0
+        config.maximal_space_heating_supply_temperature_in_celsius = 75.0
         for name, value in fields.items():
             setattr(config, name, value)
         return config

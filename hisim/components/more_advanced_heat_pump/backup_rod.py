@@ -103,6 +103,10 @@ class RodHeatingCircuit(NamedTuple):
     required_outlet_temperature_in_celsius: float
     #: The outlet the step would ask for without the raise, in °C.
     required_outlet_temperature_without_raise_in_celsius: float
+    #: The return temperature of the emitters behind a mixed buffer, in °C, or None where the circuit has no such buffer.
+    #: A lift above the compressor's maximal outlet is shared from here on
+    #: (:meth:`BackupHeatingRod.compressor_heat_behind_a_buffer_in_watt`).
+    emitter_return_temperature_in_celsius: float | None = None
 
 
 @dataclass(frozen=True)
@@ -165,6 +169,11 @@ class BackupHeatingRod(Subcomponent):
     outlet, and the rod lifts it on to that unraised outlet, ``m c (T_unraised - T_max)``. A raise the compressor
     cannot reach is capped at its maximal outlet instead.
 
+    Behind a mixed buffer the return is the buffer's temperature, which the rod itself holds near or above ``T_max``, so
+    that nothing would be left for the compressor. The emitters still return colder water, and in a real unit the
+    compressor lifts that water to ``T_max`` before the rod adds the rest. So where the emitters' return is known, the
+    two share the request by their parts of the lift from there on (:meth:`compressor_heat_behind_a_buffer_in_watt`).
+
     By default the rod does not fill a request above the compressor's capacity (owner decision D11 of 2026-11-26): the
     heat pump holds its outlet at a set point, so a cold return after a hot-water charge asks for far more than the
     house needs, and filling that transient gap would run the rod where no real unit's rod runs. When the buffer stays
@@ -176,7 +185,8 @@ class BackupHeatingRod(Subcomponent):
     The decision is one of energy over the whole step (:meth:`heating`): the compressor runs at its full output for as
     much of the step as the raised request needs, and the rod, unless released, covers only the part of the unraised
     request the compressor could not deliver even at unlimited capacity, the heat beyond its maximal outlet,
-    ``E_rod = min(Q_unraised - m c (T_max - T_return) dt, P_rod dt)``. What the rod cannot cover either is not
+    ``E_rod = min(Q_unraised - Q_outlet, P_rod dt)`` with ``Q_outlet = m c (T_max - T_return) dt``, or the
+    compressor's larger part behind a buffer. What the rod cannot cover either is not
     delivered. Its electricity is the heat pump's output ``ElectricalInputPowerHeatingRod`` with its own energy port;
     the rod is no part of the EN 14825 rating or the SCOP calibration.
 
@@ -235,6 +245,49 @@ class BackupHeatingRod(Subcomponent):
             min(required_outlet_temperature_in_celsius, compressor_maximal_outlet_temperature_in_celsius),
         )
 
+    def compressor_heat_behind_a_buffer_in_watt(
+        self,
+        circuit: RodHeatingCircuit,
+        *,
+        heat_without_raise_in_watt: float,
+        compressor_maximal_outlet_temperature_in_celsius: float,
+    ) -> float:
+        """Return the compressor's part of a lift above its maximal outlet, taken from the emitters' return, in W.
+
+        The emitters behind a mixed buffer return their water at ``T_emitter``, colder than the buffer. The compressor
+        lifts it to its maximal outlet ``T_max`` and the rod on to the unraised outlet ``T_unraised``, so of a request
+        ``P`` the compressor gives ``P (T_max - T_emitter) / (T_unraised - T_emitter)`` and the rod the rest. For
+        example, 1881 W from 30.4 °C to 68.2 °C with a 60 °C limit are 1473 W from the compressor and 408 W from the rod.
+
+        Where the rod is too small for its part, both parts shrink alike: less water is lifted, but still to
+        ``T_unraised``. A 300 W rod leaves 1083 W to the compressor in the example, and without a rod it is 0 W. Why: the
+        lifted water enters a buffer that may be hotter than ``T_max``, and a compressor alone cannot heat that one.
+
+        Args:
+            circuit: The step's return, its unraised outlet and the emitters' return.
+            heat_without_raise_in_watt: The heat requested to the unraised outlet, in W.
+            compressor_maximal_outlet_temperature_in_celsius: The compressor's maximal outlet, in °C.
+
+        Returns:
+            The compressor's part, in W; 0 without an emitters' return, where that is no colder than the circuit's
+            return or the maximal outlet, or where the unraised outlet lies within the maximal outlet.
+        """
+        emitter_return_in_celsius = circuit.emitter_return_temperature_in_celsius
+        if emitter_return_in_celsius is None or emitter_return_in_celsius >= circuit.return_temperature_in_celsius:
+            return 0.0
+        compressor_lift_in_kelvin = compressor_maximal_outlet_temperature_in_celsius - emitter_return_in_celsius
+        rod_lift_in_kelvin = (
+            circuit.required_outlet_temperature_without_raise_in_celsius
+            - compressor_maximal_outlet_temperature_in_celsius
+        )
+        if compressor_lift_in_kelvin <= 0.0 or rod_lift_in_kelvin <= 0.0:
+            return 0.0
+        rod_heat_in_watt = min(
+            heat_without_raise_in_watt * rod_lift_in_kelvin / (compressor_lift_in_kelvin + rod_lift_in_kelvin),
+            self.rated_electrical_power_in_watt,
+        )
+        return rod_heat_in_watt * compressor_lift_in_kelvin / rod_lift_in_kelvin
+
     def heating(
         self,
         circuit: RodHeatingCircuit,
@@ -248,7 +301,8 @@ class BackupHeatingRod(Subcomponent):
 
         All powers are averages over the step. The compressor's request is the part-load ratio's share of the full-load
         heat at the raised outlet, ``P_req = r m c (T_raised - T_return)``. What the averaged flow carries up to the
-        compressor's maximal outlet is ``P_outlet = r m c (min(T_max, T_raised) - T_return)``, at least 0, and the
+        compressor's maximal outlet is ``P_outlet = r m c (min(T_max, T_raised) - T_return)``, at least 0 and at least
+        the compressor's part of a lift behind a buffer (:meth:`compressor_heat_behind_a_buffer_in_watt`), and the
         compressor's most over the whole step is the smaller of that and its capacity,
         ``P_cmax = min(P_cap, P_outlet)``. The compressor delivers ``P_comp = min(P_req, P_cmax)``. The rod's request
         is the same share of the full-load heat at the unraised outlet, ``P_own = r m c (T_unraised - T_return)``; by
@@ -318,6 +372,22 @@ class BackupHeatingRod(Subcomponent):
         )
         heat_up_to_maximal_outlet_in_watt = (
             circuit.part_load_ratio * full_flow_heat_up_to_maximal_outlet_in_watt
+        )
+        heat_up_to_maximal_outlet_in_watt = max(
+            heat_up_to_maximal_outlet_in_watt,
+            self.compressor_heat_behind_a_buffer_in_watt(
+                circuit,
+                heat_without_raise_in_watt=requested_heat_without_raise_in_watt,
+                compressor_maximal_outlet_temperature_in_celsius=compressor_maximal_outlet_temperature_in_celsius,
+            ),
+        )
+        full_flow_heat_up_to_maximal_outlet_in_watt = max(
+            full_flow_heat_up_to_maximal_outlet_in_watt,
+            self.compressor_heat_behind_a_buffer_in_watt(
+                circuit,
+                heat_without_raise_in_watt=requested_heat_without_raise_in_watt / circuit.part_load_ratio,
+                compressor_maximal_outlet_temperature_in_celsius=compressor_maximal_outlet_temperature_in_celsius,
+            ),
         )
         compressor_maximal_heat_in_watt = max(min(compressor_thermal_capacity_in_watt, heat_up_to_maximal_outlet_in_watt), 0.0)
         compressor_heat_in_watt = min(requested_heat_in_watt, compressor_maximal_heat_in_watt)

@@ -115,6 +115,8 @@ class AdapterContractScan:
         # The lowest power of a common split unit of 3.5 kW, as a share of that size. The extractor does not read it, but the
         # sweep resolves the whole configuration.
         "AirConditionerConfig.minimum_power_share": 0.37,
+        # The highest supply of a propane heat pump. The extractor does not read it.
+        "MoreAdvancedHeatPumpHPLibConfig.maximal_space_heating_supply_temperature_in_celsius": 75.0,
         "AirConditionerConfig.cooling_efficiency_ratio_at_minimum_power": 1.37,
         "AirConditionerConfig.heating_efficiency_ratio_at_minimum_power": 1.11,
         # The vessel the apartment law gives the single apartment of a single-family house.

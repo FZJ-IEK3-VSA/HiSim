@@ -63,6 +63,7 @@ class MeteredHouse:
         heat_pump_config.minimum_thermal_output_power_in_watt = 1800.0
         heat_pump_config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
         heat_pump_config.heating_reference_temperature_in_celsius = -7.0
+        heat_pump_config.maximal_space_heating_supply_temperature_in_celsius = 75.0
         heat_pump_config.with_domestic_hot_water_preparation = with_domestic_hot_water_preparation
         self.heat_pump = MoreAdvancedHeatPumpHPLib(
             my_simulation_parameters=parameters, config=heat_pump_config

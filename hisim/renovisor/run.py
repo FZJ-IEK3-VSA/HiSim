@@ -39,6 +39,7 @@ import yaml
 from hisim import log
 from hisim.calculation_progress import Phase, ProgressCallback, ProgressWriter
 from hisim.calculation_scope import CalculationScope
+from hisim.economics.exports import ExportFileNames
 from hisim.economics.tariffs import DatabaseTariffResolver
 from hisim.energy_system.executor import simulate_energy_system
 from hisim.renovisor import TRANSLATOR_VERSION
@@ -212,22 +213,23 @@ class LifecycleCostsMissingError(RuntimeError):
 class LifecycleCosts:
     """What a finished simulation must have written for the payload to carry its money."""
 
-    #: The engine's primary export, in the run's result directory.
-    FILE_NAME: ClassVar[str] = "lifecycle_costs.json"
+    #: The engine's two files that only together are an evaluation somebody can read back, in the run's result directory.
+    FILE_NAMES: ClassVar[Tuple[str, ...]] = (ExportFileNames.LIFECYCLE_COSTS_FILE_NAME, ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME)
 
     @classmethod
     def require(cls, results_directory: Path) -> None:
-        """Refuse a run whose result directory holds no lifecycle cost export.
+        """Refuse a run whose result directory does not hold the lifecycle costs and the cash flows behind them.
 
         Args:
             results_directory: The simulation's own result directory.
 
         Raises:
-            LifecycleCostsMissingError: When ``lifecycle_costs.json`` is not there.
+            LifecycleCostsMissingError: When ``lifecycle_costs.json`` or ``cash_flow_timeline.csv`` is not there.
         """
-        if not (results_directory / cls.FILE_NAME).is_file():
+        missing = [name for name in cls.FILE_NAMES if not (results_directory / name).is_file()]
+        if missing:
             raise LifecycleCostsMissingError(
-                f"the lifecycle cost engine wrote no {cls.FILE_NAME}, so the calculation has no "
+                f"the lifecycle cost engine wrote no {' and no '.join(missing)}, so the calculation has no "
                 "costs and no lifecycle emissions; the simulation log in results/ names the cause"
             )
 

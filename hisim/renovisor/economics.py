@@ -49,8 +49,7 @@ from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart, EconomicContext
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
-from hisim.economics.evaluator import SubjectCostFacts
-from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin, SubjectCostFacts
 from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, MainSubjectRuleKind, StageCatalogue, StageDevice, StageDevices
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyContext
 from hisim.loadtypes import ComponentType, Units

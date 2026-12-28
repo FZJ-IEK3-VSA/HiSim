@@ -10,7 +10,7 @@ import pytest
 from hisim import loadtypes as lt, log, utils
 from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController, AirConditionerControllerConfig
 from hisim.components.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve, TypicalSplitUnits
-from hisim.config import AUTO, ComponentID, SizingContext
+from hisim.config import AUTO, ComponentID, SizingContext, concrete
 from hisim.economics.adapter import FactsExtractors
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
@@ -133,7 +133,7 @@ def test_a_generic_unit_has_the_usual_values_of_its_size(position: int, size_in_
     assert full[AirConditioner.ElectricalPowerConsumption] == pytest.approx(size_in_watt / efficiency)
     assert smallest[AirConditioner.ElectricalPowerConsumption] == pytest.approx(size_in_watt * share / (efficiency * ratio))
 
-    assert [len(config.cooling_points), len(config.heating_points)] == [1, int(can_heat)]
+    assert [len(concrete(config.cooling_points)), len(concrete(config.heating_points))] == [1, int(can_heat)]
     share = TypicalSplitUnits.MINIMUM_HEATING_POWER_SHARE[position].median
     assert full[AirConditioner.MinimumHeatingPowerShare] == (share if can_heat else 0.0)
     if can_heat:
@@ -150,6 +150,57 @@ def test_a_generic_unit_has_the_usual_values_of_its_size(position: int, size_in_
 def test_the_default_is_the_generic_unit_of_3500_watt() -> None:
     """It cools and heats."""
     assert AirConditionerConfig.preset_generic_split("AirConditioner") == AirConditionerConfig.for_generic_split("AirConditioner", 3500.0, can_heat=True)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("heating_load_in_watt", [1500.0, 3800.0, 7727.0, 15000.0])
+def test_a_unit_that_heats_a_house_alone_delivers_the_heating_load_on_the_coldest_day(heating_load_in_watt: float) -> None:
+    """The simulated unit gives the heating load at the design outdoor temperature, and everything else is usual for its size.
+
+    Catches a unit whose cooling power is the heating load, and one that takes the efficiencies of another size.
+    """
+    preset = AirConditionerConfig.preset_generic_split_for_the_heating_load("AirConditioner")
+    config = preset.resolve(SizingContext(heating_load_in_watt=heating_load_in_watt, heating_reference_temperature_in_celsius=-7.0))
+    values = Units.step(config, TemperatureOutside=-7.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=1.0)
+    assert values[AirConditioner.HeatDeliveredInWatt] == pytest.approx(heating_load_in_watt)
+    assert config.nominal_cooling_power_in_watt < heating_load_in_watt
+    same_size = AirConditionerConfig.for_generic_split("AirConditioner", config.nominal_cooling_power_in_watt, can_heat=True)
+    assert config == same_size.resolve(SizingContext())
+
+
+@pytest.mark.base
+def test_a_unit_with_less_heat_in_frost_is_larger(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With 60 % of its power at -7 °C the unit is sized by that, not by its heating at 7 °C.
+
+    Catches a law that reads the data sheet's 7 °C instead of the curve the simulation follows.
+    """
+    generic = AirConditionerConfig.for_generic_split
+
+    def weaker_in_frost(name: str, nominal_cooling_power_in_watt: float, can_heat: bool) -> AirConditionerConfig:
+        """Return the generic unit with a second heating point."""
+        config = generic(name, nominal_cooling_power_in_watt, can_heat)
+        (point,) = config.heating_points
+        frost = dataclasses.replace(point, outdoor_temperature_in_celsius=-7.0, capacity_in_watt=0.6 * point.capacity_in_watt, efficiency=2.0)
+        return dataclasses.replace(config, heating_points=[frost, point])
+
+    monkeypatch.setattr(AirConditionerConfig, "for_generic_split", weaker_in_frost)
+    unit = AirConditionerConfig.generic_split_for_heating_load(heating_load_in_watt=6000.0, design_outdoor_temperature_in_celsius=-7.0)
+    assert [point.capacity_in_watt for point in concrete(unit.heating_points)] == pytest.approx([6000.0, 10000.0])
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("heating_load_in_watt", [0.0, -1.0, float("nan"), float("inf")])
+def test_a_house_without_a_heating_load_gets_no_unit(heating_load_in_watt: float) -> None:
+    """The size of a unit for no heat has no meaning, so it is refused by name."""
+    with pytest.raises(ValueError, match="finite heating load above 0 W"):
+        AirConditionerConfig.generic_split_for_heating_load(heating_load_in_watt=heating_load_in_watt, design_outdoor_temperature_in_celsius=-7.0)
+
+
+@pytest.mark.base
+def test_the_heating_of_a_stated_size_can_be_left_open() -> None:
+    """A unit that states only its cooling heats as is usual for its size, and needs nothing of the house for it."""
+    generic = AirConditionerConfig.for_generic_split("AirConditioner", 5000.0, can_heat=True)
+    assert dataclasses.replace(generic, heating_points=AUTO).resolve(SizingContext()) == generic.resolve(SizingContext())
 
 
 @pytest.mark.base
@@ -296,6 +347,8 @@ def test_a_unit_without_heating_points_cannot_heat() -> None:
         ({"cooling_points": [AirConditionerRatingPoint(35.0, 2000.0, 12.0)]}, "loss-free Carnot cycle"),
         ({"cooling_points": [AirConditionerRatingPoint(35.0, float("nan"), 3.0)]}, "finite and positive"),
         ({"cooling_points": [AirConditionerRatingPoint(35.0, 2000.0, float("inf"))]}, "finite and positive"),
+        ({"cooling_points": AUTO}, "only when it heats the house"),
+        ({"cooling_points": AUTO, "heating_points": [AirConditionerRatingPoint(7.0, 2000.0, 3.0)]}, "only when it heats the house"),
         ({"evaporator_approach_in_kelvin": -1.0}, "evaporator approach"),
         ({"condenser_approach_in_kelvin": float("nan")}, "condenser approach"),
         ({"minimal_refrigerant_lift_in_kelvin": 0.0}, "minimum refrigerant lift"),

@@ -175,7 +175,7 @@ class CoolingUnit:
         step_in_watt = cls.STEP_ABOVE_THE_SIZES_IN_WATT
         above_in_watt = math.ceil(design_load_in_watt / step_in_watt) * step_in_watt
         power_in_watt = next((size for size in cls.SIZES_IN_WATT if size >= design_load_in_watt), min(above_in_watt, cls.LARGEST_SIMULATED_IN_WATT))
-        (generic,) = cls._generic(power_in_watt).cooling_points
+        (generic,) = concrete(cls._generic(power_in_watt).cooling_points)
         point = {
             cls.OUTDOOR_TEMPERATURE: generic.outdoor_temperature_in_celsius,
             cls.CAPACITY: power_in_watt,

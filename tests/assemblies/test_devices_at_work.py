@@ -53,6 +53,7 @@ class OneDay:
         directory: Path,
         parameters_by_import: Optional[Mapping[str, Mapping[str, Any]]] = None,
         *,
+        assembly_by_import: Optional[Mapping[str, str]] = None,
         predefined_profile: bool = False,
         post_processing_options: Sequence[str] = (),
     ) -> None:
@@ -63,6 +64,7 @@ class OneDay:
             day: The day, written as "2021-05-01".
             directory: Where the run writes.
             parameters_by_import: The assembly parameters that differ from the file, by the name of the import.
+            assembly_by_import: The assemblies that replace those of the file, by the name of the import.
             predefined_profile: When True, switch the household occupancy to the bundled predefined profile so the run
                 needs no LoadProfileGenerator service or cache.
             post_processing_options: Post-processing option names to pass to the simulation parameters.
@@ -70,6 +72,8 @@ class OneDay:
         document: Dict[str, Any] = yaml.safe_load((Real.ENERGY_SYSTEMS / composed_file).read_text(encoding="utf-8"))
         if predefined_profile:
             document["components"]["Household"]["config"]["data_acquisition_mode"] = LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE.name
+        for name, assembly in (assembly_by_import or {}).items():
+            document["imports"][name]["assembly"] = assembly
         for name, assembly_parameters in (parameters_by_import or {}).items():
             document["imports"][name]["parameters"] = {**document["imports"][name].get("parameters", {}), **assembly_parameters}
         house = directory / composed_file
@@ -215,14 +219,15 @@ def test_an_air_conditioner_that_only_runs_at_full_power_draws_more_electricity_
     Catches the smallest power share of the assembly not reaching the unit. The sweep of its contract cannot, since the
     heat drawn from the rooms does not depend on that share.
     """
-    unit = "cooling-AirConditioner"
+    unit = "air_conditioning-AirConditioner"
     drawn, electricity = [], []
     for minimum_power_share in (0.7, 1.0):
         directory = tmp_path / str(minimum_power_share)
         directory.mkdir()
         day = OneDay(
             "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", directory,
-            {"cooling": {"minimum_power_share": minimum_power_share}},
+            {"air_conditioning": {"minimum_power_share": minimum_power_share}},
+            assembly_by_import={"air_conditioning": "cooling/air_conditioner"},
         )
         drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
         electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))
@@ -235,10 +240,25 @@ def test_the_air_conditioner_cools_the_house_on_a_warm_day_in_july(tmp_path: Pat
     """The unit draws 20 kWh of heat from the house, sun on walls and roof included, and holds the room near 25 °C; without it the room gets warmer than 28 °C."""
     day = OneDay("air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", tmp_path)
 
-    unit = "cooling-AirConditioner"
+    unit = "air_conditioning-AirConditioner"
     assert day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt") == pytest.approx(20.2, abs=2.0)
     assert day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption") == pytest.approx(4.0, abs=0.6)
     assert day.series("Building", "TemperatureIndoorAir").max() < 26.5
+
+
+def test_the_air_conditioner_heats_the_house_on_the_coldest_day_of_the_year(tmp_path: Path) -> None:
+    """At -4 °C on average and -6.7 °C in the morning the unit keeps the room at 20 °C.
+
+    Catches a house whose unit only cools, which is at 7 °C at the end of this day, and a unit too small for the house.
+    """
+    day = OneDay("air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-01-03", tmp_path)
+
+    unit = "air_conditioning-AirConditioner"
+    heat_in_kwh = day.energy_in_kilowatt_hour(unit, "HeatDeliveredInWatt")
+    assert heat_in_kwh == pytest.approx(85.0, abs=8.0)
+    assert 2.0 < heat_in_kwh / day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption") < 4.5
+    assert day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt") == 0.0
+    assert day.series("Building", "TemperatureIndoorAir").min() > 19.0
 
 
 def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_in_july(tmp_path: Path) -> None:
@@ -246,14 +266,15 @@ def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_i
 
     The contract of the assembly cannot test this: it sweeps numbers, and the efficiency stands in a list of rating points.
     """
-    unit = "cooling-AirConditioner"
+    unit = "air_conditioning-AirConditioner"
     drawn, electricity = [], []
     for efficiency in (4.0, 8.0):
         directory = tmp_path / str(efficiency)
         directory.mkdir()
         day = OneDay(
             "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", directory,
-            {"cooling": {"cooling_points": [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 2000.0, "efficiency": efficiency}]}},
+            {"air_conditioning": {"cooling_points": [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 2000.0, "efficiency": efficiency}]}},
+            assembly_by_import={"air_conditioning": "cooling/air_conditioner"},
         )
         drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
         electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))

@@ -209,8 +209,8 @@ COMPOSED_TWINS: Mapping[str, ComposedTwin] = MappingProxyType(
             ComposedTwin(
                 "air_conditioner_household_building_sizer",
                 {
-                    "cooling-AirConditioner": "AirConditioner",
-                    "cooling-AirConditionerController": "AirConditionerController",
+                    "air_conditioning-AirConditioner": "AirConditioner",
+                    "air_conditioning-AirConditionerController": "AirConditionerController",
                     "grid-ElectricityMeter": "ElectricityMeter",
                 },
             ),

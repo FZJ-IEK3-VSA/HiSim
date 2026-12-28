@@ -127,7 +127,9 @@ def is_auto(value: Any) -> bool:
 
 
 def encode_sizable(value: Any) -> Any:
-    """Turns the AUTO sentinel into its wire spelling; concrete values pass through."""
+    """Turns the AUTO sentinel into its wire spelling and each record of a list into a mapping; other values pass through."""
+    if isinstance(value, list):
+        return [dataclasses.asdict(item) if dataclasses.is_dataclass(item) and not isinstance(item, type) else item for item in value]
     return AutoSize.WIRE_SPELLING if value is AUTO else value
 
 
@@ -213,9 +215,13 @@ def _sizable_decoder(value_type: Optional[type], field_label: Optional[str] = No
     never be read back), or a member whose value is another member's name (the name lookup
     comes first, so the value would decode to the other member).
 
+    A field that holds a list of records declares the dataclass of one record as its ``value_type``: each mapping of a written list
+    becomes a record, so ``[{"outdoor_temperature_in_celsius": 7.0, "capacity_in_watt": 4000.0, "efficiency": 4.1}]`` arrives as a list
+    with one ``AirConditionerRatingPoint``.
+
     Args:
-        value_type: The concrete type the wire value is coerced into, or ``None`` for a field
-            whose wire value already is the Python value (plain numbers pass through untouched).
+        value_type: The concrete type the wire value, or each item of a written list of records, is coerced into, or ``None`` for a
+            field whose wire value already is the Python value (plain numbers pass through untouched).
         field_label: How a refusal names the field, ``"<ConfigClass>.<field>"``. ``sized_field``
             cannot know the name of the field it declares, so the class-creation step that
             completes the enum codecs passes it; without it a refusal says "this field".
@@ -241,6 +247,8 @@ def _sizable_decoder(value_type: Optional[type], field_label: Optional[str] = No
             return AUTO
         if value_type is None or raw is None or isinstance(raw, value_type):
             return raw
+        if isinstance(raw, list) and dataclasses.is_dataclass(value_type):
+            return [item if isinstance(item, value_type) else value_type(**item) for item in raw]
         if enum_type is None:
             return value_type(raw)
         member = enum_type.__members__.get(raw) if isinstance(raw, str) else None
@@ -301,10 +309,12 @@ def sized_field(
     Args:
         rule: The sizing law — an expression over ``Size.*`` and ``Self(...)`` terms, a
             plain function of the context, or a constant.
-        default: The field default; :data:`AUTO` unless a concrete nominal is wanted.
+        default: The field default; :data:`AUTO` unless a concrete nominal is wanted. A list is
+            given as ``default_factory`` instead, which then replaces this default.
         value_type: The concrete type of the field where the wire form needs coercion —
             required for enum-typed sizable fields, since the injected decoder replaces
-            the library's own enum handling. Plain numeric fields omit it.
+            the library's own enum handling, and for a field that holds a list of records,
+            whose dataclass it then names. Plain numeric fields omit it.
         reads: The context facts a function law reads, mandatory for callables.
         fields: The sibling fields of the same config a function law reads; declaring
             them switches the callable to the two-argument ``fn(ctx, own)`` protocol.
@@ -339,7 +349,9 @@ def sized_field(
     metadata.update(dataclasses_json_config(encoder=encode_sizable, decoder=_sizable_decoder(value_type)))
     # invalid-field-call is a false positive here: this helper returns the field()
     # descriptor for use inside a dataclass body, exactly like dataclasses_json.config.
-    return dataclasses.field(default=default, metadata=metadata, **field_kwargs)  # pylint: disable=invalid-field-call
+    if "default_factory" not in field_kwargs:
+        field_kwargs["default"] = default
+    return dataclasses.field(metadata=metadata, **field_kwargs)  # pylint: disable=invalid-field-call
 
 
 def declared_field_unit(config_class: type, field_name: str) -> Any:

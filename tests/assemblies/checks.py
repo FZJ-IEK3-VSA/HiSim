@@ -59,7 +59,9 @@ import pandas as pd
 
 from hisim import loadtypes as lt
 from hisim.component import Component, ComponentInput
+from hisim.components.air_conditioner import AirConditioner
 from hisim.components.building.building import Building
+from hisim.components.building.device_channels import DeviceHeatChannels
 from hisim.energy_system.assemblies.describe import band
 from hisim.energy_system.assemblies.model import BoundsDeclaration, ExpectDeclaration, MonotoneDeclaration, MonotoneDirection, TestContract
 from hisim.postprocessing.kpi_computation.tolerances import REL_TOL
@@ -502,8 +504,8 @@ class HeatDelivery:
     all day while the room air falls from 20.7 to 8.9 °C (hisim-fob3). Because the input is optional, nothing else
     refuses that system.
 
-    A building is *heated* when its input of received heat, which a device that only cools does not feed, is connected
-    or served. At the defaults (the members sized for the
+    A building is *heated* when its input of received heat is connected or served, or when an air conditioner that can heat
+    gives its heat to the room air. At the defaults (the members sized for the
     house) its room air averaged over the day lies within :attr:`TOLERANCE_IN_KELVIN` of its set heating
     temperature. The day's mean, not every step: a boiler that charges the hot-water cylinder with priority lets the
     room air dip about 2 K for one step, which is the system's behaviour, not lost heat; a house without the heat
@@ -573,14 +575,16 @@ class HeatDelivery:
 
     @classmethod
     def heated_buildings(cls, components: Mapping[str, Component]) -> List[str]:
-        """The runtime names of the buildings a component of the system heats; one that only has an air conditioner is not."""
+        """The runtime names of the buildings a component of the system heats; one whose only device just cools is not."""
         by_class = cls.by_class(components)
         heated: List[str] = []
         for name, component in components.items():
             if not isinstance(component, Building):
                 continue
             item = component.heat_received_channel
-            if item.src_object_name is not None or cls.sources(name, component, item, by_class):
+            units = [components.get(source.src_object_name or "") for source in component.get_channel_inputs(DeviceHeatChannels.HEATING)]
+            has_heating_unit = any(isinstance(unit, AirConditioner) and unit.config.heating_points for unit in units)
+            if has_heating_unit or item.src_object_name is not None or cls.sources(name, component, item, by_class):
                 heated.append(name)
         return heated
 

@@ -33,8 +33,6 @@ class WeekRun:
     #: The step length every other one is compared with, in s.
     REFERENCE_SECONDS: ClassVar[int] = 60
     LONG_STEPS_IN_SECONDS: ClassVar[tuple[int, ...]] = (900, 3600)
-    #: A 3.5 kW unit, whose smallest power is 37 % of it; the house in Aachen has one of 2 kW otherwise.
-    COOLING_POINT: ClassVar[Dict[str, float]] = {"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 3500.0, "efficiency": 3.27}
     WEEKS: ClassVar[Dict[str, Week]] = {
         "cooling in Seville": Week(
             "air_conditioned_house.energy_system.yaml", "2021-07-05", "2021-07-12", AirConditioner.HeatDrawnForCoolingInWatt
@@ -45,6 +43,9 @@ class WeekRun:
         "cooling in Aachen": Week(
             "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-08-02", "2021-08-09",
             AirConditioner.HeatDrawnForCoolingInWatt,
+        ),
+        "heating in Aachen": Week(
+            "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-01-04", "2021-01-11", AirConditioner.HeatDeliveredInWatt
         ),
     }
 
@@ -60,8 +61,6 @@ class WeekRun:
         model = yaml.safe_load((cls.ROOT / "energy_systems" / week.file_name).read_text(encoding="utf-8"))
         # the profile that lies in the repository, so that no load profile has to be calculated
         model["components"]["Household"].setdefault("config", {})["data_acquisition_mode"] = "USE_PREDEFINED_PROFILE"
-        if "cooling" in model.get("imports", {}):
-            model["imports"]["cooling"]["parameters"] = {"cooling_points": [dict(cls.COOLING_POINT)]}
         work.mkdir()
         energy_system = work / week.file_name
         energy_system.write_text(yaml.safe_dump(model, sort_keys=False), encoding="utf-8")

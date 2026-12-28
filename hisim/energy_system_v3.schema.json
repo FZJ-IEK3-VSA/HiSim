@@ -523,7 +523,8 @@
             "properties": {
               "preset": {
                 "enum": [
-                  "generic_split"
+                  "generic_split",
+                  "generic_split_for_the_heating_load"
                 ]
               },
               "constructor": {
@@ -576,30 +577,37 @@
                 "additionalProperties": false,
                 "properties": {
                   "cooling_points": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "outdoor_temperature_in_celsius": {
-                          "type": "number"
-                        },
-                        "capacity_in_watt": {
-                          "type": "number"
-                        },
-                        "efficiency": {
-                          "type": "number"
-                        },
-                        "power_share": {
-                          "type": "number"
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "outdoor_temperature_in_celsius": {
+                              "type": "number"
+                            },
+                            "capacity_in_watt": {
+                              "type": "number"
+                            },
+                            "efficiency": {
+                              "type": "number"
+                            },
+                            "power_share": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "outdoor_temperature_in_celsius",
+                            "capacity_in_watt",
+                            "efficiency"
+                          ]
                         }
                       },
-                      "required": [
-                        "outdoor_temperature_in_celsius",
-                        "capacity_in_watt",
-                        "efficiency"
-                      ]
-                    }
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   },
                   "minimum_cooling_power_share": {
                     "anyOf": [
@@ -642,30 +650,37 @@
                     ]
                   },
                   "heating_points": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "outdoor_temperature_in_celsius": {
-                          "type": "number"
-                        },
-                        "capacity_in_watt": {
-                          "type": "number"
-                        },
-                        "efficiency": {
-                          "type": "number"
-                        },
-                        "power_share": {
-                          "type": "number"
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "outdoor_temperature_in_celsius": {
+                              "type": "number"
+                            },
+                            "capacity_in_watt": {
+                              "type": "number"
+                            },
+                            "efficiency": {
+                              "type": "number"
+                            },
+                            "power_share": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "outdoor_temperature_in_celsius",
+                            "capacity_in_watt",
+                            "efficiency"
+                          ]
                         }
                       },
-                      "required": [
-                        "outdoor_temperature_in_celsius",
-                        "capacity_in_watt",
-                        "efficiency"
-                      ]
-                    }
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   },
                   "evaporator_approach_in_kelvin": {
                     "type": "number"
@@ -688,7 +703,10 @@
               "sizing_sources": {
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
-                  "enum": []
+                  "enum": [
+                    "heating_load_in_watt",
+                    "heating_reference_temperature_in_celsius"
+                  ]
                 }
               }
             }

@@ -1,0 +1,73 @@
+# Air conditioner that heats and cools a building alone, one unit for both, with its room-air controller.
+# In the heating season, which the site's heating curve publishes, it holds the heating set point of the site's room thermostat, and
+# outside it the cooling set point. Its size follows from the house: at the design outdoor temperature of the site's weather its
+# greatest heating power is the heating load of the building. Both facts bind their one provider in the file. The Building finds the
+# heat by the tags HEATING_OF_ROOM_AIR and COOLING_OF_ROOM_AIR, which the site's Building observes. There is no water circuit, so the
+# site builds its heating curve with the preset direct_room_heating. It makes no hot water. A unit that only cools, beside a heating
+# assembly or alone, is cooling/air_conditioner. The site's grid connection meters the electricity.
+
+schema_version: 6
+kind: assembly
+name: heating/air_conditioner
+description: >-
+  Air conditioner that heats a building to its heating set point in the heating season and cools it to its cooling set point outside
+  it, large enough for the building's heating load.
+
+parameters:
+  air_conditioner_type:
+    {type: enum, values: [SPLIT, MULTI_SPLIT, VRF], default: SPLIT,
+     description: The kind of unit. It decides the price; every kind is simulated as one unit that heats and cools the whole house.}
+
+components:
+  AirConditioner:
+    class: hisim.components.air_conditioner.AirConditioner
+    preset: generic_split_for_the_heating_load
+    config:
+      air_conditioner_type: {$param: air_conditioner_type}
+    inputs:
+      - AirConditionerController
+      - {$port: building}
+      - {$port: weather}
+  AirConditionerController:
+    class: hisim.components.air_conditioner.AirConditionerController
+    preset: standard
+    inputs:
+      - AirConditioner                                       # its smallest power shares
+      - {$port: building}
+      - {$port: room_thermostat}                             # the heating and the cooling set point
+      - {$port: heating_curve}                               # the heating season
+
+interface:
+  needs:
+    building:
+      {into: [AirConditioner, AirConditionerController], partner: Building}
+    room_thermostat:
+      {into: [AirConditionerController], partner: RoomThermostat}
+    heating_curve:
+      {into: [AirConditionerController], partner: HeatingCurveController}
+    weather:
+      {into: [AirConditioner], partner: Weather}
+    electricity:
+      {carrier: electricity, outputs: [AirConditioner.ElectricalPowerConsumption]}
+
+tests:
+  # The run is 1 January, in the heating season. The cooling of a unit is tested with cooling/air_conditioner.
+  bounds:
+    - {output: AirConditioner.ThermalPowerDelivered, unit: WATT, min: 0, max: 8000}
+    - {output: AirConditioner.ThermalEnergyDelivered, unit: WATT_HOUR, min: 0, max: 2000}
+    - {output: AirConditioner.HeatDeliveredInWatt, unit: WATT, min: 0, max: 8000}
+    - {output: AirConditioner.HeatDrawnForCoolingInWatt, unit: WATT, min: 0, max: 0}
+    - {output: AirConditioner.HeatFromAmbientInWatt, unit: WATT, min: 0, max: 7000}
+    - {output: AirConditioner.HeatToAmbientInWatt, unit: WATT, min: 0, max: 0}
+    - {output: AirConditioner.ElectricalPowerConsumption, unit: WATT, min: 0, max: 4000}
+    - {output: AirConditioner.ElectricalPowerConsumptionForCoolingInWatt, unit: WATT, min: 0, max: 0}
+    - {output: AirConditioner.ElectricalEnergyConsumption, unit: WATT_HOUR, min: 0, max: 1000}
+    - {output: AirConditioner.MinimumCoolingPowerShare, unit: FRACTION, min: 0.1, max: 1}
+    - {output: AirConditioner.MinimumHeatingPowerShare, unit: FRACTION, min: 0.1, max: 1}
+    - {output: AirConditioner.EnergyEfficiencyRatio, unit: ANY, min: 0, max: 15}
+    - {output: AirConditioner.ActualPartLoadRatio, unit: FRACTION, min: 0, max: 1}
+    - {output: AirConditionerController.ModulatingPowerSignal, unit: PERCENT, min: 0, max: 1}
+    - {output: AirConditionerController.RequestedPartLoadRatio, unit: FRACTION, min: 0, max: 1}
+  expect:
+    - {kpi: Electrical energy consumption, member: AirConditioner, min: 15, max: 25}                # 19.8 kWh measured
+    - {kpi: Thermal energy delivered - heating, member: AirConditioner, min: 62, max: 85}          # 73.5 kWh measured

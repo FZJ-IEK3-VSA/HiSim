@@ -36,6 +36,7 @@ from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 import pytest
 
 from hisim.component import Component
+from hisim.components.air_conditioner_rating import AirConditionerRatingPoint
 from hisim.components.heat_distribution_system import HeatDistributionConfig
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
@@ -90,6 +91,9 @@ class AdapterContractScan:
         # Where the array's inverter stands: the technical room of a house with an unheated cellar. The extractor
         # does not read it, but the sweep resolves the whole configuration.
         "PVSystemConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
+        # The points of the generic unit of 6.75 kW, which heats a house with a heating load of 7.7 kW; the extractor prices the size.
+        "AirConditionerConfig.cooling_points": [AirConditionerRatingPoint(35.0, 6750.0, 3.35)],
+        "AirConditionerConfig.heating_points": [AirConditionerRatingPoint(7.0, 7730.0, 3.57)],
         # A concrete pair of battery sizes for the sweep: the extractor reads the capacity as the
         # size it prices; the inverter power it does not read, but the sweep resolves the whole
         # configuration, so both sizable fields need a value.

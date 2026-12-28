@@ -812,7 +812,7 @@ class TestTheRodsSize:
                         calibration=heat_pump.scop_calibration,
                         part_load=PartLoadRating.of_config(config),
                     ),
-                    dict(heat_pump.scop_calibration.factors),
+                    heat_pump.scop_calibration,
                 )
             )
         assert ratings[0] == ratings[1]

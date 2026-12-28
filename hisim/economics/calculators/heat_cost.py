@@ -25,13 +25,12 @@ from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence,
 import numpy as np
 
 from hisim import loadtypes as lt
-from hisim.contracts.carriers import EnergyCarrier
+from hisim.contracts.carriers import EnergyCarrier, PricedCarriers
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.port_energies import PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import heat_flows
-from hisim.economics.database import CostDatabase
 from hisim.economics.heat_flows import HeatFlowRules
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 
@@ -211,26 +210,17 @@ class HeatCosts:
 class HeatCostAttribution:
     """The rules that read the heat shares of a simulated house from its port record."""
 
-    #: The load types of the bought carriers that are no fuel; `CostDatabase.FUEL_LOAD_TYPES` has those of the fuels.
-    LOAD_TYPES_OF_OTHER_CARRIERS: ClassVar[Mapping[EnergyCarrier, lt.LoadTypes]] = MappingProxyType(
-        {
-            EnergyCarrier.ELECTRICITY: lt.LoadTypes.ELECTRICITY,
-            EnergyCarrier.DISTRICT_HEATING: lt.LoadTypes.DISTRICTHEATING,
-        }
-    )
-
     #: The role and carrier of a port at which a component cools: it takes up the heat it removes.
     COOLING_DONE: ClassVar[Tuple[lt.EnergyRole, lt.EnergyBalanceCarrier]] = (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.COOLING)
 
     @classmethod
     def balance_carriers(cls) -> Dict[EnergyCarrier, lt.EnergyBalanceCarrier]:
-        """Return, for every bought carrier, the carrier its consumers declare on their energy ports.
+        """Return, for every bought carrier, the carrier its consumers declare on their energy ports: `PricedCarriers` read backwards.
 
         Example: natural gas and LPG are both burned by the simulated gas boiler, whose port states ``NATURAL_GAS``, so
         both map to it. Only the feed-in is absent, which is sold and not bought.
         """
-        load_types = {**CostDatabase.FUEL_LOAD_TYPES, **cls.LOAD_TYPES_OF_OTHER_CARRIERS}
-        return {carrier: EnergyPort.carrier_of_fuel(load_type) for carrier, load_type in load_types.items()}
+        return {priced: carrier for carrier, purchases in PricedCarriers.BY_BALANCE_CARRIER.items() for priced in purchases}
 
     @staticmethod
     def completeness_problems(port_energies: PortEnergies) -> Tuple[Tuple[str, str], ...]:

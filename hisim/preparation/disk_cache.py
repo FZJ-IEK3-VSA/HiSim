@@ -15,6 +15,7 @@ A request its step does not keep on disk goes straight to the producer.
 import contextlib
 import itertools
 import os
+import pathlib
 import signal
 import stat
 import threading
@@ -58,9 +59,9 @@ class PreparedDiskCache:
     def resolve(cls, step: PreparationStep, requests: Sequence[Any], simulation_parameters: Any) -> List[Any]:
         """Return one answer per request, in their order: read from the disk cache, or computed and saved there.
 
-        Equal requests are looked up and computed once. Everything still missing goes to the step's producer in one
-        call. Example: two processes need the same weather and the cache is empty; the first computes it, the second
-        waits and reads the first one's entry.
+        Equal requests are looked up and computed once. The producer gets the requests its step does not keep on disk in
+        one call, and everything still missing on disk in another. Example: two processes need the same weather and the
+        cache is empty; the first computes it, the second waits and reads the first one's entry.
 
         Args:
             step: the step the requests belong to.
@@ -73,20 +74,24 @@ class PreparedDiskCache:
 
         Raises:
             ValueError: if the producer gives more or fewer answers than it got requests.
+            OSError: if an entry cannot be read, locked or written, for example in a full cache directory.
+            SystemExit: if the run is told to end (:meth:`leaving_on_termination`).
+
+        Whatever else the producer, ``read_entry`` or ``write_entry`` raises is passed on as it is.
         """
         keys = [step.cache_key_of(request) for request in requests]
         request_of = dict(zip(keys, requests, strict=True))
         on_disk = {key: request for key, request in request_of.items() if step.keeps_on_disk(request)}
-        answers: Dict[CacheKey, Any] = dict(
-            cls._produced(step, {key: request for key, request in request_of.items() if key not in on_disk}, simulation_parameters)
-        )
-        if on_disk:
-            locations = simulation_parameters.cache_locations()
-            missing = cls._read_hits(step, on_disk, locations, answers)
-            if missing:
-                with cls.exclusive_access_to(missing.values()):
-                    missing = cls._read_hits(step, {key: on_disk[key] for key in missing}, locations, answers)
-                    cls._compute_and_save(step, {key: on_disk[key] for key in missing}, missing, simulation_parameters, answers)
+        off_disk = {key: request for key, request in request_of.items() if key not in on_disk}
+        with cls.leaving_on_termination():
+            answers: Dict[CacheKey, Any] = dict(cls._produced(step, off_disk, simulation_parameters))
+            if on_disk:
+                locations = simulation_parameters.cache_locations()
+                missing = cls._read_hits(step, on_disk, locations, answers)
+                if missing:
+                    with cls.exclusive_access_to(missing.values()):
+                        missing = cls._read_hits(step, {key: on_disk[key] for key in missing}, locations, answers)
+                        cls._compute_and_save(step, {key: on_disk[key] for key in missing}, missing, simulation_parameters, answers)
         return [answers[key] for key in keys]
 
     @classmethod
@@ -117,7 +122,7 @@ class PreparedDiskCache:
         """Have the producer compute the requests and save each result as soon as it is there; a failed request is not saved."""
         assert step.write_entry is not None
         # Closed here and not left to the garbage collector: a held exception would keep the producer's directories.
-        with cls.leaving_on_termination(), contextlib.closing(cls._produced(step, requests, simulation_parameters)) as produced:
+        with contextlib.closing(cls._produced(step, requests, simulation_parameters)) as produced:
             for key, answer in produced:
                 if not isinstance(answer, FailedRequest):
                     with entries[key].writing() as temporary_path:
@@ -156,42 +161,63 @@ class PreparedDiskCache:
     def exclusive_access_to(cls, entries: Collection[CacheEntry]) -> Iterator[None]:
         """Hold the locks of the missing entries, so that no other process computes one of them during the block.
 
-        Each entry has a lock file of its own, ``<cache>/locks/<kind>_<digest>.lock``, so entries no two processes share
-        are computed side by side. Every process takes its locks in the order of the file names: without one order, a
-        process holding A and waiting for B and one holding B and waiting for A would wait for ever. A batch keeps one
-        file open per missing entry until it is done, 50 for 50 households; a process may usually open 1024.
+        Each entry has a lock file of its own, ``<cache>/locks/<kind>_<digest>.lock``, so two batches without a common
+        entry are computed side by side. A batch keeps all its locks until it is done, because its producer gets it in one
+        call (the LoadProfileGenerator's households are submitted together): another batch that shares one entry with it
+        waits for all of it. Every process takes its locks in the order of the file names: without one order, a process
+        holding A and waiting for B and one holding B and waiting for A would wait for ever. A batch keeps one file open
+        per missing entry, 50 for 50 households; a process may usually open 1024.
 
         The lock files are empty and are never deleted: a process could lock a file another one has just deleted, while
-        a third locks its successor of the same name, and both would compute. They get the cache directory's own
-        permissions, so whoever may write entries there may also lock them. The CI cache does not keep them. On Windows
-        nothing is locked (:meth:`hisim.preparation.file_locks.FileLocks.held`): two processes may then compute one entry
-        twice, and both write the same one.
+        a third locks its successor of the same name, and both would compute. They get the cache directory's group and
+        permissions, less the right to execute, so whoever may write entries there may also lock them. A process that dies
+        between making a lock file and sharing it, a few microseconds, leaves one other users cannot open: their runs fail
+        with an error naming the file, until its user locks the entry again or somebody deletes the file. The CI cache does
+        not keep lock files. On Windows none are made and nothing is locked
+        (:meth:`hisim.preparation.file_locks.FileLocks.are_available`): two processes may then compute one entry twice, and
+        both write the same one.
 
         Args:
-            entries: the entries to lock, each stated once and all in the same cache directory, as misses are.
+            entries: the entries to lock, at least one, each stated once and all in the same cache directory, as misses are.
+
+        Raises:
+            ValueError: if the entries do not lie in one directory, or one is stated twice.
+            OSError: if a lock file cannot be made, opened or locked.
         """
-        [cache_directory] = {os.path.dirname(entry.path) for entry in entries}
+        cache_directories = {os.path.dirname(entry.path) for entry in entries}
+        if len(cache_directories) != 1:
+            raise ValueError(f"The entries to lock must lie in one cache directory, not in {sorted(cache_directories)}.")
+        [cache_directory] = cache_directories
         directory = os.path.join(cache_directory, cls.LOCK_DIRECTORY)
-        os.makedirs(directory, exist_ok=True)
-        cls._share(directory, cache_directory)
-        paths = [os.path.join(directory, f"{os.path.splitext(os.path.basename(entry.path))[0]}.lock") for entry in entries]
-        for path in paths:
-            with open(path, "a", encoding="utf-8"):
-                pass
-            cls._share(path, cache_directory)
-        with FileLocks.held(sorted(paths), os.O_RDWR):
+        paths = sorted(os.path.join(directory, f"{pathlib.Path(entry.path).stem}.lock") for entry in entries)
+        if FileLocks.are_available():
+            shared = os.stat(cache_directory)
+            permissions = stat.S_IMODE(shared.st_mode)
+            os.makedirs(directory, exist_ok=True)
+            cls._share(directory, permissions, shared.st_gid)
+            for path in paths:
+                with open(path, "a", encoding="utf-8"):
+                    pass
+                cls._share(path, permissions & 0o666, shared.st_gid)
+        with FileLocks.held(paths, os.O_RDWR):
             yield
 
     @staticmethod
-    def _share(path: str, cache_directory: str) -> None:
-        """Give a directory or a lock file the permissions of the cache directory, a file without the right to execute.
+    def _share(path: str, permissions: int, group: int) -> None:
+        """Give the lock directory or a lock file of this user the group and permissions of the cache directory.
 
         Example: in a cache directory a group may write to, its other members can lock the entry too. What another user
-        made is left alone; that user gave it these permissions.
+        made is left alone, a link as well: that user gave it these permissions. A file system that refuses them is a
+        warning and no error, because this process can lock all the same.
         """
-        permissions = stat.S_IMODE(os.stat(cache_directory).st_mode)
-        with contextlib.suppress(PermissionError):
-            os.chmod(path, permissions if os.path.isdir(path) else permissions & 0o666)
+        if os.lstat(path).st_uid != os.geteuid():
+            return
+        with contextlib.suppress(PermissionError):  # only a member of the group may hand a file to it
+            os.chown(path, -1, group)
+        try:
+            os.chmod(path, permissions)
+        except PermissionError as error:
+            log.warning(f"Other users of the cache may be unable to lock its entries: {error}")
 
     @staticmethod
     @contextlib.contextmanager

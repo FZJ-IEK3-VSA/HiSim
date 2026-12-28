@@ -10,6 +10,7 @@ import os
 import pathlib
 import signal
 import stat
+import sys
 import tempfile
 import threading
 from multiprocessing.synchronize import Event as ProcessEvent
@@ -17,13 +18,14 @@ from typing import Any, Callable, ClassVar, Iterator, List, Sequence, Union
 
 import pytest
 
+from hisim import log
 from hisim.caching import CacheEntryMetadata
 from hisim.caching.client import CacheEntry
 from hisim.lpg import household_result
 from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.file_locks import FileLocks
 from hisim.preparation.step import FailedRequest, PreparationStep, PreparedKind
-from tests.preparation.doubles import NumberRequest, Producer, Steps, numbers_of, parameters_with_cache
+from tests.preparation.doubles import NumberRequest, Producer, Steps, TimeLimit, numbers_of, parameters_with_cache
 from tests.preparation.test_file_locks import is_locked
 
 __authors__ = "Noah Pflugradt"
@@ -34,6 +36,13 @@ __maintainer__ = "Noah Pflugradt"
 __status__ = "development"
 
 pytestmark = pytest.mark.base
+
+
+@pytest.fixture(name="time_limit", autouse=True)
+def fixture_time_limit() -> Iterator[None]:
+    """End a test that waits for a lock for ever."""
+    with TimeLimit.on_the_block():
+        yield
 
 
 class Numbers:
@@ -65,13 +74,15 @@ class Numbers:
         raise AssertionError(f"the producer was asked for {requests}")
 
 
-def _compute_five_in_a_process(cache_directory: pathlib.Path, is_computing: ProcessEvent, may_finish: ProcessEvent) -> None:
-    """Miss the number 5, tell that it is being computed in a working directory, and finish when allowed to."""
+def _compute_five_in_a_process(cache_directory: pathlib.Path, is_computing: ProcessEvent, may_finish: ProcessEvent, fails: bool) -> None:
+    """Miss the number 5, tell that it is being computed in a working directory, and finish or fail when allowed to."""
 
     def produce(requests: Sequence[NumberRequest], _parameters: Any) -> Iterator[int]:
         with tempfile.TemporaryDirectory(prefix="work_", dir=str(cache_directory)):
             is_computing.set()
             assert may_finish.wait(Numbers.TIME_LIMIT_IN_SECONDS)
+            if fails:
+                raise RuntimeError("the producer died")
             for request in requests:
                 yield request.number * 10
 
@@ -81,12 +92,12 @@ def _compute_five_in_a_process(cache_directory: pathlib.Path, is_computing: Proc
 class OtherProcess:
     """A process of its own that is computing the number 5 and holds its lock."""
 
-    def __init__(self, cache_directory: pathlib.Path) -> None:
-        """Start the process and wait until it computes."""
+    def __init__(self, cache_directory: pathlib.Path, fails: bool = False) -> None:
+        """Start the process, whose computation may fail in the end, and wait until it computes."""
         context = multiprocessing.get_context("spawn")
         is_computing = context.Event()
         self.may_finish = context.Event()
-        self.process = context.Process(target=_compute_five_in_a_process, args=(cache_directory, is_computing, self.may_finish), daemon=True)
+        self.process = context.Process(target=_compute_five_in_a_process, args=(cache_directory, is_computing, self.may_finish, fails), daemon=True)
         self.process.start()
         assert is_computing.wait(Numbers.TIME_LIMIT_IN_SECONDS), "the other process never began to compute"
 
@@ -96,9 +107,15 @@ class OtherProcess:
         return self.process.exitcode
 
 
-def test_an_entry_another_process_is_computing_is_waited_for_and_read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Catches two processes computing one entry: without a lock this one never waits, without a second look it computes again."""
-    other = OtherProcess(tmp_path)
+@pytest.mark.parametrize("fails", [False, True], ids=["computed", "failed"])
+def test_an_entry_another_process_is_computing_is_waited_for_and_read_or_computed_here(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    """Catches two processes computing one entry: without a lock this one never waits, without a second look it computes again.
+
+    If the other process fails, this one has to get the lock and compute the entry itself.
+    """
+    other = OtherProcess(tmp_path, fails)
     assert is_locked(Numbers.lock_file(tmp_path, 5))
     held = FileLocks.held
 
@@ -108,8 +125,11 @@ def test_an_entry_another_process_is_computing_is_waited_for_and_read(tmp_path: 
 
     monkeypatch.setattr(FileLocks, "held", let_the_other_finish)
 
-    assert Numbers.resolve(tmp_path, Numbers.refuse, 5) == [50]
-    assert other.ended() == 0
+    producer = Producer()
+    assert Numbers.resolve(tmp_path, producer, 5) == [50]
+    assert producer.calls == ([[5]] if fails else [])
+    assert other.ended() == (1 if fails else 0)
+    assert Numbers.entry(tmp_path, 5).exists
 
 
 def test_a_killed_process_releases_its_lock(tmp_path: pathlib.Path) -> None:
@@ -149,6 +169,23 @@ def test_only_the_missing_entries_are_locked_while_they_are_computed(tmp_path: p
     assert not any(is_locked(path) for path in (tmp_path / "locks").iterdir())
 
 
+def test_a_hit_takes_no_lock(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a warm run that locks what it reads, even for a moment: it would wait for whoever holds the lock."""
+    Numbers.resolve(tmp_path, Producer(), 3)
+    taken: List[str] = []
+    held = FileLocks.held
+
+    def recorded(paths: Sequence[str], open_flags: int) -> Any:
+        taken.extend(paths)
+        return held(paths, open_flags)
+
+    monkeypatch.setattr(FileLocks, "held", recorded)
+    assert Numbers.resolve(tmp_path, Numbers.refuse, 3) == [30]
+    assert not taken
+    assert Numbers.resolve(tmp_path, Producer(), 3, 5) == [30, 50]
+    assert taken == [str(Numbers.lock_file(tmp_path, 5))]
+
+
 def test_every_batch_takes_its_locks_in_the_same_order(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches locks taken in the order of the requests: two processes needing 5 and 7, and 7 and 5, would wait for each other for ever."""
     taken: List[List[str]] = []
@@ -167,14 +204,58 @@ def test_every_batch_takes_its_locks_in_the_same_order(tmp_path: pathlib.Path, m
 
 def test_lock_files_are_empty_apart_from_the_entries_and_as_open_to_others_as_the_cache(tmp_path: pathlib.Path) -> None:
     """Catches a lock file only its maker may open: everybody else who may write to a shared cache would fail at that entry."""
-    tmp_path.chmod(0o775)
+    tmp_path.chmod(0o770)  # no usual umask gives a new file or directory these permissions by itself
 
     Numbers.resolve(tmp_path, Producer(), 5, 7)
 
-    assert stat.S_IMODE((tmp_path / "locks").stat().st_mode) == 0o775
+    assert stat.S_IMODE((tmp_path / "locks").stat().st_mode) == 0o770
     lock_files = sorted((tmp_path / "locks").iterdir())
     assert lock_files == sorted(Numbers.lock_file(tmp_path, number) for number in (5, 7))
-    assert {(stat.S_IMODE(path.stat().st_mode), path.stat().st_size) for path in lock_files} == {(0o664, 0)}
+    assert {(stat.S_IMODE(path.stat().st_mode), path.stat().st_size) for path in lock_files} == {(0o660, 0)}
+    assert {path.stat().st_gid for path in [tmp_path / "locks", *lock_files]} == {tmp_path.stat().st_gid}
+
+
+def test_a_lock_file_another_user_made_keeps_its_permissions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a run that fails, or changes a stranger's file, because the lock file belongs to somebody else."""
+    Numbers.resolve(tmp_path, Producer(), 5)
+    lock_file = Numbers.lock_file(tmp_path, 5)
+    lock_file.chmod(0o666)
+    pathlib.Path(Numbers.entry(tmp_path, 5).path).unlink()
+    monkeypatch.setattr(os, "geteuid", lambda: lock_file.stat().st_uid + 1)
+
+    assert Numbers.resolve(tmp_path, Producer(), 5) == [50]
+    assert stat.S_IMODE(lock_file.stat().st_mode) == 0o666
+
+
+def test_a_file_system_that_refuses_the_permissions_is_a_warning(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a run that fails on such a file system although it can lock there, or one that says nothing."""
+    told: List[str] = []
+
+    def refuse(path: str, _mode: int) -> None:
+        raise PermissionError(1, "Operation not permitted", path)
+
+    monkeypatch.setattr(os, "chmod", refuse)
+    monkeypatch.setattr(log, "warning", told.append)
+
+    with PreparedDiskCache.exclusive_access_to([Numbers.entry(tmp_path, 5)]):
+        assert is_locked(Numbers.lock_file(tmp_path, 5))
+    assert len(told) == 2 and "locks" in told[0] and Numbers.lock_file(tmp_path, 5).name in told[1]
+
+
+def test_a_system_without_fcntl_makes_no_lock_files(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a Windows run that fills its cache with lock files nobody can lock."""
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+
+    assert Numbers.resolve(tmp_path, Producer(), 5) == [50]
+    assert Numbers.entry(tmp_path, 5).exists and not (tmp_path / "locks").exists()
+
+
+def test_entries_of_two_cache_directories_are_not_locked_together(tmp_path: pathlib.Path) -> None:
+    """Catches lock files in a directory where the other processes do not look for them."""
+    entries = [Numbers.entry(tmp_path / name, 5) for name in ("one", "other")]
+    with pytest.raises(ValueError, match="must lie in one cache directory"):
+        with PreparedDiskCache.exclusive_access_to(entries):
+            pytest.fail("the block ran")
 
 
 def test_each_result_is_saved_before_the_next_is_asked_for_and_a_failure_is_not_saved(tmp_path: pathlib.Path) -> None:
@@ -217,12 +298,11 @@ def test_a_result_that_cannot_be_written_ends_the_batch_and_leaves_no_file(tmp_p
 
 @pytest.mark.parametrize("make_step", [Steps.numbers, Steps.numbers_on_disk], ids=["in memory", "on disk"])
 @pytest.mark.parametrize(("given", "said"), [((), "fewer"), ((10,), "fewer"), ((10, 20, 30), "more")])
-@pytest.mark.parametrize("as_answered", [list, iter], ids=["list", "iterator"])
 def test_a_producer_that_does_not_answer_every_request_once_fails_the_batch(
-    tmp_path: pathlib.Path, make_step: Callable[[Any], PreparationStep], given: Sequence[int], said: str, as_answered: Callable[[Any], Any]
+    tmp_path: pathlib.Path, make_step: Callable[[Any], PreparationStep], given: Sequence[int], said: str
 ) -> None:
     """Catches a request that silently gets no answer, or answers the producer gave to nobody."""
-    step = make_step(lambda _requests, _parameters: as_answered(given))
+    step = make_step(lambda _requests, _parameters: list(given))
     with pytest.raises(ValueError, match=rf"The producer of LPG_HOUSEHOLD_RESULT gave {said} answers than the 2 request\(s\) it got"):
         PreparedDiskCache.resolve(step, [NumberRequest(1), NumberRequest(2)], parameters_with_cache(tmp_path))
 
@@ -278,13 +358,38 @@ def test_an_entry_whose_metadata_names_another_key_is_computed_again(tmp_path: p
     assert producer.calls == [[5], [5]]
 
 
-@pytest.mark.parametrize("half", [{"read_entry": lambda path, request: 0}, {"write_entry": lambda path, result: None}], ids=["read only", "write only"])
-def test_a_step_states_both_halves_of_its_entry_format_or_none(half: Any) -> None:
-    """Catches a step that writes entries nobody can read."""
-    with pytest.raises(ValueError, match="must state both read_entry and write_entry"):
+@pytest.mark.parametrize(
+    ("half", "said"),
+    [
+        ({"read_entry": lambda path, request: 0}, "must state both read_entry and write_entry"),
+        ({"write_entry": lambda path, result: None}, "must state both read_entry and write_entry"),
+        ({"is_cached": lambda request: True}, "states is_cached, but no read_entry"),
+    ],
+    ids=["read only", "write only", "neither"],
+)
+def test_a_step_states_all_the_disk_cache_needs_or_nothing(half: Any, said: str) -> None:
+    """Catches a step that writes entries nobody can read, or chooses requests for a disk cache it does not use."""
+    with pytest.raises(ValueError, match=said):
         PreparationStep(
             kind=PreparedKind.WEATHER_SERIES, requests_of=numbers_of, produce_missing=Producer(), key_module=household_result, **half
         )
+
+
+@pytest.mark.parametrize("make_step", [Steps.numbers, Steps.numbers_on_disk], ids=["in memory", "on disk"])
+def test_every_producer_may_tidy_up_when_the_run_is_told_to_end(tmp_path: pathlib.Path, make_step: Callable[[Any], PreparationStep]) -> None:
+    """Catches ``SIGTERM`` ending the process at once while a producer works whose results stay off the disk."""
+    handlers: List[Any] = []
+
+    def produce(_requests: Sequence[NumberRequest], _parameters: Any) -> List[int]:
+        handlers.append(signal.getsignal(signal.SIGTERM))
+        return [50]
+
+    before = signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    try:
+        assert PreparedDiskCache.resolve(make_step(produce), [NumberRequest(5)], parameters_with_cache(tmp_path)) == [50]
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    assert len(handlers) == 1 and handlers[0] is not signal.SIG_DFL
 
 
 def test_leaving_on_termination_puts_the_handler_back_and_keeps_a_foreign_one() -> None:

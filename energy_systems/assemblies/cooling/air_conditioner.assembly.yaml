@@ -75,6 +75,8 @@ tests:
     - {output: AirConditioner.ActualPartLoadRatio, unit: FRACTION, min: 0, max: 1}
     - {output: AirConditionerController.ModulatingPowerSignal, unit: PERCENT, min: -1, max: 0}
     - {output: AirConditionerController.RequestedPartLoadRatio, unit: FRACTION, min: 0, max: 1}
+    # at rest for the whole day after the 900 s of rest the run starts with
+    - {output: AirConditionerController.SecondsSinceLastChange, unit: SECONDS, min: 900, max: 87300}
   monotone:
     - {parameter: minimum_power_share, kpi: Thermal energy delivered - cooling, member: AirConditioner, direction: constant}
       # the unit draws the heat the room asks for whatever its smallest power: 20.3 kWh at every share. Its electricity

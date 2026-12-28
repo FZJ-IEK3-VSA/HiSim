@@ -189,6 +189,14 @@ class EnergyPort:
         exchange = {lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION}
         return self.carrier == other.carrier and {self.role, other.role} == exchange
 
+    def releases_into_the_heated_zone(self) -> bool:
+        """Whether an output with this port releases heat into the heated zone: ``PRODUCTION`` of ``ROOM_HEAT``, no environment.
+
+        Example: the occupancy's ``EnergyPort(PRODUCTION, ROOM_HEAT)`` does; the same port naming the environment
+        ``HEAT_LOSS_TO_OUTDOORS`` does not, nor does the building's ``EnergyPort(LOSS, ROOM_HEAT)``.
+        """
+        return self.role == lt.EnergyRole.PRODUCTION and self.carrier == lt.EnergyBalanceCarrier.ROOM_HEAT and self.environment is None
+
     @classmethod
     def validate_unit(cls, unit: lt.Units, carrier: lt.EnergyBalanceCarrier) -> None:
         """Refuse a unit a port of ``carrier`` cannot be read in: a power, an energy, or a fuel's mass flow.

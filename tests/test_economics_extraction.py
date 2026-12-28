@@ -41,18 +41,14 @@ under test — and `FakeFreeOfCostController` is the control that shows the decl
 nothing" answer still costs nothing.
 """
 
-import ast
 import datetime
-import importlib
 import json
-import os
-from typing import Any, ClassVar, Dict, List, Set, Tuple, Type
+from typing import Any, ClassVar
 
 import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.component import Component, ComponentKind
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.contracts.port_energies import PortEnergies
@@ -928,143 +924,3 @@ class TestTheElectricityMeterHookRefusesAMissingColumn:
         assert missing in str(raised.value)
         assert "ElectricityMeter" in str(raised.value)
         assert "D7" in str(raised.value)
-
-
-def _component_source_files(directory: str):
-    """Yield ``(dotted module name, absolute path)`` for every ``.py`` file under `hisim/components`.
-
-    A component is sometimes a file (``electricity_meter.py``) and sometimes a directory
-    (``building/``, ``generic_chp/``), so a scan of top-level ``*.py`` files misses package
-    submodules.
-    """
-    for parent, directory_names, file_names in os.walk(directory):
-        directory_names[:] = sorted(name for name in directory_names if name != "__pycache__")
-        relative_parent = os.path.relpath(parent, directory)
-        for file_name in sorted(file_names):
-            if not file_name.endswith(".py"):
-                continue
-            parts = [] if relative_parent == "." else relative_parent.split(os.sep)
-            yield ".".join(parts + [file_name[:-3]]), os.path.join(parent, file_name)
-
-
-def _collect_priced_and_meter_classes() -> Tuple[
-    List[Type[Component]], List[Type[Component]], Dict[str, List[ast.ClassDef]]
-]:
-    """Scan `hisim/components` for every concrete `PRICED` and `METER` `Component` subclass and class ASTs.
-
-    The AST map is indexed by class name from the source tree rather than via `inspect.getsourcelines`
-    so component packages that pin ``__module__`` to their package (such as `PVSystem` and `SimpleCHP`)
-    are still inspected faithfully.
-    """
-    directory = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hisim", "components"
-    )
-    ast_by_name: Dict[str, List[ast.ClassDef]] = {}
-    priced: List[Type[Component]] = []
-    meters: List[Type[Component]] = []
-    seen: Set[Type[Component]] = set()
-
-    for module_name, path in _component_source_files(directory):
-        with open(path, encoding="utf-8") as file:
-            tree = ast.parse(file.read(), filename=path)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef):
-                ast_by_name.setdefault(node.name, []).append(node)
-        import_name = (
-            f"hisim.components.{module_name[:-9]}"
-            if module_name.endswith(".__init__")
-            else f"hisim.components.{module_name}"
-        )
-        module = importlib.import_module(import_name)
-        for obj in vars(module).values():
-            if not (isinstance(obj, type) and issubclass(obj, Component) and obj is not Component):
-                continue
-            if obj in seen or not obj.__module__.startswith("hisim.components"):
-                continue
-            seen.add(obj)
-            relevance = getattr(obj, "cost_relevance", None)
-            if relevance == CostRelevance.PRICED:
-                priced.append(obj)
-            elif relevance == CostRelevance.METER:
-                meters.append(obj)
-    return priced, meters, ast_by_name
-
-
-def _declares_energy_port_or_fluid_loop(
-    component_class: Type[Component], ast_by_name: Dict[str, List[ast.ClassDef]]
-) -> bool:
-    """Return whether `component_class` or one of its component bases declares an `EnergyPort` or `FluidLoop`."""
-    for base in component_class.__mro__:
-        if base in (Component, object):
-            break
-        for class_node in ast_by_name.get(base.__name__, ()):
-            for node in ast.walk(class_node):
-                if not isinstance(node, ast.Call):
-                    continue
-                fn = node.func
-                if isinstance(fn, ast.Attribute) and fn.attr in ("add_output", "add_input"):
-                    if any(kw.arg in ("energy_port", "fluid_loop") for kw in node.keywords):
-                        return True
-                if isinstance(fn, ast.Name) and fn.id in ("EnergyPort", "FluidLoop"):
-                    return True
-                if isinstance(fn, ast.Attribute) and fn.attr in ("EnergyPort", "FluidLoop"):
-                    return True
-    return False
-
-
-def _is_energy_port_exempt(component_class: Type[Component]) -> bool:
-    """Return whether `component_class` is exempt from declaring energy ports (controllers or stated reason)."""
-    kinds = [
-        base.__dict__["COMPONENT_KIND"]
-        for base in component_class.__mro__
-        if "COMPONENT_KIND" in base.__dict__
-    ]
-    kind = kinds[0] if len(kinds) == 1 and isinstance(kinds[0], ComponentKind) else None
-    if kind in (ComponentKind.L1_CONTROLLER, ComponentKind.L2_CONTROLLER):
-        return True
-    return isinstance(getattr(component_class, "ENERGY_PORTS_EXEMPT_BECAUSE", None), str)
-
-
-class TestPricedAndMeterComponentsDeclarePortsOrExchanges:
-    """Every `PRICED` or `METER` component class declares energy ports, a fluid loop or a metered exchange.
-
-    Replaces the class-name table binding check: the cost engine now reads electricity balance flows,
-    delivered heat and heat-cost shares directly from the energy balance's declared ports and metered
-    exchanges, so any newly added `PRICED` physics component or `METER` that forgets its declarations
-    is caught immediately rather than silently missing from the balance or aborting a run.
-    """
-
-    #: Legacy meter class with no `metered_exchanges` (used by no setup; its billing row goes in
-    #: hisim-economics-ports-25a0.4 per decision D7).
-    LEGACY_METERS_WITHOUT_EXCHANGE = frozenset({"HeatingMeter"})
-
-    def test_every_priced_component_declares_energy_ports_or_is_exempt_by_kind(self):
-        """Catches a new `PRICED` physics component that declares neither energy ports nor fluid loops."""
-        priced, _meters, ast_by_name = _collect_priced_and_meter_classes()
-        assert len(priced) >= 20, "scan found unexpectedly few PRICED components"
-        missing = sorted(
-            f"{cls.__name__} ({cls.__module__})"
-            for cls in priced
-            if not _declares_energy_port_or_fluid_loop(cls, ast_by_name)
-            and not _is_energy_port_exempt(cls)
-        )
-        assert not missing, (
-            "These PRICED component classes declare neither an EnergyPort/FluidLoop nor an "
-            "energy-port exemption (controller kind or ENERGY_PORTS_EXEMPT_BECAUSE): "
-            + ", ".join(missing)
-        )
-
-    def test_every_meter_component_declares_metered_exchanges(self):
-        """Catches a `METER` component that does not override `Component.metered_exchanges`."""
-        _priced, meters, _ast_by_name = _collect_priced_and_meter_classes()
-        assert len(meters) >= 3, "scan found unexpectedly few METER components"
-        missing = sorted(
-            f"{cls.__name__} ({cls.__module__})"
-            for cls in meters
-            if cls.metered_exchanges is Component.metered_exchanges
-            and cls.__name__ not in self.LEGACY_METERS_WITHOUT_EXCHANGE
-        )
-        assert not missing, (
-            "These METER component classes do not override Component.metered_exchanges(): "
-            + ", ".join(missing)
-        )

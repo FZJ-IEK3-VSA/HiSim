@@ -6,7 +6,8 @@ The format (``assemblies_spec.md`` §2, lean v1 of §13.1) lets a file import
 needs from an import, §3) and the three binding verbs ``bind:``, ``optional-bind:`` and ``none:``
 (§3.1). Inside an entry's ``inputs`` a placeholder ``{$port: <port>}`` marks where the items a bound
 port lowers to land (dry run gap G3); inside a ``config`` or ``constructor`` block ``{$param: <name>}``
-and ``{$derived: <name>}`` are the value placeholders an assembly member may write.
+and ``{$derived: <name>}`` are the value placeholders an assembly member may write, and ``{$param: <name>}``
+may stand for its ``preset`` too.
 
 The models are the faithful in-memory form of those blocks and are shared by the two files that
 write them: the energy-system file and the assembly file (:mod:`hisim.energy_system.assemblies.model`).
@@ -22,12 +23,15 @@ from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from hisim.energy_system.document import RawDocument
+
 
 class DerivedPlaceholder(str, enum.Enum):
     """The values of an import instance that ``{$derived: <name>}`` can ask for."""
 
     #: The position of the instance in its import, counted from 1 in the order the file writes them; 1 for an import
-    #: without ``instances:``.
+    #: without ``instances:``. Every import counts for itself, so the position tells the instances of one import apart
+    #: and not those of two.
     INSTANCE_INDEX = "instance_index"
 
     #: The instance's key under ``instances:``, or the import's key where it has none.
@@ -81,7 +85,9 @@ class ValuePlaceholder:
 
     @classmethod
     def walk(cls, value: Any, path: Tuple[str, ...] = ()) -> Iterator[ValuePlaceholder]:
-        """Yield every placeholder of a value tree in the order of the document.
+        """Yield every placeholder of a value tree in the order of the document, one before those written inside it.
+
+        A mapping is one placeholder at most: with two ``$`` keys it is a malformed one under the first of them.
 
         Args:
             value: A whole document or a part of it.
@@ -90,15 +96,10 @@ class ValuePlaceholder:
         Yields:
             The placeholders, malformed ones and those written inside a malformed one included.
         """
-        placeholder = cls.read(value, path)
-        if placeholder is not None:
-            yield placeholder
-        if isinstance(value, Mapping):
-            for key, item in value.items():
-                yield from cls.walk(item, path + (str(key),))
-        elif isinstance(value, (list, tuple)):
-            for index, item in enumerate(value):
-                yield from cls.walk(item, path + (str(index),))
+        for inner_path, item in RawDocument.nested(value, path):
+            placeholder = cls.read(item, inner_path)
+            if placeholder is not None:
+                yield placeholder
 
     @classmethod
     def parameters(cls, value: Any) -> Iterator[Tuple[str, Tuple[str, ...]]]:
@@ -117,10 +118,15 @@ class ValuePlaceholder:
 
         Returns:
             The tree with the values in place of the placeholders.
+
+        Raises:
+            ValueError: If a placeholder is malformed or ``values`` has none for it; the check of the file refuses both.
         """
         placeholder = cls.read(value)
         if placeholder is not None:
-            return values[placeholder.key][str(placeholder.name)]
+            if placeholder.name is None or placeholder.name not in values.get(placeholder.key, {}):
+                raise ValueError(f"No value is known for the placeholder {value!r}.")
+            return values[placeholder.key][placeholder.name]
         if isinstance(value, Mapping):
             return {key: cls.substitute(item, values) for key, item in value.items()}
         if isinstance(value, (list, tuple)):

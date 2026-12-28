@@ -8,7 +8,7 @@ from hisim.setup_rules.rule_record import RuleNature, RuleRecord
 
 
 class GateRecords:
-    """Every check of a setup that runs in the CI and not in a run, the last part of ``Inventory.RECORDS``."""
+    """Every check that runs in the CI and not in a run, those of the code itself included, the last part of ``Inventory.RECORDS``."""
 
     RECORDS: ClassVar[Tuple[RuleRecord, ...]] = (
         RuleRecord(

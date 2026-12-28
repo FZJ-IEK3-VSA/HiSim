@@ -207,8 +207,9 @@ def asset_to_json(asset: ExistingAsset) -> dict:
 
     The fields are what the brownfield arithmetic needs: installation year (remaining life, first replacement,
     anyway credit), functionality, carrier, an optional like-for-like replacement price and removal cost,
-    `anyway_share` (the share of the avoided like-for-like replacement credited, "Sowieso" share) and
-    `replaced_by_asset_classes`, which marks it as replaced by the measure. Used for register entries and for the subsidy context's `existing_heating`.
+    `anyway_share` (the share of the avoided like-for-like replacement credited, "Sowieso" share),
+    `replaced_by_asset_classes`, which marks it as replaced by the measure, and the age, service life and number of units it
+    states where they are not derived from the year, the class and one unit. Used for register entries and for the subsidy context's `existing_heating`.
     """
     return {
         "asset_class": asset.asset_class.name,
@@ -226,6 +227,10 @@ def asset_to_json(asset: ExistingAsset) -> dict:
         ),
         "installation_year_request_pointer": asset.installation_year_request_pointer,
         "subject": asset.subject,
+        "stated_age_in_years": asset.stated_age_in_years,
+        "stated_service_life_in_years": asset.stated_service_life_in_years,
+        "lifetime_of_asset_class": asset.lifetime_of_asset_class.name if asset.lifetime_of_asset_class else None,
+        "count": asset.count,
     }
 
 
@@ -259,6 +264,11 @@ def asset_from_json(item: dict) -> ExistingAsset:
         installation_year_request_pointer=item.get("installation_year_request_pointer"),
         # Optional key; older files lack it.
         subject=item.get("subject"),
+        # Optional keys; older files lack them.
+        stated_age_in_years=item.get("stated_age_in_years"),
+        stated_service_life_in_years=item.get("stated_service_life_in_years"),
+        lifetime_of_asset_class=ComponentType[item["lifetime_of_asset_class"]] if item.get("lifetime_of_asset_class") else None,
+        count=item.get("count", 1),
     )
 
 

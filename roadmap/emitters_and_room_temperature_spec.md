@@ -822,7 +822,7 @@ which replaces `for_type`; the exponent stays the type's. The controller resolve
 it onward as two facts beside the four it declares today: `emitter_design_supply_temperature_in_celsius` and
 `emitter_design_return_temperature_in_celsius` (two new `SizingContext` fields and `Size` terms). `HeatingCurveControllerConfig`
 and `HeatDistributionConfig` read them as sized fields and build their `EmitterDesign` from the type's exponent and the
-two temperatures (`EmitterDesign.at(type, supply, return)`), so neither the curve nor the physics learns why the
+two temperatures (`EmitterDesign.at`, which takes the type, the supply and the return by name), so neither the curve nor the physics learns why the
 design point is what it is, and a later override (Q2 of §9) changes the controller alone. The curve's
 `preset_direct_room_heating`, which pins the type for a house without a controller, pins the type's `CONVENTIONAL`
 design point.

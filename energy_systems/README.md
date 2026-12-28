@@ -217,9 +217,9 @@ A house with more than one array — an east and a west roof, or a garage beside
   array, summing their peak power (`Sum(Many(...))`); a
   `sizing_sources: {pv_peak_power_in_watt: [PVSouth.pv_peak_power_in_watt]}` line sizes it to the
   arrays it names instead;
-- each array is a cost subject of its own, priced at its own power, and the lifecycle cost engine
-  carries each array's generation on its annualized energy ports (`component_breakdowns` and
-  `annual_port_energies` in `lifecycle_costs.json`);
+- each array is a cost subject of its own, priced at its own power (`component_breakdowns` in
+  `lifecycle_costs.json`), and its generation per year stands on its energy ports (`annual_port_energies`
+  in the same file);
 - the General KPIs (`PV production`, self-consumption, grid injection) are the building's totals
   over all arrays; an array's own generation is in its result columns `ElectricityOutput` (power, W)
   and `ElectricityEnergyOutput` (energy per step, Wh).

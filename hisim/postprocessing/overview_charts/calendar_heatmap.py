@@ -17,6 +17,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
+from hisim.postprocessing.overview_charts.columns import refuse_not_finite
 from hisim.postprocessing.overview_charts.common import (
     MIN_DAYS_FOR_CALENDAR,
     OverviewChartContext,
@@ -47,10 +48,8 @@ def daily_sums(per_step: pd.Series, steps_per_day: int, source: str) -> pd.Serie
     Raises:
         ValueError: If a value is not finite; the message names the source.
     """
-    values = per_step.to_numpy(dtype=float)
-    if not np.isfinite(values).all():
-        raise ValueError(f"The results have values that are not finite in {source}.")
-    return pd.Series(values.reshape(-1, steps_per_day).sum(axis=1), index=per_step.index[::steps_per_day])
+    refuse_not_finite({source: per_step})
+    return pd.Series(per_step.to_numpy(dtype=float).reshape(-1, steps_per_day).sum(axis=1), index=per_step.index[::steps_per_day])
 
 
 @dataclass(frozen=True)

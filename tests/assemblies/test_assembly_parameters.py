@@ -123,12 +123,12 @@ def test_heat_pump_defaults_suppress_g9_overrides_while_explicit_values_emit() -
     defaults = ParameterSpace(assembly.model).defaults()
     default_sel = select(assembly.model, assembly.label, defaults, "import 'heating'")
     hp_member = default_sel.members["HeatPump"]
-    assert config_overrides("HeatPump", hp_member.entry, default_sel.resolved, "HeatPump") == {
+    assert config_overrides("HeatPump", hp_member.entry, {"$param": default_sel.resolved}, "HeatPump") == {
         "with_domestic_hot_water_preparation": True,
     }
     custom = {**defaults, "flow_temperature_in_celsius": 35.0, "heating_rod_power_in_watt": 0.0}
     custom_sel = select(assembly.model, assembly.label, custom, "import 'heating'")
-    overrides = config_overrides("HeatPump", hp_member.entry, custom_sel.resolved, "HeatPump")
+    overrides = config_overrides("HeatPump", hp_member.entry, {"$param": custom_sel.resolved}, "HeatPump")
     assert overrides == {
         "with_domestic_hot_water_preparation": True,
         "flow_temperature_in_celsius": 35.0,

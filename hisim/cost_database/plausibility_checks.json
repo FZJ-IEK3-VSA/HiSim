@@ -6,7 +6,7 @@
     "NATURAL_GAS": [0.03, 0.30],
     "comment_HEATING_OIL": "was 0.40 - 2.50 EUR/l; / 9.8217 kWh/l (PhysicsConfig OIL: 35.358 GJ/m3) = 0.0407 - 0.2546 EUR/kWh",
     "HEATING_OIL": [0.0407, 0.2546],
-    "comment_DIESEL": "was 0.80 - 3.00 EUR/l; / 9.8 kWh/l (HiSim generic_car diesel heating value; PhysicsConfig has no diesel row) = 0.0816 - 0.3062 EUR/kWh",
+    "comment_DIESEL": "was 0.80 - 3.00 EUR/l; / 9.8 kWh/l (PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER) = 0.0816 - 0.3062 EUR/kWh",
     "DIESEL": [0.0816, 0.3062],
     "comment_PELLETS": "was 150 - 700 EUR/t; / 5000 kWh/t (PhysicsConfig PELLETS: 11.7 GJ/m3 at 650 kg/m3) = 0.030 - 0.140 EUR/kWh",
     "PELLETS": [0.030, 0.140],

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import ClassVar, Optional, Tuple
+from typing import Optional, Tuple
 
 from hisim.setup_rules.rule import RuleStage
 
@@ -39,7 +39,8 @@ class RuleRecord:
     ``rule_id`` is ``<family>.<snake_name>``: for a check that moves, the family is its target module and the
     snake name is its rule's ``NAME`` with underscores (``energy_ports.room_heat_needs_receiver`` for
     ``room-heat-needs-receiver``); a check that stays is filed under ``reader``, ``run``, ``costs``,
-    ``house`` or ``gate``. ``codes`` are the error codes the check carries today, empty where it has none yet.
+    ``house`` or ``gate``, or beside the moved checks of its subject under ``document``, ``sizing`` or ``components``.
+    ``codes`` are the error codes the check carries today, empty where it has none yet.
     ``checks`` says what it checks, ``lives`` where it lives (a path with ``Class.method``; a module of a rules
     package once moved), ``when`` when it runs and ``enforcement`` whether it refuses (``E``), only logs (``L``) or either.
     ``target`` is the module of the rules package it moves to and ``stage`` the stage it runs at there; both are
@@ -57,19 +58,6 @@ class RuleRecord:
     target: Optional[str] = None
     stage: Optional[RuleStage] = None
     note: str = ""
-
-    #: Where a moved check lives: a module of either rules package.
-    PACKAGE_PATHS: ClassVar[Tuple[str, ...]] = ("hisim/setup_rules/", "hisim/energy_system/rules/")
-
-    @property
-    def family(self) -> str:
-        """The part of the id before the dot: the target module of a moved check, or the group of one that stays."""
-        return self.rule_id.partition(".")[0]
-
-    @property
-    def in_package(self) -> bool:
-        """Whether the check already lives in a rules package, as a rule the catalogues collect."""
-        return self.lives.startswith(self.PACKAGE_PATHS)
 
     @property
     def moves(self) -> bool:

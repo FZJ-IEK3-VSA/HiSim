@@ -649,7 +649,7 @@ class SankeySystems:
             ("Meter", "grid export", 4645.0, "electricity", "meter_boundary", "Meter.ElectricityToGridInWatt"),
             ("Meter", "AirConditioner", 2081.0, "electricity", "metered", "AirConditioner.ElectricalPowerConsumption"),
             ("ambient heat source", "AirConditioner", 4731.0, "ambient_heat", "boundary", "AirConditioner.HeatFromAmbientInWatt"),
-            ("AirConditioner", "Building", 5789.0, "space_heating_heat", "transfer", "Building.HeatDeliveredByAirConditionerInWatt"),
+            ("AirConditioner", "Building", 5789.0, "space_heating_heat", "transfer", "Building.HeatDeliveredInWattFromAirConditioner"),
             ("Building", "AirConditioner", 6262.0, "cooling", "transfer", "AirConditioner.HeatDrawnForCoolingInWatt"),
             ("AirConditioner", "outdoors", 7285.0, "ambient_heat", "boundary", "AirConditioner.HeatToAmbientInWatt"),
             ("Meter", "Household", 2974.0, "electricity", "metered", "Household.ElectricalPowerConsumption"),

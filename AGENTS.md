@@ -38,6 +38,7 @@ Where each document belongs -- the root, the binding guidelines in `system_docs/
   PR descriptions in its form.
 - A change that moves simulation results, or renames an output, KPI, config field or the energy-system format, is made as `system_docs/results_and_interfaces.md` says: KPI deltas in the PR description, goldens blessed only through `golden-update.yml`, refactoring commits free of result changes, a heads-up to the RenoVisor side for a renamed public name.
 - Imports between the parts of `hisim/` follow `system_docs/module_graph.md`: a module imports only the groups its group may import (`system_docs/module_graph.yaml`), nothing by string outside a registry; `tests/test_module_graph.py` fails on a new violation and on a stale entry of its baseline.
+- A check of a simulated system is a `SetupRule` subclass in `hisim/setup_rules/`, or in `hisim/energy_system/rules/` for a check of an energy-system file, with a record in the inventory and tests in `tests/rules/`; a kind of setup is exempt only through the rule's own `WAIVED_FOR`, with a reason. Rule 14 in `system_docs/coding_style.md` §2 says how, and which checks stay outside these packages.
 - Tests are written as `system_docs/testing.md` says: one job marker per test, the runtime budget of `base`, a regression test that fails without its fix, explicit configuration over monkeypatching.
 
 ## Pull requests and merging

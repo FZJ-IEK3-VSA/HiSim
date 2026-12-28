@@ -157,6 +157,29 @@ violations are fixed bead by bead, never in one big rewrite.
     the source trees). The helper compiles every file on its own and names every file that fails. Textual import
     insertion matches the complete import line (`^from module import Name$`, per line or with `re.MULTILINE`), never
     a prefix: an import that continues with `, OtherName` on the same line is a different statement.
+14. **System validation rules live in the rules packages.** A check of a simulated system is a `SetupRule` subclass
+    (`hisim/setup_rules/rule.py`), one class per rule, in the module of its family: `hisim/setup_rules/` holds the
+    rules of the components, their connections and the results, `hisim/energy_system/rules/` those of an
+    energy-system file. Only these checks stay outside; `hisim/setup_rules/inventory.py` lists them beside the rules:
+    what the reader and the expansion of groups and imports refuse because the model they build cannot hold the fault;
+    a call of the component API that would leave a broken component; what a component refuses in its own
+    configuration, constructor or physics; the policies of the run (convergence, the write guard), of the KPIs and of
+    the cost engine; and the gates of the CI.
+    - `SetupRule` describes what a rule declares, `RuleDocstring` the four headings of its docstring, which
+      `hisim setup-rules show <code|name>` prints; a malformed rule fails at import. A `CODE` is the family's prefix, a
+      digit, and a digit or capital letter (`EP-06`, `EF-4K`), and is never reused: the code of a removed rule goes
+      into `RuleCodes.RETIRED_CODES`. `check` returns every fault it finds and raises nothing.
+    - Every setup declares its `SetupKind`: an energy-system file with `setup_kind:`, Python code with
+      `Simulator.declare_setup_kind(...)`. A file without a kind is refused when it is read, a simulator without one
+      before its first step. Only `SimulationHooks.unchecked()` switches the simulator's rules off, and this refusal
+      with them.
+    - A rule applies to every kind. An exception stands only in the rule's own `WAIVED_FOR`, a `MappingProxyType` from
+      the kind to the reason, never in an `if` on the kind or in a central list. `hisim setup-rules waivers` prints all.
+    - A new rule gets a record, in `document_records.py` for a rule of an energy-system file, else in
+      `system_records.py`, and tests in `tests/rules/test_<family>.py`: one subject with the fault and one without.
+      `CORE_RULES` and `DOCUMENT_RULES` collect it from its module; only a new family is added there and to
+      `RuleCodes.PREFIX_BY_FAMILY`. CI: `tests/rules/` compares rules, records and catalogues and looks for the rule's
+      class name in the test module of its family; whether the tests cover both subjects is for the review.
 
 ## 3. Design patterns
 

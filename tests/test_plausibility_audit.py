@@ -245,7 +245,7 @@ class CleanHouse:
             facts = replace(facts, investment_cost_override_in_euro=price, override_source="a test")
         inputs = EvaluationInputs(simulation_year=2026, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts(House.HEAT_PUMP, facts)])
         inputs.subsidy_context.building.construction_year = 1980
-        inputs.subsidy_context.building.heated_floor_area_in_m2 = 120.0.0
+        inputs.subsidy_context.building.heated_floor_area_in_m2 = 120.0
         return inputs
 
     @staticmethod

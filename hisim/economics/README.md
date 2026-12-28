@@ -231,8 +231,8 @@ ships, still states both. The two files of one stage must agree, and so must all
 (`stage.country.mismatch`, `stage.price_basis_year.mismatch`). A value in the parameters file is
 only checked against theirs, and a plan whose stages state neither anywhere and whose file states
 neither is refused — never priced as German, and never at a basis year re-derived from the
-simulation year. Naming `price_basis_year` in the file is how a plan over extracts written before
-the key existed is priced.
+simulation year. A stage whose files state no `schema_version` was written by an older HiSim; it is
+refused, and its simulation has to be run again.
 
 `investment_overrides` states the reader's quoted prices (renovisorissues #53, schema version 6):
 `[{"stage": 1, "measure_id": "heating_system", "amount_in_euro": 11800, "source": "installer quote"}]`,
@@ -896,7 +896,10 @@ user-supplied CSV of one year's hourly prices (one €/kWh price per line, from 
 standard time) into `spot_series/` instead. Non-energy
 components (markup, grid fee, taxes/levies) are stored separately so the macroeconomic view
 can strip them. Without an explicit contract, a default flat contract is generated from the
-§3.3 price entries — behaviorally identical to the plain price lookup.
+§3.3 price entries — behaviorally identical to the plain price lookup. `id`, `carrier`, `jurisdiction`
+(`country`, `region`), `valid_from_year`, `supply`, `standing_charge_in_euro_per_year` and `source_ids` are
+required; without a `capacity_charge`, `feed_in` or `controllability_discount` block there is none. An unknown
+key is refused, except a `comment`, which any object of the file may carry.
 
 ### 3.9 `subsidy_catalog/<COUNTRY>.json` + `questions_<COUNTRY>.json`
 
@@ -1000,7 +1003,8 @@ onward is an expert estimate, not statute.
 
 ### 4.3 Engine defaults you might want to change
 
-All on `EconomicParameters` (settable per run, per RenoVisor request, or per scenario axis):
+All on `EconomicParameters` (settable per run, per RenoVisor request, or per scenario axis). Every rate
+is a fraction, 0.03 for 3 %; one of 1 or more is refused:
 `observation_period_in_years` (20), `interest_rate` (0.03), `general_price_escalation_rate`
 (0.02), `investment_price_escalation_rate` (0.02), `co2_price_scenario` ("central"),
 `co2_damage_cost_in_euro_per_ton` (250), `anyway_threshold_years` (2),

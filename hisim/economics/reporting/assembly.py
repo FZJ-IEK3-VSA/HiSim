@@ -433,7 +433,7 @@ def _kpi_section_html(matrix: EvaluationMatrix, context: _ChapterContext) -> str
 def _levelized_heat_cost_caption(matrix: EvaluationMatrix) -> str:
     """Write out the levelized cost of heat as its division, including what the numerator covers.
 
-    The figure divides the perspective's heat-cost NPV alone (`calculators.heat_cost`) by the annual delivered heat.
+    The figure divides the perspective's heat-cost NPV alone (`calculators.heat_cost`) by the annual heat.
     The caption leads with the computed form, equivalent annual heat cost over annual heat demand, and gives the
     discounted-sum form of the LCOH literature as the equivalent second reading. Each perspective that publishes the
     figure divides its own heat-cost NPV, so each gets its own line; the caption collapses to one sentence only when
@@ -459,7 +459,7 @@ def _levelized_heat_cost_caption(matrix: EvaluationMatrix) -> str:
     return (
         lead
         + "Each perspective divides the NPV of its own heat costs, annualized with the annuity "
-        f"factor, by the heat it delivered. {HeatCostNaming.COUNTED}:{lines}</p>"
+        f"factor, by its annual heat. {HeatCostNaming.COUNTED}:{lines}</p>"
     )
 
 

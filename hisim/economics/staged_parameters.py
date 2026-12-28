@@ -622,8 +622,8 @@ def _refuse_null(value: object) -> object:
 _T = TypeVar("_T")
 #: A key that may be left out, but not stated as null.
 _Stated = Annotated[Optional[_T], BeforeValidator(_refuse_null)]
-#: A yearly rate of change: at -100 % or below nothing is left to change.
-_Rate = Annotated[float, Field(gt=-1.0)]
+#: A yearly rate of change: at -100 % or below nothing is left to change, and at 100 % or above a percentage was written as a number.
+_Rate = Annotated[float, Field(gt=-1.0, lt=EconomicParameters.RATE_BELOW)]
 
 
 class _FinancingInput(_InputBlock):
@@ -847,7 +847,7 @@ class _ParametersInput(_InputBlock):
     """
 
     horizon_years: _Stated[int] = Field(default=None, ge=EconomicParameters.SHORTEST_OBSERVATION_PERIOD_IN_YEARS)
-    interest_rate: _Stated[float] = Field(default=None, gt=EconomicParameters.INTEREST_RATE_ABOVE)
+    interest_rate: _Stated[float] = Field(default=None, gt=EconomicParameters.INTEREST_RATE_ABOVE, lt=EconomicParameters.RATE_BELOW)
     country: str
     plan_start_year: Optional[int] = Field(default=None, ge=PlanYearBounds.MINIMUM, le=PlanYearBounds.MAXIMUM)
     price_basis_year: Optional[int] = Field(default=None, validate_default=True)

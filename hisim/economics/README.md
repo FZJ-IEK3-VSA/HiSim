@@ -339,7 +339,7 @@ composition as a treemap, gross and net of credits side by side), **Cost shapes*
 subject causes which kind of cost, credits kept apart), **Scenarios** (tornado +
 all-scenarios table, every row naming the assumption it changed with both values and every
 row whose swing is exactly zero footnoting why its axis was inert here, + robustness
-summary), **Perspectives** (whiskers + result table: NPV/EAC/monthly/system cost per kWh
+summary), **Perspectives** (whiskers + result table: NPV/EAC/monthly/levelized cost per kWh
 heat/sunk cost) as the bridge into the story chapters, and **KPIs** (§7.3, with the heat-cost
 figure written out as its own division — one per perspective that publishes it — and its
 attribution set named).
@@ -441,7 +441,7 @@ simulation).
 | `staged_register.py` | `StagedRegister`: the register a later stage of a plan is evaluated with, every entry bound to the one part (subject) that is this asset or replaces it. |
 | `staged_standing_units.py` | `StandingUnits`: the last renewal and the service life of every part in the house just before a stage, and with them the age an old part has in the year it is replaced. |
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
-| `staged_inputs.py` | The inputs of every figure of `economics_result.json` (schema 14): `value_inputs` maps a figure's JSON Pointer to the ids of the `cost_provenance.json` records it was computed from, `input_values` lists those records with their English labels, `input_sources` the sources they cite. Refuses a document with a band that has no list. Also says which stage made a loan instalment or a subsidy decision (`PlanAttribution`). |
+| `staged_inputs.py` | The inputs of every figure of `economics_result.json`: `value_inputs` maps a figure's JSON Pointer to the ids of the `cost_provenance.json` records it was computed from, `input_values` lists those records with their English labels, `input_sources` the sources they cite. Refuses a document with a band that has no list. Also says which stage made a loan instalment or a subsidy decision (`PlanAttribution`). |
 | `serialization.py` | `economic_inputs.json` round-trip — post-hoc re-pricing without re-simulation (§4.6). |
 | `adapter.py` | Compatibility adapter for components that have not yet adopted `get_cost_facts()`: maps known classes/configs to facts and meter specs. Shrinks as adoption grows. |
 | `audit.py` | `cost_audit.csv` (one row per component: origin, sources, bands, subsidies; §9.5). |
@@ -640,7 +640,7 @@ asset's price, size, life and age records (`sunk_cost_provenance_ids_by_subject`
 stage replaces cites its installation year and its age in the year it is replaced); the levelized cost of heat cites
 the heat it divides by (`delivered_heat_provenance_ids`: the declared `economic_context.annual_heat_demand_in_kwh`
 of its stated origin, else `simulation.useful_heat_delivered`, `SIMULATION_OUTPUT`, in kWh/a), which
-`explain levelized_cost_of_heat_in_euro_per_kwh` lists as the divisor beside the NPV's entries. Each scheme maximum
+`explain levelized_cost_of_heat_in_euro_per_kwh` lists as the divisor beside the heat costs, each with the share of its amount that counts. Each scheme maximum
 of a subsidy decision, awarded or not, carries the ids of the scheme, its answers and the purchase records its
 eligible cost counts (`SchemeMaximum.provenance_ids`, `calculators/subsidy_application.maximum_provenance_ids`; not
 serialized). A staged plan composes these by its own rule (`staged_side_figures.PlanSideFigures`): the operational

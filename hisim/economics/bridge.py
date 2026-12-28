@@ -849,14 +849,17 @@ def build_evaluation_inputs(
             # Configured at zero size and, per the check above, metering nothing: absent from the
             # cost model. A warning, because an asset leaving the cost model must be noticed.
             not_installed.append(f"{subject}: {extraction.not_installed_reason}")
+    # A meter that read another amount than the ports declare fails the cost run: no heat share can be known.
+    unresolved.extend(UnresolvedSubject(subject=meter, reason=reason) for meter, reason in HeatCostAttribution.completeness_problems(resolved_port_energies))
     # The heat the levelized cost of heat divides by, read from the delivered-heat ports of
     # the energy balance rather than from an ideal demand or a class-name table.
-    resolved_port_energies = HeatCostAttribution.with_heat_attribution(resolved_port_energies)
-    unresolved.extend(UnresolvedSubject(subject=name, reason=reason) for name, reason in HeatCostAttribution.completeness_problems(resolved_port_energies))
     heat_by_carrier = heat_flows.delivered_heat_by_carrier_in_kwh(resolved_port_energies)
     measured_heat = sum(heat_by_carrier.values())
     if not_installed:
-        log.warning(f"Lifecycle cost engine: components configured at zero size, excluded from the cost model as not installed: {'; '.join(sorted(not_installed))}")
+        log.warning(
+            "Lifecycle cost engine: components configured at zero size, excluded from the cost "
+            f"model as not installed: {'; '.join(sorted(not_installed))}"
+        )
     if unresolved:
         log.warning(
             "Lifecycle cost engine: components that could not be described for the cost model "
@@ -895,7 +898,8 @@ def build_evaluation_inputs(
         useful_heat_of_simulated_period_in_kwh=measured_heat if measured_heat > 0 else None,
         useful_heat_of_simulated_period_by_kind_in_kwh=heat_by_carrier,
         component_sources=component_sources,
-        port_energies=resolved_port_energies,
+        # What a device with two useful outputs took for its heat needs the energy per step, which the file does not keep.
+        port_energies=HeatCostAttribution.with_heat_attribution(resolved_port_energies),
     )
     if context is not None:
         _merge_context(inputs, context)

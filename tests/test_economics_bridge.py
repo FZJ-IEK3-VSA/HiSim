@@ -1021,6 +1021,7 @@ class TestUsefulHeat:
         assert finding.value == pytest.approx(12000.0)
         (row,) = [row for row in render_plausibility_findings(report) if row.name == finding.name]
         assert "rooms only" in row.value and "hisim-4wlu" in row.detail
+        assert "so the levelized cost of heat divides by the rooms' heat only" in row.detail
 
     def test_a_whole_denominator_adds_no_panel_row(self):
         """Without the statement the panel is exactly what it was."""

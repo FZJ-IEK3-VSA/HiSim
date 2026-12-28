@@ -132,6 +132,26 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
             "is +2.53 %) to leave room for an end-of-period defrost event started and not finished at 60 s."
         ),
     ),
+    "fuel_cells_electricity_in_a_january_week_900s": RelaxedResolutionTolerance(
+        tolerance=0.09,
+        bead_id=TRACKING_BEAD_ID,
+        measured_drift=0.0828,
+        reason=(
+            "The two fuel cells of dynamic_components in the first week of January 2021: 81.87 against 89.26 kWh at 60 s. The "
+            "household asks for more than 3,000 W for 37 minutes of the week, in short peaks. At 60 s each peak starts the second "
+            "fuel cell, which then runs its minimum hour; the mean of 900 s never exceeds 2,718 W. Without the minimum times and "
+            "with a lowest power of 30 W the difference is 0.8 %. The owner accepted it for this example system on 2026-12-28."
+        ),
+    ),
+    "fuel_cells_electricity_in_a_january_week_3600s": RelaxedResolutionTolerance(
+        tolerance=0.145,
+        bead_id=TRACKING_BEAD_ID,
+        measured_drift=0.1382,
+        reason=(
+            "The same comparison at 3600 s: 76.92 against 89.26 kWh, for the same reason. The owner accepted it for this example "
+            "system on 2026-12-28."
+        ),
+    ),
     "legacy_cluster_house_yearly_similarity": RelaxedResolutionTolerance(
         tolerance=0.05,
         bead_id=TRACKING_BEAD_ID,

@@ -16,6 +16,7 @@ from typing import ClassVar, Dict, List, Optional, Tuple
 # The view layer, for the two shared captions at the foot of this module. `views` is on the
 # presentation layer's allowed surface (`tests/test_economics_import_lint.py`).
 from hisim.economics import views
+from hisim.economics.results import HeatCostNaming
 
 
 @dataclass(frozen=True)
@@ -1417,11 +1418,8 @@ class ReportProse:
                  )),
                 ("Levelized cost of heat (LCOH)",
                  (
-                     "the annualized net present value of heat costs only divided by the heat delivered (rooms "
-                     "plus hot water). It counts heat generators, heat storages and emitters, heating fuels, and "
-                     "the heating devices' proportional share of the net electricity bill (after PV "
-                     "self-consumption) and standing charge; appliance electricity, PV, batteries, feed-in "
-                     "revenue and the building envelope are excluded."
+                     "the annualized net present value of the heat costs only, divided by the annual heat (rooms "
+                     f"plus hot water). {HeatCostNaming.COUNTED}."
                  )),
                 ("Machine-readable export",
                  (

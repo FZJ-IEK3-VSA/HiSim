@@ -52,5 +52,5 @@ tests:
     - {output: Battery.DischargingPower, unit: WATT, min: -20000, max: 20000}          # sign unchecked
   monotone:
     - {parameter: capacity_in_kwh, kpi: Battery charging energy, direction: increasing}
-      # a larger battery absorbs at least as much surplus in a day. A derived KPI today (no member, spec §9.4) until
-      # the battery's KPIs move into the component (§10.4)
+      # a larger battery absorbs at least as much surplus in a day. Without a member it is the total of the
+      # isolation system's one building (spec §9.4)

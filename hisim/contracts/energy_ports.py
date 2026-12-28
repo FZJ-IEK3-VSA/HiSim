@@ -574,7 +574,7 @@ class FluidLoop:
             (``supplies=False``) may declare it. Metadata of that end: it is left out of a loop's identity, since two
             members describe the same loop.
         design_limit_source: Where the design supply limit comes from, for example
-            ``"EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"``; None when no limit is declared.
+            ``"FLOORHEATING design point 35.0/28.0 °C"``; None when no limit is declared.
     """
 
     name: str

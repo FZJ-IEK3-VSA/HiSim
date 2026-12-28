@@ -196,9 +196,7 @@ class Translator:
     #: runs of the same request must produce the same bytes.
     NAME_TEMPLATE: ClassVar[str] = "renovisor_{hash}"
     FILE_SUFFIX: ClassVar[str] = ".energy_system.yaml"
-    DESCRIPTION_TEMPLATE: ClassVar[str] = (
-        "RenoVisor translator {version} from base {base}"
-    )
+    DESCRIPTION_TEMPLATE: ClassVar[str] = "RenoVisor translator {version} from base {base}"
 
     #: The target the ``used`` lines of the economics-only leaves name. These leaves write no
     #: simulation component; they feed the economic context the engine evaluates, as an
@@ -1616,7 +1614,9 @@ def _heat_pump_scop_of(config: Any, option: str) -> float:
     )
     calibration = MoreAdvancedHeatPumpHPLib.calibration_of(config, machine)
     application = ScopApplication.W35 if option.endswith("w35") else ScopApplication.W55
-    return StandardizedSeasonalCop.of(heatpump=machine, application=application, calibration=calibration, part_load=PartLoadRating.of_config(config))
+    return StandardizedSeasonalCop.of(
+        heatpump=machine, application=application, calibration=calibration, part_load=PartLoadRating.of_config(config)
+    )
 
 
 def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator) -> None:

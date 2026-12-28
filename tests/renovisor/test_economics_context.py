@@ -1763,13 +1763,13 @@ class TestAnUnpricedEnvelopeRowSaysWhy:
         )
         stage_directory = tmp_path / "stage"
         stage_directory.mkdir()
-        (stage_directory / StagedCli.MAPPING_REPORT_FILE_NAME).write_text(
-            json.dumps(EconomicsStageRecords.completed(translated.report.to_json())), encoding="utf-8"
-        )
-        mapping = StagedCli.read_mapping([str(stage_directory)])
+        report = json.dumps(EconomicsStageRecords.completed(translated.report.to_json()))
+        (stage_directory / StagedCli.MAPPING_REPORT_FILE_NAME).write_text(report, encoding="utf-8")
+        record = StagedCli.read_record(str(stage_directory), 1, "the mockup stage")
+        mapping = StagedCli.read_mapping([str(stage_directory)], [record])
         assert "external_insulation" in mapping.unpriced
         order = list(CatalogueTable.ids())
-        assert StagedCli.read_stage_measures(str(stage_directory), 1, "the mockup stage") == tuple(
+        assert record.measures == tuple(
             sorted(
                 [
                     "heating_system",

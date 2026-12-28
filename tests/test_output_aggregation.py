@@ -289,7 +289,6 @@ def test_the_unused_components_declare_the_aggregation_their_unit_rule_gets_wron
             fuel_cell_controller,
             {
                 controller_l1_fuel_cell.FuelCellController.CurrentMode: lt.OutputAggregation.NONE,
-                controller_l1_fuel_cell.FuelCellController.ShutdownCount: lt.OutputAggregation.LAST,
                 controller_l1_fuel_cell.FuelCellController.StandbyCount: lt.OutputAggregation.LAST,
                 controller_l1_fuel_cell.FuelCellController.PowerNotProvided: lt.OutputAggregation.LAST,
                 controller_l1_fuel_cell.FuelCellController.OffCount: lt.OutputAggregation.LAST,

@@ -20,7 +20,7 @@ row's own ``U_Door_1`` when that is positive, and the same estimate as a doorles
 so every door with an area conducts heat (hisim-component-physics-4g9.133).
 """
 
-from typing import Optional, Tuple
+from typing import Optional
 
 import pandas as pd
 import pytest
@@ -101,11 +101,6 @@ def _generic_example_rows_without_a_refurbished_door_u_value() -> pd.DataFrame:
     return generic_examples.loc[(generic_examples[door_area_column] > 0) & (generic_examples[door_u_value_column] == 0)]
 
 
-def _estimated_door_u_value_and_origin(building_code: str) -> Tuple[float, str]:
-    """Return the TABULA building derivation's estimated door U-value [W/(m2 K)] for a row that states none, and its origin."""
-    return TabulaBuildingDerivation.door_u_value_and_origin_the_row_does_not_state(building_code, "U_Actual_Door_1")
-
-
 @pytest.mark.base
 class TestTheEstimatedDoorArea:
     """A row without ``A_Door_1`` gets ``A_Estim_Door``, scaled like every other element area."""
@@ -114,8 +109,8 @@ class TestTheEstimatedDoorArea:
         """The row's own estimate, unscaled at the reference floor area."""
         information = _minimal_config(IRISH_ROW_WITHOUT_A_DOOR).model_parameters()
 
-        assert information.tabula_facts is not None
-        assert float(information.tabula_facts.buildingdata_ref["A_Door_1"].values[0]) == 0.0, "the row states no door"
+        row = TabulaBuildingDerivation.lookup_row(IRISH_ROW_WITHOUT_A_DOOR)
+        assert float(row["A_Door_1"].values[0]) == 0.0, "the row states no door"
         assert information.door_area_in_m2 == IRISH_ESTIMATED_DOOR_AREA_IN_M2
         assert information.heat_conductance_door_in_watt_per_kelvin > 0.0
 
@@ -267,8 +262,7 @@ class TestARowWithADoorIsUnchanged:
         """Area ``A_Door_1`` and U-value ``(u * area) / area``, bit for bit."""
         information = _minimal_config(GERMAN_ROW_WITH_A_DOOR).model_parameters()
 
-        assert information.tabula_facts is not None
-        row = information.tabula_facts.buildingdata_ref
+        row = TabulaBuildingDerivation.lookup_row(GERMAN_ROW_WITH_A_DOOR)
         door_area = float(row["A_Door_1"].values[0])
         door_u_value = float(row["U_Actual_Door_1"].values[0])
         assert (door_area, door_u_value) == (2.1, 3.0), "the test row is an ordinary one"
@@ -289,17 +283,28 @@ class TestADoorAreaWithoutARefurbishedUValue:
         assert information.heat_conductance_door_in_watt_per_kelvin == 1.9 * DUTCH_UNREFURBISHED_DOOR_U_VALUE
         assert information.door_report_lines[1] == f"Door U-Value [W/m2K]: 3.50 ({DUTCH_DOOR_U_VALUE_ORIGIN})"
 
-    @pytest.mark.parametrize("building_code", [FRENCH_ROW_WITHOUT_ANY_DOOR_U_VALUE, AUSTRIAN_ROW_WITHOUT_ANY_DOOR_U_VALUE])
-    def test_a_row_without_any_door_u_value_of_its_own_takes_the_estimate(self, building_code: str) -> None:
-        """The French and Austrian rows have no U_Door_1 either, so the national mean stands in."""
+    @pytest.mark.parametrize(
+        ("building_code", "mean_u_value", "country"),
+        [
+            # 15 French rows of variant 001 state a door of 3.1 W/(m2 K), 9 of 2.0, 5 of 2.5, 4 of 5.6 and 1 of 4.2.
+            (FRENCH_ROW_WITHOUT_ANY_DOOR_U_VALUE, (15 * 3.1 + 9 * 2.0 + 5 * 2.5 + 4 * 5.6 + 4.2) / 34, "FR"),
+            # 5 Austrian rows of variant 001 state a door of 1.7 W/(m2 K), 3 of 2.0, 2 of 1.4, 1 of 0.77 and 1 of 0.7.
+            (AUSTRIAN_ROW_WITHOUT_ANY_DOOR_U_VALUE, (5 * 1.7 + 3 * 2.0 + 2 * 1.4 + 0.77 + 0.7) / 12, "AT"),
+        ],
+    )
+    def test_a_row_without_any_door_u_value_of_its_own_takes_the_national_mean(
+        self, building_code: str, mean_u_value: float, country: str
+    ) -> None:
+        """The French and Austrian rows have no U_Door_1 either, so the mean of their country's 001 rows stands in."""
         information = _minimal_config(building_code).model_parameters()
-        expected_u_value, expected_origin = _estimated_door_u_value_and_origin(building_code)
 
-        assert information.tabula_facts is not None
-        assert float(information.tabula_facts.buildingdata_ref["U_Door_1"].values[0]) == 0.0, "the row states no U_Door_1"
-        assert expected_u_value > 0
-        assert information.door_u_value_in_watt_per_m2_per_kelvin == expected_u_value
-        assert information.door_report_lines[1].endswith(f"({expected_origin})")
+        row = TabulaBuildingDerivation.lookup_row(building_code)
+        assert float(row["U_Door_1"].values[0]) == 0.0, "the row states no U_Door_1"
+        assert information.door_u_value_in_watt_per_m2_per_kelvin == pytest.approx(mean_u_value, rel=1e-12)
+        assert information.door_report_lines[1].endswith(
+            f"(mean U_Actual_Door_1 of the {country} national TABULA rows of variant 001 that state a door, "
+            "because the row states no door U-value)"
+        )
 
     def test_every_generic_example_row_with_the_defect_has_a_conducting_door(self) -> None:
         """None of the 55 selectable rows with a door area may keep a door U-value of 0.
@@ -321,8 +326,7 @@ class TestADoorAreaWithoutARefurbishedUValue:
         """The pinned ``(u * area) / area`` round trip and its origin survive the new fallback."""
         information = _minimal_config(building_code).model_parameters()
 
-        assert information.tabula_facts is not None
-        row = information.tabula_facts.buildingdata_ref
+        row = TabulaBuildingDerivation.lookup_row(building_code)
         door_area_in_m2 = float(row["A_Door_1"].values[0])
         door_u_value = float(row["U_Actual_Door_1"].values[0])
         assert door_area_in_m2 > 0 and door_u_value > 0, "the test row is an ordinary one"

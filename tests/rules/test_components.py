@@ -8,7 +8,6 @@ stop at the first (D14 of ``roadmap/system_kinds_spec.md``). The existing tests 
 kinds and the cost declarations prove that the moved checks kept their messages.
 """
 
-from datetime import timedelta
 from pathlib import Path
 from typing import Any, List, Sequence
 
@@ -38,7 +37,6 @@ from hisim.setup_rules.components import (
     NotEmpty,
     OneKindBase,
     PricedHasCostFacts,
-    PricedRunWithinAYear,
     SourceOutputRegistered,
     UndeclaredCostRelevanceError,
     UniqueName,
@@ -202,23 +200,6 @@ class TestCostDeclarations:
 
         assert [fault.code for fault in raised.value.faults] == ["CB-08"] and [skip.code for skip in raised.value.skipped] == ["CB-09"]
         assert issubclass(UndeclaredCostRelevanceError, ValueError) and issubclass(UnpriceableComponentError, ValueError)
-
-    @pytest.mark.parametrize(
-        ("days", "option", "is_refused"),
-        [
-            (730, PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS, True),
-            (367, PostProcessingOptions.LIFECYCLE_COST_REPORT, True),
-            (366, PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS, False),
-            (730, PostProcessingOptions.COMPUTE_KPIS, False),
-        ],
-    )
-    def test_priced_run_within_a_year(self, days: int, option: PostProcessingOptions, is_refused: bool) -> None:
-        """Catches costs of a two-year run booked as those of one year, and a leap year or a run without costs refused."""
-        subject = AddedSystem(components=(), outputs=(), post_processing_options=(option,), duration=timedelta(days=days))
-
-        messages = [fault.message for fault in PricedRunWithinAYear().check(subject)]
-
-        assert [message.startswith(f"The run simulates {days} days and asks for lifecycle costs") for message in messages] == [True] * is_refused
 
     def test_requested(self) -> None:
         """Catches a report or heatmap run that the rules let through to fail after the simulation."""

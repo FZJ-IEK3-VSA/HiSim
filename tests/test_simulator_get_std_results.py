@@ -1,7 +1,7 @@
 """Tests for :meth:`hisim.simulator.Simulator.get_std_results`.
 
-``get_std_results`` resamples the per-timestep results DataFrame into monthly,
-daily, hourly, and cumulative aggregations by each output's declared aggregation
+``get_std_results`` reduces the per-timestep results DataFrame to monthly values
+and totals over the run by each output's declared aggregation
 (:class:`hisim.loadtypes.OutputAggregation`: sum, mean, last value, or NaN for ``NONE``).
 An output that declares none follows its unit: mean for the units in
 ``OutputAggregation.units_averaged_by_default()``, sum for everything else.
@@ -9,8 +9,8 @@ An output that declares none follows its unit: mean for the units in
 These tests drive the method directly with a lightweight stub (no full
 simulation) and assert that the bulk-resample-by-group implementation produces
 results that are numerically identical to a straightforward per-column
-reference, preserves the original column order, handles the hourly-resample
-shortcut, and survives empty aggregation groups (all-mean / all-sum).
+reference, preserves the original column order, and survives empty aggregation
+groups (all-mean / all-sum).
 """
 
 from types import SimpleNamespace
@@ -40,49 +40,28 @@ def _make_outputs(units: list[lt.Units]) -> list[cp.ComponentOutput]:
     return outputs
 
 
-def _make_stub(units: list[lt.Units], seconds_per_timestep: int) -> SimpleNamespace:
+def _make_stub(units: list[lt.Units]) -> SimpleNamespace:
     """Build a minimal stand-in for Simulator carrying only what get_std_results reads."""
-    return SimpleNamespace(
-        all_outputs=_make_outputs(units),
-        _simulation_parameters=SimpleNamespace(seconds_per_timestep=seconds_per_timestep),
-    )
+    return SimpleNamespace(all_outputs=_make_outputs(units))
 
 
-def _reference_std_results(
-    df: pd.DataFrame,
-    outputs: list[cp.ComponentOutput],
-    seconds_per_timestep: int,
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def _reference_std_results(df: pd.DataFrame, outputs: list[cp.ComponentOutput]) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Per-column reference implementation (the pre-refactor behaviour)."""
     units_mean = lt.OutputAggregation.units_averaged_by_default()
-    use_hourly_resample = seconds_per_timestep != 3600
     monthly_frames: list[pd.Series] = []
-    daily_frames: list[pd.Series] = []
-    hourly_frames: list[pd.Series] = []
     cumulative_data: dict = {}
     for i, column_name in enumerate(df.columns):
         col_data = df.iloc[:, i]
         unit = outputs[i].unit
         if unit in units_mean:
             monthly = col_data.resample("ME").mean()
-            daily = col_data.resample("D").mean()
-            hourly = col_data.resample("60min").mean() if use_hourly_resample else col_data
             cumulative = col_data.mean()
         else:
             monthly = col_data.resample("ME").sum()
-            daily = col_data.resample("D").sum()
-            hourly = col_data.resample("60min").sum() if use_hourly_resample else col_data
             cumulative = col_data.sum()
         monthly_frames.append(monthly.rename(column_name))
-        daily_frames.append(daily.rename(column_name))
-        hourly_frames.append(hourly.rename(column_name))
         cumulative_data[column_name] = cumulative
-    return (
-        pd.DataFrame([cumulative_data]),
-        pd.concat(monthly_frames, axis=1),
-        pd.concat(daily_frames, axis=1),
-        pd.concat(hourly_frames, axis=1),
-    )
+    return pd.DataFrame([cumulative_data]), pd.concat(monthly_frames, axis=1)
 
 
 def _make_frame(units: list[lt.Units], seconds_per_timestep: int, seed: int = 0) -> pd.DataFrame:
@@ -110,20 +89,16 @@ def test_get_std_results_matches_per_column_reference(seconds_per_timestep: int)
         lt.Units.PERCENT,  # mean
     ]
     df = _make_frame(units, seconds_per_timestep)
-    stub = _make_stub(units, seconds_per_timestep)
+    stub = _make_stub(units)
 
-    cumulative, monthly, daily, hourly = Simulator.get_std_results(stub, df)
-    ref_cum, ref_mon, ref_day, ref_hr = _reference_std_results(df, stub.all_outputs, seconds_per_timestep)
+    cumulative, monthly = Simulator.get_std_results(stub, df)
+    ref_cum, ref_mon = _reference_std_results(df, stub.all_outputs)
 
     assert list(cumulative.columns) == list(df.columns)
     assert list(monthly.columns) == list(df.columns)
-    assert list(daily.columns) == list(df.columns)
-    assert list(hourly.columns) == list(df.columns)
 
     pd.testing.assert_frame_equal(cumulative, ref_cum)
     pd.testing.assert_frame_equal(monthly, ref_mon)
-    pd.testing.assert_frame_equal(daily, ref_day)
-    pd.testing.assert_frame_equal(hourly, ref_hr)
 
 
 @pytest.mark.base
@@ -133,24 +108,22 @@ def test_get_std_results_column_order_preserved() -> None:
     units = [lt.Units.KWH, lt.Units.WATT, lt.Units.KWH, lt.Units.CELSIUS, lt.Units.KWH]
     seconds_per_timestep = 900
     df = _make_frame(units, seconds_per_timestep)
-    stub = _make_stub(units, seconds_per_timestep)
+    stub = _make_stub(units)
 
-    _, monthly, daily, hourly = Simulator.get_std_results(stub, df)
+    _, monthly = Simulator.get_std_results(stub, df)
 
     assert list(monthly.columns) == list(df.columns)
-    assert list(daily.columns) == list(df.columns)
-    assert list(hourly.columns) == list(df.columns)
 
 
 @pytest.mark.base
 def test_get_std_results_mean_vs_sum_aggregation() -> None:
     """Mean-aggregated units must be averaged; sum-aggregated units must be summed."""
     units = [lt.Units.CELSIUS, lt.Units.KWH]
-    seconds_per_timestep = 3600  # hourly grid -> hourly resample skipped
+    seconds_per_timestep = 3600  # 90 days, so three months
     df = _make_frame(units, seconds_per_timestep, seed=3)
-    stub = _make_stub(units, seconds_per_timestep)
+    stub = _make_stub(units)
 
-    cumulative, monthly, _daily, hourly = Simulator.get_std_results(stub, df)
+    cumulative, monthly = Simulator.get_std_results(stub, df)
 
     mean_col = df.columns[0]
     sum_col = df.columns[1]
@@ -162,9 +135,6 @@ def test_get_std_results_mean_vs_sum_aggregation() -> None:
     # Monthly aggregation: mean vs sum per group.
     assert monthly[mean_col].equals(df[mean_col].resample("ME").mean())
     assert monthly[sum_col].equals(df[sum_col].resample("ME").sum())
-
-    # On an hourly grid the hourly frame is the raw data, unchanged.
-    pd.testing.assert_frame_equal(hourly, df)
 
 
 @pytest.mark.base
@@ -182,18 +152,14 @@ def test_get_std_results_empty_aggregation_group(units: list[lt.Units]) -> None:
     """An empty mean- or sum-group must not break aggregation or reordering."""
     seconds_per_timestep = 900
     df = _make_frame(units, seconds_per_timestep, seed=7)
-    stub = _make_stub(units, seconds_per_timestep)
+    stub = _make_stub(units)
 
-    cumulative, monthly, daily, hourly = Simulator.get_std_results(stub, df)
-    ref_cum, ref_mon, ref_day, ref_hr = _reference_std_results(df, stub.all_outputs, seconds_per_timestep)
+    cumulative, monthly = Simulator.get_std_results(stub, df)
+    ref_cum, ref_mon = _reference_std_results(df, stub.all_outputs)
 
     assert list(monthly.columns) == list(df.columns)
-    assert list(daily.columns) == list(df.columns)
-    assert list(hourly.columns) == list(df.columns)
     pd.testing.assert_frame_equal(cumulative, ref_cum)
     pd.testing.assert_frame_equal(monthly, ref_mon)
-    pd.testing.assert_frame_equal(daily, ref_day)
-    pd.testing.assert_frame_equal(hourly, ref_hr)
 
 
 @pytest.mark.base
@@ -226,15 +192,12 @@ def test_get_std_results_follows_the_declared_aggregation(seconds_per_timestep: 
         )
         for i, (unit, aggregation) in enumerate(zip(units, declared, strict=True))
     ]
-    stub = SimpleNamespace(
-        all_outputs=outputs, _simulation_parameters=SimpleNamespace(seconds_per_timestep=seconds_per_timestep)
-    )
+    stub = SimpleNamespace(all_outputs=outputs)
 
-    cumulative, monthly, daily, hourly = Simulator.get_std_results(stub, df)
+    cumulative, monthly = Simulator.get_std_results(stub, df)
 
     # The running total's month is its value at the end of the month, its run value the final one.
     assert monthly["Total [Wh]"].equals(df["Total [Wh]"].resample("ME").last())
-    assert daily["Total [Wh]"].equals(df["Total [Wh]"].resample("D").last())
     assert cumulative["Total [Wh]"].iloc[0] == running_total[-1]
     assert monthly["Total [Wh]"].iloc[0] != pytest.approx(df["Total [Wh]"].resample("ME").sum().iloc[0])
     # The stored energy is averaged, not summed.
@@ -242,14 +205,7 @@ def test_get_std_results_follows_the_declared_aggregation(seconds_per_timestep: 
     assert cumulative["Stored [Wh]"].iloc[0] == pytest.approx(stored_energy.mean())
     # The mode has no aggregate: every aggregated cell is empty, but the column is there.
     assert monthly["Mode [-]"].isna().all() and len(monthly["Mode [-]"]) == len(df.resample("ME").size())
-    assert daily["Mode [-]"].isna().all()
     assert np.isnan(cumulative["Mode [-]"].iloc[0])
     # A run with only the network charts calls get_run_totals on its own: the same declared values.
     pd.testing.assert_frame_equal(Simulator.get_run_totals(df, outputs), cumulative)
     assert list(monthly.columns) == list(df.columns)
-    if seconds_per_timestep == 3600:
-        # On an hourly grid nothing is aggregated, so the hourly frame is the time series itself.
-        pd.testing.assert_frame_equal(hourly, df)
-    else:
-        assert hourly["Mode [-]"].isna().all()
-        assert hourly["Total [Wh]"].equals(df["Total [Wh]"].resample("60min").last())

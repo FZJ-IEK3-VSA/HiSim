@@ -9,8 +9,8 @@ Two sources, each handing over the paths of the files a household's minute profi
 - :class:`LocalPylpgSource` computes the households of a batch of calcspecs with the local LoadProfileGenerator, one
   after another, and hands over the files in its working directories, which it deletes once they are read.
 
-The profile store (:class:`hisim.lpg.store.LpgProfileStore`) asks the local source for the calcspecs its cache does
-not hold, reads the files and caches the profiles.
+The profile store (:class:`hisim.lpg.store.LpgProfileStore`) asks the local source for the calcspecs the disk cache does
+not hold (:class:`hisim.preparation.disk_cache.PreparedDiskCache`) and reads the files.
 """
 
 import contextlib

@@ -7,6 +7,7 @@ frost derate inside (``scripts/fit_heat_pump_defrost.py``), and both scale with 
 the defrost-free reference: no configuration switch turns the physics off.
 """
 
+import dataclasses
 import math
 from typing import Callable, ClassVar, Dict, List, NamedTuple
 
@@ -19,7 +20,7 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiency
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir, DefrostContribution, DefrostState, FrostConditions, operation_with_defrost
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions, OperatingTrack
-from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication
+from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopCalibration
 from hisim.config import ComponentID, SizingContext
 from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.simulationparameters import SimulationParameters
@@ -692,7 +693,7 @@ class TestTheMachine:
     """The heat pump stepped at A2, at both step lengths and three sizes."""
 
     #: The SCOP calibration factors of the 8 kW air/water machine rated W35 4.5 / W55 3.3, by rating application.
-    SCOP_FACTORS: ClassVar[Dict[ScopApplication, float]] = {ScopApplication.W35: 1.0145729, ScopApplication.W55: 0.9848219}
+    SCOP_CALIBRATION: ClassVar[ScopCalibration] = ScopCalibration(factor_at_w35_anchor=1.0145729, factor_at_w55_anchor=0.9848219)
 
     @pytest.mark.parametrize("seconds_per_timestep", [60, 900])
     def test_a2_defrosting_keeps_ninety_percent_of_the_defrost_free_cop(self, seconds_per_timestep: int) -> None:
@@ -870,11 +871,11 @@ class TestTheMachine:
         """The rating and its calibration come from the defrost-free machine, whatever the weather later does."""
         dry = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=0.0, scop_pair=True)
         humid = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0, scop_pair=True)
-        factors = dry.heat_pump.scop_calibration.factors
-        assert factors == pytest.approx(self.SCOP_FACTORS, rel=1e-6)
-        assert humid.heat_pump.scop_calibration.factors == factors
+        calibration = dry.heat_pump.scop_calibration
+        assert dataclasses.asdict(calibration) == pytest.approx(dataclasses.asdict(self.SCOP_CALIBRATION), rel=1e-6)
+        assert humid.heat_pump.scop_calibration == calibration
         humid.step()
-        assert humid.heat_pump.scop_calibration.factors == factors
+        assert humid.heat_pump.scop_calibration == calibration
 
 
 class TestTheKpis:

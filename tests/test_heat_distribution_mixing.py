@@ -8,6 +8,7 @@ step that carries a hotter inlet into its emitters is refused.
 """
 
 import json
+import math
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, NamedTuple, Sequence, Tuple
 
@@ -231,7 +232,8 @@ def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_
     shut = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert shut[HeatDistribution.WaterMassFlowHDS] == 0.0
     shut_delivered_wh = shut[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
-    assert shut_delivered_wh > 0.0
+    # the pipe water of 21 °C cools towards the room's 20 °C by exp(-900 s / 1686.2 s), to 20.5864 °C, and gives 102.16 Wh
+    assert shut_delivered_wh == pytest.approx(102.16, rel=1e-4)
     assert shut[HeatDistribution.ThermalEnergyIncreaseInPipeWater] == pytest.approx(-shut_delivered_wh, rel=1e-12, abs=1e-9)
     running = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert running[HeatDistribution.WaterMassFlowHDS] == HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
@@ -247,14 +249,14 @@ def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_
     delivered_wh = running[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
     stored_wh = running[HeatDistribution.ThermalEnergyIncreaseInPipeWater]
     assert loop_wh == pytest.approx(delivered_wh + stored_wh, rel=1e-12, abs=1e-9)
-    # the start-of-step temperature a controller decides on: 21 °C at first, then the step before's plus its stored heat
-    heat_capacity_in_joule_per_kelvin = 889_214.0  # 1066.56 m of 16 mm pipe under the rig's 121.2 m²
-    start_in_celsius = 21.0 - shut_delivered_wh * 3600.0 / heat_capacity_in_joule_per_kelvin
-    assert running[HeatDistribution.WaterTemperatureAtStartOfStepInCelsius] == pytest.approx(start_in_celsius, rel=1e-5)
+    # the start-of-step temperature a controller decides on: the end of the shut step, then the end of the running one
+    assert running[HeatDistribution.WaterTemperatureAtStartOfStepInCelsius] == pytest.approx(20.5864, abs=1e-4)
+    # flowing water closes in on 35 °C - Q / (m c) by exp(-m c 900 s / C), with the 889.21 kJ/K of 1066.56 m of 16 mm pipe
     following = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
-    warming_in_kelvin = stored_wh * 3600.0 / heat_capacity_in_joule_per_kelvin
-    assert warming_in_kelvin > 1.0
-    assert following[HeatDistribution.WaterTemperatureAtStartOfStepInCelsius] == pytest.approx(start_in_celsius + warming_in_kelvin, rel=1e-5)
+    heat_capacity_flow_in_watt_per_kelvin = HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * Water.SPECIFIC_HEAT_J_PER_KG_K
+    equilibrium_in_celsius = 35.0 - HdsRig.EMITTER_DESIGN_LOAD_IN_WATT / heat_capacity_flow_in_watt_per_kelvin
+    end_in_celsius = equilibrium_in_celsius + (20.5864 - equilibrium_in_celsius) * math.exp(-heat_capacity_flow_in_watt_per_kelvin * 900.0 / 889_207.0)
+    assert following[HeatDistribution.WaterTemperatureAtStartOfStepInCelsius] == pytest.approx(end_in_celsius, abs=1e-3)
 
 
 @pytest.mark.base
@@ -618,9 +620,8 @@ def test_the_floor_heating_keeps_its_comfort_within_the_registered_exception_ove
     """Catches a 900 s golden whose underheating hours exceed the 60 s golden beyond the registered 12 % bound.
 
     The 60 s golden has 14.15 h of heating-season underheating and the 900 s golden 15.75 h (+11.31 %); the wider
-    tolerance is the registered relaxation for bead hisim-component-physics-4g9.141. Fork pull requests skip
-    golden-year and only re-check the committed goldens here, an accepted coverage loss (hisim-ci-speed-60sv.11)
-    that leaves them the live week tier in golden-check.yml.
+    tolerance is the registered relaxation for bead hisim-component-physics-4g9.141. Fork pull requests run no
+    goldens and only re-check the committed ones here.
     """
     underheating_at_60_s = FloorHeatingGoldens.kpi(
         "full_year_60s",

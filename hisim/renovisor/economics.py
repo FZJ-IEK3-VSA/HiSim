@@ -42,6 +42,7 @@ a reviewed constant of :mod:`hisim.renovisor.constants`.
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Optional, Tuple
 
+from hisim.config import concrete
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.uncertainty import UncertainValue
@@ -534,7 +535,7 @@ class EconomicContextBuilder:
 
     Everything it reads is handed in — the validated request, the applied package and the
     ``Building`` config the translator wrote — so it runs without a simulation and a test can
-    drive it with a request and nothing else.
+    drive it with a request and nothing else; only the generator's size and the equipment come from the twins.
 
     Example::
 
@@ -563,7 +564,8 @@ class EconomicContextBuilder:
             -- with its sizing resolved (:class:`RealizedTwin`). The equipment of
             :class:`TwinEquipment` is registered from it, at the size that twin realizes. ``None``
             registers none of it, which only a unit test of the other register rows does; the
-            translator always passes it.
+            translator always passes it. A house with a heat pump needs it: its size or its flow
+            temperature is read from there, and without it :meth:`build` raises a ``TranslatorError``.
         plan_twin: The twin this calculation runs, resolved the same way; for a request without
             measures it is the baseline twin itself. It says what a replacing measure installs --
             the new emitters' class -- and which of the equipment components the run has, so a
@@ -712,9 +714,7 @@ class EconomicContextBuilder:
     )
 
     #: The note a stated applicant role carries.
-    APPLICANT_ROLE_USED_NOTE: ClassVar[str] = (
-        "who signs the funding application, which decides the programmes open to the applicant"
-    )
+    APPLICANT_ROLE_USED_NOTE: ClassVar[str] = "who signs the funding application, which decides the programmes open to the applicant"
 
     #: The note an omitted applicant role carries. The schema states the default (``Absent:
     #: owner_occupier``) and the profile applies it, so it is the one ``applicant`` key whose
@@ -751,10 +751,11 @@ class EconomicContextBuilder:
         "request states no rated output the generator takes"
     )
 
+    #: The same for a heat pump, whose sizing law adds the defrost margin to the load.
+    SIZED_HEAT_PUMP_SIZE_NOTE: ClassVar[str] = "HiSim's own size: the design heat load, with a margin for defrosting where that point has frost; no output is stated"
+
     #: What it says when the request states one: ``{option}`` is the option the size is read from.
-    STATED_GENERATOR_SIZE_NOTE: ClassVar[str] = (
-        "the rated output the request states, {option}, which the run's generator is pinned to as well"
-    )
+    STATED_GENERATOR_SIZE_NOTE: ClassVar[str] = "the rated output the request states, {option}, which the run's generator is pinned to as well"
 
     #: The same for a heat pump, whose physics takes the output nearer the flow temperature the translator rates it at.
     STATED_HEAT_PUMP_SIZE_NOTE: ClassVar[str] = (
@@ -1054,9 +1055,11 @@ class EconomicContextBuilder:
 
         Where the request states a rated output the generator takes, the size is that output, as the
         run's generator takes it, so the physics and the costs size one machine
-        (:meth:`_stated_generator_size`). Otherwise the size is the building's **design heat load** --
-        the same figure the run itself sizes a *new* generator from, so the two generators are
-        compared at one capacity. It is computed here exactly as the ``Building`` component
+        (:meth:`_stated_generator_size`). A heat pump without one has the power its sizing law gives it in the
+        baseline twin, the heating load and its defrost margin; a package that changes the load or the emitters
+        may simulate it at another size, but it is the same machine, so its register row keeps this one. For any other generator the size is the building's
+        **design heat load** -- the same figure the run itself sizes a *new* generator from, so the two
+        generators are compared at one capacity. It is computed here exactly as the ``Building`` component
         computes it, through :class:`~hisim.components.building.BuildingModelParameters` over the
         translated configuration and the design temperature the translated ``Weather`` carries.
         Either is published as an ``approximated`` line of the mapping report, saying which: a
@@ -1067,9 +1070,10 @@ class EconomicContextBuilder:
             result: The result being assembled, for the approximation line.
 
         Returns:
-            The stated rated output or the design heat load, in kilowatts.
+            The stated rated output, the heat pump's sized power or the design heat load, in kilowatts.
 
         Raises:
+            TranslatorError: For a heat pump without a baseline twin that carries its size.
             TranslatorError: If the translated configuration states neither the archetype nor the
                 design temperature the load is computed from. Sizing the register nominally
                 instead would put a plausible price on the wrong boiler, which is the failure this
@@ -1079,9 +1083,12 @@ class EconomicContextBuilder:
         if stated is not None:
             result.approximations.append((self.GENERATOR_SIZE_PATH, stated[0], stated[1]))
             return stated[0]
-        load_in_kw = self._design_heat_load_in_kw()
-        result.approximations.append((self.GENERATOR_SIZE_PATH, load_in_kw, self.GENERATOR_SIZE_NOTE))
-        return load_in_kw
+        if self._original.heating.type_of_system in HeatGenerator.heat_pumps():
+            size_in_kw, note = self._baseline_heat_pump()[0] / self.WATT_PER_KILOWATT, self.SIZED_HEAT_PUMP_SIZE_NOTE
+        else:
+            size_in_kw, note = self._design_heat_load_in_kw(), self.GENERATOR_SIZE_NOTE
+        result.approximations.append((self.GENERATOR_SIZE_PATH, size_in_kw, note))
+        return size_in_kw
 
     def _stated_generator_size(self) -> Optional[Tuple[float, str]]:
         """The existing generator's rated output as the request states it and the run takes it, in kW, with its note.
@@ -1111,16 +1118,24 @@ class EconomicContextBuilder:
         stated = {option: float(getattr(heating, option)) for option in GeneratorRatings.HEAT_PUMP_OUTPUTS if getattr(heating, option) is not None}
         if not stated:
             return None
-        components = self._baseline_twin.components if self._baseline_twin is not None else ()
-        heat_pump = next((config for _name, class_name, config in components if class_name == self.HEAT_PUMP_CLASS), None)
-        if heat_pump is None:
-            raise TranslatorError(
-                "the existing heat pump's stated rated output is sized as the run takes it, at the flow temperature "
-                "its twin rates the machine at, and no baseline twin with a heat pump was given"
-            )
-        flow_in_celsius = float(heat_pump.flow_temperature_in_celsius)
+        _power_in_watt, flow_in_celsius = self._baseline_heat_pump()
         option = GeneratorRatings.written_output(stated, flow_in_celsius)
         return stated[option] / self.WATT_PER_KILOWATT, self.STATED_HEAT_PUMP_SIZE_NOTE.format(option=option, flow=flow_in_celsius)
+
+    def _baseline_heat_pump(self) -> Tuple[float, float]:
+        """Return the rated power, in W, and the flow temperature, in °C, of the heat pump the house has before any measure.
+
+        They are the ones the reference run simulates. For example, a 12 kW machine rated at 45 °C gives ``(12000.0, 45.0)``.
+
+        Raises:
+            TranslatorError: Without a baseline twin that has a heat pump.
+            ConfigSizingError: If the twin's heat pump is not sized yet.
+        """
+        twin = self._baseline_twin or RealizedTwin(())
+        heat_pump = next((config for _name, class_name, config in twin.components if class_name == self.HEAT_PUMP_CLASS), None)
+        if heat_pump is None:
+            raise TranslatorError("the existing heat pump is sized as the reference run simulates it, and no baseline twin with a heat pump was given")
+        return float(concrete(heat_pump.set_thermal_output_power_in_watt)), float(heat_pump.flow_temperature_in_celsius)
 
     def _design_heat_load_in_kw(self) -> float:
         """The building's design heat load in kilowatts, as the ``Building`` component derives it.

@@ -34,8 +34,9 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.config import SizingContext
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.energy_system.assemblies.twins import metered_directly_shape
 from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.loader import dump_energy_system, load_energy_system

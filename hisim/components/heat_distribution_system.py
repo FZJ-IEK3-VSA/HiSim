@@ -808,8 +808,8 @@ class HeatDistribution(cp.PhysicsComponent):
         unchanged and delivers no heat. Behind a buffer the
         circuit runs the requested ratio, the fraction of the step its controller commands (``RequestedPartLoadRatio``):
         it publishes that fraction of the drawn flow and of its heat, and reports the actual ratio, the fraction it ran
-        (``ActualPartLoadRatio``). While the buffer is held at its floor and the valve still moves between passes, it runs
-        the fraction that draws the power the controller allows instead
+        (``ActualPartLoadRatio``). While the buffer is held at its floor and the circuit's power still changes between
+        passes, mostly because the valve moves, it runs the fraction that draws the power the controller allows instead
         (:meth:`hisim.part_load.PartLoadCommand.requested_ratio_for_draw`).
 
         Raises:
@@ -909,15 +909,15 @@ class HeatDistribution(cp.PhysicsComponent):
 
         actual_ratio = 1.0 if mass_flow_drawn_in_kg_per_second > 0 else 0.0
         if self.pump is not None and mass_flow_drawn_in_kg_per_second > 0:
-            # the requested ratio, 1 unless the controller reads a buffer; or with the buffer at its floor and a moved valve the
+            # the requested ratio, 1 unless the controller reads a buffer; or with the buffer at its floor and a changed power the
             # one that draws what the controller allows; until the outputs are set below they hold the previous pass
             actual_ratio = self.part_load_command.requested_ratio_for_draw(
-                stsv,
+                stsv=stsv, force_convergence=force_convergence,
                 whole_step_power_in_watt=thermal_power_delivered_in_watt,
                 previous_power_in_watt=stsv.get_output_value(self.thermal_power_delivered_channel),
+                previous_actual_ratio=stsv.get_output_value(self.part_load_command.actual_ratio_channel),
                 inlet_temperature_in_celsius=water_temperature_input_in_celsius,
                 previous_inlet_temperature_in_celsius=stsv.get_output_value(self.water_temperature_inlet_channel),
-                force_convergence=force_convergence,
             )
             mass_flow_drawn_in_kg_per_second *= actual_ratio
             thermal_power_delivered_in_watt *= actual_ratio
@@ -1097,7 +1097,9 @@ class HeatDistribution(cp.PhysicsComponent):
         The emitter family describes the water after the mixing valve: the mean, maximal and minimal flow temperature
         (``EffectiveSupplyTemperatureInCelsius``), return temperature and flow less return. The inlet family describes
         the hot end before the valve, what the buffer or generator delivers (``WaterTemperatureInlet``): the mean,
-        maximal and minimal inlet temperature and inlet less return. The attribute comment above
+        maximal and minimal inlet temperature and inlet less return. Both count every step of the run, also those in which the
+        pump stands and the temperature is that of the standing water: without a buffer the minimal flow temperature is the
+        coldest pipe water of the summer, not a supply to the emitters. The attribute comment above
         :attr:`MEAN_FLOW_TEMPERATURE_KPI` says why the emitter family keeps the old names. The emitter KPIs follow
         (:meth:`emitter_kpi_entries`); without a buffer, steps in which no water flows do not count as a supply below the
         heating curve.

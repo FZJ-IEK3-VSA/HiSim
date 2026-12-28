@@ -120,7 +120,7 @@ class _InputCodecs:
     )
     EXISTING_ASSET: ClassVar[DataclassCodec[ExistingAsset]] = DataclassCodec(
         ExistingAsset,
-        exclude_fields=("stated_age_in_years", "count"),
+        exclude_fields=("stated_age_in_years", "stated_service_life_in_years", "count"),
         enum_spellings={
             "asset_class": EnumSpelling.NAME,
             "size_unit": EnumSpelling.NAME,
@@ -223,6 +223,9 @@ def inputs_to_json(inputs: EvaluationInputs) -> dict:
 
 def inputs_from_json(raw: Mapping[str, Any], source: str = SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME) -> EvaluationInputs:
     """Deserialize `EvaluationInputs` from the payload of an ``economic_inputs.json``.
+
+    ``simulated_period_fraction`` is the only trace of the run's length. A run of more than a year has to be refused when
+    its file is written: here, energy of two years stored with a fraction of 1.0 reads as that of one.
 
     Args:
         raw: The parsed payload, with or without the country and the price basis year `write_inputs` adds.
@@ -401,6 +404,7 @@ def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimelin
                     payer=Actor(row["payer"]),
                     subsidy_scheme_id=row.get("subsidy_scheme_id") or None,
                     provenance_ids=provenance,
+                    heat_cost_share=float(row["heat_cost_share"]) if row.get("heat_cost_share") else None,
                 )
             )
     return timelines
@@ -474,7 +478,8 @@ def result_from_json(
             subject: SubjectMetadata(asset_class=breakdown.asset_class, kpi_tag=breakdown.kpi_tag)
             for subject, breakdown in parsed.component_breakdowns.items()
         },
-        heat_cost_basis=parsed.heat_cost_basis,
+        annual_heat_demand_in_kwh=parsed.annual_heat_demand_in_kwh,
+        heat_subjects=frozenset(parsed.heat_subjects),
         annual_energy_quantities_by_carrier=parsed.annual_energy_quantities_by_carrier,
         reference_areas=parsed.reference_areas,
         simulated_period_fraction=parsed.simulated_period_fraction,

@@ -108,7 +108,7 @@ checkable: the named fluid loop.
   result table, as one column operation per check and port set, where `FiniteResultsCheck` runs
   (`postprocessing_main.py:307`), before anything reads the table. The table holds one column per output and one row
   per step; an input is read through the output wired to it.
-- **Forced step**: a step whose controllers were frozen after ten passes (`force_convergence`, `simulator.py:488-489`)
+- **Forced step**: a step whose controllers were frozen from the 13th pass on (`force_convergence`, `simulator.py:488-489`)
   so that the physics can settle; the physics still iterates to the convergence criterion (`|Δ| ≤ 1e-4` on every
   output, `SingleTimeStepValues.is_close_enough_to_previous`, `component.py:224-230`) or the run aborts at the pass
   limit. A forced step is intended behaviour, not a failure.
@@ -401,8 +401,8 @@ booked as the loop's carrier, never as a cooling step, and the heating-only chec
 Built with stage 2. *Built 2026-11 (bead hisim-false-cooling-edge-7130) in the balance rather than in the post-run
 check: `DeclaredPorts.book_by_the_supplier_s_sign` books a negative supplier heat of at most 1 W per step on the
 loop's carrier with its sign, and the heating-only check is the setup rule after the run `AR-11`
-(`heating-only-loop-never-cools`, `hisim/setup_rules/results.py`), judged per loop by the ends that resolve to its
-three outputs.*
+(`heating-only-loop-never-cools`, `hisim/setup_rules/results.py`), judged per loop by all
+its members.*
 
 **A loop that may cool says so.** A loop whose every member's `FluidLoop` says `may_cool=True` may run either way. On
 any other loop a step in which the supplier removed heat fails the run, from stage 2 on (D24):
@@ -443,7 +443,7 @@ class LoopCheck:
             if check_energy:                                                  # stage 4 switches it on (D15)
                 for port_set in loop.port_sets:
                     booked = results[port_set.booked_heat.column]
-                    carried = port_set.heat_carried_in_watt(results)          # m_out c (T_out − T_in), c of the loop's fluid
+                    carried = port_set.heat_carried_in_watt(results)          # m_out c (T_out − T_in) at the supplier, m_out c (T_in − T_out) at a receiver
                     failing = (booked - carried).abs() > np.maximum(
                         LoopCheck.ENERGY_TOLERANCE_IN_WATT, LoopCheck.ENERGY_TOLERANCE_RELATIVE * carried.abs()
                     )
@@ -467,7 +467,10 @@ The checks, each one column operation per port set:
   `|Q_booked − m c (T_out − T_in)| ≤ max(1 W, 0.1 %)` in every step (D17), the booked heat (`ThermalOutputPowerSh`,
   `ThermalPowerDelivered`, `ThermalPowerFromHeatGenerator`, …), the flow out and the temperature out being the
   member's own columns, the temperature in the column of the output wired to it, `c` the loop fluid's
-  (`system_docs/modelling_guide.md` §1). It catches what the post-run balance cannot see: a member whose booked heat
+  (`system_docs/modelling_guide.md` §1). A member states its booked heat with a tag on that output
+  (`fluid_loop=loop.booked_heat`, in W). At a receiving member the difference is taken the other way round,
+  `T_in − T_out`: every component books the heat it receives as a positive number, so both ends are positive while the
+  loop heats and negative while it cools. It catches what the post-run balance cannot see: a member whose booked heat
   does not match its *own* published quantities. On today's main it fails exactly the HDS in both buffer-less twins
   (§5), which is what hisim-pnw7 is for; switched on earlier, those two twins and RenoVisor's district-heating
   translation would stop running.

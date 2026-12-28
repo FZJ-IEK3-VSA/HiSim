@@ -1,4 +1,4 @@
-"""The checks of the inventory that read a system: its components, its connections, its results, its run and its house."""
+"""The checks of the inventory that read a system: its components, its energy ports and fluid loops, its results and meters, its costs, its run and its house."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from hisim.setup_rules.rule_record import RuleNature, RuleRecord
 
 
 class SystemRecords:
-    """Every check of the components as added, as connected and after the run, the middle part of ``Inventory.RECORDS``."""
+    """Every check of the components, of their connections, of the results, the costs and the run, and of the house, the middle part of ``Inventory.RECORDS``."""
 
     RECORDS: ClassVar[Tuple[RuleRecord, ...]] = (
         RuleRecord(
@@ -309,9 +309,9 @@ class SystemRecords:
         ),
         RuleRecord(
             rule_id="results.component_declared", codes=("AR-10",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN, when="after the run",
-            enforcement="E (since hisim-sankey-enforcement-4f03)", checks="a component declares ports or is exempt with a reason",
+            enforcement="E", checks="a component declares ports or is exempt with a reason",
             lives="hisim/setup_rules/results.py:ComponentDeclared",
-            note="waived for demo; enforces MT-01/MT-02 in non-demo runs; found by hisim/postprocessing/energy_balance/ports.py:DeclaredPorts.collect",
+            note="waived for demo; the undeclared components are found by hisim/postprocessing/energy_balance/ports.py:DeclaredPorts.collect",
         ),
         RuleRecord(
             rule_id="results.heating_only_loop_never_cools", codes=("AR-11",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
@@ -492,7 +492,7 @@ class SystemRecords:
         ),
         RuleRecord(
             rule_id="house.loop_carriers", nature=RuleNature.COMPONENT, when="declaration", enforcement="E",
-            checks="the loop carriers: SPACE_HEATING_HEAT, DOMESTIC_HOT_WATER_HEAT, AMBIENT_HEAT", lives="hisim/energy_port.py:FluidLoop.LOOP_CARRIERS",
+            checks="the loop carriers: SPACE_HEATING_HEAT, DOMESTIC_HOT_WATER_HEAT, AMBIENT_HEAT", lives="hisim/contracts/energy_ports.py:FluidLoop.LOOP_CARRIERS",
             note="a process-heat loop needs a carrier",
         ),
     )

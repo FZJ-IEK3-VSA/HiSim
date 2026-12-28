@@ -22,12 +22,11 @@ from matplotlib.figure import Figure
 
 from hisim.contracts.kpi_names import ComfortKpiNames
 from hisim.postprocessing.energy_balance.statistics import StateStatistics, StorageTemperatureThresholds
-from hisim.postprocessing.overview_charts.columns import refuse_not_finite
+from hisim.postprocessing.overview_charts.columns import get_heating_set_temp_of_comfort_kpis_in_celsius, refuse_not_finite
 from hisim.postprocessing.overview_charts.common import (
     OverviewChartContext,
     OverviewChartResult,
     create_figure,
-    first_series,
     get_dhw_draw_in_liter,
     get_dhw_tank_temp_in_celsius,
     get_dhw_unmet_in_wh,
@@ -147,9 +146,8 @@ class RoomZoom:
     def from_results(cls, results: pd.DataFrame) -> Tuple[Optional["RoomZoom"], str]:
         """Find the worst step of the room.
 
-        The set temperature is the one the building's comfort KPIs compare with: that of the step, so that a night setback
-        counts, but not more than the configured one, since a room that misses a raise for surplus electricity is not
-        cold. Example: configured 20 °C are 16 °C in a setback of 4 K and 20 °C in a raise of 2 K.
+        The set temperature is the one the building's comfort KPIs compare with
+        (:func:`~.columns.get_heating_set_temp_of_comfort_kpis_in_celsius`).
 
         Args:
             results: The result columns of the run.
@@ -163,14 +161,9 @@ class RoomZoom:
         room = get_indoor_air_temp_in_celsius(results)
         if room is None:
             return None, "no building that publishes its room temperature"
-        set_temps = {
-            name: series
-            for name in ("SetHeatingTemperatureOfStepInCelsius", "SetHeatingTemperatureInCelsius")
-            if (series := first_series(results, field_names=(name,), units=("°C",))) is not None
-        }
+        set_temp = get_heating_set_temp_of_comfort_kpis_in_celsius(results)
         outdoor, season = get_outdoor_temp_in_celsius(results), get_heating_season(results)
-        refuse_not_finite({"TemperatureIndoorAir": room, "TemperatureOutside": outdoor, "HeatingSeason": season, **set_temps})
-        set_temp = pd.concat(list(set_temps.values()), axis=1).min(axis=1) if set_temps else None
+        refuse_not_finite({"TemperatureIndoorAir": room, "TemperatureOutside": outdoor, "HeatingSeason": season, "the heating set temperature": set_temp})
         worst_time = pd.Timestamp((room if set_temp is None else room - set_temp).idxmin())
         window = ZoomWindow.from_index(pd.DatetimeIndex(results.index), worst_time - cls.BEFORE, cls.LENGTH)
         panel = cls(

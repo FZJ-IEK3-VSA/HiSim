@@ -220,7 +220,7 @@ class SelectionPlan:
     @staticmethod
     def _allows_empty_channel(target: Any, selector: Any) -> bool:
         """Whether ``selector`` names only flows of ``target`` channels declared ``allow_empty=True`` (D39)."""
-        channels = getattr(target, "CHANNELS", ())
+        channels = DynamicConnectionResolver.channels_of(target)
         empty_flows = {
             tag.name for channel in channels if getattr(channel, "allow_empty", False) for tag in channel.tags
         }

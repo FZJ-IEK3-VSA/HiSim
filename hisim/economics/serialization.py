@@ -1034,6 +1034,9 @@ def result_from_json(
 
 def _result_of(raw: Dict[str, Any], timeline: CashFlowTimeline, ledger: Optional[ProvenanceLedger]) -> LifecycleCostResult:
     """Return the result of the stored context and the timeline, without a look at the KPIs written in `raw`."""
+    heat_subjects = raw["heat_subjects"]
+    if not isinstance(heat_subjects, list) or not all(isinstance(subject, str) for subject in heat_subjects):
+        raise ValueError(f"heat_subjects is {heat_subjects!r}, not a list of names")
     co2 = raw.get("lifecycle_co2", {})
     return LifecycleCostResult(
         perspective_id=raw["perspective"],
@@ -1072,7 +1075,7 @@ def _result_of(raw: Dict[str, Any], timeline: CashFlowTimeline, ledger: Optional
         scope_payer=Actor(raw.get("scope_payer", Actor.SYSTEM.value)),
         subject_metadata={subject: SubjectMetadata.from_json(item) for subject, item in raw["subject_metadata"].items()},
         annual_heat_demand_in_kwh=raw["annual_heat_demand_in_kwh"],
-        heat_subjects=frozenset(raw["heat_subjects"]),
+        heat_subjects=frozenset(heat_subjects),
         annual_energy_quantities_by_carrier={
             carrier: AnnualEnergyQuantities(
                 bought_in_kwh=item.get("bought_in_kwh", 0.0), sold_in_kwh=item.get("sold_in_kwh", 0.0)

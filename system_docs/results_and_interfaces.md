@@ -14,7 +14,7 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
   season switching off and on), and the full-year pairs after them. January,
   October and the full year run at two step lengths, 60 s and RenoVisor's 900 s, because the part-load
   rules and the start-of-step nodes act only above 600 s; `golden_references/README.md` lists the sets. Other stacked
-  pull requests get it from `python -m scripts.pr_stack follow`, which sets the label `run-ci` or dispatches the workflows
+  pull requests get it from Seneschal (`pull_request_reviews.md`), which sets the label `run-ci` or dispatches the workflows
   when their turn comes. A fork pull
   request never runs `tests-pants.yml` (its fork guard) and so no goldens, and the `base` tests that read committed
   full-year goldens only re-check those committed values: before merging one, push its content to a branch of this
@@ -39,18 +39,17 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
    |---|---|---|---|
    | gas + solar, 60 s | 358.7 -> 400.6 | 2761.5 -> 2719.9 | 426 -> 673 |
 
-3. **The goldens are blessed only in CI.** Dispatch `.github/workflows/golden-update.yml` on the pull request's
-   branch — pick that branch under *Use workflow from* in the Run workflow dialog; the reason text does not
-   choose the branch — with a reason that names the PR ("#942: the solar controller stops the pump at its own
+3. **The goldens are blessed only in CI.** `seneschal references start <number>` starts the workflow
+   `.github/workflows/golden-update.yml` on the pull request's branch, with a reason that names the PR ("#942: the solar controller stops the pump at its own
    80 °C maximum"). The workflow re-runs every pair in the CI container and opens a bless PR into that branch,
-   naming the branch it ran on. Review its per-KPI diff against the deltas the PR description announced, then
-   merge it into the branch, so the result change and its goldens reach `main` together. Why: a golden written
+   naming the branch it ran on. Compare the per-KPI diff (`seneschal references show`) with the deltas the PR
+   description announced, then `seneschal references accept` merges it into the branch, so the result change and its goldens reach `main` together. Why: a golden written
    on another machine differs in the last bits and fails the check (`roadmap/golden_ref_spec.md` §7).
    - Never commit a golden written by a local run. `scripts/golden_update.py` may run locally to inspect what a
      bless would write, with `--golden-dir` pointing at a scratch directory: by default it writes into the
      committed `golden_references/`. Nothing it writes is committed.
-   - Leave `force_rewrite` **unticked** for a normal bless: only KPIs beyond the gate's tolerance are rewritten.
-     Tick it only to retire a KPI, clear accumulated noise or repair an unreadable golden; it rewrites EVERY
+   - A normal bless rewrites only the KPIs beyond the gate's tolerance. Use `--rewrite` (`force_rewrite` in the workflow)
+     only to retire a KPI, clear accumulated noise or repair an unreadable golden; it rewrites EVERY
      value (float noise in every golden) and drops KPIs the runs no longer produce.
    - A pull request stacked on a re-blessed parent is blessed again on its own branch when its own change moves
      results.

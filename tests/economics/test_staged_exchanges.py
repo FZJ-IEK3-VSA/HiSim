@@ -14,7 +14,7 @@ import pytest
 
 from hisim.config import AddressStep, ComponentID, DisplayConfig
 from hisim.contracts.kpi_structure import KpiSource
-from hisim.contracts.port_energies import LoopTag, PeerKind, PortEnergies, PortEnergy
+from hisim.contracts.port_energies import LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.economics.__main__ import main
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import ExistingAssetRegister
@@ -223,8 +223,13 @@ class TestTheNames:
                         BoilerPlans.PLACE, "FuelIn", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.PELLETS,
                         None, "FuelMeter", PeerKind.METER, 3.0,
                     ),
+                    PortEnergy(
+                        "Tank", "HeatIn", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+                        None, BoilerPlans.PLACE, PeerKind.COMPONENT, 2.5,
+                    ),
                 ),
                 loop_tags=(LoopTag(BoilerPlans.PLACE, "space_heating", EnergyBalanceCarrier.SPACE_HEATING_HEAT, True),),
+                meters=(MeterEnergy("FuelMeter", EnergyBalanceCarrier.PELLETS, "Fuel", None, 3.0, 0.0, agrees=True),),
             ),
         )
 
@@ -232,9 +237,14 @@ class TestTheNames:
 
         assert [item.subject for item in renamed.inputs.cost_facts] == [BoilerPlans.STAGE_1, "flue"]
         assert renamed.inputs.cost_facts[1].facts.share_is_beside_subject == BoilerPlans.STAGE_1
-        assert renamed.inputs.port_energies is not None
-        assert renamed.inputs.port_energies.ports[0].subject == BoilerPlans.STAGE_1
-        assert renamed.inputs.port_energies.loop_tags[0].subject == BoilerPlans.STAGE_1
+        assert inputs.port_energies is not None
+        fuel_in, heat_in = inputs.port_energies.ports
+        [loop] = inputs.port_energies.loop_tags
+        assert renamed.inputs.port_energies == PortEnergies(
+            ports=(replace(fuel_in, subject=BoilerPlans.STAGE_1), replace(heat_in, peer=BoilerPlans.STAGE_1)),
+            loop_tags=(replace(loop, subject=BoilerPlans.STAGE_1),),
+            meters=inputs.port_energies.meters,
+        )
         assert renamed.inputs.existing_assets is not None
         assert [entry.subject for entry in renamed.inputs.existing_assets.assets] == [None, BoilerPlans.STAGE_1]
         assert renamed.inputs.component_sources == {BoilerPlans.STAGE_1: BoilerPlans.source(ComponentType.PELLET_HEATER)}

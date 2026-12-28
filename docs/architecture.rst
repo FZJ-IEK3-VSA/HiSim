@@ -84,10 +84,12 @@ During :meth:`~hisim.simulator.Simulator.process_one_timestep`:
    threshold of ``0.0001``.  If all values are within this tolerance the loop
    exits; otherwise ``previous_values`` is updated and the loop continues.
 
-5. **Anti-oscillation** — if more than 10 iterations elapse without
-   convergence, ``force_convergence`` is set to ``True``.  Components honour
-   this flag in their ``i_simulate`` implementations to clamp outputs to the
-   last iterated value.
+5. **Anti-oscillation** — a step that has not converged after 12 passes is
+   forced: from the 13th pass on ``force_convergence`` is ``True``.  A
+   controller with a memory then holds the decision of its last unforced pass
+   and saves the state that belongs to it
+   (:class:`~hisim.explicit_state_controller.ExplicitStateController`), while
+   the physics calculates as in every other pass.
 
 6. **Result collection** — the converged ``stsv.values`` list is appended to
    ``all_result_lines``.  After the final timestep the engine constructs a

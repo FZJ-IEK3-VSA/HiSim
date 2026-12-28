@@ -57,7 +57,7 @@ interface:
 
 tests:
   # The run is a warm day in July. On 1 January, in the heating season, the unit is off. That a higher efficiency uses less
-  # electricity, and a unit that only runs at full power more, is tested in tests/assemblies/test_devices_at_work.py.
+  # electricity, and that the smallest power share reaches the unit, is tested in tests/assemblies/test_devices_at_work.py.
   day: "2021-07-05"
   bounds:
     - {output: AirConditioner.ThermalPowerDelivered, unit: WATT, min: -2000, max: 0}
@@ -79,9 +79,10 @@ tests:
     - {output: AirConditionerController.SecondsSinceLastChange, unit: SECONDS, min: 900, max: 87300}
   monotone:
     - {parameter: minimum_power_share, kpi: Thermal energy delivered - cooling, member: AirConditioner, direction: constant}
-      # the unit draws the heat the room asks for whatever its smallest power: 20.3 kWh at every share. Its electricity
-      # moves both ways and cannot stand here: 3.97, 3.95, 3.93 and 4.01 kWh at 0.1, 0.4, 0.7 and 1.0, as a unit is more
-      # efficient at its smallest power than at full power, and one that only runs at full power has no such advantage
+      # the unit draws the heat the room asks for whatever its smallest power: 20.3 kWh at every share. It fails when a unit
+      # that cannot go down far enough cools too much instead of pausing. Its electricity moves both ways and cannot stand
+      # here: 3.97, 3.95, 3.93 and 4.01 kWh at 0.1, 0.4, 0.7 and 1.0, as a unit is more efficient at its smallest power
+      # than at full power, and one that only runs at full power has no such advantage
   expect:
     - {kpi: Electrical energy consumption, member: AirConditioner, min: 3, max: 5}              # 4.0 kWh measured
     - {kpi: Thermal energy delivered - cooling, member: AirConditioner, min: -25, max: -15}     # -20.3 kWh measured

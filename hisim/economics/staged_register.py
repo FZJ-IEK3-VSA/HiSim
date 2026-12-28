@@ -17,8 +17,9 @@ from dataclasses import dataclass, replace
 from typing import Collection, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.economics.evaluator import EvaluationInputs
+from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.economics.staged_standing_units import StandingUnits
 from hisim.loadtypes import ComponentType
 
 
@@ -33,8 +34,9 @@ class PlannedPart:
         """Return the register entry of this part, bound to the subject that keeps or replaces it.
 
         A kept part is aged at plan year 0, so its age is negative: bought in year 3 it is -3 years old and its first
-        replacement falls one service life after year 3. A replaced part has the age it reached when it is replaced, and all
-        its units are written off.
+        replacement falls one service life after year 3. A replaced part has the age it has reached in the year it is
+        replaced if it was never renewed (`StandingUnits.leaving` counts from its last renewal), and all its units are
+        written off.
 
         Args:
             subject: The part itself when it is kept, or the part that takes its place.
@@ -83,6 +85,7 @@ class StagedRegister:
         charged_by_stage: Sequence[Mapping[str, float]],
         newly_replaced: FrozenSet[ComponentType],
         plan_year_zero: int,
+        units: StandingUnits,
     ) -> ExistingAssetRegister:
         """Return the register the last of the given stages is evaluated with; every entry is bound to one part.
 
@@ -96,6 +99,8 @@ class StagedRegister:
             newly_replaced: The asset classes the last stage's inventory declares as a replacement for the first time;
                 an entry only these replace is still in the house.
             plan_year_zero: The calendar year of plan year 0, at which the engine ages the register.
+            units: The renewals and service lives of the parts in the house just before the last stage. An entry that is
+                replaced gets the age and the life of the unit that leaves.
 
         Returns:
             The register. An inventory entry that answers no part of the stage is not in it.
@@ -118,7 +123,8 @@ class StagedRegister:
             # More old parts than new ones: the last new one gets the rest, which `installation_verdict` refuses by name.
             successor = candidates[min(replacing[part.facts.asset_class], len(candidates) - 1)]
             replacing[part.facts.asset_class] += 1
-            entries.append(part.entry(successor, plan_year_zero, replaced_in_year=from_years[-1]))
+            entry = part.entry(successor, plan_year_zero, replaced_in_year=from_years[-1])
+            entries.append(units.leaving(entry, SubjectCostFacts(subject, part.facts), from_years[-1], plan_year_zero))
 
         register = inputs[-1].existing_assets
         inventory = register.assets if register is not None else []
@@ -143,6 +149,12 @@ class StagedRegister:
                 else:
                     matches, free = free[:1], free[1:]
                 entries.extend(replace(asset, subject=subject) for asset in matches)
+        old_parts = [part for stage in inputs[:-1] for part in stage.cost_facts]
+        for position, entry in enumerate(entries):
+            # An entry that states its age is a part the plan bought; the house's own is replaced if it says so.
+            if entry.stated_age_in_years is None and entry.subject in current and current[entry.subject].asset_class in entry.replaced_by_asset_classes:
+                old = next((part for part in old_parts if part.facts.asset_class is entry.asset_class and units.is_house_part(part.subject, entry)), None)
+                entries[position] = units.leaving(entry, old, from_years[-1], plan_year_zero)
         return ExistingAssetRegister(assets=entries)
 
     @staticmethod

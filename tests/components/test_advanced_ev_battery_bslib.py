@@ -479,6 +479,7 @@ class CarBatteryBuildingDay:
             component_name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME,
             inputs=[],
             outputs=[*self.source_outputs.values(), self.command],
+            port_sets=tuple,
         )
         components: List[Any] = [synthetic_source, *self.components]
         return EnergyBalanceReport(table, self.all_outputs, components, SyntheticDayProfiles.SECONDS_PER_TIMESTEP)

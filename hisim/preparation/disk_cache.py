@@ -22,9 +22,9 @@ from typing import Any, ClassVar, Collection, Dict, Generator, Iterator, List, M
 
 from hisim import log
 from hisim.caching.client import CacheClient, CacheEntry
-from hisim.caching.file_locks import FileLocks
 from hisim.caching.keys import CacheKey
 from hisim.caching.locations import CacheLocations
+from hisim.preparation.file_locks import FileLocks
 from hisim.preparation.step import FailedRequest, PreparationStep
 
 
@@ -164,7 +164,7 @@ class PreparedDiskCache:
         The lock files are empty and are never deleted: a process could lock a file another one has just deleted, while
         a third locks its successor of the same name, and both would compute. They get the cache directory's own
         permissions, so whoever may write entries there may also lock them. The CI cache does not keep them. On Windows
-        nothing is locked (:meth:`hisim.caching.file_locks.FileLocks.held`): two processes may then compute one entry
+        nothing is locked (:meth:`hisim.preparation.file_locks.FileLocks.held`): two processes may then compute one entry
         twice, and both write the same one.
 
         Args:

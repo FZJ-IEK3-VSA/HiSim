@@ -1,4 +1,4 @@
-"""Tests for the exclusive file locks (hisim/caching/file_locks.py)."""
+"""Tests for the exclusive file locks (hisim/preparation/file_locks.py)."""
 
 import fcntl
 import os
@@ -8,7 +8,7 @@ import types
 
 import pytest
 
-from hisim.caching.file_locks import FileLocks
+from hisim.preparation.file_locks import FileLocks
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "

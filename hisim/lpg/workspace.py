@@ -49,7 +49,7 @@ from typing import ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from pylpg import lpg_execution
 
 from hisim import log
-from hisim.caching.file_locks import FileLocks
+from hisim.preparation.file_locks import FileLocks
 from hisim.write_guard import WriteGuard
 
 __authors__ = "Noah Pflugradt"

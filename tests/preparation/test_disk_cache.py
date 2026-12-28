@@ -19,12 +19,12 @@ import pytest
 
 from hisim.caching import CacheEntryMetadata
 from hisim.caching.client import CacheEntry
-from hisim.caching.file_locks import FileLocks
 from hisim.lpg import household_result
 from hisim.preparation.disk_cache import PreparedDiskCache
+from hisim.preparation.file_locks import FileLocks
 from hisim.preparation.step import FailedRequest, PreparationStep, PreparedKind
 from tests.preparation.doubles import NumberRequest, Producer, Steps, numbers_of, parameters_with_cache
-from tests.test_caching_file_locks import is_locked
+from tests.preparation.test_file_locks import is_locked
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "

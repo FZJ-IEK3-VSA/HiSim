@@ -81,6 +81,8 @@ rules:
         - /hisim/lpg/store.py
         - /hisim/lpg/workspace.py
         - /hisim/preparation/disk_cache.py
+        # Opens the lock files that disk_cache.py and the profile generator's workspace name, to lock them.
+        - /hisim/preparation/file_locks.py
         # Developer tools, never part of a calculation: each writes the file or directory its
         # caller names (schema export, the RenoVisor map, capability document,
         # refurbishment-variants document, contract refresh and verification report, the profiler,

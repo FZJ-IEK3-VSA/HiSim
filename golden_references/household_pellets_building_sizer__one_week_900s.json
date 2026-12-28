@@ -629,14 +629,6 @@
     "unit": "%",
     "value": 91.35306451089576
   },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 81.88161104652876
-  },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
     "name": "Total electricity consumption",
@@ -757,7 +749,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 22.041999978762053
+    "value": 22.041999971222882
   },
   "BUI1.Heat Distribution System.Max temperature difference between inlet and return of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -983,6 +975,36 @@
     "tag": "Pellet Boiler",
     "unit": "kWh",
     "value": 616.4
+  },
+  "BUI1.Pellet Boiler.Number of starts (ConventionalPelletBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalPelletBoiler",
+      "name": "ConventionalPelletBoiler",
+      "path": []
+    },
+    "tag": "Pellet Boiler",
+    "unit": "-",
+    "value": 141.0
+  },
+  "BUI1.Pellet Boiler.Operating hours (ConventionalPelletBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalPelletBoiler",
+      "name": "ConventionalPelletBoiler",
+      "path": []
+    },
+    "tag": "Pellet Boiler",
+    "unit": "h",
+    "value": 79.3
   },
   "BUI1.Pellet Boiler.Thermal energy delivered for domestic hot water (ConventionalPelletBoiler)": {
     "building": "BUI1",

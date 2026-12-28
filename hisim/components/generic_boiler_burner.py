@@ -500,6 +500,22 @@ class BoilerFiring(NamedTuple):
     stream: hydronics.FluidStream
 
 
+class CommandedFiring(NamedTuple):
+    """The firing of the circuit a controller commands, and the shares of the step it was asked for and takes.
+
+    For example, a 2-20 kW modulating burner commanded 20 kW at a ratio of 0.05 burns at its 2 kW minimum, so its
+    requested ratio is 0.05 and its run-time fraction 0.5. A ``NamedTuple``, not a dataclass, because the boiler
+    returns one in every pass of every step (``coding_style.md``, §2 rule 12).
+    """
+
+    #: The circuit's fuel, flow, supply and heat, averaged over the step.
+    firing: BoilerFiring
+    #: The part-load ratio the circuit fired at, from 0 to 1.
+    requested_ratio: float
+    #: The share of the step the burner burns for the circuit, from 0 to 1; 0 for a firing without fuel.
+    run_time_fraction: float
+
+
 class BurnerState(NamedTuple):
     """Whether a boiler's burner is lit, and for how long it has been lit or out, at the end of a step.
 
@@ -567,6 +583,17 @@ class BurnerTimes(Subcomponent):
     #: The shortest time the burner stays out once it went out, in s, at least 0.
     minimum_pause_in_seconds: float
 
+    def __post_init__(self) -> None:
+        """Refuse negative or non-finite minimum firing or pause times when the subcomponent is built."""
+        if not math.isfinite(self.minimum_firing_time_in_seconds) or self.minimum_firing_time_in_seconds < 0.0:
+            raise ValueError(
+                f"BurnerTimes.minimum_firing_time_in_seconds must be finite and at least 0 s, got {self.minimum_firing_time_in_seconds!r}."
+            )
+        if not math.isfinite(self.minimum_pause_in_seconds) or self.minimum_pause_in_seconds < 0.0:
+            raise ValueError(
+                f"BurnerTimes.minimum_pause_in_seconds must be finite and at least 0 s, got {self.minimum_pause_in_seconds!r}."
+            )
+
     @classmethod
     def of_fuel(cls, energy_carrier: lt.LoadTypes) -> "BurnerTimes":
         """Return the minimum times of a burner of this fuel: pellets and wood chips have them, every other fuel none.
@@ -626,11 +653,12 @@ class BurnerTimes(Subcomponent):
         return cls.whole_steps(seconds, seconds_per_timestep) * seconds_per_timestep
 
     def times_shorter_than_a_step(self, seconds_per_timestep: float) -> List[str]:
-        """Return the names of the minimum times that are above 0 but shorter than one step, so have no effect.
+        """Return the names of the minimum times that are above 0 but shorter than one step, so hold no step.
 
         The burner counts its minimum times in whole steps, rounded down, so a pellet burner's 30 minutes of minimum
         firing time and 15 minutes of minimum pause hold nothing at hourly steps: the burner then lights and goes out
-        as asked. For example, ``BurnerTimes.of_fuel(lt.LoadTypes.PELLETS).times_shorter_than_a_step(3600.0)`` is
+        as asked. Above the part-load threshold they still set how many starts a step is counted with
+        (:class:`hisim.part_load.PartLoadRunTimeEstimator`). For example, ``BurnerTimes.of_fuel(lt.LoadTypes.PELLETS).times_shorter_than_a_step(3600.0)`` is
         ``["minimum firing time", "minimum pause"]``, and at 900 s it is empty. The boiler logs one warning per name,
         the way the controller warns about its own minimum times (:meth:`GenericBoilerController.whole_timesteps`).
 
@@ -638,7 +666,7 @@ class BurnerTimes(Subcomponent):
             seconds_per_timestep: The step length, in s.
 
         Returns:
-            The names of the times without effect, possibly none.
+            The names of these times, possibly none.
         """
         return [
             name
@@ -694,48 +722,103 @@ class BoilerEfficiencySources:
     decade. A condensing boiler has no 1970s row and takes the 1980s one.
     """
 
+    #: ``g`` of a condensing gas (and hydrogen) boiler on the GCV, per K of return below 60 °C: BRE, SAP 10 Technical
+    #: Paper S10TP-12 issue 1.2 (2023), §4.5, theoretical maximum gross efficiency of a gas condensing boiler 97.3 %
+    #: at a 30 °C and 88.3 % at a 60 °C return, 9.0 points over 30 K. The paper's Fig. 2 gas curve gives the same,
+    #: 96.82 % and 87.54 %, 0.0031 per K.
     CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN: ClassVar[float] = 0.0030
+    #: ``g`` of a condensing oil boiler on the GCV, per K of return below 60 °C: BRE, SAP 10 Technical Paper
+    #: S10TP-12 issue 1.2 (2023), §4.1, Fig. 2 "Boiler efficiency - return water temperature relationship by fuel"
+    #: (p. 18), oil curve 96.74 % at a 30 °C and 90.83 % at a 60 °C return (GCV, read off the figure's vector data),
+    #: 5.9 points over 30 K, 0.00197 per K; linear between the two returns as for gas. Oil gains less than gas because
+    #: its flue gas carries less water vapour: the latent heat is about 6.2 % of its GCV against 9.8 % for natural
+    #: gas, and 0.0030 * 6.2 / 9.8 = 0.0019. Cross-check: Viessmann, Planungsanleitung Vitorondens 200-T /
+    #: Vitoladens 300-C / Vitoladens 300-T, document 5811441 DE (4/2025), technical data: the rated heat output at
+    #: 50/30 °C and at 80/60 °C for the same rated heat input gives 0.0022 per K (0.0018 to 0.0023 over 18 ratings).
     CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN: ClassVar[float] = 0.0020
 
+    #: Current condensing gas boiler: Viessmann Vitodens 200-W B2HF-11 (10 kW), product fiche to (EU) 811/2013 and
+    #: 813/2013, document 5593552-01: eta_4 = 87.7 % (full load, 80/60 °C), eta_1 = 97.8 % (30 % load, 30 °C
+    #: return), GCV.
     VITODENS_200W_B2HF_11: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.877, 0.978, lt.CalorificBasis.GROSS, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN
     )
+    #: Current condensing oil boiler: Buderus Logano plus GB125-22 (22 kW, article 7736604146), product fiche to
+    #: (EU) 811/2013 and 813/2013, document 6721825297 (2020/10): eta_4 = 91.0 %, eta_1 = 97.5 %, GCV.
     LOGANO_PLUS_GB125_22: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.910, 0.975, lt.CalorificBasis.GROSS, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN
     )
+    #: Current conventional (low-temperature) boiler: Buderus Logano G125-21 (21 kW oil low-temperature boiler),
+    #: Planungsunterlage Logano G125 (Ausgabe 08/2004), section 1.4, "Kennwerte zur Ermittlung der
+    #: Anlagen-Aufwandszahl nach DIN 4701-10": eta_100% = 93.7 %, eta_30% = 96.0 %, NCV. No Ecodesign fiche exists:
+    #: 813/2013 bars non-condensing boilers up to 400 kW from sale for space heating since 2015 (B1 boilers aside),
+    #: so this is the newest household low-temperature boiler data found. Used for gas as well, as IWU 2002 gives gas
+    #: and oil low-temperature boilers the same rows.
     LOGANO_G125_21: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.937, 0.960, lt.CalorificBasis.NET)
+    #: Pellet boiler: Froeling PE1 Pellet 15, "Produktdaten PE1 Pellet" T6390021_de, data to (EU) 2015/1189:
+    #: eta_n = 87.8 % (nominal load), eta_p = 84.5 % (30 % load), GCV.
     FROELING_PE1_PELLET_15: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.878, 0.845, lt.CalorificBasis.GROSS)
+    #: Wood-chip boiler: Hargassner Eco-HK 20 (6-20 kW), brochure "Hackgut" 2020, technical data, "Wirkungsgrad
+    #: Volllast / Teillast 93,9 / 91,4 %", NCV (its smallest load, 6 kW, is 30 %).
     HARGASSNER_ECO_HK_20: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.939, 0.914, lt.CalorificBasis.NET)
 
+    #: IWU 2002, "Gas-Niedertemperatur-/Brennwertkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3
+    #: "Gas-Brennwertkessel" eta_30% = 0.97 at 30 °C; NCV, 20 kW.
     IWU_GAS_CONDENSING_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.89, 0.97, lt.CalorificBasis.NET, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
+    #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 1.01; NCV, 20 kW.
     IWU_GAS_CONDENSING_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.92, 1.01, lt.CalorificBasis.NET, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
+    #: IWU 2002, "Oel-Niedertemperaturkessel/Brennwertkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3
+    #: "Oel-Brennwertkessel" eta_30% = 0.94 at 30 °C; NCV, 20 kW.
     IWU_OIL_CONDENSING_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.89, 0.94, lt.CalorificBasis.NET, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
+    #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 0.97; NCV, 20 kW.
     IWU_OIL_CONDENSING_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.92, 0.97, lt.CalorificBasis.NET, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
+    #: IWU 2002, "Gas-/Oel-Niedertemperaturkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3 eta_30% = 0.88 at
+    #: 40 °C; NCV, 20 kW (the gas and the oil rows are equal).
     IWU_LOW_TEMPERATURE_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.89, 0.88, lt.CalorificBasis.NET, follows_size_law=True
     )
+    #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 0.92 at 40 °C; NCV, 20 kW.
     IWU_LOW_TEMPERATURE_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.92, 0.92, lt.CalorificBasis.NET, follows_size_law=True
     )
+    #: IWU 2002, "Gas-Spezialkessel", 70er Jahre: Tab. 2 eta_k,70 = 0.85, Tab. 3 eta_30% = 0.80 at 50 °C; NCV, 20 kW.
     IWU_GAS_STANDARD_1970S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.85, 0.80, lt.CalorificBasis.NET, follows_size_law=True
     )
+    #: IWU 2002, "Oel-Spezialkessel", 70er Jahre: Tab. 2 eta_k,70 = 0.84, Tab. 3 eta_30% = 0.79 at 50 °C; NCV, 20 kW.
     IWU_OIL_STANDARD_1970S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.84, 0.79, lt.CalorificBasis.NET, follows_size_law=True
     )
 
+    #: IWU 2002 eq. 2-1, ``eta_k,70 = eta_k,70,20kW - 0.0195 + 0.015 lg Q_n`` (Q_n in kW), constant term,
+    #: dimensionless. IWU applies it to eta_30% as well ("setze: eta_30% statt eta_K,70").
     SIZE_LAW_OFFSET: ClassVar[float] = -0.0195
+    #: IWU 2002 eq. 2-1, the coefficient of ``lg Q_n``, dimensionless per decade of kW.
     SIZE_LAW_SLOPE_PER_DECADE_OF_KILOWATT: ClassVar[float] = 0.015
+
+    #: Wood pellets, GCV over NCV, dimensionless: 18.89 / 17.52 MJ/kg, measured on the A1 test pellets of TUeV SUeD
+    #: report 2212100-1 (Froeling P1 Pellet 10 to EN 303-5). ``PhysicsConfig`` has only the NCV of pellets.
     PELLETS_GROSS_OVER_NET: ClassVar[float] = 18.89 / 17.52
+    #: Wood chips at 15 % water content (the basis of HiSim's UBA heating value), GCV over NCV, dimensionless, a
+    #: stated estimate: EN ISO 18125 Annex E, ``q_net,ar = (q_gr,d - 212.2 H_d - 0.8 (O_d + N_d)) (1 - M/100) -
+    #: 24.43 M`` (J/g, contents in % of dry mass), with q_gr,d = 20 000 J/g, H_d = 6.0 %, O_d + N_d = 43.2 % (stated
+    #: estimates for wood, not taken from a cited table) and M = 15: q_net = 15 522 J/g against q_gr = 17 000 J/g,
+    #: 1.095. The same inputs give UBA's 15.6 MJ/kg NCV within 0.5 %.
     WOOD_CHIPS_GROSS_OVER_NET: ClassVar[float] = 17000.0 / 15522.0
+
+    #: ``F(1)``, the correction for temperature controls that both regulations subtract from the active-mode
+    #: seasonal efficiency of a boiler, dimensionless: 3 %, Commission communication 2014/C 207/02, point 4.4(a)
+    #: (for 813/2013), and Regulation (EU) 2015/1189, Annex IV, point 4(a). The other corrections, auxiliary
+    #: electricity F(2), standby loss F(3) and ignition burner F(4), need product data HiSim does not model, and are
+    #: left out.
     TEMPERATURE_CONTROL_CORRECTION: ClassVar[float] = 0.03
 
     @classmethod

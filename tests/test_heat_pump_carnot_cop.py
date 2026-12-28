@@ -24,7 +24,8 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import (
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpStepConditions, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, OperatingTrack
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.simulationparameters import SimulationParameters
 from scripts.fit_heat_pump_laws import HeatPumpLawFit
 
@@ -129,10 +130,11 @@ class TestTheLaw:
         """Air groups take the air fit; brine and water groups the brine fit (no water/water data exist)."""
         assert CarnotEfficiencyCop.source_type_of(group) is source_type
 
-    def test_a_group_the_law_does_not_define_is_refused(self) -> None:
-        """Catches an unknown group silently getting some parameters."""
+    @pytest.mark.parametrize("group", [0, 7, 1.5, "1", None])
+    def test_a_group_the_law_does_not_define_is_refused(self, group: Any) -> None:
+        """Catches an unknown group silently getting some parameters, and a text that breaks the message instead."""
         with pytest.raises(ValueError, match="group is 1 to 6"):
-            CarnotEfficiencyCop.source_type_of(7)
+            CarnotEfficiencyCop.source_type_of(group)
 
 
 class TestCapacityLaw:
@@ -540,8 +542,10 @@ class TestHotWater:
             space_heating_set_temperature_without_raise_in_celsius=18.0,
             hot_water_supply_set_temperature_without_raise_in_celsius=None,
         )
-        operation = heat_pump.active_cooling(conditions, part_load_ratio=1.0)
+        operation = heat_pump.active_cooling(conditions, part_load_ratio=1.0, started_up_share=1.0)
         assert operation.outlet_temperature_space_heating_in_celsius == pytest.approx(19.0)
         assert operation.eer == pytest.approx(
             CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=30.0, outlet_temperature_in_celsius=19.0)
         )
+        with pytest.raises(ValueError, match="from 0 to 1"):  # 1.5 would cool to 18 °C, below the floor
+            heat_pump.active_cooling(conditions, part_load_ratio=1.0, started_up_share=1.5)

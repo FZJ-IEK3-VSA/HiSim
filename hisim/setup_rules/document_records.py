@@ -9,7 +9,7 @@ from hisim.setup_rules.rule_record import RuleNature, RuleRecord
 
 
 class DocumentRecords:
-    """Every check of an energy-system file before the components are added, the first part of ``Inventory.RECORDS``."""
+    """Every check of an energy-system file, from reading it to its wiring and its assemblies, the first part of ``Inventory.RECORDS``."""
 
     RECORDS: ClassVar[Tuple[RuleRecord, ...]] = (
         RuleRecord(

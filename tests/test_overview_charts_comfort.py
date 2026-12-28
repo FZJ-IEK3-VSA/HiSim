@@ -174,7 +174,7 @@ def test_each_season_has_its_own_limits() -> None:
 @pytest.mark.parametrize(
     "make_device",
     [
-        lambda parameters: AirConditioner(parameters, AirConditionerConfig.preset_samsung_ac120("AirConditioner")),
+        lambda parameters: AirConditioner(parameters, AirConditionerConfig.preset_generic_split("AirConditioner").resolve(SizingContext())),
         lambda parameters: GenericHeatPump(parameters, GenericHeatPumpConfig.preset_vitocal_300_a("HeatPump")),
         lambda parameters: IdealizedElectricHeater(parameters, IdealizedHeaterConfig.preset_standard("IdealizedHeater")),
         lambda parameters: HeatDistribution(HeatDistributionConfig.preset_building_derived("Emitters").resolve(House.EMITTERS), parameters),

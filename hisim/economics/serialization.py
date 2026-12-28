@@ -120,11 +120,11 @@ class _InputCodecs:
     )
     EXISTING_ASSET: ClassVar[DataclassCodec[ExistingAsset]] = DataclassCodec(
         ExistingAsset,
-        exclude_fields=("stated_age_in_years", "stated_service_life_in_years", "count"),
         enum_spellings={
             "asset_class": EnumSpelling.NAME,
             "size_unit": EnumSpelling.NAME,
             "replaced_by_asset_classes": EnumSpelling.NAME,
+            "lifetime_of_asset_class": EnumSpelling.NAME,
         },
     )
     SUBSIDY_CONTEXT: ClassVar[DataclassCodec[SubsidyContext]] = DataclassCodec(

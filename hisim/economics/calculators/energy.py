@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.tariffs import FeedIn, FeedInKind, SupplyKind, TariffContract, TariffSupply
@@ -518,8 +518,8 @@ def _feed_in_provenance_ids(
 
 
 def build_energy_flows(
-    billing: List[BillingDeterminants],
-    tariff_contracts: Dict[EnergyCarrier, TariffContract],
+    billing: Sequence[BillingDeterminants],
+    tariff_contracts: Mapping[EnergyCarrier, TariffContract],
     simulated_period_fraction: float,
     ledger: ProvenanceLedger,
     database: CostDatabase,

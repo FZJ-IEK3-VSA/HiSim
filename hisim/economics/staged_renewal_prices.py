@@ -21,7 +21,7 @@ from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.escalation import escalate, resolve_investment_escalation_rate
 from hisim.economics.database import CostDatabase
-from hisim.economics.evaluator import SubjectCostFacts
+from hisim.economics.facts import SubjectCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import InvestmentOverride, Stage
 

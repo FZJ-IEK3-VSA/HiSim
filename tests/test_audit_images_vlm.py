@@ -147,7 +147,11 @@ def test_the_overview_of_the_costs_is_compared_with_the_headline_perspective(tmp
     write_lifecycle_costs_json(matrix, str(directory))
     sidecar = GroundTruth(RunData.load(directory)).sidecar("overview_charts/overview_09_economics_waterfall_bubbles.png")
     assert (sidecar["drawn_perspective"], sidecar["perspective_of_the_parts"]) == ("greenfield_net", "greenfield_net")
-    assert sidecar["npv_by_category_in_euro"]["INVESTMENT"] > 0.0
+    assert sidecar["bars_in_euro"]["Investment & financing"] == sidecar["npv_by_category_in_euro"]["INVESTMENT"] > 0.0
+    lowest, highest = sidecar["range_of_the_total_in_euro"]
+    assert lowest <= sidecar["perspectives"]["greenfield_net"]["npv_in_euro"] <= highest
+    devices = sidecar["investment_and_further_costs_of_the_devices_in_euro"]
+    assert devices and sum(investment for investment, _ in devices.values()) == pytest.approx(sidecar["bars_in_euro"]["Investment & financing"], rel=1e-3)
 
 
 @pytest.mark.base

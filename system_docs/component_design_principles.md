@@ -145,11 +145,16 @@ boiler's circulation pump, a collector's efficiency curve, an emitter's design p
   `tests/subcomponents/` checks that no subcomponent is also a component and that no instance is shared.
 - **Location.** A subcomponent used by two or more components lives in the package `hisim/subcomponents/`. One
   used by a single component stays in that component's module, or in a file of its own beside it, and moves into the
-  package when a second user appears; `tests/test_subcomponent_import_lint.py` checks it. `hisim/hydronics.py` stays where it is: plain physics functions and constants that subcomponents use.
+  package when a second user appears. `tests/test_subcomponent_import_lint.py` refuses a module of the package
+  that fewer than two components use; components in one file count as one. It does not look for a shared subcomponent
+  outside the package. `hisim/hydronics.py` stays where it is: plain physics functions and constants that
+  subcomponents use.
 - **Imports.** A module in `hisim/subcomponents/` imports only the standard library, numpy, `hisim.config`,
   `hisim.hydronics`, `hisim.loadtypes`, `hisim.units` and other subcomponent modules; never `hisim.component`,
-  `hisim.components`, the simulator, post-processing, `hisim.energy_system` or `hisim.renovisor`.
-  `tests/test_subcomponent_import_lint.py` checks it.
+  `hisim.components`, the simulator, post-processing, `hisim.energy_system` or `hisim.renovisor`. A file
+  of its own beside the component may import more, for example another file of the same device, but neither
+  `hisim.component` nor a module that defines a component, nor the simulator, post-processing, `hisim.energy_system`
+  or `hisim.renovisor`. `tests/test_subcomponent_import_lint.py` checks both.
 - **Not a sizing law.** A sizing law (`hisim/config/laws.py`: `SizingLaw`, the `*_LAW` constants) says how a
   configuration value follows from the surrounding system before the run. It is a different concept and keeps its
   name.

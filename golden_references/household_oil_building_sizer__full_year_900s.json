@@ -111,7 +111,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 2.988113557212209
+    "value": 2.988113557153776
   },
   "BUI1.Building.Degree-hours of building indoor air temperature more than 1.0 K below its heating set temperature (Building)": {
     "building": "BUI1",
@@ -126,7 +126,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 302.76358068773
+    "value": 302.7635806855892
   },
   "BUI1.Building.Hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -336,7 +336,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": -604.2749343388217
+    "value": -604.2749344466529
   },
   "BUI1.Building.Theoretical heating demand (Building)": {
     "building": "BUI1",
@@ -629,14 +629,6 @@
     "unit": "%",
     "value": 99.49498172029331
   },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 91.38302566070902
-  },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
     "name": "Total electricity consumption",
@@ -682,7 +674,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "kWh",
-    "value": 4.995963274382953
+    "value": 4.995963274313626
   },
   "BUI1.Heat Distribution System.Hours of emitter heat below the building's ideal heating demand (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -983,6 +975,36 @@
     "tag": "Oil Boiler",
     "unit": "kWh",
     "value": 11982.4
+  },
+  "BUI1.Oil Boiler.Number of starts (ConventionalOilBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalOilBoiler",
+      "name": "ConventionalOilBoiler",
+      "path": []
+    },
+    "tag": "Oil Boiler",
+    "unit": "-",
+    "value": 9340.0
+  },
+  "BUI1.Oil Boiler.Operating hours (ConventionalOilBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalOilBoiler",
+      "name": "ConventionalOilBoiler",
+      "path": []
+    },
+    "tag": "Oil Boiler",
+    "unit": "h",
+    "value": 4578.4
   },
   "BUI1.Oil Boiler.Thermal energy delivered for domestic hot water (ConventionalOilBoiler)": {
     "building": "BUI1",

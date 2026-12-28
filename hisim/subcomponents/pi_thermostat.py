@@ -347,7 +347,8 @@ class PiThermostatValve(Subcomponent):
         Args:
             integral: Integral bias at the start of the current step.
             error_in_kelvin: Signed temperature error in K of the converged pass.
-            opening: Converged valve opening in ``[0, 1]``.
+            opening: Converged valve opening in ``[0, 1]``. A device that cannot run below a smallest power passes the larger of
+                what the law asks for and what the device gives, so that the bias keeps falling while it has to run on.
             seconds_per_timestep: Length of one simulation step, in s.
 
         Returns:

@@ -869,8 +869,8 @@ subject that is a HiSim component, the same object its KPI entries carry in `all
 flat energy-system files), so a reader joins a cost row
 to its component's KPIs on one field set; `null` for every other subject (an envelope element or
 measure, a carrier, financing). The increment a later stage buys for a kept component carries that
-component's source. A stage directory whose `economic_inputs.json` predates the field (it records
-`component_sources`) is refused: re-run that stage.
+component's source. A stage directory whose `economic_inputs.json` does not record them (its
+`component_sources` is `null`) is refused: re-run that stage.
 
 `comparison.discounted_payback_year` is the range of the three worlds' payback years, taken by value
 (renovisorissues #73): `min` the earliest world, `max` the latest (`null` as soon as one world never
@@ -905,16 +905,19 @@ payback year means that world does not stay repaid within the horizon.
 
 `totals.levelized_cost_of_heat_in_euro_per_kwh` counts heat costs only (schema version 15,
 renovisorissues #107, owner decisions of 2026-11-13, 2026-11-25 D1–D3 and 2026-12-26 Option B): the
-port-declared heat subjects' own cash flows, heating fuels, and the proportional share
-`heating_kWh / total_electricity_kWh` of the net electricity bill (after PV self-consumption) and
-electricity standing charge, annualized and divided by the annual heat. A device that also cools or
-produces electricity counts with the share of heat in its useful output, and each cash flow with the
-shares of the stage that booked it. Appliance electricity,
+port-declared heat subjects' own cash flows and, of every bought carrier, the heating devices'
+proportional share (`heating_kWh / total_kWh`) of the net bill (electricity after PV
+self-consumption) and its standing charge, annualized and divided by the annual heat. A device that
+also cools or produces electricity counts with the share of heat in its useful output (cooling as
+far as it reaches the rooms); one that can cool, stood still and is not needed for the heating
+does not count. Each cash flow counts with the shares of the stage that booked it. Appliance electricity,
 EV charging, PV, batteries, feed-in revenue and the building envelope are excluded, so adding PV
-visibly lowers heat-pump LCOH while leaving gas-boiler LCOH unchanged. It is `null` when no
-heat is delivered, the run has no port record, nothing in the house makes heat, or an unpriced heat
-subject is bought. When a meter read another amount of energy than the components declare on their
-ports, the shares cannot be known and the cost run fails instead.
+visibly lowers heat-pump LCOH while leaving gas-boiler LCOH unchanged. It is `null` when the
+annual heat it divides by is zero, the run has no port record, nothing in the house makes heat, or an
+unpriced heat subject is bought. When the shares cannot be known, the cost run fails instead: a meter
+read another amount of energy than the components declare on their ports; a carrier is billed that
+nobody took, and its declared consumers do not agree on one share; or a stored record does not state
+what a device with two useful outputs took for its heat.
 The rule is written out in `roadmap/cost_spec.md`, §3.7.
 
 `plan.totals.investment_year0_in_euro` is the same money as its split: in each of `min`, `best` and

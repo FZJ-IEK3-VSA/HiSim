@@ -20,9 +20,9 @@ from hisim.economics.facts import ExistingAsset
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.result_records import LifecycleCo2Result
+from hisim.economics.result_records import LifecycleCo2Result, ResultRecordCodecs
 from hisim.economics.results import LifecycleCostResult
-from hisim.economics.serialization import asset_from_json, asset_to_json, result_from_json
+from hisim.economics.serialization import InputCodecs, result_from_json
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType, Units
@@ -147,15 +147,9 @@ class TestEmbodiedCo2:
         restored = result_from_json(raw, result.timeline, result.ledger)
         assert restored.lifecycle_co2_result.embodied_provenance_ids_by_subject == result.lifecycle_co2_result.embodied_provenance_ids_by_subject
 
-    def test_a_file_written_before_the_ids_loads_without_them(self, result):
-        """An archived `lifecycle_costs.json` has no such key and loads with an empty map."""
-        raw = result.to_json()
-        del raw["lifecycle_co2"]["embodied_provenance_ids_by_subject"]
-        assert result_from_json(raw, result.timeline, None).lifecycle_co2_result.embodied_provenance_ids_by_subject == {}
-
     def test_an_empty_accounting_writes_an_empty_map(self):
         """The key is always written, so a reader need not tell a missing key from no subject."""
-        assert LifecycleCo2Result().to_json()["embodied_provenance_ids_by_subject"] == {}
+        assert ResultRecordCodecs.LIFECYCLE_CO2.as_json(LifecycleCo2Result())["embodied_provenance_ids_by_subject"] == {}
 
     def test_staged_evaluation_preserves_embodied_provenance_ids(self, database):
         """`StagedEvaluator._splice_co2` merges `embodied_provenance_ids_by_subject` onto the plan's CO2 result."""
@@ -265,11 +259,9 @@ class TestRegisterCostField:
         assert {field.value for field in RegisterCostField} <= set(ExistingAsset.__dataclass_fields__)
 
     def test_a_stated_removal_survives_the_json_round_trip(self):
-        """`economic_inputs.json` carries the stated removal cost; a file written before it loads without one."""
-        raw = asset_to_json(_gas_heater(removal=UncertainValue(250.0, 200.0, 400.0)))
-        assert asset_from_json(raw).removal_cost_in_euro == UncertainValue(250.0, 200.0, 400.0)
-        del raw["removal_cost_in_euro"]
-        assert asset_from_json(raw).removal_cost_in_euro is None
+        """`economic_inputs.json` carries the stated removal cost."""
+        raw = InputCodecs.EXISTING_ASSET.as_json(_gas_heater(removal=UncertainValue(250.0, 200.0, 400.0)))
+        assert InputCodecs.EXISTING_ASSET.from_json(raw).removal_cost_in_euro == UncertainValue(250.0, 200.0, 400.0)
 
 
 class TestReplacedAssetPriceAndLife:

@@ -30,6 +30,7 @@ from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.step import FailedRequest, PreparationStep
 from hisim.simulationparameters import SimulationParameters
 from tests.lpg.test_calcspec import chr01_calcspec
+from tests.preparation.doubles import parameters_with_cache
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -132,16 +133,16 @@ def test_misses_are_computed_in_one_batch_and_hits_are_read_without_the_source(t
     step = lpg_step_with_source(source, tmp_path)
     calcspecs = [chr01_calcspec(5), chr01_calcspec(3), chr01_calcspec(5)]
 
-    cold = PreparedDiskCache.resolve(step, calcspecs, None, cache_locations=str(tmp_path))
+    cold = PreparedDiskCache.resolve(step, calcspecs, parameters_with_cache(tmp_path))
     assert source.batches == [[5, 3]]
     assert source.cache_directories == [str(tmp_path)]
     assert cold == [profile_of_seed(5), profile_of_seed(3), profile_of_seed(5)]
     assert cold[0] is cold[2]
 
-    warm = PreparedDiskCache.resolve(step, [chr01_calcspec(3), chr01_calcspec(7), chr01_calcspec(5)], None, cache_locations=str(tmp_path))
+    warm = PreparedDiskCache.resolve(step, [chr01_calcspec(3), chr01_calcspec(7), chr01_calcspec(5)], parameters_with_cache(tmp_path))
     assert source.batches == [[5, 3], [7]]
     assert warm == [profile_of_seed(3), profile_of_seed(7), profile_of_seed(5)]
-    assert PreparedDiskCache.resolve(step, [chr01_calcspec(7)], None, cache_locations=str(tmp_path)) == [profile_of_seed(7)]
+    assert PreparedDiskCache.resolve(step, [chr01_calcspec(7)], parameters_with_cache(tmp_path)) == [profile_of_seed(7)]
     assert source.batches == [[5, 3], [7]]
 
 
@@ -151,15 +152,32 @@ def test_each_newly_computed_calcspec_is_counted_once_with_its_source_and_test(t
     RecordingSource.install(monkeypatch)
     step = lpg_step_with_source(RecordingSource(), tmp_path)
 
-    PreparedDiskCache.resolve(step, [chr01_calcspec(5), chr01_calcspec(5)], None, cache_locations=str(tmp_path))
-    PreparedDiskCache.resolve(step, [chr01_calcspec(5), chr01_calcspec(6)], None, cache_locations=str(tmp_path))
+    PreparedDiskCache.resolve(step, [chr01_calcspec(5), chr01_calcspec(5)], parameters_with_cache(tmp_path))
+    PreparedDiskCache.resolve(step, [chr01_calcspec(5), chr01_calcspec(6)], parameters_with_cache(tmp_path))
 
     count = tmp_path / "lpg" / "newly_computed" / f"{os.getpid()}.jsonl"
     lines = [json.loads(line) for line in count.read_text(encoding="utf-8").splitlines()]
     assert [line["calcspec"]["random_seed"] for line in lines] == [5, 6]
+    beside_the_entries = {path.relative_to(tmp_path).parts[0] for path in tmp_path.rglob("*") if path.is_file() and ".cache" not in path.name}
+    assert beside_the_entries == {"lpg", "locks"}, "the store writes nothing but its count"
     assert lines[0]["calcspec"] == json.loads(chr01_calcspec(5).canonical_json())
     assert {(line["source"], line["newly_computed"]) for line in lines} == {("LOCAL_PYLPG", True)}
     assert all("test_each_newly_computed_calcspec_is_counted_once" in line["test"] for line in lines)
+
+
+@pytest.mark.base
+def test_a_household_that_cannot_be_saved_is_not_counted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a household counted before it is on disk: the count would name one that the next run computes and counts again."""
+    RecordingSource.install(monkeypatch)
+
+    def refuse(_path: str, _profile: LpgHouseholdResult) -> None:
+        raise OSError("no space left")
+
+    step = dataclasses.replace(lpg_step_with_source(RecordingSource(), tmp_path), write_entry=refuse)
+    with pytest.raises(OSError, match="no space left"):
+        PreparedDiskCache.resolve(step, [chr01_calcspec(5)], parameters_with_cache(tmp_path))
+
+    assert not newly_computed_seeds(tmp_path)
 
 
 @pytest.mark.base
@@ -167,11 +185,11 @@ def test_nothing_is_counted_or_written_when_every_calcspec_is_a_hit(tmp_path: pa
     """Catches a count written for a batch the cache answered whole."""
     RecordingSource.install(monkeypatch)
     seed_step = lpg_step_with_source(RecordingSource(), tmp_path / "seed")
-    PreparedDiskCache.resolve(seed_step, [chr01_calcspec(5)], None, cache_locations=str(tmp_path / "seed"))
+    PreparedDiskCache.resolve(seed_step, [chr01_calcspec(5)], parameters_with_cache(tmp_path / "seed"))
     source = RecordingSource()
     hit_step = lpg_step_with_source(source, tmp_path / "empty")
 
-    PreparedDiskCache.resolve(hit_step, [chr01_calcspec(5)], None, cache_locations=[str(tmp_path / "empty"), str(tmp_path / "seed")])
+    PreparedDiskCache.resolve(hit_step, [chr01_calcspec(5)], parameters_with_cache(tmp_path / "empty", tmp_path / "seed"))
 
     assert not source.batches
     assert not (tmp_path / "empty" / "lpg").exists()

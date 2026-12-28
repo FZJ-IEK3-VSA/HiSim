@@ -123,11 +123,6 @@ class ComponentWrapper:
         carrier = getattr(contract, "carrier", None)
         minutes = getattr(capacity_charge, "billing_interval_in_minutes", None)
         billing_interval = (carrier, int(minutes)) if carrier is not None and minutes is not None else None
-        declared_weather_years: Optional[Tuple[int, ...]] = None
-        weather_years_getter = getattr(component, "declared_weather_years", None)
-        if callable(weather_years_getter):
-            raw_years = weather_years_getter()
-            declared_weather_years = () if raw_years is None else tuple(sorted(raw_years))
         return ComponentEconomicsRecord(
             component_name=component.component_name,
             class_name=component_class.__name__,
@@ -141,7 +136,7 @@ class ComponentWrapper:
             metered_exchanges=metered_exchanges,
             config_scalars=self._freeze_config_scalars(getattr(component, "config", None)),
             capacity_billing_interval=billing_interval,
-            declared_weather_years=declared_weather_years,
+            weather_years=component.get_weather_years(),
         )
 
     def register_component_outputs(

@@ -28,6 +28,7 @@ from hisim.energy_system import (
     load_energy_system,
     parse_energy_system,
 )
+from hisim.energy_system.document import RawDocument
 
 
 class Mockups:
@@ -396,6 +397,13 @@ components:
     assert config["mode"] == "ON"
     assert config["other"] == "NO"
     assert config["really"] is True
+
+
+@pytest.mark.base
+def test_a_date_stays_the_text_the_file_holds() -> None:
+    """Catches a date without quotation marks arriving as a date object, or a day the calendar lacks failing without its key."""
+    document = RawDocument.parse_text("start: 2021-07-05\nend: 2021-02-30\nat: 2021-07-05 12:00:00\nyear: 2021\n", "inline")
+    assert document == {"start": "2021-07-05", "end": "2021-02-30", "at": "2021-07-05 12:00:00", "year": 2021}
 
 
 @pytest.mark.base

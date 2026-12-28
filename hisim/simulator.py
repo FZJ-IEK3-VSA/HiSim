@@ -961,9 +961,7 @@ class Simulator:
         return EconomicsInput(
             results=run_record.results,
             outputs=run_record.outputs,
-            components=tuple(
-                wrapped.economics_record(self.all_outputs, run_record.results) for wrapped in self.wrapped_components
-            ),
+            components=tuple(wrapped.economics_record() for wrapped in self.wrapped_components),
             run_parameters=run_record.run_parameters,
             port_energies=port_energies,
             economic_parameters=getattr(params, "economic_parameters", None),

@@ -9,12 +9,12 @@ run's component objects, configs and result columns and produces `EvaluationInpu
 this out as the inverted risk of the module — extraction was the *least*-tested layer, covered
 only transitively by the one `extendedbase` simulation test — and this file is the answer to it.
 
-**How it covers it.** Fixture-based, with fakes rather than real components: `FakeHeatPump`,
-`ElectricityMeter` and `FuelMeter` implement exactly the attributes the bridge reads, so a test
-failure points at the bridge instead of at a component's unrelated refactor. Expected values are
-hand-derived from the stub inputs (24 x 1000 Wh -> 24 kWh; 20 kWh at 10 kWh/l -> 2 l; a 1..48 kW
-ramp -> monthly maxima 4, 8, ... 48 kW), never read from a golden file, and no cost database is
-consulted except in the one faithfulness test that deliberately needs a missing device entry.
+**How it covers it.** The meters are the real ones (`RealMeters`), with a results frame written by
+hand for the outputs they declare, so a meter that renames an output or changes its unit fails here.
+The priced devices are fakes such as `FakeHeatPump`, which implement exactly the attributes the
+bridge reads. Expected values are worked out by hand from the inputs (4000 W over 900 s -> 1 kWh; a
+1..48 kW ramp -> monthly maxima 4, 8, ... 48 kW), never read from a golden file. The cost database is
+read only where a test needs a price, a feed-in rate or a missing device entry.
 
 **Error class.** A failure here means "wrong physical quantities in" (cost-spec-v2 §2.1) —
 energy summed over the wrong column, a unit conversion lost, a peak window mis-derived, a subject
@@ -24,21 +24,14 @@ problem. `TestFaithfulness` additionally pins the W1.1/D7 policy that `economic_
 *pure* extract: written first and unconditionally, with the resolvability check strictly
 downstream of it and hard-failing rather than dropping subjects.
 
-Two classes pin the D25 tightening of that policy. `TestUnresolvedSubjects` covers the two ways a
-component the adapter *recognizes* could previously vanish from the cost model without a trace —
-a registered extractor returning nothing (issue #2) and a meter whose configured fuel maps to no
-carrier, which used to be billed as heating oil (issue #3) — and `TestEnergyFlowHookAdoption`
-pins the meter-path precedence of issue #18: the component's own `get_energy_flow_facts` first,
-the adapter's class-name table second, with the capacity peaks still coming from the table because
-the hook cannot express them. Quantities are kWh on both paths (D26).
+`TestUnresolvedSubjects` covers the ways a component could vanish from the costs without a word: an
+extractor that returns nothing for a component it knows, a meter that declares no exchange, one whose
+output the run does not have, and one that calls itself free of cost although it counts bought energy.
+Each becomes an `UnresolvedSubject` that names the component and stops the evaluation.
 
-The third way a component could vanish is now closed here too, and it is why every stub in this
-file declares a `cost_relevance`. An *undeclared* component used to be dropped from the extract
-and logged at INFO level; it becomes an `UnresolvedSubject` and fails the evaluation instead
-(§9.2), so a stub that merely borrowed a real class's name would no longer reach the path it is
-meant to exercise. `FakeController` keeps its missing declaration deliberately — it is the defect
-under test — and `FakeFreeOfCostController` is the control that shows the declared "costs
-nothing" answer still costs nothing.
+So does a component that declares no `cost_relevance`, which is why every stub in this file has one.
+`FakeController` lacks it on purpose, being the defect under test, and `FakeFreeOfCostController` shows
+that a component declared to cost nothing still costs nothing.
 """
 
 import ast
@@ -46,21 +39,31 @@ import datetime
 import importlib
 import json
 import os
-from typing import Any, ClassVar, Dict, List, Set, Tuple, Type
+from typing import Any, Dict, List, Sequence, Set, Tuple, Type
 
 import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt
 from hisim.component import Component, ComponentKind
+from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
+from hisim.components.fuel_meter import FuelMeter, FuelMeterConfig
+from hisim.components.gas_meter import GasMeter, GasMeterConfig
+from hisim.components.heating_meter import HeatingMeter, HeatingMeterConfig
 from hisim.contracts.cost_errors import CostDataError
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.energy_ports import MeteredExchange
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import adapter
-from hisim.economics.bridge import MeterExchangeBilling, _peaks_from_power_series, _sum_output_column, build_evaluation_inputs
+from hisim.economics.bridge import _metered_energy_in_kwh, _peaks_from_power_series, build_evaluation_inputs
+from hisim.economics.calculators.energy import default_contract
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.database import CostDatabase
+from hisim.economics.facts import BillingDeterminants
+from hisim.economics.tariffs import apply_tariff
 from hisim.loadtypes import ComponentType, Units
+from hisim.postprocessing.energy_balance.ports import DeclaredPorts
+from hisim.simulationparameters import SimulationParameters
 from tests.fake_component_source import NamedComponentSource
 
 pytestmark = pytest.mark.base
@@ -79,11 +82,7 @@ class _Output:
     nothing more than those two strings. Using a stub instead of the real class keeps the tests
     independent of whatever else `ComponentOutput` grows.
 
-    `unit` defaults to `WATT_HOUR`, the unit every billable meter column is declared in, because
-    both summing paths convert by the declared unit rather than assuming one: the meters' own
-    `get_energy_flow_facts` hooks filter on it so a same-named power output in watts can never be
-    summed as energy, and `bridge._sum_output_column` reads it through `EnergyUnitConversion`. A
-    power column has to say so explicitly.
+    `unit` is the unit the column is converted from, watt-hours unless the test says otherwise.
     """
 
     def __init__(
@@ -195,101 +194,84 @@ class FakeFreeOfCostController(NamedComponentSource):
         self.config = _Config()
 
 
-class ElectricityMeter(NamedComponentSource):
-    """Electricity meter stand-in declaring its grid exchange in W, as the real meter does.
+class RealMeters:
+    """The meters of HiSim as a setup builds them, and the results frame of a run they stand in."""
 
-    Declares `METER` and `metered_exchanges()` naming `ElectricityFromGridInWatt` / `ElectricityToGridInWatt`
-    (in W), which `bridge._billing_determinants` integrates into kWh and reads for 15-minute capacity peaks.
-    Carries the class name `ElectricityMeter` so `FactsExtractors` also prices the meter hardware.
+    @staticmethod
+    def parameters(seconds_per_timestep: int = 900) -> SimulationParameters:
+        """One day of 2024 at the given step."""
+        return SimulationParameters.one_day_only(year=2024, seconds_per_timestep=seconds_per_timestep)
+
+    @classmethod
+    def electricity(cls) -> ElectricityMeter:
+        """The electricity meter, which counts the grid's import and export in W."""
+        return ElectricityMeter(my_simulation_parameters=cls.parameters(), config=ElectricityMeterConfig.preset_standard("ElectricityMeter"))
+
+    @classmethod
+    def fuel(cls, fuel: lt.LoadTypes) -> FuelMeter:
+        """The meter of a fuel or of district heat, which counts in Wh."""
+        config = FuelMeterConfig.preset_standard("FuelMeter")
+        config.fuel_loadtype = fuel
+        config.heating_value_of_fuel_in_kwh_per_liter = None
+        config.fuel_density_in_kg_per_m3 = None
+        return FuelMeter(my_simulation_parameters=cls.parameters(), config=config)
+
+    @classmethod
+    def gas(cls, gas: lt.LoadTypes, supply: lt.GasSupply = lt.GasSupply.NETWORK) -> GasMeter:
+        """The gas meter, which counts both directions in Wh."""
+        config = GasMeterConfig.preset_standard("GasMeter")
+        config.gas_loadtype = gas
+        config.gas_supply = supply
+        return GasMeter(my_simulation_parameters=cls.parameters(), config=config)
+
+    @classmethod
+    def heating(cls) -> HeatingMeter:
+        """The meter of the heat handed over inside the house."""
+        return HeatingMeter(my_simulation_parameters=cls.parameters(), config=HeatingMeterConfig.preset_standard("HeatingMeter"))
+
+    @staticmethod
+    def frame(meter: Component, series_by_output: Dict[str, Sequence[float]]) -> pd.DataFrame:
+        """The results frame of the meter's own outputs: the given series, and zeros for every other output."""
+        steps = len(next(iter(series_by_output.values())))
+        assert set(series_by_output) <= {output.field_name for output in meter.outputs}
+        return pd.DataFrame({column: series_by_output.get(output.field_name, [0.0] * steps) for column, output in enumerate(meter.outputs)})
+
+
+class FakeMeteringDevice(NamedComponentSource):
+    """A photovoltaic system of a given size that declares the exchanges a test gives it.
+
+    It stands for what no component of HiSim does: a priced device that meters as well, or one of size 0 that
+    nevertheless counted energy.
     """
-
-    cost_relevance = CostRelevance.METER
-
-    ElectricityFromGridInWatt = "ElectricityFromGridInWatt"
-    ElectricityToGridInWatt = "ElectricityToGridInWatt"
-
-    def __init__(self) -> None:
-        """A meter declaring its electricity exchange, with no custom flow hook."""
-        self.component_name = "ElectricityMeter"
-        self.config = _Config()
-        self.get_energy_flow_facts: Any = None
-
-    def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
-        """Declare the grid import and export power outputs."""
-        return (
-            MeteredExchange(
-                lt.EnergyBalanceCarrier.ELECTRICITY,
-                self.ElectricityFromGridInWatt,
-                self.ElectricityToGridInWatt,
-            ),
-        )
-
-
-class FuelMeter(NamedComponentSource):
-    """Fuel meter stand-in declaring its boundary exchange for any supplied fuel (oil, pellets, wood chips, district heat)."""
-
-    cost_relevance = CostRelevance.METER
-
-    HeatConsumption = "HeatConsumption"
-
-    def __init__(
-        self,
-        carrier: lt.EnergyBalanceCarrier = lt.EnergyBalanceCarrier.HEATING_OIL,
-        component_name: str = "FuelMeter",
-    ) -> None:
-        """A fuel meter declaring one import exchange for `carrier`."""
-        self.component_name = component_name
-        self.carrier = carrier
-        self.config = _Config(
-            fuel_loadtype=lt.LoadTypes.OIL, heating_value_of_fuel_in_kwh_per_liter=10.0
-        )
-        self.get_energy_flow_facts: Any = None
-
-    def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
-        """Declare the fuel consumption exchange."""
-        return (MeteredExchange(self.carrier, self.HeatConsumption),)
-
-
-class EmsAsMeter(NamedComponentSource):
-    """Stand-in for a priced energy manager acting as a meter by declaring `metered_exchanges()`."""
 
     cost_relevance = CostRelevance.PRICED
 
-    def __init__(self, component_name: str = "EmsMeter") -> None:
-        """An EMS with cost facts and a declared electricity exchange."""
-        self.component_name = component_name
+    def __init__(self, exchanges: Tuple[MeteredExchange, ...], size_in_kilowatt: float = 5.0) -> None:
+        """Take the exchanges it declares and its size."""
+        self.component_name = "Device"
         self.config = _Config()
+        self._exchanges = exchanges
+        self._size_in_kilowatt = size_in_kilowatt
 
     def get_cost_facts(self) -> ComponentCostFacts:
-        """Return EMS device cost facts."""
-        return ComponentCostFacts(
-            asset_class=ComponentType.ENERGY_MANAGEMENT_SYSTEM, size=1.0, size_unit=Units.ANY
-        )
+        """A photovoltaic system of the size given; at 0 kW the adapter reports it as not installed."""
+        return ComponentCostFacts(asset_class=ComponentType.PV, size=self._size_in_kilowatt, size_unit=Units.KILOWATT)
 
     def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
-        """Declare the grid exchange that the EMS meters directly."""
-        return (
-            MeteredExchange(
-                lt.EnergyBalanceCarrier.ELECTRICITY,
-                "EmsGridImportInWatt",
-                "EmsGridExportInWatt",
-            ),
-        )
+        """The exchanges the test gave."""
+        return self._exchanges
 
 
-class HeatingMeterStub(NamedComponentSource):
-    """Stand-in for legacy `HeatingMeter`: `cost_relevance = METER` with no declared `metered_exchanges()` (D7)."""
+class FakeMeter(FakeMeteringDevice):
+    """The same device declared as a meter, which without an exchange has forgotten what it is there for."""
 
     cost_relevance = CostRelevance.METER
 
-    def __init__(self, component_name: str = "HeatingMeter") -> None:
-        """A meter declaring no exchange."""
-        self.component_name = component_name
-        self.config = _Config()
 
-    def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
-        """Legacy `HeatingMeter` declares no exchange."""
-        return ()
+class FakeFreeOfCostMeter(FakeMeteringDevice):
+    """The same device declared to cost nothing, which contradicts any exchange it declares."""
+
+    cost_relevance = CostRelevance.FREE_OF_COST
 
 
 class GenericBoiler(NamedComponentSource):
@@ -308,56 +290,6 @@ class GenericBoiler(NamedComponentSource):
         """A boiler the compatibility table knows, burning the given carrier."""
         self.component_name = component_name
         self.config = _Config(energy_carrier=energy_carrier, maximal_thermal_power_in_watt=12000.0)
-
-
-class _CountingFlowHook:
-    """An adopted `get_energy_flow_facts` (§3.4), installed on a meter stub and counting calls.
-
-    Attached to an instance rather than to a class on purpose: the adapter's meter table is keyed
-    by class *name*, so a subclass would silently drop out of the compatibility path and the test
-    could no longer tell which of the two paths produced a number. Installing the hook on an
-    instance of the `ElectricityMeter` stub keeps the class exactly as the adapter knows it, and
-    the declared flows are values the results frame does not contain — so whichever number comes
-    out identifies the path that produced it.
-    """
-
-    def __init__(self, bought_in_kwh: float, sold_in_kwh: float = 0.0) -> None:
-        self.bought_in_kwh = bought_in_kwh
-        self.sold_in_kwh = sold_in_kwh
-        self.calls = 0
-
-    def __call__(self, all_outputs, postprocessing_results) -> EnergyFlowFacts:
-        """The hook itself: records the call and returns the declared boundary flows."""
-        self.calls += 1
-        return EnergyFlowFacts(
-            carrier=EnergyCarrier.ELECTRICITY,
-            energy_bought_in_kwh=self.bought_in_kwh,
-            energy_sold_in_kwh=self.sold_in_kwh,
-        )
-
-
-class FakeZeroSizedMeteredDevice(NamedComponentSource):
-    """A device configured at zero size that nevertheless reports boundary energy flows.
-
-    The counter-example to `adapter._resolved_or_not_installed`'s claim that a zero-size device
-    moves no energy. It is a `PRICED` component with an adopted `get_cost_facts()` returning a
-    0 kWp PV system — so the extraction comes back as "not installed" — and an adopted
-    `get_energy_flow_facts()` hook whose kWh the test dials, so the same component can play both
-    halves of the rule: the ordinary zero-size device that also metered zero, and the contradiction
-    that must stop the run.
-    """
-
-    cost_relevance = CostRelevance.PRICED
-
-    def __init__(self, bought_in_kwh: float = 0.0, component_name: str = "ZeroSizedPv") -> None:
-        """A 0 kWp PV system whose meter reports the given purchased energy."""
-        self.component_name = component_name
-        self.config = _Config()
-        self.get_energy_flow_facts: Any = _CountingFlowHook(bought_in_kwh=bought_in_kwh)
-
-    def get_cost_facts(self) -> ComponentCostFacts:
-        """0 kWp: the size that makes the adapter report the component as not installed."""
-        return ComponentCostFacts(asset_class=ComponentType.PV, size=0.0, size_unit=Units.KILOWATT)
 
 
 class _SimulationParameters:
@@ -391,7 +323,6 @@ def _fail_evaluation(inputs) -> str:
     Returns:
         The `UnresolvableSubjectsError` message; the call fails the test if nothing is raised.
     """
-    from hisim.economics.database import CostDatabase
     from hisim.economics.evaluator import EconomicEvaluator, UnresolvableSubjectsError, require_resolvable_subjects
     from hisim.economics.parameters import EconomicParameters
 
@@ -482,8 +413,9 @@ class TestFactsExtraction:
         below: without it, the refusal there could just as well be "a not-installed component may
         not meter at all".
         """
+        device = FakeMeteringDevice((MeteredExchange(lt.EnergyBalanceCarrier.ELECTRICITY, "Import"),), size_in_kilowatt=0.0)
         inputs = _build_inputs(
-            [_Wrapper(FakeZeroSizedMeteredDevice(bought_in_kwh=0.0))], [], pd.DataFrame(), _SimulationParameters()
+            [_Wrapper(device)], [_Output("Device", "Import")], _results_frame([("import", [0.0, 0.0])]), _SimulationParameters()
         )
         assert inputs.cost_facts == []
         assert inputs.unresolved_subjects == []
@@ -500,17 +432,24 @@ class TestFactsExtraction:
         reason has to name the non-zero figure, because "zero size but metered" is a defect in the
         setup and the reader has to know which of the two statements to believe.
         """
+        exchanges = (
+            MeteredExchange(lt.EnergyBalanceCarrier.HEATING_OIL, "Oil"),
+            MeteredExchange(lt.EnergyBalanceCarrier.ELECTRICITY, "Import"),
+        )
         inputs = _build_inputs(
-            [_Wrapper(FakeZeroSizedMeteredDevice(bought_in_kwh=1234.0))], [], pd.DataFrame(), _SimulationParameters()
+            [_Wrapper(FakeMeteringDevice(exchanges, size_in_kilowatt=0.0))],
+            [_Output("Device", "Oil"), _Output("Device", "Import")],
+            _results_frame([("oil", [0.0, 0.0]), ("import", [1000.0, 234.0])]),
+            _SimulationParameters(),
         )
         assert inputs.cost_facts == []
         assert inputs.billing == []  # not billed, which is the whole point
-        assert [item.subject for item in inputs.unresolved_subjects] == ["ZeroSizedPv"]
+        assert [item.subject for item in inputs.unresolved_subjects] == ["Device"]
         reason = inputs.unresolved_subjects[0].reason
         assert "zero size" in reason
         assert "energy_bought_in_kwh" in reason  # the field that contradicts it, by name
         message = _fail_evaluation(inputs)
-        assert "ZeroSizedPv" in message
+        assert "Device" in message
         assert "no partial cost results" in message
 
     def test_zero_size_extraction_carries_a_reason(self):
@@ -567,144 +506,144 @@ class TestFactsExtractionRecordRefusesTwoAnswers:
 
 
 class TestMeterExtraction:
-    """Meter outputs -> BillingDeterminants."""
+    """What a meter declares and counts -> `BillingDeterminants`."""
 
-    def test_sum_output_column_converts_wh_to_kwh(self):
-        """The bridge sums the Wh column and scales by 1e-3; unknown outputs give None."""
-        all_outputs = [_Output("Meter", "Other"), _Output("Meter", "ElectricityFromGrid")]
-        results = _results_frame([("a", [1000.0, 2000.0, 0.0]), ("b", [500.0, 250.0, 250.0])])
-        assert _sum_output_column(
-            "Meter", "ElectricityFromGrid", all_outputs, results, 900
-        ) == pytest.approx(1.0)
-        assert _sum_output_column("Meter", "Missing", all_outputs, results, 900) is None
+    @pytest.mark.parametrize(
+        ("unit", "seconds_per_timestep", "carrier", "value", "energy_in_kwh"),
+        [
+            (lt.Units.WATT, 900, lt.EnergyBalanceCarrier.ELECTRICITY, 4000.0, 1.0),  # 4 kW for a quarter of an hour
+            (lt.Units.WATT, 3600, lt.EnergyBalanceCarrier.ELECTRICITY, 4000.0, 4.0),  # 4 kW for an hour
+            (lt.Units.KILOWATT, 900, lt.EnergyBalanceCarrier.ELECTRICITY, 4.0, 1.0),
+            (lt.Units.WATT_HOUR, 900, lt.EnergyBalanceCarrier.HEATING_OIL, 1500.0, 1.5),  # an energy, whatever the step
+            (lt.Units.KWH, 60, lt.EnergyBalanceCarrier.PELLETS, 1.5, 1.5),
+            (lt.Units.KWH_PER_TIMESTEP, 60, lt.EnergyBalanceCarrier.PELLETS, 1.5, 1.5),
+            (lt.Units.JOULE, 900, lt.EnergyBalanceCarrier.DISTRICT_HEAT, 7.2e6, 2.0),  # 3.6 MJ are 1 kWh
+            (lt.Units.KILOJOULE, 900, lt.EnergyBalanceCarrier.DISTRICT_HEAT, 7200.0, 2.0),
+            (lt.Units.KG_PER_SEC, 900, lt.EnergyBalanceCarrier.PELLETS, 0.002, 9.0),  # 1.8 kg of 5 kWh/kg
+        ],
+    )
+    def test_a_metered_column_is_converted_by_its_declared_unit(
+        self, unit: lt.Units, seconds_per_timestep: int, carrier: lt.EnergyBalanceCarrier, value: float, energy_in_kwh: float
+    ) -> None:
+        """Every unit the energy balance reads is billed as well, and the column is found by its position."""
+        outputs = [_Output("Meter", "Other"), _Output("Meter", "Import", unit=unit)]
+        frame = _results_frame([("other", [9.0, 9.0]), ("import", [value, 0.0])])
+        energy = _metered_energy_in_kwh("Meter", "Import", carrier, outputs, frame, seconds_per_timestep)
+        assert energy.tolist() == pytest.approx([energy_in_kwh, 0.0])
 
-    def test_the_billing_sum_converts_by_the_declared_unit_like_the_balance_does(self):
-        """One conversion table for both paths, so a bill and a chart cannot disagree (review).
+    @pytest.mark.parametrize("output, reason", [("InCelsius", "InCelsius of the meter Meter cannot be billed"), ("Missing", "output Missing")])
+    def test_a_column_that_gives_no_energy_is_refused(self, output: str, reason: str) -> None:
+        """A temperature is no energy, and an output the run lacks gives none: neither is billed as 0 kWh."""
+        outputs = [_Output("Meter", "InCelsius", unit=lt.Units.CELSIUS)]
+        with pytest.raises(CostDataError, match=reason):
+            _metered_energy_in_kwh("Meter", output, lt.EnergyBalanceCarrier.ELECTRICITY, outputs, _results_frame([("a", [1.0, 2.0])]), 900)
 
-        The billing sum used to hardcode `* 1e-3`, which is right for the Wh every shipped meter
-        column is declared in and wrong for anything else. Here the same column is declared in kWh
-        and in W, and the result follows the declaration rather than the old assumption.
-        """
-        results = _results_frame([("a", [1.5, 2.5])])
-        in_kwh = [_Output("Meter", "Column", unit=lt.Units.KWH)]
-        assert _sum_output_column("Meter", "Column", in_kwh, results, 900) == pytest.approx(4.0)
-        in_watt = [_Output("Meter", "Column", unit=lt.Units.WATT)]
-        # 4 W-steps of 900 s = 4 x 0.25 Wh = 1 Wh = 1e-3 kWh.
-        assert _sum_output_column("Meter", "Column", in_watt, results, 900) == pytest.approx(1e-3)
-
-    def test_a_meter_column_in_an_unconvertible_unit_is_refused(self):
-        """A degree Celsius is not energy, and billing it would be a number out of nowhere."""
-        results = _results_frame([("a", [1.0, 2.0])])
-        outputs = [_Output("Meter", "Column", unit=lt.Units.CELSIUS)]
-        with pytest.raises(CostDataError, match="neither an energy nor a power unit"):
-            _sum_output_column("Meter", "Column", outputs, results, 900)
-
-    def test_electricity_meter_yields_bought_sold_and_peaks(self):
-        """Bought/sold energy in kWh and the 15-minute peaks come from the declared W exchange."""
-        meter = ElectricityMeter()
-        all_outputs = [
-            _Output("ElectricityMeter", "ElectricityFromGridInWatt", unit=lt.Units.WATT),
-            _Output("ElectricityMeter", "ElectricityToGridInWatt", unit=lt.Units.WATT),
-        ]
-        # 23 steps at 4000 W (1 kWh each) + 1 step at 8000 W (2 kWh) = 25 kWh bought, 8 kW peak.
-        bought_w = [4000.0] * 23 + [8000.0]
-        sold_w = [2000.0] * 24  # 0.5 kWh per 15-min step -> 12 kWh sold
-        results = _results_frame([("bought_w", bought_w), ("sold_w", sold_w)])
-        inputs = _build_inputs([_Wrapper(meter)], all_outputs, results, _SimulationParameters(seconds_per_timestep=900))
-        assert len(inputs.billing) == 1
-        determinants = inputs.billing[0]
+    @pytest.mark.parametrize(
+        ("seconds_per_timestep", "bought_in_kwh", "sold_in_kwh", "peak_in_kw"),
+        [(900, 25.0, 12.0, 8.0), (3600, 100.0, 48.0, 0.0)],  # an hourly step cannot resolve a peak over 15 minutes
+    )
+    def test_the_electricity_meter_yields_bought_sold_and_peaks(
+        self, seconds_per_timestep: int, bought_in_kwh: float, sold_in_kwh: float, peak_in_kw: float
+    ) -> None:
+        """23 steps at 4 kW and one at 8 kW drawn, 24 steps at 2 kW fed in: 100 kWh and 48 kWh in hours, a quarter of it in quarter hours."""
+        meter = RealMeters.electricity()
+        frame = RealMeters.frame(
+            meter, {meter.ElectricityFromGridInWatt: [4000.0] * 23 + [8000.0], meter.ElectricityToGridInWatt: [2000.0] * 24}
+        )
+        inputs = _build_inputs([_Wrapper(meter)], meter.outputs, frame, _SimulationParameters(seconds_per_timestep=seconds_per_timestep))
+        (determinants,) = inputs.billing
         assert determinants.carrier is EnergyCarrier.ELECTRICITY
-        assert determinants.energy_bought_in_kwh == pytest.approx(25.0)
-        assert determinants.energy_sold_in_kwh == pytest.approx(12.0)
-        assert determinants.annual_peak_in_kw == pytest.approx(8.0)
+        assert determinants.energy_bought_in_kwh == pytest.approx(bought_in_kwh)
+        assert determinants.energy_sold_in_kwh == pytest.approx(sold_in_kwh)
+        assert determinants.annual_peak_in_kw == pytest.approx(peak_in_kw)
         # The meter hardware itself is a priced device as well.
         assert [subject_facts.subject for subject_facts in inputs.cost_facts] == ["ElectricityMeter"]
         assert inputs.cost_facts[0].facts.asset_class is ComponentType.ELECTRICITY_METER
 
-    def test_fuel_meter_quantity_stays_in_kilowatt_hours(self):
-        """`energy_bought_in_kwh` holds kWh for oil too — read from `metered_exchanges()` (D26)."""
-        all_outputs = [_Output("FuelMeter", "HeatConsumption")]
-        results = _results_frame([("heat", [1000.0] * 20)])  # 1 kWh per step -> 20 kWh
-        inputs = _build_inputs([_Wrapper(FuelMeter())], all_outputs, results, _SimulationParameters())
-        assert inputs.billing[0].carrier is EnergyCarrier.HEATING_OIL
-        assert inputs.billing[0].energy_bought_in_kwh == pytest.approx(20.0)
-        assert not hasattr(adapter, "_fuel_quantity")
-
-    def test_district_heating_exchange_bills_district_heating_by_exchange_not_class_name(self):
-        """Catches district-heating setups going unbilled or needing a class-name meter row."""
-        meter = FuelMeter(carrier=lt.EnergyBalanceCarrier.DISTRICT_HEAT, component_name="DistrictMeter")
-        all_outputs = [_Output("DistrictMeter", "HeatConsumption")]
-        results = _results_frame([("heat", [2000.0] * 10)])  # 20 kWh
-        inputs = _build_inputs([_Wrapper(meter)], all_outputs, results, _SimulationParameters())
+    @pytest.mark.parametrize(
+        ("fuel", "carrier"),
+        [
+            (lt.LoadTypes.OIL, EnergyCarrier.HEATING_OIL),
+            (lt.LoadTypes.PELLETS, EnergyCarrier.PELLETS),
+            (lt.LoadTypes.WOOD_CHIPS, EnergyCarrier.WOOD_CHIPS),
+            (lt.LoadTypes.DISTRICTHEATING, EnergyCarrier.DISTRICT_HEATING),
+        ],
+    )
+    def test_the_fuel_meter_bills_every_fuel_it_counts_in_kilowatt_hours(self, fuel: lt.LoadTypes, carrier: EnergyCarrier) -> None:
+        """20 steps of 1000 Wh are 20 kWh of the fuel the meter is configured for; a liter or a ton is the price's matter."""
+        meter = RealMeters.fuel(fuel)
+        inputs = _build_inputs([_Wrapper(meter)], meter.outputs, RealMeters.frame(meter, {meter.HeatConsumption: [1000.0] * 20}), _SimulationParameters())
+        (determinants,) = inputs.billing
         assert inputs.unresolved_subjects == []
-        assert len(inputs.billing) == 1
-        assert inputs.billing[0].carrier is EnergyCarrier.DISTRICT_HEATING
-        assert inputs.billing[0].energy_bought_in_kwh == pytest.approx(20.0)
+        assert (determinants.carrier, determinants.energy_sold_in_kwh) == (carrier, 0.0)
+        assert determinants.energy_bought_in_kwh == pytest.approx(20.0)
+        assert determinants.peak_per_billing_period_in_kw == []
 
-    def test_ems_acting_as_meter_is_billed_from_its_declared_exchange(self):
-        """Catches a setup whose energy manager declares `metered_exchanges()` being ignored by billing."""
-        ems = EmsAsMeter()
-        all_outputs = [
-            _Output("EmsMeter", "EmsGridImportInWatt", unit=lt.Units.WATT),
-            _Output("EmsMeter", "EmsGridExportInWatt", unit=lt.Units.WATT),
-        ]
-        results = _results_frame([("imp", [4000.0] * 4), ("exp", [1000.0] * 4)])
-        inputs = _build_inputs([_Wrapper(ems)], all_outputs, results, _SimulationParameters(seconds_per_timestep=900))
-        assert inputs.unresolved_subjects == []
-        assert len(inputs.billing) == 1
-        assert inputs.billing[0].carrier is EnergyCarrier.ELECTRICITY
-        assert inputs.billing[0].energy_bought_in_kwh == pytest.approx(4.0)
-        assert inputs.billing[0].energy_sold_in_kwh == pytest.approx(1.0)
-        assert inputs.billing[0].annual_peak_in_kw == pytest.approx(4.0)
+    @pytest.mark.parametrize(
+        ("gas", "supply", "carrier"),
+        [
+            (lt.LoadTypes.GAS, lt.GasSupply.NETWORK, EnergyCarrier.NATURAL_GAS),
+            (lt.LoadTypes.GAS, lt.GasSupply.LPG_TANK, EnergyCarrier.LPG),
+            (lt.LoadTypes.GREEN_HYDROGEN, lt.GasSupply.NETWORK, EnergyCarrier.HYDROGEN),
+        ],
+    )
+    def test_the_gas_meter_bills_what_the_house_buys(self, gas: lt.LoadTypes, supply: lt.GasSupply, carrier: EnergyCarrier) -> None:
+        """3 kWh taken and 0.5 kWh passed out are billed under the carrier the supply names."""
+        meter = RealMeters.gas(gas, supply)
+        frame = RealMeters.frame(meter, {meter.GasFromGrid: [1000.0, 2000.0, 0.0], meter.GasToGridInWattHour: [0.0, 0.0, 500.0]})
+        (determinants,) = _build_inputs([_Wrapper(meter)], meter.outputs, frame, _SimulationParameters()).billing
+        assert determinants.carrier is carrier
+        assert determinants.energy_bought_in_kwh == pytest.approx(3.0)
+        assert determinants.energy_sold_in_kwh == pytest.approx(0.5)
 
-    def test_heating_meter_with_no_exchange_produces_no_billing_row(self):
-        """Catches legacy `HeatingMeter` still being billed by class name after D7 dropped its row."""
-        all_outputs = [_Output("HeatingMeter", "HeatConsumption")]
-        results = _results_frame([("heat", [1000.0] * 10)])
-        inputs = _build_inputs([_Wrapper(HeatingMeterStub())], all_outputs, results, _SimulationParameters())
-        assert inputs.billing == []
-        assert inputs.unresolved_subjects == []
+    def test_gas_passed_out_earns_nothing_without_a_contract_that_pays_for_it(self) -> None:
+        """The country's feed-in rate is for electricity: 100 kWh of gas sold leave the gas bill of 300 kWh as it is."""
+        contract = default_contract(EnergyCarrier.NATURAL_GAS, 2024, CostDatabase(), "DE")
+        without_export, with_export = (
+            apply_tariff(BillingDeterminants(EnergyCarrier.NATURAL_GAS, 300.0, sold_in_kwh), contract).total().best_estimate
+            for sold_in_kwh in (0.0, 100.0)
+        )
+        assert with_export == without_export > 0.0
 
-    def test_billing_carrier_override_on_metered_exchange_is_honored(self):
-        """Catches `MeteredExchange.billing_carrier` (e.g. LPG on an LPG-tank gas meter) being ignored."""
-        exchange = MeteredExchange(
-            lt.EnergyBalanceCarrier.NATURAL_GAS,
-            "GasFromGrid",
-            "GasToGridInWattHour",
-            billing_carrier=EnergyCarrier.LPG,
+    def test_a_bill_shows_the_energy_the_balance_shows(self) -> None:
+        """The balance and the bill read one column by one conversion, so the two totals are the same number."""
+        meter = RealMeters.electricity()
+        frame = RealMeters.frame(
+            meter, {meter.ElectricityFromGridInWatt: [1234.5, 77.7, 0.1], meter.ElectricityToGridInWatt: [0.3, 987.6, 11.1]}
         )
-        assert MeterExchangeBilling.billing_carrier_of(exchange) is EnergyCarrier.LPG
-        plain = MeteredExchange(lt.EnergyBalanceCarrier.NATURAL_GAS, "GasFromGrid")
-        assert MeterExchangeBilling.billing_carrier_of(plain) is EnergyCarrier.NATURAL_GAS
+        (determinants,) = _build_inputs([_Wrapper(meter)], meter.outputs, frame, _SimulationParameters()).billing
+        (reading,), faults = DeclaredPorts.read_meters(frame, meter.outputs, [meter], 900)
+        assert not faults
+        assert determinants.energy_bought_in_kwh == pytest.approx(float(reading.import_kilowatt_hours.sum()), rel=1e-12)
+        assert determinants.energy_sold_in_kwh == pytest.approx(float(reading.export_kilowatt_hours.sum()), rel=1e-12)
 
-    def test_missing_meter_output_leaves_the_carrier_unbilled(self):
-        """A meter whose declared import output is absent produces no billing determinants."""
-        inputs = _build_inputs([_Wrapper(ElectricityMeter())], [], pd.DataFrame(), _SimulationParameters())
-        assert inputs.billing == []
+    def test_a_priced_component_is_billed_from_each_exchange_it_declares(self) -> None:
+        """Two exchanges give two bills beside the device's own cost, and only the electricity has a peak.
 
-    def test_power_series_in_watt_scales_power_and_energy_units_and_refuses_others(self):
-        """Catches `MeterExchangeBilling.power_series_in_watt` mis-scaling kW, Wh, kWh or accepting Celsius."""
-        frame = _results_frame([("val", [2.0, 4.0])])
-        w_series = MeterExchangeBilling.power_series_in_watt(
-            "Meter", "Col", [_Output("Meter", "Col", unit=lt.Units.WATT)], frame, 900
-        )
-        assert w_series is not None and w_series.tolist() == pytest.approx([2.0, 4.0])
-        kw_series = MeterExchangeBilling.power_series_in_watt(
-            "Meter", "Col", [_Output("Meter", "Col", unit=lt.Units.KILOWATT)], frame, 900
-        )
-        assert kw_series is not None and kw_series.tolist() == pytest.approx([2000.0, 4000.0])
-        wh_series = MeterExchangeBilling.power_series_in_watt(
-            "Meter", "Col", [_Output("Meter", "Col", unit=lt.Units.WATT_HOUR)], frame, 900
-        )
-        assert wh_series is not None and wh_series.tolist() == pytest.approx([8.0, 16.0])
-        kwh_series = MeterExchangeBilling.power_series_in_watt(
-            "Meter", "Col", [_Output("Meter", "Col", unit=lt.Units.KWH)], frame, 900
-        )
-        assert kwh_series is not None and kwh_series.tolist() == pytest.approx([8000.0, 16000.0])
-        with pytest.raises(CostDataError, match="cannot be converted to power in W"):
-            MeterExchangeBilling.power_series_in_watt(
-                "Meter", "Col", [_Output("Meter", "Col", unit=lt.Units.CELSIUS)], frame, 900
+        4 steps of 4000 W and 1000 W are 4 kWh drawn and 1 kWh fed in; 4 steps of 500 Wh are 2 kWh of oil.
+        """
+        device = FakeMeteringDevice(
+            (
+                MeteredExchange(lt.EnergyBalanceCarrier.ELECTRICITY, "Import", "Export"),
+                MeteredExchange(lt.EnergyBalanceCarrier.HEATING_OIL, "Oil"),
             )
+        )
+        outputs = [_Output("Device", "Import", unit=lt.Units.WATT), _Output("Device", "Export", unit=lt.Units.WATT), _Output("Device", "Oil")]
+        frame = _results_frame([("import", [4000.0] * 4), ("export", [1000.0] * 4), ("oil", [500.0] * 4)])
+        inputs = _build_inputs([_Wrapper(device)], outputs, frame, _SimulationParameters())
+        assert inputs.unresolved_subjects == []
+        assert [subject_facts.subject for subject_facts in inputs.cost_facts] == ["Device"]
+        assert [(bill.carrier, bill.energy_bought_in_kwh, bill.energy_sold_in_kwh, bill.annual_peak_in_kw) for bill in inputs.billing] == [
+            (EnergyCarrier.ELECTRICITY, pytest.approx(4.0), pytest.approx(1.0), pytest.approx(4.0)),
+            (EnergyCarrier.HEATING_OIL, pytest.approx(2.0), 0.0, 0.0),
+        ]
+
+    def test_the_heating_meter_is_not_billed(self) -> None:
+        """It counts heat handed over inside the house, which the generator's own carrier already pays for."""
+        meter = RealMeters.heating()
+        frame = RealMeters.frame(meter, {meter.HeatConsumption: [1000.0] * 10})
+        inputs = _build_inputs([_Wrapper(meter)], meter.outputs, frame, _SimulationParameters())
+        assert inputs.billing == [] and inputs.cost_facts == [] and inputs.unresolved_subjects == []
 
 
 class TestPeakExtraction:
@@ -776,62 +715,31 @@ class TestUnresolvedSubjects:
         assert inputs.cost_facts[0].facts.asset_class is ComponentType.OIL_HEATER
         assert inputs.cost_facts[0].facts.size == pytest.approx(12.0)
 
-    def test_all_metered_balance_carriers_map_to_a_pricing_carrier(self):
-        """Every carrier accepted by `MeteredExchange` maps to a pricing `EnergyCarrier`."""
-        from hisim.contracts.energy_ports import EnergyPort
-
-        expected = {
-            lt.EnergyBalanceCarrier.ELECTRICITY: EnergyCarrier.ELECTRICITY,
-            lt.EnergyBalanceCarrier.NATURAL_GAS: EnergyCarrier.NATURAL_GAS,
-            lt.EnergyBalanceCarrier.HEATING_OIL: EnergyCarrier.HEATING_OIL,
-            lt.EnergyBalanceCarrier.PELLETS: EnergyCarrier.PELLETS,
-            lt.EnergyBalanceCarrier.WOOD_CHIPS: EnergyCarrier.WOOD_CHIPS,
-            lt.EnergyBalanceCarrier.HYDROGEN: EnergyCarrier.HYDROGEN,
-            lt.EnergyBalanceCarrier.DIESEL: EnergyCarrier.DIESEL,
-            lt.EnergyBalanceCarrier.DISTRICT_HEAT: EnergyCarrier.DISTRICT_HEATING,
-        }
-        assert set(expected) == set(EnergyPort.METERED_CARRIERS)
-        for balance_carrier, pricing_carrier in expected.items():
-            exchange = MeteredExchange(balance_carrier, "ImportCol")
-            assert MeterExchangeBilling.billing_carrier_of(exchange) is pricing_carrier
-
-    def test_a_meter_output_missing_from_the_run_blocks_instead_of_unbilling_the_carrier(self):
-        """A declared exchange column the run does not contain is an unresolved subject, not a warning."""
-        inputs = _build_inputs(
-            [_Wrapper(ElectricityMeter())],
-            [_Output("ElectricityMeter", "ElectricityToGridInWatt", unit=lt.Units.WATT)],
-            _results_frame([("sold", [500.0] * 24)]),
-            _SimulationParameters(seconds_per_timestep=900),
-        )
+    @pytest.mark.parametrize("missing", [ElectricityMeter.ElectricityFromGridInWatt, ElectricityMeter.ElectricityToGridInWatt])
+    def test_a_meter_output_missing_from_the_run_blocks_instead_of_unbilling_the_carrier(self, missing: str) -> None:
+        """Import or export: a bill without the direction the run lacks would be wrong without a word."""
+        meter = RealMeters.electricity()
+        outputs = [output for output in meter.outputs if output.field_name != missing]
+        inputs = _build_inputs([_Wrapper(meter)], outputs, pd.DataFrame({column: [500.0] * 4 for column in range(len(outputs))}), _SimulationParameters())
         assert inputs.billing == []
         assert [item.subject for item in inputs.unresolved_subjects] == ["ElectricityMeter"]
         message = _fail_evaluation(inputs)
-        assert "ElectricityFromGridInWatt" in message
+        assert missing in message
         assert "no partial cost results" in message
 
-    def test_a_meter_missing_its_declared_export_column_blocks_too(self):
-        """Missing a declared export column blocks instead of silently billing zero feed-in."""
-        inputs = _build_inputs(
-            [_Wrapper(ElectricityMeter())],
-            [_Output("ElectricityMeter", "ElectricityFromGridInWatt", unit=lt.Units.WATT)],
-            _results_frame([("bought", [1000.0] * 24)]),
-            _SimulationParameters(seconds_per_timestep=900),
-        )
+    @pytest.mark.parametrize(
+        ("device", "reason"),
+        [
+            (FakeMeter(()), "METER but no metered_exchanges"),
+            (FakeFreeOfCostMeter((MeteredExchange(lt.EnergyBalanceCarrier.HEATING_OIL, "Oil"),)), "FREE_OF_COST, yet it meters heating_oil"),
+        ],
+    )
+    def test_a_cost_role_that_contradicts_the_exchanges_blocks(self, device: FakeMeteringDevice, reason: str) -> None:
+        """A meter that declares nothing to bill, and a bought fuel counted by a component that says it costs nothing."""
+        inputs = _build_inputs([_Wrapper(device)], [_Output("Device", "Oil")], _results_frame([("oil", [500.0] * 4)]), _SimulationParameters())
         assert inputs.billing == []
-        assert "ElectricityToGridInWatt" in _fail_evaluation(inputs)
-
-    def test_a_flow_hook_missing_the_electricity_exchange_power_column_blocks(self):
-        """Even when `get_energy_flow_facts` supplies kWh, a missing electricity import column blocks capacity peaks."""
-        meter = ElectricityMeter()
-        meter.get_energy_flow_facts = _CountingFlowHook(bought_in_kwh=10.0)
-        inputs = _build_inputs(
-            [_Wrapper(meter)],
-            [_Output("ElectricityMeter", "ElectricityToGridInWatt", unit=lt.Units.WATT)],
-            _results_frame([("sold", [500.0] * 24)]),
-            _SimulationParameters(seconds_per_timestep=900),
-        )
-        assert inputs.billing == []
-        assert "ElectricityFromGridInWatt" in _fail_evaluation(inputs)
+        message = _fail_evaluation(inputs)
+        assert "Device" in message and reason in message
 
     def test_the_extraction_failure_survives_the_written_extract(self, tmp_path):
         """`economic_inputs.json` records the failure, so re-pricing hits the same wall (W1.1)."""
@@ -852,81 +760,11 @@ class TestUnresolvedSubjects:
         assert "Odd" in _fail_evaluation(reloaded)
 
 
-class TestEnergyFlowHookAdoption:
-    """`get_energy_flow_facts` wins when implemented; `metered_exchanges()` bills every other meter."""
-
-    _ALL_OUTPUTS: ClassVar = [
-        _Output("ElectricityMeter", "ElectricityFromGridInWatt", unit=lt.Units.WATT),
-        _Output("ElectricityMeter", "ElectricityToGridInWatt", unit=lt.Units.WATT),
-    ]
-
-    @classmethod
-    def _frame(cls):
-        """The results frame both paths read: 25 kWh bought, 12 kWh sold, an 8 kW peak."""
-        return _results_frame(
-            [
-                ("bought_w", [4000.0] * 23 + [8000.0]),
-                ("sold_w", [2000.0] * 24),
-            ]
-        )
-
-    def test_the_hook_is_consulted_and_wins_over_the_output_columns(self):
-        """A declared flow is billed; the frame's columns are not summed behind its back."""
-        meter = ElectricityMeter()
-        meter.get_energy_flow_facts = _CountingFlowHook(bought_in_kwh=111.0, sold_in_kwh=7.0)
-        inputs = _build_inputs(
-            [_Wrapper(meter)],
-            self._ALL_OUTPUTS,
-            self._frame(),
-            _SimulationParameters(seconds_per_timestep=900),
-        )
-        assert meter.get_energy_flow_facts.calls == 1
-        determinants = inputs.billing[0]
-        assert determinants.carrier is EnergyCarrier.ELECTRICITY
-        assert determinants.energy_bought_in_kwh == pytest.approx(111.0)
-        assert determinants.energy_sold_in_kwh == pytest.approx(7.0)
-
-    def test_the_hook_keeps_the_peaks_from_the_electricity_exchange(self):
-        """`EnergyFlowFacts` cannot carry peaks, so they come from the declared electricity exchange."""
-        meter = ElectricityMeter()
-        meter.get_energy_flow_facts = _CountingFlowHook(bought_in_kwh=111.0)
-        inputs = _build_inputs(
-            [_Wrapper(meter)],
-            self._ALL_OUTPUTS,
-            self._frame(),
-            _SimulationParameters(seconds_per_timestep=900),
-        )
-        assert inputs.billing[0].annual_peak_in_kw == pytest.approx(8.0)
-
-    def test_a_meter_without_the_hook_is_billed_from_metered_exchanges(self):
-        """Without the hook, `metered_exchanges()` gives the kWh and peaks."""
-        inputs = _build_inputs(
-            [_Wrapper(ElectricityMeter())],
-            self._ALL_OUTPUTS,
-            self._frame(),
-            _SimulationParameters(seconds_per_timestep=900),
-        )
-        determinants = inputs.billing[0]
-        assert determinants.energy_bought_in_kwh == pytest.approx(25.0)
-        assert determinants.energy_sold_in_kwh == pytest.approx(12.0)
-        assert determinants.annual_peak_in_kw == pytest.approx(8.0)
-
-    def test_a_declared_fuel_flow_reaches_the_billing_determinants_untouched(self):
-        """A hook declares kWh and kWh is what gets billed — nothing rescales it (D26)."""
-        meter = FuelMeter()
-        meter.get_energy_flow_facts = lambda all_outputs, results: EnergyFlowFacts(
-            carrier=EnergyCarrier.HEATING_OIL, energy_bought_in_kwh=50.0
-        )
-        inputs = _build_inputs([_Wrapper(meter)], [], pd.DataFrame(), _SimulationParameters())
-        assert inputs.billing[0].energy_bought_in_kwh == pytest.approx(50.0)
-
-
 class TestFaithfulness:
     """The written file is a pure simulation extract (W1.1) — no cost-database filtering."""
 
     def test_unresolvable_subject_is_written_and_then_fails_the_evaluation(self, tmp_path):
         """The file holds every extracted subject; evaluating it is a hard error (§8, D7)."""
-        from hisim.economics.database import CostDatabase
         from hisim.economics.evaluator import EconomicEvaluator, UnresolvableSubjectsError, require_resolvable_subjects
         from hisim.economics.parameters import EconomicParameters
         from hisim.economics.serialization import write_inputs
@@ -954,62 +792,6 @@ class TestFaithfulness:
         assert [problem.subject for problem in raised.value.problems] == ["Unpriceable"]
         # The caller's inputs (the object that was written) are untouched.
         assert len(inputs.cost_facts) == 2
-
-
-class TestRealElectricityMeterBillsFromMeteredExchanges:
-    """`ElectricityMeter` drops `get_energy_flow_facts` and bills from `metered_exchanges()`."""
-
-    def _meter(self):
-        """A real `ElectricityMeter` constructed with a standard config."""
-        from hisim.components.electricity_meter import ElectricityMeter as RealElectricityMeter, ElectricityMeterConfig
-        from hisim.simulationparameters import SimulationParameters
-
-        return RealElectricityMeter(
-            my_simulation_parameters=SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900),
-            config=ElectricityMeterConfig.preset_standard("ElectricityMeter"),
-        )
-
-    def test_electricity_meter_does_not_override_get_energy_flow_facts(self):
-        """Catches the retired `ElectricityMeter.get_energy_flow_facts` override returning."""
-        from hisim.components.electricity_meter import ElectricityMeter as RealElectricityMeter
-
-        assert "get_energy_flow_facts" not in vars(RealElectricityMeter)
-
-    def test_real_electricity_meter_exchanges_yield_both_flows_and_peaks(self):
-        """Both W exchange outputs integrate to kWh and compute 15-minute capacity peaks."""
-        meter = self._meter()
-        outputs = [
-            _Output("ElectricityMeter", meter.ElectricityFromGridInWatt, unit=lt.Units.WATT),
-            _Output("ElectricityMeter", meter.ElectricityToGridInWatt, unit=lt.Units.WATT),
-        ]
-        frame = pd.DataFrame({0: [4000.0, 8000.0], 1: [2000.0, 2000.0]})
-
-        inputs = _build_inputs(
-            [_Wrapper(meter)], outputs, frame, _SimulationParameters(seconds_per_timestep=900)
-        )
-
-        assert inputs.unresolved_subjects == []
-        assert len(inputs.billing) == 1
-        assert inputs.billing[0].energy_bought_in_kwh == pytest.approx(3.0)
-        assert inputs.billing[0].energy_sold_in_kwh == pytest.approx(1.0)
-        assert inputs.billing[0].annual_peak_in_kw == pytest.approx(8.0)
-
-    @pytest.mark.parametrize("missing", ["ElectricityFromGridInWatt", "ElectricityToGridInWatt"])
-    def test_a_missing_exchange_column_becomes_an_unresolved_subject(self, missing):
-        """Catches a missing import or export exchange column silently billing as zero."""
-        meter = self._meter()
-        present = [name for name in (meter.ElectricityFromGridInWatt, meter.ElectricityToGridInWatt) if name != missing]
-        outputs = [_Output("ElectricityMeter", name, unit=lt.Units.WATT) for name in present]
-        frame = pd.DataFrame({0: [4000.0, 4000.0]})
-
-        inputs = _build_inputs(
-            [_Wrapper(meter)], outputs, frame, _SimulationParameters(seconds_per_timestep=900)
-        )
-
-        assert inputs.billing == []
-        assert [item.subject for item in inputs.unresolved_subjects] == ["ElectricityMeter"]
-        assert missing in inputs.unresolved_subjects[0].reason
-        assert "D7" in inputs.unresolved_subjects[0].reason
 
 
 def _component_source_files(directory: str):
@@ -1110,15 +892,10 @@ def _is_energy_port_exempt(component_class: Type[Component]) -> bool:
 class TestPricedAndMeterComponentsDeclarePortsOrExchanges:
     """Every `PRICED` or `METER` component class declares energy ports, a fluid loop or a metered exchange.
 
-    Replaces the class-name table binding check: the cost engine now reads electricity balance flows,
-    delivered heat and heat-cost shares directly from the energy balance's declared ports and metered
-    exchanges, so any newly added `PRICED` physics component or `METER` that forgets its declarations
-    is caught immediately rather than silently missing from the balance or aborting a run.
+    The cost engine reads the electricity flows, the delivered heat and the shares of the heat cost from the declared
+    ports and the metered exchanges, so a new component that forgets its declaration is caught here rather than by the
+    first run it stands in.
     """
-
-    #: Legacy meter class with no `metered_exchanges` (used by no setup; intentionally unbilled
-    #: per decision D7, its adapter billing row was removed in hisim-economics-ports-25a0.4).
-    LEGACY_METERS_WITHOUT_EXCHANGE = frozenset({"HeatingMeter"})
 
     def test_every_priced_component_declares_energy_ports_or_is_exempt_by_kind(self):
         """Catches a new `PRICED` physics component that declares neither energy ports nor fluid loops."""
@@ -1137,16 +914,7 @@ class TestPricedAndMeterComponentsDeclarePortsOrExchanges:
         )
 
     def test_every_meter_component_declares_metered_exchanges(self):
-        """Catches a `METER` component that does not override `Component.metered_exchanges`."""
+        """Catches a `METER` component without `metered_exchanges()` of its own, which every run would refuse to bill."""
         _priced, meters, _ast_by_name = _collect_priced_and_meter_classes()
-        assert len(meters) >= 3, "scan found unexpectedly few METER components"
-        missing = sorted(
-            f"{cls.__name__} ({cls.__module__})"
-            for cls in meters
-            if cls.metered_exchanges is Component.metered_exchanges
-            and cls.__name__ not in self.LEGACY_METERS_WITHOUT_EXCHANGE
-        )
-        assert not missing, (
-            "These METER component classes do not override Component.metered_exchanges(): "
-            + ", ".join(missing)
-        )
+        assert {cls.__name__ for cls in meters} >= {"ElectricityMeter", "FuelMeter", "GasMeter"}
+        assert [cls.__name__ for cls in meters if cls.metered_exchanges is Component.metered_exchanges] == []

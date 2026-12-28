@@ -195,7 +195,7 @@ Contents:
 └─────────────┘             └────────┬──────────┘
                                      │
 ┌─────────────┐  measures   ┌────────▼──────────┐
-│  Meters      │───────────▶│  EnergyFlowFacts   │  (kWh bought/sold per carrier, simulated year)
+│  Meters      │───────────▶│  MeteredExchange   │  (outputs with the energy bought/sold per carrier)
 └─────────────┘             └────────┬──────────┘
                                      │
    cost_database/*.json   ──────────▶│◀───────── subsidy_catalog/*.json
@@ -321,27 +321,17 @@ weather, occupancy simply don't override the hook — whether that is *legitimat
 typical implementation shrinks from ~40 lines to ~6. Energy-consumption *attribution* for KPI display stays in
 `get_component_kpi_entries()` and is no longer entangled with billing.
 
-### 3.4 What meters provide: `EnergyFlowFacts`
+### 3.4 What meters provide: `metered_exchanges()`
 
-The meter components (`ElectricityMeter`, `GasMeter`, `FuelMeter`, `HeatingMeter`, EMS as district
-meter) implement:
+The meter components (`ElectricityMeter`, `GasMeter`, `FuelMeter`) declare in `metered_exchanges()` one
+`MeteredExchange` per carrier they count at the system boundary: the carrier, the output with the energy
+bought, the output with the energy sold where there is one, and the carrier it is billed as where that is not
+the usual purchase (gas out of an LPG tank). The energy balance reads the same declaration, so a bill and the
+balance show the same energy. Only what crosses the boundary is billed: `HeatingMeter` counts heat inside the
+house and declares no exchange.
 
-```python
-@dataclass
-class EnergyFlowFacts:
-    carrier: EnergyCarrier
-    energy_bought_in_kwh: float          # simulated-period total, integrated by the meter
-    energy_sold_in_kwh: float = 0.0
-    # Optional: cost already computed against a dynamic tariff during simulation; if set, used as the
-    # year-1 cost instead of energy * static price.
-    simulated_cost_in_euro: Optional[float] = None
-    simulated_revenue_in_euro: Optional[float] = None
-```
-
-If a simulation has no meter for a carrier that some component consumes, postprocessing emits a
-warning listing the unbilled outputs — the previously implicit double-counting rules become explicit
-and checkable. For time-of-use, dynamic, and capacity tariffs, `EnergyFlowFacts` is superseded by the
-richer `BillingDeterminants` (§8.4).
+A meter that declares no exchange, or an output the run does not have, stops the lifecycle costs by name.
+What an exchange is billed on, the peaks for a capacity charge included, is the `BillingDeterminants` (§8.4).
 
 ### 3.5 Cost database
 
@@ -463,7 +453,7 @@ triplets; every step below is evaluated in the three slots of §3.9):
    row states, because nothing of it wears out or is left at `T`. A staged plan applies the same rule to
    its spliced residual values.
 4. **Maintenance & fixed operation**: `(maintenance_rate · I_gross + fixed_operation_cost) · (1+r_gen)^t`.
-5. **Energy costs** per carrier: year-1 cost from `EnergyFlowFacts` (or the meter's simulated dynamic-
+5. **Energy costs** per carrier: year-1 cost from the metered energy (or the meter's simulated dynamic-
    tariff cost), split into working price (escalated), standing charge (escalated with the general
    rate), and CO2-price component (from the trajectory). Feed-in revenue as negative cost with its own
    escalation. If the simulated period is shorter than one year, flows are annualized by linear
@@ -1557,7 +1547,7 @@ price-reactive operating mode is a separate (worthwhile) work item outside this 
 
 ### 8.4 Billing determinants: what the meter must measure
 
-Plain annual kWh is no longer a sufficient billing basis. `EnergyFlowFacts` (§3.4) is extended to:
+Plain annual kWh is no longer a sufficient billing basis. What a meter's exchanges (§3.4) are billed on is:
 
 ```python
 @dataclass
@@ -1679,7 +1669,7 @@ implementation silently drops a component from every cost result. Countermeasure
 - **Mandatory class-level declaration.** Every `Component` subclass sets
   `cost_relevance: ClassVar[CostRelevance]` with values `PRICED` (must return facts),
   `FREE_OF_COST` (controllers, weather, idealized devices — must return `None`), or `METER`
-  (must provide `EnergyFlowFacts`). The base class default is `UNDECLARED`.
+  (must declare `metered_exchanges()`). The base class default is `UNDECLARED`.
 - **Completeness check at simulation start, not end.** `Simulator.check_cost_declarations` runs at
   the top of `run_all_timesteps`, before the result directory is prepared and before the first
   timestep: when `COMPUTE_LIFECYCLE_COSTS` (or `LIFECYCLE_COST_REPORT`) was requested, any
@@ -1923,7 +1913,7 @@ CO2KostAufG tier table, modernization levy), actor KPIs, zero-sum invariant test
 review before release.
 
 **Phase 6 — additive component adoption.**
-Components gain `get_cost_facts()` (+ `get_energy_flow_facts()` / `BillingDeterminants` on meters)
+Components gain `get_cost_facts()` (+ `metered_exchanges()` on meters)
 one (or a few) per PR, **next to the untouched legacy methods**, gated by the per-component parity
 harness (§9.7). The compatibility adapter shrinks as adoption grows; when the last component is
 adopted, the adapter is empty and every priced component is covered by shadow-mode parity.

@@ -210,3 +210,14 @@ def test_the_backup_rod_is_divided_like_the_heat() -> None:
     for_rooms, for_hot_water = columns.divide_rod_electricity(np.array([2.0, 1.0, 1.0]), np.array([6.0, -3.0, 0.0]), np.array([2.0, 4.0, 0.0]))
     np.testing.assert_allclose(for_rooms, [1.5, 0.0, 0.0])
     np.testing.assert_allclose(for_hot_water, [0.5, 1.0, 0.0])
+
+
+def test_the_set_temperature_of_the_comfort_kpis_follows_a_setback_but_no_raise() -> None:
+    """Configured 20 °C are 16 °C in a setback and 20 °C in a raise; a missing value stays missing."""
+    of_step = "Building - SetHeatingTemperatureOfStepInCelsius [Temperature - °C]"
+    configured = "RoomThermostat - SetHeatingTemperatureInCelsius [Temperature - °C]"
+    results = pd.DataFrame({of_step: [20.0, 16.0, 22.0, np.nan], configured: 20.0})
+    set_temp = columns.get_heating_set_temp_of_comfort_kpis_in_celsius(results)
+    assert set_temp is not None
+    np.testing.assert_array_equal(set_temp, [20.0, 16.0, 20.0, np.nan])
+    assert columns.get_heating_set_temp_of_comfort_kpis_in_celsius(results[[]]) is None

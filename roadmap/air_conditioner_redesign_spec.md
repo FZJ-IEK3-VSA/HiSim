@@ -10,9 +10,9 @@ Builds on: #1862 (the thermostat controller of the radiators), the building's ch
 
 The one air conditioner of #1873 is better than the two it replaced, but three parts of its design are wrong.
 
-1. **The building has inputs named after the air conditioner.** `HeatRemovedByAirConditionerInWatt` and
-   `HeatDeliveredByAirConditionerInWatt` take exactly one unit. A second unit, a fan coil or a stove needs another pair of inputs and
-   another branch in the building. A building with several zones would need them per zone.
+1. **The building had inputs named after the air conditioner.** `HeatRemovedByAirConditionerInWatt` and
+   `HeatDeliveredByAirConditionerInWatt` took exactly one unit. A second unit, a fan coil or a stove needed another pair of inputs and
+   another branch in the building. A building with several zones would have needed them per zone. PR 1 of §7 removed them.
 2. **The controller works out how far one watt moves the air.** It compares the passes of a step, derives kelvin per watt and
    divides by it. That assumes one room whose air answers linearly to this one device. With coupled zones, or a second device that
    reacts in the same step, the quotient mixes both effects. No real thermostat knows such a number.
@@ -50,7 +50,8 @@ single maker's product for a unit that is not that product.
 
 ### 4.1 The building's channels
 
-- Two new flows in `InandOutputType`: `HEATING_OF_ROOM_AIR` and `COOLING_OF_ROOM_AIR`, both in W and never negative.
+- Two new flows in `InandOutputType`: `HEATING_OF_ROOM_AIR` and `COOLING_OF_ROOM_AIR`, both in W and never negative. An output with both
+  tags, or whose port, load type or unit does not fit its channel, is refused, and so is a negative value.
 - The building declares one dynamic channel for each, beside the one for the waste heat of devices: `EnergyPort(CONSUMPTION,
   SPACE_HEATING_HEAT)` and `EnergyPort(PRODUCTION, COOLING)`. It adds up what arrives. An empty channel is allowed.
 - The unit's outputs `HeatDeliveredInWatt` and `HeatDrawnForCoolingInWatt` carry the tags.

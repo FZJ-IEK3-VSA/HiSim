@@ -256,6 +256,7 @@ python_tests(
         "test_no_per_step_finite_checks.py": {"dependencies": ["hisim/components:all_components", "hisim:hisim"], "tags": ["repo_lint"]},
         "test_open_meteo_weather.py": {"dependencies": ["scripts/fetch_open_meteo_weather.py"]},
         "test_output_aggregation.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_overview_charts_comfort.py": {"dependencies": ["energy_systems/assemblies:library", "energy_systems/household_heatpump_building_sizer.composed.energy_system.yaml:yamls", "hisim/components/advanced_battery_bslib.py", "hisim/components/building", "hisim/components/controller_l1_battery.py", "hisim/components/controller_l2_energy_management_system.py", "hisim/components/electricity_meter.py", "hisim/components/generic_pv_system", "hisim/components/heat_distribution_system.py", "hisim/components/heating_curve.py", "hisim/components/lpg_household.py", "hisim/components/more_advanced_heat_pump", "hisim/components/room_thermostat.py", "hisim/components/simple_water_storage.py", "hisim/components/weather", "scripts/audit_images_vlm.py", "scripts/chat_client.py", "scripts/plausibility_audit_lib", "simulation_parameters:files"]},
         "test_overview_charts_zooms.py": {"dependencies": ["scripts/audit_images_vlm.py", "scripts/chat_client.py", "scripts/plausibility_audit_lib"]},
         "test_packaged_data_files.py": {"dependencies": ["//:setup_py", "hisim:packaged_data"]},
         "test_part_load_threshold.py": {"dependencies": ["simulation_parameters:files"]},

@@ -126,7 +126,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 6.415964204783097
+    "value": 6.415964207578476
   },
   "BUI1.Building.Hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -201,7 +201,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 17.702800410343734
+    "value": 17.702800410062167
   },
   "BUI1.Building.Rooftop area (Building)": {
     "building": "BUI1",
@@ -822,15 +822,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 99.9792580961827
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 91.3111658262984
+    "value": 99.97925809869177
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",

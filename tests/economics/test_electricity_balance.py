@@ -57,7 +57,7 @@ def _make_result(
         facts_by_subject={},
         co2_result=LifecycleCo2Result(),
         parameters=parameters,
-        heat=HeatCostBasis(annual_heat_demand_in_kwh=None, subject_weights_by_year=None, carrier_shares_by_year=None),
+        heat=HeatCostBasis(annual_heat_demand_in_kwh=None, stages=None),
     )
     return LifecycleCostResult(
         perspective_id="test",
@@ -73,7 +73,6 @@ def _make_result(
         monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
         heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
         levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-        heat_cost_subjects=aggregation.heat_cost_subjects,
         heat_subjects=aggregation.heat_subjects,
         timeline=timeline,
         lifecycle_co2_result=LifecycleCo2Result(),

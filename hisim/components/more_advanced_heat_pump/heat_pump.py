@@ -3945,7 +3945,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         if heating_rod_power_in_watt.empty:
             return 0.0, 0.0
         power_in_watt = heating_rod_power_in_watt.to_numpy(dtype=float)
-        hot_water = on_off_state.to_numpy(dtype=float) == 2
+        hot_water = on_off_state.to_numpy(dtype=float) == CompressorRunningTime.HOT_WATER_STATE
         watt_seconds_per_kilowatt_hour = 3.6e6
         return (
             float(power_in_watt[~hot_water].sum()) * seconds_per_timestep / watt_seconds_per_kilowatt_hour,
@@ -4001,7 +4001,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 f"{on_off_state.shape[0]} steps."
             )
         starts_in_step = np.diff(counter_on_off)
-        return int(round(float(starts_in_step[on_off_state[1:] == 1].sum())))
+        return int(round(float(starts_in_step[on_off_state[1:] == CompressorRunningTime.SPACE_HEATING_STATE].sum())))
 
     @staticmethod
     def space_heating_and_cooling_energies_in_kilowatt_hour(

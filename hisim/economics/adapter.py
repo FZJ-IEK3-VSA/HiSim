@@ -2,9 +2,8 @@
 
 Facts come from a component's own `get_cost_facts()` where it has one, and otherwise from the
 class-name table here, so `hisim.economics` imports no component module. `bridge.py` is the only
-caller; an entry becomes dead once its component implements the hook. Metered energy flows are
-read from each meter's declared `metered_exchanges()` directly in `bridge.py`, not through a
-meter table here.
+caller; an entry becomes dead once its component implements the hook. The table describes meters
+only as hardware; what they measured is billed from their `metered_exchanges()` in `bridge.py`.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ from typing import Any, Callable, ClassVar, Dict, Optional, Sequence
 
 from hisim import loadtypes as lt, log
 from hisim.contracts.cost_errors import CostDataError
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.economics_input import ComponentEconomicsRecord
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.loadtypes import ComponentType, Units
@@ -390,39 +389,6 @@ def get_cost_facts(component: Any) -> Optional[ComponentCostFacts]:
     would let a component vanish from the cost results silently.
     """
     return extract_cost_facts(component).facts
-
-
-def get_energy_flow_facts(
-    component: Any, all_outputs: Any, postprocessing_results: Any
-) -> Optional[EnergyFlowFacts]:
-    """Return the component's own energy flow declaration, or None if it has none.
-
-    `bridge.py` asks this first and bills from the component's declared `metered_exchanges()` otherwise.
-    `EnergyFlowFacts` carries carrier and kWh but no capacity peaks, so peaks still come from the electricity
-    exchange's import output when one is declared.
-
-    Args:
-        component: The component to ask, or its frozen record, which holds the answer already; one without the hook, or
-            with the base implementation, yields None.
-        all_outputs: The run's output declarations, passed through to the hook.
-        postprocessing_results: The results frame, passed through to the hook.
-
-    Returns:
-        The declared flows, or None. A hook raising `NotImplementedError` counts as not implemented; any other
-            exception propagates, so a failing meter is never billed as zero.
-    """
-    if isinstance(component, ComponentEconomicsRecord):
-        if component.declared_energy_flow_facts_error is not None:
-            raise CostDataError(component.declared_energy_flow_facts_error)
-        return component.declared_energy_flow_facts
-    getter = getattr(component, "get_energy_flow_facts", None)
-    if getter is None:
-        return None
-    try:
-        flows: Optional[EnergyFlowFacts] = getter(all_outputs, postprocessing_results)
-    except NotImplementedError:
-        return None
-    return flows
 
 
 def effective_cost_relevance(component: Any) -> CostRelevance:

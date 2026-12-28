@@ -243,10 +243,6 @@ class SubcomponentUse:
     #: The packages whose files without a component are followed to the components that import them.
     FOLLOWED_PACKAGES: ClassVar[Tuple[str, ...]] = ("hisim.components", "hisim.subcomponents")
 
-    #: Parts that still read port values themselves. Several components use them, so they belong into the package,
-    #: which they can enter only without that import.
-    BOUND_TO_THE_RUNTIME: ClassVar[FrozenSet[str]] = frozenset({"hisim.components.dual_circuit_system"})
-
     @classmethod
     def of_repository(cls) -> "SubcomponentUse":
         """Return the use in this repository: the imports of every module of ``hisim`` and its component modules."""
@@ -390,8 +386,7 @@ class TestTheUsersOfTheSubcomponents:
         """Catches a part in a file of its own that depends on a component, so that no second component could use it."""
         parts = {found.__module__ for found in ComponentSweep.classes_defined_in_components(Subcomponent)} - use.component_modules
         assert "hisim.components.pipe_water_node" in parts, "the scan did not find the parts beside their components"
-        checked = sorted(parts - SubcomponentUse.BOUND_TO_THE_RUNTIME)
-        forbidden = {part: imported for part in checked if (imported := use.forbidden_imports_of(part))}
+        forbidden = {part: imported for part in sorted(parts) if (imported := use.forbidden_imports_of(part))}
         assert not forbidden, f"Pass these parts plain values instead of importing a component: {forbidden}"
 
     def test_the_repository_is_read(self, use: SubcomponentUse) -> None:

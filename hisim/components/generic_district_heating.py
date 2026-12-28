@@ -20,7 +20,6 @@ from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, HeatingMode, LoadTypes, OutputAggregation, StatisticRole, Units
 from hisim.simulationparameters import SimulationParameters
-from hisim.subcomponents.dual_circuit_hot_water import DualCircuitHotWater
 from hisim.subcomponents.pumps import FixedLiftPump
 from hisim.subcomponents.valves import DiverterValve
 
@@ -219,6 +218,10 @@ class DistrictHeating(PhysicsComponent):
     #: at the connected load over a 100 K lift on 2026-10-09 (owner decision: the flow the former
     #: ``P_connected * lift / 100 K`` regulation implied).
     DHW_PUMP_DESIGN_LIFT_IN_KELVIN: ClassVar[float] = 100.0
+
+    #: The hot-water return temperature a substation without a hot-water tank uses for its idle hot-water circuit, in °C.
+    #: Its hot-water circuit never runs, so the value only marks the circuit's published supply temperature.
+    HOT_WATER_RETURN_WITHOUT_TANK_IN_CELSIUS: ClassVar[float] = 0.0
 
     def __init__(
         self,
@@ -525,10 +528,7 @@ class DistrictHeating(PhysicsComponent):
         if heating_mode in DiverterValve.CHARGING_MODES:
             hot_water = self.hot_water_circuit_of_step(stsv, timestep)
         elif heating_mode in (HeatingMode.SPACE_HEATING, HeatingMode.OFF):
-            storage_return_in_celsius = None if self.water_input_temperature_dhw_channel is None else stsv.get_input_value(self.water_input_temperature_dhw_channel)
-            hot_water = hydronics.FluidStream.idle(
-                t_return_c=DualCircuitHotWater.return_temperature_in_celsius(storage_return_temperature_in_celsius=storage_return_in_celsius)
-            )
+            hot_water = hydronics.FluidStream.idle(t_return_c=self.hot_water_return_temperature_in_celsius(stsv))
         else:
             raise ValueError("Unknown heating mode")
         if heating_mode in (HeatingMode.SPACE_HEATING, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL):
@@ -539,6 +539,12 @@ class DistrictHeating(PhysicsComponent):
             )
         self.publish_circuits(stsv, space_heating, hot_water)
 
+    def hot_water_return_temperature_in_celsius(self, stsv: SingleTimeStepValues) -> float:
+        """Return the tank's step-mean temperature, the return of the hot-water circuit, or the marker without a tank, in °C."""
+        if self.water_input_temperature_dhw_channel is None:
+            return self.HOT_WATER_RETURN_WITHOUT_TANK_IN_CELSIUS
+        return stsv.get_input_value(self.water_input_temperature_dhw_channel)
+
     def hot_water_circuit_of_step(self, stsv: SingleTimeStepValues, timestep: int) -> hydronics.FluidStream:
         """Return the hot-water circuit of a step with a hot-water request, from the controller's lift and set point.
 
@@ -547,9 +553,8 @@ class DistrictHeating(PhysicsComponent):
         """
         lift_in_kelvin = stsv.get_input_value(self.delta_temperature_for_dhw_channel)
         self._check_delta_temperature(lift_in_kelvin, timestep)
-        storage_return_in_celsius = None if self.water_input_temperature_dhw_channel is None else stsv.get_input_value(self.water_input_temperature_dhw_channel)
         return self.hot_water_circuit(
-            return_temperature_in_celsius=DualCircuitHotWater.return_temperature_in_celsius(storage_return_temperature_in_celsius=storage_return_in_celsius),
+            return_temperature_in_celsius=self.hot_water_return_temperature_in_celsius(stsv),
             lift_in_kelvin=lift_in_kelvin,
             supply_temperature_set_in_celsius=stsv.get_input_value(
                 self.supply_temperature_set_for_dhw_in_celsius_channel
@@ -1017,11 +1022,10 @@ class DistrictHeatingController(L1ControllerComponent):
         # warm water should aim for 55°C, should be 60°C when leaving heat generator, see source below
         # https://www.umweltbundesamt.de/umwelttipps-fuer-den-alltag/heizen-bauen/warmwasser#undefined
         self.warm_water_temperature_aim_in_celsius: float = 60.0
-        DiverterValve.require_valid_hysteresis(
+        self.diverter_valve = DiverterValve(
+            dhw_set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
             hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset_in_celsius,
-            set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
-            field_name="hysteresis_water_temperature_offset_in_celsius",
-            controller_description="The district heating controller",
+            parallel_space_heating_and_dhw_option=self.config.parallel_space_heating_and_dhw_option,
         )
         self.controller_mode = HeatingMode.OFF
         self.previous_controller_mode = self.controller_mode
@@ -1107,28 +1111,24 @@ class DistrictHeatingController(L1ControllerComponent):
         heating curve's supply temperature.
         """
 
-        self.controller_mode = DiverterValve.determine_operating_mode(
-            with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
+        self.controller_mode = self.diverter_valve.determine_operating_mode(
             current_controller_mode=self.previous_controller_mode,
-            is_heating_season=is_heating_season,
-            space_heating_water_temperature_in_celsius=sh_current_temperature_deg_c,
-            space_heating_set_temperature_in_celsius=sh_set_temperature_deg_c,
+            space_heating_requested=self.diverter_valve.space_heating_needed(
+                is_heating_season=is_heating_season,
+                water_temperature_in_celsius=sh_current_temperature_deg_c,
+                set_temperature_in_celsius=sh_set_temperature_deg_c,
+            ),
             dhw_storage_temperature_in_celsius=(
                 dhw_current_temperature_deg_c if self.config.with_domestic_hot_water_preparation else None
             ),
-            dhw_set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
-            hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset_in_celsius,
-            parallel_space_heating_and_dhw_option=self.config.parallel_space_heating_and_dhw_option,
         )
 
         if self.controller_mode in (HeatingMode.SPACE_HEATING, HeatingMode.OFF):
             return 0.0
         if self.controller_mode in DiverterValve.CHARGING_MODES:
             assert dhw_current_temperature_deg_c is not None
-            return DualCircuitHotWater.lift_in_kelvin(
-                aim_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
-                storage_temperature_in_celsius=dhw_current_temperature_deg_c,
-                hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset_in_celsius,
+            return self.diverter_valve.hot_water_lift_in_kelvin(
+                storage_temperature_in_celsius=dhw_current_temperature_deg_c
             )
         raise ValueError("District Heating Controller control_signal unknown.")
 

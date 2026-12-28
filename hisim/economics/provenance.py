@@ -210,6 +210,8 @@ class ResolvedSource:
 class ProvenanceReportEntry:
     """One contributing timeline entry in a `ProvenanceReport`: its year, category, subject and amount plus its records.
 
+    `counted_share` is the share of the amount that enters the explained value. It is 1 except for the levelized cost of
+    heat, which counts e.g. two thirds of an electricity bill when the heat pump takes two thirds of the electricity.
     A copy rather than a reference, so a report can be serialized without the timeline.
     """
 
@@ -218,6 +220,7 @@ class ProvenanceReportEntry:
     subject: str
     amount: UncertainValue
     parameters: List[ParameterProvenance] = field(default_factory=list)
+    counted_share: float = 1.0
 
 
 @dataclass
@@ -250,7 +253,7 @@ class ProvenanceReport:
         for entry in self.entries:
             lines.append(
                 f"  year {entry.year:>3}  {entry.category:<22} {entry.subject:<30} "
-                f"{json.dumps(entry.amount.to_json())}"
+                f"{json.dumps(entry.amount.to_json())}" + ("" if entry.counted_share == 1.0 else f" x {entry.counted_share:.4f}")
             )
             for parameter in entry.parameters:
                 source_list = ", ".join(parameter.source_ids) or (
@@ -286,6 +289,7 @@ class ProvenanceReport:
                     "category": entry.category,
                     "subject": entry.subject,
                     "amount": entry.amount.to_json(),
+                    "counted_share": entry.counted_share,
                     "parameters": [parameter.to_json() for parameter in entry.parameters],
                 }
                 for entry in self.entries

@@ -45,7 +45,7 @@ class MissingEnergyEffect:
 
     Args:
         result: The priced plan.
-        measures_by_stage: Per stage, the measures of its package that change energy use without HiSim simulating it,
+        measures_by_stage: Per stage of `StagedResult.stages`, the measures of its package that change energy use without HiSim simulating it,
             as its economics stage record lists them. A stage's package repeats the measures of the stages before it.
             Empty when no stage has one.
 
@@ -90,11 +90,7 @@ class MissingEnergyEffect:
         records = result.ledger.records if result.ledger is not None else []
         #: The ledger ids of the simulated energy quantities.
         self._simulated: Set[int] = {index for index, record in enumerate(records) if record.parameter.startswith(self.SIMULATED_PREFIX)}
-        self._by_stage: List[FrozenSet[str]] = (
-            [frozenset(measures) if result.stage_starts_within_horizon(index) else frozenset() for index, measures in enumerate(measures_by_stage)]
-            if measures_by_stage
-            else [frozenset()] * len(result.stages)
-        )
+        self._by_stage: List[FrozenSet[str]] = [frozenset(measures) for measures in measures_by_stage] or [frozenset()] * len(result.stages)
 
     def flagged(self, rows: Iterable[Mapping[str, Any]], staged: bool) -> List[Dict[str, Any]]:
         """Return `by_subject` rows with `energy_effect_not_simulated`: whether the row's measure is one of them.

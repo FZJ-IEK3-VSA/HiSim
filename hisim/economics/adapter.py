@@ -541,6 +541,7 @@ class DeviceEnergySpecs:
         # pump at without the energy manager's raise: a signal, metered at the heat pump.
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeating": (),
         "FuelCellController": (),
+        "ElectrolyzerController": (),
         "L1Controller": (),
         "PTXController": (),
         "XTPController": (),

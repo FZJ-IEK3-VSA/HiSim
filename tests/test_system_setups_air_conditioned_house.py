@@ -26,8 +26,8 @@ class ExpectedKpis:
 
     These four are the end of the electricity-balance chain in
     ``kpi_preparation.py``: grid exchange comes from the electricity meter, the
-    relative demand is derived from it, and both self-sufficiency figures are
-    derived from that in turn. A setup with no electricity meter yields ``None``
+    relative demand and the self-consumption rate are derived from it, and the
+    self-sufficiency rate from the relative demand in turn. A setup with no electricity meter yields ``None``
     for every one of them, so asserting they carry numbers is what distinguishes
     a setup that is genuinely wired from one that merely does not crash.
     """

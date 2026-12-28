@@ -321,7 +321,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 25.530627371920126
+    "value": 25.53062737192012
   },
   "BUI1.Building.Theoretical cooling demand (Building)": {
     "building": "BUI1",
@@ -351,7 +351,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 93.06011479028261
+    "value": 93.06011479028247
   },
   "BUI1.Electricity Meter.Max power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -628,14 +628,6 @@
     "tag": "General",
     "unit": "%",
     "value": 99.97913608126656
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 91.25914082459727
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -952,7 +944,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "kWh",
-    "value": 94.22137672231361
+    "value": 94.2213767223135
   },
   "BUI1.Oil Boiler.Energy Oil consumption for doemstic hot water (ConventionalOilBoiler)": {
     "building": "BUI1",

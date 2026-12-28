@@ -336,7 +336,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": -604.272690345774
+    "value": -604.2726903453001
   },
   "BUI1.Building.Theoretical heating demand (Building)": {
     "building": "BUI1",
@@ -628,14 +628,6 @@
     "tag": "General",
     "unit": "%",
     "value": 99.49498172029331
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 91.38302566070902
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",

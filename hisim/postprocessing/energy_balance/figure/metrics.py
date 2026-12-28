@@ -20,7 +20,7 @@ from typing import Any, Callable, ClassVar, Dict, FrozenSet, List, Mapping, Opti
 import yaml
 
 from hisim import loadtypes as lt
-from hisim.contracts.kpi_names import ComfortKpiNames
+from hisim.contracts.kpi_names import ComfortKpiNames, ElectricityRateKpiNames
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, DrawnNode, FlowKind, GraphBuilder, Role
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs
 
@@ -310,8 +310,8 @@ class Metrics:
     GRID_KPIS: ClassVar[Tuple[Tuple[str, str], ...]] = (("Total energy from grid", "grid import"), ("Total energy to grid", "grid export"))
     #: The caption's rate KPIs, in %, each with its label.
     RATE_KPIS: ClassVar[Tuple[Tuple[str, str], ...]] = (
-        ("Self-consumption rate of electricity", "self-consumption"),
-        ("Self-sufficiency rate of electricity", "self-sufficiency"),
+        (ElectricityRateKpiNames.SELF_CONSUMPTION_RATE, "self-consumption"),
+        (ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE, "self-sufficiency"),
     )
     #: Comfort KPIs read on a Building node (§7.1).
     MIN_INDOOR_TEMP_KPI: ClassVar[str] = ComfortKpiNames.MINIMUM_INDOOR_AIR_TEMPERATURE

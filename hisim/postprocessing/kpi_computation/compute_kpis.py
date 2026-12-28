@@ -71,9 +71,8 @@ class KpiGenerator(KpiPreparation):
         - Ratio of each production share to total consumption in ``%``,
           as ``ratio = production_kWh / consumption_kWh * 100``.
         - Self-consumption (``min(production, consumption)`` per time step), grid
-          injection, self-consumption rate
-          (``100 * self_consumption_kWh / production_kWh``) and self-sufficiency
-          rate (``100 * self_consumption_kWh / consumption_kWh``) in ``%``.
+          injection and self-consumption rate
+          (``100 * self_consumption_kWh / production_kWh``) in ``%``.
         - Electricity taken from and fed to the grid from the electricity meter
           in ``kWh`` and the relative electricity demand from the grid
           (``100 * from_grid_kWh / consumption_kWh``) in ``%``.
@@ -160,10 +159,9 @@ class KpiGenerator(KpiPreparation):
             ),
         )
 
-        # get self-consumption, autarkie, injection
-        self.filtered_result_dataframe = self.compute_self_consumption_injection_self_sufficiency(
+        # get self-consumption, self-consumption rate, and grid injection
+        self.filtered_result_dataframe = self.compute_self_consumption_and_injection(
             result_dataframe=self.filtered_result_dataframe,
-            electricity_consumption_in_kilowatt_hour=total_electricity_consumption_in_kilowatt_hour,
             electricity_production_in_kilowatt_hour=total_electricity_production_in_kilowatt_hour,
             building_objects_in_district=building_objects_in_district,
             kpi_tag=(
@@ -228,8 +226,6 @@ class KpiGenerator(KpiPreparation):
         - Electricity taken from and fed to the grid from the electricity meter
           in ``kWh`` and the relative electricity demand from the grid
           (``100 * from_grid_kWh / consumption_kWh``) in ``%``.
-        - Overall self-sufficiency rate of electricity in ``%`` as
-          ``100 * self_consumption_kWh / consumption_kWh``.
         - Self-consumption rate
           (``100 * (production_kWh - to_grid_kWh) / production_kWh``) and
           self-sufficiency rate (``100 - relative_demand_from_grid``) following
@@ -241,7 +237,6 @@ class KpiGenerator(KpiPreparation):
         (
             overall_production_district_in_kilowatt_hour,
             overall_consumption_district_in_kilowatt_hour,
-            overall_self_consumption_district_in_kilowatt_hour,
         ) = self.create_overall_district_kpi_collection(district_name=district_name)
 
         # get ratio between total production and total consumption
@@ -265,14 +260,6 @@ class KpiGenerator(KpiPreparation):
             building_objects_in_district=district_name,
             kpi_tag=KpiTagEnumClass.GENERAL,
             name="Overall relative electricity demand from grid in district",
-        )
-
-        self.compute_ratio_between_two_values_and_set_as_kpi(
-            denominator_value=overall_self_consumption_district_in_kilowatt_hour,
-            numerator_value=overall_consumption_district_in_kilowatt_hour,
-            kpi_name="Overall self-sufficiency rate of electricity in district",
-            building_objects_in_district=district_name,
-            kpi_tag=KpiTagEnumClass.GENERAL,
         )
 
         self.compute_self_consumption_rate_according_to_solar_htw_berlin(

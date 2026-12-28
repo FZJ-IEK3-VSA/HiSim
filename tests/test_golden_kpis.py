@@ -44,7 +44,9 @@ def test_golden_leaves_keys_every_kpi_by_its_dotted_address_and_stores_its_field
     raw = {
         "BUI1": {
             "General": {
-                "Self-sufficiency rate of electricity": _entry("Self-sufficiency rate of electricity", 41.2, "%")
+                "Self-sufficiency rate according to solar htw berlin": _entry(
+                    "Self-sufficiency rate according to solar htw berlin", 41.2, "%"
+                )
             },
             "Building": {
                 floor_area.key: _entry("Conditioned floor area", 121, "m2", building, tag=KpiTagEnumClass.BUILDING),
@@ -55,12 +57,12 @@ def test_golden_leaves_keys_every_kpi_by_its_dotted_address_and_stores_its_field
     leaves = golden_leaves(raw)
 
     assert leaves == {
-        "BUI1.General.Self-sufficiency rate of electricity": {
+        "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
             "value": 41.2,
             "unit": "%",
             "building": "BUI1",
             "tag": "General",
-            "name": "Self-sufficiency rate of electricity",
+            "name": "Self-sufficiency rate according to solar htw berlin",
             "source": None,
         },
         floor_area.dotted: {

@@ -141,7 +141,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 85.77953549782428
+    "value": 85.77953549782478
   },
   "BUI1.Building.Maximum building indoor air temperature reached (Building)": {
     "building": "BUI1",
@@ -553,14 +553,6 @@
     "tag": "General",
     "unit": "%",
     "value": 15.304003482670907
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 15.304003482670883
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -1312,7 +1304,7 @@
     },
     "tag": "Residents",
     "unit": "kWh",
-    "value": 58.532259903359446
+    "value": 58.53225990335995
   },
   "BUI1.Residents.Residents' total warm water consumption (Household)": {
     "building": "BUI1",

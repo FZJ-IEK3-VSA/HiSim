@@ -1,4 +1,4 @@
-"""The names of KPIs that a component publishes and post-processing looks up, each spelled once.
+"""The names of KPIs that one part of HiSim publishes and another looks up, each spelled once.
 
 A KPI is found by its name. A name spelled a second time by its reader finds nothing as soon as the two differ, and
 the value is then missing without a word.
@@ -25,3 +25,16 @@ class ComfortKpiNames:
     )
     #: The lowest room air temperature of the run, in °C.
     MINIMUM_INDOOR_AIR_TEMPERATURE: ClassVar[str] = "Minimum building indoor air temperature reached"
+
+
+class ElectricityRateKpiNames:
+    """The names of a building's KPIs about its own electricity, both in %.
+
+    ``KpiPreparation`` publishes them; the energy flow figure reads both, the RenoVisor result the second. Example: the caption
+    of the figure asks the KPIs of a run for :attr:`SELF_SUFFICIENCY_RATE` and prints "self-sufficiency 70.0 %".
+    """
+
+    #: The self-consumed electricity per electricity produced.
+    SELF_CONSUMPTION_RATE: ClassVar[str] = "Self-consumption rate of electricity"
+    #: The part of the electricity consumption, battery losses included, that is not bought from the grid.
+    SELF_SUFFICIENCY_RATE: ClassVar[str] = "Self-sufficiency rate according to solar htw berlin"

@@ -62,12 +62,10 @@ an explicit ``unit`` field. The KPIs, grouped by their physical domain, are:
 
   - ``Self-consumption rate of electricity`` -- self-consumption divided by
     total production.
-  - ``Self-sufficiency rate of electricity`` -- self-consumption divided by
-    total consumption.
   - ``Self-consumption rate according to solar htw berlin`` -- (production -
     grid feed-in) / production, after the HTW Berlin definition.
-  - ``Self-sufficiency according to solar htw berlin`` -- 100 % minus the
-    relative grid demand.
+  - ``Self-sufficiency rate according to solar htw berlin`` -- 100 % minus the
+    relative grid demand (``100 * (1 - grid_import / total_consumption)``).
   - ``Relative electricity demand from grid`` -- grid draw divided by total
     consumption.
   - ``Ratio between ... production and total consumption`` -- production /
@@ -100,9 +98,11 @@ and the results are filtered per building before the KPIs are computed.
 
 The following energy-balance and conservation assumptions underpin the
 electricity KPIs (implemented in
-:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_self_consumption_injection_self_sufficiency`
+:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_self_consumption_and_injection`,
+:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_battery_kpis`,
+:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_relative_electricity_demand`
 and
-:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_battery_kpis`):
+:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_self_sufficiency_according_to_solar_htw_berlin`):
 
 * Battery charge power is counted as consumption and battery discharge
   power as production, so storage is represented on both sides of the
@@ -119,10 +119,11 @@ and
 * Per time step, self-consumption is ``min(production_with_battery,
   consumption_with_battery)`` and grid injection is the positive part of
   ``production_with_battery - consumption_with_battery``.
-* ``Self-consumption rate = self-consumption / production`` and
-  ``Self-sufficiency rate = self-consumption / consumption``. A
-  self-sufficiency rate above 100 % raises a ``ValueError``, because more
-  on-site consumption than total demand is physically inconsistent.
+* ``Self-consumption rate = self-consumption / production``, and the
+  self-sufficiency of electricity, of a building as of a district, follows the
+  HTW Berlin definition only (``100 % - relative_electricity_demand_from_grid``). A relative grid demand
+  above 100 % raises a ``ValueError``, because drawing more from the grid than
+  total consumption is physically inconsistent.
 
 The self-consumption and self-sufficiency rates follow the definitions for
 PV-battery systems in households published by HTW Berlin

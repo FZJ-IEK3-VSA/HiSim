@@ -12,7 +12,7 @@ winter day, and check every step.
 
 import dataclasses
 from pathlib import Path
-from typing import ClassVar, Dict, List, Mapping, Tuple
+from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -30,8 +30,9 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibState,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpStepConditions, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, OperatingTrack
 from hisim.config import ComponentID
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.energy_system.executor import run_energy_system
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump
@@ -719,11 +720,11 @@ def test_a_nominal_mass_flow_that_is_not_positive_is_refused_when_the_heat_pump_
 
 @pytest.mark.base
 @pytest.mark.parametrize("field_name", ["minimum_running_time_in_seconds", "minimum_idle_time_in_seconds"])
-@pytest.mark.parametrize("seconds", [-900, float("nan"), float("inf")])
-def test_a_minimum_time_that_is_negative_or_not_finite_is_refused_when_the_heat_pump_is_built(
-    field_name: str, seconds: float
+@pytest.mark.parametrize("seconds", [-900, float("nan"), float("inf"), None])
+def test_a_minimum_time_that_is_missing_negative_or_not_finite_is_refused_when_the_heat_pump_is_built(
+    field_name: str, seconds: Optional[float]
 ) -> None:
-    """Catches a negative minimum time that would mean no minimum in cycling mode without a word."""
+    """Catches a missing or negative minimum time that would mean no minimum in cycling mode without a word."""
     config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
     config.set_thermal_output_power_in_watt = 10000.0
     config.heating_rod_rated_electrical_power_in_watt = 9000.0
@@ -735,6 +736,19 @@ def test_a_minimum_time_that_is_negative_or_not_finite_is_refused_when_the_heat_
     setattr(config, field_name, seconds)
     with pytest.raises(ValueError, match=rf"{field_name} must be a finite time of at least 0 s, got"):
         MoreAdvancedHeatPumpHPLib(config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60))
+
+
+@pytest.mark.base
+def test_a_machine_that_does_not_cycle_needs_no_minimum_times() -> None:
+    """Without cycling both times may be missing; a cycling mode that is neither true nor false is refused."""
+    config = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, cycling_mode=False).config
+    assert isinstance(config, MoreAdvancedHeatPumpHPLibConfig)
+    config.minimum_running_time_in_seconds = config.minimum_idle_time_in_seconds = None
+    parameters = SimulationParameters.one_day_only(2021, 60)
+    MoreAdvancedHeatPumpHPLib(config=config, my_simulation_parameters=parameters)
+    config.cycling_mode = "yes"  # type: ignore[assignment]
+    with pytest.raises(ValueError, match="cycling_mode must be true or false"):
+        MoreAdvancedHeatPumpHPLib(config=config, my_simulation_parameters=parameters)
 
 
 @pytest.mark.base

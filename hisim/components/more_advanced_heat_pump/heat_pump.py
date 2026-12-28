@@ -33,7 +33,6 @@ from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, D
 from hisim.components.more_advanced_heat_pump.defrost_sizing import DefrostSizing
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
     HeatPumpEnergyTotals,
-    HeatPumpMode,
     HeatPumpOperation,
     HeatPumpStepConditions,
     HeatPumpSwitchCounters,
@@ -59,7 +58,7 @@ from hisim.config import (
     preset,
     sized_field,
 )
-from hisim.contracts.compressor_running_time import CompressorRunningTime
+from hisim.contracts.compressor_running_time import CompressorRunningTime, HeatPumpMode
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
@@ -811,8 +810,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.group_id = config.group_id
         self.compressor_control = PartLoadRating.of_config(config).compressor_control
 
-        self.cycling_mode = config.cycling_mode
-
         self.with_domestic_hot_water_preparation = config.with_domestic_hot_water_preparation
 
         self.passive_cooling_with_brine = config.passive_cooling_with_brine
@@ -839,19 +836,22 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         self.specific_heat_capacity_of_primary_fluid = config.specific_heat_capacity_of_primary_fluid
 
+        self.cycling_mode = config.cycling_mode
+        if not isinstance(self.cycling_mode, bool):
+            raise ValueError(f"The heat pump's cycling_mode must be true or false, got {self.cycling_mode!r}.")
         # A negative or non-finite minimum time would silently mean no minimum (or never switching), so it is
-        # refused here, where the field that is wrong can still be named.
+        # refused here, where the field that is wrong can still be named. No step checks the times again.
         for field_name, seconds in (
             ("minimum_running_time_in_seconds", config.minimum_running_time_in_seconds),
             ("minimum_idle_time_in_seconds", config.minimum_idle_time_in_seconds),
         ):
-            if seconds is not None and not (math.isfinite(seconds) and seconds >= 0):
+            if (seconds is None and self.cycling_mode) or (seconds is not None and not (math.isfinite(seconds) and seconds >= 0)):
                 raise ValueError(
                     f"The heat pump's {field_name} must be a finite time of at least 0 s, got {seconds!r} s: 0 means "
-                    "no minimum, and a negative time would silently mean no minimum as well."
+                    "no minimum, and only a machine without cycling_mode may leave it out."
                 )
-        self.minimum_running_time_in_seconds = config.minimum_running_time_in_seconds
-        self.minimum_idle_time_in_seconds = config.minimum_idle_time_in_seconds
+        self.minimum_running_time_in_seconds: int = config.minimum_running_time_in_seconds or 0
+        self.minimum_idle_time_in_seconds: int = config.minimum_idle_time_in_seconds or 0
 
         self.minimum_thermal_output_power_in_watt = float(concrete(config.minimum_thermal_output_power_in_watt))
         if not (math.isfinite(self.minimum_thermal_output_power_in_watt) and self.minimum_thermal_output_power_in_watt >= 0.0):
@@ -2077,7 +2077,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         then adds nothing.
 
         Args:
-            on_off: The operating mode (space heating, DHW, or active cooling).
+            on_off: The mode: space heating, hot water or active cooling.
             conditions: The step's temperatures.
             space_heating_full_load_electrical_power_in_watt: The step's ``ElectricalPowerAtFullLoadSpaceHeatingInWatt``.
 
@@ -2096,12 +2096,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                     return_temperature_in_celsius=conditions.hot_water_return_temperature_in_celsius,
                     compressor_maximal_outlet_temperature_in_celsius=self.maximal_outlet_temperature_for_dhw_in_celsius(),
                 ).compressor_electrical_power_in_watt
-            case HeatPumpMode.COOLING:
-                if not self.passive_cooling_with_brine:
-                    return self.active_cooling(conditions, part_load_ratio=1.0, started_up_share=1.0).electrical_power_cooling_in_watt
-                raise ValueError(f"The heat pump's compressor runs in no mode {on_off!r} start, so it has no full load there.")
-            case HeatPumpMode.OFF:
-                raise ValueError(f"The heat pump's compressor runs in no mode {on_off!r} start, so it has no full load there.")
+            case HeatPumpMode.COOLING if not self.passive_cooling_with_brine:
+                return self.active_cooling(conditions, part_load_ratio=1.0, started_up_share=1.0).electrical_power_cooling_in_watt
+            case HeatPumpMode.COOLING | HeatPumpMode.OFF:
+                raise ValueError(f"The heat pump's compressor does not run in the mode {on_off!r}, so it has no full load there.")
             case _:
                 assert_never(on_off)
 
@@ -2173,12 +2171,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         hot-water ratio likewise (:meth:`hot_water_actual_ratio`), computes the step in the control mode at those
         ratios (:meth:`operation_in_mode`), advances both :class:`OperatingTrack` tracks (:meth:`OperatingTrack.advance`),
         the control track in the control mode and the published track in the mode it ran (:meth:`published_mode`), and
-        publishes the step with the actual ratio (:meth:`publish_operation`). For example, at 900 s a space-heating
-        step at a ratio of 0 after 600 s of heating leaves the control track heating for 1500 s and the published track
-        off for 900 s.
+        publishes the step with the actual ratio (:meth:`publish_operation`).
 
         Raises:
-            ValueError: If the cycling mode lacks its minimum times or the signal is no known mode.
+            ValueError: If a controller's signal is no mode (:class:`HeatPumpMode`).
         """
         conditions = self.step_conditions(stsv)
         if self.with_domestic_hot_water_preparation:
@@ -2192,26 +2188,17 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             self.electrical_power_at_minimum_load_channel, power_range.minimum_load_electrical_power_in_watt
         )
         stsv.set_output_value(self.thermal_power_at_minimum_load_channel, self.minimum_thermal_output_power_in_watt)
-        on_off_space_heating: float = stsv.get_input_value(self.on_off_switch_space_heating)
-        on_off_dhw: float = (
-            stsv.get_input_value(self.on_off_switch_dhw) if self.with_domestic_hot_water_preparation else 0
-        )
-        on_off = HeatPumpMode.from_signal(on_off_dhw if on_off_dhw != 0 else on_off_space_heating)
+        on_off_space_heating = HeatPumpMode(stsv.get_input_value(self.on_off_switch_space_heating))
+        on_off_dhw = HeatPumpMode(stsv.get_input_value(self.on_off_switch_dhw)) if self.with_domestic_hot_water_preparation else HeatPumpMode.OFF
+        on_off = on_off_space_heating if on_off_dhw is HeatPumpMode.OFF else on_off_dhw
 
         # cycling means periodic turning on and off of the heat pump
-        if self.cycling_mode is True:
-            if self.minimum_running_time_in_seconds is None or self.minimum_idle_time_in_seconds is None:
-                raise ValueError(
-                    """When the cycling mode is true, the minimum running time and minimum idle time of the heat pump
-                    must be given an integer value."""
-                )
+        if self.cycling_mode:
             on_off = self.state.control.apply_minimum_times(
                 requested_mode=on_off,
                 minimum_running_time_in_seconds=self.minimum_running_time_in_seconds,
                 minimum_idle_time_in_seconds=self.minimum_idle_time_in_seconds,
             )
-        elif self.cycling_mode is not False:
-            raise ValueError("Cycling mode of the advanced HPLib unknown.")
 
         hot_water_ratio = self.hot_water_actual_ratio(stsv, on_off=on_off, on_off_dhw=on_off_dhw)
         actual_ratio = self.space_heating_actual_ratio(
@@ -2230,8 +2217,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         operation = operation_without_defrost = operation_after(run_timers)
         # what the compressor draws while its heat still rises: the electricity of the same step after the start-up
         starts_up = run_timers.running_time_in_seconds(cooling=on_off is HeatPumpMode.COOLING) < StartUpProfile.START_UP_WINDOW_IN_SECONDS
-        long_after_a_start = OperatingTrack(mode=on_off, elapsed_time_in_seconds=self.LONG_AFTER_A_START_IN_SECONDS)
-        steady_operation = operation_after(long_after_a_start) if starts_up and published_on_off is not HeatPumpMode.OFF else operation
+        steady_operation = operation
+        if starts_up and published_on_off is not HeatPumpMode.OFF:
+            steady_operation = operation_after(OperatingTrack(on_off, self.LONG_AFTER_A_START_IN_SECONDS))
         defrost_state, defrost = self.defrost_in_step(
             frost, defrost_start_state, running_share=operation.compressor_running_share, evaporator_heat_in_watt=operation.heat_from_ambient_in_watt
         )
@@ -2494,21 +2482,21 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         return share_of_full_load * full_load_electrical_power_in_watt
 
     def space_heating_actual_ratio(
-        self, stsv: SingleTimeStepValues, *, on_off: HeatPumpMode, on_off_space_heating: float, hot_water_ratio: float
+        self, stsv: SingleTimeStepValues, *, on_off: HeatPumpMode, on_off_space_heating: HeatPumpMode, hot_water_ratio: float
     ) -> float:
         """Return the actual ratio, the fraction of the step the space-heating or cooling charge runs.
 
         A space-heating or a cooling step the controller commands runs the requested ratio; a step the heat pump keeps
         running against its controller (its minimum running time) runs the whole step, 1. Above the part-load threshold,
-        when a partial hot-water charge (``on_off == 2``, ``hot_water_ratio < 1``) leaves part of the step free and the
-        space-heating controller requests cooling (``on_off_space_heating == -1``), cooling runs up to the remaining
-        share ``1 - hot_water_ratio`` sequentially inside the same coarse step. Any other mode runs 0. For example, a
-        request of 0.8 beside a hot-water charge of 0.4 cools for 0.6 of the step.
+        when a partial hot-water charge (``hot_water_ratio < 1``) leaves part of the step free and the space-heating
+        controller requests cooling, cooling runs up to the remaining share ``1 - hot_water_ratio`` sequentially inside the
+        same coarse step. Any other mode runs 0. For example, a request of 0.8 beside a hot-water charge of 0.4 cools for
+        0.6 of the step.
 
         Args:
             stsv: The step's values, to read the requested ratio from.
             on_off: The mode the heat pump runs after its minimum times.
-            on_off_space_heating: The space-heating controller's signal, 1 for heating, -1 for cooling.
+            on_off_space_heating: The mode the space-heating controller requests: heating, cooling or off.
             hot_water_ratio: The fraction of the step the hot-water charge runs (:meth:`hot_water_actual_ratio`).
 
         Returns:
@@ -2517,15 +2505,13 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         Raises:
             ValueError: If the controller sent a ratio outside [0, 1].
         """
-        if on_off is HeatPumpMode.SPACE_HEATING:
-            return self.space_heating_part_load_command.requested_ratio(stsv) if on_off_space_heating == 1 else 1.0
-        if on_off is HeatPumpMode.COOLING:
-            return self.space_heating_part_load_command.requested_ratio(stsv) if on_off_space_heating == -1 else 1.0
-        if on_off is HeatPumpMode.DHW and on_off_space_heating == -1 and self.my_simulation_parameters.runs_part_load():
+        if on_off is HeatPumpMode.SPACE_HEATING or on_off is HeatPumpMode.COOLING:
+            return self.space_heating_part_load_command.requested_ratio(stsv) if on_off_space_heating is on_off else 1.0
+        if on_off is HeatPumpMode.DHW and on_off_space_heating is HeatPumpMode.COOLING and self.my_simulation_parameters.runs_part_load():
             return min(self.space_heating_part_load_command.requested_ratio(stsv), 1.0 - hot_water_ratio)
         return 0.0
 
-    def hot_water_actual_ratio(self, stsv: SingleTimeStepValues, *, on_off: HeatPumpMode, on_off_dhw: float) -> float:
+    def hot_water_actual_ratio(self, stsv: SingleTimeStepValues, *, on_off: HeatPumpMode, on_off_dhw: HeatPumpMode) -> float:
         """Return the actual hot-water ratio, the fraction of the step the hot-water charge runs.
 
         A hot-water step the hot-water controller commands runs the requested ratio; a hot-water step the heat pump
@@ -2536,7 +2522,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         Args:
             stsv: The step's values, to read the requested ratio from.
             on_off: The mode the heat pump runs after its minimum times, :attr:`HeatPumpMode.DHW` for hot water.
-            on_off_dhw: The hot-water controller's signal, 2 for a charge.
+            on_off_dhw: The mode the hot-water controller requests: hot water for a charge, or off.
 
         Returns:
             The actual ratio, from 0 to 1.
@@ -2546,7 +2532,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         """
         if on_off is not HeatPumpMode.DHW or not self.with_domestic_hot_water_preparation:
             return 0.0
-        if on_off_dhw == 2:
+        if on_off_dhw is HeatPumpMode.DHW:
             return self.hot_water_part_load_command.requested_ratio(stsv)
         return 1.0
 
@@ -2562,9 +2548,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         times and everything else that decides what the machine does read it, so a ratio-0 step neither locks the
         machine off for its minimum idle time nor ends its minimum running time; a real machine would not stop for
         an hour because one step needed no charge. At and below the threshold the ratio is 1 whenever the heat pump
-        heats, so both modes are the same there. A cooling step (-1) follows the same rule: its ratio comes from the
-        same controller's lowering rule, and at ratio 0 it runs nothing. For example, mode 1 at ratio 0 gives 0, mode
-        1 at ratio 0.3 gives 1, mode -1 at ratio 0 gives 0 and mode 2 (hot water) at ratio 0 gives 2.
+        heats, so both modes are the same there. A cooling step follows the same rule: its ratio comes from the
+        same controller's lowering rule, and at ratio 0 it runs nothing. For example, space heating at ratio 0 gives off,
+        at ratio 0.3 space heating; cooling at ratio 0 gives off, and hot water at ratio 0 hot water.
 
         Args:
             on_off: The control mode, after the minimum times.
@@ -2573,7 +2559,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         Returns:
             The published :class:`HeatPumpMode`.
         """
-        if on_off in (HeatPumpMode.SPACE_HEATING, HeatPumpMode.COOLING) and actual_ratio == 0.0:
+        if actual_ratio == 0.0 and on_off is not HeatPumpMode.DHW:
             return HeatPumpMode.OFF
         return on_off
 
@@ -3100,7 +3086,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
 
     @staticmethod
-    def starts_from_standstill(*, on_off: float, control_on_off: float, state: "MoreAdvancedHeatPumpHPLibState") -> bool:
+    def starts_from_standstill(*, on_off: HeatPumpMode, control_on_off: HeatPumpMode, state: "MoreAdvancedHeatPumpHPLibState") -> bool:
         """Return whether the machine starts in this step from off, as its counters and its start-up see it.
 
         It does where the step before ran nothing and this one runs, with one exception: space heating that goes on after
@@ -3109,19 +3095,19 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         space-heating step at ratio 0 is a start, and space heating after the same step is none.
 
         Args:
-            on_off: The published mode of this step: 1 space heating, 2 hot water, -1 cooling, 0 off.
+            on_off: The published mode of this step (:meth:`published_mode`).
             control_on_off: The control mode of this step, after the minimum times.
             state: The state before the step, with both modes of the step before.
 
         Returns:
             Whether the step is a start.
         """
-        resumes_space_heating = state.control.mode == HeatPumpMode.SPACE_HEATING and control_on_off == HeatPumpMode.SPACE_HEATING
-        return state.published.mode == HeatPumpMode.OFF and on_off != HeatPumpMode.OFF and not resumes_space_heating
+        resumes_space_heating = state.control.mode is control_on_off is HeatPumpMode.SPACE_HEATING
+        return state.published.mode is HeatPumpMode.OFF and on_off is not HeatPumpMode.OFF and not resumes_space_heating
 
     @staticmethod
     def switch_counters(
-        *, on_off: float, control_on_off: float, state: "MoreAdvancedHeatPumpHPLibState", commanded_starts: int, hot_water_starts: int
+        *, on_off: HeatPumpMode, control_on_off: HeatPumpMode, state: "MoreAdvancedHeatPumpHPLibState", commanded_starts: int, hot_water_starts: int
     ) -> "HeatPumpSwitchCounters":
         """Return the space-heating, hot-water and on/off switch counters after a step, on the published track.
 
@@ -3139,7 +3125,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         each as well, with 0 commanded starts none.
 
         Args:
-            on_off: The published mode of this step: 1 space heating, 2 hot water, -1 cooling, 0 off.
+            on_off: The published mode of this step (:meth:`published_mode`).
             control_on_off: The control mode of this step, after the minimum times.
             state: The state before the step, with the counters and both modes of the step before.
             commanded_starts: The starts the space-heating controller estimated for this step, 0 or more.
@@ -3158,9 +3144,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         return HeatPumpSwitchCounters(
             # from off only a start counts, from hot water or cooling every switch
             space_heating=state.counter_switch_space_heating
-            + (1 if on_off == HeatPumpMode.SPACE_HEATING and (starts or previous not in (HeatPumpMode.OFF, HeatPumpMode.SPACE_HEATING)) else 0)
+            + int(on_off is HeatPumpMode.SPACE_HEATING and (starts or previous is HeatPumpMode.DHW or previous is HeatPumpMode.COOLING))
             + commanded_starts,
-            hot_water=state.counter_switch_dhw + (1 if previous != on_off and on_off == HeatPumpMode.DHW else 0),
+            hot_water=state.counter_switch_dhw + int(on_off is HeatPumpMode.DHW and previous is not HeatPumpMode.DHW),
             on_off=state.counter_onoff
             + int(starts)
             + commanded_starts
@@ -3255,7 +3241,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 space_heating_full_load_electrical_power_in_watt=space_heating_full_load_electrical_power_in_watt,
             ),
             estimated_starts=estimated_starts, seconds_per_timestep=seconds_per_timestep,
-            minimum_running_time_in_seconds=float(self.minimum_running_time_in_seconds or 0.0) if self.cycling_mode else 0.0,
+            minimum_running_time_in_seconds=float(self.minimum_running_time_in_seconds) if self.cycling_mode else 0.0,
         )
         return StartUpLossEnergyByMode().plus(mode=on_off, energy_in_joule=loss_in_joule)
 
@@ -3569,7 +3555,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 )
         if not on_off_state.empty:
             # a long step may charge hot water and cool; its mode says hot water, its cooling heat that it cooled
-            cools = (on_off_state == -1) | (cooling_power_drawn_in_watt > 0.0)
+            cools = (on_off_state == HeatPumpMode.COOLING) | (cooling_power_drawn_in_watt > 0.0)
             cooling_time_in_hours = float(cools.sum()) * self.my_simulation_parameters.seconds_per_timestep / 3600
             heating_time_in_hours = CompressorRunningTime.heating_time_in_hours(
                 on_off_state=on_off_state.to_numpy(dtype=float),
@@ -3854,7 +3840,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         if heating_rod_power_in_watt.empty:
             return 0.0, 0.0
         power_in_watt = heating_rod_power_in_watt.to_numpy(dtype=float)
-        hot_water = on_off_state.to_numpy(dtype=float) == CompressorRunningTime.HOT_WATER_STATE
+        hot_water = on_off_state.to_numpy(dtype=float) == HeatPumpMode.DHW
         watt_seconds_per_kilowatt_hour = 3.6e6
         return (
             float(power_in_watt[~hot_water].sum()) * seconds_per_timestep / watt_seconds_per_kilowatt_hour,
@@ -3910,7 +3896,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 f"{on_off_state.shape[0]} steps."
             )
         starts_in_step = np.diff(counter_on_off)
-        return int(round(float(starts_in_step[on_off_state[1:] == CompressorRunningTime.SPACE_HEATING_STATE].sum())))
+        return int(round(float(starts_in_step[on_off_state[1:] == HeatPumpMode.SPACE_HEATING].sum())))
 
     @staticmethod
     def space_heating_and_cooling_energies_in_kilowatt_hour(
@@ -3990,18 +3976,16 @@ class MoreAdvancedHeatPumpHPLibState:
     regime; the minimum running and idle times and the start-up ramp read it. The ``published`` track holds what the
     machine ran, where a space-heating or cooling step at a part-load ratio of 0 is :attr:`HeatPumpMode.OFF`
     (:meth:`MoreAdvancedHeatPumpHPLib.published_mode`); the published on/off state, timers, switch counters and KPIs
-    follow it. For example, at 900 s after a space-heating step at ratio 0 that followed 600 s of heating,
-    ``control`` is ``OperatingTrack(HeatPumpMode.SPACE_HEATING, 1500)`` while ``published`` is
-    ``OperatingTrack(HeatPumpMode.OFF, 900)``.
+    follow it. :class:`OperatingTrack` has an example in which the two differ.
 
     The air-source machine also keeps the ice on its evaporator and the running reverse cycle in ``defrost``
     (:class:`DefrostState`), with the event counter and the defrost time of the KPIs. A defrost event counts as running
     time, not as a start, so no timer or counter of either track changes for it.
     """
 
-    #: Control track (mode after minimum times and its elapsed regime duration, in s); immutable.
+    #: The control track: the mode after the minimum times and how long it has lasted. Every step puts a new track here.
     control: OperatingTrack
-    #: Published track (mode the machine actually ran and its elapsed regime duration, in s); immutable.
+    #: The published track: the mode the machine ran and how long it has lasted, replaced like the control track.
     published: OperatingTrack
     cumulative_thermal_energy_tot_in_watt_hour: float
     cumulative_thermal_energy_space_heating_in_watt_hour: float
@@ -4030,18 +4014,6 @@ class MoreAdvancedHeatPumpHPLibState:
     time_since_hot_water_in_seconds: int = MoreAdvancedHeatPumpHPLib.LONGEST_PAUSE_OF_A_HOT_WATER_CHARGE_IN_SECONDS
     #: The fraction of a start the estimated hot-water starts carry on, from 0 to below 1.
     hot_water_start_fraction: float = 0.0
-
-    def __post_init__(self) -> None:
-        """Verify that both operating tracks carry a valid :class:`HeatPumpMode` and non-negative elapsed time."""
-        for track_name, track in (("control", self.control), ("published", self.published)):
-            if not isinstance(track, OperatingTrack):
-                raise TypeError(f"{track_name} must be an OperatingTrack, got {type(track).__name__}.")
-            if not isinstance(track.mode, HeatPumpMode):
-                raise TypeError(f"{track_name}.mode must be a HeatPumpMode, got {track.mode!r}.")
-            if isinstance(track.elapsed_time_in_seconds, bool) or track.elapsed_time_in_seconds < 0:
-                raise ValueError(
-                    f"{track_name}.elapsed_time_in_seconds must be a non-negative int, got {track.elapsed_time_in_seconds!r} s."
-                )
 
     def self_copy(self) -> "MoreAdvancedHeatPumpHPLibState":
         """Return a copy of the state with every field; a field that is an object itself is immutable and shared."""

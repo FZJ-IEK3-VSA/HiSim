@@ -19,6 +19,7 @@ import pytest
 from hisim import component as cp
 from hisim.caching import CacheSettings
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.components.window_controller import WindowController
 from hisim.preparation.step import PreparedResult
 from hisim.simulationparameters import SimulationParameters
@@ -144,7 +145,7 @@ def test_the_airing_conductance_is_the_air_change_rate_times_the_air_volume() ->
     )
     information = building.model_parameters
     assert information.tabula_facts is not None
-    row = information.tabula_facts.buildingdata_ref
+    row = TabulaBuildingDerivation.lookup_row(information.tabula_facts.buildingcode)
     air_volume_in_m3 = float(row["h_room"].values[0]) * information.scaled_conditioned_floor_area_in_m2
     assert information.ventilation_conductance_in_watt_per_kelvin(1.0) == pytest.approx(0.34 * air_volume_in_m3)
     assert information.ventilation_conductance_in_watt_per_kelvin(0.0) == 0.0

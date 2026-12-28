@@ -12,7 +12,7 @@ import pandas as pd
 
 from hisim import log
 from hisim.contracts.kpi_address import KpiAddress
-from hisim.contracts.kpi_names import ElectricityRateKpiNames
+from hisim.contracts.kpi_names import BatteryKpiNames, ElectricityRateKpiNames, PhotovoltaicKpiNames
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
 from hisim.contracts.run_record import ComponentRunRecord
 from hisim.loadtypes import ComponentType, DistrictNames, InandOutputType, Units
@@ -196,7 +196,7 @@ class KpiPreparation:
         # nets it against the production, so the KPIs count it as consumption rather than drop it.
         # A battery's standby draw is a part of its charge-discharge column; it is consumption, not charging.
         battery_standby_in_watt = (
-            in_watt(battery_standby_ids).clip(lower=0).sum(axis=1)
+            in_watt(battery_standby_ids).sum(axis=1)
             if battery_standby_ids
             else pd.Series(0.0, index=results.index)
         )
@@ -209,10 +209,10 @@ class KpiPreparation:
             in_watt(buildings_consumption_ids).clip(lower=0).sum(axis=1)
             - building_production_in_watt.clip(upper=0).sum(axis=1)
         )
-        result_dataframe["total_production"] = production_in_watt.clip(lower=0).sum(axis=1)
-        result_dataframe["building_production"] = building_production_in_watt.clip(lower=0).sum(axis=1)
-        result_dataframe["pv_production"] = in_watt(pv_production_ids).clip(lower=0).sum(axis=1)
-        result_dataframe["windturbine_production"] = in_watt(windturbine_production_ids).clip(lower=0).sum(axis=1)
+        result_dataframe["total_production"] = KpiHelperClass.generated_power_in_watt(production_in_watt)
+        result_dataframe["building_production"] = KpiHelperClass.generated_power_in_watt(building_production_in_watt)
+        result_dataframe["pv_production"] = KpiHelperClass.generated_power_in_watt(in_watt(pv_production_ids))
+        result_dataframe["windturbine_production"] = KpiHelperClass.generated_power_in_watt(in_watt(windturbine_production_ids))
         result_dataframe["battery_charge"], result_dataframe["battery_discharge"] = (
             KpiHelperClass.battery_charging_and_discharging_power_in_watt(in_watt(battery_charge_discharge_ids), battery_standby_in_watt)
         )
@@ -231,7 +231,7 @@ class KpiPreparation:
         """Refuse a battery whose charging power is counted but whose stored-energy change is not.
 
         The battery losses are charged minus discharged energy minus the increase of the stored energy
-        (:meth:`compute_battery_kpis`). A battery that flags its charging power with ``CHARGE_DISCHARGE`` and
+        (:meth:`KpiHelperClass.battery_energies_in_kilowatt_hour`). A battery that flags its charging power with ``CHARGE_DISCHARGE`` and
         ``ComponentType.BATTERY`` but publishes no ``STORED_ENERGY_INCREASE`` output would add nothing to the
         stored-energy column, so the energy it holds at the end would silently be booked as lost. The reverse, a
         stored-energy output without a counted charging power, would subtract energy that was never charged.
@@ -311,16 +311,6 @@ class KpiPreparation:
             factors.append(factor_per_unit[output.unit])
         return pd.DataFrame(results.iloc[:, column_ids]) * factors
 
-    def compute_total_energy_from_power_timeseries(
-        self, power_timeseries_in_watt: pd.Series, timeresolution: int
-    ) -> float:
-        """Computes the energy in kWh from a power timeseries in W."""
-        if power_timeseries_in_watt.empty:
-            return 0.0
-
-        energy_in_kilowatt_hour = float(power_timeseries_in_watt.sum() * timeresolution / 3.6e6)
-        return energy_in_kilowatt_hour
-
     def compute_electricity_consumption_and_production_and_battery_kpis(
         self,
         result_dataframe: pd.DataFrame,
@@ -334,30 +324,30 @@ class KpiPreparation:
         """
 
         # sum consumption and production over time
-        total_electricity_consumption_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        total_electricity_consumption_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["total_consumption"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
-        building_electricity_consumption_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        building_electricity_consumption_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["building_consumption"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
 
-        total_electricity_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        total_electricity_production_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["total_production"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
-        pv_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        pv_production_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["pv_production"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
-        windturbine_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        windturbine_production_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["windturbine_production"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
-        building_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+        building_production_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
             power_timeseries_in_watt=result_dataframe["building_production"],
-            timeresolution=self.simulation_parameters.seconds_per_timestep,
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
         )
 
         # compute battery kpis
@@ -365,7 +355,12 @@ class KpiPreparation:
             battery_charging_energy_in_kilowatt_hour,
             battery_discharging_energy_in_kilowatt_hour,
             battery_losses_in_kilowatt_hour,
-        ) = self.compute_battery_kpis(result_dataframe=result_dataframe)
+        ) = KpiHelperClass.battery_energies_in_kilowatt_hour(
+            charging_power_in_watt=result_dataframe["battery_charge"],
+            discharging_power_in_watt=result_dataframe["battery_discharge"],
+            stored_energy_increase_in_watt_hour=result_dataframe["battery_stored_energy_increase_in_watt_hour"],
+            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
+        )
 
         # if battery losses are not zero, add to total consumption because this is what is consumed by battery indepently from charging and discharging
         total_electricity_consumption_in_kilowatt_hour = (
@@ -392,7 +387,7 @@ class KpiPreparation:
             tag=kpi_tag,
         )
         pv_production_entry = KpiEntry(
-            name="PV production", unit="kWh", value=pv_production_in_kilowatt_hour, tag=kpi_tag
+            name=PhotovoltaicKpiNames.PRODUCTION, unit="kWh", value=pv_production_in_kilowatt_hour, tag=kpi_tag
         )
         windturbine_production_entry = KpiEntry(
             name="Windturbine production", unit="kWh", value=windturbine_production_in_kilowatt_hour, tag=kpi_tag
@@ -409,19 +404,19 @@ class KpiPreparation:
                 name="Building production", unit="kWh", value=building_production_in_kilowatt_hour, tag=kpi_tag
             )
         battery_charging_entry = KpiEntry(
-            name="Battery charging energy",
+            name=BatteryKpiNames.CHARGING_ENERGY,
             unit="kWh",
             value=battery_charging_energy_in_kilowatt_hour,
             tag=KpiTagEnumClass.BATTERY,
         )
         battery_discharging_entry = KpiEntry(
-            name="Battery discharging energy",
+            name=BatteryKpiNames.DISCHARGING_ENERGY,
             unit="kWh",
             value=battery_discharging_energy_in_kilowatt_hour,
             tag=KpiTagEnumClass.BATTERY,
         )
         battery_losses_entry = KpiEntry(
-            name="Battery losses",
+            name=BatteryKpiNames.LOSSES,
             unit="kWh",
             value=battery_losses_in_kilowatt_hour,
             tag=KpiTagEnumClass.BATTERY,
@@ -525,14 +520,14 @@ class KpiPreparation:
                 .sum()
             )
 
-            grid_injection_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            grid_injection_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
                 power_timeseries_in_watt=grid_injection_series_in_watt[grid_injection_series_in_watt > 0],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
+                time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
             )
 
-            self_consumption_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            self_consumption_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
                 power_timeseries_in_watt=self_consumption_series_in_watt,
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
+                time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
             )
 
             self_consumption_rate_in_percent = 100 * (
@@ -570,26 +565,6 @@ class KpiPreparation:
             }
         )
         return result_dataframe
-
-    def compute_battery_kpis(self, result_dataframe: pd.DataFrame) -> Tuple[float, float, float]:
-        """Return the batteries' charged energy, discharged energy and losses over the run, in kWh.
-
-        A battery's own KPIs come from the same function (:meth:`KpiHelperClass.battery_energies_in_kilowatt_hour`).
-
-        Args:
-            result_dataframe: The frame of :meth:`filter_results_according_to_postprocessing_flags`, with the columns
-                ``battery_charge`` and ``battery_discharge`` in W and ``battery_stored_energy_increase_in_watt_hour``
-                in Wh per step.
-
-        Returns:
-            The charged energy, the discharged energy and the losses, in kWh.
-        """
-        return KpiHelperClass.battery_energies_in_kilowatt_hour(
-            charging_power_in_watt=result_dataframe["battery_charge"],
-            discharging_power_in_watt=result_dataframe["battery_discharge"],
-            stored_energy_increase_in_watt_hour=result_dataframe["battery_stored_energy_increase_in_watt_hour"],
-            time_resolution_in_seconds=self.simulation_parameters.seconds_per_timestep,
-        )
 
     def get_electricity_to_and_from_grid_from_electricity_meter(
         self,

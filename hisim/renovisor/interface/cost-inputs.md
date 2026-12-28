@@ -392,7 +392,7 @@ priced run of §7, reference / plan.
 | `/<e>/totals/levelized_cost_of_heat_in_euro_per_kwh` | as the net present value, plus the heat delivered per year it divides by (on the plan: of every stage the house is run in for some year) | |
 | `/<e>/totals/monthly_cost_year1_in_euro` | the cash flows of year 1 | |
 | `/<e>/totals/investment_year0_in_euro` | the purchases of year 0 | `[]` / 30 |
-| `/<e>/totals/sunk_cost_written_off_in_euro` | per replaced asset its price, size, number of units, service life and installation year | `[]` / 16 |
+| `/<e>/totals/sunk_cost_written_off_in_euro` | per replaced asset its price, size, number of units, service life and age: the installation year of a part of the house, and for one replaced after year 0 also its age in the year it is replaced ("age"), counted from its last renewal or, if the plan never renewed it, from its installation year; for a part the plan bought that age alone, counted from its last renewal or its purchase | `[]` / 18 |
 | `/<e>/by_group/<group>`, `/<e>/by_category/<category>` | the cash flows of the group or category | |
 | `/<e>/by_payer/<payer>` | the cash flows that payer pays | |
 | `/<e>/by_subject/<i>/npv_in_euro` | every cash flow of the cost item | `[]` for rows that book nothing |

@@ -153,7 +153,7 @@ class TestThePlanWithALateStage:
         """A heat pump of year T is bought, supported and written against the boiler; one of year T + 1 is not.
 
         It costs 3,600 euro in year 0 and 2 % more every year, and the grant is a fifth of it. The boiler of 6,000 euro
-        is 16 of its 20 years old, so 1,200 euro are written off.
+        lives ten years and is renewed in 2027 and 2037, so it is one year old in 2038 and 5,400 euro are written off.
         """
         result = LatePlan.evaluate(LatePlan.stages(LatePlan.HORIZON + years_after_the_period))
         plan, block = result.plan, LatePlan.document(result)["plan"]
@@ -166,7 +166,7 @@ class TestThePlanWithALateStage:
         assert booked == ({} if not counts else {
             (12, CostCategory.INVESTMENT): pytest.approx(price_in_euro), (12, CostCategory.SUBSIDY): pytest.approx(-0.2 * price_in_euro)
         })
-        assert plan.sunk_cost_written_off_in_euro.best_estimate == pytest.approx(1200.0 * counts)
+        assert plan.sunk_cost_written_off_in_euro.best_estimate == pytest.approx(5400.0 * counts)
         assert plan.lifecycle_co2_result.embodied_by_subject_in_kg.get(SyntheticPlan.HEAT_PUMP_SUBJECT, 0.0) == pytest.approx(1000.0 * counts)
         assert (EnergyCarrier.ELECTRICITY.value in plan.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh) is bool(counts)
         assert [row["stage"] for row in block["by_subject"] if row["subject"] == SyntheticPlan.HEAT_PUMP_SUBJECT] == ([2] if counts else [])

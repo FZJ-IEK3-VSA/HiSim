@@ -19,7 +19,7 @@ from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState
 from hisim.components.more_advanced_heat_pump.controller_space_heating import HeatPumpSpaceHeatingMode
-from hisim.contracts.compressor_running_time import CompressorRunningTime
+from hisim.contracts.compressor_running_time import CompressorRunningTime, HeatPumpMode
 from hisim.postprocessing.overview_charts.common import OverviewChartContext, create_figure
 from hisim.postprocessing.overview_charts.cycling_hydronics import CompressorPanel
 from hisim.postprocessing.overview_charts.runner import generate_overview_charts
@@ -267,10 +267,10 @@ def test_cooling_has_a_mode_of_its_own_and_no_season_leaves_one_kind_of_off() ->
 
 def test_the_names_of_the_modes_are_those_the_controllers_command() -> None:
     """The heat pump publishes the value of the controller it follows."""
-    assert CompressorRunningTime.COOLING_STATE == HeatPumpSpaceHeatingMode.COOLING
-    assert CompressorRunningTime.SPACE_HEATING_STATE == HeatPumpSpaceHeatingMode.HEATING
-    assert CompressorRunningTime.HOT_WATER_STATE == HeatPumpDhwState.ON
-    assert CompressorRunningTime.OFF_STATE == HeatPumpSpaceHeatingMode.OFF == HeatPumpDhwState.OFF
+    assert HeatPumpMode.COOLING == HeatPumpSpaceHeatingMode.COOLING
+    assert HeatPumpMode.SPACE_HEATING == HeatPumpSpaceHeatingMode.HEATING
+    assert HeatPumpMode.DHW == HeatPumpDhwState.ON
+    assert HeatPumpMode.OFF == HeatPumpSpaceHeatingMode.OFF == HeatPumpDhwState.OFF
 
 
 @pytest.mark.parametrize(

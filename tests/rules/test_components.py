@@ -8,7 +8,6 @@ stop at the first (D14 of ``roadmap/system_kinds_spec.md``). The existing tests 
 kinds and the cost declarations prove that the moved checks kept their messages.
 """
 
-from datetime import timedelta
 from pathlib import Path
 from typing import Any, List, Sequence
 
@@ -20,7 +19,6 @@ from hisim.component_system import AddedSystem, BuiltSystem
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.generic_pv_system import PVSystem
 from hisim.config import ComponentID, DisplayConfig
-from hisim.contracts.cost_facts import PricedPeriod
 from hisim.contracts.setup_kind import SetupKind
 from hisim.dynamic_component import DynamicComponent
 from hisim.evaluation_order import evaluation_order_of
@@ -39,7 +37,6 @@ from hisim.setup_rules.components import (
     NotEmpty,
     OneKindBase,
     PricedHasCostFacts,
-    PricedRunWithinAYear,
     SourceOutputRegistered,
     UndeclaredCostRelevanceError,
     UniqueName,
@@ -97,7 +94,7 @@ class Rig:
     def added(components: Sequence[Any], *options: PostProcessingOptions) -> AddedSystem:
         """The components as added, with the outputs they own and the options given; a cost stand-in owns none."""
         outputs = tuple(output for component in components for output in getattr(component, "outputs", ()))
-        return AddedSystem(components=tuple(components), outputs=outputs, duration=Rig.PARAMETERS.duration, post_processing_options=options)
+        return AddedSystem(components=tuple(components), outputs=outputs, post_processing_options=options)
 
     @staticmethod
     def built(components: Sequence[Any], connects_automatically: Sequence[str] = ()) -> BuiltSystem:
@@ -151,8 +148,8 @@ class TestComponentsAsAdded:
 
     def test_not_empty_finds_a_run_without_a_component_or_without_an_output(self) -> None:
         """Catches an empty run that reaches the time loop."""
-        no_component = NotEmpty().check(AddedSystem(components=(), outputs=(), duration=Rig.PARAMETERS.duration))
-        no_output = NotEmpty().check(AddedSystem(components=(Rig.device("P"),), outputs=(), duration=Rig.PARAMETERS.duration))
+        no_component = NotEmpty().check(AddedSystem(components=(), outputs=()))
+        no_output = NotEmpty().check(AddedSystem(components=(Rig.device("P"),), outputs=()))
 
         assert [fault.message.split(";")[0] for fault in [*no_component, *no_output]] == [
             "Not a single component was defined. Quitting.",
@@ -203,33 +200,6 @@ class TestCostDeclarations:
 
         assert [fault.code for fault in raised.value.faults] == ["CB-08"] and [skip.code for skip in raised.value.skipped] == ["CB-09"]
         assert issubclass(UndeclaredCostRelevanceError, ValueError) and issubclass(UnpriceableComponentError, ValueError)
-
-    @pytest.mark.parametrize(
-        ("duration", "option", "codes"),
-        [
-            pytest.param(timedelta(days=730), PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS, ["CB-15"], id="two-years-with-costs"),
-            pytest.param(timedelta(days=367), PostProcessingOptions.LIFECYCLE_COST_REPORT, ["CB-15"], id="367-days-with-cost-report"),
-            pytest.param(timedelta(days=366, seconds=1), PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS, ["CB-15"], id="a-second-over-with-costs"),
-            pytest.param(timedelta(days=366), PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS, [], id="leap-year-with-costs"),
-            pytest.param(timedelta(days=730), PostProcessingOptions.COMPUTE_KPIS, [], id="two-years-without-costs"),
-        ],
-    )
-    def test_priced_run_within_a_year(self, duration: timedelta, option: PostProcessingOptions, codes: List[str]) -> None:
-        """Catches costs of a two-year run booked as those of one year, and a leap year or a run without costs refused."""
-        subject = AddedSystem(components=(), outputs=(), duration=duration, post_processing_options=(option,))
-
-        faults = PricedRunWithinAYear().check(subject)
-
-        assert [fault.code for fault in faults] == codes
-        assert all(fault.message.startswith(str(PricedPeriod.refusal(duration))) for fault in faults)
-
-    def test_the_refusal_names_the_length_and_the_way_out(self) -> None:
-        """Catches a run just over the limit reported with the length that is allowed, or a refusal that does not say what to do."""
-        assert PricedPeriod.refusal(timedelta(days=366)) is None
-        two_years, a_second_over = PricedPeriod.refusal(timedelta(days=730)), PricedPeriod.refusal(timedelta(days=366, seconds=1))
-
-        assert two_years is not None and "simulates 730 days" in two_years and "Shorten the simulated time" in two_years
-        assert a_second_over is not None and "simulates 366.0000" in a_second_over
 
     def test_requested(self) -> None:
         """Catches a report or heatmap run that the rules let through to fail after the simulation."""
@@ -469,7 +439,7 @@ class TestTheSimulator:
         assert evaluation_order_of(probes).positions == (2, 1, 0)
 
     def test_added_system_and_built_system(self, tmp_path: Path) -> None:
-        """Catches a subject that loses the outputs, the length of the run, the options or the components connected automatically."""
+        """Catches a subject that loses the outputs, the options or the components connected automatically."""
         simulator = probe_simulator(tmp_path)
         simulator.get_simulation_parameters().post_processing_options = [PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS]
         first, second = Rig.device("P"), Rig.device("Q")
@@ -481,7 +451,6 @@ class TestTheSimulator:
         assert added.components == built.components == (first, second)
         assert added.outputs == built.outputs == (first.value_output, second.value_output)
         assert added.post_processing_options == (PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS,)
-        assert added.duration == timedelta(days=1)
         assert built.connects_automatically == frozenset({"Q"})
 
     def test_a_run_refuses_every_fault_of_the_components_as_added_before_it_prepares_anything(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

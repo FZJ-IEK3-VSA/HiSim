@@ -353,6 +353,7 @@ def test_every_device_gets_its_own_panels() -> None:
     """Two heat pumps and a boiler are drawn below each other; a heat pump without hot water lacks the outputs for it."""
     results = House.results()
     rooms_only = results.drop(columns=[House.RATIO_HOT_WATER, House.TO_ROOMS, House.TO_HOT_WATER])
+    rooms_only[House.MODE] = rooms_only[House.MODE].replace(2.0, 0.0)
     second = {column: column.replace(House.HP, "second-HeatPump") for column in rooms_only if str(column).startswith(House.HP)}
     axes = House.draw(results.join(rooms_only[list(second)].rename(columns=second)).join(House.results_with_boiler()))
     assert [_title(ax).split(":", maxsplit=1)[0] for ax in axes] == [House.LABEL] * 4 + ["Heat pump (second-HeatPump)"] * 4 + ["Boiler (heating-Boiler)"] * 4

@@ -520,8 +520,9 @@ comparison.
   stated value wins, `ON_OFF` gives the rated power; the flow from the rated capacity over 5 K); the default
   connection of the set point in the parallel arrangement; the rod silent on a cold return within the compressor's
   outlet (D11); the refusals (negative or non-finite times, a share outside (0, 1], a non-positive flow).
-- **The state machine**: the minimum-time transitions of `on_off_after_minimum_times` keep their table test at the new
-  defaults (10 min on, 10 min off, exactly at the edge).
+- **The state machine**: the minimum-time transitions of `OperatingTrack.apply_minimum_times` have a table test
+  (`tests/test_heat_pump_operating_track.py`), and the new defaults (10 min on, 10 min off, exactly at the edge) one in
+  `tests/test_more_advanced_heat_pump_hplib.py`.
 - **Energy balance**: `tests/test_heat_pump_flow_booking.py` (the heat pump books `m c (T_out − T_in)` of its own
   outputs on every step, at a modulated lift too) and the balance check of every run.
 - **Step-length agreement** (modelling guide §3): a test in the manner of `tests/test_dhw_chain_time_resolution.py`

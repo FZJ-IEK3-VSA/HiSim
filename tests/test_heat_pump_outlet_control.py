@@ -25,8 +25,9 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, StartUpProfile
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpStepConditions, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, OperatingTrack
 from hisim.config import ComponentID, SizingContext, concrete, describe_config
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.contracts.setup_kind import SetupKind
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.setup_rules.components import MandatoryInputConnected

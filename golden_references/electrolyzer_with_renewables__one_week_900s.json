@@ -171,7 +171,7 @@
     },
     "tag": "Electrolyzer",
     "unit": "kg",
-    "value": 1896.2029610695577
+    "value": 1896.202961069558
   },
   "BUI1.Electrolyzer.Operating time (Electrolyzer)": {
     "building": "BUI1",
@@ -313,14 +313,6 @@
     "tag": "General",
     "unit": "%",
     "value": 99.99827685184331
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 99.99827685184334
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",

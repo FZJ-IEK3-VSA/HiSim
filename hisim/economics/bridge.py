@@ -47,6 +47,7 @@ from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister
 from hisim.economics.input_audit import write_input_audit
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
+from hisim.economics.results import EvaluationMatrix
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.serialization import write_inputs
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext
@@ -679,8 +680,8 @@ def build_evaluation_inputs(
     facts cannot be built; a meter whose declared column is missing; a not-installed component whose meter reported
     energy (`_non_zero_energy_flows`). A run with no metered flows at all only warns. The useful heat the levelized
     cost of heat divides by is the delivered heat read from `port_energies`. The simulated period becomes
-    `simulated_period_fraction`; a run longer than a year is refused. Finally the setup's `EconomicContext`, if any, is
-    merged in.
+    `simulated_period_fraction`; a run of more than 366 days is refused, a leap year is not. Finally the setup's
+    `EconomicContext`, if any, is merged in.
 
     Args:
         wrapped_components: The run's frozen `EconomicsInput`, which holds everything the other arguments name, or a list of
@@ -697,7 +698,7 @@ def build_evaluation_inputs(
         The `EvaluationInputs` that gets written to `economic_inputs.json`.
 
     Raises:
-        CostDataError: If the run simulates more than a year.
+        CostDataError: If the run simulates more than 366 days.
         TypeError: If another argument is given beside an `EconomicsInput`, or one is missing beside wrapped components.
     """
     if isinstance(wrapped_components, EconomicsInput):
@@ -804,20 +805,20 @@ def build_evaluation_inputs(
             "Lifecycle cost engine: no meter flows found — energy costs are missing from the "
             "lifecycle results (§3.4)."
         )
-    PricedPeriod.require(run_params.end_date - run_params.start_date)
-    duration_seconds = (run_params.end_date - run_params.start_date).total_seconds()
-    fraction = min(1.0, duration_seconds / SECONDS_PER_YEAR)
+    duration = run_params.end_date - run_params.start_date
+    PricedPeriod.require(duration)
+    fraction = min(1.0, duration.total_seconds() / SECONDS_PER_YEAR)
     if fraction < 1.0:
         # A short run: every energy quantity and bill is divided by this fraction to reach a year,
         # so a one-day run is multiplied by 365. Warned here, and the plausibility panel carries
         # the same statement into the outputs.
         log.warning(
-            f"Lifecycle cost engine: this run simulates {duration_seconds / 86400.0:.3g} day(s), "
+            f"Lifecycle cost engine: this run simulates {duration.total_seconds() / 86400.0:.3g} day(s), "
             f"which is {fraction:.4g} of a year, so year-1 energy quantities and bills are "
             f"extrapolated by a factor of {1.0 / max(fraction, 1e-12):.4g} (§8.5). Every lifecycle "
             "figure from this run is an extrapolation of the simulated period, not a measurement "
             "of a year: it inherits whatever weather, occupancy and control behaviour those "
-            f"{duration_seconds / 86400.0:.3g} day(s) happened to contain."
+            f"{duration.total_seconds() / 86400.0:.3g} day(s) happened to contain."
         )
     inputs = EvaluationInputs(
         simulation_year=run_params.year,
@@ -1029,7 +1030,7 @@ def compute_lifecycle_costs(
     port_energies: Optional[PortEnergies] = None,
     generate_report: bool = False,
     audit_heatmap: bool = False,
-) -> None:
+) -> EvaluationMatrix:
     """Run the lifecycle cost engine on a finished run (option COMPUTE_LIFECYCLE_COSTS).
 
     Steps: resolve the economic parameters, load the cost database, extract `EvaluationInputs`, write
@@ -1057,9 +1058,12 @@ def compute_lifecycle_costs(
         audit_heatmap: Whether option LIFECYCLE_COST_AUDIT_HEATMAP is set too, which draws the year x category ledger
             heatmap beside `cost_audit.csv`. Off by default: nothing reads the PNG.
 
+    Returns:
+        The results of every evaluated perspective, as written into `lifecycle_costs.json`.
+
     Raises:
         CostDataError: If the cost database or a configured subsidy catalog cannot be loaded, a declared scenario cube
-            cannot be evaluated, or a cost subject is unresolvable.
+            cannot be evaluated, a cost subject is unresolvable, or the run simulates more than 366 days.
         TypeError: If another argument is given beside an `EconomicsInput`, or the outputs, the results or the port
             energies are missing beside wrapped components.
     """
@@ -1179,11 +1183,7 @@ def compute_lifecycle_costs(
                 ),
             )
             written.append(write_cost_summary(matrix, plausibility, result_directory))
-            written.append(
-                write_lifecycle_report(
-                    matrix, plausibility, result_directory, input_audit, scenario_cube=scenario_cube
-                )
-            )
+            written.append(write_lifecycle_report(matrix, plausibility, result_directory, input_audit, scenario_cube=scenario_cube))
             report_plots_written = write_report_plots(matrix, result_directory)
             written.extend(report_plots_written.paths)
             plot_skips.extend(report_plots_written.skipped)
@@ -1204,6 +1204,7 @@ def compute_lifecycle_costs(
         _remove_partial_exports(written)
         raise
     log.information("Lifecycle cost engine: wrote lifecycle_costs.json and companion exports.")
+    return matrix
 
 
 def _write_skipped_plots_note(skips: List["SkippedPlot"], result_directory: str) -> Optional[str]:

@@ -23,7 +23,7 @@ from hisim.economics.calculators.financing_application import LoanTermRecords, b
 from hisim.economics.calculators.investment import InvestmentSchedule, build_investment_schedule
 from hisim.economics.calculators.maintenance import build_maintenance_entries
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
-from hisim.economics.calculators.subsidy_application import build_subsidy_flows
+from hisim.economics.calculators.subsidy_application import SubsidizedPurchase, SubsidyRun, build_subsidy_flows
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
@@ -34,7 +34,7 @@ from hisim.economics.perspectives import Accounting, InstallationContext, Perspe
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.result_records import EmbodiedCo2Basis, LifecycleCo2Result
 from hisim.economics.results import AnywayBasisKinds, AnywayCredit
-from hisim.economics.subsidies import StagePurchases, SubsidyCatalog, SubsidyContext, SubsidyDecision
+from hisim.economics.subsidies import SubsidyCatalog, SubsidyDecision
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 
 if TYPE_CHECKING:
@@ -220,14 +220,14 @@ class TimelineEvaluationContext:
     billing: List[BillingDeterminants]
     tariff_contracts: Dict[EnergyCarrier, TariffContract]
     simulated_period_fraction: float
-    subsidy_context: SubsidyContext
-    stage_purchases: StagePurchases
     quoted_purchases: Sequence[QuotedPurchase]
     stage_start: StageStart
     book_anyway_credit: bool
-    #: Index of a subject in the cost facts -> its subsidy decision, for the grants a dwelling gets only once. They are
-    #: decided over all subjects together before the first calculator runs; empty when no subsidy is booked.
-    dwelling_decisions: Mapping[int, SubsidyDecision] = field(default_factory=dict)
+    #: What the subsidies of all purchases share; None when no subsidy is booked.
+    subsidy_run: Optional[SubsidyRun] = None
+    #: Position of a purchase in the cost facts -> its subsidy decision. All purchases are decided together before the
+    #: first calculator runs, because the dwelling gets some grants only once; empty when no subsidy is booked.
+    subsidy_decisions: Mapping[int, SubsidyDecision] = field(default_factory=dict)
 
     @property
     def horizon(self) -> int:
@@ -257,18 +257,13 @@ class TimelineEvaluationContext:
         """
         return self.include_investment and not self.is_macroeconomic and self.perspective.subsidy_mode.kind != SubsidyModeKind.NONE
 
-    @property
-    def financed_share(self) -> float:
-        """Share of the year-0 net investment a loan pays, on which the solver values a repayment grant (1.0 without a plan)."""
-        return self.perspective.financing.financed_share if self.perspective.financing is not None else 1.0
-
 
 @dataclass(frozen=True)
 class SubjectCostingContext:
     """One costed subject as every per-subject calculator reads it.
 
     `subject_index` is its position in the cost facts. `booked_price_level` is the price level, relative to year 0, at
-    which a staged plan books the purchase (1.0 in year 0), and `is_booked_later` says whether the plan states one.
+    which a staged plan books the purchase (1.0 in year 0).
     `schedule` holds the purchase, the replacements and the residual value; two calculators book it, because the anyway
     credit goes between the purchase and the rest.
     """
@@ -278,7 +273,33 @@ class SubjectCostingContext:
     asset_rate: RecordedRate
     schedule: InvestmentSchedule
     booked_price_level: float
-    is_booked_later: bool
+
+
+def cost_subject(context: TimelineEvaluationContext, subject_facts: "SubjectCostFacts", ledger: ProvenanceLedger) -> DeviceCosting:
+    """Price one subject under the evaluation's prices and dates.
+
+    The subsidies are decided on this costing before the timeline is built, and the timeline is built on it, so both
+    see the same amounts. The two record it in different ledgers.
+
+    Args:
+        context: The evaluation's context; its own ledger is not written to.
+        subject_facts: The subject's name and cost facts.
+        ledger: The ledger the costing and its inputs are recorded in.
+
+    Returns:
+        The costed subject.
+    """
+    return resolve_device(
+        subject=subject_facts.subject,
+        facts=subject_facts.facts,
+        context=context.installation_context,
+        existing_assets=context.existing_assets,
+        ledger=ledger,
+        database=context.database,
+        parameters=context.parameters,
+        price_basis_year=context.price_basis_year,
+        ageing_reference_year=context.ageing_reference_year,
+    )
 
 
 def resolve_subject(
@@ -301,17 +322,7 @@ def resolve_subject(
     Returns:
         The costed subject with its investment schedule.
     """
-    costing = resolve_device(
-        subject=subject_facts.subject,
-        facts=subject_facts.facts,
-        context=context.installation_context,
-        existing_assets=context.existing_assets,
-        ledger=context.ledger,
-        database=context.database,
-        parameters=context.parameters,
-        price_basis_year=context.price_basis_year,
-        ageing_reference_year=context.ageing_reference_year,
-    )
+    costing = cost_subject(context, subject_facts, context.ledger)
     asset_rate = context.rates.investment(costing.facts.asset_class)
     schedule = build_investment_schedule(costing, costing.gross_investment, asset_rate, context.horizon, context.include_investment)
     context.level.add_subject(costing, asset_rate, replaced=bool(schedule.reserve_flows))
@@ -323,7 +334,6 @@ def resolve_subject(
         asset_rate=asset_rate,
         schedule=schedule,
         booked_price_level=context.stage_start.price_level(costing.subject),
-        is_booked_later=costing.subject in context.stage_start.booked_price_levels,
     )
 
 
@@ -543,29 +553,14 @@ class SubsidyCalculator:
     ) -> Sequence[CashFlowEntry]:
         """Evaluate and book subsidies for one subject, recording decisions and loan-term input ids."""
         costing = subject_ctx.costing
-        if not (context.books_subsidies and costing.is_new_investment):
+        if context.subsidy_run is None or not costing.is_new_investment:
             return ()
-        subject = costing.subject
         subsidy_result = build_subsidy_flows(
-            costing=costing,
-            subsidy_catalog=context.subsidy_catalog,
-            subsidy_context=context.subsidy_context,
-            subsidy_mode=context.perspective.subsidy_mode,
-            billing=context.billing,
-            simulated_period_fraction=context.simulated_period_fraction,
-            ledger=context.ledger,
-            parameters=context.parameters,
-            price_basis_year=context.price_basis_year,
-            cost_factor=(context.level.purchase(subject) if context.level.shifts else 1.0)
-            * subject_ctx.booked_price_level,
-            cost_level_ids=context.level.purchase_level_ids(subject, subject_ctx.is_booked_later),
-            financed_share=context.financed_share,
-            financing=context.perspective.financing,
-            stage_purchases=context.stage_purchases,
-            precomputed_decision=context.dwelling_decisions.get(subject_ctx.subject_index),
+            SubsidizedPurchase.at_price_level(costing, context.level, context.stage_start),
+            context.subsidy_decisions[subject_ctx.subject_index],
+            context.subsidy_run,
         )
-        if subsidy_result.decision is not None:
-            build.decisions.append(subsidy_result.decision)
+        build.decisions.append(subsidy_result.decision)
         for scheme_id, ids in subsidy_result.loan_term_input_ids.items():
             build.loan_term_input_ids[scheme_id] = ProvenanceLedger.union_of_ids(
                 [build.loan_term_input_ids.get(scheme_id, ()), ids]

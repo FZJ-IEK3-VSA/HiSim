@@ -13,7 +13,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 31.648229746394012
+    "value": 31.648257995782558
   },
   "BUI1.Battery.Battery losses": {
     "building": "BUI1",
@@ -21,7 +21,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 3.033117897673927
+    "value": 3.0330896482853777
   },
   "BUI1.Battery.Battery standby energy (Battery)": {
     "building": "BUI1",
@@ -396,7 +396,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 1.0659808168297318
+    "value": 1.0659626172431242
   },
   "BUI1.Electricity Meter.Mean power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -456,7 +456,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 179.08477722739497
+    "value": 179.08171969684486
   },
   "BUI1.Electricity Meter.Total energy to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -576,7 +576,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 150.0616399780784
+    "value": 150.05861069691682
   },
   "BUI1.General.Grid injection of electricity": {
     "building": "BUI1",
@@ -600,7 +600,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 179.08477722739497
+    "value": 179.08171969684486
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -616,7 +616,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 26.74457454688189
+    "value": 26.744893906241224
   },
   "BUI1.General.Ratio between Windturbine production and total consumption": {
     "building": "BUI1",
@@ -632,7 +632,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 26.74457454688189
+    "value": 26.744893906241224
   },
   "BUI1.General.Relative electricity demand from grid": {
     "building": "BUI1",
@@ -640,7 +640,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 69.94016214890144
+    "value": 69.93980320168617
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -648,7 +648,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 73.93638288207454
+    "value": 73.93641113146307
   },
   "BUI1.General.Self-consumption rate according to solar htw berlin": {
     "building": "BUI1",
@@ -664,7 +664,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 107.96685988154384
+    "value": 107.96690113319363
   },
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
@@ -672,7 +672,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 30.059837851098564
+    "value": 30.060196798313825
   },
   "BUI1.General.Self-sufficiency rate of electricity": {
     "building": "BUI1",
@@ -680,7 +680,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 28.875277326947007
+    "value": 28.87563316192899
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -688,7 +688,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 256.0542780071434
+    "value": 256.05122047659324
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",
@@ -1117,7 +1117,7 @@
     },
     "tag": "Heat Pump For SH and DHW",
     "unit": "kWh",
-    "value": 0.048089523917744396
+    "value": 0.04506024275618114
   },
   "BUI1.Heat Pump For Space Heating.Cooling hours of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1177,7 +1177,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "kWh",
-    "value": 170.4004662818154
+    "value": 170.39743700065384
   },
   "BUI1.Heat Pump For Space Heating.Heating hours of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1402,7 +1402,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "-",
-    "value": 3.398253412494595
+    "value": 3.3983138257568237
   },
   "BUI1.Heat Pump For Space Heating.Total electrical input energy of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1417,7 +1417,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "kWh",
-    "value": 170.4004662818154
+    "value": 170.39743700065384
   },
   "BUI1.Residents.Residents' total electricity consumption (Household)": {
     "building": "BUI1",

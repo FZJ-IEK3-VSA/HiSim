@@ -540,8 +540,10 @@ class TestHotWater:
             space_heating_set_temperature_without_raise_in_celsius=18.0,
             hot_water_supply_set_temperature_without_raise_in_celsius=None,
         )
-        operation = heat_pump.active_cooling(conditions, part_load_ratio=1.0)
+        operation = heat_pump.active_cooling(conditions, part_load_ratio=1.0, started_up_share=1.0)
         assert operation.outlet_temperature_space_heating_in_celsius == pytest.approx(19.0)
         assert operation.eer == pytest.approx(
             CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=30.0, outlet_temperature_in_celsius=19.0)
         )
+        with pytest.raises(ValueError, match="from 0 to 1"):  # 1.5 would cool to 18 °C, below the floor
+            heat_pump.active_cooling(conditions, part_load_ratio=1.0, started_up_share=1.5)

@@ -23,7 +23,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, StartUpProfile
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext, concrete, describe_config
@@ -748,7 +748,7 @@ class TestTheSizedFields:
 
 
 class TestTheStartUpRamp:
-    """:meth:`MoreAdvancedHeatPumpHPLib.nominal_flow_operating_point`: the step's mean of ``1 - e^(-t / 120 s)``."""
+    """:meth:`StartUpProfile.thermal_ramp_share` at the operating point: the step's mean of ``1 - e^(-t / 120 s)``."""
 
     #: The power the operating point aims at, 0.333 kg/s over 5 K, in W.
     AIMED_POWER_IN_WATT: ClassVar[float] = 0.333 * 4180.0 * 5.0
@@ -769,8 +769,9 @@ class TestTheStartUpRamp:
             return_temperature_in_celsius=30.0,
             lift_in_kelvin=5.0,
             minimal_thermal_power_in_watt=1500.0,
-            time_on_heating_in_seconds=time_on_heating_in_seconds,
-            seconds_per_timestep=seconds_per_timestep,
+            started_up_share=StartUpProfile.thermal_ramp_share(
+                elapsed_seconds=time_on_heating_in_seconds, duration_in_seconds=seconds_per_timestep
+            ),
         )
         return (point.supply_temperature_in_celsius - 30.0) * 0.333 * 4180.0
 

@@ -66,13 +66,14 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
     "heat_pump_cooling_3600s": RelaxedResolutionTolerance(
         tolerance=0.04,
         bead_id=TRACKING_BEAD_ID,
-        measured_drift=0.0307,
+        measured_drift=0.0381,
         reason=(
-            "The first July week of the heat-pump twin at 3600 s against 60 s: 100.63 against 103.13 kWh of cooling to the "
-            "building (-2.4 %), 102.99 against 105.06 kWh from the buffer (-2.0 %) and 17.01 against 17.55 kWh of electricity "
-            "(-3.1 %). A 3600 s step holds the buffer at one temperature where the 60 s run lets it swing, and the two shares "
-            "that decide between holding and ending the cooling are estimates from this house and week. "
-            "At 900 s the 1 % baseline stands."
+            "The first July week of the heat-pump twin at 3600 s against 60 s: 100.59 against 103.07 kWh of cooling to the "
+            "building (-2.4 %), 102.94 against 105.00 kWh from the buffer (-2.0 %) and 17.17 against 17.85 kWh of electricity "
+            "(-3.8 %), of which the losses of the compressor's starts are 0.09 kWh, since no starts are estimated inside a "
+            "cooling step. A 3600 s step holds the buffer at one temperature where the 60 s run lets it swing, and the two "
+            "shares that decide between holding and ending the cooling are estimates from this house and week. "
+            "At 900 s the 1 % baseline stands (17.67 kWh, -0.99 %)."
         ),
     ),
     "dhw_generator_heat_3600s": RelaxedResolutionTolerance(

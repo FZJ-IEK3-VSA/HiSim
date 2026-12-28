@@ -257,7 +257,7 @@ class ScopCalibration(Subcomponent):
     * Cooling is out of scope: the Carnot-efficiency EER is not calibrated.
     * The bin method applies EN 14825's Cdh in the bins where the machine cycles below its minimum
       output (:class:`PartLoadRating`), so the factor is calibrated to a datasheet SCOP that already
-      contains those losses; the simulated machine books them instead as one start-up loss per start.
+      contains those losses; the simulated machine books what each start costs instead (:class:`StartUpProfile`).
 
     What the solve rests on: each rating is continuous and non-decreasing in each factor (a bin
     whose calibrated COP falls to 1 switches to the back-up heater at COP 1, which draws the same

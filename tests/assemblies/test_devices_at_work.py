@@ -106,7 +106,7 @@ def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_i
     """
     unit = "cooling-AirConditioner"
     drawn, electricity = [], []
-    for efficiency in (4.0, 8.0):
+    for efficiency in (3.75, 7.5):
         directory = tmp_path / str(efficiency)
         directory.mkdir()
         day = OneDay(

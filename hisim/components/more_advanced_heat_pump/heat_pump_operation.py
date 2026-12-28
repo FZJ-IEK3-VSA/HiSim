@@ -232,6 +232,10 @@ class OperatingTrack(NamedTuple):
             case _:
                 assert_never(self.mode)
 
+    def running_time_in_seconds(self, *, cooling: bool) -> int:
+        """Return how long the machine has cooled, or else heated, in s."""
+        return self.time_on_cooling_in_seconds if cooling else self.time_on_heating_in_seconds
+
     def apply_minimum_times(
         self,
         *,
@@ -402,11 +406,6 @@ class HeatPumpOperation:
     compressor_running_share_for_cooling: float = 0.0
 
     @property
-    def compressor_running_share_in_total(self) -> float:
-        """Return the fraction of the step the compressor runs, to heat or to cool, from 0 to 1."""
-        return min(self.compressor_running_share + self.compressor_running_share_for_cooling, 1.0)
-
-    @property
     def brine_pump_electrical_power_for_cooling_in_watt(self) -> float:
         """Return the share of the brine pump's electricity attributable to cooling, in W, >= 0."""
         if self.electrical_power_brine_pump_for_cooling_in_watt is not None:
@@ -440,20 +439,11 @@ class HeatPumpOperation:
         """Return the heat of both circuits, in W."""
         return self.thermal_power_hot_water_in_watt + self.thermal_power_space_heating_in_watt
 
-    @property
-    def compressor_electrical_power_in_watt(self) -> float:
-        """Return the compressor's electricity in every mode, without the backup heating rod and the brine pump, in W.
-
-        A start owes its start-up loss only in a step where this is above 0, and a step books that loss only up to
-        the compressor's full load less this draw: passive cooling runs only the brine pump, so a step that enters
-        it is no compressor start. For example, a space-heating step drawing 1,200 W in
-        the compressor and 300 W in the rod gives 1,200 W.
-        """
-        return (
-            self.electrical_power_hot_water_in_watt
-            + self.electrical_power_space_heating_in_watt
-            + self.electrical_power_cooling_in_watt
-        )
+    def compressor_electrical_power_in_watt(self, *, cooling: bool) -> float:
+        """Return the compressor's electricity for cooling, or for both heating circuits, in W."""
+        if cooling:
+            return self.electrical_power_cooling_in_watt
+        return self.electrical_power_space_heating_in_watt + self.electrical_power_hot_water_in_watt
 
     @property
     def total_electrical_power_in_watt(self) -> float:
@@ -604,7 +594,7 @@ class HeatPumpOperation:
         eer: float,
         outlet_temperature_in_celsius: float,
         mass_flow_in_kg_per_second: float,
-        compressor_running_share_for_cooling: float = 0.0,
+        compressor_running_share_for_cooling: float,
     ) -> "HeatPumpOperation":
         """Return a step that cools the building through the space-heating circuit; the hot water idles."""
         return HeatPumpOperation(

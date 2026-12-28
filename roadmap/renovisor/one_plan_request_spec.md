@@ -99,8 +99,9 @@ decision of 2026-10-01, by which a larger device in a later stage pays for the a
 before assemblies. Consequence: the purchase of an increment (`IncrementSubjects`, `StagedEvaluator.split_increments`) is no longer needed.
 
 **D13 — A measure gets the option `removal_year`** (owner, 2026-12-28). It says when the thing is taken out without a successor, for example an
-array that is taken down in 2035. The house of 2034 still has it, the house of 2035 does not. The year stands at the array
-itself, so nothing has to be named or matched. Consequence: the contract owner has to add the option, together with
+array that is taken down in 2035. The house of 2034 still has it, the house of 2035 does not. Without a
+`removal_year` it is replaced automatically at the end of its service life (D7), again and again until the plan ends. The year
+stands at the array itself, so nothing has to be named or matched. Consequence: the contract owner has to add the option, together with
 `installation_year` (D6).
 
 ## 3. Terms
@@ -248,6 +249,8 @@ share a finish costs beside insulation (`hisim/renovisor/covered_finish.py`) sta
   boiler that replaces it has the size for the insulated house (D11).
 - An array of 5 kWp in 2026 and one of 3 kWp in 2032 are two arrays with two purchases and two ages. Taking out the first leaves the
   second unchanged (D12).
+- An array without a `removal_year` is replaced at the end of its service life and paid for again. One with a `removal_year` is gone from
+  that year on, and no replacement is bought after it (D13).
 - Moving a year without changing the order starts no simulation.
 - A contradiction in the last step of a plan is reported by every run before it simulates.
 - The run for 2030 gives the heat pump of 2026 the size it has in the run for 2026.

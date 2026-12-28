@@ -427,6 +427,21 @@ def get_indoor_air_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
     return first_series(df, field_names=("TemperatureIndoorAir",), units=("°C",))
 
 
+def get_heating_set_temp_of_comfort_kpis_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
+    """Return the heating set temperature the building's comfort KPIs compare the room with, in °C, or None if the run tells none.
+
+    It is that of the step, so that a night setback counts, but not more than the configured one, since a room that misses a
+    raise for surplus electricity is not cold. Example: configured 20 °C are 16 °C in a setback of 4 K and 20 °C in a raise
+    of 2 K. A step without a value in one of the two stays without one.
+    """
+    published = [
+        set_temp
+        for field_name in ("SetHeatingTemperatureOfStepInCelsius", "SetHeatingTemperatureInCelsius")
+        if (set_temp := first_series(df, field_names=(field_name,), units=("°C",))) is not None
+    ]
+    return functools.reduce(np.minimum, published) if published else None
+
+
 def get_outdoor_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
     """Return outdoor ambient air temperature in °C."""
     return first_series(df, field_names=("TemperatureOutside",), units=("°C",))

@@ -179,8 +179,8 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
     my_sim.add_component(my_photovoltaic_system)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
-    # The building reads its room band from a room thermostat and its heating season from a heating curve, which only
-    # serve that here.
+    # The building and the heater's controller read the room band from a room thermostat and the heating season from a
+    # heating curve.
     my_room_thermostat = room_thermostat_into(my_building)
     my_sim.add_component(my_room_thermostat)
     my_heating_curve = heating_season_into(my_building, my_weather, my_room_thermostat)
@@ -246,8 +246,7 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
     assert any("Equivalent annual cost" in name for name in kpis)
 
     # Bill equality check (hisim-economics-ports-25a0.4): the billed electricity kWh match the
-    # energy balance's MeterEnergy totals from ElectricityMeter.metered_exchanges(). The two add the same steps up on
-    # their own, so the last digit may differ.
+    # energy balance's MeterEnergy totals from ElectricityMeter.metered_exchanges().
     with open(result_directory / "economic_inputs.json", encoding="utf-8") as file:
         extract = json.load(file)
     assert len(extract["billing"]) == 1

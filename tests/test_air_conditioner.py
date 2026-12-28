@@ -10,7 +10,7 @@ import pytest
 from hisim import loadtypes as lt, log, utils
 from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController, AirConditionerControllerConfig
 from hisim.components.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve
-from hisim.config import AUTO, ComponentID, SizingContext, concrete, law
+from hisim.config import AUTO, ComponentID, ConfigSizingError, SizingContext, concrete, law
 from hisim.economics.adapter import FactsExtractors
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
@@ -208,7 +208,7 @@ def test_a_field_takes_another_law_whose_result_is_checked() -> None:
     unit = Units.with_points(minimum_cooling_power_share=law(lambda _ctx: 0.3, reads=(), description="as the maker says"))
     assert unit.resolve(SizingContext()).minimum_cooling_power_share == 0.3
     impossible = Units.with_points(minimum_cooling_power_share=law(lambda _ctx: 1.3, reads=(), description="as nobody says"))
-    with pytest.raises(ValueError, match="minimum cooling power share"):
+    with pytest.raises(ConfigSizingError, match="minimum cooling power share"):
         impossible.resolve(SizingContext())
 
 

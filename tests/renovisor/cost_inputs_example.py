@@ -50,7 +50,7 @@ class CostInputsExample:
         """Return the example: the chosen figures of ``economics_result.json`` with their inputs, and ``result.json``.
 
         Args:
-            economics: A plan's ``economics_result.json`` (schema 14).
+            economics: A plan's ``economics_result.json`` (schema 15).
             result: A package's ``result.json`` (schema 1).
 
         Raises:

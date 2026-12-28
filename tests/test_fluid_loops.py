@@ -140,7 +140,7 @@ def test_a_loop_of_a_generator_and_a_tank_is_found_and_named_after_its_pump_owne
     Fails if the walk misses the loop, orders its members against the flow or names it after another member.
     """
     boiler, tank = Member.generator_and_tank()
-    loops = FluidLoopWalk.find_loops([tank, boiler])
+    loops = FluidLoopWalk([tank, boiler]).loops()
     assert len(loops) == 1
     loop = loops[0]
     assert loop.loop_id == "Boiler.space_heating"
@@ -148,7 +148,7 @@ def test_a_loop_of_a_generator_and_a_tank_is_found_and_named_after_its_pump_owne
     assert loop.pump_owner.component_name == "Boiler"
     # the tank pumping and the boiler passing the flow on names the loop after the tank
     boiler, tank = Member.generator_and_tank(generator_pumps=False, tank_pumps=True)
-    loops = FluidLoopWalk.find_loops([boiler, tank])
+    loops = FluidLoopWalk([boiler, tank]).loops()
     assert [(loop.loop_id, [port_set.label for port_set in loop.port_sets]) for loop in loops] == [(
         "Tank.generator",
         ["Tank.generator", "Boiler.space_heating"],
@@ -163,15 +163,38 @@ def test_a_loop_of_three_members_starts_at_its_pump_owner() -> None:
     Member.link(generator, distribution)
     Member.link(distribution, buffer)
     Member.link(buffer, generator)
-    loops = FluidLoopWalk.find_loops([generator, buffer, distribution])
+    loops = FluidLoopWalk([generator, buffer, distribution]).loops()
     assert [(loop.loop_id, [port_set.component_name for port_set in loop.port_sets]) for loop in loops] == [
         ("Distribution.distribution", ["Distribution", "Buffer", "Generator"])
     ]
 
 
+def test_the_pump_owner_fault_names_every_flow_that_could_be_the_pump_s() -> None:
+    """Catches a loop with two pump owners or none passed, or reported without the channels to look at."""
+    for generator_pumps, tank_pumps, named in (
+        (True, True, "2 pumping port sets, Boiler.space_heating (Boiler.FlowOut) and Tank.generator (Tank.FlowOut)"),
+        (False, False, "0 pumping port sets (flows Boiler.FlowOut, Tank.FlowOut)"),
+    ):
+        loops = FluidLoopWalk(Member.generator_and_tank(generator_pumps=generator_pumps, tank_pumps=tank_pumps)).closed_loops()
+        assert [FluidLoopWalk.pump_owner_fault(members) for members in loops] == [
+            f"the loop (Boiler.space_heating, Tank.generator) has {named}; exactly one member of a loop pumps (pumps=True)"
+        ]
+    assert [FluidLoopWalk.pump_owner_fault(members) for members in FluidLoopWalk(Member.generator_and_tank()).closed_loops()] == [None]
+
+
+def test_the_source_of_a_quantity_is_the_output_that_holds_it() -> None:
+    """Catches a flow that arrives looked up at the member itself, or one that leaves looked up at another member."""
+    walk = FluidLoopWalk(Member.generator_and_tank())
+    boiler = walk.port_sets[0]
+    assert walk.source_of(boiler, LoopQuantity.FLOW_IN) == ("Tank", "FlowOut")
+    assert walk.source_of(boiler, LoopQuantity.TEMPERATURE_OUT) == ("Boiler", "TemperatureOut")
+    unconnected = FluidLoopWalk([Member.of("Boiler", loop_name="dhw", supplies=True, pumps=True)])
+    assert unconnected.source_of(unconnected.port_sets[0], LoopQuantity.FLOW_IN) is None
+
+
 def test_a_port_set_with_no_channel_connected_is_idle() -> None:
     """A boiler's hot-water side in a house without a tank wires none of its four channels: allowed, no loop."""
-    assert not FluidLoopWalk.find_loops([Member.of("Boiler", loop_name="dhw", supplies=True, pumps=True)])
+    assert not FluidLoopWalk([Member.of("Boiler", loop_name="dhw", supplies=True, pumps=True)]).loops()
 
 
 @pytest.mark.parametrize(("generator_pumps", "tank_pumps", "count"), [(True, True, 2), (False, False, 0)])
@@ -414,7 +437,7 @@ def test_every_recorded_file_builds_and_each_loop_gets_its_id(stem: str, tmp_pat
         built = build_energy_system(path, parameters, rerun=stem.endswith(".realized"))
         components = [wrapped.my_component for wrapped in built.simulator.wrapped_components]
         fft.FluidLoopRules.refuse_a_broken_wiring(components)
-        loops = FluidLoopWalk.find_loops(components)
+        loops = FluidLoopWalk(components).loops()
     assert sorted(loop.loop_id for loop in loops) == sorted(RecordedSystems.expected()[stem])
     for loop in loops:
         assert len(loop.port_sets) == 2 and loop.pump_owner.loop.pumps

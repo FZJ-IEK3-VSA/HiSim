@@ -1986,6 +1986,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         self.diverter_valve = DiverterValve(
             dhw_set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
             hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
+            with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
         )
         self.hot_water_priority_limit = self.config.hot_water_priority_limit()
         # the supply temperature a hot-water charge aims at: the warm-water aim plus the hysteresis
@@ -2668,7 +2669,6 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
                 )
             return control_signal, supply_temperature_set_in_celsius - buffer_start_temperature_in_celsius
         if mode == HeatingMode.DOMESTIC_HOT_WATER:
-            assert self.config.with_domestic_hot_water_preparation is not None
             assert tank_start_temperature_in_celsius is not None
             control_signal = 1.0
             if self.config.is_modulating is True:

@@ -32,7 +32,7 @@ from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister, QuotedPurchase
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister, QuotedPurchase, StageStart
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
@@ -203,8 +203,7 @@ class TestResolveSubject:
             subsidy_context=inputs.subsidy_context,
             stage_purchases=stage_purchases_of(inputs.cost_facts, perspective.installation_context, None),
             quoted_purchases=(),
-            booked_price_levels={"HeatPump": 1.1},
-            replacement_year=0,
+            stage_start=StageStart(3, {"HeatPump": 1.1}),
             book_anyway_credit=True,
         )
         build = TimelineBuildResult.empty(params.observation_period_in_years)

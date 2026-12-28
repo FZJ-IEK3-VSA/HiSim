@@ -291,8 +291,8 @@ class FluidLoopPortSet(FluidLoopEnd):
     """One component's channels of one fluid loop, keyed by the quantity each carries.
 
     The build groups a component's tagged channels by the :class:`~hisim.energy_port.FluidLoop` their tags name
-    (:meth:`group`); one group is a port set, with one channel of each of the four quantities (D1 of
-    ``roadmap/fluid_loops_spec.md``). For example, a buffer's ``generator`` set holds its inputs
+    (:meth:`group`); one group is a port set, with one channel of each of the fluid's four quantities (D1 of
+    ``roadmap/fluid_loops_spec.md``) and, where the member tags it, the output with the heat it books. For example, a buffer's ``generator`` set holds its inputs
     ``WaterMassFlowRateFromHeatGenerator`` (``FLOW_IN``) and ``WaterTemperatureFromHeatGenerator``
     (``TEMPERATURE_IN``) and its outputs ``WaterMassFlowRateToHeatGenerator`` (``FLOW_OUT``) and
     ``WaterTemperatureToHeatGenerator`` (``TEMPERATURE_OUT``).
@@ -339,7 +339,7 @@ class FluidLoopPortSet(FluidLoopEnd):
 
     @staticmethod
     def half_tagged(component_name: str, channels: Sequence[Union[ComponentInput, ComponentOutput]]) -> List[str]:
-        """Return one sentence for every loop a component tags by half, without all four quantities; empty when there is none.
+        """Return one sentence for every loop a component tags by half, without all four of the fluid's quantities; empty when there is none.
 
         Rule 0 of §3.3 of ``roadmap/fluid_loops_spec.md``: a member of a loop has a flow in, a flow out, a temperature
         in and a temperature out. For example, a tank that tags its flow in and both temperatures of its loop
@@ -357,7 +357,7 @@ class FluidLoopPortSet(FluidLoopEnd):
         """
         sentences: List[str] = []
         for loop, by_quantity in FluidLoopPortSet.tagged_channels(channels).items():
-            missing = [quantity.value for quantity in LoopQuantity if quantity not in by_quantity]
+            missing = [quantity.value for quantity in LoopQuantity if quantity not in by_quantity and quantity is not LoopQuantity.BOOKED_HEAT]
             if missing:
                 tagged = ", ".join(f"{channel.field_name} ({quantity.value})" for quantity, channel in by_quantity.items())
                 sentences.append(
@@ -434,7 +434,12 @@ class SingleTimeStepValues:
         return self.values[component_input.source_output.global_index]
 
     def get_output_value(self, output: ComponentOutput) -> float:
-        """Return what an output holds: the value of the previous pass until its component sets it in this pass."""
+        """Return what one of the component's own outputs holds: the previous pass's value until it is set in this pass.
+
+        In the first pass of a step that is the value the step before ended with. A component reads only its own outputs
+        here; another component's value reaches it through an input. The read does not count for
+        :attr:`ComponentOutput.is_read`, so an output read here has to be set in every pass.
+        """
         return self.values[output.global_index]
 
     def set_output_value(self, output: ComponentOutput, value: float) -> None:
@@ -1002,6 +1007,19 @@ class Component:
 
         Returns:
             The measured flows for one carrier, or None if this component is not a meter.
+        """
+        return None
+
+    def get_weather_years(self) -> Optional[Tuple[int, ...]]:
+        """Return the calendar years of the weather data this component gives the run, or None if it gives none.
+
+        Only a weather source overrides this. For example, a weather that read a file of 2019 answers ``(2019,)``, also
+        in a run of the calendar year 2026. The lifecycle costs record the year, so that stages simulated with
+        different weather are not compared.
+
+        Returns:
+            The years in ascending order; ``()`` for weather without a known calendar year, such as a test reference
+            year; None for a component that is no weather source.
         """
         return None
 

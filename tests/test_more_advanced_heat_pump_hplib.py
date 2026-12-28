@@ -17,8 +17,9 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibState,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.config import ComponentID, SizingContext
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.emitter import EnergySystemEmitter
@@ -445,7 +446,7 @@ def test_a_machine_asked_to_stop_runs_on_until_the_default_minimum_running_time_
     minimum_running_time_in_seconds = config.minimum_running_time_in_seconds
     minimum_idle_time_in_seconds = config.minimum_idle_time_in_seconds
     assert minimum_running_time_in_seconds == 600 and minimum_idle_time_in_seconds == 600
-    track = OperatingTrack(HeatPumpMode.from_signal(mode_before), seconds_in_mode)
+    track = OperatingTrack(HeatPumpMode(mode_before), seconds_in_mode)
     mode = track.apply_minimum_times(
         requested_mode=HeatPumpMode.OFF,
         minimum_running_time_in_seconds=minimum_running_time_in_seconds,
@@ -481,9 +482,9 @@ def test_a_machine_asked_to_start_rests_until_the_default_minimum_idle_time_of_6
     minimum_running_time_in_seconds = config.minimum_running_time_in_seconds
     minimum_idle_time_in_seconds = config.minimum_idle_time_in_seconds
     assert minimum_running_time_in_seconds == 600 and minimum_idle_time_in_seconds == 600
-    track = OperatingTrack.idle(seconds_off)
+    track = OperatingTrack(HeatPumpMode.OFF, seconds_off)
     mode = track.apply_minimum_times(
-        requested_mode=HeatPumpMode.from_signal(requested_mode),
+        requested_mode=HeatPumpMode(requested_mode),
         minimum_running_time_in_seconds=minimum_running_time_in_seconds,
         minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
     )

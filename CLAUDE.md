@@ -133,16 +133,22 @@ What HiSim does with the LoadProfileGenerator that is not a component: the job d
 (`calcspec.py`, `LpgCalcSpec`), the sources of result files (`sources.py`: the shipped profile and the local pylpg;
 `service.py`: the backend's pylpg service, chosen with `SimulationParameters.lpg_source: PYLPG_SERVICE`, its key read
 from `RENOVISOR_LPG_KEY` and never logged, no fallback to a local calculation),
-the store that answers a batch of calcspecs from the cache or the source and counts what it newly computed in
-`<cache>/lpg/newly_computed/<pid>.jsonl` (`store.py`; key = calcspec + code fingerprint of `result_files.py` and
+the store that has the source compute the households the disk cache lacks, reads and writes their entries and counts
+them in `<cache>/lpg/newly_computed/<pid>.jsonl` (`store.py`; key = calcspec + code fingerprint of `result_files.py` and
 `household_result.py`, the entry's layout: the minute series, one record per car and one per run of a flexible
-appliance, no guid; processes sharing a cache compute a household once, serialised by the lock files in
-`<cache>/lpg/locks/`), the working directories and binaries of a local run (`workspace.py`), the
+appliance, no guid), the working directories and binaries of a local run (`workspace.py`), the
 conversion of the LPG's wall-clock minutes to standard time (`local_time.py`) and to run
 series (`run_series.py`). It imports no component, simulator or
 RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the preparation phase runs it before any
 component exists. The household component, `hisim/components/lpg_household.py`, uses it
 through its preparation steps.
+
+### Preparation phase and its disk cache (`hisim/preparation/`)
+The fixed input series of a run (households, weather, PV, solar gains, car driving) are prepared before sizing by the
+`PreparationStep`s the configuration classes declare. `PreparedDiskCache` (`disk_cache.py`) is the one place that looks
+their cache entries up, locks a missing one (`<cache>/locks/<kind>_<digest>.lock`, so processes sharing a cache compute
+an entry once), has the step's producer compute it and saves it. A step states only its producer and `read_entry` /
+`write_entry`; no producer touches the cache itself.
 
 ### Preparation phase (`hisim/preparation/`)
 Prepares a calculation's fixed input series before sizing (`roadmap/preparation_phase_spec.md`). A configuration class

@@ -46,8 +46,8 @@ above all — is absent by design, so that two people running the same file are 
 `PLOT_SANKEY` draws the matplotlib overall energy Sankey (`energy_sankeys/overall.{png,pdf,svg}`
 and `overall.layout.json`, with metrics, plausibility warnings and data panel) and automatically
 implies `EXPORT_ENERGY_BALANCE` and `WRITE_KPIS_TO_JSON`. Because its metrics and caption read
-the run's KPIs, a parameter file with `PLOT_SANKEY` must also list `COMPUTE_KPIS` (otherwise
-refused with `EF-07`).
+the run's KPIs, a parameter file with `PLOT_SANKEY` must also list `COMPUTE_KPIS`, and so must one
+with `WRITE_KPIS_TO_JSON` (otherwise refused with `EF-07`).
 
 ## Recording components call by call
 
@@ -98,7 +98,8 @@ second time under another name.
 
 Two parameter sets are the same run when their period, resolution, sorted option set, logging
 level, country and year agree — whatever their names, comments or key order. A second file saying
-what one already says is refused by `tests/test_simulation_parameters_library.py`.
+what one already says is refused by `tests/test_simulation_parameters_library.py`, here and among the JSON files of
+`energy_systems/parameters/`.
 
 So a new sample has to be a genuinely different run. That is also what makes this a library rather
 than a pile: every file in it is a distinct answer to "what should be done with a household".

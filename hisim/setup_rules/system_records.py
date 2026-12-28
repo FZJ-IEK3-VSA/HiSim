@@ -1,4 +1,4 @@
-"""The checks of the inventory that read a system: its components, its connections, its results, its run and its house."""
+"""The checks of the inventory that read a system: its components, its energy ports and fluid loops, its results and meters, its costs, its run and its house."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from hisim.setup_rules.rule_record import RuleNature, RuleRecord
 
 
 class SystemRecords:
-    """Every check of the components as added, as connected and after the run, the middle part of ``Inventory.RECORDS``."""
+    """Every check of the components, of their connections, of the results, the costs and the run, and of the house, the middle part of ``Inventory.RECORDS``."""
 
     RECORDS: ClassVar[Tuple[RuleRecord, ...]] = (
         RuleRecord(
@@ -314,9 +314,9 @@ class SystemRecords:
         ),
         RuleRecord(
             rule_id="results.component_declared", codes=("AR-10",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN, when="after the run",
-            enforcement="E (since hisim-sankey-enforcement-4f03)", checks="a component declares ports or is exempt with a reason",
+            enforcement="E", checks="a component declares ports or is exempt with a reason",
             lives="hisim/setup_rules/results.py:ComponentDeclared",
-            note="waived for demo; enforces MT-01/MT-02 in non-demo runs; found by hisim/postprocessing/energy_balance/ports.py:DeclaredPorts.collect",
+            note="waived for demo; the undeclared components are found by hisim/postprocessing/energy_balance/ports.py:DeclaredPorts.collect",
         ),
         RuleRecord(
             rule_id="results.heating_only_loop_never_cools", codes=("AR-11",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
@@ -326,22 +326,22 @@ class SystemRecords:
             note=(
                 "added after the inventory (bead hisim-false-cooling-edge-7130), the heating-only check of §3.4 and §3.5 of "
                 "roadmap/fluid_loops_spec.md; the steps are found by hisim/postprocessing/energy_balance/ports.py:"
-                "DeclaredPorts.cooling_beyond_the_noise, which books a negative heat within the noise as the loop's heat"
+                "DeclaredPorts.cooling_steps_of, which books a negative heat within the noise as the loop's heat"
             ),
         ),
         RuleRecord(
             rule_id="results.fluid_loop_mass_conserved", codes=("AR-12",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
             when="after the run", enforcement="E",
-            checks="at every member of every closed fluid loop, outgoing mass flow equals incoming mass flow within 1e-4 kg/s in every step",
+            checks="every member of a fluid loop sends on the mass flow that arrives at it, within 1e-4 kg/s in every step",
             lives="hisim/setup_rules/results.py:FluidLoopMassConserved",
-            note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7); raises FluidLoopConservationError(EnergyBalanceError)",
+            note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7); raises FluidLoopConservationError, a kind of EnergyBalanceError",
         ),
         RuleRecord(
             rule_id="results.fluid_loop_energy_conserved", codes=("AR-13",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
             when="after the run", enforcement="L",
-            checks="at every member of every closed fluid loop naming a booked_heat_output, booked thermal power equals m c dT within max(1 W, 0.1 %) in every step",
+            checks="the heat a member of a fluid loop tags as booked is the heat its fluid carries, within max(1 W, 0.1 %) in every step",
             lives="hisim/setup_rules/results.py:FluidLoopEnergyConserved",
-            note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7), switched off (ENFORCED=False) until bead hisim-fluid-loop-energy-check-on-lpv9",
+            note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7); only logs until bead hisim-fluid-loop-energy-check-on-lpv9",
         ),
         RuleRecord(
             rule_id="costs.lifecycle_engine", nature=RuleNature.LAW, when="post-processing", enforcement="E / L",
@@ -496,7 +496,7 @@ class SystemRecords:
         ),
         RuleRecord(
             rule_id="house.loop_carriers", nature=RuleNature.COMPONENT, when="declaration", enforcement="E",
-            checks="the loop carriers: SPACE_HEATING_HEAT, DOMESTIC_HOT_WATER_HEAT, AMBIENT_HEAT", lives="hisim/energy_port.py:FluidLoop.LOOP_CARRIERS",
+            checks="the loop carriers: SPACE_HEATING_HEAT, DOMESTIC_HOT_WATER_HEAT, AMBIENT_HEAT", lives="hisim/contracts/energy_ports.py:FluidLoop.LOOP_CARRIERS",
             note="a process-heat loop needs a carrier",
         ),
     )

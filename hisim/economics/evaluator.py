@@ -27,13 +27,7 @@ from hisim.economics.calculators.annualization import annual_energy_sold, annual
 from hisim.economics.calculators.co2 import accumulate_embodied_co2, accumulate_operational_emissions, build_co2_damage_entries, finalize_total_co2
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, installation_verdict, resolve_device, resolve_replaced_asset
 from hisim.economics.calculators.energy import build_energy_flows
-from hisim.economics.calculators.escalation import (
-    EscalationRecords,
-    escalation_factor,
-    resolve_carrier_escalation_rate,
-    resolve_feed_in_escalation_rate,
-    resolve_investment_escalation_rate,
-)
+from hisim.economics.calculators.escalation import EscalationRecords, resolve_carrier_escalation_rate, resolve_feed_in_escalation_rate, resolve_investment_escalation_rate
 from hisim.economics.calculators.financing_application import LoanTermRecords, build_financing_flows, compute_year0_net_investment
 from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.calculators.investment import build_investment_schedule
@@ -624,7 +618,8 @@ class EconomicEvaluator:
                 year-0 INVESTMENT entry each, included in the levy basis and before financing. Empty except for a
                 staged plan.
             stage_start: The year a staged plan starts this stage in, and the price levels it books the stage's year-0
-                purchases at. Subsidies and the levy basis are valued at those levels. The default is year 0.
+                purchases at. Subsidies and the cost a rent increase is computed from are valued at those levels, the
+                replacement it deducts as `resolve_replaced_asset` says. The default is year 0.
             earlier_grants: The grants earlier stages of a staged plan received or left open; what the dwelling gets only
                 once is not awarded again.
 
@@ -779,6 +774,7 @@ class EconomicEvaluator:
                     price_basis_year=price_basis_year,
                     ledger=ledger,
                     ageing_reference_year=ageing_reference_year,
+                    stage_start=stage_start,
                 )
                 sunk_cost = sunk_cost + replaced_outcome.sunk_cost
                 sunk_cost_ids[subject] = list(ProvenanceLedger.union_of_ids([sunk_cost_ids.get(subject, ()), replaced_outcome.sunk_cost_provenance_ids]))
@@ -786,9 +782,11 @@ class EconomicEvaluator:
                     levy_subject.avoided_maintenance_provenance_ids += replaced_outcome.credit_entry.provenance_ids
                     if self.book_anyway_credit:
                         timeline.add(replaced_outcome.credit_entry)
-                    like_for_like = replaced_outcome.credit_basis_kind == AnywayBasisKinds.LIKE_FOR_LIKE
-                    replaced_rate = self.investment_escalation_rate(costing.replaced_asset.asset_class)
-                    credit_factor = level.add_credit(subject, like_for_like=like_for_like, replaced_rate=replaced_rate)
+                    credit_factor = level.add_credit(
+                        subject,
+                        like_for_like=replaced_outcome.credit_basis_kind == AnywayBasisKinds.LIKE_FOR_LIKE,
+                        replaced_rate=self.investment_escalation_rate(costing.replaced_asset.asset_class),
+                    )
                     if level.shifts:
                         replaced_outcome = replace(
                             replaced_outcome,
@@ -806,11 +804,6 @@ class EconomicEvaluator:
                     # The levy basis keeps the credit whether or not the evaluation books it: the
                     # avoided maintenance share is a deduction of the law (§6.4), not a plan flow.
                     levy_credit = replaced_outcome.credit_amount
-                    # Dated from the stage's start: a share of the measure is at the measure's price level there, the
-                    # old asset's own replacement at that of its class, also beside a quoted measure.
-                    credit_level = escalation_factor(replaced_rate, stage_start.from_year) if like_for_like else booked
-                    if credit_level != 1.0:
-                        levy_credit = levy_credit.scale(credit_level)
                     anyway_credit_total = anyway_credit_total + levy_credit
                     levy_subject.avoided_maintenance_in_euro = (
                         levy_subject.avoided_maintenance_in_euro + levy_credit

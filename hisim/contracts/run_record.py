@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Mapping, Optional, Tuple
 import pandas as pd
 
 from hisim import loadtypes as lt
-from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoopChannel, FluidLoopEnd, FluidLoopPortSetRecord, MeteredExchange, StatisticTag
+from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoopChannel, FluidLoopEnd, FluidLoopError, FluidLoopPortSetRecord, MeteredExchange, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import FigureFormat, SimulationParameters
@@ -89,7 +89,12 @@ class ComponentInputRecord:
 
 @dataclass(frozen=True)
 class ComponentRunRecord:
-    """Frozen plain-data snapshot of one component's metadata, ports, wiring, and KPIs after a run."""
+    """Frozen plain-data snapshot of one component's metadata, ports, wiring, and KPIs after a run.
+
+    ``port_sets`` are all fluid loops the component declares, ``balance_port_sets`` those of them it books in the energy
+    balance. They are the same unless a component keeps a loop out of the balance: the rules about the fluid read the
+    first, the balance the second.
+    """
 
     component_name: str
     component_id: ComponentID
@@ -103,15 +108,26 @@ class ComponentRunRecord:
     balance_port_sets: Tuple[FluidLoopPortSetRecord, ...] = ()
     kpi_entries: Optional[Tuple[KpiEntry, ...]] = None
 
+    def __post_init__(self) -> None:
+        """Refuse a record that books a fluid loop the component does not declare.
+
+        Raises:
+            FluidLoopError: Naming the first such loop: the rules that read ``port_sets`` would never see it.
+        """
+        for port_set in self.balance_port_sets:
+            if port_set not in self.port_sets:
+                raise FluidLoopError(f"The energy balance books the fluid loop {port_set.label}, which {self.component_name} does not declare.")
+
     @staticmethod
     def port_sets_of(component: Any) -> Tuple[FluidLoopEnd, ...]:
         """Return every fluid-loop port set a component declares, also those the energy balance does not book.
 
         The build reads them from the live component, the evaluation after the run from its record. For example, a
-        buffer between a boiler and a distribution system has two, ``generator`` and ``distribution``.
+        boiler has two, ``space_heating`` and ``dhw``, also in a house whose hot water another device heats.
 
         Args:
-            component: The record of a component, or the component itself, whose ``port_sets`` is a method.
+            component: The record of a component, or the component itself, whose ``port_sets`` is a method. A stand-in
+                for a component needs that method too: one without it has not said whether it has a loop.
 
         Returns:
             The port sets.

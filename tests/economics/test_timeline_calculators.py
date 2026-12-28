@@ -10,7 +10,6 @@ from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.escalation import EscalationRecords
-from hisim.economics.calculators.subsidy_application import stage_purchases_of
 from hisim.economics.calculators.timeline_calculators import (
     Co2DamageCalculator,
     EnergyCalculator,
@@ -200,8 +199,6 @@ class TestResolveSubject:
             billing=[],
             tariff_contracts={},
             simulated_period_fraction=1.0,
-            subsidy_context=inputs.subsidy_context,
-            stage_purchases=stage_purchases_of(inputs.cost_facts, perspective.installation_context, None),
             quoted_purchases=(),
             stage_start=StageStart(3, {"HeatPump": 1.1}),
             book_anyway_credit=True,
@@ -210,8 +207,8 @@ class TestResolveSubject:
 
         heat_pump, windows = (resolve_subject(index, facts, context, build) for index, facts in enumerate(inputs.cost_facts))
 
-        assert (heat_pump.subject_index, heat_pump.booked_price_level, heat_pump.is_booked_later) == (0, 1.1, True)
-        assert (windows.subject_index, windows.booked_price_level, windows.is_booked_later) == (1, 1.0, False)
+        assert (heat_pump.subject_index, heat_pump.booked_price_level) == (0, 1.1)
+        assert (windows.subject_index, windows.booked_price_level) == (1, 1.0)
         # The heat pump lives 18 years, so a horizon of 25 years buys it once more.
         assert [entry.year for entry in heat_pump.schedule.replacement_entries] == [18]
         assert context.level.purchase("HeatPump") == pytest.approx((1.0 + heat_pump.asset_rate.rate) ** 3)

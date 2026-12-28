@@ -72,7 +72,7 @@ tests:
       # about 19.1 kW at 110 kW DC); placed on the output of where the inverter stands, the other 0
   monotone:
     - {parameter: power_in_watt, kpi: PV production, direction: increasing}
-      # more peak power, more yield on the same weather; PV production is a derived KPI (no member, spec §9.4)
+      # more peak power, more yield on the same weather; without a member it is the total of the building (spec §9.4)
   expect:
     - {kpi: PV production, min: 3, max: 7}
       # about 3.8 kWh at the defaults (the whole roof of the test building) on a January day, with a system loss of 14 %

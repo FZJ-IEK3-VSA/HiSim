@@ -582,22 +582,32 @@ whole-household figure is dropped. The rule (`hisim/economics/calculators/heat_c
    residual value, subsidies and the anyway credit). Over a staged plan, heat subjects are the union across
    every stage starting within the horizon, and each cash flow counts with the shares of the stage that booked
    it: a purchase, its subsidies and its residual value with those of the stage that bought, a year's
-   maintenance and energy bills with those of the stage running in that year.
+   maintenance and energy bills with those of the stage running in that year. A component the booking stage no
+   longer simulates (a boiler it removes) counts with the shares of the last stage before it that did; a later
+   stage never decides. An enlargement takes the share of the device it enlarges.
 2. **Multi-output devices split by useful output (D3, 2026-11-25).** For a device with a second useful output
-   beside heat — a CHP producing electricity or a reversible heat pump / air conditioner providing cooling —
+   beside heat — a CHP producing electricity or a reversible heat pump / air conditioner providing cooling,
+   which is the heat it takes up (its `CONSUMPTION COOLING` ports) as far as that heat came out of the rooms —
    each step `t` gets the useful-output heat share `s_t = H_t / (H_t + O_t)` (with standby steps where
    `H_t + O_t = 0` using the stage share `H / (H + O)`, and an idle device with zero total useful output
    counting at 1.0). Its fuel and electricity consumption of step `t` enter the carrier heat share weighted by
    `s_t` (persisted per port in `economic_inputs.json`), and its own cash flows count by the stage share
-   `H / (H + O)`.
+   `H / (H + O)`. Heat a heat pump draws back out of the buffer to defrost is no cooling: a component that is
+   itself a heat subject passes on only what it took out of the rooms. **A device that did not run**: it counts at
+   1.0, except when it can cool (it declares a cooling port) and another component that makes the same heat is
+   there and either cannot cool or gave some out. Then it counts at 0: an unused air conditioner does not raise a
+   gas boiler's cost of heat, and a boiler idle in a simulated summer week still counts.
 3. **Priced carriers count by their port-derived heat share.** For each priced carrier `c`
-   (`EnergyPort.METERED_CARRIERS`), each component's net consumption is `consumption - production`, counting
-   only consumers (`net > 0`, so PV, CHPs and fuel cells are producers, a home battery counts its losses, and
-   an EV battery counts its charge). The carrier heat share of stage `k` is
+   (`EnergyPort.METERED_CARRIERS`), each component's net consumption is `consumption - production`, of which a
+   multi-output device contributes the part that `s_t` gives of what it took. Only consumers count (`net > 0`, so
+   PV, CHPs and fuel cells are producers, a home battery counts its losses, and an EV battery counts its charge).
+   The carrier heat share of stage `k` is
    `heat_consumers_kwh / total_consumers_kwh`, applied in every year stage `k` is active to the carrier's
    working, standing, capacity and CO2-price charges. LPG is burned at a port that declares natural gas and
-   takes that port's share. Fuels consumed only by devices whose one useful output is heat (gas, oil, pellets,
-   wood chips, district heat) therefore get share 1.0; carriers no heat subject consumes get share 0.0.
+   takes that port's share. When nobody took a carrier in the simulated period, its standing charge has the
+   share of the components that declare to take it, if they agree on one (an idle gas boiler: 1.0). Fuels
+   consumed only by devices whose one useful output is heat (gas, oil, pellets, wood chips, district heat)
+   therefore get share 1.0; carriers no heat subject consumes get share 0.0.
 4. **Shared electricity, standing charge, PV and battery (Option B, owner decision 2026-12-26).** Net
    electricity purchase costs (after PV self-consumption) and the electricity standing charge (as well as
    capacity and CO2-price charges on grid import) are allocated proportionally by
@@ -612,7 +622,10 @@ whole-household figure is dropped. The rule (`hisim/economics/calculators/heat_c
 6. **Completeness and withholding.** If a priced-carrier meter disagrees with the
    declared ports (an undeclared consumer or producer moved energy), the heat shares cannot be known: the
    bridge records an `UnresolvedSubject` for the meter and the cost run fails, and so does an evaluation of
-   stored inputs. LCOH is `None` when the inputs hold no port record, nothing in the house makes heat, or the
+   stored inputs. The evaluation also fails with a `CostDataError` when a carrier is billed that nobody took and
+   that no component, or components of different shares, declare to take, and when a stored record does not state
+   what a multi-output device took for its heat (a file written before it was recorded, or by hand). LCOH is
+   `None` when the inputs hold no port record, nothing in the house makes heat, or the
    annual heat is zero. In `economics_result.json` (schema version 15), an unpriced subject withholds LCOH
    only when it is a heat subject; unpriced envelope or PV measures leave LCOH stated.
 

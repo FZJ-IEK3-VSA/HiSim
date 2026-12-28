@@ -272,7 +272,7 @@ class GroundTruth:
     )
     #: The outputs behind the charts of the whole system.
     OVERVIEW_OUTPUTS: ClassVar[Tuple[str, ...]] = (
-        Building.TemperatureIndoorAir, Building.SetHeatingTemperatureOfStepInCelsius, RoomThermostat.SetHeatingTemperatureInCelsius,
+        Building.TemperatureIndoorAir, Building.TemperatureInternalSurface, Building.SetHeatingTemperatureOfStepInCelsius, RoomThermostat.SetHeatingTemperatureInCelsius,
         Weather.TemperatureOutside, HeatingCurveController.HeatingSeason,
         MoreAdvancedHeatPumpHPLib.COP, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerTotal,
         MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW,
@@ -280,7 +280,7 @@ class GroundTruth:
         MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt, MoreAdvancedHeatPumpHPLib.DefrostTimeInSeconds,
         *ThermalGeneratorSeries.SPACE_HEATING_OUTPUTS, *ThermalGeneratorSeries.HOT_WATER_OUTPUTS,
         *ThermalGeneratorSeries.UNDIVIDED_OUTPUTS, *ThermalGeneratorSeries.SIMPLE_HEAT_PUMP_OUTPUTS,
-        HeatDistribution.EffectiveSupplyTemperatureInCelsius, HeatDistribution.WaterTemperatureOutput,
+        HeatDistribution.EffectiveSupplyTemperatureInCelsius, HeatDistribution.WaterTemperatureOutput, HeatDistribution.HeatDrawnForCoolingInWatt,
         SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius, SimpleDHWStorage.ThermalEnergyUnmetDHWInWattHour, Battery.StateOfCharge,
         ElectricityMeter.ElectricityFromGridInWatt, ElectricityMeter.ElectricityToGridInWatt, LpgHousehold.WaterConsumption,
     )

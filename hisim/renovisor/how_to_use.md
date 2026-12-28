@@ -1026,7 +1026,8 @@ one is stated, and clamped to the earliest year the country's device data covers
 says `"price_basis_year": "plan_start_year"`.
 The plan's year 0 is `plan_start_year`, else the price basis year: the house's own equipment is aged
 at it, and what a stage buys counts as installed in year 0 + the stage's `from_year`. What a stage
-replaces has the age it has in the year it is replaced, counted from its last renewal.
+replaces has the age it has in the year it is replaced, counted from its last renewal or, if the plan
+never renewed it, from its installation year.
 
 A stage is paid for in its `from_year` and saves energy from the year after, for every `from_year`: a
 stage of year 0 saves from year 1, one of year 4 from year 5. Until then the energy bill, the running

@@ -52,9 +52,8 @@ def test_production_without_consumption_computes_injection_and_self_consumption(
     """Catches a zero-consumption energy balance crashing self-consumption and grid-injection KPIs (T: #641).
 
     A system can produce without consuming anything the meters see — a bare generation chain
-    feeding a converter, like the electrolyzer setup. The computation must finish and write
-    grid injection, self-consumption, and self-consumption rate without emitting the retired
-    ``Self-sufficiency rate of electricity`` KPI.
+    feeding a converter, like the electrolyzer setup. 1 kW over two minutes is then all injected
+    and nothing of it self-consumed.
     """
     preparation = _bare_preparation("BUI1")
     frame = pd.DataFrame(
@@ -68,16 +67,15 @@ def test_production_without_consumption_computes_injection_and_self_consumption(
 
     preparation.compute_self_consumption_and_injection(
         result_dataframe=frame,
-        electricity_production_in_kilowatt_hour=0.5,
+        electricity_production_in_kilowatt_hour=1 / 30,
         building_objects_in_district="BUI1",
         kpi_tag=KpiTagEnumClass.GENERAL,
     )
 
     collected = preparation.kpi_collection_dict_unsorted["BUI1"]
-    assert "Self-sufficiency rate of electricity" not in collected
-    assert "Grid injection of electricity" in collected
-    assert "Self-consumption of electricity" in collected
-    assert "Self-consumption rate of electricity" in collected
+    assert collected["Grid injection of electricity"]["value"] == pytest.approx(1 / 30, abs=1e-12)
+    assert collected["Self-consumption of electricity"]["value"] == 0.0
+    assert collected["Self-consumption rate of electricity"]["value"] == 0.0
 
 
 @pytest.mark.base
@@ -158,11 +156,38 @@ def test_an_undefined_relative_grid_demand_gives_an_undefined_self_sufficiency()
 
 
 @pytest.mark.base
+def test_a_self_sufficiency_over_100_percent_is_refused() -> None:
+    """Catches a negative grid import, here -1 % of the consumption, published as a self-sufficiency of 101 %."""
+    with pytest.raises(ValueError, match="self-sufficiency rate should not be over 100 %"):
+        _bare_preparation("BUI1").compute_self_sufficiency_according_to_solar_htw_berlin(
+            relative_electricity_demand_in_percent=-1.0, building_objects_in_district="BUI1", kpi_tag=KpiTagEnumClass.GENERAL
+        )
+
+
+@pytest.mark.base
+def test_the_electricity_meters_are_found_by_their_tag_and_added_up() -> None:
+    """Catches a meter with a name of its own being overlooked, one of two meters dropped, and a gas meter read as one."""
+    preparation = _bare_preparation("BUI1")
+    electricity, gas = KpiTagEnumClass.ELECTRICITY_METER, KpiTagEnumClass.GAS_METER
+    assert preparation.get_electricity_to_and_from_grid_from_electricity_meter("BUI1") == (None, None)
+
+    preparation.kpi_collection_dict_unsorted["BUI1"] = _keyed(
+        [
+            _component_entry("Total energy from grid", 40.0, "meter", unit="kWh", tag=electricity),
+            _component_entry("Total energy to grid", 5.0, "meter", unit="kWh", tag=electricity),
+            _component_entry("Total energy from grid", 2.0, "ElectricityMeter", unit="kWh", tag=electricity),
+            _component_entry("Total energy from grid", 900.0, "GasMeter", unit="kWh", tag=gas),
+        ]
+    )
+    assert preparation.get_electricity_to_and_from_grid_from_electricity_meter("BUI1") == (42.0, 5.0)
+
+
+@pytest.mark.base
 def test_the_total_energy_self_sufficiency_of_no_consumption_is_undefined() -> None:
     """Catches a total-energy self-sufficiency of a system without any consumption reported as a number.
 
-    Both ways the figure is undefined return ``None``: an electricity rate that is itself undefined, and a total
-    consumption of zero across electricity, gas and other fuels, which would otherwise be a ZeroDivisionError.
+    Both ways the figure is undefined return ``None``: electricity is consumed and its rate is undefined, or the total
+    consumption is zero across electricity, gas and other fuels, which would otherwise be a ZeroDivisionError.
     """
     preparation = _bare_preparation("BUI1")
 
@@ -183,6 +208,19 @@ def test_the_total_energy_self_sufficiency_of_no_consumption_is_undefined() -> N
 
     assert undefined_electricity_rate is None
     assert no_consumption is None
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("electricity_consumption_in_kwh", [0.0, -1e-12])
+def test_a_house_without_electricity_consumption_keeps_the_self_sufficiency_of_its_gas(electricity_consumption_in_kwh: float) -> None:
+    """Catches the electricity rate, undefined at 0 kWh or a rounding residue below it, taking the known 50 % of the gas with it."""
+    assert _bare_preparation("BUI1").get_total_energy_self_sufficiency(
+        self_sufficency_rate_for_electricity_in_percent=None,
+        total_electricity_consumption_in_kwh=electricity_consumption_in_kwh,
+        gas_demand_from_grid_in_kwh=50.0,
+        total_gas_consumption_in_kwh=100.0,
+        other_fuel_consumption_in_kwh=0.0,
+    ) == pytest.approx(50.0)
 
 
 def _source(component_name: str) -> KpiSource:

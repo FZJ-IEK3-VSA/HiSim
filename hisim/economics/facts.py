@@ -1,9 +1,9 @@
-"""Economics-internal billing, quoted-purchase, and brownfield asset register models.
+"""Economics-internal cost-subject, billing, quoted-purchase, and brownfield asset register models.
 
 Component-facing cost-fact contracts (:class:`~hisim.contracts.cost_facts.CostRelevance`,
 :class:`~hisim.contracts.cost_facts.ComponentCostFacts` and their helper functions) live in
-:mod:`hisim.contracts.cost_facts`. This module keeps the economics-internal input records: :class:`QuotedPurchase`,
-:class:`StageStart`, :class:`BillingDeterminants`, :class:`InstallationYearOrigin`, :class:`ExistingAsset`, and
+:mod:`hisim.contracts.cost_facts`. This module keeps the economics-internal input records: :class:`SubjectCostFacts`,
+:class:`QuotedPurchase`, :class:`StageStart`, :class:`BillingDeterminants`, :class:`InstallationYearOrigin`, :class:`ExistingAsset`, and
 :class:`ExistingAssetRegister`.
 """
 
@@ -17,10 +17,24 @@ from typing import Dict, List, Mapping, Optional
 
 from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.cost_errors import CostDataError
-from hisim.contracts.cost_facts import coerce_uncertain
+from hisim.contracts.cost_facts import ComponentCostFacts, coerce_uncertain
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
+
+
+@dataclass
+class SubjectCostFacts:
+    """A component's cost facts together with its timeline subject name.
+
+    The subject is the key every cash flow, pivot and export row of this component is filed under: the HiSim component
+    name assigned by `bridge.py`, or a free name for subjects that are not simulation components, such as envelope
+    measures. Keeping the name here leaves `ComponentCostFacts` without an identity, so the same facts can come from a
+    component, a system setup or `economic_inputs.json`.
+    """
+
+    subject: str
+    facts: ComponentCostFacts
 
 
 @dataclass(frozen=True)

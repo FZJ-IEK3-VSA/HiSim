@@ -12,6 +12,9 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 import pandas as pd
 
 from hisim.components.building import Building
+from hisim.economics.exports import ExportFileNames
+from hisim.economics.results import EvaluationMatrix
+from hisim.economics.serialization import read_results
 from hisim.loadtypes import EnergyBalanceCarrier
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
@@ -133,6 +136,13 @@ class RunData:
             for address, entry in self.kpis.entries(name=name, tag=tag)
             if entry["value"] is not None
         }
+
+    @cached_property
+    def costs(self) -> Optional[EvaluationMatrix]:
+        """The lifecycle costs of the run by perspective; None when it wrote none, or when the file of their cash flows is missing."""
+        if not (self.results_dir / ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME).is_file():
+            return None
+        return read_results(str(self.results_dir))
 
     @cached_property
     def columns(self) -> Mapping[Tuple[str, str], str]:

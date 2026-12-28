@@ -6,9 +6,7 @@ judge it before anything else of the post-processing runs (``hisim/setup_rules/r
 declared port is NaN or infinite, when a component's balance does not close, when the two sides of a transfer
 disagree beyond the tolerance, when only one of two declared components books a transfer between them, when a fluid
 loop breaks the rules of :mod:`hisim.contracts.energy_ports` (two components declaring an end on one flow, an end without its
-match, a loop pumping water the balance cannot see; :attr:`~.ports.DeclaredPorts.loop_breaches`), when the supplier
-of a loop that may not cool removes heat from its water beyond the noise
-(:attr:`~.ports.DeclaredPorts.cooling_on_heating_only_loops`), or, in a run
+match, a loop pumping water the balance cannot see; :attr:`~.ports.DeclaredPorts.loop_breaches`), or, in a run
 without undeclared components, when a meter publishes other than it reads or a metered port passes no meter
 (:mod:`.meters`); the violation names every one of them. Every run but a demo's also fails on an undeclared component
 (``AR-10``) and on an unlinked port (``AR-09``).

@@ -453,17 +453,6 @@ class DeclaredPorts:
         stamp = self.index[step]
         return str(stamp.isoformat()) if hasattr(stamp, "isoformat") else str(stamp)
 
-    @staticmethod
-    def exchanges_of(component: Any) -> Tuple[MeteredExchange, ...]:
-        """What ``component`` declares it meters (:meth:`hisim.component.Component.metered_exchanges`); empty when not.
-
-        A stand-in without the method, as the tests build them, meters nothing.
-        """
-        if isinstance(component, ComponentRunRecord):
-            return component.metered_exchanges
-        declare = getattr(component, "metered_exchanges", None)
-        return tuple(declare()) if callable(declare) else ()
-
     @classmethod
     def collect(
         cls, results: pd.DataFrame, all_outputs: Sequence[Any], components: Sequence[Any], seconds_per_timestep: float
@@ -637,7 +626,7 @@ class DeclaredPorts:
         metered_carriers = {
             component.component_name: frozenset(exchange.carrier for exchange in exchanges)
             for component in components
-            if (exchanges := DeclaredPorts.exchanges_of(component))
+            if (exchanges := MeteredExchange.declared_by(component))
         }
         exempt = {
             component.component_name: reason
@@ -900,7 +889,7 @@ class DeclaredPorts:
         readings: List[MeterReading] = []
         faults: List[ReadingFault] = []
         for component in components:
-            for exchange in DeclaredPorts.exchanges_of(component):
+            for exchange in MeteredExchange.declared_by(component):
                 missing = [
                     field_name
                     for field_name in (exchange.import_output, exchange.export_output)

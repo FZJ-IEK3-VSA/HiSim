@@ -40,7 +40,7 @@ expensive) in one pass, so every published number carries a defensible band. The
 
 ```
 Components ──get_cost_facts()──▶ ComponentCostFacts   (asset class, size, overrides — NO prices)
-Meters ──get_energy_flow_facts()─▶ BillingDeterminants (kWh bought/sold, peaks, ToU bands)
+Meters ──metered_exchanges()────▶ BillingDeterminants (kWh bought/sold, peaks, ToU bands)
                                         │
    cost_database/*.json ───────────────▶│◀─────────── subsidy_catalog/*.json
    EconomicParameters ─────────────────▶│◀─────────── ExistingAssetRegister (brownfield)
@@ -343,7 +343,7 @@ composition as a treemap, gross and net of credits side by side), **Cost shapes*
 subject causes which kind of cost, credits kept apart), **Scenarios** (tornado +
 all-scenarios table, every row naming the assumption it changed with both values and every
 row whose swing is exactly zero footnoting why its axis was inert here, + robustness
-summary), **Perspectives** (whiskers + result table: NPV/EAC/monthly/system cost per kWh
+summary), **Perspectives** (whiskers + result table: NPV/EAC/monthly/levelized cost per kWh
 heat/sunk cost) as the bridge into the story chapters, and **KPIs** (§7.3, with the heat-cost
 figure written out as its own division — one per perspective that publishes it — and its
 attribution set named).
@@ -415,9 +415,9 @@ simulation).
 | Module | Contents |
 |---|---|
 | `hisim/contracts/uncertainty.py` | `UncertainValue` (min/best_estimate/max triplet) and the slot arithmetic (§3.9). Revenue bands are mirrored via `as_revenue()` so slot ordering always holds. |
-| `hisim/contracts/carriers.py`, `carriers.py` | `EnergyCarrier` enum — the pricing vocabulary at the system boundary (distinct from `LoadTypes`). |
+| `hisim/contracts/carriers.py`, `carriers.py` | `EnergyCarrier` enum — the pricing vocabulary at the system boundary (distinct from `LoadTypes`) — and `PricedCarriers`, what each carrier of the energy balance can be bought as. |
 | `parameters.py` | `EconomicParameters`: horizon, interest, escalation rates, CO2 scenario, country, data paths (§3.2). |
-| `hisim/contracts/cost_facts.py` | What components/meters declare: `ComponentCostFacts`, `EnergyFlowFacts`, `CostRelevance` (§3.3, §3.4). In the contracts, so `hisim/component.py` can import it. |
+| `hisim/contracts/cost_facts.py` | What components declare: `ComponentCostFacts`, `CostRelevance` (§3.3). In the contracts, so `hisim/component.py` can import it. |
 | `facts.py` | What the engine adds to it: `BillingDeterminants`, `QuotedPurchase`, `ExistingAsset(Register)` (§9.2). |
 | `database.py` | Loads/validates `hisim/cost_database/` (device entries, energy prices, CO2 paths, escalation defaults, source registry) and applies scenario **data overlays** (§3.5, §4.6). |
 | `hisim/contracts/provenance.py`, `provenance.py` | The provenance records and the ledger: interned `ParameterProvenance` records with the unit and evidence of each database value, `ProvenanceReport` rendering (§3.10). |
@@ -446,12 +446,12 @@ simulation).
 | `staged_register.py` | `StagedRegister`: the register a later stage of a plan is evaluated with, every entry bound to the one part (subject) that is this asset or replaces it. |
 | `staged_standing_units.py` | `StandingUnits`: the last renewal and the service life of every part in the house just before a stage, and with them the age an old part has in the year it is replaced. |
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
-| `staged_inputs.py` | The inputs of every figure of `economics_result.json` (schema 14): `value_inputs` maps a figure's JSON Pointer to the ids of the `cost_provenance.json` records it was computed from, `input_values` lists those records with their English labels, `input_sources` the sources they cite. Refuses a document with a band that has no list. Also says which stage made a loan instalment or a subsidy decision (`PlanAttribution`). |
+| `staged_inputs.py` | The inputs of every figure of `economics_result.json`: `value_inputs` maps a figure's JSON Pointer to the ids of the `cost_provenance.json` records it was computed from, `input_values` lists those records with their English labels, `input_sources` the sources they cite. Refuses a document with a band that has no list. Also says which stage made a loan instalment or a subsidy decision (`PlanAttribution`). |
 | `serialization.py` | `economic_inputs.json` round-trip — post-hoc re-pricing without re-simulation (§4.6). |
-| `adapter.py` | Compatibility adapter for components that have not yet adopted `get_cost_facts()`: maps known classes/configs to facts and meter specs. Shrinks as adoption grows. |
+| `adapter.py` | Compatibility adapter for components that have not yet adopted `get_cost_facts()`: maps known classes/configs to facts, a meter's hardware included. What a meter measured is billed from its `metered_exchanges()` in `bridge.py`. Shrinks as adoption grows. |
 | `audit.py` | `cost_audit.csv` (one row per component: origin, sources, bands, subsidies; §9.5). |
 | `exports.py` | All JSON/CSV exports and the namespaced lifecycle KPIs with `value_min`/`value_max` bands (§7.2–§7.4). |
-| `bridge.py` | The postprocessing entry point behind `COMPUTE_LIFECYCLE_COSTS`: collects facts/flows from a finished run, picks a covered price basis year, evaluates the default bundle, writes everything. Opt-in, and loud: a fleet the cost model cannot describe — an undeclared component (§9.2), a recognized one whose facts don't build, a meter missing a column it declares, a declared fact the database can't price — fails the run rather than producing a cost report with a hole in it (D7). |
+| `bridge.py` | The postprocessing entry point behind `COMPUTE_LIFECYCLE_COSTS`: collects facts/flows from a finished run, picks a covered price basis year, evaluates the default bundle, writes everything. Opt-in, and loud: a fleet the cost model cannot describe — an undeclared component (§9.2), a recognized one whose facts don't build, a meter that declares no exchange or whose run lacks an output it names, a declared fact the database can't price — fails the run rather than producing a cost report with a hole in it (D7). |
 | `validation.py` | Data-file CI: source completeness, coverage matrix, question coverage, staleness, every AI estimate equal to its batch file (§9.6). |
 | `estimate_batches.py` | The batch files of AI cost estimates (`cost_database/estimates/`): their loader, the agreement rule of the two blind estimates, and the committed values named as the ledger names them (§3.6). |
 | `estimate_rulings.py` | What a batch file may record beside two estimates: the correction of a factual error, and the owner's decision after a disagreement (§3.6). |
@@ -463,7 +463,7 @@ simulation).
 
 Related but outside this package: `hisim/components/tariff_provider.py` (the in-simulation
 price signal driven by the same `TariffContract`, §8.3), and the additive hooks on
-`hisim/component.py` (`get_cost_facts`, `get_energy_flow_facts`, `cost_relevance`).
+`hisim/component.py` (`get_cost_facts`, `metered_exchanges`, `cost_relevance`).
 
 ---
 
@@ -645,7 +645,7 @@ asset's price, size, life and age records (`sunk_cost_provenance_ids_by_subject`
 stage replaces cites its installation year and its age in the year it is replaced); the levelized cost of heat cites
 the heat it divides by (`delivered_heat_provenance_ids`: the declared `economic_context.annual_heat_demand_in_kwh`
 of its stated origin, else `simulation.useful_heat_delivered`, `SIMULATION_OUTPUT`, in kWh/a), which
-`explain levelized_cost_of_heat_in_euro_per_kwh` lists as the divisor beside the NPV's entries. Each scheme maximum
+`explain levelized_cost_of_heat_in_euro_per_kwh` lists as the divisor beside the heat costs, each with the share of its amount that counts. Each scheme maximum
 of a subsidy decision, awarded or not, carries the ids of the scheme, its answers and the purchase records its
 eligible cost counts (`SchemeMaximum.provenance_ids`, `calculators/subsidy_application.maximum_provenance_ids`; not
 serialized). A staged plan composes these by its own rule (`staged_side_figures.PlanSideFigures`): the operational
@@ -1023,8 +1023,12 @@ the repository must register `src_expert_engine_defaults`.
   `cost_relevance = CostRelevance.PRICED` on the class, implement `get_cost_facts()` (~6 lines:
   asset class, size from the config, unit, KPI tag, optional per-field overrides with an
   `override_source`), and mark the capacity config field with
-  `field(metadata={"capacity": True})` so the contract test can verify scaling. Meters additionally implement
-  `get_energy_flow_facts()`.
+  `field(metadata={"capacity": True})` so the contract test can verify scaling.
+- **New meter**: set `cost_relevance = CostRelevance.METER` and declare in `metered_exchanges()` one
+  `MeteredExchange` per carrier it counts at the system boundary: the carrier and the outputs with
+  its import and export, in any unit of power or energy. The energy balance and the bill read these
+  outputs. A meter without an exchange fails the lifecycle costs; one that counts heat inside the
+  house, as `HeatingMeter` does, declares `FREE_OF_COST` instead.
 - **New asset class**: add the `ComponentType`, then device entries for *every* shipped country
   — the coverage-matrix check fails otherwise.
 - **New country**: `devices_XX.json` + `energy_prices_XX.json` (+ escalation defaults, CO2

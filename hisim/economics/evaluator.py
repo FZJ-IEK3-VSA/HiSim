@@ -482,7 +482,8 @@ class EconomicEvaluator:
                 year-0 INVESTMENT entry each, included in the levy basis and before financing. Empty except for a
                 staged plan.
             stage_start: The year a staged plan starts this stage in, and the price levels it books the stage's year-0
-                purchases at. Subsidies and the levy basis are valued at those levels. The default is year 0.
+                purchases at. Subsidies and the cost a rent increase is computed from are valued at those levels, the
+                replacement it deducts as `resolve_replaced_asset` says. The default is year 0.
             earlier_grants: The grants earlier stages of a staged plan received or left open; what the dwelling gets only
                 once is not awarded again.
 

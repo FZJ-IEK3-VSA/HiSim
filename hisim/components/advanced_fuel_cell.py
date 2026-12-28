@@ -1,9 +1,10 @@
 """Advanced fuel cell module."""
 
 import math
-from dataclasses import dataclass
+import operator
+from dataclasses import dataclass, field, fields, replace
 from enum import Enum
-from typing import ClassVar, Dict, List, NamedTuple, Tuple
+from typing import Callable, ClassVar, Dict, List, NamedTuple, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -14,27 +15,22 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort
-from hisim.hydronics import Water
+from hisim.part_load import PartLoadRule
 from hisim.simulationparameters import SimulationParameters
-
-
-class CHPFuel(str, Enum):
-    """The fuel the machine burns; it decides the load type and the heating value of the fuel ports."""
-
-    HYDROGEN = "Hydrogen"
-    METHANE = "Methane"
+from hisim.subcomponents.pumps import FixedLiftPump
 
 
 class CHPOperatingMode(str, Enum):
     """What the machine follows.
 
     ``ELECTRICITY`` follows the electricity asked for at :attr:`CHP.ElectricityFromCHPTarget`, ``HEAT`` the share a heat
-    controller sends to :attr:`CHP.ControlSignal`, and ``BOTH`` the larger of the two.
+    controller sends to :attr:`CHP.ControlSignal`, and ``BOTH`` the larger of the two, which is the electricity asked
+    for as long as no heat controller is connected.
     """
 
-    HEAT = "heat"
-    ELECTRICITY = "electricity"
-    BOTH = "both"
+    HEAT = "HEAT"
+    ELECTRICITY = "ELECTRICITY"
+    BOTH = "BOTH"
 
 
 @dataclass_json
@@ -62,92 +58,103 @@ class CHPConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.advanced_fuel_cell.CHP"
 
+    #: How far the fuel for the electricity and the fuel for the heat may differ at one end of the power band, as a
+    #: share of the smaller one. Estimate: room for figures rounded in a datasheet; the preset's differ by 3 %.
+    LARGEST_FUEL_DIFFERENCE: ClassVar[float] = 0.1
+    #: The machine stops when it is asked for less electricity than this, in W; ``p_el_min`` cannot lie below it.
+    #: Estimate without a source: 6 % of the preset's lowest power, so little that nearly all the electricity of a start
+    #: would be more than was asked for.
+    STOPS_BELOW_ELECTRICITY_IN_WATT: ClassVar[float] = 30
+    #: The fuels the machine burns.
+    FUELS: ClassVar[Tuple[lt.LoadTypes, ...]] = (lt.LoadTypes.GREEN_HYDROGEN, lt.LoadTypes.GAS)
+    #: The limits of a power, a flow or a temperature rise, and those of an efficiency.
+    ABOVE_ZERO: ClassVar[Dict[str, float]] = {"exclusiveMinimum": 0.0}
+    EFFICIENCY: ClassVar[Dict[str, float]] = {"exclusiveMinimum": 0.0, "maximum": 1.0}
+    #: The kinds of limit a field declares, each in words and as the comparison a value has to pass.
+    LIMITS: ClassVar[Dict[str, Tuple[str, Callable[[float, float], bool]]]] = {
+        "minimum": ("at least", operator.ge),
+        "exclusiveMinimum": ("above", operator.gt),
+        "maximum": ("at most", operator.le),
+    }
+
     component_id: ComponentID
     #: Minimum time the machine stays on once it has started, in s.
-    min_operation_time_in_seconds: float = 3600.0
+    min_operation_time_in_seconds: float = field(default=3600.0, metadata={"minimum": 0.0})
     #: Minimum time the machine stays off once it has stopped, in s.
-    min_idle_time_in_seconds: float = 900.0
-    gas_type: CHPFuel = CHPFuel.HYDROGEN
+    min_idle_time_in_seconds: float = field(default=900.0, metadata={"minimum": 0.0})
+    #: The fuel, one of :attr:`FUELS`; it decides the load type and the heating value of the fuel ports.
+    gas_type: lt.LoadTypes = field(default=lt.LoadTypes.GREEN_HYDROGEN, metadata={"enum": [fuel.name for fuel in FUELS]})
     operating_mode: CHPOperatingMode = CHPOperatingMode.BOTH
     #: Lowest electrical power delivered, in W. Estimate: the preset is a generic machine and no product; 500 W is the
     #: lowest power of two fuel cells in ``hisim/inputs/chp_system/mock_up_efficiencies.xlsx``, BlueGEN15 and BlueGen
     #: BG15, whose other figures differ from the ones here.
-    p_el_min: float = 500
+    p_el_min: float = field(default=500, metadata={"minimum": STOPS_BELOW_ELECTRICITY_IN_WATT})
     #: Lowest thermal power delivered, in W: the heat of the 2,500 W of fuel that ``p_el_min`` needs, 2,500 W x 0.5.
-    p_th_min: float = 1_250
-    eff_el_min: float = 0.2  # [-]; electricity per fuel at the lowest power
-    eff_th_min: float = 0.5  # [-]; heat per fuel at the lowest power
+    p_th_min: float = field(default=1_250, metadata=ABOVE_ZERO)
+    eff_el_min: float = field(default=0.2, metadata=EFFICIENCY)  # [-]; electricity per fuel at the lowest power
+    eff_th_min: float = field(default=0.5, metadata=EFFICIENCY)  # [-]; heat per fuel at the lowest power
     #: Highest water flow, in kg/s. It has to carry ``p_th_max`` at a rise of ``delta_temperature``: 4,000 W / (4,180 J/(kg K)
     #: x 10 K) = 0.0957 kg/s, rounded up.
-    mass_flow_max: float = 0.1
-    p_el_max: float = 3_000  # [W]; the electrical rating delivered
-    p_th_max: float = 4_000  # [W]; the thermal rating delivered
-    eff_el_max: float = 0.4  # [-]; electricity per fuel at the highest power
-    eff_th_max: float = 0.55  # [-]; heat per fuel at the highest power
+    mass_flow_max: float = field(default=0.1, metadata=ABOVE_ZERO)
+    p_el_max: float = field(default=3_000, metadata=ABOVE_ZERO)  # [W]; the electrical rating delivered
+    p_th_max: float = field(default=4_000, metadata=ABOVE_ZERO)  # [W]; the thermal rating delivered
+    eff_el_max: float = field(default=0.4, metadata=EFFICIENCY)  # [-]; electricity per fuel at the highest power
+    eff_th_max: float = field(default=0.55, metadata=EFFICIENCY)  # [-]; heat per fuel at the highest power
     #: Temperature rise of the water across the machine, in Kelvin.
-    delta_temperature: float = 10
-
-    #: How far the fuel for the electricity and the fuel for the heat may differ at one end of the power band, as a
-    #: share of the smaller one. Estimate: room for figures rounded in a datasheet; the preset's differ by 3 %.
-    LARGEST_FUEL_DIFFERENCE: ClassVar[float] = 0.1
-    #: The machine stops when it is asked for less electricity than this, in W. Estimate: too little to start for.
-    STOPS_BELOW_ELECTRICITY_IN_WATT: ClassVar[float] = 30
+    delta_temperature: float = field(default=10, metadata=ABOVE_ZERO)
 
     def __post_init__(self) -> None:
-        """Refuse a machine that contradicts itself, see :meth:`check`."""
-        self.check()
-
-    def check(self) -> None:
         """Refuse a configuration that no machine can have, before a run starts.
 
-        For example, 2,000 W of electricity at 0.2 need 10,000 W of fuel, more than the 7,368 W the preset burns at
-        full load, so they cannot be its lowest power. :class:`CHP` checks again when it is built, because a
-        configuration can be changed after it was made.
+        For example, 1,600 W of electricity and 4,000 W of heat at 0.2 and 0.5 need 5,600 / 0.7 = 8,000 W of fuel, more
+        than the 7,368 W the preset burns at full load, so they cannot be its lowest powers. :class:`CHP` checks again
+        when it is built, because a configuration can be changed after it was made.
 
-        The figures are checked at the two ends of the power band. From them follows for every load between: the
-        machine never delivers more than it burns, and more electricity never needs less fuel. The rule that the fuel
-        for the electricity and the fuel for the heat are nearly the same holds at the two ends only. Between them the
-        share of each product in the fuel follows from the two powers: the preset asked for 1,500 W makes 0.312 of its
-        fuel electricity, where a straight line between 0.2 and 0.4 would give 0.28.
+        Each value has to lie within the limits its field declares; the schema of the energy-system files shows the
+        same limits. The powers and the efficiencies are then checked at the two ends of the power band. From them
+        follows for every load between: the machine never delivers more than it burns, and more electricity never needs
+        less fuel. The rule that the fuel for the electricity and the fuel for the heat are nearly the same holds at the
+        two ends only. Between them the share of each product in the fuel follows from the two powers: the preset asked
+        for 1,500 W makes 0.312 of its fuel electricity, where a straight line between 0.2 and 0.4 would give 0.28.
 
         Raises:
-            ValueError: For a fuel or an operating mode that is not one of the enum, a value that is not a finite number
-                above 0 (the two minimum times may be 0), a lowest power above the highest, a lowest electrical power
-                below :attr:`STOPS_BELOW_ELECTRICITY_IN_WATT`, one electrical power with two different heats or
-                efficiencies, a water flow too small for the highest thermal power, or efficiencies that do not fit
-                the powers (:meth:`check_fuel`).
+            ValueError: For a fuel that is not one of :attr:`FUELS`, an operating mode that is not a
+                :class:`CHPOperatingMode`, a value that is no number, not finite or outside the limits of its field, a
+                lowest power above the highest, one electrical power with two different heats or efficiencies, a water
+                flow too small for the highest thermal power, or efficiencies that do not fit the powers
+                (:meth:`_check_fuel`).
         """
-        if not isinstance(self.gas_type, CHPFuel) or not isinstance(self.operating_mode, CHPOperatingMode):
-            raise ValueError(f"The CHP needs a CHPFuel and a CHPOperatingMode, got gas_type {self.gas_type!r} and operating_mode {self.operating_mode!r}.")
-        lowest = ("p_el_min", "p_th_min", "eff_el_min", "eff_th_min")
-        highest = ("p_el_max", "p_th_max", "eff_el_max", "eff_th_max")
-        for name in (*lowest, *highest, "mass_flow_max", "delta_temperature"):
-            if not 0.0 < getattr(self, name) < math.inf:
-                raise ValueError(f"The CHP's {name} must be a finite number above 0, got {getattr(self, name)}.")
-        for name in ("min_operation_time_in_seconds", "min_idle_time_in_seconds"):
-            if not 0.0 <= getattr(self, name) < math.inf:
-                raise ValueError(f"The CHP's {name} must be a finite number and not negative, got {getattr(self, name)}.")
+        if not isinstance(self.gas_type, lt.LoadTypes) or self.gas_type not in self.FUELS:
+            raise ValueError(f"The CHP's gas_type must be one of {', '.join(fuel.name for fuel in self.FUELS)}, got {self.gas_type!r}.")
+        if not isinstance(self.operating_mode, CHPOperatingMode):
+            raise ValueError(f"The CHP's operating_mode must be one of {', '.join(CHPOperatingMode.__members__)}, got {self.operating_mode!r}.")
+        for config_field in fields(self):
+            limits = {kind: config_field.metadata[kind] for kind in self.LIMITS if kind in config_field.metadata}
+            value = getattr(self, config_field.name)
+            is_finite_number = isinstance(value, (int, float)) and not isinstance(value, bool) and -math.inf < value < math.inf
+            if limits and not (is_finite_number and all(self.LIMITS[kind][1](value, limit) for kind, limit in limits.items())):
+                allowed = " and ".join(f"{self.LIMITS[kind][0]} {limit}" for kind, limit in limits.items())
+                raise ValueError(f"The CHP's {config_field.name} must be a finite number {allowed}, got {value!r}.")
         for low, high in (("p_el_min", "p_el_max"), ("p_th_min", "p_th_max")):
             if getattr(self, low) > getattr(self, high):
                 raise ValueError(f"The CHP's {low} of {getattr(self, low)} W lies above its {high} of {getattr(self, high)} W.")
-        if self.p_el_min < self.STOPS_BELOW_ELECTRICITY_IN_WATT:
-            raise ValueError(
-                f"The CHP's p_el_min of {self.p_el_min} W lies below the {self.STOPS_BELOW_ELECTRICITY_IN_WATT} W at which it stops, so it could never run there."
-            )
-        if self.p_el_min == self.p_el_max and any(getattr(self, low) != getattr(self, high) for low, high in zip(lowest, highest, strict=True)):
+        if self.p_el_min == self.p_el_max and (self.p_th_min, self.eff_el_min, self.eff_th_min) != (self.p_th_max, self.eff_el_max, self.eff_th_max):
             raise ValueError(
                 f"The CHP's p_el_min and p_el_max are both {self.p_el_max} W, so p_th_min, eff_el_min and eff_th_min must equal p_th_max, eff_el_max and "
                 f"eff_th_max; got {self.p_th_min} W, {self.eff_el_min} and {self.eff_th_min} against {self.p_th_max} W, {self.eff_el_max} and {self.eff_th_max}."
             )
-        needed_flow_in_kg_per_second = self.p_th_max / (Water.SPECIFIC_HEAT_J_PER_KG_K * self.delta_temperature)
+        unlimited_pump = FixedLiftPump(target_lift_in_kelvin=self.delta_temperature)
+        needed_flow_in_kg_per_second = unlimited_pump.operating_point(
+            heat_power_in_watt=self.p_th_max, return_temperature_in_celsius=0.0
+        ).mass_flow_in_kg_per_second
         if needed_flow_in_kg_per_second > self.mass_flow_max:
             raise ValueError(
                 f"The CHP's p_th_max of {self.p_th_max} W needs {needed_flow_in_kg_per_second:.4f} kg/s of water at a delta_temperature of "
                 f"{self.delta_temperature} K, more than its mass_flow_max of {self.mass_flow_max} kg/s."
             )
-        self.check_fuel()
+        self._check_fuel()
 
-    def check_fuel(self) -> None:
+    def _check_fuel(self) -> None:
         """Refuse efficiencies that do not fit the powers at one of the two ends of the power band.
 
         For example, 3,000 W at 0.4 and 4,000 W at 0.55 need 7,500 W and 7,273 W of fuel, close enough to be one flow
@@ -155,7 +162,8 @@ class CHPConfig(ConfigBase):
 
         Raises:
             ValueError: For efficiencies that together exceed 1, electricity and heat whose fuel flows differ by more
-                than :attr:`LARGEST_FUEL_DIFFERENCE`, or more fuel at the lowest power than at the highest.
+                than :attr:`LARGEST_FUEL_DIFFERENCE`, more fuel at the lowest power than at the highest, or powers so
+                large that their fuel is no finite number.
         """
         fuel_in_watt = []
         for end, electricity_in_watt, heat_in_watt, electrical_efficiency, thermal_efficiency in (
@@ -174,10 +182,10 @@ class CHPConfig(ConfigBase):
                     f"need {fuel_for_heat_in_watt:.0f} W."
                 )
             fuel_in_watt.append((electricity_in_watt + heat_in_watt) / (electrical_efficiency + thermal_efficiency))
-        if fuel_in_watt[0] > fuel_in_watt[1]:
+        if not fuel_in_watt[0] <= fuel_in_watt[1] < math.inf:
             raise ValueError(
-                f"The CHP would burn more fuel at its lowest power ({fuel_in_watt[0]:.0f} W) than at its highest ({fuel_in_watt[1]:.0f} W). "
-                "Lower p_el_min and p_th_min, or raise eff_el_min and eff_th_min."
+                f"The CHP would burn {fuel_in_watt[0]:.0f} W of fuel at its lowest power and {fuel_in_watt[1]:.0f} W at its highest; the first may not be "
+                "larger, and both must be finite. Lower p_el_min and p_th_min, or raise eff_el_min and eff_th_min."
             )
 
     @preset
@@ -196,13 +204,17 @@ class CHPState(NamedTuple):
 
 
 class CHPOperatingPoint(NamedTuple):
-    """What the machine delivers and burns in one step; every value is 0 while it is off."""
+    """What the machine delivers and burns in one step.
 
+    A machine that is off has only the outlet temperature, ``CHPOperatingPoint(inlet_temperature)``: its water does not
+    flow and leaves as warm as it enters, as at the boiler, so that nobody reads a supply of 0 °C.
+    """
+
+    water_outlet_temperature_in_celsius: float
+    water_flow_in_kg_per_second: float = 0.0
     electricity_in_watt: float = 0.0
     heat_in_watt: float = 0.0
     fuel_in_watt: float = 0.0
-    water_flow_in_kg_per_second: float = 0.0
-    water_outlet_temperature_in_celsius: float = 0.0
 
 
 class CHP(PhysicsComponent):
@@ -212,8 +224,8 @@ class CHP(PhysicsComponent):
     and outlet temperature (:meth:`operating_point`).
 
     Components to connect to:
-    (1) CHPController, its L1 controller, which commands :attr:`ElectricityFromCHPTarget`. That
-    target input is mandatory: a CHP without its controller is refused at build time rather than
+    (1) CHPController, its L1 controller, which commands :attr:`ElectricityFromCHPTarget`. The input of the command
+    the operating mode follows is mandatory: a CHP without its controller is refused at build time rather than
     idling for a whole run at 0 W.
 
     Its energy ports: the fuel it burns, hydrogen or natural gas, ``GasDemandReal`` in kg/s (``CONSUMPTION``, counted
@@ -222,20 +234,26 @@ class CHP(PhysicsComponent):
     the fuel it burns minus both, ``ConversionLossInWatt`` (``LOSS`` of the fuel). For example, the hydrogen preset at
     full load burns 7,368 W of hydrogen for 3,000 W of electricity and 4,000 W of heat, and loses 368 W; at its lowest
     power it burns 2,500 W for 500 W and 1,250 W, and loses 750 W.
+
+    Two simplifications of its water. The four water channels are no fluid loop, so the heat is booked on
+    ``ThermalOutputPower`` alone and no store can take the machine as its generator yet. And the outlet has no highest
+    temperature: water that enters at 80 °C leaves at 90 °C, although a real machine would throttle or stop.
     """
 
     cost_relevance = CostRelevance.PRICED
 
-    #: What the machine delivers and burns while it is off.
-    OFF: ClassVar[CHPOperatingPoint] = CHPOperatingPoint()
-
     # Inputs
     #: The share of the highest electrical power to run at, 0 to 1; a share below the lowest power runs at the lowest and
     #: 0 asks the machine to stop. It means the same for a heat controller, as the heat follows the electricity: the
-    #: hydrogen preset at 0.5 delivers 1,500 W of electricity and 2,350 W of heat, not half its heat.
+    #: hydrogen preset at 0.5 delivers 1,500 W of electricity and 2,350 W of heat, not half its heat. A machine in the
+    #: mode ``HEAT`` cannot be built into a system without it.
     ControlSignal: ClassVar[str] = "ControlSignal"
     MassflowInputTemperature: ClassVar[str] = "MassflowInputTemperature"
+    #: The electricity asked for, in W; a machine in another mode than ``HEAT`` cannot be built into a system without it.
     ElectricityFromCHPTarget: ClassVar[str] = "ElectricityFromCHPTarget"
+    #: What the hydrogen tank could not release of the request in ``GasDemandTarget``, in kg; anything above 0 stops the
+    #: machine, which does not run on a part of its hydrogen. Without a tank the hydrogen comes from a network that
+    #: always delivers.
     HydrogenNotReleased: ClassVar[str] = "HydrogenNotReleased"
 
     # Output
@@ -271,12 +289,14 @@ class CHP(PhysicsComponent):
         config: CHPConfig,
         my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
-        """Check the configuration and declare the inputs and outputs.
+        """Take a copy of the configuration, which checks it again, and declare the inputs and outputs.
+
+        A later change of the caller's configuration does not reach the machine.
 
         Raises:
-            ValueError: For a configuration that :meth:`CHPConfig.check` refuses.
+            ValueError: For a configuration that :class:`CHPConfig` refuses.
         """
-        config.check()
+        config = replace(config)
         self.my_simulation_parameters = my_simulation_parameters
         self.config: CHPConfig = config
         component_name = self.get_component_name()
@@ -285,6 +305,9 @@ class CHP(PhysicsComponent):
             my_simulation_parameters=my_simulation_parameters,
             my_config=config,
             my_display_config=my_display_config,
+        )
+        self.pump: FixedLiftPump = FixedLiftPump(
+            target_lift_in_kelvin=config.delta_temperature, maximal_mass_flow_in_kg_per_second=config.mass_flow_max
         )
         self.state: CHPState = CHPState()
         self.previous_state: CHPState = self.state
@@ -295,7 +318,7 @@ class CHP(PhysicsComponent):
             CHP.ControlSignal,
             lt.LoadTypes.ANY,
             lt.Units.PERCENT,
-            False,
+            mandatory=config.operating_mode is CHPOperatingMode.HEAT,
         )
         self.mass_inp_temp_channel: ComponentInput = self.add_input(
             self.component_name,
@@ -309,7 +332,7 @@ class CHP(PhysicsComponent):
             CHP.ElectricityFromCHPTarget,
             lt.LoadTypes.ELECTRICITY,
             lt.Units.WATT,
-            mandatory=True,
+            mandatory=config.operating_mode is not CHPOperatingMode.HEAT,
         )
         self.hydrogen_not_released_channel: ComponentInput = self.add_input(
             self.component_name,
@@ -326,26 +349,29 @@ class CHP(PhysicsComponent):
             CHP.MassflowOutput,
             lt.LoadTypes.WATER,
             lt.Units.KG_PER_SEC,
-            output_description=f"here a description for {self.MassflowOutput} will follow.",
+            output_description="The water the CHP heats, in kg/s: the flow its heat warms by delta_temperature, 0 while it is off.",
         )
         self.mass_out_temp_channel: ComponentOutput = self.add_output(
             self.component_name,
             CHP.MassflowOutputTemperature,
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
-            output_description=f"here a description for {self.MassflowOutputTemperature} will follow.",
+            output_description="The temperature the water leaves the CHP at, in °C; that of the water entering while it is off.",
         )
         # The two gas-demand channels report the fuel the CHP asks for and the fuel it
         # actually gets, both as a mass flow in kg/s.  Which fuel that is depends on the
         # configured gas type, so the load type follows the carrier (see the LoadTypes
-        # convention, rule 3): a hydrogen CHP reports GREEN_HYDROGEN, a methane CHP GAS.
-        fuel_load_type = lt.LoadTypes.GREEN_HYDROGEN if config.gas_type is CHPFuel.HYDROGEN else lt.LoadTypes.GAS
+        # convention, rule 3): a hydrogen CHP reports GREEN_HYDROGEN, a natural-gas CHP GAS.
+        fuel_load_type = config.gas_type
         self.gas_demand_target_channel: ComponentOutput = self.add_output(
             self.component_name,
             CHP.GasDemandTarget,
             fuel_load_type,
             lt.Units.KG_PER_SEC,
-            output_description=f"here a description for {self.GasDemandTarget} will follow.",
+            output_description=(
+                "The fuel the CHP asks for in the step, in kg/s, >= 0: what it burns, or what it would burn in a step in "
+                "which its hydrogen tank releases none."
+            ),
         )
         self.el_power_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -361,7 +387,7 @@ class CHP(PhysicsComponent):
             CHP.NumberofCycles,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
-            output_description=f"here a description for CHP {self.NumberofCycles} will follow.",
+            output_description="How often the CHP has started since the run began; a start without hydrogen does not count.",
             aggregation=lt.OutputAggregation.LAST,
         )
         self.th_power_channel: ComponentOutput = self.add_output(
@@ -460,17 +486,21 @@ class CHP(PhysicsComponent):
 
         It is the share of the highest electrical power, at most 1. For example, the hydrogen preset asked for 1,500 W
         returns 0.5. Below 30 W it is 0, which asks the machine to stop. A request from there up to the lowest power
-        gives a signal at which the machine runs at its lowest power (:meth:`operating_point`).
+        gives a signal at which the machine runs at its lowest power (:meth:`operating_point`). An infinite request
+        gives 1; the check of all result columns after the run refuses the column it came from.
 
         Args:
             target_in_watt: The electricity the machine is asked for, in W.
 
         Returns:
             The control signal, 0 to 1.
+
+        Raises:
+            ValueError: For a request that is not a number.
         """
         if target_in_watt < CHPConfig.STOPS_BELOW_ELECTRICITY_IN_WATT:
             return 0.0
-        return min(target_in_watt / self.config.p_el_max, 1.0)
+        return PartLoadRule.validated_ratio(min(target_in_watt / self.config.p_el_max, 1.0), "The CHP's ElectricityFromCHPTarget as a share of p_el_max")
 
     def requested_control_signal(self, stsv: SingleTimeStepValues) -> float:
         """Return the control signal the operating mode follows: the heat controller's, the electricity's or the larger.
@@ -485,12 +515,11 @@ class CHP(PhysicsComponent):
             ValueError: For a signal outside 0 to 1, or one that is not a number.
         """
         mode = self.config.operating_mode
-        for_heat = 0.0 if mode is CHPOperatingMode.ELECTRICITY else stsv.get_input_value(self.control_signal_channel)
-        for_electricity = (
-            0.0 if mode is CHPOperatingMode.HEAT else self.calculate_control_signal(stsv.get_input_value(self.electricity_target_channel))
-        )
-        if not (0.0 <= for_heat <= 1.0 and 0.0 <= for_electricity <= 1.0):
-            raise ValueError(f"Expected control signals between 0 and 1, got {for_heat} for the heat and {for_electricity} for the electricity.")
+        for_heat = for_electricity = 0.0
+        if mode is not CHPOperatingMode.ELECTRICITY:
+            for_heat = PartLoadRule.validated_ratio(stsv.get_input_value(self.control_signal_channel), "The CHP's ControlSignal")
+        if mode is not CHPOperatingMode.HEAT:
+            for_electricity = self.calculate_control_signal(stsv.get_input_value(self.electricity_target_channel))
         return max(for_heat, for_electricity)
 
     def next_state(self, control_signal: float, timestep: int) -> CHPState:
@@ -528,7 +557,7 @@ class CHP(PhysicsComponent):
         machine runs that is asked to stop before its minimum operation time has passed. The heat and the sum of the
         efficiencies lie at the same place between their lowest and highest values as the electricity between its own.
         For example, the hydrogen preset at a signal of 7/12 delivers 1,750 W of electricity and 2,625 W of heat, half
-        way up its band, from 4,375 / 0.825 = 5,303 W of fuel. The water flow is the one that heat warms by the
+        way up its band, from 4,375 / 0.825 = 5,303 W of fuel. The pump runs the water flow that heat warms by the
         configured rise.
 
         Args:
@@ -545,36 +574,57 @@ class CHP(PhysicsComponent):
         heat_in_watt = config.p_th_min + place_in_band * (config.p_th_max - config.p_th_min)
         lowest_efficiency = config.eff_el_min + config.eff_th_min
         efficiency = lowest_efficiency + place_in_band * (config.eff_el_max + config.eff_th_max - lowest_efficiency)
+        water = self.pump.operating_point(heat_power_in_watt=heat_in_watt, return_temperature_in_celsius=water_inlet_temperature_in_celsius)
         return CHPOperatingPoint(
+            water_outlet_temperature_in_celsius=water.supply_temperature_in_celsius,
+            water_flow_in_kg_per_second=water.mass_flow_in_kg_per_second,
             electricity_in_watt=electricity_in_watt,
             heat_in_watt=heat_in_watt,
             fuel_in_watt=(electricity_in_watt + heat_in_watt) / efficiency,
-            water_flow_in_kg_per_second=heat_in_watt / (Water.SPECIFIC_HEAT_J_PER_KG_K * config.delta_temperature),
-            water_outlet_temperature_in_celsius=water_inlet_temperature_in_celsius + config.delta_temperature,
         )
 
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
         """Decide whether the machine runs and write what it delivers and burns.
 
-        A machine whose tank does not release the hydrogen it asks for stops at once, also within its minimum operation
-        time; it goes on publishing what it asks for in ``GasDemandTarget``. A start without hydrogen is not counted.
+        Every pass, a forced one too, decides anew from the state at the start of the step and the commands of that pass.
+        Holding a decision against a command that flips between the passes is the task of the controllers.
+
+        A machine whose tank does not release the hydrogen it asks for delivers nothing in that step, also within its
+        minimum operation time. ``GasDemandTarget`` keeps the request through all passes of the step, so that the tank
+        goes on answering the same question. A machine that ran stops: its minimum idle time begins, in which it asks for
+        nothing. A machine that was off stays off as if it had not been asked: it has made no start, no idle time begins,
+        and it asks again in the next step, so it starts in the first step in which the tank has hydrogen.
+
+        Raises:
+            ValueError: For a control signal outside 0 to 1, a request that is not a number, or an amount of hydrogen not
+                released that is negative or not a number.
         """
         control_signal = self.requested_control_signal(stsv)
-        starts_before = self.state.cycle_number
+        water_inlet_temperature_in_celsius = stsv.get_input_value(self.mass_inp_temp_channel)
+        state_at_start = self.state
         self.state = self.next_state(control_signal, timestep)
-        point = self.OFF
         if self.state.is_running:
-            point = self.operating_point(control_signal, stsv.get_input_value(self.mass_inp_temp_channel))
-        stsv.set_output_value(self.gas_demand_target_channel, point.fuel_in_watt / self.fuel_lower_heating_value_in_joule_per_kg)
-        if self.state.is_running and self.config.gas_type is CHPFuel.HYDROGEN and stsv.get_input_value(self.hydrogen_not_released_channel) > 0.0:
-            self.state = CHPState(start_timestep=timestep, is_running=False, cycle_number=starts_before)
-            point = self.OFF
+            point = self.operating_point(control_signal, water_inlet_temperature_in_celsius)
+        else:
+            point = CHPOperatingPoint(water_inlet_temperature_in_celsius)
+        fuel_in_kg_per_second = point.fuel_in_watt / self.fuel_lower_heating_value_in_joule_per_kg
+        stsv.set_output_value(self.gas_demand_target_channel, fuel_in_kg_per_second)
+        if self.state.is_running and self.config.gas_type is lt.LoadTypes.GREEN_HYDROGEN:
+            not_released_in_kg = stsv.get_input_value(self.hydrogen_not_released_channel)
+            if not not_released_in_kg >= 0.0:
+                raise ValueError(f"The CHP's HydrogenNotReleased must be 0 kg or more, got {not_released_in_kg}.")
+            if not_released_in_kg > 0.0:
+                self.state = state_at_start
+                if state_at_start.is_running:
+                    self.state = CHPState(start_timestep=timestep, is_running=False, cycle_number=state_at_start.cycle_number)
+                point = CHPOperatingPoint(water_inlet_temperature_in_celsius)
+                fuel_in_kg_per_second = 0.0
 
         stsv.set_output_value(self.el_power_channel, point.electricity_in_watt)
         stsv.set_output_value(self.th_power_channel, point.heat_in_watt)
         stsv.set_output_value(self.mass_out_channel, point.water_flow_in_kg_per_second)
         stsv.set_output_value(self.mass_out_temp_channel, point.water_outlet_temperature_in_celsius)
-        stsv.set_output_value(self.gas_demand_real_used_channel, point.fuel_in_watt / self.fuel_lower_heating_value_in_joule_per_kg)
+        stsv.set_output_value(self.gas_demand_real_used_channel, fuel_in_kg_per_second)
         stsv.set_output_value(self.conversion_loss_channel, point.fuel_in_watt - point.electricity_in_watt - point.heat_in_watt)
         stsv.set_output_value(self.number_of_cycles_channel, self.state.cycle_number)
 

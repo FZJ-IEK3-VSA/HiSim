@@ -92,11 +92,15 @@ class PreparationStep:
       canonical JSON, usually one. ``config`` is the :class:`UnsizedConfigView` of the configuration; ``upstream`` maps
       each kind in :attr:`reads` to the provider's results in their order.
     - ``produce_missing(requests, simulation_parameters)`` returns or yields one answer per request, in their order: the
-      result or a :class:`FailedRequest`. It gets only distinct requests whose results are not there yet. A generator is
-      asked for its next answer, and for its end, only once the last one is saved.
+      result or a :class:`FailedRequest`. It gets only distinct requests whose results are not there yet, those kept
+      on disk and the others in calls of their own. For requests kept on disk, a generator is asked for its next answer,
+      and for its end, only once the last one is saved.
     - ``write_entry(path, result)`` and ``read_entry(path, request)`` keep the step's results on disk, for the next runs
-      and for other processes (:class:`hisim.preparation.disk_cache.PreparedDiskCache`). A step without them keeps its
-      results in the calculation's :class:`hisim.preparation.store.PreparedSeriesStore` only.
+      and for other processes (:class:`hisim.preparation.disk_cache.PreparedDiskCache`). What is read must equal what was
+      written bit for bit, so that a run gives the same results with a cold and a warm cache. The entry's layout is part
+      of the key only if the functions stand in :attr:`key_module`; elsewhere a new layout needs a change there too, or
+      old entries would be read as new ones. A step without them keeps its results in the calculation's
+      :class:`hisim.preparation.store.PreparedSeriesStore` only.
     """
 
     #: The name of the class attribute in which a configuration class declares its steps.
@@ -129,13 +133,16 @@ class PreparationStep:
     is_cached: Optional[Callable[[Any], bool]] = None
 
     def __post_init__(self) -> None:
-        """Refuse a step that can write a cache entry but not read it, or the other way round.
+        """Refuse a step that states a part of what the disk cache needs.
 
         Raises:
-            ValueError: if only one of :attr:`read_entry` and :attr:`write_entry` is provided.
+            ValueError: if only one of :attr:`read_entry` and :attr:`write_entry` is provided, or :attr:`is_cached`
+                without them.
         """
         if (self.read_entry is None) != (self.write_entry is None):
             raise ValueError(f"The preparation step {self.kind.name} must state both read_entry and write_entry, or neither.")
+        if self.is_cached is not None and self.read_entry is None:
+            raise ValueError(f"The preparation step {self.kind.name} states is_cached, but no read_entry and write_entry.")
 
     @property
     def uses_disk_cache(self) -> bool:

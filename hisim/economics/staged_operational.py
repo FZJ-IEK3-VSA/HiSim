@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Dict, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from hisim.economics.calculators.annualization import annualize
+from hisim.economics.calculators.annualization import annual_energy_sold
 from hisim.economics.calculators.subsidy_inputs import SubsidyInputRecords
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs
@@ -51,17 +51,8 @@ class OperationalRebasing:
 
     @staticmethod
     def annual_energy_sold(inputs: EvaluationInputs) -> Dict[EnergyCarrier, float]:
-        """Return carrier -> the energy one stage sells a year, in kWh/a, as the subsidy application annualizes it.
-
-        Example: 625 kWh of electricity sold over a quarter year gives ``{EnergyCarrier.ELECTRICITY: 2500.0}``.
-        """
-        sold: Dict[EnergyCarrier, float] = {}
-        for determinants in inputs.billing:
-            if determinants.energy_sold_in_kwh:
-                sold[determinants.carrier] = annualize(
-                    determinants.energy_sold_in_kwh, inputs.simulated_period_fraction, guard_zero=True
-                )
-        return sold
+        """Return carrier -> the energy one stage sells a year, in kWh/a, as its subsidies were paid on it."""
+        return annual_energy_sold(inputs.billing, inputs.simulated_period_fraction)
 
     @staticmethod
     def share(inputs: EvaluationInputs, subject: str) -> Optional[float]:

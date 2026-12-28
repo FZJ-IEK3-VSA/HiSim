@@ -630,6 +630,7 @@ class TestEvaluatorAndStagedIntegration:
         stage_1 = Stage(
             inputs=EvaluationInputs(
                 simulation_year=SyntheticPlan.YEAR,
+                weather_year=SyntheticPlan.WEATHER_YEAR,
                 simulated_period_fraction=1.0,
                 cost_facts=[*base.inputs.cost_facts, outer],
                 billing=base.inputs.billing,
@@ -641,6 +642,7 @@ class TestEvaluatorAndStagedIntegration:
         stage_2 = Stage(
             inputs=EvaluationInputs(
                 simulation_year=SyntheticPlan.YEAR,
+                weather_year=SyntheticPlan.WEATHER_YEAR,
                 simulated_period_fraction=1.0,
                 cost_facts=[*base.inputs.cost_facts, outer, dry_lining],
                 billing=base.inputs.billing,

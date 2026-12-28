@@ -16,7 +16,6 @@ from typing import Any, ClassVar, Mapping, Tuple
 import pytest
 import yaml
 
-from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost
 from hisim.config import ComponentID, ConfigBase, FactContribution, SizingContext, SizingError, SizingFactEngine
 from hisim.energy_system.audit import AuditWriter, build_audit, write_audit
 from hisim.energy_system.executor import BuiltEnergySystem, build_energy_system, run_energy_system
@@ -182,17 +181,13 @@ def test_renovisor_mockup_heat_pump_traces_back_to_building_u_values(tmp_path: P
         for entry in audit_doc["components"]["heating-HeatPump"]["sized_fields"]
     }
     hp_power = hp_sized["set_thermal_output_power_in_watt"]
-    expected_margin = AirSourceDefrost.defrost_sizing_margin(
-        group_id=1,
-        heating_reference_temperature_in_celsius=-3.0,
-        flow_temperature_in_celsius=45.0,
-    )
-    assert hp_power["value"] == pytest.approx(11438.84 * expected_margin, rel=1e-3)
+    assert hp_power["value"] == pytest.approx(12626.95, rel=1e-3)
     hp_inputs = dict(hp_power["inputs"])
     assert hp_inputs["Building.heating_load_in_watt"] == pytest.approx(11438.84, rel=1e-3)
     assert hp_inputs["self.group_id"] == 1
     assert hp_inputs["self.heating_reference_temperature_in_celsius"] == pytest.approx(-3.0)
     assert hp_inputs["self.flow_temperature_in_celsius"] == pytest.approx(45.0)
+    assert hp_inputs["self.standardized_scop_en14825_w35"] is None
 
     # Follow one step further through computed_facts to the building's U-values and design temperature.
     computed = audit_doc["computed_facts"]

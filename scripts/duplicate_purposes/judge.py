@@ -8,32 +8,23 @@ with explicit errors, while a well-formed non-JSON answer is recorded as ``unpar
 """
 from __future__ import annotations
 
-import hashlib
-import http.client
 import json
-import math
-import os
-import tempfile
 import threading
-import urllib.error
-import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple, cast
 
+from scripts.chat_client import chat_payload, content_hash, read_verdicts, request_answer, strip_code_fence, write_verdicts
 from scripts.duplicate_purposes.models import (
     ArchitectureContext,
     CandidateCluster,
     DuplicatePurposeError,
     FunctionPurpose,
     JsonObject,
-    JsonValue,
     JudgeEnvironment,
-    JudgeRequestError,
     JudgeSettings,
     Verdict,
-    as_json_object,
 )
 
 
@@ -44,14 +35,8 @@ def cluster_source_hash(members: Sequence[FunctionPurpose], model: str = "") -> 
     the model name avoids serving stale verdicts when switching judge models. For two members the
     digest matches :func:`pair_source_hash` byte for byte.
     """
-    digest = hashlib.sha256()
-    if model:
-        digest.update(model.encode("utf-8"))
-        digest.update(b"\x00")
-    for source in sorted(member.source for member in members):
-        digest.update(source.encode("utf-8"))
-        digest.update(b"\x00")
-    return digest.hexdigest()
+    sources = sorted(member.source for member in members)
+    return content_hash(text.encode("utf-8") for text in ([model, *sources] if model else sources))
 
 
 def pair_source_hash(left: FunctionPurpose, right: FunctionPurpose, model: str = "") -> str:
@@ -117,69 +102,6 @@ def _cluster_verdict_prompt(
     return "\n".join(lines)
 
 
-def _extract_response_content(raw_response: str) -> str:
-    """Return the assistant message content from an OpenAI-compatible response envelope.
-
-    Fails fast on truncated completions (``finish_reason`` of ``length`` or ``max_tokens``) so
-    exhausted reasoning traces are never misclassified as unparsed JSON.
-
-    Args:
-        raw_response: The response body decoded as UTF-8 text.
-
-    Returns:
-        The string content of ``choices[0].message.content``.
-
-    Raises:
-        JudgeRequestError: If the body is not JSON, lacks the expected nested fields, has
-            non-string content, or was truncated at the token limit.
-    """
-    try:
-        parsed: object = json.loads(raw_response)
-    except json.JSONDecodeError as error:
-        raise JudgeRequestError(f"judge endpoint returned invalid JSON: {error}") from error
-    try:
-        envelope = as_json_object(parsed, "judge endpoint response")
-    except DuplicatePurposeError as error:
-        raise JudgeRequestError(str(error)) from error
-    choices = envelope.get("choices")
-    if not isinstance(choices, list) or not choices:
-        raise JudgeRequestError("judge endpoint response has no choices[0].message.content")
-    first_choice = choices[0]
-    if not isinstance(first_choice, dict):
-        raise JudgeRequestError("judge endpoint response has no choices[0].message.content")
-    choice = cast(Mapping[str, JsonValue], first_choice)
-    finish_reason = choice.get("finish_reason")
-    message_value = choice.get("message")
-    if not isinstance(message_value, dict):
-        raise JudgeRequestError("judge endpoint response has no choices[0].message.content")
-    message = cast(Mapping[str, JsonValue], message_value)
-    content = message.get("content")
-    if isinstance(finish_reason, str) and finish_reason.lower() in {"length", "max_tokens"}:
-        reasoning = message.get("reasoning_content")
-        tail_parts: List[str] = []
-        if isinstance(reasoning, str) and reasoning.strip():
-            tail_parts.append(f"reasoning_tail={reasoning.strip()[-300:]!r}")
-        if isinstance(content, str) and content.strip():
-            tail_parts.append(f"content_tail={content.strip()[-300:]!r}")
-        suffix = f" ({', '.join(tail_parts)})" if tail_parts else ""
-        raise JudgeRequestError(
-            f"judge response truncated (finish_reason={finish_reason!r}); increase --max-tokens{suffix}"
-        )
-    if not isinstance(content, str):
-        raise JudgeRequestError("judge endpoint response has no choices[0].message.content")
-    return content
-
-
-def _strip_code_fence(text: str) -> str:
-    """Return JSON text with one surrounding markdown code fence removed when present."""
-    stripped = text.strip()
-    if stripped.startswith("```") and stripped.endswith("```"):
-        first_newline = stripped.find("\n")
-        if first_newline != -1:
-            return stripped[first_newline + 1 : -3].strip()
-    return stripped
-
-
 def _normalise_yes_no(value: object) -> Optional[bool]:
     """Return a boolean for a model's yes/no answer in string or boolean form, else None."""
     if isinstance(value, bool):
@@ -228,7 +150,7 @@ def parse_verdict_content(content: str) -> Verdict:
     Returns:
         A confirmed, rejected or unparsed verdict.
     """
-    stripped = _strip_code_fence(content)
+    stripped = strip_code_fence(content)
     try:
         parsed: object = json.loads(stripped)
     except json.JSONDecodeError:
@@ -299,57 +221,20 @@ def request_cluster_verdict(
         The parsed judge verdict.
 
     Raises:
-        JudgeRequestError: If the endpoint cannot be reached, truncates at ``max_tokens``,
+        ChatClientError: If the endpoint cannot be reached, truncates at ``max_tokens``,
             or returns an unusable envelope.
     """
-    if not math.isfinite(timeout_in_seconds) or timeout_in_seconds <= 0:
-        raise JudgeRequestError(f"timeout_in_seconds must be a positive finite number, got {timeout_in_seconds}")
-    payload: Dict[str, object] = {
-        "model": settings.model,
-        "temperature": settings.temperature,
-        "top_p": settings.top_p,
-        "max_tokens": settings.max_tokens,
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "You judge whether Python functions implement the same purpose and whether "
-                    "consolidating them respects the repository's module graph. Reply only with the requested JSON."
-                ),
-            },
-            {"role": "user", "content": _cluster_verdict_prompt(members, context=context)},
-        ],
-    }
-    task_key = session_key or f"dup-{uuid.uuid4().hex[:12]}"
-    headers = {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        JudgeEnvironment.SESSION_META_HEADER: json.dumps(
-            {"task": task_key, "source": JudgeEnvironment.SESSION_SOURCE},
-            separators=(",", ":"),
+    payload = chat_payload(
+        settings,
+        system_prompt=(
+            "You judge whether Python functions implement the same purpose and whether "
+            "consolidating them respects the repository's module graph. Reply only with the requested JSON."
         ),
-    }
-    if settings.api_key:
-        headers["Authorization"] = f"Bearer {settings.api_key}"
-    try:
-        request = urllib.request.Request(
-            settings.url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers=headers,
-            method="POST",
-        )
-        with urllib.request.urlopen(request, timeout=timeout_in_seconds) as response:
-            raw_response = response.read().decode("utf-8")
-    except urllib.error.HTTPError as error:
-        with error:
-            body = error.read().decode("utf-8", errors="replace")
-        raise JudgeRequestError(f"judge endpoint returned HTTP {error.code}: {body[:500]}") from error
-    except urllib.error.URLError as error:
-        raise JudgeRequestError(f"could not reach judge endpoint {settings.url}: {error.reason}") from error
-    except (TimeoutError, http.client.HTTPException, UnicodeDecodeError, ValueError, OSError) as error:
-        raise JudgeRequestError(f"judge request to {settings.url} failed: {error}") from error
-    content = _extract_response_content(raw_response)
-    return parse_verdict_content(content)
+        user_prompt=_cluster_verdict_prompt(members, context=context),
+    )
+    session = {"task": session_key or f"dup-{uuid.uuid4().hex[:12]}", "source": JudgeEnvironment.SESSION_SOURCE}
+    headers = {JudgeEnvironment.SESSION_META_HEADER: json.dumps(session, separators=(",", ":"))}
+    return parse_verdict_content(request_answer(settings, payload, timeout_in_seconds=timeout_in_seconds, extra_headers=headers))
 
 
 def request_verdict(
@@ -459,35 +344,13 @@ def load_cache(path: Path) -> Dict[str, Verdict]:
         Mapping from source hash to its cached verdict.
 
     Raises:
-        DuplicatePurposeError: If the cache file exists but cannot be read, is not a JSON object
+        ChatClientError: If the cache file exists but cannot be read, is not a JSON object
             or holds a non-object entry.
+        DuplicatePurposeError: If an entry has a field of the wrong type.
     """
-    if not path.exists():
-        return {}
-    try:
-        parsed: object = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise DuplicatePurposeError(f"cannot read judge cache {path}: {error}") from error
-    data = as_json_object(parsed, f"judge cache {path}")
-    cache: Dict[str, Verdict] = {}
-    for key, value in data.items():
-        if not isinstance(value, dict):
-            raise DuplicatePurposeError(f"judge cache {path} entry {key!r} is not a JSON object")
-        cache[str(key)] = Verdict.from_dict(cast(Mapping[str, JsonValue], value))
-    return cache
+    return {key: Verdict.from_dict(value) for key, value in read_verdicts(path).items()}
 
 
 def write_cache(path: Path, cache: Mapping[str, Verdict]) -> None:
     """Write the judge verdict cache atomically as sorted, indented JSON."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    serialised = {key: verdict.to_dict() for key, verdict in cache.items()}
-    content = json.dumps(serialised, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
-    descriptor, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(content)
-        os.replace(tmp_path, path)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
+    write_verdicts(path, {key: verdict.to_dict() for key, verdict in cache.items()})

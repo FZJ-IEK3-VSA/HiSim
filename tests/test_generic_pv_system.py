@@ -703,12 +703,9 @@ class TestPvSystemComponentKpis:
             wrapped_components=[],
             mode=1,
             setup_function="test",
-            module_filename="test_generic_pv_system",
             execution_time_in_s=0.0,
             results_monthly=None,
-            results_hourly=None,
             results_cumulative=None,
-            results_daily=None,
             run_record=run_record,
         )
         building = arrays[0][0].component_id.building_label

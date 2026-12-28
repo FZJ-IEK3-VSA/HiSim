@@ -9,7 +9,7 @@ from hisim.setup_rules.rule_record import RuleNature, RuleRecord
 
 
 class DocumentRecords:
-    """Every check of an energy-system file before the components are added, the first part of ``Inventory.RECORDS``."""
+    """Every check of an energy-system file, from reading it to its wiring and its assemblies, the first part of ``Inventory.RECORDS``."""
 
     RECORDS: ClassVar[Tuple[RuleRecord, ...]] = (
         RuleRecord(
@@ -497,7 +497,8 @@ class DocumentRecords:
             checks=(
                 "the assembly file passes the library check (the 45 problems LibraryChecker.check lists: name equals path, members load, parameters described"
                 " with defaults, units and ranges, constraints consistent, variants cover the selector, ports and placeholders name members, a tests: "
-                "contract with bounds, monotone and expect entries); a parameter's unit equals its field's (EF-78), a fed field has a unit (EF-79)"
+                "contract with bounds, monotone and expect entries); a parameter's unit equals its field's and the "
+                "instance index feeds no field in a physical unit (EF-78), a field fed by a number parameter has a unit (EF-79)"
             ),
             lives="hisim/energy_system/rules/assemblies.py:LibraryValid",
             note=(

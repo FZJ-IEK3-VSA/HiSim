@@ -40,6 +40,7 @@ from scripts.compare_lpg_profiles import ProfileComparison
 from tests.lpg.service_stand_in import Disturbance, PylpgServiceStandIn, ScriptedJob
 from tests.lpg.test_calcspec import chr01_calcspec
 from tests.lpg.test_result_files import SyntheticResultFolder
+from tests.preparation.doubles import parameters_with_cache
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -575,9 +576,9 @@ def test_the_key_goes_with_every_https_request_and_nowhere_else(
     with service.install(monkeypatch) as source:
         step = dataclasses.replace(
             LpgHouseholdConfig.PREPARATION_STEPS[0],
-            produce_missing=lambda calcspecs, _params: LpgProfileStore(source).results_of(calcspecs, str(tmp_path / "cache")),
+            produce_missing=lambda calcspecs, _parameters: LpgProfileStore(source).results_of(calcspecs, str(tmp_path / "cache")),
         )
-        PreparedDiskCache.resolve(step, Batch.calcspecs(1, 2), None, cache_locations=str(tmp_path / "cache"))
+        PreparedDiskCache.resolve(step, Batch.calcspecs(1, 2), parameters_with_cache(tmp_path / "cache"))
 
     printed = capfd.readouterr()
     assert set(service.keys) == {service.KEY}
@@ -736,7 +737,7 @@ def test_a_failure_of_the_service_is_answered_beside_its_own_guidance_and_the_ot
 
     assert isinstance(failed, FailedRequest) and "(seed 1): LpgServiceError: simulation_error: no" in failed.message
     assert isinstance(delivered, LpgHouseholdResult)
-    assert told == [PylpgServiceSource.FAILURE_GUIDANCE]
+    assert told == [f"{failed.message} {PylpgServiceSource.FAILURE_GUIDANCE}"]
     assert "Nothing was computed locally instead" in told[0] and "lpg_source: LOCAL_PYLPG" in told[0]
     assert ServiceRuns.counted(tmp_path / "cache") == {2: True}
 

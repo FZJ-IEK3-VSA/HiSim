@@ -15,7 +15,7 @@ from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.perspectives import headline_perspective_id, load_default_bundle, select_applicable
 from hisim.economics.presentation_style import PresentationStyle, group_name
-from hisim.economics.results import ComponentCostBreakdown, EvaluationMatrix
+from hisim.economics.results import ComponentCostBreakdown, EvaluationMatrix, LifecycleCostResult
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import CostCategory, SubjectKind
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES, make_inputs
@@ -30,8 +30,11 @@ def fixture_matrix() -> EvaluationMatrix:
 
 
 def overview_with(matrix: EvaluationMatrix, **changes: object) -> CostOverview:
-    """Return the overview of the costs with subsidies, with some fields of their result changed."""
-    return cost_overview_of(EvaluationMatrix(results={"brownfield_net": replace(matrix.results["brownfield_net"], **changes)}))  # type: ignore[arg-type]
+    """Return the overview of the costs with subsidies, with some fields or some calculated figures of their result changed."""
+    figures = {name: value for name, value in changes.items() if name in LifecycleCostResult.DERIVED_AGGREGATE_KEYS}
+    result = replace(matrix.results["brownfield_net"], **{name: value for name, value in changes.items() if name not in figures})  # type: ignore[arg-type]
+    vars(result).update(figures)  # where a cached property keeps its value
+    return cost_overview_of(EvaluationMatrix(results={"brownfield_net": result}))
 
 
 def names_with(matrix: EvaluationMatrix, *breakdowns: ComponentCostBreakdown) -> List[str]:

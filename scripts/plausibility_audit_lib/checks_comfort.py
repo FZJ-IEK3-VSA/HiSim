@@ -306,7 +306,7 @@ class CyclingChecks:
             on_off_state=state,
             space_heating_thermal_power_in_watt=run.series(name, HeatPump.ThermalOutputPowerSH).to_numpy(),
             space_heating_ratio=run.series(name, HeatPump.ActualPartLoadRatioSh).to_numpy(),
-            hot_water_ratio=run.series(name, HeatPump.ActualPartLoadRatioDhw).to_numpy() if has_hot_water else np.zeros(len(state)),
+            hot_water_ratio=run.series(name, HeatPump.ActualPartLoadRatioDhw).to_numpy() if has_hot_water else None,
             minimum_output_in_watt=float(run.config(name)["minimum_thermal_output_power_in_watt"]),
         )
         runs = CompressorRunningTime.heating_runs(

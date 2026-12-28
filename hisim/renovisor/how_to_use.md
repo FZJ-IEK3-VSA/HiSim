@@ -634,8 +634,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   unit is simulated with its size there. The stated efficiency counts for the stated capacity and is lower at more power. The points are reported `approximated`. So are they when
   another point than the one nearest 35 °C has an efficiency above that of a loss-free refrigerant cycle (19.2 at 20 °C, 14.4 at
   25 °C), which is lowered to it. No request states the smallest power at which the unit runs without stopping. It is the share that is
-  typical of 32 split units of 8 makers for the unit's size, for example 26 % for 3.5 kW and 23 % from 7.1 kW on, and so is the
-  efficiency at that power. A multi-split or VRF system counts as one outdoor unit. A unit without
+  typical of 32 split units of 8 makers for the unit's size, for example 26 % for 3.5 kW and 23 % from 7.1 kW on. The efficiency at that
+  power is the stated one at full power times a ratio typical of the size, which 5 to 6 of these makers state: 1.19 for 3.5 kW. A multi-split or
+  VRF system counts as one outdoor unit with the same shares, although none is among the 32. A unit without
   cooling points, also one that states heating points, is sized for its house and reported `defaulted`: the cooling the
   house needs at its set point on all but the three days of the weather year with the highest load, rounded up to 2.0, 2.5, 3.5, 5.0 or
   7.1 kW, above that to the next 0.5 kW up to 50 kW, with the efficiency at 35 °C that is typical of the size, for example 3.7 for 3.5 kW. Example: a Dutch terraced house of 110 m2 as

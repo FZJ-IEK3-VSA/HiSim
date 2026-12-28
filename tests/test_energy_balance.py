@@ -98,7 +98,7 @@ def stand_in(
 ) -> Any:
     """A component stand-in carrying its name, wiring and outputs; of ``component_class`` when one is given."""
     if component_class is None:
-        return SimpleNamespace(component_name=name, inputs=component_inputs, outputs=outputs)
+        return SimpleNamespace(component_name=name, inputs=component_inputs, outputs=outputs, port_sets=tuple)
     component: Any = object.__new__(component_class)
     component.component_name = name
     component.inputs = component_inputs
@@ -185,7 +185,7 @@ def loop_report(
     tank_end = loop_end(
         "Tank",
         tank_loop,
-        {LoopQuantity.FLOW_IN: "Flow", LoopQuantity.TEMPERATURE_IN: "Supply", LoopQuantity.TEMPERATURE_OUT: "Return"},
+        {LoopQuantity.FLOW_IN: "Flow", LoopQuantity.FLOW_OUT: "FlowBack", LoopQuantity.TEMPERATURE_IN: "Supply", LoopQuantity.TEMPERATURE_OUT: "Return"},
     )
     inputs = {
         "Boiler": [wired_input("Return", "Tank", "Return")],

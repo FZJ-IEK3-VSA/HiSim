@@ -14,7 +14,7 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp, log, utils
-from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, SizingLaw, concrete, constructor, is_auto, law, preset, sized_field
+from hisim.config import AUTO, ComponentID, ConfigBase, DisplayConfig, Sizable, SizingLaw, concrete, constructor, is_auto, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.energy_port import EnergyPort
@@ -64,8 +64,6 @@ class AirConditionerConfig(ConfigBase):
     RATING_OUTDOOR_AIR_TEMPERATURE_FOR_HEATING_IN_CELSIUS: ClassVar[float] = 7.0
     #: The size of :meth:`preset_generic_split`, in W: one of the size classes of the data sheets.
     GENERIC_NOMINAL_COOLING_POWER_IN_WATT: ClassVar[float] = 3500.0
-    #: Whose medians the values are that a unit's own data does not state, for reports.
-    SOURCE_OF_TYPICAL_VALUES: ClassVar[str] = f"{TypicalSplitUnits.NUMBER_OF_UNITS} split units of {TypicalSplitUnits.NUMBER_OF_MAKERS} makers"
 
     #: The laws of the smallest shares and of the two efficiency ratios.
     MINIMUM_COOLING_POWER_SHARE_LAW: ClassVar[SizingLaw] = law(
@@ -96,10 +94,12 @@ class AirConditionerConfig(ConfigBase):
     component_id: ComponentID
     #: The unit's cooling at full power at one or more outdoor temperatures, in rising order of the temperature.
     cooling_points: List[AirConditionerRatingPoint]
-    #: The smallest share of its full power at which the compressor runs without stopping, above 0 and at most 1, while cooling
-    #: and while heating. Left ``AUTO`` it is the usual one of the unit's size; state it for a unit whose data sheet does, and for
-    #: several units simulated as one.
+    #: The smallest share of its full power at which the compressor runs without stopping while cooling, above 0 and at most 1.
+    #: Left ``AUTO`` it is the usual one of the unit's size; state it for a unit whose data sheet does, and for several units
+    #: simulated as one.
     minimum_cooling_power_share: Sizable[float] = sized_field(rule=MINIMUM_COOLING_POWER_SHARE_LAW, unit=Units.FRACTION)
+    #: The same while heating, where data sheets state another share. Each of the two stands alone: where only one is stated, the other
+    #: stays the usual one. A unit without heating points does not use it.
     minimum_heating_power_share: Sizable[float] = sized_field(rule=MINIMUM_HEATING_POWER_SHARE_LAW, unit=Units.FRACTION)
     #: The efficiency at the smallest power over that at full power, dimensionless, while cooling and while heating. In between
     #: the efficiency lies on the straight line. 1 is a unit whose efficiency does not depend on its power. ``AUTO`` as above.
@@ -130,12 +130,12 @@ class AirConditionerConfig(ConfigBase):
         if not self.cooling_points:
             raise ValueError("An air conditioner needs at least one cooling point.")
         for direction, share in (("cooling", self.minimum_cooling_power_share), ("heating", self.minimum_heating_power_share)):
-            if not is_auto(share) and not 0.0 < concrete(share) <= 1.0:
+            if self.is_a_number(share) and not 0.0 < concrete(share) <= 1.0:
                 raise ValueError(f"The minimum {direction} power share lies above 0 and is at most 1, not {share}.")
         for direction, ratio in (
             ("cooling", self.cooling_efficiency_ratio_at_minimum_power), ("heating", self.heating_efficiency_ratio_at_minimum_power)
         ):
-            if not is_auto(ratio) and not (math.isfinite(concrete(ratio)) and concrete(ratio) > 0.0):
+            if self.is_a_number(ratio) and not (math.isfinite(concrete(ratio)) and concrete(ratio) > 0.0):
                 raise ValueError(f"The {direction} efficiency ratio at minimum power must be finite and positive, not {ratio}.")
         for direction, points, share in (
             ("cooling", self.cooling_points, self.minimum_cooling_power_share), ("heating", self.heating_points, self.minimum_heating_power_share)
@@ -155,6 +155,15 @@ class AirConditionerConfig(ConfigBase):
         for direction, grades in (("cooling", self.cooling_quality_grades()), ("heating", self.heating_quality_grades())):
             if any(grade > 1.0 for grade in grades):
                 raise ValueError(f"A {direction} point is more efficient than a loss-free Carnot cycle; the quality grades are {grades}.")
+
+    @staticmethod
+    def is_a_number(value: Any) -> bool:
+        """Return whether a sizable field holds its value already, not ``AUTO`` or a law that gives it when the unit is sized.
+
+        Args:
+            value: The value of the field.
+        """
+        return not (is_auto(value) or isinstance(value, SizingLaw))
 
     @property
     def nominal_cooling_power_in_watt(self) -> float:
@@ -229,7 +238,7 @@ class AirConditionerConfig(ConfigBase):
         """
         return TypicalSplitUnits.at(values, cls.nominal_cooling_power_of_points_in_watt(cooling_points))
 
-    @preset(note="medians of 32 split units of 8 makers, hisim/inputs/split_unit_data_sheets.csv")
+    @preset(note=f"medians of {TypicalSplitUnits.SOURCE}, hisim/inputs/split_unit_data_sheets.csv")
     @classmethod
     def preset_generic_split(cls, name: str) -> "AirConditionerConfig":
         """Return a split unit of no particular maker that cools with 3.5 kW and also heats; another size is :meth:`for_generic_split`.
@@ -239,36 +248,34 @@ class AirConditionerConfig(ConfigBase):
         """
         return cls.for_generic_split(name, cls.GENERIC_NOMINAL_COOLING_POWER_IN_WATT, can_heat=True)
 
-    @constructor(note="medians of 32 split units of 8 makers, hisim/inputs/split_unit_data_sheets.csv")
+    @constructor(note=f"medians of {TypicalSplitUnits.SOURCE}, hisim/inputs/split_unit_data_sheets.csv")
     @classmethod
     def for_generic_split(cls, name: str, nominal_cooling_power_in_watt: float, can_heat: bool) -> "AirConditionerConfig":
         """Return a split unit of no particular maker, with what is usual for its size.
 
-        The data sheets state the heating at 7 °C outdoors, so the unit heats with the same greatest power in frost, where a real one
-        has less.
+        The data sheets state the cooling at 35 °C and the heating at 7 °C outdoors, so the unit has one point for each and the same
+        greatest power at every outdoor temperature. In frost, and when it cools at more than 35 °C, a real one has less. The sheets
+        reach from 2.5 to 7.1 kW; a smaller or larger unit has the efficiencies and shares of the nearer end.
 
         Args:
             name: Instance name of the air conditioner; its ``ComponentID`` is built from it.
             nominal_cooling_power_in_watt: The cooling at full power at 35 °C outdoors, in W.
             can_heat: Whether the unit also heats.
         """
-
-        def typical(values: Sequence[TypicalValue]) -> float:
-            """Return the usual value for the size of the unit."""
-            return TypicalSplitUnits.at(values, nominal_cooling_power_in_watt)
-
-        heating_power_in_watt = nominal_cooling_power_in_watt * typical(TypicalSplitUnits.HEATING_OVER_COOLING_POWER)
-        heating_point = AirConditionerRatingPoint(
-            cls.RATING_OUTDOOR_AIR_TEMPERATURE_FOR_HEATING_IN_CELSIUS, heating_power_in_watt, typical(TypicalSplitUnits.HEATING_EFFICIENCY)
-        )
+        cooling_efficiency = TypicalSplitUnits.at(TypicalSplitUnits.COOLING_EFFICIENCY, nominal_cooling_power_in_watt)
+        heating_points = []
+        if can_heat:
+            heating_power_in_watt = nominal_cooling_power_in_watt * TypicalSplitUnits.at(
+                TypicalSplitUnits.HEATING_OVER_COOLING_POWER, nominal_cooling_power_in_watt
+            )
+            heating_efficiency = TypicalSplitUnits.at(TypicalSplitUnits.HEATING_EFFICIENCY, nominal_cooling_power_in_watt)
+            heating_points.append(
+                AirConditionerRatingPoint(cls.RATING_OUTDOOR_AIR_TEMPERATURE_FOR_HEATING_IN_CELSIUS, heating_power_in_watt, heating_efficiency)
+            )
         return cls(
             component_id=ComponentID(name=name),
-            cooling_points=[
-                AirConditionerRatingPoint(
-                    cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS, nominal_cooling_power_in_watt, typical(TypicalSplitUnits.COOLING_EFFICIENCY)
-                )
-            ],
-            heating_points=[heating_point] if can_heat else [],
+            cooling_points=[AirConditionerRatingPoint(cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS, nominal_cooling_power_in_watt, cooling_efficiency)],
+            heating_points=heating_points,
         )
 
     @constructor
@@ -276,8 +283,8 @@ class AirConditionerConfig(ConfigBase):
     def for_device(cls, name: str, manufacturer: str, model_name: str) -> "AirConditionerConfig":
         """Return the configuration of one named unit of the bundled smart-devices catalogue.
 
-        The catalogue row gives three cooling and three heating points and nothing about part load, which stays ``AUTO``. The database
-        is read here, so a misspelling fails at build time.
+        The catalogue row gives three cooling and three heating points and, for one of the units, the smallest power. What it does not
+        state about part load stays ``AUTO``. The database is read here, so a misspelling fails at build time.
 
         Args:
             name: Instance name of the air conditioner; its ``ComponentID`` is built from it.
@@ -302,7 +309,8 @@ class AirConditionerConfig(ConfigBase):
 
         Args:
             name: Instance name of the air conditioner; its ``ComponentID`` is built from it.
-            entry: The row, with its outdoor temperatures in °C, capacities in W and efficiencies in W/W.
+            entry: The row, with its outdoor temperatures in °C, capacities in W and efficiencies in W/W, and the smallest capacity
+                of a direction in W where the unit's data sheet states it.
 
         Raises:
             ValueError: If the temperatures, capacities and efficiencies of a direction are not equally many.
@@ -317,7 +325,21 @@ class AirConditionerConfig(ConfigBase):
                 )
             ]
 
-        return cls(component_id=ComponentID(name=name), cooling_points=points("cooling", "EER W/W"), heating_points=points("heating", "COP W/W"))
+        def smallest_share(direction: str, rated_at_in_celsius: float) -> Sizable[float]:
+            """Return the smallest over the rated capacity of one direction, or ``AUTO`` for a row that does not state the smallest."""
+            smallest_in_watt = entry.get(f"Minimum {direction} capacity W")
+            if smallest_in_watt is None:
+                return AUTO
+            place = entry[f"Outdoor temperature range - {direction}"].index(rated_at_in_celsius)
+            return float(smallest_in_watt) / float(entry[f"{direction.capitalize()} capacity W"][place])
+
+        return cls(
+            component_id=ComponentID(name=name),
+            cooling_points=points("cooling", "EER W/W"),
+            heating_points=points("heating", "COP W/W"),
+            minimum_cooling_power_share=smallest_share("cooling", cls.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS),
+            minimum_heating_power_share=smallest_share("heating", cls.RATING_OUTDOOR_AIR_TEMPERATURE_FOR_HEATING_IN_CELSIUS),
+        )
 
 
 class AirConditioner(cp.PhysicsComponent):
@@ -398,6 +420,9 @@ class AirConditioner(cp.PhysicsComponent):
             minimum_power_share=concrete(config.minimum_heating_power_share),
             efficiency_ratio_at_minimum_power=concrete(config.heating_efficiency_ratio_at_minimum_power),
         )
+        #: The smallest shares, read in every pass; 0 for heating says that the unit only cools.
+        self.minimum_cooling_power_share: float = self.cooling_curve.minimum_power_share
+        self.minimum_heating_power_share: float = self.heating_curve.minimum_power_share if config.heating_points else 0.0
         #: Whether the run has logged that the minimum refrigerant lift took effect; the warning comes once per run.
         self.minimal_refrigerant_lift_warning_logged: bool = False
 
@@ -613,7 +638,7 @@ class AirConditioner(cp.PhysicsComponent):
         indoor_in_celsius = stsv.get_input_value(self.indoor_air_temperature_channel)
         signal = stsv.get_input_value(self.modulating_power_signal_channel)
         PartLoadRule.validated_ratio(abs(signal), self.modulating_power_signal_channel.fullname)
-        minimum_power_share = concrete(self.config.minimum_heating_power_share if signal > 0.0 else self.config.minimum_cooling_power_share)
+        minimum_power_share = self.minimum_heating_power_share if signal > 0.0 else self.minimum_cooling_power_share
         if 0.0 < abs(signal) < minimum_power_share:
             raise ValueError(
                 f"{self.modulating_power_signal_channel.fullname}: the unit runs at {minimum_power_share} of its greatest power or more, not at {signal}."
@@ -651,9 +676,8 @@ class AirConditioner(cp.PhysicsComponent):
         stsv.set_output_value(self.heat_from_ambient_channel, delivered_in_watt - electricity_in_watt if delivered_in_watt > 0.0 else 0.0)
         stsv.set_output_value(self.heat_to_ambient_channel, drawn_in_watt + electricity_in_watt if drawn_in_watt > 0.0 else 0.0)
         stsv.set_output_value(self.thermal_energy_generation_channel, heat_in_watt * hours_per_timestep)
-        minimum_heating_power_share = concrete(self.config.minimum_heating_power_share) if self.config.heating_points else 0.0
-        stsv.set_output_value(self.minimum_cooling_power_share_channel, concrete(self.config.minimum_cooling_power_share))
-        stsv.set_output_value(self.minimum_heating_power_share_channel, minimum_heating_power_share)
+        stsv.set_output_value(self.minimum_cooling_power_share_channel, self.minimum_cooling_power_share)
+        stsv.set_output_value(self.minimum_heating_power_share_channel, self.minimum_heating_power_share)
         self.part_load_command.publish_actual_ratio(stsv, ratio if heat_in_watt != 0.0 else 0.0)
 
     def get_component_kpi_entries(

@@ -126,23 +126,27 @@ The heating season decides the direction, as before. The integral part is set to
   efficiency and the ratio of the efficiency at minimum to that at nominal power, each for cooling and heating, and of the nominal
   heating over the nominal cooling power. Each entry holds the median, the lowest and highest value and the number of makers.
 - The data behind it is `hisim/inputs/split_unit_data_sheets.csv`: 32 wall units, one of each of 8 makers in each of 4 size classes, with
-  maker, model, link and date of reading. `tests/test_split_unit_data_sheets.py` recalculates the table from it. **A value that no data
+  maker, model, link and date of reading. The medians stand in the code, where they are read and reviewed, and
+  `tests/test_split_unit_data_sheets.py` recalculates every number of the table from the file and fails when the two differ. **A value that no data
   sheet states is left out, never estimated**; §6.2 says which are missing.
-- Between two size classes the values lie on the straight line, beyond them they stay at the outer class.
-- The unit has one minimum share for cooling and one for heating, because the medians differ (0.36 and 0.28 at 2.5 kW).
+- Between two size classes the values lie on the straight line, beyond them they stay at the outer class. A generic unit of 2 kW has the
+  values of 2.5 kW and one of 12 kW those of 7.1 kW, which RenoVisor's note says.
+- The unit has one minimum share for cooling and one for heating, because the medians differ (0.36 and 0.28 at 2.5 kW). Where a configuration states
+  only one of them, the other stays the typical one.
 - `for_generic_split(name, nominal_cooling_power_in_watt, can_heat)` builds the generic unit. It has one rating point per direction, at 35 °C
-  and at 7 °C, because that is what the sheets state; so it heats with its nominal power also in frost, where a real unit has less
-  (hisim-air-conditioner-generic-frost-e7c2). `preset_generic_split`, the default, is its size of 3.5 kW that cools and heats. The name begins
-  with `for_` because every constructor in HiSim has to. `preset_samsung_ac120`, `preset_cooling_only_split` and `for_building_load` are gone.
-- `for_device` stays for a named product of the catalogue. The catalogue has no part-load data, so those fields stay `AUTO` in the
-  configuration, which is how it says that the typical values are used. The scale factor is gone: a scaled product is not that product.
+  and at 7 °C, because the file holds no other; so it has its nominal power also in frost and when it cools at more than 35 °C, where a real unit
+  has less (hisim-air-conditioner-generic-frost-e7c2). `preset_generic_split`, the default, is its size of 3.5 kW that cools and heats. The name begins
+  with `for_` because every constructor in HiSim begins with `for_` or `from_`. `preset_samsung_ac120`, `preset_cooling_only_split` and `for_building_load` are gone.
+- `for_device` stays for a named product of the catalogue. Of its four products only Mitsubishi's SRK71ZR-W has its smallest powers there, from
+  its data sheet. All other part-load fields stay `AUTO` in the configuration, which is how it says that the typical values are used. The scale factor is gone: a scaled product is not that product.
 - Several units simulated as one state the minimum share of a single one, as before.
 
 ### 4.4 RenoVisor
 
-The request does not change. No request states part-load data, so every unit gets the typical values instead of Daikin's, and a unit
-sized for its house also the typical efficiency at 35 °C instead of 3.75. The mapping report says "typical of 32 split units of 8 makers" for
-each of them. The translator's version is 7.16.0.
+The request does not change. A request can state a cooling point measured at part load, but neither the smallest power nor the efficiency there. So
+every unit gets the typical smallest share and the typical ratio of the efficiencies instead of Daikin's, and a unit sized for its house also the
+typical efficiency at 35 °C instead of 3.75. The mapping report says "typical of 32 split units of 8 makers", and for the ratio that 5 to 6 of the
+makers state it. A multi-split or VRF system gets the same values, although the file holds none; its note says so. The translator's version is 7.16.0.
 
 ## 5. What changes and what does not
 
@@ -216,8 +220,11 @@ What this shows:
 - **A unit with a small `m` starts more often than before.** Start and stop lie `2 K · m` apart, 0.6 K at `m` = 0.3, where the old hysteresis was
   1 K. Seven starts per heating day in Seville are far below what the run and idle times allow.
 - **Longer steps agree with 60 s to 1.2 %**, where the old controller missed by up to 5 %. All cases but one hold the 1 % of the modelling guide;
-  the last one is hisim-air-conditioner-one-percent-r2m8. In a single week it is more: 2.0 % at 900 s and 2.1 % at 3600 s from 2 to 8 August 2021 in the
-  composed house in Aachen, whose 2 kW unit has `m` = 0.65. `tests/time_resolution_tolerances.py` holds that exception.
+  the last one, a unit in Aachen that states `m` = 0.65, is hisim-air-conditioner-one-percent-r2m8. In a single week it is more: 2.0 % at 900 s and 2.1 %
+  at 3600 s from 2 to 8 August 2021.
+- **The generic unit holds 1 %.** The composed house in Aachen has one of 2 kW with `m` = 0.36. In the same week it moves 0.3 % more heat at 900 s
+  and 0.5 % more at 3600 s than at 60 s, with 0.4 % and 0.6 % more electricity. From May to September it is +0.1 % and −0.1 %, of the heat and of the electricity (539.8 and 92.7 kWh at 60 s,
+  with the house's own set temperature of 25 °C). `tests/test_air_conditioner_time_resolution.py` holds the week.
 
 ### 6.2 Measured: the generic unit
 
@@ -237,6 +244,15 @@ The makers are Daikin, Fujitsu, LG, Mitsubishi Electric, Mitsubishi Heavy Indust
 input at the smallest power, on which the two ratios rest: LG and Mitsubishi Electric do not, and Mitsubishi Heavy Industries does not
 for 7.1 kW, so that class has five. The other values have all eight. **The ratios scatter widely**: some units are less efficient at their smallest power
 than at the nominal one, one is 2.7 times as efficient.
+
+What such a median can tell and what not:
+
+- It gives the order of size of a usual unit. One odd data sheet moves it little, unlike a value taken from one maker.
+- It says little about a particular unit. The efficiency at full power lies up to 22 % beside the median of its class, the two ratios between half and twice
+  of it. With five or six values one more maker can move the median of a ratio clearly.
+- Each maker counts once, however much it sells, and each unit is one that was found with a data sheet. It is not an average of the market.
+- The seven medians of a class come from different units, so no single unit has all of them.
+- The file holds wall split units only, none of 2 kW, none above 7.1 kW and no multi-split or VRF system.
 
 The seasonal cooling efficiency by EN 14825, calculated from the simulated law as in `roadmap/air_conditioner_spec.md` §4.5, beside the seven
 makers that state it (Mitsubishi Electric does not):

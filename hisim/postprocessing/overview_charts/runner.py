@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Final, List, Tuple
 
 from hisim import log
-from hisim.postprocessing.overview_charts import hp_operating_map, sync_carpets
+from hisim.postprocessing.overview_charts import duration_duck, hp_operating_map, sync_carpets
 from hisim.postprocessing.overview_charts.common import (
     DEFAULT_DPI,
     OVERVIEW_SUBDIR,
@@ -41,6 +41,7 @@ class ChartSpec:
 CHART_REGISTRY: Final[Tuple[ChartSpec, ...]] = (
     ChartSpec(sync_carpets.CHART_ID, sync_carpets.CHART_STEM, sync_carpets.render_sync_carpets),
     ChartSpec(hp_operating_map.CHART_ID, hp_operating_map.CHART_STEM, hp_operating_map.render_hp_operating_map),
+    ChartSpec(duration_duck.CHART_ID, duration_duck.CHART_STEM, duration_duck.render_duration_duck),
 )
 
 

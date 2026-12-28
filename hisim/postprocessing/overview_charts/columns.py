@@ -300,6 +300,18 @@ def get_household_elec_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
     return sum_series(df, field_names=("ElectricalPowerConsumption",), component_hints=("household", "occupancy", "lpg", "utsp", "resident"), power_to_kw=True)
 
 
+def get_house_load_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
+    """Return the electricity everything in the house uses, in kW, or None without an electricity meter.
+
+    The meters count every device that takes electricity. The charging of the house's battery is subtracted, since that
+    electricity is used later; the charging of a car is a use and stays. Example: 3 kW at the meter's consumption with
+    2 kW into the battery is a load of 1 kW.
+    """
+    consumption = sum_series(df, field_names=("ElectricityConsumptionInWatt",), component_hints=("meter",), power_to_kw=True)
+    charging = sum_series(df, field_names=("ChargingPower",), load_types=("Electricity",), power_to_kw=True)
+    return consumption if consumption is None or charging is None else consumption - charging
+
+
 def get_battery_soc_in_percent(df: pd.DataFrame) -> Optional[pd.Series]:
     """Return the state of charge of the house's battery in percent, without the batteries of cars.
 

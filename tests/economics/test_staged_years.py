@@ -159,8 +159,7 @@ class TestTheSavingsStartTheYearAfter:
     def test_the_heat_of_the_start_year_is_the_stage_befores(self, evaluate):
         """10,000 kWh in the years 1 to 4 and 4,000 in 5 to 12: 72,000 kWh over twelve years are 6,000 a year without interest."""
         result = evaluate(Bills.stage(0, [], 1000.0, heat_in_kwh=10000.0), Bills.stage(4, [Bills.WALL], 400.0, heat_in_kwh=4000.0))
-        assert result.plan.assumptions is not None
-        assert result.plan.assumptions.annual_heat_demand_in_kwh == pytest.approx(6000.0)
+        assert result.plan.annual_heat_demand_in_kwh == pytest.approx(6000.0)
 
 
 class TestWhatIsRenewed:

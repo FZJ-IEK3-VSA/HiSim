@@ -17,7 +17,7 @@ from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.scenarios import apply_parameter_overrides
 from hisim.economics.staged_parameter_origins import StagedParameterOrigins
-from hisim.economics.staged_parameters import StagedParameters
+from hisim.economics.staged_parameters import ParameterKeys, StagedParameters
 
 pytestmark = pytest.mark.base
 
@@ -112,7 +112,7 @@ class TestTheStagedBlockStatesWhatItSets:
     def test_statements_name_every_key_the_block_sets_and_skip_null(self):
         """A nested key is found under its parent; a null or missing key states nothing."""
         raw = {"interest_rate": 0.03, "escalation": {"general": None, "investment": 0.02}}
-        stated = StagedParameterOrigins.statements(raw, StagedParameterOrigins.PARAMETER_FIELDS)
+        stated = StagedParameterOrigins.statements(raw, ParameterKeys.ENGINE_FIELDS)
         assert stated == {
             "interest_rate": _statement("the staged command's --parameters block (parameters.interest_rate)"),
             "investment_price_escalation_rate": _statement("the staged command's --parameters block (parameters.escalation.investment)"),

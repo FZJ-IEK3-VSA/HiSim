@@ -8,14 +8,11 @@ multiplied out as `share x like-for-like cost`, the assumption each scenario row
 of its values, and the footnote a row whose swing is exactly zero carries to say why its axis was
 inert here.
 
-It also owns the **rename** (Q27 R1). The heat KPI divides a perspective's whole NPV by the heat
-delivered, which is not the literature's levelized cost of heat, and the F6 caption made that
-impossible to keep calling one — so the figure now reads "system cost per unit of heat" at every
-surface a reader sees: the KPI export, both perspectives tables, the plausibility row and the
-caption. There is deliberately **no alias**: the tests below pin the new name at each surface and,
-jointly, that the old one is gone from rendered output. The serialization key
-`levelized_cost_of_heat_in_euro_per_kwh` is untouched and is not asserted on here; see
-`results.HeatCostNaming` for why a name and a key part ways.
+It also owns the **name** of the heat KPI. It divides the net present value of the heat costs alone
+by the annual heat, so it reads "Levelized cost of heat" at every surface a reader sees: the KPI
+export, both perspectives tables, the plausibility row and the caption. There is deliberately **no
+alias**: the tests below pin the name at each surface and, jointly, that the name of the former
+whole-household figure is gone from rendered output.
 
 Two fixtures rather than one, because the four captions need different runs: a greenfield cash
 purchase with a heat demand carries the heat-cost figure and the KPI set, and a brownfield run
@@ -292,7 +289,7 @@ class TestHeatCostKpiIsNamedForWhatItMeasures:
         assert self.FORMER_NAME not in report.lower()
 
     def test_the_derivation_caption_leads_with_the_annual_division(self, report):
-        """EAC / annual heat first, the discounted-sum form as the stated equivalent, and what heat costs are."""
+        """The annual cost over the annual heat first, the discounted-sum form as the stated equivalent, and what heat costs are."""
         caption = re.search(
             rf"<b>{HeatCostNaming.FULL}, in full\.</b>(.*?)</p>", report, re.S
         )
@@ -300,9 +297,7 @@ class TestHeatCostKpiIsNamedForWhatItMeasures:
         body = caption.group(1)
         assert body.index("EUR/a &divide;") < body.index("equivalently NPV")
         assert "&divide; discounted heat sum" in body
-        assert "the heating devices' proportional share of the net electricity bill" in body
-        assert "a device that also cools or produces electricity counts with the share of heat in its useful output" in body
-        assert "appliance electricity, PV, a battery, feed-in revenue and the envelope are not" in body
+        assert HeatCostNaming.COUNTED in body
 
     def test_the_caption_names_every_subject_the_numerator_covers(self, report):
         """The heat pump and the electricity count toward the cost of heat; the windows do not."""

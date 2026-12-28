@@ -54,6 +54,38 @@ class TestAContractFileThatCannotBePricedIsRefused:
             contract_from_json(_contract_document("NO_AMOUNT", **{block: {"kind": kind}}))
         assert contract_from_json(_contract_document("ZERO", **{block: {"kind": kind, amount: 0.0}})).id == "ZERO"
 
+    @staticmethod
+    def _with(path: str, key: str) -> Dict[str, Any]:
+        """A contract with every block, and `key` in the object at `path`."""
+        band = {"name": "night", "price_in_euro_per_kwh": 0.3}
+        contract = _contract_document(
+            "KEYS",
+            supply={"kind": "TIME_OF_USE", "bands": [band], "formula": {"spot_factor": 1.0, "markup_in_euro_per_kwh": 0.0}},
+            feed_in={"kind": "NONE"}, capacity_charge={"kind": "NONE"}, controllability_discount={"kind": "NONE"},
+        )
+        place: Any = contract
+        for part in path.split(".") if path else ():
+            place = place[int(part)] if part.isdigit() else place[part]
+        place[key] = "0.19"
+        return contract
+
+    @pytest.mark.parametrize(
+        "path", ["", "jurisdiction", "supply", "supply.formula", "supply.bands.0", "feed_in", "capacity_charge", "controllability_discount"],
+    )
+    def test_a_misspelt_key_is_refused_and_a_comment_is_not(self, path: str) -> None:
+        """A misspelt ``vat_rate`` would leave the price without tax."""
+        assert contract_from_json(self._with(path, "comment")).id == "KEYS"
+        with pytest.raises(CostDataError, match=f"tariff KEYS: {path + ': ' if path else ''}'vat_rates' is not an accepted key here."):
+            contract_from_json(self._with(path, "vat_rates"))
+
+    @pytest.mark.parametrize("key", ["id", "carrier", "jurisdiction", "valid_from_year", "supply", "standing_charge_in_euro_per_year"])
+    def test_a_missing_key_is_refused(self, key: str) -> None:
+        """A contract without a country would be a German one, one without a standing charge free of it."""
+        contract = _contract_document("KEYS")
+        del contract[key]
+        with pytest.raises(CostDataError, match=f"tariff .*: '{key}' is missing."):
+            contract_from_json(contract)
+
     def test_a_malformed_contract_file_is_a_data_error_naming_the_contract(self, tmp_path: Path) -> None:
         """A missing supply and a text that is no JSON reach the caller as the one error type of the data layer."""
         contract = _contract_document("NO_SUPPLY")

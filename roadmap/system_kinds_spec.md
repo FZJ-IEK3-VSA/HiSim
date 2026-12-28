@@ -251,7 +251,11 @@ hisim/setup_rules/
   rule.py            SetupRule (the base class), Fault, RuleStage, SetupRuleViolation (the error)
   kinds.py           SetupKind (D5); nothing else
   registry.py        SetupRuleRegistry: collect(), rules_for(stage, kind), run(stage, subject, kind)
-  inventory.py       RuleRecord, Inventory.RECORDS: every rule id with its family, stage, nature and where it lives
+  inventory.py       Inventory.RECORDS: every rule id with its family, stage, nature and where it lives
+  rule_record.py     RuleRecord and RuleNature, what the inventory writes down about one check
+  document_records.py  the records of the checks of an energy-system file
+  system_records.py  the records of the checks of the components, connections, results, costs, run and house
+  gate_records.py    the records of the checks of the CI
   subjects.py        the subject of each stage: LoadedDocument, BuiltSystem, RunResults
   document.py        the structural rules on a loaded document (EF-05, EF-06, EF-08, EF-11, ..., EF-57)
   bindings.py        classes, presets, constructors, config fields (EF-10, EF-13, ..., EF-1B, EF-43)
@@ -579,8 +583,8 @@ one (§4.2); a row without one applies to every kind. The id column writes `<fam
 one, else allocated by the family's PR in the row order of the scheme of §4.1 (D13). Paths are relative to the
 repository root; `es/` is `hisim/energy_system/`, `eb/` is
 `hisim/postprocessing/energy_balance/`, `cmp/` is `hisim/components/`. Since PR 1 the records live as data in
-`hisim/setup_rules/inventory.py` (`Inventory.RECORDS`, one `RuleRecord` per row below, the paths written out), which
-is their source from then on: a family PR updates the records it moves there, not these tables.
+`hisim/setup_rules/document_records.py`, `system_records.py` and `gate_records.py` (joined as `Inventory.RECORDS` in
+`inventory.py`, one `RuleRecord` per row below, the paths written out), which are their source from then on: a family PR updates the records it moves there, not these tables.
 
 ### 6.1 Reading the document (declarative mode, stage LOAD)
 

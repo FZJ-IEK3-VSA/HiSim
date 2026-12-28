@@ -29,7 +29,7 @@ class EconomicsChecks:
 
     @classmethod
     def run(cls, run: RunData, log: AuditLog, lifecycle_skipped_reason: Optional[str]) -> None:
-        """Judge prices, report checks and grants; all are skipped for a run without lifecycle costs.
+        """Judge prices, report checks and grants; all are skipped, with the reason, for a run without readable lifecycle costs.
 
         Args:
             run: The files of the run.
@@ -39,11 +39,10 @@ class EconomicsChecks:
         directory = str(run.results_dir)
         matrix = run.costs
         if matrix is None or not matrix.results or not (run.results_dir / SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME).is_file():
-            files = (ExportFileNames.LIFECYCLE_COSTS_FILE_NAME, ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME, SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME)
-            missing = f"the run lacks one of the files {', '.join(files)}"
+            reason = run.why_no_costs or f"the run wrote no {SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME} or evaluated no perspective"
             for check in Checks.all():
                 if check.family == Family.ECONOMICS:
-                    log.skip(check, lifecycle_skipped_reason or missing)
+                    log.skip(check, lifecycle_skipped_reason or reason)
             return
         inputs = read_inputs(directory)
         cls._measure_costs(matrix, log)

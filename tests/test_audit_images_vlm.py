@@ -163,6 +163,19 @@ def test_without_the_cash_flows_the_costs_are_left_out_and_not_zero(run_dir: Pat
     sidecar = GroundTruth(RunData.load(run_dir)).sidecar("lifecycle_a_gross.png")
     assert sidecar["missing_inputs"] == ["cash_flow_timeline.csv"]
     assert sidecar["perspectives"] == {}
+    assert "No cash_flow_timeline.csv" in sidecar["why_no_costs"]
+
+
+@pytest.mark.base
+def test_costs_of_an_older_hisim_are_left_out_with_the_reason(run_dir: Path) -> None:
+    """Catches an audit that ends with an error at one old run, and one that calls its costs missing."""
+    path = run_dir / "lifecycle_costs.json"
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    del stored["schema_version"]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    sidecar = GroundTruth(RunData.load(run_dir)).sidecar("lifecycle_a_gross.png")
+    assert (sidecar["missing_inputs"], sidecar["perspectives"]) == ([], {})
+    assert "schema_version is None, this HiSim reads 1" in sidecar["why_no_costs"]
 
 
 @pytest.mark.base

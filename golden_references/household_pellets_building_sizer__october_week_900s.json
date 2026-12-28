@@ -51,7 +51,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 19.963304841950077
+    "value": 19.963304841974868
   },
   "BUI1.Building.Building heating load (Building)": {
     "building": "BUI1",
@@ -186,7 +186,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 19.886930513659838
+    "value": 19.886930513808267
   },
   "BUI1.Building.Minimum building indoor air temperature reached (Building)": {
     "building": "BUI1",
@@ -231,7 +231,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 32.30687162905754
+    "value": 32.059776272682534
   },
   "BUI1.Building.Solar energy gains (Building)": {
     "building": "BUI1",
@@ -629,14 +629,6 @@
     "unit": "%",
     "value": 99.97913608126656
   },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 91.25914082459727
-  },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
     "name": "Total electricity consumption",
@@ -983,6 +975,36 @@
     "tag": "Pellet Boiler",
     "unit": "kWh",
     "value": 114.2
+  },
+  "BUI1.Pellet Boiler.Number of starts (ConventionalPelletBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalPelletBoiler",
+      "name": "ConventionalPelletBoiler",
+      "path": []
+    },
+    "tag": "Pellet Boiler",
+    "unit": "-",
+    "value": 29.0
+  },
+  "BUI1.Pellet Boiler.Operating hours (ConventionalPelletBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalPelletBoiler",
+      "name": "ConventionalPelletBoiler",
+      "path": []
+    },
+    "tag": "Pellet Boiler",
+    "unit": "h",
+    "value": 19.9
   },
   "BUI1.Pellet Boiler.Thermal energy delivered for domestic hot water (ConventionalPelletBoiler)": {
     "building": "BUI1",

@@ -389,10 +389,10 @@ priced run of §7, reference / plan.
 | Pointer | What it covers | Ids |
 |---|---|---|
 | `/<e>/totals/npv_in_euro`, `.../equivalent_annual_cost_in_euro`, `.../monthly_equivalent_cost_in_euro` | each headline figure; every cash flow of the evaluation, plus every record of the interest rate and the horizon that discount them | 80 / 89 |
-| `/<e>/totals/levelized_cost_of_heat_in_euro_per_kwh` | as the net present value, plus the heat delivered per year it divides by (on the plan: of every stage the house is run in for some year) | |
+| `/<e>/totals/levelized_cost_of_heat_in_euro_per_kwh` | the heat costs only: the cash flows of the components that make, store or give off heat, and the energy bills they have a share in; plus the records of the interest rate and the horizon, and the heat delivered per year it divides by (on the plan: of every stage the house is run in for some year) | |
 | `/<e>/totals/monthly_cost_year1_in_euro` | the cash flows of year 1 | |
 | `/<e>/totals/investment_year0_in_euro` | the purchases of year 0 | `[]` / 30 |
-| `/<e>/totals/sunk_cost_written_off_in_euro` | per replaced asset its price, size, number of units, service life and installation year | `[]` / 16 |
+| `/<e>/totals/sunk_cost_written_off_in_euro` | per replaced asset its price, size, number of units, service life and age: the installation year of a part of the house, and for one replaced after year 0 also its age in the year it is replaced ("age"), counted from its last renewal; for a part the plan bought that age alone | `[]` / 16 |
 | `/<e>/by_group/<group>`, `/<e>/by_category/<category>` | the cash flows of the group or category | |
 | `/<e>/by_payer/<payer>` | the cash flows that payer pays | |
 | `/<e>/by_subject/<i>/npv_in_euro` | every cash flow of the cost item | `[]` for rows that book nothing |

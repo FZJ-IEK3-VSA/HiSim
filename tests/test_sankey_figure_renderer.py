@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, cast
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -22,7 +23,7 @@ from matplotlib.figure import Figure
 from hisim import cli
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.executor import SimulationParametersReader
-from hisim.postprocessing.energy_balance.figure import FigureFiles, SankeyInputs, draw_overall
+from hisim.postprocessing.energy_balance.figure import FigureFiles, SankeyInputError, SankeyInputs, draw_overall
 from hisim.postprocessing.energy_balance.figure.connectors import Bands, GridSearch, Obstacle, Port, Route, Router, RouteRequest
 from hisim.postprocessing.energy_balance.figure.drawing import SankeyBuild, SankeyBuildError
 from hisim.postprocessing.energy_balance.figure.geometry import Box, Direction, Polygons, Side
@@ -110,6 +111,7 @@ def test_box_operations() -> None:
     a, b = Box(0, 0, 2, 2), Box(2, 0, 3, 1)
     assert not a.intersects(b) and a.intersects(Box(1, 1, 3, 3))
     assert a.contains(Box(0.5, 0.5, 1, 1)) and a.inflated(1) == Box(-1, -1, 3, 3) and a.shifted(1, 2) == Box(1, 2, 3, 4)
+    assert Box(1, 2, 4, 3).corners == [(1, 2), (4, 2), (4, 3), (1, 3)]
     assert a.union(b) == Box(0, 0, 3, 2) and a.overlap_area(Box(1, 1, 3, 3)) == 1.0 and Box.around(2, 3, 0, 1) == Box(0, 1, 2, 3)
     assert (a.width, a.height, a.centre) == (2, 2, (1.0, 1.0))
 
@@ -360,6 +362,22 @@ def test_stub_geometry_and_pinned_candidate(layout: Layout) -> None:
     pinned = FlowParams(params.flow_id, params.value_kwh, params.drawn_kwh, params.orientation, params.pathlength, params.side, LabelPin(shift=(1.0, 0.0)))
     candidate = FigureTexts.pinned_flow_candidate(picture, pinned, (2.0, 1.0), CONSTANTS, layout.parameters.kwh_per_unit)
     assert candidate.box.centre[0] == pytest.approx(picture.label_positions[picture.index(params.flow_id)][0] + 1.0)
+
+
+@pytest.mark.parametrize("label_length, is_inside", [(0.1, True), (1000.0, False)], ids=["fits", "longer-than-the-band"])
+def test_a_connection_too_short_for_its_label_has_it_beside_the_band(monkeypatch: pytest.MonkeyPatch, label_length: float, is_inside: bool) -> None:
+    """Catches a white label above a wide band: a label that is longer than the band is dark and may not lie on the devices."""
+    inputs = SankeySystems.heat_pump_house()
+    layout = PlacementSearch.run(inputs)
+    assert layout.drawing is not None
+    child = layout.parameters.diagram("Buffer")
+    band_width = abs(child.flow(child.connect or "").drawn_kwh) / layout.parameters.kwh_per_unit
+    measure = TextMeasure(CONSTANTS)
+    monkeypatch.setattr(measure, "size", lambda _: (label_length, band_width - CONSTANTS.label_gap - 0.01))
+    spec = FigureTexts.connection_spec(TextContext(layout.graph, inputs, SankeyStyle.load(), measure, CONSTANTS), layout.parameters, child, layout.drawing.drawn)
+    assert spec is not None and spec.inside is is_inside
+    assert spec.block.color == ("white" if is_inside else FigureTexts.TEXT)
+    assert spec.exempt == (("diagram:HeatPump", "diagram:Buffer") if is_inside else ())
 
 
 def test_specs(layout: Layout, context: TextContext) -> None:
@@ -706,6 +724,10 @@ def test_the_command_draws_and_exits_by_its_faults(tmp_path: Path, capsys: pytes
     assert cli.main(["energy-system", "sankey", str(directory), "--pins", str(pin_path), "--out", str(tmp_path / "out")]) == 0
     assert (tmp_path / "out" / "overall.png").is_file()
     assert cli.main(["energy-system", "sankey", str(directory)]) == 0
+    with monkeypatch.context() as patch:
+        patch.setattr(PlacementSearch, "run", Mock(side_effect=SankeyInputError("the balance report states no maximum_occupants")))
+        assert cli.main(["energy-system", "sankey", str(directory), "--out", str(tmp_path / "refused")]) == 2
+        assert "states no maximum_occupants" in capsys.readouterr().err
     with_a_fault(monkeypatch)
     assert cli.main(["energy-system", "sankey", str(directory)]) == 4
     assert "layout fault (overlap): 1 overlaps left after 12 rounds" in capsys.readouterr().err
@@ -737,9 +759,10 @@ def test_plot_sankey_implies_the_export_and_draws_the_figure(tmp_path: Path) -> 
     assert concluded == [str(directory)]
 
 
-def test_plot_sankey_without_compute_kpis_is_refused_when_the_parameters_are_read() -> None:
-    """D14: a parameter set with ``PLOT_SANKEY`` and without ``COMPUTE_KPIS`` is refused with the sentence naming both."""
-    with pytest.raises(EnergySystemFormatError, match="PLOT_SANKEY .* requires COMPUTE_KPIS"):
-        SimulationParametersReader.build({"post_processing_options": ["PLOT_SANKEY"]}, "x.simulation.yaml")
-    SimulationParametersReader.refuse_sankey_without_kpis([PostProcessingOptions.PLOT_SANKEY, PostProcessingOptions.COMPUTE_KPIS], "x")
-    SimulationParametersReader.refuse_sankey_without_kpis([], "x")
+@pytest.mark.parametrize("option", [PostProcessingOptions.PLOT_SANKEY, PostProcessingOptions.WRITE_KPIS_TO_JSON])
+def test_a_kpi_file_without_compute_kpis_is_refused_when_the_parameters_are_read(option: PostProcessingOptions) -> None:
+    """Catches a parameter set that asks for the KPIs in a figure or a file without computing them, and one refused although it does."""
+    with pytest.raises(EnergySystemFormatError, match=f"{option.name} .* requires COMPUTE_KPIS"):
+        SimulationParametersReader.build({"post_processing_options": [option.name]}, "x.simulation.yaml")
+    SimulationParametersReader.refuse_kpi_files_without_kpis([option, PostProcessingOptions.COMPUTE_KPIS], "x")
+    SimulationParametersReader.refuse_kpi_files_without_kpis([], "x")

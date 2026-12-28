@@ -2,7 +2,7 @@
 
 Which part of `hisim/` may import which. The graph itself is data, `system_docs/module_graph.yaml`; this page
 explains it. `tests/test_module_graph.py` (marker `base`) checks every import against it, with a ratchet baseline of
-today's violations, `tests/module_graph_baseline.yaml`.
+the violations allowed for now, `tests/module_graph_baseline.yaml`, which is empty.
 
 Status: the seams design for hisim-ylxf, approved by the owner on 2026-11-25 (seams spec,
 `roadmap/hisim_seams_spec.html`). Changing an edge is a change of one `may_import` line in the YAML.
@@ -20,7 +20,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | infrastructure | caching, write guard, result paths, calculation scope and progress | leaves |
 | parameters | simulation parameters, post-processing options | leaves, infrastructure |
 | config | `hisim.config` | leaves |
-| contracts | `hisim.contracts` (the types that cross the seams: port energies, KPI types & addresses, cost facts & errors, uncertainty, tariff contracts & resolver protocol, evidence vocabulary & provenance records, `SetupKind`, `SavedChartResolution`, `EnergyCarrier`) | leaves, config, parameters |
+| contracts | `hisim.contracts` (the types that cross the seams: port energies, KPI types & addresses, cost facts & errors, uncertainty, tariff contracts & resolver protocol, evidence vocabulary & provenance records, the cost overview, `SetupKind`, `SavedChartResolution`, `EnergyCarrier`) | leaves, config, parameters |
 | shared_code | `hisim.components.shared` (types and pure helpers several components use) | leaves, config |
 | lpg | `hisim.lpg` (the LoadProfileGenerator service layer: calcspecs, sources (the local pylpg and the backend's service), the profile store, local runs' working directories, seeds, time conversion, result records; no component) | leaves, config, infrastructure, preparation |
 | preparation | `hisim.preparation` (the preparation phase: steps, plan, the calculation's store of prepared series, the unsized view; runs before sizing and before any component exists) | leaves, config, infrastructure |
@@ -60,7 +60,10 @@ the same. They are listed in a section of their own, because they load nothing a
 
 ## The ratchet
 
-The baseline lists today's violations, one per line, sorted, as (importing module, imported module, imported name or
+The baseline is empty, and `test_the_baseline_is_empty` keeps it so. An exception the owner approves is an entry in it,
+and the same pull request takes that test out until the entry is gone.
+
+It lists the violations allowed for now, one per line, sorted, as (importing module, imported module, imported name or
 `*`) with a count of statements and the bead that will remove it. Never a line number: moving code does not touch it.
 
 - A violation not in the baseline fails, and so does one with more statements than its entry's count. The message

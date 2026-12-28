@@ -364,11 +364,10 @@ class TestTheDocumentShape:
     def test_every_year_knows_its_stage_and_no_calendar_year_without_a_start_year(self, document):
         """A plan that names no start year dates nothing — least of all from its weather year.
 
-        The stages' ``simulation_year`` is the year of the weather they were simulated with; a
-        2026 plan dated from it put its payback in 2021 (renovisorissues #57).
+        A 2026 plan dated from the year its stages were simulated in once put its payback in 2021.
         """
         assert document["parameters"]["plan_start_year"] is None
-        assert document["parameters"]["weather_year"] == SyntheticPlan.YEAR
+        assert document["parameters"]["weather_year"] == SyntheticPlan.WEATHER_YEAR
         for variant in ("reference", "plan"):
             assert all(row["calendar_year"] is None for row in document[variant]["annual"])
         stages = {row["year"]: row["stage"] for row in document["plan"]["annual"]}
@@ -383,7 +382,7 @@ class TestTheDocumentShape:
         )
         document = StagedDocument(result, parameters, perspective).write(tmp_path / "dated.json")
         assert document["parameters"]["plan_start_year"] == start
-        assert document["parameters"]["weather_year"] == SyntheticPlan.YEAR
+        assert document["parameters"]["weather_year"] == SyntheticPlan.WEATHER_YEAR
         for variant in ("reference", "plan"):
             assert [row["calendar_year"] for row in document[variant]["annual"]] == [
                 start + row["year"] for row in document[variant]["annual"]
@@ -785,12 +784,12 @@ class TestLifeAndAge:
     def test_a_subject_a_stage_bought_is_installed_in_that_stages_year(self, document):
         """The facade is insulated in year 0 and the heat pump in year 4 of a 2024 plan."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        simulation_year = document["parameters"]["weather_year"]
+        year_zero = document["parameters"]["price_basis_year"]
         envelope = rows[SyntheticPlan.ENVELOPE_SUBJECT]
         heat_pump = rows[SyntheticPlan.HEAT_PUMP_SUBJECT]
-        assert (envelope["installation_year"], envelope["installation_year_origin"]) == (simulation_year, "stage")
+        assert (envelope["installation_year"], envelope["installation_year_origin"]) == (year_zero, "stage")
         assert (heat_pump["installation_year"], heat_pump["installation_year_origin"]) == (
-            simulation_year + 4,
+            year_zero + 4,
             "stage",
         )
 

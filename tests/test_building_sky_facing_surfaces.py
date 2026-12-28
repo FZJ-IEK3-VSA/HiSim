@@ -338,16 +338,17 @@ def test_a_roof_without_either_estimate_is_refused_by_name(monkeypatch: pytest.M
 
 @pytest.mark.base
 def test_the_report_states_the_surfaces_and_the_sky_term() -> None:
-    """Fails if the building's report omits the surfaces of the description or the sky term."""
+    """Fails if the building's report omits the surfaces of the description, the sky term or what the heated zone loses of it."""
     model_parameters = _model_parameters(GERMAN_SINGLE_FAMILY_HOME)
     lines = model_parameters.sky_radiation_report_lines
-    assert len(lines) == 14
+    assert len(lines) == 15
     assert lines[0] == (
         "Sky-Facing Surfaces: 12 (TABULA, walls in four equal quarters south, east, north and west, also for a terraced house)"
     )
     assert lines[1] == "  35.30 m2, U 0.234 W/m2K, tilt 90 deg, azimuth 180 deg, F_sh 0.60, sky view 1.00, solar absorptance the building's"
     assert lines[9] == "  2.17 m2, U 0.213 W/m2K, tilt 90 deg, azimuth 180 deg, F_sh 0.00, sky view 0.00, solar absorptance the building's"
-    assert lines[-1].endswith("[W]: 192.30")
+    assert lines[-2].endswith("[W]: 192.30")
+    assert lines[-1].endswith("[W]: 190.83")
 
 
 @pytest.mark.base

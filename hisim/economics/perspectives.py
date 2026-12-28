@@ -13,7 +13,7 @@ import enum
 import json
 import os
 from dataclasses import dataclass, field
-from typing import ClassVar, List, Optional, Tuple
+from typing import ClassVar, Iterable, List, Optional, Tuple
 
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.timeline import Actor
@@ -141,6 +141,9 @@ class Perspective:
     bundle is `perspectives_default.json`; a RenoVisor request may define more.
     """
 
+    #: The perspectives that stand for a run where only one is shown, the preferred one first (see `headline_perspective_id`).
+    HEADLINE_IDS: ClassVar[Tuple[str, ...]] = ("brownfield_net", "greenfield_net")
+
     #: Default location of the shipped default perspective bundle.
     DEFAULT_BUNDLE_PATH: ClassVar[str] = os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cost_database", "perspectives_default.json"
@@ -234,3 +237,26 @@ def select_applicable(perspectives: List[Perspective], has_register: bool) -> Li
             continue
         selected.append(perspective)
     return selected
+
+
+def headline_perspective_id(perspective_ids: Iterable[str]) -> str:
+    """Return the perspective that stands for a run where only one is shown.
+
+    It is the total of the house with subsidies, before any division between landlord and tenant: ``brownfield_net`` for a
+    house with existing devices, ``greenfield_net`` for one without. The shipped bundle evaluates one of the two for every
+    house (see `select_applicable`). The cost report shows every perspective and sorts them by whose story they tell instead
+    (`story_perspectives`).
+
+    Args:
+        perspective_ids: The ids of the evaluated perspectives, at least one.
+
+    Returns:
+        The id; the first one if a bundle of its own has neither.
+
+    Raises:
+        ValueError: If there is no id.
+    """
+    evaluated = list(perspective_ids)
+    if not evaluated:
+        raise ValueError("No perspective was evaluated, so none can stand for the run.")
+    return next((perspective_id for perspective_id in Perspective.HEADLINE_IDS if perspective_id in evaluated), evaluated[0])

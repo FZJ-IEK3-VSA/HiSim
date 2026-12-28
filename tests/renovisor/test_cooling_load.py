@@ -54,7 +54,10 @@ class Sizes:
 
     @staticmethod
     def simulated(system: TranslatedSystem) -> float:
-        """Return the size of the simulated unit."""
+        """Return the size written into the cooling assembly.
+
+        The expanded component does not name it for a unit of 3.5 kW, because that is the preset's own size.
+        """
         (point,) = system.model.imports["cooling"].parameters["cooling_points"]
         return float(point["capacity_in_watt"]) / 1000.0
 
@@ -137,7 +140,7 @@ class TestTheSizeOfAUnit:
         assert entry is not None and entry.origin is origin
         smallest_power = report.write_entry("imports.cooling.parameters.minimum_power_share")
         assert smallest_power is not None and smallest_power.origin is WriteOrigin.TRANSLATOR_CHOICE
-        assert "typical of 32 split units of 8 makers" in smallest_power.rule
+        assert smallest_power.value == pytest.approx(0.36 if options else 0.25)  # 1.2 kW, smaller than any data sheet, and 5 kW
 
     def test_a_load_above_the_largest_size_is_rounded_up_to_half_a_kilowatt(self) -> None:
         """A house of 300 m2 needs more than 7.1 kW, and the note says how the size was chosen."""
@@ -146,6 +149,7 @@ class TestTheSizeOfAUnit:
         assert (Sizes.simulated(system), Sizes.priced(system, "air_conditioners")) == (10.5, [10.5])
         note = Units.option_line(system, "cooling_rating_points")[1]
         assert "10500 W (the load rounded up to a multiple of 500 W, because the largest usual unit has 7100 W)" in str(note)
+        assert "an efficiency of 3.303 at 35 °C, typical of 32 split units of 8 makers (their size nearest to it, 7100 W)" in str(note)
 
     @pytest.mark.parametrize("is_planned", [True, False])
     def test_a_stated_capacity_applies_unchanged(self, is_planned: bool) -> None:
@@ -191,7 +195,7 @@ def test_the_capability_document_says_how_the_size_is_chosen(capability_document
             "cooling_rating_points", ReportStatus.DEFAULTED,
             "no cooling point stated, so the unit is sized for the house after the package: the smallest usual size that covers the cooling it "
             "needs at its set point on all but the three days of the weather year with the highest load. It needs 0 W and gets 2000 W, with "
-            "an efficiency of 4.099 at 35 °C, typical of 32 split units of 8 makers; heating points do not say how much a unit cools",
+            "an efficiency of 4.099 at 35 °C, typical of 32 split units of 8 makers (their size nearest to it, 2500 W); heating points do not say how much a unit cools",
         ),
         (
             "heating_rating_points", ReportStatus.NOT_IMPLEMENTED_YET,

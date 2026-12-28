@@ -8,7 +8,8 @@ to expand comes back as the very same object. For any other file it
    check on it (``hisim/energy_system/rules/assemblies.py``);
 2. checks each import's (or instance's) parameters and selects its internal variants
    (:mod:`.parameters`);
-3. gives every member its structured address and substitutes its parameters (:mod:`.addresses`);
+3. gives every member its structured address and substitutes the parameters and the derived values of its
+   instance (:mod:`.addresses`);
 4. binds every port of every import and site entry and lowers it to bare names, wires and sizing
    lines, and hands the wiring the consuming outputs and the observers to select for
    (:mod:`.binding`, :mod:`.selection`);

@@ -4,21 +4,22 @@ The heat pump calculates with these rules, and the charts and the plausibility a
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, List, Tuple
+from typing import ClassVar, List, Optional, Tuple, Union
 
 import numpy as np
 
 
 @dataclass(frozen=True)
 class HeatingRuns:
-    """The lengths of the compressor's runs that heat, from each start to its stop.
+    """The lengths of the compressor's runs that heat, from each start to its stop, each longer than 0.
 
     Attributes:
         for_the_rooms_in_minutes: The runs with space heating in them, also those that heat the hot water in between.
         for_hot_water_only_in_minutes: The runs that heat only the hot water.
     """
 
-    #: Below this median the runs for the rooms count as too short, in min. An estimate of HiSim's plausibility audit.
+    #: Below this median the runs for the rooms count as too short, in min. An estimate of HiSim's plausibility audit
+    #: that has no source.
     SHORTEST_MEDIAN_RUN_IN_MINUTES: ClassVar[float] = 30.0
 
     for_the_rooms_in_minutes: Tuple[float, ...]
@@ -45,7 +46,8 @@ class CompressorRunningTime:
         A step whose mean heat lies at or above the minimum output is one continuous run, even where the part-load
         ratio asks for the full output in only a part of it. Below the minimum the compressor cycles and runs the
         heat's share of the minimum. Where its full output is below its minimum, while it starts up or at a cold
-        source, it runs the heat's share of that full output, the larger of the two.
+        source, it runs the heat's share of that full output, the larger of the two. A minimum of 0 W is a compressor
+        that modulates down to nothing: it never cycles and runs the whole step.
 
         For example, with a minimum of 2000 W and a full output of 8000 W, 4000 W give 1 and 1000 W give 0.5; with a
         full output of 1500 W, 1500 W give 1.
@@ -102,6 +104,7 @@ class CompressorRunningTime:
             hot_water_ratio=hot_water_ratio,
             minimum_output_in_watt=minimum_output_in_watt,
         )
+        # Not one sum over all shares: that adds them in another order and moves the last digits of the KPI.
         running_steps = float(shares[on_off_state == cls.HOT_WATER_STATE].sum()) + sum(shares[on_off_state == cls.SPACE_HEATING_STATE])
         return running_steps * seconds_per_timestep / 3600
 
@@ -112,8 +115,8 @@ class CompressorRunningTime:
         on_off_state: np.ndarray,
         space_heating_thermal_power_in_watt: np.ndarray,
         space_heating_ratio: np.ndarray,
-        hot_water_ratio: np.ndarray,
-        minimum_output_in_watt: float,
+        hot_water_ratio: Optional[np.ndarray],
+        minimum_output_in_watt: Union[float, np.ndarray],
     ) -> np.ndarray:
         """Return the fraction of every step in which the compressor heats, from 0 to 1.
 
@@ -124,20 +127,44 @@ class CompressorRunningTime:
             on_off_state: The published ``OnOffStateHeatpump`` per step.
             space_heating_thermal_power_in_watt: The published ``ThermalOutputPowerSH`` per step, in W.
             space_heating_ratio: The published ``ActualPartLoadRatioSh`` per step, from 0 to 1.
-            hot_water_ratio: The published ``ActualPartLoadRatioDhw`` per step, from 0 to 1.
-            minimum_output_in_watt: The compressor's minimum thermal output, in W, 0 or more.
+            hot_water_ratio: The published ``ActualPartLoadRatioDhw`` per step, from 0 to 1, or None for a heat pump that
+                heats no hot water and does not publish it.
+            minimum_output_in_watt: The compressor's minimum thermal output, in W, 0 or more; one value or one per step.
 
         Returns:
             One share per step.
+
+        Raises:
+            ValueError: If the values differ in length, if a ratio is not from 0 to 1, or if there is a hot-water step
+                without a ratio for it.
         """
-        shares = np.where(on_off_state == cls.HOT_WATER_STATE, hot_water_ratio, 0.0)
-        for step in np.flatnonzero(on_off_state == cls.SPACE_HEATING_STATE):
-            shares[step] = cls.share_of_space_heating_step(
-                heat_in_watt=space_heating_thermal_power_in_watt[step],
-                share_of_full_output=space_heating_ratio[step],
-                minimum_output_in_watt=minimum_output_in_watt,
-            )
+        heats_the_rooms, heats_hot_water = on_off_state == cls.SPACE_HEATING_STATE, on_off_state == cls.HOT_WATER_STATE
+        if hot_water_ratio is None:
+            if heats_hot_water.any():
+                raise ValueError("The heat pump heats hot water, but its part-load ratio for it is missing.")
+            hot_water_ratio = np.zeros(len(on_off_state))
+        minimum_of_each_step = np.broadcast_to(minimum_output_in_watt, on_off_state.shape)
+        cls.refuse_different_lengths(on_off_state, space_heating_thermal_power_in_watt, space_heating_ratio, hot_water_ratio)
+        shares = np.where(heats_hot_water, hot_water_ratio, np.where(heats_the_rooms, space_heating_ratio, 0.0))
+        if not ((shares >= 0.0) & (shares <= 1.0)).all():
+            raise ValueError(f"The part-load ratios of a heat pump lie from 0 to 1, got {shares.min()} to {shares.max()}.")
+        of_the_rooms = (values[heats_the_rooms].tolist() for values in (space_heating_thermal_power_in_watt, space_heating_ratio, minimum_of_each_step))
+        shares[heats_the_rooms] = [
+            cls.share_of_space_heating_step(heat_in_watt=heat_in_watt, share_of_full_output=ratio, minimum_output_in_watt=minimum_in_watt)
+            for heat_in_watt, ratio, minimum_in_watt in zip(*of_the_rooms, strict=True)
+        ]
         return shares
+
+    @staticmethod
+    def refuse_different_lengths(*values_by_step: np.ndarray) -> None:
+        """Refuse values that do not cover the same steps, which would otherwise be cut to the shortest without a word.
+
+        Raises:
+            ValueError: If the values differ in length.
+        """
+        lengths = [len(values) for values in values_by_step]
+        if len(set(lengths)) > 1:
+            raise ValueError(f"The published values of a heat pump cover the same steps, got {', '.join(map(str, lengths))} steps.")
 
     @classmethod
     def heating_runs(cls, *, on_off_state: np.ndarray, counter_on_off: np.ndarray, running_minutes: np.ndarray) -> "HeatingRuns":
@@ -146,14 +173,18 @@ class CompressorRunningTime:
         A stretch is a row of neighbouring steps of space heating or hot water; a change between the two does not stop
         the compressor. A step longer than a cycle can hold several starts, which the heat pump adds to its count; the
         stretch then counts as so many runs of equal length. Example: two space-heating steps of 900 s, each on for half
-        its time with a start of its own, are two runs of 7.5 min and not one of 30.
+        its time with a start of its own, are two runs of 7.5 min and not one of 15.
 
         In such long steps the heat pump adds up fractions of starts and counts one when they are whole. The running time
         of a stretch without a counted start therefore belongs to the run that is counted next. Example: five stretches
         of 2 min with one counted start in the last are one run of 10 min.
 
-        A run that is under way when the simulation begins or ends counts with its part in the simulation. Cooling is left
-        out, as in :meth:`heating_time_in_hours`: passive cooling runs without the compressor.
+        A run that is under way when the simulation begins or ends counts with its part in the simulation. As in the heat
+        pump's KPI, the growth of the count is what counts, so a start in the first step is such a run too. Hot water at a
+        part-load ratio of 0 can count a start although the compressor does not run; that is no run.
+
+        Only the runs that heat are returned, as in :meth:`heating_time_in_hours`: active cooling runs the compressor and
+        passive cooling does not, and neither is in them.
 
         Args:
             on_off_state: The published ``OnOffStateHeatpump`` per step.
@@ -162,23 +193,32 @@ class CompressorRunningTime:
 
         Returns:
             The lengths of the runs.
+
+        Raises:
+            ValueError: If the values differ in length.
         """
+        cls.refuse_different_lengths(on_off_state, counter_on_off, running_minutes)
         for_the_rooms: List[float] = []
         for_hot_water_only: List[float] = []
         open_minutes, open_heats_the_rooms = 0.0, False
-        starts_in_step = np.diff(counter_on_off, prepend=0.0)
+        starts_in_step = np.diff(counter_on_off, prepend=counter_on_off[:1])
         edges = np.flatnonzero(np.diff(np.concatenate(([0], (on_off_state > 0.0).astype(int), [0]))))
-        for first, end in zip(edges[::2], edges[1::2], strict=True):
-            open_minutes += float(running_minutes[first:end].sum())
-            open_heats_the_rooms |= bool((on_off_state[first:end] == cls.SPACE_HEATING_STATE).any())
-            count = round(starts_in_step[first:end].sum())
+        # The sums over each stretch; the 0 behind the last step lets a stretch last until the end.
+        minutes, starts, steps_for_the_rooms = (
+            np.add.reduceat(np.append(values, 0.0), edges)[::2].tolist()
+            for values in (running_minutes, starts_in_step, on_off_state == cls.SPACE_HEATING_STATE)
+        )
+        for first, end, minutes_of_stretch, starts_of_stretch, steps in zip(edges[::2], edges[1::2], minutes, starts, steps_for_the_rooms, strict=True):
+            open_minutes += minutes_of_stretch
+            open_heats_the_rooms |= steps > 0.0
             # The heat pump counts no start where it ran before: before the simulation, or for cooling right before the stretch.
             ran_before = first == 0 or on_off_state[first - 1] < 0.0
-            is_last = end == edges[-1]
-            if count == 0 and (ran_before or is_last):
+            count = round(starts_of_stretch) + int(ran_before)
+            if count == 0 and end == edges[-1]:
                 count = 1
             if count > 0:
                 runs = for_the_rooms if open_heats_the_rooms else for_hot_water_only
-                runs.extend([open_minutes / count] * count)
+                if open_minutes > 0.0:
+                    runs.extend([open_minutes / count] * count)
                 open_minutes, open_heats_the_rooms = 0.0, False
         return HeatingRuns(for_the_rooms_in_minutes=tuple(for_the_rooms), for_hot_water_only_in_minutes=tuple(for_hot_water_only))

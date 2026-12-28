@@ -179,7 +179,7 @@ class EvaluationInputs:
     tariff_contracts: Dict[EnergyCarrier, TariffContract] = field(default_factory=dict)
     # Tariff ids whose price signal a controller consumed during the run (§4.6 boundary):
     consumed_tariff_ids: List[str] = field(default_factory=list)
-    # For the system cost per unit of heat: a figure the setup declared for a whole year, and the
+    # For the levelized cost of heat: a figure the setup declared for a whole year, and the
     # useful heat the simulation delivered over its own period (the heat the rooms received plus
     # the hot water drawn at the taps, read from the energy balance's ports by `heat_flows`).
     # `annual_heat_demand()` picks one.
@@ -1033,11 +1033,7 @@ class EconomicEvaluator:
             },
             co2_result=co2_result,
             parameters=params,
-            heat=HeatCostBasis.for_single_stage(
-                inputs.annual_heat_demand(),
-                inputs.port_energies,
-                params.observation_period_in_years,
-            ),
+            heat=HeatCostBasis.for_single_stage(inputs.annual_heat_demand(), inputs.port_energies),
         )
 
         return LifecycleCostResult(
@@ -1054,9 +1050,8 @@ class EconomicEvaluator:
             monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
             heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
             levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-            heat_cost_subjects=aggregation.heat_cost_subjects,
             heat_subjects=aggregation.heat_subjects,
-            timeline=timeline,
+            timeline=aggregation.timeline,
             lifecycle_co2_result=co2_result,
             subsidy_decisions=build.decisions,
             sunk_cost_written_off_in_euro=build.sunk_cost,

@@ -3,15 +3,15 @@
 Everything the engine projects over the horizon is a per-year figure, so simulated quantities are extrapolated linearly
 by the simulated period fraction (simulated seconds divided by the seconds of a full year, in (0, 1]). Example: 120 kWh
 over a quarter year becomes 480 kWh/a. The energy bills of `calculators/energy.py` annualize without a guard, after
-`check_simulated_period_fraction` has rejected a non-positive fraction; the subsidy figures of
-`calculators/subsidy_application.py`, the KPI figures of `calculators/aggregation.py` and the sold energy of
-`staged.py` pass ``guard_zero=True``, which clamps the fraction to a tiny floor first.
+`check_simulated_period_fraction` has rejected a non-positive fraction; the sold energy per-kWh subsidies are paid on
+(`annual_energy_sold`) and the KPI figures of `calculators/aggregation.py` pass ``guard_zero=True``, which clamps the
+fraction to a tiny floor first.
 """
 
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import ClassVar, Optional
+from typing import ClassVar, Dict, Iterable, Optional
 
 from hisim import log
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
@@ -155,6 +155,23 @@ def annualize(value: float, fraction: float, guard_zero: bool = False) -> float:
         The same quantity per year (kWh/a, EUR/a).
     """
     return value / annualization_divisor(fraction, guard_zero)
+
+
+def annual_energy_sold(billing: Iterable[BillingDeterminants], fraction: float) -> Dict[EnergyCarrier, float]:
+    """Return carrier -> the energy the installation sells a year, in kWh/a; a carrier that sells nothing is absent.
+
+    Example: 625 kWh of electricity sold over a quarter year gives ``{EnergyCarrier.ELECTRICITY: 2500.0}``. A fraction of
+    zero is clamped (:func:`annualization_divisor`).
+
+    Args:
+        billing: The billing determinants of every carrier.
+        fraction: Simulated share of a year, dimensionless.
+    """
+    return {
+        determinants.carrier: annualize(determinants.energy_sold_in_kwh, fraction, guard_zero=True)
+        for determinants in billing
+        if determinants.energy_sold_in_kwh
+    }
 
 
 def annualize_optional(value: Optional[float], fraction: float, guard_zero: bool = False) -> Optional[float]:

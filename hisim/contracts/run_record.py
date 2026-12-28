@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Mapping, Optional, Tuple
 import pandas as pd
 
 from hisim import loadtypes as lt
-from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoopChannel, FluidLoopPortSetRecord, MeteredExchange, StatisticTag
+from hisim.contracts.energy_ports import ComponentKind, EnergyPort, FluidLoopChannel, FluidLoopEnd, FluidLoopPortSetRecord, MeteredExchange, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry
 from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import FigureFormat, SimulationParameters
@@ -103,6 +103,21 @@ class ComponentRunRecord:
     balance_port_sets: Tuple[FluidLoopPortSetRecord, ...] = ()
     kpi_entries: Optional[Tuple[KpiEntry, ...]] = None
 
+    @staticmethod
+    def port_sets_of(component: Any) -> Tuple[FluidLoopEnd, ...]:
+        """Return every fluid-loop port set a component declares, also those the energy balance does not book.
+
+        The build reads them from the live component, the evaluation after the run from its record. For example, a
+        buffer between a boiler and a distribution system has two, ``generator`` and ``distribution``.
+
+        Args:
+            component: The record of a component, or the component itself, whose ``port_sets`` is a method.
+
+        Returns:
+            The port sets.
+        """
+        return component.port_sets if isinstance(component, ComponentRunRecord) else tuple(component.port_sets())
+
     @property
     def building_label(self) -> str:
         """Return the building object this component is grouped under in post-processing."""
@@ -125,7 +140,6 @@ class RunParameters:
     multiple_buildings: bool
     lifecycle_costs_required: bool
     country: str
-    weather_year: Optional[int]
 
     @classmethod
     def from_simulation_parameters(cls, params: SimulationParameters) -> "RunParameters":
@@ -143,7 +157,6 @@ class RunParameters:
             multiple_buildings=params.multiple_buildings,
             lifecycle_costs_required=params.lifecycle_costs_required,
             country=params.country,
-            weather_year=params.weather_year,
         )
 
 
@@ -160,15 +173,12 @@ class PostProcessingInput:
     run_parameters: RunParameters
     mode: int = 1
     setup_function: str = "setup_function"
-    module_filename: str = ""
     execution_time_in_s: float = 0.0
     scenario_name: str = ""
     description: str = ""
     setup_kind: Optional[SetupKind] = None
     results_monthly: Optional[pd.DataFrame] = None
-    results_hourly: Optional[pd.DataFrame] = None
     results_cumulative: Optional[pd.DataFrame] = None
-    results_daily: Optional[pd.DataFrame] = None
 
     def with_component_kpis(self, kpis_by_component: Mapping[str, Tuple[KpiEntry, ...]]) -> "PostProcessingInput":
         """Return a copy of this run record with pre-computed component KPI entries frozen on each component.

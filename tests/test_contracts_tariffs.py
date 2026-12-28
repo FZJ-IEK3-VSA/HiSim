@@ -107,6 +107,14 @@ class TestKindsAndIntervals:
         assert feed_in.kind is FeedInKind.MARKET_LINKED
         assert feed_in.fixed_period_in_years == 0
 
+    def test_a_capacity_charge_on_another_carrier_than_electricity_is_refused(self) -> None:
+        """Only electricity is billed by its peaks, so the charge of a gas contract would come to nothing on every bill."""
+        contract = make_contract(TariffSupply(kind=SupplyKind.FLAT))
+        charge = CapacityCharge(kind=CapacityChargeKind.ANNUAL_PEAK)
+        assert dataclasses.replace(contract, capacity_charge=charge).capacity_charge is charge
+        with pytest.raises(CostDataError, match="not NATURAL_GAS, so it can have no capacity charge"):
+            dataclasses.replace(contract, carrier=EnergyCarrier.NATURAL_GAS, capacity_charge=charge)
+
     def test_an_unknown_kind_is_refused(self) -> None:
         """A misspelt kind names no member."""
         with pytest.raises(ValueError, match="MARKET_LINK"):

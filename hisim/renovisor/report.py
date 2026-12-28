@@ -24,8 +24,14 @@ Its shape is §8 of the calculation-request specification (schema version 2)::
       "costless_subjects": ["<cost subject>"],
       "subject_notes": {"<cost subject>": "<sentence>"},
       "replaces_subjects": {"<cost subject>": ["<reference cost subject>"]},
-      "energy_effect_not_simulated": ["<measure id>"]
+      "energy_effect_not_simulated": ["<measure id>"],
+      "devices": {"<cost subject>": {"kind": "heat_generator", "type_of_system"}
+                                    | {"kind": "battery", "capacity_in_kwh", "power_in_watt"}
+                                    | {"kind": "pv_array", "face": {"<field of the face record>": "<value as sent>"}}}
     }
+
+``mapping_report.json`` carries one more key, ``economics_stage``, which
+:meth:`~hisim.renovisor.economics.EconomicsStageRecords.completed` adds when the report is written.
 
 :meth:`MappingReport.assert_complete` is the invariant as a check rather than as a promise: it
 walks the request and raises when a leaf has no line. That is what makes "nothing is
@@ -33,10 +39,9 @@ approximated or defaulted silently" (rule 6) a property of the build rather than
 discipline.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
-from hisim.economics.staged_record import StageDevice, StageDevices
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply_types import MeasureLine
@@ -160,7 +165,7 @@ class MappingReport:
         self._subject_notes: Dict[str, str] = {}
         self._replaces_subjects: Dict[str, List[str]] = {}
         self._energy_effect_not_simulated: List[str] = []
-        self._devices: Dict[str, StageDevice] = {}
+        self._devices: Dict[str, Dict[str, Any]] = {}
         self._writes: Tuple[WriteProvenance, ...] = ()
         self.base_file: Optional[str] = None
         self.energy_system_file: Optional[str] = None
@@ -223,6 +228,20 @@ class MappingReport:
         self._fields[path] = FieldLine(
             path=path, status=ReportStatus.DEFAULTED, value=value, note=note, missing_from_contract=True
         )
+
+    def append_note(self, path: str, addition: str) -> None:
+        """Add a clause to the note of a recorded line, which keeps its status, target and value.
+
+        Example: the installation year of a boiler has its line from the costs, and the translator adds what the year does
+        to the boiler. A path without a line is left without one.
+
+        Args:
+            path: The leaf's dotted path.
+            addition: The clause, joined to the note with a semicolon.
+        """
+        line = self._fields.get(path)
+        if line is not None:
+            self._fields[path] = replace(line, note=f"{line.note}; {addition}" if line.note else addition)
 
     def has(self, path: str) -> bool:
         """Return whether a line has already been recorded for one path."""
@@ -334,13 +353,13 @@ class MappingReport:
         """Return the replaced reference subjects of every measure subject, sorted by subject."""
         return {subject: list(self._replaces_subjects[subject]) for subject in sorted(self._replaces_subjects)}
 
-    def set_devices(self, devices: Mapping[str, StageDevice]) -> None:
-        """Store the device identities of this stage's subjects for stage-to-stage comparison."""
-        self._devices = dict(devices)
+    def set_devices(self, devices: Mapping[str, Mapping[str, Any]]) -> None:
+        """Store which device each heat generator, battery and solar array of the calculation is, by subject, as plain JSON."""
+        self._devices = {subject: dict(device) for subject, device in devices.items()}
 
     def devices(self) -> Dict[str, Dict[str, Any]]:
-        """Return the per-subject device identities as plain JSON, sorted by subject."""
-        return StageDevices.map_to_json(self._devices)
+        """Return which device each of these subjects is, sorted by subject."""
+        return {subject: dict(self._devices[subject]) for subject in sorted(self._devices)}
 
     def set_writes(self, writes: Sequence[WriteProvenance]) -> None:
         """Store the write provenance entries recorded by the role writer, sorted by target field."""

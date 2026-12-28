@@ -19,6 +19,7 @@ import pytest
 from hisim import component as cp
 from hisim.caching import CacheSettings
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.components.window_controller import WindowController
 from hisim.preparation.step import PreparedResult
 from hisim.simulationparameters import SimulationParameters
@@ -112,8 +113,11 @@ class AiredBuilding:
         )
 
     def residual_in_watt(self, outputs: Dict[str, float]) -> float:
-        """Return the heat entering the building minus its six losses and the heat its thermal mass stores in one step, in W."""
-        entering_in_watt = outputs[Building.TotalThermalPowerToResidence] + float(self.building.model_parameters.sky_radiation_loss_in_watt)
+        """Return the heat entering the building minus its six losses and the heat its thermal mass stores in one step, in W.
+
+        The power to the residence is net of all the heat the envelope radiates to the sky, which is added back here.
+        """
+        entering_in_watt: float = outputs[Building.TotalThermalPowerToResidence] + self.building.model_parameters.sky_radiation_loss_in_watt
         losses_in_watt = sum(
             outputs[name]
             for name in (
@@ -141,7 +145,7 @@ def test_the_airing_conductance_is_the_air_change_rate_times_the_air_volume() ->
     )
     information = building.model_parameters
     assert information.tabula_facts is not None
-    row = information.tabula_facts.buildingdata_ref
+    row = TabulaBuildingDerivation.lookup_row(information.tabula_facts.buildingcode)
     air_volume_in_m3 = float(row["h_room"].values[0]) * information.scaled_conditioned_floor_area_in_m2
     assert information.ventilation_conductance_in_watt_per_kelvin(1.0) == pytest.approx(0.34 * air_volume_in_m3)
     assert information.ventilation_conductance_in_watt_per_kelvin(0.0) == 0.0

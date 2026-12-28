@@ -231,7 +231,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 32.30687162905754
+    "value": 32.059776272682534
   },
   "BUI1.Building.Solar energy gains (Building)": {
     "building": "BUI1",
@@ -548,6 +548,36 @@
     "unit": "kWh",
     "value": 102.8
   },
+  "BUI1.Gas Boiler.Number of starts (CondensingGasBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "CondensingGasBoiler",
+      "name": "CondensingGasBoiler",
+      "path": []
+    },
+    "tag": "Gas Boiler",
+    "unit": "-",
+    "value": 913.0
+  },
+  "BUI1.Gas Boiler.Operating hours (CondensingGasBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "CondensingGasBoiler",
+      "name": "CondensingGasBoiler",
+      "path": []
+    },
+    "tag": "Gas Boiler",
+    "unit": "h",
+    "value": 60.1
+  },
   "BUI1.Gas Boiler.Thermal energy delivered for domestic hot water (CondensingGasBoiler)": {
     "building": "BUI1",
     "name": "Thermal energy delivered for domestic hot water",
@@ -763,14 +793,6 @@
     "tag": "General",
     "unit": "%",
     "value": 99.9856978612937
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 91.23362664570296
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",

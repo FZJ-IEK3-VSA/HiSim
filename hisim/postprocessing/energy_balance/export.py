@@ -16,7 +16,7 @@ without undeclared components, when a meter publishes other than it reads or a m
 :class:`~hisim.postprocessingoptions.PostProcessingOptions` ``EXPORT_ENERGY_BALANCE`` only decides whether the
 files are written: at the end of the post-processing, or, for a run whose balance the rules refuse, before the
 refusal propagates (:meth:`~hisim.setup_rules.hooks.RuleHooks.judge_results`).
-``balance_report.json`` (schema ``hisim.energy_balance/7``) lists, per
+``balance_report.json`` (schema ``hisim.energy_balance/8``) lists, per
 declared component, the run's consumption / production / loss / storage change in kWh (in total and per carrier), the residual in kWh
 and in percent of the throughput, the worst step and the verdict; then every link between declared components (a
 side that books nothing is null, and a failing link states its reason; a fluid loop is a link from its supply
@@ -55,6 +55,7 @@ import pandas as pd
 
 from hisim import loadtypes as lt, log
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PortEnergies, PortEnergy
+from hisim.contracts.run_record import ComponentRunRecord
 from hisim.postprocessing.energy_balance.check import BalanceCheck, ComponentBalance, LinkBalance, NonFinitePort, Tolerance
 from hisim.postprocessing.energy_balance.meters import MeterCheck
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
@@ -108,8 +109,9 @@ class EnergyBalanceReport:
     #: ``reads``, the output an input port reads (decision D9 of ``roadmap/fluid_loops_spec.md``); 5 names the fluid
     #: loops and their faults; 6 adds ``statistics.loops``, the flow-weighted statistics of every resolved loop;
     #: 7 adds ``statistics.states`` and ``statistics.site`` from tagged component outputs, and gives a loop's cooling
-    #: steps an entry ``cooling`` of their own.
-    REPORT_SCHEMA: ClassVar[str] = "hisim.energy_balance/7"
+    #: steps an entry ``cooling`` of their own; 8 adds ``maximum_occupants`` to the occupants of ``statistics.states``, which
+    #: the figure needs for the hot water per person.
+    REPORT_SCHEMA: ClassVar[str] = "hisim.energy_balance/8"
 
     def __init__(
         self,
@@ -445,7 +447,7 @@ class EnergyBalanceReport:
         )
         loop_tags: List[LoopTag] = []
         for component in self.components:
-            for port_set in DeclaredPorts.all_port_sets_of(component):
+            for port_set in ComponentRunRecord.port_sets_of(component):
                 loop = port_set.loop
                 loop_tags.append(LoopTag(subject=port_set.component_name, loop=loop.name, carrier=loop.carrier, supplies=loop.supplies))
         meters = tuple(

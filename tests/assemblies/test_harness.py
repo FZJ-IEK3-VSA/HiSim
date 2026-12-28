@@ -820,7 +820,7 @@ def test_the_solar_collectors_weather_need_still_binds_the_registry_partner() ->
 
 
 def test_solar_thermal_orientation_parameters_expand_without_swapping_and_omit_defaults() -> None:
-    """Catches swapped azimuth/tilt wiring on heating/solar_thermal, which the winter test day never exercises."""
+    """Catches swapped azimuth/tilt wiring on heating/solar_thermal, which the contract never does, as its sweep changes only the area."""
     library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
     resolver = AssemblyResolver([library])
     registry = TestPartnerRegistry.from_directories(resolver.directories)

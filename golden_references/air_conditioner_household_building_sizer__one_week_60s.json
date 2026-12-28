@@ -261,7 +261,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 32.30687162905754
+    "value": 32.059776272682534
   },
   "BUI1.Building.Solar energy gains (Building)": {
     "building": "BUI1",
@@ -594,14 +594,6 @@
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
     "name": "Self-sufficiency rate according to solar htw berlin",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 0.0
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
     "source": null,
     "tag": "General",
     "unit": "%",

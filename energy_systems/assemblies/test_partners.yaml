@@ -56,19 +56,15 @@ partners:
       observes: [{flow: [HEAT_TO_BUILDING, HEATING_OF_ROOM_AIR, COOLING_OF_ROOM_AIR]}]
   RoomThermostat:
     # The room thermostat: the house's room band, 20 °C heating and 25 °C cooling, which the building and the heating
-    # curve read, and the heating set point every member sized for the room reads as a fact. Beside the heat pump
-    # it reads the energy manager's raise, as in the composed files; the manager raises only for a heat pump.
+    # curve read, and the heating set point every member sized for the room reads as a fact. It reads the raise
+    # of the energy manager, if the system holds one, as in the composed files; the manager raises only for a heat pump.
     serves: [{partner: RoomThermostat}, {fact: set_heating_temperature_in_celsius}]
     component:
       class: hisim.components.room_thermostat.RoomThermostat
       preset: reference_band
-    beside:
-      HeatPump:
-        class: hisim.components.room_thermostat.RoomThermostat
-        preset: reference_band
-        inputs: [{$port: temperature_modifier}]
-        ports:
-          temperature_modifier: {partner: L2GenericEnergyManagementSystem, optional: true}
+      inputs: [{$port: temperature_modifier}]
+      ports:
+        temperature_modifier: {partner: L2GenericEnergyManagementSystem, optional: true}
   HeatingCurveController:
     # The heating curve: the supply temperature set point and the heating season every space-heating L1 controller
     # reads. It is drawn for the emitters of the system it stands in (partners.py, `beside`): beside the heat

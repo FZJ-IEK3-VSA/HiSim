@@ -116,11 +116,13 @@ class HdsRig:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(("valve_state", "valve_opening"), [(0, 0.0), (0, 1.0), (1, 0.0)])
-def test_a_shut_valve_stops_the_pump_and_the_circuit_exchanges_nothing(
-    valve_state: float, valve_opening: float
-) -> None:
-    """With the valve shut no water moves: the circuit takes nothing from the supply, and its standing pipe water cools towards the room."""
+@pytest.mark.parametrize(("valve_state", "valve_opening"), [(0, 0.0), (0, 1.0), (1, 0.0)], ids=["shut", "shut-but-open", "opening-of-zero"])
+def test_a_shut_valve_stops_the_pump_and_takes_nothing_from_the_supply(valve_state: float, valve_opening: float) -> None:
+    """With the valve shut no water moves: the circuit takes nothing from the supply, and its standing pipe water cools towards the room.
+
+    The pipe water starts at 21 °C in a room of 20 °C and its distance to the room falls by exp(-900 s / 1686.2 s) a step:
+    20.5864 °C after the first, a mean of 20.4544 °C and 889,207 J/K * 0.24253 K / 900 s = 239.63 W in the second.
+    """
     rig = HdsRig()
     for _ in range(2):
         step = rig.step(valve_state=valve_state, supply_in_celsius=35.0, room_in_celsius=20.0, valve_opening=valve_opening)
@@ -128,9 +130,9 @@ def test_a_shut_valve_stops_the_pump_and_the_circuit_exchanges_nothing(
     assert step.outputs[HeatDistribution.WaterTemperatureInlet] == 35.0
     delivered_wh = step.outputs[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
     stored_wh = step.outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater]
-    assert delivered_wh > 0.0
+    assert step.outputs[HeatDistribution.ThermalPowerDelivered] == pytest.approx(239.63, rel=1e-4)
     assert stored_wh == pytest.approx(-delivered_wh, rel=1e-12, abs=1e-9)
-    assert 20.0 < step.outputs[HeatDistribution.WaterTemperatureOutput] < 21.0
+    assert step.outputs[HeatDistribution.WaterTemperatureOutput] == pytest.approx(20.4544, abs=1e-4)
 
 
 @pytest.mark.base
@@ -352,9 +354,9 @@ def test_the_distribution_loop_lets_heat_go_back_whether_or_not_the_circuit_may_
 @pytest.mark.parametrize(
     ("heating_system", "design_supply_and_return_in_celsius", "source"),
     [
-        (HeatDistributionSystemType.FLOORHEATING, (35.0, 28.0), "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"),
-        (HeatDistributionSystemType.RADIATOR, (55.0, 45.0), "EmitterDesign.at(RADIATOR, 55.0, 45.0)"),
-        (HeatDistributionSystemType.RADIATOR, (70.0, 55.0), "EmitterDesign.at(RADIATOR, 70.0, 55.0)"),
+        (HeatDistributionSystemType.FLOORHEATING, (35.0, 28.0), "FLOORHEATING design point 35.0/28.0 °C"),
+        (HeatDistributionSystemType.RADIATOR, (55.0, 45.0), "RADIATOR design point 55.0/45.0 °C"),
+        (HeatDistributionSystemType.RADIATOR, (70.0, 55.0), "RADIATOR design point 70.0/55.0 °C"),
     ],
 )
 def test_the_distribution_loop_declares_the_configured_emitter_design_supply(
@@ -371,7 +373,7 @@ def test_the_distribution_loop_declares_the_configured_emitter_design_supply(
     ).hds
     design_supply_in_celsius, design_return_in_celsius = design_supply_and_return_in_celsius
     design = EmitterDesign.at(
-        heating_system,
+        heat_distribution_system_type=heating_system,
         maximal_supply_temperature_in_celsius=design_supply_in_celsius,
         maximal_return_temperature_in_celsius=design_return_in_celsius,
     )

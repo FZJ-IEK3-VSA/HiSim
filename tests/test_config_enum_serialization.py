@@ -28,7 +28,7 @@ from typing import Any, ClassVar, Dict, List, Tuple, Type
 import pytest
 
 import hisim.components
-from hisim.components import generic_boiler, generic_pv_system, heat_distribution_system, simple_heat_source, simple_water_storage, weather
+from hisim.components import advanced_fuel_cell, generic_boiler, generic_pv_system, heat_distribution_system, simple_heat_source, simple_water_storage, weather
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
 from hisim.config import ConfigBase, SizingContext
@@ -79,10 +79,12 @@ class ConfigEnumSerializationCases:
         simple_heat_source.SimpleHeatSourceType,
         generic_pv_system.PVLibModuleAndInverterEnum,
         generic_boiler.BoilerType,
+        advanced_fuel_cell.CHPOperatingMode,
     )
 
     #: Config classes owning at least one enum-typed field, with a default factory.
     CONFIG_FACTORIES: ClassVar[Dict[str, Any]] = {
+        "AdvancedFuelCellCHPConfig": lambda: advanced_fuel_cell.CHPConfig.preset_hydrogen("CHP"),
         "WeatherConfig": lambda: weather.WeatherConfig.preset_aachen("Weather"),
         "PVSystemConfig": lambda: generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem"),
         "GenericBoilerConfig": lambda: (
@@ -132,6 +134,7 @@ class ConfigEnumSerializationCases:
     #: names, so that enum stays out of ``STRING_NAMED_ENUMS`` — the encodability
     #: guarantee applies to it, the name-equality guarantee does not.
     CONVERTED_CONFIG_CASES: Tuple[str, ...] = (
+        "AdvancedFuelCellCHPConfig",
         "GenericBoilerConfig",
         "GenericOilBoilerConfig",
         "HeatDistributionConfig",

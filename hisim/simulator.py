@@ -3,11 +3,12 @@
 It iterates over all components in each timestep until convergence and loops over all time steps.
 """
 import datetime
+import functools
 import math
 import os
 import time
 import traceback
-from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -19,6 +20,7 @@ from hisim.calculation_progress import ProgressCallback, ProgressEvent, Simulati
 from hisim.component_system import AddedSystem, BuiltSystem, SimulationHooks
 from hisim.component_wrapper import ComponentWrapper
 from hisim.contracts.cost_errors import CostDataError, LifecycleCostEngineError, LifecycleCostStep
+from hisim.contracts.cost_overview import CostOverview
 from hisim.contracts.economics_input import EconomicsInput
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
@@ -31,6 +33,9 @@ from hisim.preparation.store import PreparedSeriesStore
 from hisim.result_path_provider import ResultPathProvider
 from hisim.simulationparameters import SimulationParameters
 from hisim.write_guard import CalculationDirectories
+
+if TYPE_CHECKING:  # The cost engine is loaded only by a run that asks for the costs.
+    from hisim.economics.results import EvaluationMatrix
 
 __authors__ = "Noah Pflugradt, Vitor Hugo Bellotto Zago, Maximillian Hillen"
 __copyright__ = "Copyright 2020-2022, FZJ-IEK-3"
@@ -579,7 +584,6 @@ class Simulator:
             components=tuple(wrapped.my_component for wrapped in self.wrapped_components),
             outputs=tuple(self.all_outputs),
             post_processing_options=tuple(options),
-            duration=self._simulation_parameters.duration if self._simulation_parameters is not None else datetime.timedelta(0),
         )
 
     def built_system(self) -> BuiltSystem:
@@ -694,6 +698,7 @@ class Simulator:
 
         my_post_processor = pp.PostProcessor()
         energy_balance = my_post_processor.run(ppdt=postprocessing_datatransfer, energy_balance=energy_balance)
+        costs: Optional["EvaluationMatrix"] = None
         if postprocessingoptions.PostProcessingOptions.requests_lifecycle_costs(
             self._simulation_parameters.post_processing_options
         ):
@@ -707,11 +712,16 @@ class Simulator:
                     err, LifecycleCostStep.INPUT, postprocessing_datatransfer.run_record.run_parameters.lifecycle_costs_required
                 )
             else:
-                self.compute_lifecycle_costs(economics_input)
-                if postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in self._simulation_parameters.post_processing_options:
-                    from hisim.postprocessing.overview_charts.runner import generate_economics_overview_from_directory  # pylint: disable=import-outside-toplevel
+                costs = self.compute_lifecycle_costs(economics_input)
+        if postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in self._simulation_parameters.post_processing_options:
+            from hisim.postprocessing.overview_charts import generate_cost_chart_from_ppdt  # pylint: disable=import-outside-toplevel
 
-                    generate_economics_overview_from_directory(self._simulation_parameters.result_directory)
+            sum_costs: Optional[Callable[[], CostOverview]] = None
+            if costs is not None:
+                from hisim.economics.cost_overview import cost_overview_of  # pylint: disable=import-outside-toplevel
+
+                sum_costs = functools.partial(cost_overview_of, costs)
+            generate_cost_chart_from_ppdt(postprocessing_datatransfer, sum_costs)
         for wrapped_component in self.wrapped_components:
             wrapped_component.clear()
         del all_result_lines
@@ -802,10 +812,9 @@ class Simulator:
         """Assembles simulation results into a DataFrame and prepares data for post-processing.
 
         Builds a pandas DataFrame from simulation outputs, assigns a datetime index from the
-        simulation's start date and timestep size, one entry per row, and optionally computes monthly, daily,
-        hourly, and cumulative aggregations: all four for the monthly
-        options, only the cumulative one (the sums and means over the run) for
-        ``MAKE_NETWORK_CHARTS``. Returns a PostProcessingDataTransfer object containing all
+        simulation's start date and timestep size, one entry per row, and optionally computes the monthly
+        and cumulative aggregations: both for the monthly options, only the cumulative one (the sums and
+        means over the run) for ``MAKE_NETWORK_CHARTS``. Returns a PostProcessingDataTransfer object containing all
         results and metadata.
 
         Args:
@@ -845,19 +854,15 @@ class Simulator:
             (
                 results_merged_cumulative,
                 results_merged_monthly,
-                results_merged_daily,
-                results_merged_hourly,
             ) = self.get_std_results(self.results_data_frame)
         else:
             results_merged_monthly = None
-            results_merged_daily = None
-            results_merged_hourly = None
             if (
                 postprocessingoptions.PostProcessingOptions.MAKE_NETWORK_CHARTS
                 in self._simulation_parameters.post_processing_options
             ):
                 # The network chart with results labels each connection with its output's sum or mean
-                # over the run; only these totals are computed, not the resampled frames.
+                # over the run; only these totals are computed, not the monthly frame.
                 log.information("Computing the sums and means over the run for the network charts")
                 results_merged_cumulative = self.get_run_totals(self.results_data_frame, self.all_outputs)
             else:
@@ -870,9 +875,7 @@ class Simulator:
             execution_time_in_s=execution_time,
             scenario_name=scenario_name,
             results_monthly=results_merged_monthly,
-            results_hourly=results_merged_hourly,
             results_cumulative=results_merged_cumulative,
-            results_daily=results_merged_daily,
         )
         ppdt = PostProcessingDataTransfer(
             results=self.results_data_frame,
@@ -881,15 +884,12 @@ class Simulator:
             wrapped_components=self.wrapped_components,
             mode=1,
             setup_function=self.setup_function,
-            module_filename=self.module_filename,
             execution_time_in_s=execution_time,
             scenario_name=scenario_name,
             description=self.description,
             setup_kind=self.setup_kind,
             results_monthly=results_merged_monthly,
             results_cumulative=results_merged_cumulative,
-            results_hourly=results_merged_hourly,
-            results_daily=results_merged_daily,
             run_record=run_record,
         )
         log.information("Finished preparing post processing")
@@ -902,9 +902,7 @@ class Simulator:
         execution_time_in_s: float,
         scenario_name: str,
         results_monthly: Optional[pd.DataFrame],
-        results_hourly: Optional[pd.DataFrame],
         results_cumulative: Optional[pd.DataFrame],
-        results_daily: Optional[pd.DataFrame],
     ) -> PostProcessingInput:
         """Freeze the finished run's components, outputs, wiring, and parameters into a :class:`PostProcessingInput`."""
         output_records: Dict[int, ComponentOutputRecord] = {
@@ -921,15 +919,12 @@ class Simulator:
             run_parameters=RunParameters.from_simulation_parameters(self._simulation_parameters),
             mode=1,
             setup_function=self.setup_function,
-            module_filename=self.module_filename,
             execution_time_in_s=execution_time_in_s,
             scenario_name=scenario_name,
             description=self.description,
             setup_kind=self.setup_kind,
             results_monthly=results_monthly,
-            results_hourly=results_hourly,
             results_cumulative=results_cumulative,
-            results_daily=results_daily,
         )
 
     def freeze_component_kpis(self, ppdt: PostProcessingDataTransfer) -> None:
@@ -965,9 +960,7 @@ class Simulator:
         return EconomicsInput(
             results=run_record.results,
             outputs=run_record.outputs,
-            components=tuple(
-                wrapped.economics_record(self.all_outputs, run_record.results) for wrapped in self.wrapped_components
-            ),
+            components=tuple(wrapped.economics_record() for wrapped in self.wrapped_components),
             run_parameters=run_record.run_parameters,
             port_energies=port_energies,
             economic_parameters=getattr(params, "economic_parameters", None),
@@ -1005,27 +998,31 @@ class Simulator:
         )
 
     @staticmethod
-    def compute_lifecycle_costs(economics_input: EconomicsInput) -> None:
+    def compute_lifecycle_costs(economics_input: EconomicsInput) -> Optional["EvaluationMatrix"]:
         """Run the lifecycle cost engine on a frozen :class:`EconomicsInput` with HiSim's failure policy.
 
         A :class:`~hisim.contracts.cost_errors.CostDataError` always propagates. Any other failure is logged
         and the rest of the run's outputs remain unaffected, unless ``economics_input.run_parameters.lifecycle_costs_required``
         is set (``SimulationParameters.require_lifecycle_costs``), in which case it is re-raised as a
         :class:`~hisim.contracts.cost_errors.LifecycleCostEngineError`.
+
+        Returns:
+            The costs in every evaluated perspective, or None after a failure that was only logged.
         """
         log.information("Computing lifecycle costs.")
         start = time.perf_counter()
         try:
             from hisim.economics import bridge as economics_bridge  # pylint: disable=import-outside-toplevel
 
-            economics_bridge.compute_lifecycle_costs(economics_input)
+            costs = economics_bridge.compute_lifecycle_costs(economics_input)
         except Exception as err:  # pylint: disable=broad-except
             Simulator._raise_or_log_lifecycle_cost_failure(
                 err, LifecycleCostStep.ENGINE, economics_input.run_parameters.lifecycle_costs_required
             )
-            return
+            return None
         duration = time.perf_counter() - start
         log.information("Computing lifecycle costs took " + f"{duration:1.2f}s.")
+        return costs
 
     def show_progress(
         self,
@@ -1077,12 +1074,10 @@ class Simulator:
         return datetime.datetime.now()
 
     @utils.measure_execution_time
-    def get_std_results(
-        self, results_data_frame: pd.DataFrame
-    ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    def get_std_results(self, results_data_frame: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """Converts results into aggregated DataFrames for post-processing.
 
-        Computes the monthly, daily, hourly and cumulative (whole-run) values of every output by the
+        Computes the monthly and cumulative (whole-run) values of every output by the
         output's declared aggregation (:class:`~hisim.loadtypes.OutputAggregation`): ``SUM`` sums
         the time steps of a period, ``MEAN`` averages them, ``LAST`` takes the period's last time
         step (a running total at the end of the month), and ``NONE`` gives NaN, since no aggregate
@@ -1092,17 +1087,12 @@ class Simulator:
         The cumulative frame comes from :meth:`get_run_totals`, which a run with only
         ``MAKE_NETWORK_CHARTS`` calls on its own.
 
-        When the simulation already runs on hourly time steps, the hourly frame is the time series
-        itself, for every output: nothing is aggregated, so nothing is left out either.
-
         Args:
             results_data_frame: DataFrame with raw per-timestep simulation results.
 
         Returns:
-            A tuple of (cumulative, monthly, daily, hourly) DataFrames.
+            A tuple of (cumulative, monthly) DataFrames.
         """
-        use_hourly_resample = self._simulation_parameters.seconds_per_timestep != 3600
-
         # Split the columns once by aggregation and resample each group in a single call
         # instead of once per column (GitLab #1687). Selection and recombination are
         # positional (``iloc``) so the result is independent of column-label uniqueness.
@@ -1120,18 +1110,19 @@ class Simulator:
         )
         log.debug(f"get_std_results: {group_sizes} of {column_count} columns")
 
-        def _resample_group(frame: pd.DataFrame, freq: str, aggregation: OutputAggregation) -> pd.DataFrame:
+        def _resample_group_monthly(frame: pd.DataFrame, aggregation: OutputAggregation) -> pd.DataFrame:
             # resample on a column-less frame is valid but pointless; skip it to
             # avoid creating a spurious (empty) index that misaligns on concat.
             if frame.shape[1] == 0:
                 return pd.DataFrame(columns=frame.columns)
             if aggregation == OutputAggregation.NONE:
-                period_index = frame.iloc[:, :1].resample(freq).last().index
+                period_index = frame.iloc[:, :1].resample("ME").last().index
                 return pd.DataFrame(np.nan, index=period_index, columns=frame.columns)
-            return frame.resample(freq).agg(aggregation.value)
+            return frame.resample("ME").agg(aggregation.value)
 
-        def _aggregate(freq: str) -> List[pd.DataFrame]:
-            return [_resample_group(frame, freq, aggregation) for aggregation, frame in frames_by_aggregation.items()]
+        monthly_frames = [
+            _resample_group_monthly(frame, aggregation) for aggregation, frame in frames_by_aggregation.items()
+        ]
 
         # Recombine the groups in the original column order. After the concat the columns
         # sit group by group, so map every original index back to its concatenated position
@@ -1140,25 +1131,10 @@ class Simulator:
         position_in_combined = {original_index: position for position, original_index in enumerate(concatenated_order)}
         reorder = [position_in_combined[original_index] for original_index in range(column_count)]
 
-        def _combine_in_order(group_frames: List[pd.DataFrame]) -> pd.DataFrame:
-            return pd.concat(group_frames, axis=1).iloc[:, reorder]
-
-        results_merged_monthly = _combine_in_order(_aggregate("ME"))
-        results_merged_daily = _combine_in_order(_aggregate("D"))
-        if use_hourly_resample:
-            results_merged_hourly = _combine_in_order(_aggregate("60min"))
-        else:
-            # No resampling needed when the simulation already runs on an hourly grid.
-            results_merged_hourly = results_data_frame
-
+        results_merged_monthly = pd.concat(monthly_frames, axis=1).iloc[:, reorder]
         results_merged_cumulative = Simulator.get_run_totals(results_data_frame, self.all_outputs)
 
-        return (
-            results_merged_cumulative,
-            results_merged_monthly,
-            results_merged_daily,
-            results_merged_hourly,
-        )
+        return results_merged_cumulative, results_merged_monthly
 
     @staticmethod
     def get_run_totals(results_data_frame: pd.DataFrame, all_outputs: List[cp.ComponentOutput]) -> pd.DataFrame:
@@ -1168,10 +1144,10 @@ class Simulator:
         :class:`~hisim.loadtypes.OutputAggregation`. Example: a heat pump's electricity in kWh per
         timestep (``SUM``) sums to the kWh of the run, its flow temperature in °C (``MEAN``) gives the
         mean temperature, a meter's running total (``LAST``) its final reading and a controller mode
-        (``NONE``) NaN. The network chart with results labels each connection with this value, and the
-        scenario evaluation exports it; :meth:`get_std_results` returns it as its first frame. It is one
+        (``NONE``) NaN. The network chart with results labels each connection with this value;
+        :meth:`get_std_results` returns it as its first frame. It is one
         reduction per column (15 ms for a year at 15 minutes with 158 outputs), so a run that needs only
-        the totals does not pay for the hourly, daily and monthly resamples.
+        the totals does not pay for the monthly resample.
 
         Args:
             results_data_frame: The per-timestep results, one column per output.

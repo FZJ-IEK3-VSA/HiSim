@@ -17,6 +17,7 @@ temperature and both supplies. No shipped setup uses mode 2, so no golden refere
 """
 
 import json
+import math
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Tuple
 
@@ -33,8 +34,9 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpOperation, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, OperatingTrack
 from hisim.config import ComponentID, SizingContext
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.part_load import PartLoadRule
 from hisim.setup_rules.components import MandatoryInputConnected
@@ -64,11 +66,10 @@ class Expected:
     FLOOR_IN_CELSIUS: ClassVar[float] = HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS
     #: The lower offset of the controller's preset, in K: the cooling switch-off point is the set temperature less it.
     LOWER_OFFSET_IN_KELVIN: ClassVar[float] = 0.0
-    #: A whole 60 s step into the iterated mixed node can end a little below the target; the part-load target band
-    #: is the tolerance the coarse-step rules themselves accept, in K.
+    #: How far a cooling step may end below its target, in K: the band the part-load rule itself accepts at coarse steps.
     TARGET_TOLERANCE_IN_KELVIN: ClassVar[float] = PartLoadRule.TARGET_BAND_IN_KELVIN
     #: How far the cooling delivered to the building, drawn from the buffer, and its compressor electricity may lie from
-    #: the 60 s reference, by step length in s: the modelling guide's 1 % at 900 s, the registered exception at 3600 s.
+    #: the 60 s reference, by step length in s: the 1 % baseline at 900 s, the registered exception at 3600 s.
     STEP_LENGTH_TOLERANCE: ClassVar[Dict[int, float]] = {
         900: COARSE_STEP_ENERGY_RELATIVE_TOLERANCE,
         3600: RELAXED_TOLERANCES["heat_pump_cooling_3600s"].tolerance,
@@ -199,9 +200,9 @@ def cooling_step(
     set_temperature_in_celsius: float = 20.0,
     part_load_ratio: float = 1.0,
 ) -> Dict[str, float]:
-    """Return every output of one active or passive cooling step of ``heat_pump``, the floor always sent."""
+    """Return every output of one active or passive cooling step of ``heat_pump``, which has cooled for a day; the floor is always sent."""
     return SingleStep.step(
-        heat_pump,
+        SingleStep.after_running(heat_pump, -1),
         {
             MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: -1,
             MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 28.0,
@@ -612,7 +613,8 @@ def test_a_cooling_step_held_by_the_minimum_running_time_runs_the_whole_step() -
     assert outputs[hp.TimeOnCooling] == 1800
     assert outputs[hp.ThermalPowerDrawnForCooling] > 0.0
     assert outputs[hp.ElectricalInputPowerForCooling] > 0.0
-    assert outputs[hp.TemperatureOutputSH] == Expected.FLOOR_IN_CELSIUS
+    started_up_share = 1.0 - math.exp(-7.5) * (1.0 - math.exp(-7.5)) / 7.5  # 99.99 % in the second 900 s of a run
+    assert outputs[hp.TemperatureOutputSH] == pytest.approx(21.0 - started_up_share * (21.0 - Expected.FLOOR_IN_CELSIUS), abs=1e-9)
 
 
 @pytest.fixture(name="cooling_weeks", scope="module")
@@ -672,7 +674,11 @@ def test_the_cooling_charge_is_booked_and_metered_and_every_balance_closes(
 def test_the_buffer_the_cooling_outlet_and_the_distribution_supply_hold_the_condensation_floor(
     seconds_per_timestep: int, cooling_weeks: Dict[int, Path]
 ) -> None:
-    """Catches a cooling charge that overshoots its target or water colder than 19 °C at any step length."""
+    """Catches a cooling charge that overshoots its target or water colder than 19 °C at any step length.
+
+    At 60 s the machine runs whole steps. One that begins just above the target may end below it by what the step cools the
+    buffer, about 0.06 K, so there a step may also end lower than the tolerance if it began at or above its target.
+    """
     results = cooling_weeks[seconds_per_timestep]
     floor_in_celsius = np.asarray(
         result_column(
@@ -696,7 +702,10 @@ def test_the_buffer_the_cooling_outlet_and_the_distribution_supply_hold_the_cond
     distribution_supply_in_celsius = result_column(results, "HeatDistributionSystem", "WaterTemperatureInlet")
     assert cooling.any()
     assert buffer_end_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS
-    assert np.all(buffer_end_in_celsius[cooling] >= target_in_celsius[cooling] - Expected.TARGET_TOLERANCE_IN_KELVIN)
+    holds_its_target = buffer_end_in_celsius >= target_in_celsius - Expected.TARGET_TOLERANCE_IN_KELVIN
+    if seconds_per_timestep == Expected.STEP_LENGTHS_IN_SECONDS[0]:
+        holds_its_target[1:] |= buffer_end_in_celsius[:-1] >= target_in_celsius[1:]
+    assert np.all(holds_its_target[cooling])
     assert outlet_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS
     assert distribution_supply_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS
 
@@ -787,14 +796,19 @@ class HotWaterAndCooling:
     BRINE: ClassVar[Dict[str, float]] = {MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 10.0}
 
     @staticmethod
-    def outputs(*, passive: bool, inputs: Mapping[str, float], seconds_per_timestep: int = 3600) -> Dict[str, float]:
-        """Return every output of one step of an air/water heat pump, or of a brine heat pump that cools passively."""
+    def outputs(
+        *, passive: bool, inputs: Mapping[str, float], seconds_per_timestep: int = 3600, on_off_before: int = 2
+    ) -> Dict[str, float]:
+        """Return every output of one step of an air/water heat pump, or of a brine heat pump that cools passively.
+
+        The machine has run for a day in the mode ``on_off_before``, 2 hot water or -1 cooling.
+        """
         heat_pump = (
             passive_cooling_heat_pump(seconds_per_timestep=seconds_per_timestep, with_domestic_hot_water_preparation=True)
             if passive
             else SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=seconds_per_timestep)
         )
-        return SingleStep.step(heat_pump, {**HotWaterAndCooling.INPUTS, **inputs})
+        return SingleStep.step(SingleStep.after_running(heat_pump, on_off_before), {**HotWaterAndCooling.INPUTS, **inputs})
 
 
 @pytest.mark.base
@@ -804,7 +818,9 @@ class HotWaterAndCooling:
     ids=["air", "air-defrosting", "brine"],
 )
 def test_a_step_that_charges_hot_water_and_cools_is_the_sum_of_both_charges(passive: bool, weather: Mapping[str, float]) -> None:
-    """A 3600 s step with 0.4 of hot water and 0.6 of cooling books what two steps with one charge each book.
+    """A 3600 s step with 0.4 of hot water and 0.6 of cooling books what two steps with one charge each book, both past their start.
+
+    The single cooling step comes after a day of cooling, because cooling beside a hot-water charge has no start-up of its own.
 
     Catches a cooling that a defrost of the hot-water charge derates, a defrost whose heat counts as cooling or whose
     electricity is missing in the balance, and a brine pump whose electricity lands on the wrong charge.
@@ -812,7 +828,7 @@ def test_a_step_that_charges_hot_water_and_cools_is_the_sum_of_both_charges(pass
     hp = MoreAdvancedHeatPumpHPLib
     both = HotWaterAndCooling.outputs(passive=passive, inputs=weather)
     hot_water = HotWaterAndCooling.outputs(passive=passive, inputs={**weather, hp.OnOffSwitchSH: 0})
-    cooling = HotWaterAndCooling.outputs(passive=passive, inputs={**weather, hp.OnOffSwitchDHW: 0, hp.RequestedPartLoadRatioSh: 0.6})
+    cooling = HotWaterAndCooling.outputs(passive=passive, inputs={**weather, hp.OnOffSwitchDHW: 0, hp.RequestedPartLoadRatioSh: 0.6}, on_off_before=-1)
     assert (both[hp.ActualPartLoadRatioDhw], both[hp.ActualPartLoadRatioSh]) == pytest.approx((0.4, 0.6))
     assert hot_water[hp.ThermalOutputPowerDHW] > 0.0 and cooling[hp.ThermalPowerDrawnForCooling] > 0.0
     assert (hot_water[hp.DefrostHeatFromCircuitInWatt] > 0.0) == (weather is HotWaterAndCooling.FROST)

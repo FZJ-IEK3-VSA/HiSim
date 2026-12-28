@@ -1010,6 +1010,19 @@ class Component:
         """
         return None
 
+    def get_weather_years(self) -> Optional[Tuple[int, ...]]:
+        """Return the calendar years of the weather data this component gives the run, or None if it gives none.
+
+        Only a weather source overrides this. For example, a weather that read a file of 2019 answers ``(2019,)``, also
+        in a run of the calendar year 2026. The lifecycle costs record the year, so that stages simulated with
+        different weather are not compared.
+
+        Returns:
+            The years in ascending order; ``()`` for weather without a known calendar year, such as a test reference
+            year; None for a component that is no weather source.
+        """
+        return None
+
     def get_component_kpi_entries(
         self,
         all_outputs: List,  # pylint: disable=unused-argument

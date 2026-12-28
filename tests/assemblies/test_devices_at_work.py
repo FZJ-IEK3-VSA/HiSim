@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
@@ -9,8 +10,10 @@ import pandas as pd
 import pytest
 import yaml
 
+from hisim.components.air_conditioner_rating import TypicalSplitUnits
 from hisim.energy_system.executor import run_energy_system
 from tests.assemblies.helpers import Real
+from tests.assemblies.isolation import one_day
 
 pytestmark = pytest.mark.assemblies
 
@@ -37,8 +40,8 @@ class OneDay:
         house = directory / composed_file
         house.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
         parameters: Dict[str, Any] = {
-            "start_date": f"{day}T00:00:00", "end_date": f"{pd.Timestamp(day) + pd.Timedelta(days=1):%Y-%m-%dT%H:%M:%S}",
-            "seconds_per_timestep": self.SECONDS_PER_TIMESTEP, "country": "DE", "logging_level": 3, "post_processing_options": [],
+            **one_day(datetime.date.fromisoformat(day)),
+            "seconds_per_timestep": self.SECONDS_PER_TIMESTEP, "logging_level": 3, "post_processing_options": [],
         }
         path = directory / "one_day.simulation.yaml"
         path.write_text(yaml.safe_dump(parameters), encoding="utf-8")
@@ -68,11 +71,16 @@ def test_the_electric_car_charges_on_the_surplus_of_a_day_in_may(tmp_path: Path)
 
 
 def test_an_air_conditioner_that_only_runs_at_full_power_draws_more_electricity_on_a_warm_day_in_july(tmp_path: Path) -> None:
-    """A unit that can go down to 70 % of its power cools the same with 2 % less electricity than one that cannot.
+    """A unit that can go down to 70 % of its power cools the same with less electricity than one that cannot.
 
     Catches the smallest power share of the assembly not reaching the unit. The sweep of its contract cannot, since the
     heat drawn from the rooms does not depend on that share.
+
+    The typical unit of this size is 5.9 % more efficient at its smallest power than at full power. One that always ran at
+    its smallest power would save all of that, one that always ran at full power nothing. This house needs both in turn:
+    it saves 2.0 % (3.93 instead of 4.01 kWh).
     """
+    advantage_at_smallest_power = TypicalSplitUnits.COOLING_EFFICIENCY_RATIO_AT_MINIMUM_POWER[0].median
     unit = "cooling-AirConditioner"
     drawn, electricity = [], []
     for minimum_power_share in (0.7, 1.0):
@@ -85,8 +93,8 @@ def test_an_air_conditioner_that_only_runs_at_full_power_draws_more_electricity_
         drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
         electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))
 
-    assert drawn[1] == pytest.approx(drawn[0], rel=1e-3)
-    assert electricity[1] / electricity[0] == pytest.approx(1.02, abs=0.01)
+    assert drawn[1] == pytest.approx(drawn[0], rel=1e-6)
+    assert 1.01 < electricity[1] / electricity[0] < advantage_at_smallest_power
 
 
 def test_the_air_conditioner_cools_the_house_on_a_warm_day_in_july(tmp_path: Path) -> None:

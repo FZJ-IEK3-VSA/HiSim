@@ -700,7 +700,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 100.0
+    "value": 99.99999999999999
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -732,15 +732,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 0.0
-  },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 0.0
+    "value": 1.4210854715202004e-14
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",

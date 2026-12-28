@@ -203,3 +203,10 @@ def test_the_heat_pumps_series_are_found() -> None:
     with_total = columns.get_thermal_generator_series(frame)
     assert with_total is not None and _first(with_total.elec_total_in_kw) == pytest.approx(2.1)
     assert columns.get_thermal_generator_series(_frame({"Building - ThermalPowerDelivered [Heating - W]": 4000.0})) is None
+
+
+def test_the_backup_rod_is_divided_like_the_heat() -> None:
+    """2 kW of the rod go to the uses like 6 and 2 kW of heat; heat taken out of the rooms' circuit counts as none."""
+    for_rooms, for_hot_water = columns.divide_rod_electricity(np.array([2.0, 1.0, 1.0]), np.array([6.0, -3.0, 0.0]), np.array([2.0, 4.0, 0.0]))
+    np.testing.assert_allclose(for_rooms, [1.5, 0.0, 0.0])
+    np.testing.assert_allclose(for_hot_water, [0.5, 1.0, 0.0])

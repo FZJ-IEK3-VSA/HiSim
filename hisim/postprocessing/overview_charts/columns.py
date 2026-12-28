@@ -229,6 +229,7 @@ def sum_series(
     df: pd.DataFrame,
     *,
     field_names: Sequence[str],
+    component_names: Sequence[str] = (),
     component_hints: Sequence[str] = (),
     exclude_component_hints: Sequence[str] = (),
     load_types: Sequence[str] = (),
@@ -239,6 +240,7 @@ def sum_series(
     cols = find_columns(
         df,
         field_names=field_names,
+        component_names=component_names,
         component_hints=component_hints,
         exclude_component_hints=exclude_component_hints,
         load_types=load_types,
@@ -303,13 +305,56 @@ def get_household_elec_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
 def get_house_load_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
     """Return the electricity everything in the house uses, in kW, or None without an electricity meter.
 
-    The meters count every device that takes electricity. The charging of the house's battery is subtracted, since that
-    electricity is used later; the charging of a car is a use and stays. Example: 3 kW at the meter's consumption with
-    2 kW into the battery is a load of 1 kW.
+    The meters count every device that takes electricity; they are the components that publish the import from the grid.
+    The charging of the house's battery is subtracted, since that electricity is used later. What the battery draws while
+    it idles is part of its charging power, but it is a use and stays, as in the KPIs; so does the charging of a car.
+    Example: 3 kW at the meter's consumption with 2 kW into the battery is a load of 1 kW.
     """
-    consumption = sum_series(df, field_names=("ElectricityConsumptionInWatt",), component_hints=("meter",), power_to_kw=True)
-    charging = sum_series(df, field_names=("ChargingPower",), load_types=("Electricity",), power_to_kw=True)
+    meters = tuple(parse_column_name(column).component_name for column in find_columns(df, field_names=("ElectricityFromGridInWatt",)))
+    if not meters:
+        return None
+    consumption = sum_series(df, field_names=("ElectricityConsumptionInWatt",), component_hints=meters, power_to_kw=True)
+    charging = get_battery_charging_in_kw(df)
     return consumption if consumption is None or charging is None else consumption - charging
+
+
+def get_battery_charging_in_kw(df: pd.DataFrame) -> Optional[pd.Series]:
+    """Return the power that charges the house's battery, in kW, without what the battery draws while it idles.
+
+    The battery publishes both in one output. Example: 10 W while it idles give 0 kW, 2000 W of charging give 2 kW.
+    """
+    charging = sum_series(df, field_names=("ChargingPower",), load_types=("Electricity",), power_to_kw=True)
+    idle = sum_series(df, field_names=("StandbyPowerInWatt",), load_types=("Electricity",), power_to_kw=True)
+    return charging if charging is None or idle is None else charging - idle
+
+
+def get_battery_loss_in_kw(df: pd.DataFrame, timestep_in_hours: float) -> Optional[pd.Series]:
+    """Return what the house's battery loses while it charges and discharges, in kW, or None without a battery.
+
+    It is the charging minus the discharging minus the increase of the stored energy, without what the battery draws
+    while it idles. Example: 2 kWh into the battery, of which 1.9 kWh are stored, are a loss of 0.1 kWh.
+
+    Args:
+        df: The results.
+        timestep_in_hours: The step length in hours.
+
+    Returns:
+        The loss by step or None.
+
+    Raises:
+        ValueError: If a battery does not publish its discharging or the increase of its stored energy.
+    """
+    charging = get_battery_charging_in_kw(df)
+    if charging is None:
+        return None
+    # A car's battery publishes the increase of its stored energy as well, but no "ChargingPower".
+    batteries = tuple(parse_column_name(column).component_name for column in find_columns(df, field_names=("ChargingPower",), load_types=("Electricity",)))
+    discharging = sum_series(df, field_names=("DischargingPower",), component_names=batteries, power_to_kw=True)
+    stored_in_watt_hour = sum_series(df, field_names=("StoredEnergyIncreaseInWattHour",), component_names=batteries, units=("Wh",))
+    if discharging is None or stored_in_watt_hour is None:
+        raise ValueError(f"The battery {', '.join(batteries)} publishes no DischargingPower or no StoredEnergyIncreaseInWattHour.")
+    # The battery publishes its discharging as a negative power.
+    return charging + discharging - stored_in_watt_hour / 1000.0 / timestep_in_hours
 
 
 def get_battery_soc_in_percent(df: pd.DataFrame) -> Optional[pd.Series]:
@@ -421,6 +466,27 @@ def sum_of_present(*series: Optional[pd.Series]) -> Optional[pd.Series]:
     """Return the sum of the series that are not None, or None if all are."""
     present = [item for item in series if item is not None]
     return functools.reduce(operator.add, present) if present else None
+
+
+def divide_rod_electricity(rod_in_kw: np.ndarray, heat_sh_in_kw: np.ndarray, heat_dhw_in_kw: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Divide the electricity of a heat pump's backup rod between the rooms and the hot water, step by step like the heat.
+
+    The heat output of the heat pump contains the rod's heat, but the electricity published for each of the two uses is
+    only the compressor's. Example: a rod with 2 kW in a step with 6 kW of heat for the rooms and 2 kW for the hot water
+    counts with 1.5 kW for the rooms and 0.5 kW for the hot water.
+
+    Args:
+        rod_in_kw: The electricity of the rod.
+        heat_sh_in_kw: The heat for the rooms; a negative value, heat taken out of the rooms' circuit, counts as none.
+        heat_dhw_in_kw: The heat for the hot water, with the same rule.
+
+    Returns:
+        The rod's electricity for the rooms and for the hot water, both 0 in a step without heat.
+    """
+    for_rooms, for_hot_water = np.maximum(heat_sh_in_kw, 0.0), np.maximum(heat_dhw_in_kw, 0.0)
+    heat = for_rooms + for_hot_water
+    rod_per_heat = np.divide(rod_in_kw, heat, out=np.zeros_like(heat), where=heat > 0.0)
+    return rod_per_heat * for_rooms, rod_per_heat * for_hot_water
 
 
 def get_hp_series(df: pd.DataFrame) -> Optional[HeatPumpSeries]:

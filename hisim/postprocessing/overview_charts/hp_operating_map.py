@@ -19,7 +19,7 @@ from matplotlib.axes import Axes
 from matplotlib.colors import Normalize
 from matplotlib.figure import Figure
 
-from hisim.postprocessing.overview_charts.columns import sum_series
+from hisim.postprocessing.overview_charts.columns import divide_rod_electricity, sum_series
 from hisim.postprocessing.overview_charts.common import (
     OverviewChartContext,
     OverviewChartResult,
@@ -147,15 +147,14 @@ class HeatPumpOperation:
         heat_dhw_in_kw = np.maximum(values.get("ThermalOutputPowerDHW", nothing), 0.0)
         heat_in_kw = heat_sh_in_kw + heat_dhw_in_kw
         rod_in_kw = values["ElectricalInputPowerHeatingRod"]
-        rod_per_heat = np.divide(rod_in_kw, heat_in_kw, out=np.zeros_like(heat_in_kw), where=heat_in_kw > 0.0)
+        rod_sh_in_kw, rod_dhw_in_kw = divide_rod_electricity(rod_in_kw, heat_sh_in_kw, heat_dhw_in_kw)
 
-        def mode(heat_of_mode_in_kw: np.ndarray, compressor_in_kw: np.ndarray, supply_temp_in_celsius: np.ndarray) -> HeatPumpMode:
-            electricity_in_kw = compressor_in_kw + rod_per_heat * heat_of_mode_in_kw
+        def mode(heat_of_mode_in_kw: np.ndarray, electricity_in_kw: np.ndarray, supply_temp_in_celsius: np.ndarray) -> HeatPumpMode:
             active = (heat_of_mode_in_kw > cls.ROUNDING_ERROR_IN_KW) & (electricity_in_kw > cls.ROUNDING_ERROR_IN_KW)
             return HeatPumpMode(outdoor_temp_in_celsius[active], heat_of_mode_in_kw[active] / electricity_in_kw[active], supply_temp_in_celsius[active])
 
-        space_heating = mode(heat_sh_in_kw, values["ElectricalInputPowerSH"], values["TemperatureOutputSH"])
-        hot_water = mode(heat_dhw_in_kw, values.get("ElectricalInputPowerDHW", nothing), values.get("TemperatureOutputDHW", nothing))
+        space_heating = mode(heat_sh_in_kw, values["ElectricalInputPowerSH"] + rod_sh_in_kw, values["TemperatureOutputSH"])
+        hot_water = mode(heat_dhw_in_kw, values.get("ElectricalInputPowerDHW", nothing) + rod_dhw_in_kw, values.get("TemperatureOutputDHW", nothing))
         if space_heating.cop.size + hot_water.cop.size == 0:
             return None, "The heat pump never heats in this run."
 
@@ -241,9 +240,7 @@ def _draw_heat_output(fig: Figure, ax: Axes, operation: HeatPumpOperation, conte
     if rod_runs.any():
         rod_energy_in_kwh = float(operation.rod_in_kw.sum()) * context.timestep_in_hours
         label = f"Backup rod helps (steps: {int(rod_runs.sum()):,}, {rod_energy_in_kwh:,.1f} kWh)"
-        ax.scatter(
-            operation.outdoor_temp_in_celsius[rod_runs], operation.heat_in_kw[rod_runs], color="#d50000", marker="X", s=40, label=label, zorder=5, rasterized=True
-        )
+        ax.scatter(operation.outdoor_temp_in_celsius[rod_runs], operation.heat_in_kw[rod_runs], color="#d50000", marker="X", s=40, label=label, zorder=5, rasterized=True)
 
     building_heat_in_kw = get_building_heat_delivered_in_kw(context.results)
     if building_heat_in_kw is not None:

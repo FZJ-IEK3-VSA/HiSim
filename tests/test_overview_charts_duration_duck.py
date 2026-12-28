@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 from matplotlib.figure import Figure
 
-from hisim.postprocessing.overview_charts.columns import get_house_load_in_kw
+from hisim.postprocessing.overview_charts.columns import get_battery_charging_in_kw, get_battery_loss_in_kw, get_house_load_in_kw
 from hisim.postprocessing.overview_charts.common import OverviewChartContext
 from hisim.postprocessing.overview_charts.duration_duck import CHART_ID, LoadCurves, Seasons, draw_duration_duck, duration_curve, render_duration_duck
 from hisim.postprocessing.overview_charts.runner import generate_overview_charts
@@ -146,17 +146,54 @@ def test_a_gas_boilers_house_without_pv(tmp_path: Path) -> None:
 
 
 def test_the_house_load_counts_the_car_and_not_the_battery() -> None:
-    """The meter counts 5 kW with 2 kW into the battery; without a meter there is no load."""
+    """The meter, whatever its name, counts 5 kW with 2 kW into the battery; without a meter there is no load."""
     frame = pd.DataFrame(
         {
-            f"{METER}ElectricityConsumptionInWatt [Electricity - W]": [5000.0],
+            "grid-Main - ElectricityConsumptionInWatt [Electricity - W]": [5000.0],
+            "grid-Main - ElectricityFromGridInWatt [Electricity - W]": [5000.0],
+            "heating-IdealizedElectricHeater - ElectricityConsumptionInWatt [Electricity - W]": [1000.0],
             "home-Battery - ChargingPower [Electricity - W]": [2000.0],
             "car-CarBattery - AcBatteryChargingPower [Electricity - W]": [1500.0],
         }
     )
     load_in_kw = get_house_load_in_kw(frame)
     assert load_in_kw is not None and load_in_kw.iloc[0] == pytest.approx(3.0)
-    assert get_house_load_in_kw(frame.filter(regex="Battery")) is None
+    assert get_house_load_in_kw(frame.filter(regex="Battery|Heater")) is None
+
+
+def test_what_an_idle_battery_draws_is_a_load() -> None:
+    """The battery charges with 2 kW in the first step and draws 10 W while it idles in the second."""
+    frame = pd.DataFrame(
+        {
+            f"{METER}ElectricityConsumptionInWatt [Electricity - W]": [3000.0, 1010.0],
+            f"{METER}ElectricityFromGridInWatt [Electricity - W]": [3000.0, 1010.0],
+            "home-Battery - ChargingPower [Electricity - W]": [2000.0, 10.0],
+            "home-Battery - StandbyPowerInWatt [Electricity - W]": [0.0, 10.0],
+        }
+    )
+    load_in_kw, charging_in_kw = get_house_load_in_kw(frame), get_battery_charging_in_kw(frame)
+    assert load_in_kw is not None and list(load_in_kw) == pytest.approx([1.0, 1.01])
+    assert charging_in_kw is not None and list(charging_in_kw) == pytest.approx([2.0, 0.0])
+    assert get_battery_charging_in_kw(frame.filter(regex="Meter")) is None
+
+
+def test_the_loss_of_the_battery_is_what_it_neither_stores_nor_gives_back() -> None:
+    """In half-hour steps: 2 kW stored as 0.9 kWh lose 0.2 kW, 1 kW from 0.6 kWh loses 0.2 kW; the car's battery, whose name holds the other's, does not count."""
+    frame = pd.DataFrame(
+        {
+            "Battery - ChargingPower [Electricity - W]": [2000.0, 0.0, 10.0],
+            "Battery - StandbyPowerInWatt [Electricity - W]": [0.0, 0.0, 10.0],
+            "Battery - DischargingPower [Electricity - W]": [0.0, -1000.0, 0.0],
+            "Battery - StoredEnergyIncreaseInWattHour [Electricity - Wh]": [900.0, -600.0, 0.0],
+            "CarBattery - StoredEnergyIncreaseInWattHour [Electricity - Wh]": [500.0, 500.0, 500.0],
+        }
+    )
+    loss_in_kw = get_battery_loss_in_kw(frame, 0.5)
+    assert loss_in_kw is not None
+    np.testing.assert_allclose(loss_in_kw, [0.2, 0.2, 0.0], atol=1e-12)
+    assert get_battery_loss_in_kw(frame.filter(regex="CarBattery"), 0.5) is None
+    with pytest.raises(ValueError, match="Battery publishes no DischargingPower or no StoredEnergyIncreaseInWattHour"):
+        get_battery_loss_in_kw(frame.filter(regex="Power"), 0.5)
 
 
 def test_the_chart_is_left_out_with_the_reason_and_a_gap_is_an_error(tmp_path: Path) -> None:

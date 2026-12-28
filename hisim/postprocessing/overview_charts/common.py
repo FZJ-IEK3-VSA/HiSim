@@ -103,6 +103,7 @@ __all__ = [
     "get_thermal_generator_series",
     "humanize_component_name",
     "load_lifecycle_jsons",
+    "months_of_run",
     "overview_style",
     "parse_column_name",
     "rated_heat_pump_power_in_kw",
@@ -350,6 +351,23 @@ def reshape_to_carpet(series: pd.Series, steps_per_day: int) -> Optional[CarpetG
         month_labels=labels,
         steps_per_day=steps_per_day,
     )
+
+
+def months_of_run(times: pd.DatetimeIndex) -> Tuple[np.ndarray, List[str]]:
+    """Return which month of the run each step is in, and the names of the months.
+
+    Args:
+        times: The time of each step, in order and without a missing month.
+
+    Returns:
+        For each step the number of its month, from 0 for the first one, and the names in the same order. A name has the
+        year if the run touches more than one: a run from December 2021 to January 2022 gives "Dec 2021" and "Jan 2022".
+    """
+    months_since_year_0 = times.year.to_numpy() * 12 + times.month.to_numpy() - 1
+    first, last = int(months_since_year_0[0]), int(months_since_year_0[-1])
+    several_years = first // 12 != last // 12
+    names = [f"{MONTH_NAMES[month % 12]} {month // 12}" if several_years else MONTH_NAMES[month % 12] for month in range(first, last + 1)]
+    return months_since_year_0 - first, names
 
 
 def design_supply_temp_in_celsius(components: Sequence[ComponentRunRecord]) -> Optional[float]:

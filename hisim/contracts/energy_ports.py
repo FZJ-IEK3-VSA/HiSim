@@ -12,7 +12,7 @@ import enum
 import math
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple
+from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Protocol, Tuple
 
 from hisim import hydronics, loadtypes as lt
 from hisim.contracts.carriers import EnergyCarrier
@@ -437,18 +437,24 @@ class MeteredExchange:
 
 @enum.unique
 class LoopQuantity(str, enum.Enum):
-    """Which of a loop member's four quantities a channel is: what the fluid does at it.
+    """Which of a loop member's quantities a channel is: one of the four of the fluid, or the heat the member books.
 
     A member of a fluid loop reads the fluid arriving and publishes the fluid leaving, each as a mass flow and a
     temperature: ``FLOW_IN`` and ``TEMPERATURE_IN`` are inputs, ``FLOW_OUT`` and ``TEMPERATURE_OUT`` outputs. For
     example, a boiler's supply temperature is its ``TEMPERATURE_OUT`` on its space-heating loop, and the return it reads
     from the buffer its ``TEMPERATURE_IN``.
+
+    ``BOOKED_HEAT`` is the output with the heat the member says it exchanged with this loop, in W: the heat a supplier
+    adds to the fluid, the heat a receiver takes from it, so it is positive at both while the loop heats and negative
+    while it cools. For example, a boiler's ``ThermalOutputPowerSh``. After the run it is compared with the heat the
+    four quantities of the fluid give. A member need not tag one.
     """
 
     FLOW_IN = "flow_in"
     FLOW_OUT = "flow_out"
     TEMPERATURE_IN = "temperature_in"
     TEMPERATURE_OUT = "temperature_out"
+    BOOKED_HEAT = "booked_heat"
 
     @property
     def is_input(self) -> bool:
@@ -457,9 +463,11 @@ class LoopQuantity(str, enum.Enum):
 
     @property
     def unit(self) -> lt.Units:
-        """The unit of a channel of this quantity: kg/s for a flow, °C for a temperature."""
+        """The unit of a channel of this quantity: kg/s for a flow, °C for a temperature, W for the booked heat."""
         if self in (LoopQuantity.FLOW_IN, LoopQuantity.FLOW_OUT):
             return lt.Units.KG_PER_SEC
+        if self is LoopQuantity.BOOKED_HEAT:
+            return lt.Units.WATT
         return lt.Units.CELSIUS
 
 
@@ -528,9 +536,6 @@ class FluidLoop:
             members describe the same loop.
         design_limit_source: Where the design supply limit comes from, for example
             ``"EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"``; None when no limit is declared.
-        booked_heat_output: Name of this member's output carrying the thermal power it booked on this loop
-            (in W or kW, positive while heating and negative while cooling); None when the member does not name one.
-            Metadata of that member: it is left out of a loop's identity.
     """
 
     name: str
@@ -542,7 +547,6 @@ class FluidLoop:
     pumps: bool
     design_supply_temperature_in_celsius: Optional[float] = field(default=None, compare=False)
     design_limit_source: Optional[str] = field(default=None, compare=False)
-    booked_heat_output: Optional[str] = field(default=None, compare=False)
 
     #: The heat a loop can carry while it heats: space heating, hot water, or the environment's heat on a collector loop.
     LOOP_CARRIERS: ClassVar[Tuple[lt.EnergyBalanceCarrier, ...]] = (
@@ -583,10 +587,6 @@ class FluidLoop:
                 f"The fluid loop {self.name!r} supplies its loop (supplies=True) and declares a design supply limit of "
                 f"{self.design_supply_temperature_in_celsius!r} °C: the limit belongs to the receiving end's emitters."
             )
-        if self.booked_heat_output is not None and (not isinstance(self.booked_heat_output, str) or not self.booked_heat_output.strip()):
-            raise FluidLoopError(
-                f"The fluid loop {self.name!r} states booked_heat_output as a non-empty output name, got {self.booked_heat_output!r}."
-            )
 
     @property
     def flow_in(self) -> "FluidLoopChannel":
@@ -608,10 +608,15 @@ class FluidLoop:
         """The tag of the output that publishes the temperature of the fluid leaving, in °C."""
         return FluidLoopChannel(self, LoopQuantity.TEMPERATURE_OUT)
 
+    @property
+    def booked_heat(self) -> "FluidLoopChannel":
+        """The tag of the output with the heat this member books on the loop, in W (:attr:`LoopQuantity.BOOKED_HEAT`)."""
+        return FluidLoopChannel(self, LoopQuantity.BOOKED_HEAT)
+
 
 @dataclass(frozen=True)
 class FluidLoopChannel:
-    """The loop tag of one channel: which fluid loop of its component, and which of the four quantities.
+    """The loop tag of one channel: which fluid loop of its component, and which quantity.
 
     Passed to ``add_input`` or ``add_output`` as ``fluid_loop=``, usually through the loop's properties, for example
     ``fluid_loop=self.generator_loop.flow_in``. The tag is the only declaration of a loop: the component's tagged
@@ -632,8 +637,8 @@ class FluidLoopChannel:
     ) -> None:
         """Refuse this tag on a channel it cannot describe (§3.1 of ``roadmap/fluid_loops_spec.md``).
 
-        A flow is in kg/s and a temperature in °C; the fluid arriving is read through an input and the fluid leaving
-        published through an output; a channel is a leg of a loop or an energy port, never both. For example, the tag
+        A flow is in kg/s, a temperature in °C and the booked heat in W; the fluid arriving is read through an input, the
+        fluid leaving and the booked heat published through an output; a channel is a leg of a loop or an energy port, never both. For example, the tag
         ``loop.flow_in`` on an output in °C is refused for its unit first.
 
         Args:
@@ -657,6 +662,14 @@ class FluidLoopChannel:
             raise FluidLoopError(f"{where} also declares an energy port; a channel is a leg of a loop or a power, not both.")
 
 
+class LoopChannel(Protocol):
+    """What a port set needs to know of one of its channels: the name of the input or output."""
+
+    @property
+    def field_name(self) -> str:
+        """The name of the input or output, for example ``"WaterOutputMassFlowSh"``."""
+
+
 @dataclass(frozen=True)
 class LoopChannelRef:
     """Plain reference to a named channel participating in a frozen fluid-loop port set."""
@@ -666,18 +679,21 @@ class LoopChannelRef:
 
 @dataclass(frozen=True)
 class FluidLoopEnd:
-    """One component's end of one fluid loop, without its channels.
+    """One component's end of one fluid loop with its channels, whatever form these have.
 
-    The live port set (:class:`hisim.component.FluidLoopPortSet`) and its frozen record
-    (:class:`FluidLoopPortSetRecord`) are such an end and add the channels, each in its own form.
+    The live port set (:class:`hisim.component.FluidLoopPortSet`), whose channels are the component's inputs and
+    outputs, and its frozen record (:class:`FluidLoopPortSetRecord`), which only names them, are both such an end. The
+    loop walk (:mod:`hisim.fluid_loops`) therefore reads the components of a build and the records of a run alike.
 
     Attributes:
         component_name: The component the channels belong to.
         loop: The loop, as the component states it.
+        channels: The channel of each quantity the component tags on the loop.
     """
 
     component_name: str
     loop: FluidLoop
+    channels: Mapping[LoopQuantity, LoopChannel]
 
     @property
     def pumped_flow_quantity(self) -> LoopQuantity:

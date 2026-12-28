@@ -32,10 +32,6 @@ class CarBatteryConfig(ConfigBase):
 
     A system with more than one car gives each battery its own ``source_weight``, which is what
     the charge controller and the energy management system match a car to its battery by.
-    ``installation_location`` defaults to :attr:`InstallationLocation.OUTDOORS` (a garage outside
-    the building's thermal envelope) rather than following the building's technical room, and can
-    be pinned to :attr:`InstallationLocation.HEATED_ZONE` for an integral garage so charging losses
-    heat the building.
     """
 
     MAIN_CLASS = "hisim.components.advanced_ev_battery_bslib.CarBattery"
@@ -49,18 +45,19 @@ class CarBatteryConfig(ConfigBase):
     p_inv_custom: float = field(default=1e4, metadata={"unit": Units.WATT})
     #: The battery's capacity, in kWh, for a generic system such as SG1; a named system such as S2 has its own.
     e_bat_custom: float = field(default=30.0, metadata={"unit": Units.KWH})
-    #: Where the car battery stands: outdoors by default (a garage outside the building's thermal
-    #: envelope), rather than following the building's technical room; may be pinned to
-    #: ``HEATED_ZONE`` for an integral garage or ``UNHEATED_SPACE``.
+    #: Where the car battery stands, which decides where its charging losses go: into the building as an internal
+    #: gain in ``HEATED_ZONE`` (an integral garage), out of the house in ``UNHEATED_SPACE`` and ``OUTDOORS``. Unlike
+    #: the house battery it does not follow the building's technical room: the default is ``OUTDOORS``, because a
+    #: garage normally lies outside the thermal envelope.
     installation_location: InstallationLocation = InstallationLocation.OUTDOORS
 
     @preset
     @classmethod
     def preset_standard(cls, name: str) -> "CarBatteryConfig":
-        """The one car battery the fleet runs: a 30 kWh pack charging at 10 kW, standing outdoors.
+        """The one car battery the fleet runs: a 30 kWh pack charging at 10 kW.
 
         The field defaults are that pack — bslib's ``SG1`` inverter characteristic, 10 kW of
-        charging and discharging power, 30 kWh of capacity, installed outdoors — at source weight 1,
+        charging and discharging power, 30 kWh of capacity — at source weight 1,
         which is the single-car case. A second car overrides the weight after building.
 
         Args:
@@ -176,7 +173,8 @@ class CarBattery(PhysicsComponent):
             e_bat_custom=self.e_bat_custom,
         )
         #: The capacity the state of charge is a share of, in Wh: bslib's own, since a named system such as S2 (8.99 kWh)
-        #: has one whatever the configuration says.
+        #: has one whatever the configuration says. ``of_battery`` also refuses a system whose bslib model would keep a state
+        #: of its own between passes.
         self.capacity_in_watt_hour = BslibChargingParameters.of_battery(self.bat, system_id=self.system_id).capacity_in_watt_hour
 
         # Define component inputs

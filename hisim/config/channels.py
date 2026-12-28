@@ -103,10 +103,11 @@ class ChannelDeclarationError(Exception):
 
     Separate from the energy-system file's error catalogue on purpose. Every condition raised
     through this class is a defect in a component's own class body — an empty tag set, a
-    contradiction between a dispatch rule and its tags, a lookup of a key nothing declares — which
-    no energy-system file can cause and no author can repair. Raising it the moment the class is
-    imported means such a defect surfaces in the failing component's own test rather than in the
-    first file that happens to name it.
+    contradiction between a dispatch rule and its tags, a lookup of a key nothing declares, an output
+    marked for a channel it does not fit — which no energy-system file can cause and no author can
+    repair. A declaration is refused the moment the class is imported, so such a defect surfaces in
+    the failing component's own test rather than in the first file that happens to name it; an
+    output's marks are read when an aggregator looks for its participants.
     """
 
 

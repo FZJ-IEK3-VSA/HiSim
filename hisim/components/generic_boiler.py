@@ -19,15 +19,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import hydronics, loadtypes as lt, log
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
-from hisim.components.generic_boiler_burner import (  # pylint: disable=unused-import
-    BoilerEfficiencySources,
-    BoilerFiring,
-    BoilerType,
-    BurnerModulation,
-    BurnerState,
-    BurnerTimes,
-    InstallationYearBands,  # noqa: F401
-)
+from hisim.components.generic_boiler_burner import BoilerEfficiencySources, BoilerFiring, BoilerType, BurnerModulation, BurnerState, BurnerTimes, CommandedFiring
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Self, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
@@ -183,7 +175,7 @@ class GenericBoilerConfig(ConfigBase):
     seasonal_efficiency: Optional[float] = None
     #: The year the boiler was installed, or ``None`` for a current boiler. A year before 2000 picks the IWU 2002 row
     #: of its decade for a gas or oil boiler; ``None`` or a later year takes a current product's data
-    #: (:class:`BoilerVintage`). Pellet and wood-chip boilers do not depend on it.
+    #: (:class:`hisim.components.generic_boiler_burner.BoilerVintage`). Pellet and wood-chip boilers do not depend on it.
     installation_year: Optional[int] = None
     temperature_delta_in_celsius: float = 20.0
     #: The highest supply temperature the boiler delivers, °C. A charge whose return plus lift would exceed it is
@@ -215,14 +207,14 @@ class GenericBoilerConfig(ConfigBase):
     #: wrong value is named there.
     pumps_space_heating_loop: bool = True
     #: Optional override of the burner's minimum firing time in s (device protection); ``None`` uses the fuel's
-    #: default (:meth:`BurnerTimes.of_fuel`: 1800 s pellets, 3600 s wood chips, 0 s gas/oil/hydrogen).
+    #: default (:meth:`BurnerTimes.of_fuel`: 1800 s pellets, 3600 s wood chips, 0 s gas/oil/hydrogen); 0 is none.
     minimum_firing_time_in_seconds: Optional[float] = field(default=None, metadata={"unit": lt.Units.SECONDS})
     #: Optional override of the burner's minimum pause in s (device protection); ``None`` uses the fuel's default
-    #: (:meth:`BurnerTimes.of_fuel`: 900 s pellets, 1800 s wood chips, 0 s gas/oil/hydrogen).
+    #: (:meth:`BurnerTimes.of_fuel`: 900 s pellets, 1800 s wood chips, 0 s gas/oil/hydrogen); 0 is none.
     minimum_pause_in_seconds: Optional[float] = field(default=None, metadata={"unit": lt.Units.SECONDS})
 
     def __post_init__(self) -> None:
-        """Refuse an impossible seasonal efficiency or installation year, and an unusable maximum flow or lift.
+        """Refuse an impossible seasonal efficiency, installation year or minimum burner time, and an unusable maximum flow or lift.
 
         The burner's fuel is its heat over its combustion efficiency, which a stated seasonal efficiency scales. A
         seasonal efficiency of 0 or less would divide by zero; one above 0.97 is not an energy label's ``eta_s``,
@@ -236,8 +228,10 @@ class GenericBoilerConfig(ConfigBase):
 
         Raises:
             ValueError: If ``seasonal_efficiency`` is not finite or not in (0, 0.97], if ``installation_year`` is not
-                a whole number, if ``maximal_flow_temperature_in_celsius`` is not finite or not above 0 °C, or if
-                ``minimal_lift_at_maximal_power_in_kelvin`` is not finite or not above 0 K.
+                a whole number, if ``maximal_flow_temperature_in_celsius`` is not finite or not above 0 °C, if
+                ``minimal_lift_at_maximal_power_in_kelvin`` is not finite or not above 0 K, or if
+                ``minimum_firing_time_in_seconds`` or ``minimum_pause_in_seconds`` is stated and not a finite number
+                of at least 0 s.
         """
         if self.seasonal_efficiency is not None:
             highest_seasonal_efficiency = 1.0 - BoilerEfficiencySources.TEMPERATURE_CONTROL_CORRECTION
@@ -273,7 +267,7 @@ class GenericBoilerConfig(ConfigBase):
             ("minimum_firing_time_in_seconds", self.minimum_firing_time_in_seconds),
             ("minimum_pause_in_seconds", self.minimum_pause_in_seconds),
         ):
-            if seconds is not None and (not math.isfinite(seconds) or seconds < 0.0):
+            if seconds is not None and (isinstance(seconds, bool) or not math.isfinite(seconds) or seconds < 0.0):
                 raise ValueError(
                     f"The boiler's {field_name} must be None or a finite time of at least 0 s, got {seconds!r} s."
                 )
@@ -529,9 +523,10 @@ class GenericBoiler(PhysicsComponent):
     TotalFuelConsumption = "TotalFuelConsumption"
     #: The fuel power (W) of this step that did not become booked heat: the flue and burner loss.
     CombustionHeatLoss = "CombustionHeatLoss"
-    #: Active burner operating time in this step, in s (exact at <= 600 s, duty-fraction estimate above 600 s).
+    #: How long the burner burns in this step, in s: its share of the step times the step length.
     OperatingTimeInSeconds = "OperatingTimeInSeconds"
-    #: Burner starts in this step, dimensionless (exact off->on transitions at <= 600 s, estimated above 600 s).
+    #: Burner starts in this step, dimensionless: off-to-on changes at and below the part-load threshold
+    #: (``SimulationParameters.part_load_above_seconds``), an estimate in a longer step the burner burns only in part.
     NumberOfStarts = "NumberOfStarts"
 
     def __init__(
@@ -910,11 +905,17 @@ class GenericBoiler(PhysicsComponent):
                 f"above 0, not {self.minimal_thermal_power_in_watt}."
             )
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
+        self.run_time_estimator = PartLoadRunTimeEstimator(
+            seconds_per_timestep=float(seconds_per_timestep),
+            runs_part_load=self.my_simulation_parameters.runs_part_load(),
+            minimum_running_time_in_seconds=self.burner_times.minimum_firing_time_in_seconds,
+            minimum_idle_time_in_seconds=self.burner_times.minimum_pause_in_seconds,
+        )
         for name in self.burner_times.times_shorter_than_a_step(seconds_per_timestep):
             log.warning(
                 f"{self.component_name}: the burner's {name} is shorter than one timestep of {seconds_per_timestep} s, "
-                "so it has no effect at this resolution (the burner counts its minimum times in whole timesteps, "
-                "rounded down)."
+                "so the burner does not keep it from step to step (it counts its minimum times in whole timesteps, "
+                "rounded down); above the part-load threshold it still sets the estimated starts of a step."
             )
 
         # The fuel constants are derived by the config, which is also what contributes them
@@ -1027,14 +1028,17 @@ class GenericBoiler(PhysicsComponent):
         requested_ratios: Dict[str, float] = {}
         # the control signal of each circuit the controller has fired, keyed like the firings
         commanded_signals: Dict[str, float] = {}
+        # the share of the step the burner burns for each circuit, keyed like the firings
+        run_time_fractions: Dict[str, float] = {}
         # a circuit without a lift moves no water, except one the distribution system pumps
         bufferless_setpoint_wired = fired is self.space_heating_circuit and not self.space_heating_loop.pumps
         if fired is not None and (lift_in_kelvin > 0 or bufferless_setpoint_wired):
-            firing, requested_ratio = self.commanded_firing(
+            firing, requested_ratio, run_time_fraction = self.commanded_firing(
                 stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin, is_modulating=is_modulating
             )
             circuit_name = "hot_water" if fired is self.hot_water_circuit else "space_heating"
             firings[circuit_name], requested_ratios[circuit_name] = firing, requested_ratio
+            run_time_fractions[circuit_name] = run_time_fraction
             if not bufferless_setpoint_wired:
                 commanded_signals[circuit_name] = control_signal
             elif firing.fuel_power_in_watt <= 0.0:
@@ -1043,24 +1047,14 @@ class GenericBoiler(PhysicsComponent):
                 # the flow and the set temperature, not the control signal, set the power a modulating burner ran at
                 burnt_share = firing.fuel_power_in_watt / (requested_ratio * self.burner.maximal_power_in_watt)
                 commanded_signals[circuit_name] = min(1.0, burnt_share) if is_modulating else control_signal
-        hot_water_run_fraction = 0.0
         if fired is self.hot_water_circuit:
-            if "hot_water" in firings:
-                hot_water_run_fraction = self.run_time_fraction_in_step(
-                    stsv,
-                    fired=self.hot_water_circuit,
-                    control_signal=control_signal,
-                    lift_in_kelvin=lift_in_kelvin,
-                    requested_ratio=requested_ratios["hot_water"],
-                    is_modulating=is_modulating,
-                )
             remainder = self.space_heating_remainder_firing(
                 stsv,
                 is_modulating=is_modulating,
-                available_fraction=max(0.0, 1.0 - hot_water_run_fraction),
+                available_fraction=max(0.0, 1.0 - run_time_fractions.get("hot_water", 0.0)),
             )
             if remainder is not None:
-                firings["space_heating"], requested_ratios["space_heating"] = remainder
+                firings["space_heating"], requested_ratios["space_heating"], run_time_fractions["space_heating"] = remainder
                 commanded_signals["space_heating"] = stsv.get_input_value(self.control_signal_for_space_heating_remainder_channel)
         asked_to_burn = any(firing.fuel_power_in_watt > 0 for firing in firings.values())
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
@@ -1072,8 +1066,7 @@ class GenericBoiler(PhysicsComponent):
         # From the requested to the actual ratios: a fired circuit runs its requested ratio, a circuit not fired runs 0,
         # and the burner's minimum times override both.
         actual_ratios = {name: requested_ratios.get(name, 0.0) for name in ("hot_water", "space_heating")}
-        held_lit = burner_is_lit and not asked_to_burn
-        if held_lit:
+        if burner_is_lit and not asked_to_burn:
             # held lit by the minimum firing time: the whole step to the space-heating buffer at the pump's largest flow
             firings = {
                 "space_heating": self.whole_step_firing(
@@ -1081,37 +1074,18 @@ class GenericBoiler(PhysicsComponent):
                 )
             }
             actual_ratios = {"hot_water": 0.0, "space_heating": 1.0}
+            run_time_fractions = {"space_heating": 1.0}
             commanded_signals = {"space_heating": control_signal}
         elif asked_to_burn and not burner_is_lit:
             # held out by the minimum pause
             firings = {}
             actual_ratios = {"hot_water": 0.0, "space_heating": 0.0}
+            run_time_fractions = {}
             commanded_signals = {}
         is_lit = any(firing.fuel_power_in_watt > 0 for firing in firings.values())
-        runs_part_load = self.my_simulation_parameters.runs_part_load()
-        burner_run_fraction = self._burner_run_time_fraction_in_step(
-            stsv,
-            is_lit=is_lit,
-            runs_part_load=runs_part_load,
-            held_lit=held_lit,
-            fired=fired,
-            firings=firings,
-            actual_ratios=actual_ratios,
-            commanded_signals=commanded_signals,
-            control_signal=control_signal,
-            lift_in_kelvin=lift_in_kelvin,
-            is_modulating=is_modulating,
-            bufferless_setpoint_wired=bufferless_setpoint_wired,
-            hot_water_run_fraction=hot_water_run_fraction,
-        )
-        run_and_starts = PartLoadRunTimeEstimator.step_run_time_and_starts(
-            part_load_ratio=burner_run_fraction,
-            seconds_per_timestep=float(seconds_per_timestep),
-            runs_part_load=runs_part_load,
+        run_and_starts = self.run_time_estimator.step(
+            run_time_fraction=min(1.0, sum(run_time_fractions.values())) if is_lit else 0.0,
             was_running=self.committed_burner_state.is_lit,
-            minimum_power_fraction=1.0,
-            minimum_running_time_in_seconds=self.burner_times.minimum_firing_time_in_seconds,
-            minimum_idle_time_in_seconds=self.burner_times.minimum_pause_in_seconds,
         )
         self.operating_time_and_starts.publish(stsv, run_and_starts)
         self.burner_state = self.committed_burner_state.after_step(
@@ -1129,62 +1103,6 @@ class GenericBoiler(PhysicsComponent):
             ),
         )
         self.publish_firings(stsv, space_heating=firings.get("space_heating"), hot_water=firings.get("hot_water"))
-
-    def _burner_run_time_fraction_in_step(
-        self,
-        stsv: SingleTimeStepValues,
-        *,
-        is_lit: bool,
-        runs_part_load: bool,
-        held_lit: bool,
-        fired: Optional["BoilerCircuitChannels"],
-        firings: Dict[str, "BoilerFiring"],
-        actual_ratios: Dict[str, float],
-        commanded_signals: Dict[str, float],
-        control_signal: float,
-        lift_in_kelvin: float,
-        is_modulating: bool,
-        bufferless_setpoint_wired: bool,
-        hot_water_run_fraction: float,
-    ) -> float:
-        """Return total burner run-time fraction in this step across DHW and space-heating firings, within [0, 1]."""
-        if not is_lit:
-            return 0.0
-        if not runs_part_load or held_lit:
-            return 1.0
-        dhw_fraction = hot_water_run_fraction if "hot_water" in firings and firings["hot_water"].fuel_power_in_watt > 0.0 else 0.0
-        sh_fraction = 0.0
-        if "space_heating" in firings and firings["space_heating"].fuel_power_in_watt > 0.0:
-            if bufferless_setpoint_wired:
-                fuel_w = firings["space_heating"].fuel_power_in_watt
-                if is_modulating:
-                    sh_fraction = (
-                        1.0
-                        if (self.burner.minimal_power_in_watt <= 0.0 or fuel_w >= self.burner.minimal_power_in_watt)
-                        else min(1.0, fuel_w / self.burner.minimal_power_in_watt)
-                    )
-                else:
-                    sh_fraction = min(1.0, fuel_w / self.burner.maximal_power_in_watt)
-            elif fired is self.hot_water_circuit:
-                sh_fraction = self.run_time_fraction_in_step(
-                    stsv,
-                    fired=self.space_heating_circuit,
-                    control_signal=commanded_signals["space_heating"],
-                    lift_in_kelvin=stsv.get_input_value(self.temperature_delta_for_space_heating_remainder_channel),
-                    requested_ratio=actual_ratios["space_heating"],
-                    is_modulating=is_modulating,
-                    available_fraction=max(0.0, 1.0 - dhw_fraction),
-                )
-            else:
-                sh_fraction = self.run_time_fraction_in_step(
-                    stsv,
-                    fired=self.space_heating_circuit,
-                    control_signal=control_signal,
-                    lift_in_kelvin=lift_in_kelvin,
-                    requested_ratio=actual_ratios["space_heating"],
-                    is_modulating=is_modulating,
-                )
-        return min(1.0, dhw_fraction + sh_fraction)
 
     @staticmethod
     def actual_control_signal(
@@ -1210,59 +1128,10 @@ class GenericBoiler(PhysicsComponent):
             return 0.0
         return burner.commanded_power_in_watt(commanded_signal) / burner.maximal_power_in_watt
 
-    def run_time_fraction_in_step(
-        self,
-        stsv: SingleTimeStepValues,
-        *,
-        fired: "BoilerCircuitChannels",
-        control_signal: float,
-        lift_in_kelvin: float,
-        requested_ratio: float,
-        is_modulating: bool,
-        available_fraction: float = 1.0,
-    ) -> float:
-        """Return the fraction of the step a circuit's firing uses, dimensionless: its run time over the step.
-
-        A modulating burner runs at the part-load power for the time that delivers the requested energy
-        (:meth:`BurnerModulation.run_time_fraction_in_step`); an on/off burner runs its whole-step mean power for
-        the ratio's fraction of the step, so the fraction is the ratio itself (:meth:`commanded_firing`). The
-        whole-step firing is evaluated for the circuit's mean burner power, which accounts for throttling at the
-        supply limit. A ratio of 0 or a firing without fuel uses 0.
-
-        Args:
-            stsv: The step's values.
-            fired: The circuit that fires.
-            control_signal: The share of the maximal burner power the controller commands, 0 to 1.
-            lift_in_kelvin: The lift the controller asks for, in K.
-            requested_ratio: The circuit's requested part-load ratio, from 0 to 1.
-            is_modulating: Whether the controller modulates the burner's power.
-            available_fraction: The fraction of the step available to this circuit, in ``(0, 1]``.
-
-        Returns:
-            The run-time fraction of the step, within ``[0, available_fraction]``.
-        """
-        if requested_ratio <= 0.0 or available_fraction <= 0.0:
-            return 0.0
-        whole_step = self.whole_step_firing(
-            stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin
-        )
-        if whole_step.fuel_power_in_watt <= 0.0:
-            return 0.0
-        commanded_power_in_watt = self.burner.commanded_power_in_watt(control_signal)
-        if not is_modulating or whole_step.fuel_power_in_watt < commanded_power_in_watt:
-            # An on/off burner, or a whole step already cycling at its commanded power under a throttling supply
-            # limit, scales its run time by the ratio (the throttled whole step's mean power over the commanded).
-            return min(available_fraction, requested_ratio * whole_step.fuel_power_in_watt / commanded_power_in_watt)
-        return self.burner.run_time_fraction_in_step(
-            commanded_power_in_watt=commanded_power_in_watt,
-            part_load_ratio=requested_ratio,
-            available_fraction=available_fraction,
-        )
-
     def space_heating_remainder_firing(
         self, stsv: SingleTimeStepValues, *, is_modulating: bool, available_fraction: float = 1.0
-    ) -> Optional[Tuple["BoilerFiring", float]]:
-        """Return the space-heating charge in the rest of a hot-water step and its requested ratio, or None without one.
+    ) -> Optional[CommandedFiring]:
+        """Return the space-heating charge in the rest of a hot-water step, or None without one.
 
         The controller commands it with a requested space-heating ratio above 0 in a hot-water step and sends its
         control signal and lift. The charge is the space-heating circuit's firing at that signal and lift, run within
@@ -1276,7 +1145,7 @@ class GenericBoiler(PhysicsComponent):
             available_fraction: The fraction of the step left after the hot-water charge, from 0 to 1.
 
         Returns:
-            The firing and the requested ratio it fired at, or None.
+            The firing with its requested ratio and its share of the step, or None.
 
         Raises:
             ValueError: If the requested space-heating ratio exceeds the available fraction of the step.
@@ -1343,8 +1212,8 @@ class GenericBoiler(PhysicsComponent):
         lift_in_kelvin: float,
         is_modulating: bool,
         available_fraction: float = 1.0,
-    ) -> Tuple["BoilerFiring", float]:
-        """Return the firing of the circuit the controller commands, and the requested ratio it fires at.
+    ) -> CommandedFiring:
+        """Return the firing of the circuit the controller commands, the requested ratio it fires at and its run time.
 
         A lift smaller than the rise the commanded heat gives at the pump's largest flow is raised to that rise
         (:attr:`pump`), so the flow stays one a household circuit carries and the supply ends above the
@@ -1361,6 +1230,12 @@ class GenericBoiler(PhysicsComponent):
         (:meth:`part_loaded_firing_on_distribution_flow`). The requested ratio must fit within
         ``available_fraction`` of the step; the remainder of a hot-water step passes what the hot-water charge left.
 
+        The run-time fraction is the share of the step the burner burns: the mean burner power over the power it burns
+        at. A modulating burner stretches the ratio over the step and cycles only below its minimal power
+        (:meth:`BurnerModulation.run_time_fraction_in_step`); an on/off burner and one throttled at the supply limit
+        cycle at the commanded power. For example, a 20 kW burner whose supply limit takes 5 kW burns a quarter of the
+        step.
+
         Args:
             stsv: The step's values, read for the circuit's return, the set temperatures and the requested ratio.
             fired: The circuit the controller's mode names.
@@ -1370,8 +1245,8 @@ class GenericBoiler(PhysicsComponent):
             available_fraction: The fraction of the step the circuit may run, in (0, 1].
 
         Returns:
-            The circuit's firing, and the requested ratio it fired at. :meth:`i_simulate` turns it into the actual
-            ratio, which the burner's minimum times may override.
+            The circuit's firing, the requested ratio it fired at and its run-time fraction. :meth:`i_simulate` turns
+            the requested into the actual ratio, which the burner's minimum times may override.
 
         Raises:
             ValueError: If ``available_fraction`` is not in (0, 1] or the requested ratio exceeds it.
@@ -1401,11 +1276,16 @@ class GenericBoiler(PhysicsComponent):
                 ),
                 is_modulating=is_modulating,
             )
-            return (
-                self.part_loaded_firing_on_distribution_flow(
+            # a modulating burner follows the heat down to its minimal power, an on/off burner burns at its maximal one
+            burning_power_in_watt = (
+                max(full_load.fuel_power_in_watt, self.burner.minimal_power_in_watt) if is_modulating else self.burner.maximal_power_in_watt
+            )
+            return CommandedFiring(
+                firing=self.part_loaded_firing_on_distribution_flow(
                     full_load, part_load_ratio=requested_ratio, return_temperature_in_celsius=return_temperature_in_celsius
                 ),
-                requested_ratio,
+                requested_ratio=requested_ratio,
+                run_time_fraction=requested_ratio * full_load.fuel_power_in_watt / burning_power_in_watt if burning_power_in_watt > 0.0 else 0.0,
             )
         firing = self.whole_step_firing(stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin)
         commanded_power_in_watt = self.burner.commanded_power_in_watt(control_signal)
@@ -1415,9 +1295,17 @@ class GenericBoiler(PhysicsComponent):
         # its efficiency stays the commanded power's; likewise a whole step throttled at the supply limit already
         # cycles at its commanded power, so scaling its fraction does not lower the firing power.
         fuel_efficiency_factor = 1.0
+        run_time_fraction = 0.0
+        if requested_ratio > 0.0 and firing.fuel_power_in_watt > 0.0:
+            run_time_fraction = min(available_fraction, requested_ratio * firing.fuel_power_in_watt / commanded_power_in_watt)
         whole_step_is_throttled = firing.fuel_power_in_watt < commanded_power_in_watt
         if is_modulating and not whole_step_is_throttled and requested_ratio > 0.0 and firing.fuel_power_in_watt > 0.0:
             part_load_power_in_watt = self.burner.part_load_power_in_watt(
+                commanded_power_in_watt=commanded_power_in_watt,
+                part_load_ratio=requested_ratio,
+                available_fraction=available_fraction,
+            )
+            run_time_fraction = self.burner.run_time_fraction_in_step(
                 commanded_power_in_watt=commanded_power_in_watt,
                 part_load_ratio=requested_ratio,
                 available_fraction=available_fraction,
@@ -1430,7 +1318,7 @@ class GenericBoiler(PhysicsComponent):
             fuel_power_in_watt=requested_ratio * firing.fuel_power_in_watt * fuel_efficiency_factor,
             stream=firing.stream.at_part_load(part_load_ratio=requested_ratio, t_return_c=return_temperature_in_celsius),
         )
-        return part_loaded, requested_ratio
+        return CommandedFiring(firing=part_loaded, requested_ratio=requested_ratio, run_time_fraction=run_time_fraction)
 
     def whole_step_firing(
         self,
@@ -1736,13 +1624,6 @@ class GenericBoiler(PhysicsComponent):
         self.fuel_consumption_in_kg = round(
             self.fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3, 1
         )
-        operating_hours, number_of_starts = OperatingTimeAndStartsOutputs.totals_from_results(
-            all_outputs,
-            postprocessing_results,
-            component_name=self.component_name,
-            operating_time_field_name=self.OperatingTimeInSeconds,
-            starts_field_name=self.NumberOfStarts,
-        )
 
         return [
             KpiEntry(
@@ -1801,20 +1682,7 @@ class GenericBoiler(PhysicsComponent):
                 tag=kpi_tag,
                 description=self.component_name,
             ),
-            KpiEntry(
-                name="Operating hours",
-                unit="h",
-                value=round(operating_hours, 1),
-                tag=kpi_tag,
-                description=self.component_name,
-            ),
-            KpiEntry(
-                name="Number of starts",
-                unit="-",
-                value=int(round(number_of_starts)),
-                tag=kpi_tag,
-                description=self.component_name,
-            ),
+            *self.operating_time_and_starts.kpi_entries(all_outputs, postprocessing_results, tag=kpi_tag),
         ]
 
 
@@ -2008,9 +1876,10 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     it decides the mode on the tank's start-of-step temperature as before, and commands the requested part-load ratio
     ``RequestedPartLoadRatioDhw`` with it. At and below the part-load threshold the requested ratio is 1 whenever the
     charge runs. Above it the requested ratio follows :class:`hisim.part_load.PartLoadRule` from the actual ratio the
-    boiler reports it ran with (``ActualPartLoadRatioDhw``) and the tank's end temperatures with and without the boiler,
-    so that the tank ends the step at the warm-water aim, the temperature at which the controller ends the charge
-    (``TargetTemperatureDhwInCelsius``, 60 °C), or at most a few hundredths of a kelvin above it. It ends elsewhere when
+    boiler reports it ran with (``ActualPartLoadRatioDhw``) and the tank's charge-control temperature at the end of the
+    step, with and without the boiler, so that this temperature ends the step at the warm-water aim, the temperature at
+    which the controller ends the charge (``TargetTemperatureDhwInCelsius``, 60 °C), or at most a few hundredths of a
+    kelvin above it. In a layered tank the sensor is then a few kelvin warmer than the aim. It ends elsewhere when
     the whole step does not reach the aim (ratio 1), when another heater such as a solar collector passes it alone (ratio
     0), and on a step the simulator forces to converge, which ends wherever its last pass left it.
 
@@ -2316,14 +2185,14 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
 
     def get_default_connections_from_dhw_storage(self, storage_classname: str = "SimpleDHWStorage") -> List[ComponentConnection]:
         """Get default connections from DHW storage."""
-        ctrl = GenericBoilerController
         return [
             # the tank's start-of-step temperature T0: the controller decides on a value the step's iteration does not move
-            ComponentConnection(ctrl.WaterTemperatureInputFromDHWStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
-            ComponentConnection(ctrl.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "ChargeControlTemperatureAtEndOfStepInCelsius"),
+            ComponentConnection(self.WaterTemperatureInputFromDHWStorage, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(self.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius, storage_classname, "ChargeControlTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(
-                ctrl.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius,
-                storage_classname, "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
+                self.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius,
+                storage_classname,
+                "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
             ),
         ]
 

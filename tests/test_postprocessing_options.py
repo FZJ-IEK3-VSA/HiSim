@@ -28,6 +28,7 @@ from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.executor import build_energy_system
 from hisim.postprocessing import postprocessing_main
 from hisim.postprocessing.overview_charts import columns
+from hisim.postprocessing.overview_charts.worst_case_zooms import ColdestDayZoom, HotWaterZoom, RoomZoom
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider, RunMode
 from hisim.setup_rules.hooks import RuleHooks
@@ -547,10 +548,11 @@ def test_plot_system_overview_draws_the_charts_of_a_household() -> None:
     post_processor.run(ppdt=case.ppdt, energy_balance=energy_balance)
     assert seen_by_the_explorer == [False, True]
     assert plt.imread(chart).std() > 10.0
+    assert plt.imread(chart.with_name("overview_07_worst_case_zooms.jpg")).std() > 10.0
 
 
 def test_the_overview_charts_find_the_outputs_of_a_heat_pump_household(tmp_path: Path) -> None:
-    """Every track of the carpets, and every quantity the other getters read, has a column among the outputs the real components declare."""
+    """The carpets, the panels of the worst days and every getter find their columns among the outputs the real components declare."""
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     parameters.result_directory = str(tmp_path)
     simulator = build_energy_system(ENERGY_SYSTEMS / "household_heatpump_building_sizer.composed.energy_system.yaml", parameters).simulator
@@ -563,6 +565,7 @@ def test_the_overview_charts_find_the_outputs_of_a_heat_pump_household(tmp_path:
     }
     assert len(found) > 15
     assert not [name for name, series in found.items() if series is None]
+    assert [kind.from_results(results)[1] for kind in (RoomZoom, ColdestDayZoom, HotWaterZoom)] == ["", "", ""]
 
 
 def test_each_postprocessing_option_has_a_named_test() -> None:

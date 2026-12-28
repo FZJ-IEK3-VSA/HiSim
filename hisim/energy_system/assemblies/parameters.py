@@ -97,7 +97,7 @@ class ParameterChecks:
 
     @classmethod
     def carries_value(cls, value: Any) -> bool:
-        """Whether a resolved value is one a field takes, neither ``none`` nor ``AUTO`` (G9: those write no line)."""
+        """Whether a parameter's resolved value is one a field takes, neither ``none`` nor ``AUTO`` (G9: those write no line)."""
         return value is not None and value != cls.AUTO_SPELLING
 
     @classmethod

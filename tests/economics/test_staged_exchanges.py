@@ -14,6 +14,7 @@ import pytest
 
 from hisim.config import AddressStep, ComponentID, DisplayConfig
 from hisim.contracts.kpi_structure import KpiSource
+from hisim.contracts.port_energies import LoopTag, PeerKind, PortEnergies, PortEnergy
 from hisim.economics.__main__ import main
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import ExistingAssetRegister
@@ -24,7 +25,7 @@ from hisim.economics.staged_exchanges import ExchangedSubjects
 from hisim.economics.staged_parameters import ParameterKeys
 from hisim.economics.staged_record import EconomicsStageRecord, StageCatalogue
 from hisim.economics.subsidies import BenefitKind, PayoutKind, ShareBenefit, SubsidyCatalog
-from hisim.loadtypes import ComponentType
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole
 from tests.economics.synthetic_stages import StageReports, SyntheticPlan, always_eligible_scheme, inventory_register, state_inputs, synthetic_catalog, write_database
 
 pytestmark = pytest.mark.base
@@ -227,6 +228,25 @@ class TestTheNames:
         assert renamed.inputs.existing_assets is not None
         assert [entry.subject for entry in renamed.inputs.existing_assets.assets] == [None, BoilerPlans.STAGE_1]
         assert renamed.inputs.component_sources == {BoilerPlans.STAGE_1: BoilerPlans.source(ComponentType.PELLET_HEATER)}
+
+    def test_the_port_record_follows_the_new_name(self) -> None:
+        """The boiler's ports, the port of the tank it heats and its loop are renamed; a meter that has its name is not."""
+        boiler, tank = BoilerPlans.PLACE, "Tank"
+        ports = [
+            PortEnergy(boiler, "HeatOut", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT, None, tank, PeerKind.COMPONENT, 9.0),
+            PortEnergy(tank, "HeatIn", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT, None, boiler, PeerKind.COMPONENT, 9.0),
+            PortEnergy(tank, "Pump", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, None, boiler, PeerKind.METER, 1.0),
+        ]
+        tags = [LoopTag(name, "loop", EnergyBalanceCarrier.SPACE_HEATING_HEAT, supplies=name == boiler) for name in (boiler, tank)]
+        stage = BoilerPlans.stage(BoilerPlans.PELLET)
+        inputs = replace(stage.inputs, port_energies=PortEnergies(ports=tuple(ports), loop_tags=tuple(tags)))
+
+        [renamed] = ExchangedSubjects.in_stages([replace(stage, inputs=inputs)], [{boiler: BoilerPlans.STAGE_1}])
+
+        record = renamed.inputs.port_energies
+        assert record is not None
+        assert [(port.subject, port.peer) for port in record.ports] == [(BoilerPlans.STAGE_1, tank), (tank, BoilerPlans.STAGE_1), (tank, boiler)]
+        assert [tag.subject for tag in record.loop_tags] == [BoilerPlans.STAGE_1, tank]
 
     def test_every_list_of_a_stage_record_is_renamed(self) -> None:
         """A boiler without a price, or one that costs nothing, keeps that mark under its new name; the subject it replaces keeps its old one."""

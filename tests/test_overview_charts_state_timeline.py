@@ -67,7 +67,7 @@ def test_state_timeline_renders_short_run_without_carpet(tmp_path: Path) -> None
     index = pd.date_range("2021-01-01", periods=3 * 24, freq="60min")
     df = pd.DataFrame(
         {
-            "GasBoiler - ThermalOutputPower [Heating - W]": np.where(np.arange(len(index)) % 4 < 2, 6000.0, 0.0),
+            "GasBoiler - ThermalOutputPowerSh [Heating - W]": np.where(np.arange(len(index)) % 4 < 2, 6000.0, 0.0),
         },
         index=index,
     )

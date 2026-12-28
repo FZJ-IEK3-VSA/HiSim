@@ -23,7 +23,8 @@ into the results directory:
 
 * **Charts** -- line plots, carpet plots, single-day plots, and monthly bar
   charts (:mod:`hisim.postprocessing.charts`,
-  :mod:`hisim.postprocessing.chart_singleday`).
+  :mod:`hisim.postprocessing.chart_singleday`), and the system overview
+  charts (:mod:`hisim.postprocessing.overview_charts`).
 * **System flow charts** -- component network diagrams
   (:mod:`hisim.postprocessing.system_chart`).
 * **KPIs** -- consumption, production, self-consumption, and

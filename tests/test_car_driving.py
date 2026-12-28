@@ -89,7 +89,7 @@ class Generator:
 
     @classmethod
     def install(cls, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Let the profile store compute every household with this class."""
+        """Let this class answer every household in place of the step's producer, without the disk cache."""
 
         def produce_stand_in(requests: Sequence[object], _parameters: object) -> List[LpgHouseholdResult]:
             """Return the result of each calcspec's seed, or read a shipped profile."""

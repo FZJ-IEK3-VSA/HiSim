@@ -1,7 +1,7 @@
 """Example Transformer."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import ClassVar, Dict, Mapping, Optional
 
@@ -63,7 +63,10 @@ class TransformerConfig(ConfigBase):
     #: :attr:`BOUNDARY_OF_RECEIVED_CARRIER`: ``ELECTRICITY`` (a meter counts it) or
     #: ``WIND_ELECTRICITY`` (a wind turbine's output read from a series, from the ``wind turbine``
     #: boundary node).
-    received_carrier: lt.EnergyBalanceCarrier = lt.EnergyBalanceCarrier.ELECTRICITY
+    received_carrier: lt.EnergyBalanceCarrier = field(
+        default=lt.EnergyBalanceCarrier.ELECTRICITY,
+        metadata={"enum": [carrier.name for carrier in BOUNDARY_OF_RECEIVED_CARRIER]},
+    )
 
     def __post_init__(self) -> None:
         """Refuses an efficiency outside the fraction range (0, 1], a non-positive rating and a carrier it cannot receive.

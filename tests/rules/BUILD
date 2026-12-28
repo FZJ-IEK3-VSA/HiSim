@@ -11,5 +11,6 @@ python_tests(
     overrides={
         "test_declarations.py": {"tags": ["repo_lint"]},
         "test_direct_tests.py": {"tags": ["repo_lint"]},
+        "test_inventory.py": {"tags": ["repo_lint"]},
     },
 )

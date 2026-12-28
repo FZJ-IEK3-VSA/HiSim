@@ -16,12 +16,12 @@ import pytest
 
 from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, HeatSourceType
-from hisim.components.more_advanced_heat_pump.cycling import StartUpPhaseState
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir, DefrostContribution, DefrostState, FrostConditions, operation_with_defrost
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpOperation, HeatPumpStepConditions, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions, OperatingTrack
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication
 from hisim.config import ComponentID, SizingContext
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.simulationparameters import SimulationParameters
 from scripts.fit_heat_pump_defrost import Fit, duty_for_cop_ratio, fit, seasonal_share
 from tests import functions_for_testing as fft
@@ -799,8 +799,8 @@ class TestTheMachine:
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
         steady.values[MoreAdvancedHeatPumpHPLib.OnOffSwitchSH] = 0.0
         steady.publish_values()
-        steady.heat_pump.state.control = OperatingTrack.idle(3600)
-        steady.heat_pump.state.published = OperatingTrack.idle(0)
+        steady.heat_pump.state.control = OperatingTrack(HeatPumpMode.OFF, 3600)
+        steady.heat_pump.state.published = OperatingTrack.idle()
         steady.heat_pump.state.defrost = DefrostState(1.2, 60.0, 5e5)
         outputs = steady.step()
         assert outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] == 0.0
@@ -811,8 +811,8 @@ class TestTheMachine:
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0, outdoor_temperature_in_celsius=6.0)
         steady.values[MoreAdvancedHeatPumpHPLib.OnOffSwitchSH] = 0.0
         steady.publish_values()
-        steady.heat_pump.state.control = OperatingTrack.idle(3600)
-        steady.heat_pump.state.published = OperatingTrack.idle(0)
+        steady.heat_pump.state.control = OperatingTrack(HeatPumpMode.OFF, 3600)
+        steady.heat_pump.state.published = OperatingTrack.idle()
         steady.heat_pump.state.defrost = DefrostState(2.1, 180.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
         outputs = steady.step()
         assert outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] == 0.0
@@ -839,7 +839,7 @@ class TestTheMachine:
         """A reverse-cycle defrost is no start: even during an active start-up phase it books 0 excess and stays below full load."""
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
         steady.heat_pump.state.defrost = DefrostState(2.0, 180.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
-        steady.heat_pump.state.start_up_phase = StartUpPhaseState(active=True, elapsed_seconds=60.0)
+        steady.heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, 60)
         _, defrost_electricity_in_watt = AirSourceDefrost.defrost_rates_in_watt(coil_heat_in_joule=Air.A2_EVENT_COIL_HEAT_IN_JOULE)
         outputs = steady.step()
         full_load_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt]
@@ -847,6 +847,17 @@ class TestTheMachine:
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] == pytest.approx(defrost_electricity_in_watt, rel=1e-9)
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] <= full_load_in_watt
         assert outputs[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 0.0
+
+    def test_a_start_up_beside_a_defrost_draws_the_commanded_power_for_the_rest_of_the_step(self) -> None:
+        """The last 20 s of a defrost leave 40 s of heating, which cost the same in the second minute of a run as a day later."""
+        hp, outputs = MoreAdvancedHeatPumpHPLib, []
+        for heated_in_seconds in (60, 86400):
+            steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
+            steady.heat_pump.state.defrost = DefrostState(2.0, 20.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
+            steady.heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, heated_in_seconds)
+            outputs.append(steady.step())
+        assert outputs[0][hp.ElectricalInputPowerSH] == pytest.approx(outputs[1][hp.ElectricalInputPowerSH], rel=1e-9)
+        assert outputs[0][hp.ElectricalInputPowerStartUpLoss] > 0.0 == outputs[1][hp.ElectricalInputPowerStartUpLoss]
 
     def test_a_brine_machine_never_defrosts_and_its_answers_are_bit_identical(self) -> None:
         """Humid air must not change a brine machine's result by one bit."""

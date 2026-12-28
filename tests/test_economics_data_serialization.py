@@ -333,11 +333,11 @@ class TestSerializationRoundtrip:
         assert read_stored_country(str(tmp_path)) is None
         assert read_stored_price_basis_year(str(tmp_path)) is None
 
-    def test_the_component_sources_round_trip_and_an_older_file_reads_as_unknown(self, tmp_path):
-        """Catches the subject -> KPI source map being lost, or an old file reading as "no components".
+    def test_the_component_sources_round_trip_and_null_reads_as_unknown(self, tmp_path):
+        """Catches the subject -> KPI source map being lost, or an unknown map reading as "no components".
 
-        The staged document's rows say which subject is a HiSim component by this map; a file
-        written before it existed must read back as ``None`` (not known), never as an empty map.
+        The staged document's rows say which subject is a HiSim component by this map; the null of
+        inputs built without a run must read back as ``None`` (not known), never as an empty map.
         """
         import json as json_module
         from dataclasses import replace
@@ -363,7 +363,7 @@ class TestSerializationRoundtrip:
         with pytest.raises(ValueError, match="under the subject 'HeatPump'"):
             read_inputs(str(tmp_path))
 
-        del raw["component_sources"]
+        raw["component_sources"] = None
         path.write_text(json_module.dumps(raw), encoding="utf-8")
         assert read_inputs(str(tmp_path)).component_sources is None
 
@@ -630,13 +630,17 @@ class TestSerializationRoundtrip:
 
     def test_a_context_leaves_what_the_file_does_not_state_unanswered(self):
         """An unanswered question is undetermined for the subsidy conditions, not false and not a default."""
-        from hisim.economics.serialization import subsidy_context_from_json
+        from hisim.contracts.cost_errors import CostDataError
+        from hisim.economics.serialization import InputCodecs
+        from hisim.economics.subsidies import SubsidyContext
 
-        context = subsidy_context_from_json(
-            {"applicant": {"actor": "OWNER_OCCUPIER"}, "building": {"construction_year": 1985}}
-        )
+        raw = InputCodecs.SUBSIDY_CONTEXT.as_json(SubsidyContext())
+        context = InputCodecs.SUBSIDY_CONTEXT.from_json({**raw, "applicant": {**raw["applicant"], "main_residence": None}})
         assert context.building.existing_heating is None
         assert context.applicant.main_residence is None, "the profile's own default would answer the question with yes"
+        del raw["applicant"]["main_residence"]
+        with pytest.raises(CostDataError, match="applicant: 'main_residence' is missing."):
+            InputCodecs.SUBSIDY_CONTEXT.from_json(raw)
 
     def test_roundtrip_preserves_and_annualizes_port_energies_onto_the_result(self, tmp_path):
         """Port energies survive `economic_inputs.json` and reach `LifecycleCostResult.annual_port_energies`."""
@@ -669,18 +673,18 @@ class TestSerializationRoundtrip:
     def test_pre_versioned_or_unknown_key_extract_is_refused(self):
         """Missing ``schema_version`` raises ``CostDataError`` and retired keys are refused in v1."""
         from hisim.contracts.cost_errors import CostDataError
-        from hisim.economics.serialization import inputs_from_json
+        from hisim.economics.serialization import inputs_from_json, inputs_to_json
 
         with pytest.raises(CostDataError, match="schema_version is None, this HiSim reads 1"):
             inputs_from_json({"simulation_year": 2024, "simulated_period_fraction": 1.0})
-        retired = {"schema_version": 1, "simulation_year": 2024, "simulated_period_fraction": 1.0, "energy_attribution_by_subject_in_kwh": {}}
-        with pytest.raises(ValueError, match="energy_attribution_by_subject_in_kwh"):
+        retired = {**inputs_to_json(self._inputs()), "energy_attribution_by_subject_in_kwh": {}}
+        with pytest.raises(CostDataError, match="economic_inputs.json: 'energy_attribution_by_subject_in_kwh' is not an accepted key here.$"):
             inputs_from_json(retired)
 
-    def test_the_port_energies_round_trip_and_an_omitted_key_reads_as_none(self, tmp_path):
-        """Catches `economic_inputs.json` losing the port energies, or an omitted key failing to default to None."""
+    def test_the_port_energies_round_trip(self, tmp_path):
+        """Catches `economic_inputs.json` losing the port energies."""
         from hisim.contracts.port_energies import LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
-        from hisim.economics.serialization import inputs_from_json, read_inputs, write_inputs
+        from hisim.economics.serialization import read_inputs, write_inputs
         from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 
         inputs = self._inputs()
@@ -692,7 +696,6 @@ class TestSerializationRoundtrip:
         write_inputs(inputs, str(tmp_path))
 
         assert read_inputs(str(tmp_path)).port_energies == inputs.port_energies
-        assert inputs_from_json({"schema_version": 1, "simulation_year": 2024, "simulated_period_fraction": 1.0}).port_energies is None
 
     def test_result_roundtrip_preserves_the_additive_result_fields(self, tmp_path):
         """The result fields the report reads survive `lifecycle_costs.json` unchanged.
@@ -765,6 +768,7 @@ class TestSerializationRoundtrip:
         """Every version 1 file has every key, so a file without one is damaged and names each missing key."""
         import json
 
+        from hisim.contracts.cost_errors import CostDataError
         from hisim.economics.exports import write_cash_flow_timeline, write_lifecycle_costs_json
         from hisim.economics.results import EvaluationMatrix
         from hisim.economics.serialization import read_results
@@ -783,7 +787,7 @@ class TestSerializationRoundtrip:
         del raw["gross"]["annual_port_energies"], raw["gross"]["assumptions"]
         with open(path, "w", encoding="utf-8") as file:
             json.dump(raw, file)
-        with pytest.raises(ValueError, match="perspective 'gross': 'annual_port_energies' is missing.; 'assumptions' is missing."):
+        with pytest.raises(CostDataError, match="perspective 'gross': 'annual_port_energies' is missing.; 'assumptions' is missing."):
             read_results(str(tmp_path))
 
     def test_anyway_credits_serialize_to_the_three_legacy_json_keys_and_round_trip(self):
@@ -980,26 +984,26 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
     kW times 10 kW". A record whose fields do not add up to its statement is worse than a missing
     one, because the report prints the statement either way and the reader checks the arithmetic.
     These tests pin the refusals — at construction, so a defect fails where it is made, and in
-    `from_json`, so a stored file cannot smuggle one in past the constructor.
+    the codecs, so a stored file cannot smuggle one in past the constructor.
     """
 
     def test_a_rate_origin_outside_the_chain_is_refused(self):
         """An unknown origin used to read as "configuration", the best-sourced of the three."""
-        from hisim.economics.results import RateOrigin, ResolvedRate
+        from hisim.economics.results import RateOrigin, ResultCodecs
 
-        assert ResolvedRate.from_json({"rate": 0.02, "origin": "country defaults"}).origin is (
-            RateOrigin.COUNTRY_DEFAULTS
-        )
+        raw = {"rate": 0.02, "origin": "country defaults", "source_ids": []}
+        assert ResultCodecs.RESOLVED_RATE.from_json(raw).origin is RateOrigin.COUNTRY_DEFAULTS
         with pytest.raises(ValueError, match="origin: 'vibes' is no RateOrigin value; expected one of 'configuration'"):
-            ResolvedRate.from_json({"rate": 0.02, "origin": "vibes"})
+            ResultCodecs.RESOLVED_RATE.from_json({**raw, "origin": "vibes"})
 
     def test_a_resolved_rate_round_trips_through_its_enum(self):
         """The JSON stays the same word it always was, so stored results keep loading."""
-        from hisim.economics.results import RateOrigin, ResolvedRate
+        from hisim.economics.results import RateOrigin, ResolvedRate, ResultCodecs
 
         rate = ResolvedRate(rate=0.03, origin=RateOrigin.GENERAL_FALLBACK, source_ids=["x"])
-        assert rate.to_json()["origin"] == "general fallback"
-        assert ResolvedRate.from_json(rate.to_json()) == rate
+        raw = ResultCodecs.RESOLVED_RATE.as_json(rate)
+        assert raw["origin"] == "general fallback"
+        assert ResultCodecs.RESOLVED_RATE.from_json(raw) == rate
 
     @staticmethod
     def _contract(kind, rate=0.082):
@@ -1023,23 +1027,23 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
     def test_the_tariff_record_is_built_from_the_contract_and_round_trips(self):
         """One builder, so the kind and the rate cannot be filled inconsistently by hand."""
         from hisim.contracts.tariffs import FeedInKind
-        from hisim.economics.results import TariffAssumption
+        from hisim.economics.results import ResultCodecs, TariffAssumption
 
         assumption = TariffAssumption.from_contract(self._contract(FeedInKind.FIXED_TARIFF))
         assert assumption.feed_in_kind is FeedInKind.FIXED_TARIFF
         assert assumption.feed_in_rate_in_euro_per_kwh is not None
         assert assumption.feed_in_rate_in_euro_per_kwh.best_estimate == pytest.approx(0.082)
-        assert assumption.to_json()["feed_in_kind"] == "FIXED_TARIFF"
-        assert TariffAssumption.from_json(assumption.to_json()) == assumption
+        assert ResultCodecs.TARIFF_ASSUMPTION.as_json(assumption)["feed_in_kind"] == "FIXED_TARIFF"
+        assert ResultCodecs.TARIFF_ASSUMPTION.from_json(ResultCodecs.TARIFF_ASSUMPTION.as_json(assumption)) == assumption
 
     def test_a_contract_without_feed_in_carries_no_rate(self):
         """`NONE` with a rate would publish a price nothing was ever paid at."""
         from hisim.contracts.tariffs import FeedInKind
-        from hisim.economics.results import TariffAssumption
+        from hisim.economics.results import ResultCodecs, TariffAssumption
 
         assumption = TariffAssumption.from_contract(self._contract(FeedInKind.NONE))
         assert assumption.feed_in_rate_in_euro_per_kwh is None
-        assert TariffAssumption.from_json(assumption.to_json()) == assumption
+        assert ResultCodecs.TARIFF_ASSUMPTION.from_json(ResultCodecs.TARIFF_ASSUMPTION.as_json(assumption)) == assumption
 
     @pytest.mark.parametrize(
         "kind_value,rate",
@@ -1047,37 +1051,26 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
     )
     def test_a_feed_in_kind_and_rate_that_disagree_are_refused(self, kind_value, rate):
         """The assumptions table prints the two as one row; either half alone cannot be read."""
-        from hisim.economics.results import TariffAssumption
+        from hisim.contracts.tariffs import FeedInKind
+        from hisim.economics.results import ResultCodecs, TariffAssumption
 
-        raw = {
-            "carrier": "ELECTRICITY",
-            "contract_id": "TEST_FLAT",
-            "working_price_in_euro_per_kwh": 0.32,
-            "standing_charge_in_euro_per_year": 120.0,
-            "feed_in_kind": kind_value,
-            "feed_in_rate_in_euro_per_kwh": rate,
-        }
+        written = ResultCodecs.TARIFF_ASSUMPTION.as_json(TariffAssumption.from_contract(self._contract(FeedInKind.NONE)))
+        raw = {**written, "feed_in_kind": kind_value, "feed_in_rate_in_euro_per_kwh": rate}
         with pytest.raises(ValueError, match="feed_in_kind"):
-            TariffAssumption.from_json(raw)
+            ResultCodecs.TARIFF_ASSUMPTION.from_json(raw)
 
     def test_an_unknown_feed_in_kind_is_refused(self):
         """The kind selects how the export revenue was computed; an unknown one is not a fact."""
-        from hisim.economics.results import TariffAssumption
+        from hisim.contracts.tariffs import FeedInKind
+        from hisim.economics.results import ResultCodecs, TariffAssumption
 
+        written = ResultCodecs.TARIFF_ASSUMPTION.as_json(TariffAssumption.from_contract(self._contract(FeedInKind.NONE)))
         with pytest.raises(ValueError, match="feed_in_kind: 'BARTER' is no FeedInKind value"):
-            TariffAssumption.from_json(
-                {
-                    "carrier": "ELECTRICITY",
-                    "contract_id": "TEST_FLAT",
-                    "working_price_in_euro_per_kwh": 0.32,
-                    "standing_charge_in_euro_per_year": 120.0,
-                    "feed_in_kind": "BARTER",
-                }
-            )
+            ResultCodecs.TARIFF_ASSUMPTION.from_json({**written, "feed_in_kind": "BARTER"})
 
     def test_the_levy_verdicts_are_keyed_by_slot_on_both_sides(self):
         """Slot keys travel as their values, and an unknown key is a verdict nobody would read."""
-        from hisim.economics.results import LevyBindingMechanism, ModernizationLevySummary
+        from hisim.economics.results import LevyBindingMechanism, ModernizationLevySummary, ResultCodecs
 
         summary = ModernizationLevySummary(
             annual_amount_in_euro=UncertainValue.exact(1800.0),
@@ -1087,14 +1080,13 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
             binding_mechanism_by_slot=PerSlot(low=None, best_estimate=f"{LevyBindingMechanism.GENERAL_CAP} 3.00 EUR/m2*mo", high=None),
         )
         assert summary.cap_binding_in_best_estimate
-        assert summary.to_json()["binding_mechanism_by_slot"] == {
+        raw = ResultCodecs.MODERNIZATION_LEVY.as_json(summary)
+        assert raw["binding_mechanism_by_slot"] == {
             "best_estimate": "§559 general cap 3.00 EUR/m2*mo"
         }
-        assert ModernizationLevySummary.from_json(summary.to_json()) == summary
+        assert ResultCodecs.MODERNIZATION_LEVY.from_json(raw) == summary
         with pytest.raises(ValueError, match="keyed by evaluation slot"):
-            ModernizationLevySummary.from_json(
-                {**summary.to_json(), "binding_mechanism_by_slot": {"average": "whatever"}}
-            )
+            ResultCodecs.MODERNIZATION_LEVY.from_json({**raw, "binding_mechanism_by_slot": {"average": "whatever"}})
 
     def test_the_headline_cap_answer_is_derived_from_the_verdicts(self):
         """No stored flag to disagree with the verdict it summarizes."""
@@ -1119,18 +1111,19 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
 
     def test_an_embodied_co2_basis_that_does_not_multiply_out_is_refused(self):
         """The record is printed *as* the multiplication, so the three numbers are one statement."""
-        from hisim.economics.result_records import EmbodiedCo2Basis
+        from hisim.economics.result_records import EmbodiedCo2Basis, ResultRecordCodecs
 
         basis = EmbodiedCo2Basis(
             factor_in_kg_per_unit=120.0, size=10.0, size_unit="kW", per_installation_in_kg=1200.0
         )
-        assert EmbodiedCo2Basis.from_json(basis.to_json()) == basis
+        raw = ResultRecordCodecs.EMBODIED_CO2_BASIS.as_json(basis)
+        assert ResultRecordCodecs.EMBODIED_CO2_BASIS.from_json(raw) == basis
         with pytest.raises(ValueError, match="per installation"):
             EmbodiedCo2Basis(
                 factor_in_kg_per_unit=120.0, size=10.0, size_unit="kW", per_installation_in_kg=999.0
             )
         with pytest.raises(ValueError, match="per installation"):
-            EmbodiedCo2Basis.from_json({**basis.to_json(), "per_installation_in_kg": 999.0})
+            ResultRecordCodecs.EMBODIED_CO2_BASIS.from_json({**raw, "per_installation_in_kg": 999.0})
 
 
 class TestStatedEnergyPricesSerialize:
@@ -1165,8 +1158,8 @@ class TestStatedEnergyPricesSerialize:
         }
         assert EconomicParameters.from_dict(raw) == parameters
 
-    def test_a_record_written_before_the_field_existed_states_no_prices(self):
-        """An archived `lifecycle_costs.json` has no key, and prices every carrier from the database."""
+    def test_a_parameters_file_without_the_key_states_no_prices(self):
+        """A parameters file without the key prices every carrier from the database."""
         raw = EconomicParameters().to_dict()
         del raw["energy_prices"]
         assert EconomicParameters.from_dict(raw).energy_prices == {}

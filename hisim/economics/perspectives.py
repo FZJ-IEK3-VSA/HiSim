@@ -15,6 +15,7 @@ import os
 from dataclasses import dataclass, field
 from typing import ClassVar, Iterable, List, Optional, Tuple
 
+from hisim.economics.codec import SchemaVersions
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.timeline import Actor
 
@@ -150,7 +151,7 @@ class Perspective:
     )
 
     #: The key of the schema version in ``lifecycle_costs.json``, which stands beside the perspective ids and so is none.
-    SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
+    SCHEMA_VERSION_KEY: ClassVar[str] = SchemaVersions.KEY
 
     id: str
     installation_context: InstallationContext

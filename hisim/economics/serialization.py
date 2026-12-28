@@ -20,7 +20,7 @@ from typing import Any, ClassVar, Dict, Mapping, Optional
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
-from hisim.contracts.port_energies import PortEnergies
+from hisim.contracts.port_energies import AnnualPortEnergies, PortEnergies
 from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.tariffs import TariffContract
 from hisim.contracts.uncertainty import PerSlot, UncertainValue
@@ -1019,7 +1019,7 @@ def result_from_json(
         simulated_period_fraction=raw.get("simulated_period_fraction", 1.0),
         simulation_year=raw.get("simulation_year"),
         annual_port_energies=(
-            None if raw.get("annual_port_energies") is None else PortEnergies.from_json(raw["annual_port_energies"])
+            None if raw.get("annual_port_energies") is None else AnnualPortEnergies.from_json(raw["annual_port_energies"])
         ),
         raw_flexibility_value_by_carrier=dict(raw.get("raw_flexibility_value_by_carrier", {})),
         anyway_credits=anyway_credits_from_json(raw, perspective_id=raw.get("perspective", "")),

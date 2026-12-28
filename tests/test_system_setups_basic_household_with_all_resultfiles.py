@@ -22,7 +22,7 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
 
     Runs a one-day simulation of the basic household setup with a broad set of
     post-processing options enabled (CSV/PKL export, network charts, JSON exports
-    for KPIs, scenario-evaluation output) and verifies
+    for KPIs) and verifies
     that they produce their expected result files. The files of the network charts
     are not checked here.
     Without these assertions the test would only check that nothing raised.
@@ -37,7 +37,6 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
             PostProcessingOptions.EXPORT_MONTHLY_RESULTS,
             PostProcessingOptions.MAKE_NETWORK_CHARTS,
             PostProcessingOptions.COMPUTE_KPIS,
-            PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION,
             PostProcessingOptions.WRITE_KPIS_TO_JSON,
         ]
     )
@@ -77,12 +76,3 @@ def test_basic_household_with_all_resultfiles(tmp_path: Path) -> None:
     assert (results_dir / "all_kpis.json").is_file(), (
         f"all_kpis.json not found in result directory: {results_dir}"
     )
-
-    # --- Scenario-evaluation output -----------------------------------------
-    # PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION creates a sub-directory with
-    # resolution CSVs (hourly/daily/monthly/yearly).
-    scenario_eval_dir = results_dir / "result_data_for_scenario_evaluation"
-    assert scenario_eval_dir.is_dir(), (
-        f"scenario-evaluation output directory was not created at {scenario_eval_dir}"
-    )
-    assert any(scenario_eval_dir.rglob("*.csv")), "no CSV files in scenario-evaluation output directory"

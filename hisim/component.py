@@ -1093,10 +1093,6 @@ class Component:
         """
         return KpiSource.for_component(self.component_id, self.my_display_config)
 
-    def report_region_location(self) -> Optional[str]:
-        """Return this component's configured weather location for scenario-evaluation region metadata, or None."""
-        return None
-
     def run_record(
         self,
         *,
@@ -1147,7 +1143,6 @@ class Component:
             display_config=self.my_display_config,
             cost_relevance=self.cost_relevance,
             energy_ports_exempt_because=stated_exemption if isinstance(stated_exemption, str) else None,
-            weather_location=self.report_region_location(),
             outputs=frozen_outputs,
             inputs=frozen_inputs,
             metered_exchanges=tuple(self.metered_exchanges()),

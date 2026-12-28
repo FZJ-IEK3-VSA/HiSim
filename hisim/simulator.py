@@ -122,14 +122,12 @@ class Simulator:
         self.setup_function = setup_function
         self.module_filename = module_filename
         self.module_directory = module_directory
-        #: Name of the scenario this run represents, carried into post-processing as the
-        #: pyam "scenario" column. A Python setup
-        #: function sets it on the simulator it is handed (the building-sizer setups write
-        #: their scenario hash string here); a declarative run gets the energy-system file's
-        #: own ``name``, followed by the option each variant selected when the file has any.
-        #: Left empty here, and only here: a run nobody named is named after its module file
-        #: by :meth:`prepare_post_processing`, so that no run reaches a scenario evaluation
-        #: anonymous and two unnamed runs never merge into one nameless row.
+        #: Name of the scenario this run represents. A Python setup
+        #: function sets it on the simulator it is handed; a declarative run gets the
+        #: energy-system file's own ``name``, followed by the option each variant selected
+        #: when the file has any. Left empty here, and only here: a run nobody named is
+        #: named after its module file by :meth:`prepare_post_processing`. Nothing in
+        #: post-processing reads it: it is carried, not consumed.
         self.scenario_name: str = ""
         #: One-line description of the run. The Python entry point takes it from the first
         #: line of the setup file — a docstring or a comment, triple quotes stripped — a
@@ -814,10 +812,9 @@ class Simulator:
         """Assembles simulation results into a DataFrame and prepares data for post-processing.
 
         Builds a pandas DataFrame from simulation outputs, assigns a datetime index from the
-        simulation's start date and timestep size, one entry per row, and optionally computes monthly, daily,
-        hourly, and cumulative aggregations: all four for the monthly and scenario-evaluation
-        options, only the cumulative one (the sums and means over the run) for
-        ``MAKE_NETWORK_CHARTS``. Returns a PostProcessingDataTransfer object containing all
+        simulation's start date and timestep size, one entry per row, and optionally computes the monthly
+        and cumulative aggregations: both for the monthly options, only the cumulative one (the sums and
+        means over the run) for ``MAKE_NETWORK_CHARTS``. Returns a PostProcessingDataTransfer object containing all
         results and metadata.
 
         Args:
@@ -851,42 +848,34 @@ class Simulator:
 
         if (
                 postprocessingoptions.PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS in self._simulation_parameters.post_processing_options or
-                postprocessingoptions.PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION in self._simulation_parameters.post_processing_options or
                 postprocessingoptions.PostProcessingOptions.EXPORT_MONTHLY_RESULTS in self._simulation_parameters.post_processing_options
         ):
             log.information("Preparing std results for post processing")
             (
                 results_merged_cumulative,
                 results_merged_monthly,
-                results_merged_daily,
-                results_merged_hourly,
             ) = self.get_std_results(self.results_data_frame)
         else:
             results_merged_monthly = None
-            results_merged_daily = None
-            results_merged_hourly = None
             if (
                 postprocessingoptions.PostProcessingOptions.MAKE_NETWORK_CHARTS
                 in self._simulation_parameters.post_processing_options
             ):
                 # The network chart with results labels each connection with its output's sum or mean
-                # over the run; only these totals are computed, not the resampled frames.
+                # over the run; only these totals are computed, not the monthly frame.
                 log.information("Computing the sums and means over the run for the network charts")
                 results_merged_cumulative = self.get_run_totals(self.results_data_frame, self.all_outputs)
             else:
                 results_merged_cumulative = None
 
-        # A run nobody named is named after the module it ran: an empty scenario column is a
-        # row no scenario evaluation can tell apart from the next unnamed run's.
+        # A run nobody named is named after the module it ran.
         scenario_name = self.scenario_name or self.module_filename
         run_record = self.freeze_post_processing_input(
             results=self.results_data_frame,
             execution_time_in_s=execution_time,
             scenario_name=scenario_name,
             results_monthly=results_merged_monthly,
-            results_hourly=results_merged_hourly,
             results_cumulative=results_merged_cumulative,
-            results_daily=results_merged_daily,
         )
         ppdt = PostProcessingDataTransfer(
             results=self.results_data_frame,
@@ -895,15 +884,12 @@ class Simulator:
             wrapped_components=self.wrapped_components,
             mode=1,
             setup_function=self.setup_function,
-            module_filename=self.module_filename,
             execution_time_in_s=execution_time,
             scenario_name=scenario_name,
             description=self.description,
             setup_kind=self.setup_kind,
             results_monthly=results_merged_monthly,
             results_cumulative=results_merged_cumulative,
-            results_hourly=results_merged_hourly,
-            results_daily=results_merged_daily,
             run_record=run_record,
         )
         log.information("Finished preparing post processing")
@@ -916,9 +902,7 @@ class Simulator:
         execution_time_in_s: float,
         scenario_name: str,
         results_monthly: Optional[pd.DataFrame],
-        results_hourly: Optional[pd.DataFrame],
         results_cumulative: Optional[pd.DataFrame],
-        results_daily: Optional[pd.DataFrame],
     ) -> PostProcessingInput:
         """Freeze the finished run's components, outputs, wiring, and parameters into a :class:`PostProcessingInput`."""
         output_records: Dict[int, ComponentOutputRecord] = {
@@ -935,15 +919,12 @@ class Simulator:
             run_parameters=RunParameters.from_simulation_parameters(self._simulation_parameters),
             mode=1,
             setup_function=self.setup_function,
-            module_filename=self.module_filename,
             execution_time_in_s=execution_time_in_s,
             scenario_name=scenario_name,
             description=self.description,
             setup_kind=self.setup_kind,
             results_monthly=results_monthly,
-            results_hourly=results_hourly,
             results_cumulative=results_cumulative,
-            results_daily=results_daily,
         )
 
     def freeze_component_kpis(self, ppdt: PostProcessingDataTransfer) -> None:
@@ -1095,12 +1076,10 @@ class Simulator:
         return datetime.datetime.now()
 
     @utils.measure_execution_time
-    def get_std_results(
-        self, results_data_frame: pd.DataFrame
-    ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    def get_std_results(self, results_data_frame: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """Converts results into aggregated DataFrames for post-processing.
 
-        Computes the monthly, daily, hourly and cumulative (whole-run) values of every output by the
+        Computes the monthly and cumulative (whole-run) values of every output by the
         output's declared aggregation (:class:`~hisim.loadtypes.OutputAggregation`): ``SUM`` sums
         the time steps of a period, ``MEAN`` averages them, ``LAST`` takes the period's last time
         step (a running total at the end of the month), and ``NONE`` gives NaN, since no aggregate
@@ -1110,17 +1089,12 @@ class Simulator:
         The cumulative frame comes from :meth:`get_run_totals`, which a run with only
         ``MAKE_NETWORK_CHARTS`` calls on its own.
 
-        When the simulation already runs on hourly time steps, the hourly frame is the time series
-        itself, for every output: nothing is aggregated, so nothing is left out either.
-
         Args:
             results_data_frame: DataFrame with raw per-timestep simulation results.
 
         Returns:
-            A tuple of (cumulative, monthly, daily, hourly) DataFrames.
+            A tuple of (cumulative, monthly) DataFrames.
         """
-        use_hourly_resample = self._simulation_parameters.seconds_per_timestep != 3600
-
         # Split the columns once by aggregation and resample each group in a single call
         # instead of once per column (GitLab #1687). Selection and recombination are
         # positional (``iloc``) so the result is independent of column-label uniqueness.
@@ -1138,18 +1112,19 @@ class Simulator:
         )
         log.debug(f"get_std_results: {group_sizes} of {column_count} columns")
 
-        def _resample_group(frame: pd.DataFrame, freq: str, aggregation: OutputAggregation) -> pd.DataFrame:
+        def _resample_group_monthly(frame: pd.DataFrame, aggregation: OutputAggregation) -> pd.DataFrame:
             # resample on a column-less frame is valid but pointless; skip it to
             # avoid creating a spurious (empty) index that misaligns on concat.
             if frame.shape[1] == 0:
                 return pd.DataFrame(columns=frame.columns)
             if aggregation == OutputAggregation.NONE:
-                period_index = frame.iloc[:, :1].resample(freq).last().index
+                period_index = frame.iloc[:, :1].resample("ME").last().index
                 return pd.DataFrame(np.nan, index=period_index, columns=frame.columns)
-            return frame.resample(freq).agg(aggregation.value)
+            return frame.resample("ME").agg(aggregation.value)
 
-        def _aggregate(freq: str) -> List[pd.DataFrame]:
-            return [_resample_group(frame, freq, aggregation) for aggregation, frame in frames_by_aggregation.items()]
+        monthly_frames = [
+            _resample_group_monthly(frame, aggregation) for aggregation, frame in frames_by_aggregation.items()
+        ]
 
         # Recombine the groups in the original column order. After the concat the columns
         # sit group by group, so map every original index back to its concatenated position
@@ -1158,25 +1133,10 @@ class Simulator:
         position_in_combined = {original_index: position for position, original_index in enumerate(concatenated_order)}
         reorder = [position_in_combined[original_index] for original_index in range(column_count)]
 
-        def _combine_in_order(group_frames: List[pd.DataFrame]) -> pd.DataFrame:
-            return pd.concat(group_frames, axis=1).iloc[:, reorder]
-
-        results_merged_monthly = _combine_in_order(_aggregate("ME"))
-        results_merged_daily = _combine_in_order(_aggregate("D"))
-        if use_hourly_resample:
-            results_merged_hourly = _combine_in_order(_aggregate("60min"))
-        else:
-            # No resampling needed when the simulation already runs on an hourly grid.
-            results_merged_hourly = results_data_frame
-
+        results_merged_monthly = pd.concat(monthly_frames, axis=1).iloc[:, reorder]
         results_merged_cumulative = Simulator.get_run_totals(results_data_frame, self.all_outputs)
 
-        return (
-            results_merged_cumulative,
-            results_merged_monthly,
-            results_merged_daily,
-            results_merged_hourly,
-        )
+        return results_merged_cumulative, results_merged_monthly
 
     @staticmethod
     def get_run_totals(results_data_frame: pd.DataFrame, all_outputs: List[cp.ComponentOutput]) -> pd.DataFrame:
@@ -1186,10 +1146,10 @@ class Simulator:
         :class:`~hisim.loadtypes.OutputAggregation`. Example: a heat pump's electricity in kWh per
         timestep (``SUM``) sums to the kWh of the run, its flow temperature in °C (``MEAN``) gives the
         mean temperature, a meter's running total (``LAST``) its final reading and a controller mode
-        (``NONE``) NaN. The network chart with results labels each connection with this value, and the
-        scenario evaluation exports it; :meth:`get_std_results` returns it as its first frame. It is one
+        (``NONE``) NaN. The network chart with results labels each connection with this value;
+        :meth:`get_std_results` returns it as its first frame. It is one
         reduction per column (15 ms for a year at 15 minutes with 158 outputs), so a run that needs only
-        the totals does not pay for the hourly, daily and monthly resamples.
+        the totals does not pay for the monthly resample.
 
         Args:
             results_data_frame: The per-timestep results, one column per output.

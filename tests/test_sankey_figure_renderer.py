@@ -759,9 +759,10 @@ def test_plot_sankey_implies_the_export_and_draws_the_figure(tmp_path: Path) -> 
     assert concluded == [str(directory)]
 
 
-def test_plot_sankey_without_compute_kpis_is_refused_when_the_parameters_are_read() -> None:
-    """D14: a parameter set with ``PLOT_SANKEY`` and without ``COMPUTE_KPIS`` is refused with the sentence naming both."""
-    with pytest.raises(EnergySystemFormatError, match="PLOT_SANKEY .* requires COMPUTE_KPIS"):
-        SimulationParametersReader.build({"post_processing_options": ["PLOT_SANKEY"]}, "x.simulation.yaml")
-    SimulationParametersReader.refuse_sankey_without_kpis([PostProcessingOptions.PLOT_SANKEY, PostProcessingOptions.COMPUTE_KPIS], "x")
-    SimulationParametersReader.refuse_sankey_without_kpis([], "x")
+@pytest.mark.parametrize("option", [PostProcessingOptions.PLOT_SANKEY, PostProcessingOptions.WRITE_KPIS_TO_JSON])
+def test_a_kpi_file_without_compute_kpis_is_refused_when_the_parameters_are_read(option: PostProcessingOptions) -> None:
+    """Catches a parameter set that asks for the KPIs in a figure or a file without computing them, and one refused although it does."""
+    with pytest.raises(EnergySystemFormatError, match=f"{option.name} .* requires COMPUTE_KPIS"):
+        SimulationParametersReader.build({"post_processing_options": [option.name]}, "x.simulation.yaml")
+    SimulationParametersReader.refuse_kpi_files_without_kpis([option, PostProcessingOptions.COMPUTE_KPIS], "x")
+    SimulationParametersReader.refuse_kpi_files_without_kpis([], "x")

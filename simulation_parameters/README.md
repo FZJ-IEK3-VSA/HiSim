@@ -18,7 +18,7 @@ hisim energy-system run energy_systems/gas_boiler_household.energy_system.yaml \
 | `one_day_15min_export.simulation.yaml` | one January day | 15 min | the result table. The pair to reach for when trying a file out |
 | `one_week_minutely_kpis.simulation.yaml` | one January week | 1 min | KPIs. The shape the golden gate checks, runnable by hand |
 | `2021_hourly_kpis.simulation.yaml` | the whole of 2021 | 1 h | the same, over a year, in minutes rather than hours. The one to iterate with |
-| `2021_15min_kpis_scenarios.simulation.yaml` | the whole of 2021 | 15 min | the same plus the resampled scenario-evaluation CSVs |
+| `2021_15min_kpis.simulation.yaml` | the whole of 2021 | 15 min | the same, at 15 min resolution |
 | `2021_minutely_plots.simulation.yaml` | the whole of 2021 | 1 min | the standard plots |
 | `2021_minutely_kpis_export.simulation.yaml` | the whole of 2021 | 1 min | KPIs, the result table and monthly sums. **A production run of one household** |
 | `2021_minutely_kpis_lifecycle_plots_export.simulation.yaml` | the whole of 2021 | 1 min | nearly everything: the above, the lifecycle cost engine with its report, the standard plots and the network charts |
@@ -46,8 +46,8 @@ above all — is absent by design, so that two people running the same file are 
 `PLOT_SANKEY` draws the matplotlib overall energy Sankey (`energy_sankeys/overall.{png,pdf,svg}`
 and `overall.layout.json`, with metrics, plausibility warnings and data panel) and automatically
 implies `EXPORT_ENERGY_BALANCE` and `WRITE_KPIS_TO_JSON`. Because its metrics and caption read
-the run's KPIs, a parameter file with `PLOT_SANKEY` must also list `COMPUTE_KPIS` (otherwise
-refused with `EF-07`).
+the run's KPIs, a parameter file with `PLOT_SANKEY` must also list `COMPUTE_KPIS`, and so must one
+with `WRITE_KPIS_TO_JSON` (otherwise refused with `EF-07`).
 
 ## Recording components call by call
 
@@ -89,7 +89,7 @@ and the file a run writes, so leave them out of the files in this directory.
   `two_weeks`, `one_month`, else a plain day count.
 - **resolution** — `minutely`, `5min`, `10min`, `15min`, `30min`, `hourly`, else the seconds.
 - **purpose** — every family the option set touches, in order: `kpis`, `lifecycle`,
-  `balance`, `plots`, `export`, `scenarios`. `plain` when a run asks for no post-processing.
+  `balance`, `plots`, `export`. `plain` when a run asks for no post-processing.
 
 `tests/test_simulation_parameters_library.py` holds every file in this directory to it, so nobody adds the same run a
 second time under another name.
@@ -98,7 +98,8 @@ second time under another name.
 
 Two parameter sets are the same run when their period, resolution, sorted option set, logging
 level, country and year agree — whatever their names, comments or key order. A second file saying
-what one already says is refused by `tests/test_simulation_parameters_library.py`.
+what one already says is refused by `tests/test_simulation_parameters_library.py`, here and among the JSON files of
+`energy_systems/parameters/`.
 
 So a new sample has to be a genuinely different run. That is also what makes this a library rather
 than a pile: every file in it is a distinct answer to "what should be done with a household".

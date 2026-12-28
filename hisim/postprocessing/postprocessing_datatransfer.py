@@ -30,12 +30,9 @@ class PostProcessingDataTransfer:
         wrapped_components: Sequence[Any],
         mode: int,
         setup_function: str,
-        module_filename: str,
         execution_time_in_s: float,
         results_monthly: Optional[pd.DataFrame],
-        results_hourly: Optional[pd.DataFrame],
         results_cumulative: Optional[pd.DataFrame],
-        results_daily: Optional[pd.DataFrame],
         kpi_collection_dict: Optional[Dict[str, Any]] = None,
         scenario_name: str = "",
         description: str = "",
@@ -52,17 +49,13 @@ class PostProcessingDataTransfer:
             wrapped_components: Wrapped component instances; no post-processing step reads them.
             mode: Integer identifier for the simulation mode.
             setup_function: Name of the setup function used to configure the simulation.
-            module_filename: Filename of the Python module containing the setup function.
             execution_time_in_s: Total wall-clock time of the simulation run in seconds.
             results_monthly: Optional monthly-aggregated results DataFrame.
-            results_hourly: Optional hourly-aggregated results DataFrame.
             results_cumulative: Optional cumulative results DataFrame.
-            results_daily: Optional daily-aggregated results DataFrame.
             kpi_collection_dict: Optional dictionary of KPI name to KPI value mappings.
                 Defaults to an empty dict if not provided.
             scenario_name: Name of the scenario this run represents, as the simulator
-                carries it. Post-processing writes it into the pyam "scenario" column.
-                Empty when the run was not named.
+                carries it; no post-processing step reads it. Empty when the run was not named.
             description: One-line description of the run, as the simulator carries it.
                 Empty when the run has no description.
             setup_kind: What the simulated system is, as the setup declared it.
@@ -76,12 +69,9 @@ class PostProcessingDataTransfer:
         self.wrapped_components: List[Any] = list(wrapped_components)
         self.mode: int = mode
         self.setup_function: str = setup_function
-        self.module_filename: str = module_filename
         self.execution_time_in_s: float = execution_time_in_s
         self.results_monthly: Optional[pd.DataFrame] = results_monthly
-        self.results_hourly: Optional[pd.DataFrame] = results_hourly
         self.results_cumulative: Optional[pd.DataFrame] = results_cumulative
-        self.results_daily: Optional[pd.DataFrame] = results_daily
         self.post_processing_options: List[Any] = list(simulation_parameters.post_processing_options)
         self.kpi_collection_dict: Dict[str, Any] = kpi_collection_dict
         self.scenario_name: str = scenario_name

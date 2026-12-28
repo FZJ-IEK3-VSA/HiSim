@@ -326,7 +326,8 @@ class SimulationParameters:
         self.country: str = country
         if post_processing_options is None:
             post_processing_options = []
-        self.post_processing_options: List[int] = list(post_processing_options)
+        # A number that belongs to no option, such as a removed one, raises a ValueError here.
+        self.post_processing_options: List[int] = [PostProcessingOptions(option) for option in post_processing_options]
         self.logging_level: int = logging_level  # Info
         self.result_directory: str = result_directory
         self.skip_finished_results: bool = skip_finished_results

@@ -3,13 +3,14 @@
 Here we test the cluster household.
 """
 
+import json
 import os
 import shutil
 from math import isclose, isnan
+from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Tuple, Type
 from uuid import uuid4
 
-import pandas as pd
 import pytest
 
 import hisim.simulator as sim
@@ -278,7 +279,7 @@ class StorageHeatBalance:
             field_name: The output's field name.
 
         Returns:
-            The key of the output in the yearly-results CSV.
+            The key of the output among the collected run totals.
         """
         return f"{storage_name}|Heating|{field_name}"
 
@@ -287,7 +288,7 @@ class StorageHeatBalance:
         """Return whether a yearly-result key is a storage's stored-heat increase, which the ratio check skips.
 
         Args:
-            key: A key of the yearly-results CSV.
+            key: A key of the collected run totals.
 
         Returns:
             True for ``<storage>|Heating|ThermalEnergyIncreaseInStorage`` of either storage, else False.
@@ -406,14 +407,11 @@ def test_cluster_house_for_several_time_resolutions():
     # go through all results and compare if aggregated results are all the same
     print("\n")
     print("Yearly results including KPIs")
-    # The yearly-results CSV (yearly_<days>_days.csv in
-    # result_data_for_scenario_evaluation) keys its "variable" column by the
-    # configured component name (Component.component_name == config.component_id.name for this
-    # single-building simulation), not by the Python class name -- see
-    # PostProcessingChartController.get_variable_name_and_unit_from_ppdt_results_column,
-    # which builds the variable name from the component output's pretty name
-    # (object_name == component_name). The load-profile generator is configured
-    # with the name "Household"
+    # The run totals collected in run_cluster_house key each output by
+    # ``<component_name>|<load_type>|<display_name>``, using the configured
+    # component name (Component.component_name == config.component_id.name for this
+    # single-building simulation), not the Python class name. The load-profile
+    # generator is configured with the name "Household"
     # (the name every setup passes to LpgHouseholdConfig.preset_couple_both_at_work), so its class
     # name "LpgHousehold" does not appear in the yearly-result keys -- match
     # the configured name instead. PVSystem's and Weather's configured names equal
@@ -430,7 +428,8 @@ def test_cluster_house_for_several_time_resolutions():
     ]
     # Track which invariant components were actually seen so the similarity
     # checks below cannot silently go dead (e.g. if a component is renamed and the
-    # substring match no longer hits any yearly-result key).
+    # substring match no longer hits any yearly-result key). A component counts as seen
+    # only with a value other than zero, since totals that are all zero are similar too.
     seen_invariant_yearly_components = set()
     for key, values in result_dict.items():
         # An output declaring the aggregation NONE (a sun angle, a controller mode) has no run value:
@@ -447,7 +446,8 @@ def test_cluster_house_for_several_time_resolutions():
         for component_name in invariant_yearly_component_names:
             if component_name in key:
                 is_invariant = True
-                seen_invariant_yearly_components.add(component_name)
+                if any(float(value) != 0.0 for value in values):
+                    seen_invariant_yearly_components.add(component_name)
                 assert values_are_similar(lst=values), f"{key}: {values} not all similar."
         if not values_are_similar(lst=values):
             print(key, values, "not all similar. ")
@@ -468,6 +468,14 @@ def test_cluster_house_for_several_time_resolutions():
     assert not missing_invariant_yearly_components, (
         f"Expected invariant yearly-result components {sorted(missing_invariant_yearly_components)} not found in "
         f"yearly results; available keys: {list(result_dict)}."
+    )
+    # The KPIs come from the file the post-processing wrote, the run totals from Simulator.get_run_totals: the residents'
+    # electricity must be in both, with the same energy, so neither half of the comparison above can be empty or zero.
+    electricity_in_kilowatt_hour = result_dict[f"Residents' total electricity consumption ({lpg_household_name})"]
+    mean_electric_power_in_watt = result_dict[f"{lpg_household_name}|Electricity|{lpg_household.LpgHousehold.ElectricalPowerConsumption}"]
+    assert len(electricity_in_kilowatt_hour) == 3 and min(electricity_in_kilowatt_hour) > 0
+    assert electricity_in_kilowatt_hour == pytest.approx(
+        [power_in_watt * StorageHeatBalance.RUN_DURATION_IN_HOURS / 1000 for power_in_watt in mean_electric_power_in_watt]
     )
     for storage_name in StorageHeatBalance.STORAGES:
         StorageHeatBalance.assert_balanced(result_dict, storage_name)
@@ -506,9 +514,6 @@ def run_cluster_house(
         shutil.rmtree(my_simulation_parameters.result_directory)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_KPIS)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.WRITE_KPIS_TO_JSON)
-    my_simulation_parameters.post_processing_options.append(
-        PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION
-    )
 
     # this part is copied from hisim_main
     # Build Simulator
@@ -812,21 +817,24 @@ def run_cluster_house(
     my_sim.run_all_timesteps()
 
     # =========================================================================================================================================================
-    # Get yearly results from scenario preparation
-    yearly_results_path = os.path.join(
-        my_simulation_parameters.result_directory,
-        "result_data_for_scenario_evaluation",
-        f"yearly_{my_simulation_parameters.duration.days}_days.csv",
-    )
-    yearly_results = pd.read_csv(yearly_results_path, usecols=["variable", "value"])
+    # Collect aggregated run totals for every output and every KPI from all_kpis.json
+    run_totals = sim.Simulator.get_run_totals(my_sim.results_data_frame, my_sim.all_outputs)
+    run_entries: List[Tuple[str, Any]] = [
+        (f"{output.component_name}|{output.load_type.value}|{output.display_name}", run_totals.iloc[0, index])
+        for index, output in enumerate(my_sim.all_outputs)
+    ]
+    all_kpis_path = Path(my_simulation_parameters.result_directory) / "all_kpis.json"
+    kpi_collection = json.loads(all_kpis_path.read_text(encoding="utf-8"))
+    for kpi_entries in kpi_collection["BUI1"].values():
+        for kpi_name, kpi_entry in kpi_entries.items():
+            kpi_value = kpi_entry["value"]
+            run_entries.append((kpi_name, float("nan") if kpi_value is None else kpi_value))
 
     # append results to result dictionary
     if yearly_result_dict == {}:
-        yearly_result_dict.update(
-            {yearly_results["variable"][i]: [yearly_results["value"][i]] for i in range(len(yearly_results))}
-        )
+        yearly_result_dict.update({key: [value] for key, value in run_entries})
     else:
-        for i in range(len(yearly_results)):
-            yearly_result_dict[yearly_results["variable"][i]].append(yearly_results["value"][i])
+        for key, value in run_entries:
+            yearly_result_dict[key].append(value)
 
     return yearly_result_dict

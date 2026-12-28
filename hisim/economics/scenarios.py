@@ -624,7 +624,7 @@ def find_break_even(
 class CubeKpis:
     """The KPIs a scenario cube is exported with: net present cost, equivalent annual cost and year-1 monthly cost.
 
-    Each is written with its full min/best/max band. The CSV is for `scenario_evaluation` and spreadsheets; the full
+    Each is written with its full min/best/max band. The CSV is for spreadsheets and cross-run comparison; the full
     results are in ``scenario_cube.json``. A getter may return None (a perspective without a monthly cost), and that
     row is omitted.
     """
@@ -639,9 +639,8 @@ class CubeKpis:
 def export_cube_csv(cube: ScenarioCube, path: str, variant: str = "default") -> None:
     """Write ``scenario_cube.csv`` in long format, one row per variant, perspective, scenario and KPI.
 
-    Each row carries the KPI's min/best/max. This is the shape the `scenario_evaluation` cross-run aggregation
-    consumes, so a scenario sweep and separately simulated variants can be plotted together. The `variant` column lets
-    several cubes be concatenated.
+    Each row carries the KPI's min/best/max. This long-format table lets a scenario sweep and separately simulated
+    variants be compared or plotted together. The `variant` column lets several cubes be concatenated.
 
     Args:
         cube: The evaluated cube.

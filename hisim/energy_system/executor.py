@@ -159,7 +159,7 @@ class SimulationParametersReader:
 
         Raises:
             EnergySystemFormatError: ``EF-07`` if a date or an option cannot be interpreted, if
-                ``PLOT_SANKEY`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
+                ``PLOT_SANKEY`` or ``WRITE_KPIS_TO_JSON`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
                 (:meth:`SimulationParameters.validated_window`), if ``weather_year`` is not a year in
                 range, if ``part_load_above_seconds`` is not a step length, if a cache directory is not an absolute
                 path, if ``component_trace`` is not a valid :class:`ComponentTraceSettings` mapping, or if
@@ -170,7 +170,7 @@ class SimulationParametersReader:
             if isinstance(prepared.get(key), str):
                 prepared[key] = datetime.datetime.fromisoformat(prepared[key])
         prepared[cls.OPTIONS_KEY] = cls._options(prepared.get(cls.OPTIONS_KEY) or [], location)
-        cls.refuse_sankey_without_kpis(prepared[cls.OPTIONS_KEY], location)
+        cls.refuse_kpi_files_without_kpis(prepared[cls.OPTIONS_KEY], location)
         try:
             if prepared.get(cls.COMPONENT_TRACE_KEY) is not None:
                 prepared[cls.COMPONENT_TRACE_KEY] = ComponentTraceSettings.from_mapping(prepared[cls.COMPONENT_TRACE_KEY])
@@ -186,25 +186,29 @@ class SimulationParametersReader:
             ) from error
 
     @staticmethod
-    def refuse_sankey_without_kpis(options: List[PostProcessingOptions], location: str) -> None:
-        """Refuses ``PLOT_SANKEY`` without ``COMPUTE_KPIS``: the figure's values come from the run's KPIs.
+    def refuse_kpi_files_without_kpis(options: List[PostProcessingOptions], location: str) -> None:
+        """Refuses ``PLOT_SANKEY`` or ``WRITE_KPIS_TO_JSON`` without ``COMPUTE_KPIS``: both write the run's KPIs.
 
         ``PLOT_SANKEY`` draws the matplotlib Sankey figure, whose metrics (self-consumption, coefficients of
-        performance) are the KPIs of the run (the matplotlib Sankey spec, D14 and §4.3).
+        performance) are the KPIs of the run, and ``WRITE_KPIS_TO_JSON`` writes them to ``all_kpis.json``. Refused
+        here, the mistake costs no simulation: the post-processing would find it only after the run.
 
         Args:
             options: The decoded post-processing options.
             location: Path of the file, used in the message.
 
         Raises:
-            EnergySystemFormatError: ``EF-07`` if ``PLOT_SANKEY`` is set and ``COMPUTE_KPIS`` is not.
+            EnergySystemFormatError: ``EF-07`` if either option is set and ``COMPUTE_KPIS`` is not.
         """
-        if PostProcessingOptions.PLOT_SANKEY in options and PostProcessingOptions.COMPUTE_KPIS not in options:
-            raise EnergySystemFormatError(
-                EnergySystemErrorId.MALFORMED_BLOCK,
-                location,
-                "PLOT_SANKEY draws the Sankey figure from the run's KPIs, so it requires COMPUTE_KPIS; add COMPUTE_KPIS or drop PLOT_SANKEY.",
-            )
+        if PostProcessingOptions.COMPUTE_KPIS in options:
+            return
+        for option in (PostProcessingOptions.PLOT_SANKEY, PostProcessingOptions.WRITE_KPIS_TO_JSON):
+            if option in options:
+                raise EnergySystemFormatError(
+                    EnergySystemErrorId.MALFORMED_BLOCK,
+                    location,
+                    f"{option.name} writes the run's KPIs, so it requires COMPUTE_KPIS; add COMPUTE_KPIS or drop {option.name}.",
+                )
 
     @classmethod
     def _options(cls, written: Any, location: str) -> List[PostProcessingOptions]:
@@ -564,13 +568,12 @@ class EnergySystemExecutor:
         order decides the order of the global output list and therefore the column order of a result frame,
         so it is preserved exactly.
 
-        The file carries the metadata of the run: its ``name`` becomes the scenario name, which post-processing writes into
-        the pyam "scenario" column, its ``description`` the description of the run, and its ``setup_kind`` the simulator's.
+        The file carries the metadata of the run: its ``name`` becomes the run's scenario name,
+        its ``description`` the description of the run, and its ``setup_kind`` the simulator's.
 
         A grouped file describes more than one system, so its name alone does not identify the
-        run: the same file run twice with a different ``variants.<v>.selected`` would otherwise
-        produce two physically different runs under one scenario, which a scenario evaluation
-        would merge. The selection therefore joins the name — see :meth:`scenario_name_of`.
+        run: the same file run twice with a different ``variants.<v>.selected`` produces two
+        physically different runs. The selection therefore joins the name — see :meth:`scenario_name_of`.
 
         Args:
             model: The expanded energy system, for its name and description.
@@ -600,8 +603,7 @@ class EnergySystemExecutor:
         """Names the run: the file's own name, and the option every variant selected.
 
         A variant is a decision the file leaves open, so two runs of one grouped file can be
-        two different households. The name has to say which one ran, or a scenario evaluation
-        sums the heat pump and the gas boiler into one row. The selections are written the way
+        two different households. The name says which one ran. The selections are written the way
         a reader would name them — ``Household gas + solar [collector=large]``, and
         ``[a=x, b=y]`` when a file decides more than one thing — in the file's own order, so
         that re-running the same selection reproduces the same name exactly.

@@ -102,9 +102,8 @@ def _run_kpi_generator(
         "results": results,
         "mode": 1,
         "setup_function": "synthetic_self_sufficiency_test",
-        "module_filename": "test_self_sufficiency_kpis",
         "execution_time_in_s": 0.0,
-        **dict.fromkeys(("results_monthly", "results_hourly", "results_cumulative", "results_daily")),
+        **dict.fromkeys(("results_monthly", "results_cumulative")),
     }
     run_record = PostProcessingInput(
         outputs=outputs, components=tuple(components), run_parameters=RunParameters.from_simulation_parameters(sim_params), **run_facts

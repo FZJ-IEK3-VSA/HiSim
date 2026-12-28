@@ -109,8 +109,8 @@ class _StubMeter(cp.MeterComponent):
         return (MeteredExchange(lt.EnergyBalanceCarrier.ELECTRICITY, "FromGrid", "ToGrid"),)
 
 
-def test_weather_run_record_freezes_identity_kind_exemption_and_location() -> None:
-    """``Weather.run_record`` captures kind, exemption reason, and location as plain data."""
+def test_weather_run_record_freezes_identity_kind_and_exemption() -> None:
+    """``Weather.run_record`` captures kind and exemption reason as plain data."""
     params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
     weather = Weather(
         my_simulation_parameters=params,
@@ -123,13 +123,12 @@ def test_weather_run_record_freezes_identity_kind_exemption_and_location() -> No
     assert record.class_name == "Weather"
     assert record.class_path == "hisim.components.weather.Weather"
     assert record.component_kind is ComponentKind.DATA_SOURCE
-    assert record.weather_location == "Aachen"
     assert record.energy_ports_exempt_because == Weather.ENERGY_PORTS_EXEMPT_BECAUSE
     assert record.kpi_entries is None
     assert len(record.outputs) == len(weather.outputs)
     assert all(isinstance(out, ComponentOutputRecord) for out in record.outputs)
     with pytest.raises(FrozenInstanceError):
-        record.weather_location = "Other"  # type: ignore[misc]
+        record.component_name = "Other"  # type: ignore[misc]
 
 
 def test_example_component_and_meter_run_records() -> None:
@@ -143,7 +142,6 @@ def test_example_component_and_meter_run_records() -> None:
 
     assert example_record.class_name == "ExampleComponent"
     assert example_record.component_kind is ComponentKind.PHYSICS
-    assert example_record.weather_location is None
     assert meter_record.component_kind is ComponentKind.METER
     assert meter_record.metered_exchanges == (
         MeteredExchange(lt.EnergyBalanceCarrier.ELECTRICITY, "FromGrid", "ToGrid"),

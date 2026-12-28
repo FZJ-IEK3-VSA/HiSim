@@ -519,8 +519,9 @@ class SankeyDiagram:
 
         The devices are the components a link of :attr:`MOBILITY_CARRIERS` touches, so a diesel car counts by its
         driving energy, and a generator that burns diesel does not count. The house's other electricity flows (grid,
-        PV, heat pump, stationary battery) are left out; a PV system that feeds a car battery directly shows with that
-        one link.
+        PV, heat pump, stationary battery) are left out. A partner that is no mobility device shows with its one link to
+        the car battery and not with its own balance: a PV system that feeds the battery directly, or the building
+        that a battery in the heated zone warms with its charging losses.
 
         Args:
             links: Every edge of the run, in view order.

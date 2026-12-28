@@ -35,11 +35,11 @@ class RemovedPostProcessingOptions:
             "nothing reads the file it wrote. Every run writes realized.energy_system.yaml; delete the option"
         ),
         "WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER": (
-            "the building-sizer program that read its file is gone. Delete the option, and use WRITE_KPIS_TO_JSON for the KPIs of the run"
+            "the building-sizer program that read its file is gone. Delete the option, and use COMPUTE_KPIS with WRITE_KPIS_TO_JSON for the KPIs of the run"
         ),
         "PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION": (
             "the scenario-evaluation reader is gone and nothing reads its CSVs. Delete the option, "
-            "and use WRITE_KPIS_TO_JSON or EXPORT_TO_CSV for the results of the run"
+            "and use COMPUTE_KPIS with WRITE_KPIS_TO_JSON, or EXPORT_TO_CSV, for the results of the run"
         ),
     }
 
@@ -85,9 +85,10 @@ class PostProcessingOptions(IntEnum):
     # beside cost_audit.csv; the only lifecycle cost file that needs matplotlib without the report.
     # Implies COMPUTE_LIFECYCLE_COSTS.
     LIFECYCLE_COST_AUDIT_HEATMAP = 31
-    # Writes the publication-quality Matplotlib system overview diagnostic chart pack into
-    # overview_charts/ (roadmap/plausibility_audit_spec.md Section 2). Each figure renders only
-    # when its required sensors/components are present in the simulation results.
+    # Writes the system overview charts into overview_charts/: every chart registered in
+    # hisim/postprocessing/overview_charts/runner.py, and after them the chart of the lifecycle costs, which
+    # needs one of the options that calculate them (requests_lifecycle_costs). A chart whose data the run
+    # lacks is left out and the log says why.
     PLOT_SYSTEM_OVERVIEW = 32
 
     @staticmethod

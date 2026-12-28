@@ -53,19 +53,28 @@ class Rig:
         """An output in W of a stand-in, with or without an energy port."""
         return cp.ComponentOutput(component, field, lt.LoadTypes.HEATING, lt.Units.WATT, energy_port=port, component_id=ComponentID(component))
 
+    #: The port of a room-air device's output and the port of the input that receives it, by the tag of the output.
+    ROOM_AIR_PORTS: ClassVar[Dict[lt.InandOutputType, Tuple[EnergyPort, EnergyPort]]] = {
+        lt.InandOutputType.HEATING_OF_ROOM_AIR: (EnergyPort(lt.EnergyRole.PRODUCTION, SPACE_HEATING), EnergyPort(lt.EnergyRole.CONSUMPTION, SPACE_HEATING)),
+        lt.InandOutputType.COOLING_OF_ROOM_AIR: (
+            EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.COOLING),
+            EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING),
+        ),
+    }
+
     @classmethod
-    def split_unit(cls, reader: Optional[str] = None) -> BuiltSystem:
-        """A device that cools the room air beside a boiler that heats water, and a building that reads the cooling, if named."""
-        cooling = cls.output("Unit", "Cooling", EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.COOLING))
-        cooling.postprocessing_flag = [lt.InandOutputType.COOLING_OF_ROOM_AIR]
+    def split_unit(cls, tag: lt.InandOutputType, reader: Optional[str] = None, *, sends_port: bool = True, receives_port: bool = True) -> BuiltSystem:
+        """A device whose tagged output warms or cools the room air beside a boiler that heats water, and a reader of that output, if named."""
+        given, taken = cls.ROOM_AIR_PORTS[tag]
+        flow = cls.output("Unit", "Flow", given if sends_port else None)
+        flow.postprocessing_flag = [tag]
         boiler = cls.output("Boiler", "Heat", EnergyPort(lt.EnergyRole.PRODUCTION, SPACE_HEATING))
-        components: List[Any] = [*LoopRig.stand_ins([cooling], {}, {}), *LoopRig.stand_ins([boiler], {}, {})]
+        components: List[Any] = [*LoopRig.stand_ins([flow], {}, {}), *LoopRig.stand_ins([boiler], {}, {})]
         if reader is not None:
-            taken = EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.COOLING)
             components.append(
                 SimpleNamespace(
                     component_name=reader,
-                    inputs=[LoopRig.wired("Cooling", "Unit", "Cooling", taken)],
+                    inputs=[LoopRig.wired("Flow", "Unit", "Flow", taken if receives_port else None)],
                     outputs=[cls.output(reader, "Loss", EnergyPort(lt.EnergyRole.LOSS, ROOM_HEAT))],
                     port_sets=tuple,
                 )
@@ -338,12 +347,31 @@ class TestRoomHeatNeedsReceiver:
         assert not RoomHeatNeedsReceiver().check(Rig.occupancy("Building"))
         assert len(RoomHeatNeedsReceiver().check(Rig.occupancy("Controller"))) == 2
 
-    def test_a_device_that_cools_the_room_air_needs_a_building_too(self) -> None:
-        """Catches a unit that nobody wired to a building and cools nothing, and a boiler refused for the same."""
-        faults = RoomHeatNeedsReceiver().check(Rig.split_unit())
-        assert codes_and_places(faults) == [("EP-06", "Unit", "Cooling")]
-        assert "Unit.Cooling declares CONSUMPTION of COOLING and no component reads it" in faults[0].message
-        assert not RoomHeatNeedsReceiver().check(Rig.split_unit("Building"))
+    @pytest.mark.parametrize(
+        ("tag", "declared"),
+        [
+            (lt.InandOutputType.HEATING_OF_ROOM_AIR, "PRODUCTION of SPACE_HEATING_HEAT"),
+            (lt.InandOutputType.COOLING_OF_ROOM_AIR, "CONSUMPTION of COOLING"),
+        ],
+    )
+    def test_a_device_that_warms_or_cools_the_room_air_needs_a_building_too(self, tag: lt.InandOutputType, declared: str) -> None:
+        """Catches a unit that nobody wired to a building, and a boiler refused for the same.
+
+        A reader whose input has no port does not take the heat up, so it is no receiver in either direction.
+        """
+        for system in (Rig.split_unit(tag), Rig.split_unit(tag, "Building", receives_port=False)):
+            faults = RoomHeatNeedsReceiver().check(system)
+            assert codes_and_places(faults) == [("EP-06", "Unit", "Flow")]
+            assert f"Unit.Flow declares {declared} and no building reads it" in faults[0].message
+        assert not RoomHeatNeedsReceiver().check(Rig.split_unit(tag, "Building"))
+
+    @pytest.mark.parametrize("tag", list(Rig.ROOM_AIR_PORTS))
+    @pytest.mark.parametrize("reader", [None, "Building"])
+    def test_an_output_for_the_room_air_without_a_port_is_refused(self, tag: lt.InandOutputType, reader: Optional[str]) -> None:
+        """Catches a tagged output that books nothing: skipped by the rule, its heat would be missing from the balance."""
+        faults = RoomHeatNeedsReceiver().check(Rig.split_unit(tag, reader, sends_port=False))
+        assert codes_and_places(faults) == [("EP-06", "Unit", "Flow")]
+        assert "heat for the room air needs an energy port: Unit.Flow" in faults[0].message
 
     @pytest.mark.parametrize(
         ("tags", "conditions"),
@@ -402,9 +430,8 @@ class TestRoomHeatNeedsReceiver:
             (EnergyPort(lt.EnergyRole.PRODUCTION, ROOM_HEAT, environment=lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS), False),
             (EnergyPort(lt.EnergyRole.LOSS, ROOM_HEAT), False),
             (EnergyPort(lt.EnergyRole.PRODUCTION, SPACE_HEATING), False),
-            (None, False),
         ],
     )
-    def test_which_ports_release_room_heat(self, port: Optional[EnergyPort], releases: bool) -> None:
-        """Catches the rule applied to a building's room-heat loss, to space heating, or to an output without a port."""
-        assert RoomHeatNeedsReceiver.releases_room_heat(port) is releases
+    def test_which_ports_release_room_heat(self, port: EnergyPort, releases: bool) -> None:
+        """Catches the rule applied to a building's room-heat loss or to space heating."""
+        assert port.releases_into_the_heated_zone() is releases

@@ -68,7 +68,7 @@ from hisim.renovisor.translate import Targets, Translator
 from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 from hisim.simulationparameters import SimulationParameters
-from tests.renovisor.test_economics_only_costs import acting_on
+from tests.renovisor.test_economics_only_costs import acting_on, heat_pump_twin
 
 # No module-level mark: every class carries ``base`` itself, except the one test that translates
 # the whole catalogue, which is ``extendedbase`` (a test carries exactly one of the shard marks,
@@ -129,8 +129,10 @@ def _built(document: Dict[str, Any], building_config: Optional[Dict[str, Any]] =
     request, whitelist = Request.parse(document), acting_on()
     applied = apply(request, request.measures, whitelist)
     config = building_config if building_config is not None else _building(facade_area_in_m2=173.0)
+    has_heat_pump = House.from_dict(dict(request.house_document)).heating.type_of_system in HeatGenerator.heat_pumps()
     return EconomicContextBuilder(
-        request, applied, config, heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS, whitelist=whitelist
+        request, applied, config, heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS, whitelist=whitelist,
+        baseline_twin=heat_pump_twin() if has_heat_pump else None,
     ).build()
 
 
@@ -1075,6 +1077,7 @@ class TestTheTechnicalAttributes:
             applied,
             _building(),
             generator_component="MoreAdvancedHeatPumpHPLib",
+            baseline_twin=heat_pump_twin(),
             heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS,
         ).build().context.technical_attributes_by_subject
         leaves = EconomicContextBuilder.stated_leaves(document, Whitelist.load())
@@ -1237,9 +1240,7 @@ class TestTheTables:
 
         built = _built(_mockup(), _building())
         register = built.context.existing_assets
-        boiler = next(
-            asset for asset in register.assets if asset.asset_class is ComponentType.GAS_HEATER
-        )
+        boiler = next(asset for asset in register.assets if asset.asset_class is ComponentType.GAS_HEATER)
         config = BuildingConfig.for_tabula_code(
             name="Building",
             building_code=MOCKUP_BUILDING_CODE,
@@ -1253,7 +1254,6 @@ class TestTheTables:
         assert boiler.size > 1.0, "a whole house is not heated by one kilowatt"
         assert boiler.size_unit is Units.KILOWATT
         paths = {path: (value, note) for path, value, note in built.approximations}
-        assert "house.heating.nominal_power_in_kw" in paths
         assert paths["house.heating.nominal_power_in_kw"][0] == pytest.approx(expected_in_kw)
         assert "design heat load" in paths["house.heating.nominal_power_in_kw"][1]
 

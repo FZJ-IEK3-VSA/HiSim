@@ -13,7 +13,7 @@ from __future__ import annotations
 import csv
 import json
 import os
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.economics import views
@@ -37,6 +37,31 @@ class ExportFileNames:
     #: The ledger file. The same name as `serialization.SerializationFileNames.PROVENANCE_FILE_NAME`,
     #: which reads it back; it is written by an ordinary run and by the staged evaluator alike.
     PROVENANCE_FILE_NAME = "cost_provenance.json"
+
+
+class CashFlowTimelineColumns:
+    """The columns of `cash_flow_timeline.csv`, which `serialization.read_cash_flow_timelines` requires."""
+
+    #: In file order. New columns come last, so anything reading the file positionally is unaffected.
+    ALL: ClassVar[Tuple[str, ...]] = (
+        "perspective",
+        "entry_id",
+        "year",
+        "category",
+        "subject",
+        "payer",
+        "subsidy_scheme_id",
+        "nominal_min",
+        "nominal_best_estimate",
+        "nominal_max",
+        "discounted_min",
+        "discounted_best_estimate",
+        "discounted_max",
+        "provenance_ids",
+        "subject_kind",
+        # The share of the amount the levelized cost of heat counts; empty when it is unknown.
+        "heat_cost_share",
+    )
 
 
 def write_lifecycle_costs_json(matrix: EvaluationMatrix, result_directory: str) -> str:
@@ -143,28 +168,7 @@ def write_cash_flow_timeline(matrix: EvaluationMatrix, result_directory: str) ->
     path = os.path.join(result_directory, ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME)
     with open(path, "w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file, delimiter=";")
-        writer.writerow(
-            [
-                "perspective",
-                "entry_id",
-                "year",
-                "category",
-                "subject",
-                "payer",
-                "subsidy_scheme_id",
-                "nominal_min",
-                "nominal_best_estimate",
-                "nominal_max",
-                "discounted_min",
-                "discounted_best_estimate",
-                "discounted_max",
-                "provenance_ids",
-                # New columns come last, so anything reading this file positionally is unaffected.
-                "subject_kind",
-                # The share of the amount the levelized cost of heat counts; empty when it is unknown.
-                "heat_cost_share",
-            ]
-        )
+        writer.writerow(CashFlowTimelineColumns.ALL)
         for perspective, result in matrix.results.items():
             interest = result.parameters.interest_rate
             for entry_id, entry in enumerate(result.timeline.entries):

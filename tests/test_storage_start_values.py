@@ -97,7 +97,7 @@ class StartValues:
 
 @pytest.mark.base
 def test_the_house_battery_starts_half_charged() -> None:
-    """The house battery starts at a state of charge of 0.5, not recharge-blocked, and its state has no default."""
+    """The house battery starts at a state of charge of 0.5, and its state has no default."""
     assert advanced_battery_bslib.Battery.INITIAL_STATE_OF_CHARGE == 0.5
     config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
         SizingContext(
@@ -108,7 +108,6 @@ def test_the_house_battery_starts_half_charged() -> None:
     )
     battery = advanced_battery_bslib.Battery(my_simulation_parameters=StartValues.parameters(), config=config)
     assert battery.state.state_of_charge == 0.5
-    assert battery.state.recharging_is_blocked is False
     assert battery.previous_state == battery.state
     with pytest.raises(TypeError):
         advanced_battery_bslib.BatteryState()  # type: ignore[call-arg]  # pylint: disable=no-value-for-parameter

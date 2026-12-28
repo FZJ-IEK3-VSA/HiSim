@@ -14,7 +14,7 @@ therefore makes every entry miss once; an edit to the sources or the workspace d
 import dataclasses
 import json
 import os
-from typing import Any, ClassVar, Iterator, Sequence, Tuple, Union, cast
+from typing import Any, ClassVar, Iterator, Sequence, Tuple, Union
 
 from hisim import log
 from hisim.caching.keys import CacheKey
@@ -36,6 +36,9 @@ class LpgProfileStore:
 
         store = LpgProfileStore(LocalPylpgSource(base_calculation_index=1))
         [chr01] = store.results_of([calcspec_of_chr01], cache_directory)
+
+    That computes the household and saves nothing: the disk cache saves what it is given
+    (:meth:`hisim.preparation.disk_cache.PreparedDiskCache.resolve`).
     """
 
     #: Where below a cache directory the count of newly computed profiles is kept.
@@ -125,14 +128,19 @@ class LpgProfileStore:
 
         Yields:
             Union[LpgHouseholdResult, FailedRequest]: per request, in the order given, its profile or its failure.
+
+        Raises:
+            ValueError: if the requests hold both.
         """
-        if all(isinstance(request, LpgCalcSpec) for request in requests):
-            store = cls(cls.source_for(simulation_parameters))
-            yield from store.results_of(cast(Sequence[LpgCalcSpec], requests), simulation_parameters.cache_locations().write_directory())
-            return
-        for request in requests:
-            assert isinstance(request, ShippedProfileRequest), "households to compute and shipped profiles come in calls of their own"
+        calcspecs = [request for request in requests if isinstance(request, LpgCalcSpec)]
+        shipped = [request for request in requests if isinstance(request, ShippedProfileRequest)]
+        if calcspecs and shipped:
+            raise ValueError("Households to compute and shipped profiles come in calls of their own.")
+        for request in shipped:
             yield LpgResultReader.household_result(request.result_files)
+        if calcspecs:
+            store = cls(cls.source_for(simulation_parameters))
+            yield from store.results_of(calcspecs, simulation_parameters.cache_locations().write_directory())
 
     @staticmethod
     def source_for(simulation_parameters: Any) -> LpgSource:

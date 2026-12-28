@@ -137,8 +137,9 @@ class ImportsReader:
     def check_placeholders(cls, document: Mapping[str, Any], origin: str, allowed: Callable[[ValuePlaceholder], bool]) -> None:
         """Refuse every ``$param`` and ``$derived`` of a document that is malformed, unknown or in the wrong place.
 
-        Both kinds of file call this once on the whole document, so no block can hold a placeholder that the expansion
-        would leave in a configuration. For example, an energy-system file with ``{$derived: instance_index}`` in the
+        Both kinds of file call this once on the whole document, so no block can hold one of these that the expansion
+        would leave in a configuration. ``$port``, the placeholder for wires, is read with an entry's ``inputs`` and not
+        looked for here. For example, an energy-system file with ``{$derived: instance_index}`` in the
         ``config`` of a component is refused at ``components.<name>.config.<field>``.
 
         Args:

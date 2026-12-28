@@ -24,7 +24,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
@@ -80,9 +80,7 @@ def _asset(**fields) -> ExistingAsset:
 
 def _gas_inputs() -> EvaluationInputs:
     """The report fixture with a gas bill of 12 MWh, so a carrier with a CO2 price exposure is billed."""
-    inputs = make_inputs()
-    inputs.billing.append(BillingDeterminants(carrier=EnergyCarrier.NATURAL_GAS, energy_bought_in_kwh=12000.0))
-    return inputs
+    return make_inputs(gas_in_kwh=12000.0)
 
 
 def _resolve(database: CostDatabase, facts: ComponentCostFacts, context=InstallationContext.GREENFIELD, register=None, parameters=PARAMETERS):

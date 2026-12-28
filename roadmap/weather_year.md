@@ -39,7 +39,7 @@ Nothing reads the data year. Sun position (`produce_weather_series`: pvlib `get_
      weather of HiSim, so the same profiles serve every weather year.
    - Unset keys and records stay byte-identical.
 6. **Economics (PR D):**
-   - `EvaluationInputs.weather_year: Optional[int]` is serialized in economic_inputs.json (read with `.get`), filled with the weather's effective year: W if set; otherwise the file's single declared year; otherwise None.
+   - `EvaluationInputs.weather_year: Optional[int]` is serialized in economic_inputs.json (the key is required, null when the year is not known), filled with the weather's effective year: W if set; otherwise the file's single declared year; otherwise None.
    - The staged document echoes it, `null` when the stages do not know it. (Until 2026-12-28 this said: else `simulation_year`. That
      published a calendar year as a weather year.)
    - The staged "same year across stages" check also covers weather_year. Stages that all have no known year pass; a known year beside

@@ -26,7 +26,7 @@ from hisim.economics.facts import ExistingAsset, InstallationYearOrigin
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.serialization import subsidy_context_from_json, subsidy_context_to_json
+from hisim.economics.serialization import InputCodecs
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.subsidies import (
     ApplicantProfile,
@@ -319,8 +319,7 @@ class TestStatedOrigins:
     def test_the_statements_survive_economic_inputs_json(self):
         """A staged plan re-priced from the stored file keeps the origins."""
         context = SubsidyContext(stated_origins={"applicant.actor": REQUEST})
-        assert subsidy_context_from_json(subsidy_context_to_json(context)).stated_origins == {"applicant.actor": REQUEST}
-        assert subsidy_context_from_json({}).stated_origins == {}
+        assert InputCodecs.SUBSIDY_CONTEXT.from_json(InputCodecs.SUBSIDY_CONTEXT.as_json(context)).stated_origins == {"applicant.actor": REQUEST}
 
     def test_the_bridge_states_the_technical_attributes_it_merges(self):
         """The context's statement reaches the facts of every subject whose attributes it merged."""

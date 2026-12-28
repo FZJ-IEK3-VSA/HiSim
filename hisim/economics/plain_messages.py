@@ -20,6 +20,7 @@ class PlainMessages:
         "finite_number": "is not a finite number.",
         "string_type": "is not a string.",
         "list_type": "is not a list.",
+        "tuple_type": "is not a list.",
         "model_type": "is not an object.",
         "dict_type": "is not an object.",
         "greater_than": "is not above {gt}.",

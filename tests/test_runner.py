@@ -137,6 +137,14 @@ def test_load_config_unknown_option_raises(tmp_path: Path) -> None:
         load_config(_write_config(tmp_path, data))
 
 
+def test_load_config_removed_option_raises_with_its_advice(tmp_path: Path) -> None:
+    """Catches a removed option answered with the list of all options instead of what to use in its place."""
+    data = _minimal_config_dict()
+    data["parameter_sets"][0]["post_processing_options"] = ["PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION"]
+    with pytest.raises(ValueError, match="'PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION' was removed: .* use COMPUTE_KPIS with WRITE_KPIS_TO_JSON"):
+        load_config(_write_config(tmp_path, data))
+
+
 def test_load_config_real_file_setups_and_params() -> None:
     """The shipped config declares uniquely-named setups and 7 parameter sets; the week sets plot the Sankey.
 

@@ -283,6 +283,10 @@ def test_the_producer_answers_calcspecs_in_one_batch_and_shipped_profiles_withou
     assert PreparedDiskCache.resolve(lpg_step, [shipped], parameters) == [profile_of_seed(7)]
     assert batches == [[5, 9]], "no calcspec, no store"
 
+    with pytest.raises(ValueError, match="calls of their own"):
+        list(LpgProfileStore.produce_household_results([chr01_calcspec(5), shipped], parameters))
+    assert not list(LpgProfileStore.produce_household_results([], None)), "nothing asked, nothing looked up"
+
 
 @pytest.mark.base
 def test_a_household_that_fails_is_answered_and_the_others_are_computed_and_kept(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

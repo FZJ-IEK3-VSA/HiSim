@@ -10,10 +10,9 @@
 #    SimRepository and the Car finds its own by car_name, so the `usage` need has no input to lower to;
 #  - the household name and the charging station set are the OCCUPANCY's (the LPG travel route set "for 10km
 #    Commuting Distance", the charging station "at Home with 11 kW"): the request's commuting distance and charging
-#    power choose them on the site's Occupancy, so they are no parameters here, and the twin's values stand below;
-#  - CarConfig.source_weight and the L1's source_weight are "what a charging station and a car battery bind to, so
-#    several cars in one system must not share it" (generic_car.py:122-124); each takes the position of its instance,
-#    {$derived: instance_index} (spec §2.3).
+#    power choose them on the site's Occupancy, so they are no parameters here, and the twin's values stand below.
+# The format does carry the weight of a car: source_weight of the car, its battery and its charge controller is the
+# position of the instance in its import, {$derived: instance_index} (spec §2.3).
 
 schema_version: 4
 kind: assembly

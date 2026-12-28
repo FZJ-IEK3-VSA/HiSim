@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, 
 from hisim.config.sizing import AutoSize
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import EntryConfigurator
+from hisim.energy_system.document import RawDocument
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemRecordError
 from hisim.energy_system.metadata import RunMetadata
 from hisim.energy_system.model import AnySizingSource, ComponentEntry, EnergySystemFile, Group, SourceReference
@@ -340,35 +341,15 @@ def assert_no_sentinels(record: EnergySystemFile) -> None:
             configuration block.
     """
     for name, entry in record.all_components().items():
-        for path in _sentinel_paths(entry.config, ()):
+        for path, value in RawDocument.nested(entry.config):
+            if not (isinstance(value, str) and value == AutoSize.WIRE_SPELLING):
+                continue
             raise EnergySystemRecordError(
                 EnergySystemErrorId.RECORD_NOT_CONCRETE,
                 f"components.{name}.config.{'.'.join(path)}",
                 f"the generated file for '{name}' still says '{AutoSize.WIRE_SPELLING}', so "
                 "re-running it would size that field again instead of reproducing this run.",
             )
-
-
-def _sentinel_paths(value: Any, prefix: Tuple[str, ...]) -> List[Tuple[str, ...]]:
-    """Collects the paths at which a value tree still carries the ``AUTO`` wire spelling.
-
-    Args:
-        value: A value of a record's configuration block.
-        prefix: The key path leading to it.
-
-    Returns:
-        One path per occurrence, empty when the tree is concrete.
-    """
-    if isinstance(value, str):
-        return [prefix] if value == AutoSize.WIRE_SPELLING else []
-    found: List[Tuple[str, ...]] = []
-    if isinstance(value, Mapping):
-        for key, item in value.items():
-            found.extend(_sentinel_paths(item, prefix + (str(key),)))
-    elif isinstance(value, (list, tuple)):
-        for index, item in enumerate(value):
-            found.extend(_sentinel_paths(item, prefix + (str(index),)))
-    return found
 
 
 def realize(

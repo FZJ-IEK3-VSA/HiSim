@@ -159,11 +159,13 @@ def test_a_plot_of_one_output_is_compared_with_its_column(tmp_path: Path) -> Non
 
 
 @pytest.mark.base
-def test_an_overview_gets_the_columns_of_the_whole_system(run_dir: Path) -> None:
-    """Catches an output chosen because its name merely contains that of another one."""
-    sidecar = GroundTruth(RunData.load(run_dir)).sidecar("overview_01_carpets.png")
+def test_an_overview_gets_the_columns_of_the_whole_system(tmp_path: Path) -> None:
+    """Catches an output chosen because its name merely contains that of another one, and a calendar without its warm water."""
+    house = CleanHouse.build()
+    house.results["Household - WaterConsumption [WarmWater - L]"] = 0.5
+    sidecar = GroundTruth(RunData.load(house.write(tmp_path / "house"))).sidecar("overview_05_calendar_heatmaps.png")
     assert {name.split(" [")[0] for name in sidecar["result_columns"]} == {
-        "Building - TemperatureIndoorAir", f"{House.METER} - ElectricityFromGridInWatt", f"{House.METER} - ElectricityToGridInWatt",
+        "Building - TemperatureIndoorAir", "Household - WaterConsumption", f"{House.METER} - ElectricityFromGridInWatt", f"{House.METER} - ElectricityToGridInWatt",
     }
 
 

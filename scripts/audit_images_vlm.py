@@ -37,6 +37,7 @@ from hisim.components.advanced_battery_bslib import Battery  # noqa: E402
 from hisim.components.building import Building  # noqa: E402
 from hisim.components.electricity_meter import ElectricityMeter  # noqa: E402
 from hisim.components.heat_distribution_system import HeatDistribution  # noqa: E402
+from hisim.components.lpg_household import LpgHousehold  # noqa: E402
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib  # noqa: E402
 from hisim.components.simple_water_storage import SimpleDHWStorage  # noqa: E402
 from hisim.components.weather import Weather  # noqa: E402
@@ -270,7 +271,7 @@ class GroundTruth:
         MoreAdvancedHeatPumpHPLib.COP, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerTotal,
         HeatDistribution.EffectiveSupplyTemperatureInCelsius, HeatDistribution.WaterTemperatureOutput,
         SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius, Battery.StateOfCharge,
-        ElectricityMeter.ElectricityFromGridInWatt, ElectricityMeter.ElectricityToGridInWatt,
+        ElectricityMeter.ElectricityFromGridInWatt, ElectricityMeter.ElectricityToGridInWatt, LpgHousehold.WaterConsumption,
     )
     #: Digits of a number in a sidecar: more than a chart prints, and few enough to keep the request small.
     SIGNIFICANT_DIGITS: ClassVar[int] = 6

@@ -26,6 +26,8 @@ The package's modules:
   (:class:`~.defrost.AirSourceDefrost`), the ice state the heat pump saves between steps
   (:class:`~.defrost.DefrostState`) and what one step of defrosting adds to its ports
   (:class:`~.defrost.DefrostContribution`, :func:`~.defrost.operation_with_defrost`).
+- ``defrost_sizing.py`` -- the rated power of a machine that is not given one, the heating load and a margin for
+  defrosting (:class:`~.defrost_sizing.DefrostSizing`).
 - ``controller_space_heating.py``, ``controller_dhw.py`` -- the two L1 controllers.
 
 The modules import each other in one direction only: ``backup_rod`` <- ``heat_pump_operation`` <- ``defrost``,

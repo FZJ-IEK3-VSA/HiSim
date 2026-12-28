@@ -422,7 +422,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   `approximated` since the machine is rated at the design temperature, not at -10 °C; the SCOPs
   calibrate the Carnot-efficiency COP law;
   `storage_volume_in_liter` pins the buffer; `electric_backup_heater: false` removes the heat pump's rod.
-  An output below the heating load runs and its line says so, the building's and a plan's. What a generator of
+  An output below the heating load runs and its line says so, the building's and a plan's; so does a heat pump's that
+  covers the load but not the margin for defrosting HiSim's own sizing adds. What a generator of
   the stated kind does not take is listed with a condition in `not_implemented_yet.yaml`, and a plan does not
   write it to the house. A rating stated as null is `defaulted` with the value the run uses (the size the
   generator's sizing law gives, the output a rating beside it pinned, the SCOP of the pooled law, or `none` where

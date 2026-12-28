@@ -764,8 +764,9 @@ class TestTheRodIgnoresTheEnergyManagersRaise:
 class TestTheRodsSize:
     """The sizing law of ``heating_rod_rated_electrical_power_in_watt``."""
 
-    #: The building's heating load in W and the rod's rated power the law gives, in W.
-    ROWS: ClassVar[List[Tuple[float, float]]] = [(16000.0, 9000.0), (9000.0, 9000.0), (6000.0, 6000.0)]
+    #: The building's heating load in W and the rod's rated power the law gives, in W. The last machine is smaller than
+    #: 9 kW: the load times the defrost margin of -7 °C outside and 52 °C water, 1.067255.
+    ROWS: ClassVar[List[Tuple[float, float]]] = [(16000.0, 9000.0), (9000.0, 9000.0), (6000.0, 6403.53)]
 
     @pytest.mark.parametrize(("heating_load_in_watt", "rated_electrical_power_in_watt"), ROWS)
     def test_nine_kilowatts_at_most_the_machines_thermal_power(
@@ -775,7 +776,7 @@ class TestTheRodsSize:
         config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
             SizingContext(heating_load_in_watt=heating_load_in_watt, heating_reference_temperature_in_celsius=-7.0)
         )
-        assert config.heating_rod_rated_electrical_power_in_watt == rated_electrical_power_in_watt
+        assert config.heating_rod_rated_electrical_power_in_watt == pytest.approx(rated_electrical_power_in_watt, abs=0.01)
 
     def test_a_stated_rod_is_kept(self) -> None:
         """A preset or request that states the rod keeps it: 3 kW stays 3 kW beside a 16 kW machine."""

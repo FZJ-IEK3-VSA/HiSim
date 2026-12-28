@@ -54,17 +54,18 @@ PRICED_PARAMETERS = {
     ],
 }
 
-#: Independently recorded annual delivered heat of the mockup's gas reference and heat-pump package
-#: runs (the one-week run annualized by its simulated period fraction), in kWh by carrier. Pinned so
-#: the LCOH regression does not take its denominator from the same ``economic_inputs.json`` it checks.
+#: Annual delivered heat of the mockup's gas reference and heat-pump package runs (the one-week run annualized by
+#: its simulated period fraction), in kWh by carrier, recorded from an earlier run of the same model. A change of the
+#: physics moves it and it is recorded anew, so it says nothing about the physics; it catches a change of the cost
+#: chain that drops or double-counts heat in the ``economic_inputs.json`` the LCOH regression divides by.
 DELIVERED_HEAT_ORACLE_IN_KWH = {
     "reference": {
         "SPACE_HEATING_HEAT": 58669.24957646256,
         "DOMESTIC_HOT_WATER_HEAT": 3279.237866667232,
     },
     "plan": {
-        "SPACE_HEATING_HEAT": 38632.71318354724,
-        "DOMESTIC_HOT_WATER_HEAT": 3258.0176342880945,
+        "SPACE_HEATING_HEAT": 38545.5330494049,
+        "DOMESTIC_HOT_WATER_HEAT": 3262.2863506890385,
     },
 }
 

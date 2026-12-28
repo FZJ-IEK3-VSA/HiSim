@@ -904,6 +904,35 @@ def _weather(state: _TranslationState) -> None:
     state.report.used(site.path, station_target, value=site.value, note=site.note)
 
 
+def _written_design_temperature_in_celsius(state: _TranslationState) -> float:
+    """Return the design temperature the weather stage wrote onto the twin's weather, in °C.
+
+    Raises:
+        TranslateError: When the twin's weather states none.
+    """
+    temperature_in_celsius = _design_temperature_of(state.editor.entry(state.writer.names.weather))
+    if temperature_in_celsius is None:
+        raise TranslateError(
+            "the translated weather states no heating_reference_temperature_in_celsius",
+            "the weather stage writes the country's design temperature before the house's heating load is computed",
+        )
+    return temperature_in_celsius
+
+
+def _written_design_condition(state: _TranslationState) -> HouseDesignCondition:
+    """Return the house's design condition, which :meth:`Translator._run_stages` computes after the weather stage.
+
+    Raises:
+        TranslateError: When it is not computed yet.
+    """
+    if state.design_condition is None:
+        raise TranslateError(
+            "the emitters or the generator were rated before the house's heating load was computed",
+            "Translator._run_stages computes the design condition right after the weather stage",
+        )
+    return state.design_condition
+
+
 def _design_condition(state: _TranslationState) -> HouseDesignCondition:
     """Return the heating load and the room set temperature of the house the stages have written so far.
 
@@ -917,15 +946,9 @@ def _design_condition(state: _TranslationState) -> HouseDesignCondition:
             stage always writes.
     """
     names = state.writer.names
-    temperature = _design_temperature_of(state.editor.entry(names.weather))
-    if temperature is None:
-        raise TranslateError(
-            "the translated weather states no heating_reference_temperature_in_celsius",
-            "the weather stage writes the country's design temperature before the house's heating load is computed",
-        )
     return HouseDesignCondition.of(
         _config_with_constructor_args_of(state.editor.entry(names.building)),
-        temperature,
+        _written_design_temperature_in_celsius(state),
         room_set_temperature_in_celsius=float(RoomSetPoint.HEATING.of_twin(state.editor, names)[0]),
     )
 
@@ -1146,12 +1169,7 @@ def _emitter_rating(state: _TranslationState, emitter_type: lt.HeatDistributionS
         TranslateError: When the stages have not computed the house's design condition, which
             :meth:`Translator._run_stages` does before this stage runs.
     """
-    condition = state.design_condition
-    if condition is None:
-        raise TranslateError(
-            "the emitters were rated before the house's heating load was computed",
-            "Translator._run_stages computes the design condition right after the weather stage",
-        )
+    condition = _written_design_condition(state)
     base_case = state.base_case
     origin = EmitterRating.origin(
         own_base_case=base_case is None,
@@ -1328,7 +1346,7 @@ def _write_rating(state: _TranslationState, option: str, value: Any, line: Ratin
             note="the stated rated output pins the field HiSim would otherwise size",
             provenance=write_provenance.heating_rating(state.stated, option, planned),
         )
-        return target, _join(line.note, _short_of_load(state, float(value)))
+        return target, _join(line.note, _written_design_condition(state).shortfall_note(float(value), defrost_margin=1.0))
     if option in GeneratorRatings.SCOPS:
         target = state.writer.write_or_fail(
             _scop_role(option), value, option=option, note="calibrates the pooled COP law to the stated SCOP",
@@ -1392,30 +1410,17 @@ def _heat_pump_output(state: _TranslationState, option: str, value_in_watt: floa
             state.stated, option, tuple(GeneratorRatings.HEAT_PUMP_OUTPUTS), state.planned_options("heating_system"), rating_flow_in_celsius, len(stated)
         ),
     )
-    design_temperature = _design_temperature_of(state.editor.entry(state.writer.names.weather))
+    design_temperature = _written_design_temperature_in_celsius(state)
+    condition = _written_design_condition(state)
+    margin = condition.heat_pump_defrost_margin(heating, design_temperature_in_celsius=design_temperature, flow_temperature_in_celsius=rating_flow_in_celsius)
     note = (
         f"the {application:g} °C rating, {value_in_watt:g} W at {GeneratorRatings.RATED_OUTDOOR_TEMPERATURE_IN_CELSIUS:g} °C "
         f"outside, is written as the rated output at the design temperature {design_temperature:g} °C and the flow "
         f"temperature {rating_flow_in_celsius:.1f} °C; the relative capacity law gives the output elsewhere (interim "
         "fit tracked in hisim-heat-pump-keymark-raw-laws-9k4m)"
     )
-    return target, _join(_join(note, air), _short_of_load(state, value_in_watt))
-
-
-def _short_of_load(state: _TranslationState, output_in_watt: float) -> Optional[str]:
-    """Return the sentence for a stated output below the house's heating load, or ``None`` when it covers it.
-
-    The run is not refused: a generator smaller than the load heats as far as it reaches, and the rooms
-    show the shortfall on the coldest days (the owner's rule for a generator that cannot reach the
-    emitters' need, emitter spec D6).
-    """
-    condition = state.design_condition
-    if condition is None or output_in_watt >= condition.heating_load_in_watt:
-        return None
-    return (
-        f"it is below the house's heating load of {condition.heating_load_in_watt:.0f} W, so the rooms may fall short "
-        "on the coldest days"
-    )
+    shortfall = condition.shortfall_note(value_in_watt, defrost_margin=margin)
+    return target, _join(_join(note, air), shortfall)
 
 
 def _join(first: Optional[str], second: Optional[str]) -> Optional[str]:
@@ -1431,7 +1436,7 @@ class _StandingRating:
 
     Example: on a heat pump whose twin rates 9200 W, ``power_w55_in_watt`` stands at
     ``value=9200.0``, ``target="imports.heating.parameters.thermal_power_in_watt"`` and
-    ``sentence="a rated power of 9200 W, which HiSim sizes from the heating load"``.
+    ``sentence="a rated power of 9200 W, which HiSim sizes from the heating load, with a margin for defrosting where the design point has frost"``.
 
     Args:
         value: The value the run uses -- a power in W, a SCOP, a volume in l, whether a backup rod is
@@ -1509,7 +1514,8 @@ def _standing_rating(state: _TranslationState, twin: RealizedTwin, option: str, 
         target = state.writer.field_target(power_role)
         power = float(concrete(getattr(config, target.field_name)))
         writer = state.writer.rating_written_by(power_role)
-        source = "which HiSim sizes from the heating load" if writer is None else f"{origin} {writer}"
+        sized = "which HiSim sizes from the heating load" + (", with a margin for defrosting where the design point has frost" if heat_pump else "")
+        source = sized if writer is None else f"{origin} {writer}"
         return _StandingRating(power, state.writer.target_of(power_role), f"a rated power of {power:.0f} W, {source}")
     if option in GeneratorRatings.SCOPS:
         return _standing_scop(state, config, option, origin) if heat_pump else _StandingRating(None, None, "no SCOP, being no heat pump")

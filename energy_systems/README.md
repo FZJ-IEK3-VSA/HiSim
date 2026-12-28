@@ -150,7 +150,8 @@ The record of a run keeps the spelling of the file it ran.
 ### Stating a size instead of letting the system size it
 
 A preset that leaves a sizable field `AUTO` sizes the device from the system around it: the heat
-pump `MoreAdvancedHeatPumpHPLib` from the building's heating load, the battery `Battery` from the
+pump `MoreAdvancedHeatPumpHPLib` from the building's heating load, with a margin for defrosting on an air/water machine
+(7 % at -7 °C outside and 52 °C water), the battery `Battery` from the
 household's yearly electricity consumption and the photovoltaic peak power: its capacity is
 `max(min(2.0 * mean daily household consumption, 1.5 kWh/kWp * PV peak power), 10 kWh)` rounded to
 0.5 kWh (the floor wins over the PV cap), and its inverter power follows that rounded capacity at

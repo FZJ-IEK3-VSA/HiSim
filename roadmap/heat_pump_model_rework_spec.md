@@ -394,14 +394,15 @@ point; the result cache stays.
     fixed-speed field machines) and definition (a time fraction of space heating against heat over all heat), not a
     model defect. The nightly season test asserts the restated targets: the space-heating electricity +5 to +8 % over
     the defrost-free year, the frost hours' share 5 to 7.5 %, and the seasonal share only within 1 to 10 %.
-  * **Follow-up.** The heat pump is sized from the heating load without a defrost margin; bead
-    hisim-heat-pump-model-rework-fpqz.12.
+  * **Follow-up.** An air/water heat pump is sized to the heating load with a margin for defrosting
+    (`DefrostSizing.margin`; bead hisim-heat-pump-model-rework-fpqz.12).
 
 ### 3.4 Step (d): capacity law and dropping hplib (child .5)
 
 * The thermal power at full load becomes a sourced law relative to the rated capacity, e.g. linear in the source
   temperature and weakly falling with the outlet, from EN 14511 capacity tables of the Keymark set or AixLib's
-  air-to-water records. Sizing stays: the machine is sized to the building's heating load at the design point.
+  air-to-water records. Sizing stays: the machine is sized to the building's heating load at the design point
+  (since hisim-heat-pump-model-rework-fpqz.12 with a margin for defrosting).
 * The minimum output (modulation floor) becomes a share of the rated capacity.
 * hplib, its parameter tables and the result cache are removed; `CalculationRequest` and the 0.1 K grid with
   them. Cooling gets a Carnot-efficiency EER fitted to the Keymark cooling data in the same step (decision 17).

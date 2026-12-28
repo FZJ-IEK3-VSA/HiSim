@@ -151,7 +151,7 @@ a reader can feed a document's assumptions back in unchanged. Every key is optio
 `subsidy_catalog` and `origins`. `plan_start_year`
 (1900–2100) is the calendar year of the plan's year 0: every `annual[].calendar_year` of the
 document is `plan_start_year + year`, and `null` when the plan states none — never the weather
-year, which the document publishes as `weather_year` (`simulation_year` up to schema version 4;
+year, which the document publishes as `weather_year` (`null` when it is not known; `simulation_year` up to schema version 4;
 renovisorissues #57). With neither the stages nor the file stating a `price_basis_year`, a stated
 `plan_start_year` anchors the price basis year, clamped to the earliest year the country's device
 data covers — the one clamp `effective_price_basis_year` applies to the CLI and the Python API alike

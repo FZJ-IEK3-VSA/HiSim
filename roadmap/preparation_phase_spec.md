@@ -401,8 +401,8 @@ configuration's step got.
   adds, as it hands over the SimRepository. A missing result raises `SeriesNotPreparedError` naming component and
   kind; nothing is computed as a fallback.
 - The weather publishes nothing before the time loop since PR 15: `Weather.RUN_WINDOW_*`, `Weather.SERIES_ARTIFACT_KEY`,
-  the weather's location and its effective year had no reader left. Bead `hisim-weather-year-wps1.4`, which was to read
-  the year, can take it from `WeatherSourceFiles.data_years`. The per-step 24 h temperature forecast, which is written only with
+  the weather's location and its effective year had no reader left. The lifecycle costs ask the weather for
+  its year after the run (`Component.get_weather_years`). The per-step 24 h temperature forecast, which is written only with
   `WeatherConfig.predictive_control`, goes with that field in bead `hisim-repo-cleanup-o6a.19`.
 - A component never reads another component's result. What the PV step needs from the weather it gets in the
   phase, through `upstream`. The SimRepository entries for whole series (`Weather.RUN_WINDOW_*`,

@@ -3,12 +3,13 @@
 A staged plan is a sequence of stages, each a simulated state of the house that the plan puts in place in a given year:
 each stage's purchases are made in the year it starts, and the house is run in that stage from the year after until the
 year the next stage starts. Year 0 of the plan is the calendar year the plan starts in. The plan's cash flows are a splice of
-per-stage evaluations: every stage is evaluated alone over the full horizon by `EconomicEvaluator`, then each year
+per-stage evaluations: every stage is evaluated over the full horizon by `EconomicEvaluator`, then each year
 takes its operating flows from the stage active in it and each stage's investment flows are moved to the year the stage
 starts. A one-stage plan therefore equals a plain evaluation entry for entry. Equipment an earlier stage bought (kept
 equipment) enters the next stages' registers as existing assets, so replacements, residual values and removal costs
-fall in the right years through the engine's brownfield logic; stages are therefore evaluated in
-order. Staged plans use the full-cost method: no stage books an anyway credit for what it replaces.
+fall in the right years through the engine's brownfield logic, and a grant the dwelling gets only once is not paid again
+after an earlier stage received it; stages are therefore evaluated in order. Staged plans use the full-cost method: no
+stage books an anyway credit for what it replaces.
 
 Example::
 
@@ -45,6 +46,7 @@ from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.quantities import Quantities
 from hisim.economics.result_records import SubjectMetadata
 from hisim.economics.results import (
     AnywayCredit,
@@ -67,7 +69,7 @@ from hisim.economics.staged_shared_purchases import SharedPurchases
 from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.staged_standing_units import StandingUnits
 from hisim.economics.staged_years import StageYears
-from hisim.economics.subsidies import SubsidyCatalog, claimed_once_per_dwelling
+from hisim.economics.subsidies import EarlierGrants, SubsidyCatalog
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CategorySpecs, CostCategory, StagedSpliceSource
 from hisim.loadtypes import ComponentType
 
@@ -319,8 +321,8 @@ class StagedResult:
         stages: The stages that start within the observation period, as priced: as given, except an enlarged subject is
             carried as its original unit plus one `IncrementSubjects` subject per enlargement. Every other field by
             stage has one entry for each of these.
-        per_stage: Each stage evaluated alone over the full horizon, in stage order, with the merged register of the
-            stages before it; all share one provenance ledger (`ledger`).
+        per_stage: Each stage evaluated over the full horizon, in stage order, with the merged register of the stages
+            before it and without the once-per-dwelling grants they received; all share one provenance ledger (`ledger`).
         charged_subjects_by_stage: Per stage, subject -> the share of its year-0 figure the stage pays (1.0 for a new
             subject or an increment); carried-over subjects are absent.
         active_stage_by_year: The stage the house is run in for each horizon year 0..T: the last stage whose `from_year`
@@ -710,7 +712,6 @@ class StagedEvaluator:
         quoted_by_stage = SharedPurchases.quoted_by_stage(overrides, len(ordered))
         bought = [[IncrementSubjects.base_of(name) or name for name in self._charged_subjects(ordered, index)] for index in range(len(ordered))]
         ordered = SharedPurchases.by_year(ordered, bought, [{IncrementSubjects.base_of(name) or name for name in quoted} for quoted in quoted_by_stage])
-        claimed_grants: Dict[str, str] = {}
         for index, stage in enumerate(ordered):
             quotes = [override for override in overrides if override.stage == index]
             charged = self._charged_subjects(ordered, index)
@@ -725,24 +726,24 @@ class StagedEvaluator:
             start = StageStart(stage.from_year, charges.booked_price_levels(inputs.cost_facts, stage.from_year))
             # A value read from the request points into this stage's request (`ParameterProvenance.request_stage`).
             with ledger.recording_stage(index):
-                per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, start, claimed_grants))
+                per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, start, EarlierGrants.of_stages(item.subsidy_decisions for item in per_stage)))
                 lives_by_stage.append(
                     self._subject_lives(inputs, stage.from_year, index, charged, perspective, parameters, price_basis_year, year_zero, ledger)
                 )
-            if catalog is not None:
-                claimed_grants.update(claimed_once_per_dwelling(per_stage[index].subsidy_decisions, catalog, index))
             charged_by_stage.append(charged)
+        EarlierGrants.withdraw_open(catalog, (result.subsidy_decisions for result in per_stage))
 
         spliced = self._splice(
             ordered, tuple(per_stage), tuple(charged_by_stage), evaluator, parameters, years,
             _SpliceTerms(quoted_by_stage=quoted_by_stage, financing=perspective.financing, actor_scope=perspective.actor_scope),
         )
-        plan = self._aggregate(ordered, tuple(per_stage), tuple(charged_by_stage), spliced, perspective, parameters, years, ledger)
-        reference = per_stage[0]
+        plan = self._aggregate(
+            ordered, tuple(per_stage), tuple(charged_by_stage), spliced, perspective, parameters, years, ledger
+        )
         return StagedResult(
-            reference=reference,
+            reference=per_stage[0],
             plan=plan,
-            comparison=compare(reference, plan, "reference", "plan"),
+            comparison=compare(per_stage[0], plan, "reference", "plan"),
             stages=ordered,
             per_stage=tuple(per_stage),
             charged_subjects_by_stage=tuple(charged_by_stage),
@@ -757,8 +758,7 @@ class StagedEvaluator:
             lives_by_stage=tuple(lives_by_stage),
             investment_overrides=overrides,
             stage_start_share_by_stage=tuple(
-                self._stage_start_shares(ordered, index, charged_by_stage[index], evaluator, parameters)
-                for index in range(len(ordered))
+                self._stage_start_shares(ordered, index, charged, evaluator, parameters) for index, charged in enumerate(charged_by_stage)
             ),
             subsidy_scheme_names={scheme.id: scheme.short_label for scheme in catalog.schemes if scheme.display_name} if catalog else {},
             stages_after_period=after_period,
@@ -1314,7 +1314,7 @@ class StagedEvaluator:
                 before = previous.get(subject)
                 if before is None or subject not in held or subject in replaced or cls._held_whole(before, facts):
                     pieces[subject] = [subject_facts]
-                elif facts.size * facts.count > before.size * before.count:
+                elif Quantities.exceeds(larger=facts.size * facts.count, smaller=before.size * before.count):
                     increment = IncrementSubjects.name(subject, index)
                     pieces[subject] = held[subject] + [cls._increment_facts(subject_facts, increment, before)]
                 elif len(held[subject]) > 1:
@@ -1324,10 +1324,7 @@ class StagedEvaluator:
                 cost_facts.extend(cls._piece_facts(subject_facts, pieces[subject]))
             # What the next stage carries is not bought there: it keeps no stated year-0 purchase.
             held = {
-                subject: [
-                    SubjectCostFacts(piece.subject, replace(piece.facts, purchase_cost_override_in_euro=None))
-                    for piece in carried
-                ]
+                subject: [SubjectCostFacts(piece.subject, replace(piece.facts, purchase_cost_override_in_euro=None)) for piece in carried]
                 for subject, carried in pieces.items()
             }
             if len(cost_facts) == len(stage.inputs.cost_facts):
@@ -1340,12 +1337,13 @@ class StagedEvaluator:
     def _held_whole(before: ComponentCostFacts, facts: ComponentCostFacts) -> bool:
         """Return whether a subject the stage before also had is one unit again rather than grown pieces.
 
-        True when it is of another class, grown from size zero, or shrunk: its quantity, size times count, is smaller.
+        True when it is of another class, grown from size zero, or shrunk: its quantity, size times count, is smaller by
+        more than a rounding error.
         """
         return (
             before.asset_class != facts.asset_class
             or before.size <= 0.0
-            or facts.size * facts.count < before.size * before.count
+            or Quantities.exceeds(larger=before.size * before.count, smaller=facts.size * facts.count)
         )
 
     @staticmethod
@@ -1679,7 +1677,9 @@ class StagedEvaluator:
                     owners.extend([index] * len(loan))
                     loan = []
                     continue
-                moved = self._spliced_entry(entry, index, stage.from_year, charges, years, horizon)
+                moved = self._spliced_entry(
+                    entry, index, stage.from_year, charges, years, horizon
+                )
                 if moved is not None:
                     spliced.append(moved)
                     owners.append(index)
@@ -2227,12 +2227,5 @@ class StagedEvaluator:
             annual_port_energies=year_one.annual_port_energies,
             anyway_credits=anyway_credits,
             modernization_levy=spliced.modernization_levy,
-            # The plan's heat demand is the one its heat-cost figure divided by — the equivalent
-            # annual heat of the whole horizon, not the last stage's — so the published assumption
-            # and the heat-cost derivation that reads it state the division the KPI made.
-            assumptions=(
-                replace(last.assumptions, annual_heat_demand_in_kwh=equivalent_heat)
-                if last.assumptions is not None
-                else None
-            ),
+            assumptions=last.assumptions,
         )

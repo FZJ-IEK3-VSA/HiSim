@@ -3,7 +3,8 @@
 import dataclasses
 import math
 from dataclasses import dataclass
-from typing import ClassVar, List, Optional, Tuple
+from enum import Enum
+from typing import ClassVar, List, NamedTuple, Optional, Tuple, assert_never
 
 import numpy as np
 import pandas as pd
@@ -687,11 +688,11 @@ class SolarThermalSystem(PhysicsComponent):
 
     def i_save_state(self) -> None:
         """Save the last pass's end temperature and whether the pump ran, for the next step to start from."""
-        self.previous_state = dataclasses.replace(self.state)
+        self.previous_state = self.state
 
     def i_restore_state(self) -> None:
         """Return to the saved start-of-step collector temperature and pump state before a pass."""
-        self.state = dataclasses.replace(self.previous_state)
+        self.state = self.previous_state
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Doublechecks."""
@@ -892,8 +893,7 @@ class SolarThermalSystem(PhysicsComponent):
         stsv.set_output_value(self.solar_pump_heat_loss_channel, electric_power_demand_solar_pump_w)
 
 
-@dataclass(frozen=True)
-class SolarThermalSystemState:
+class SolarThermalSystemState(NamedTuple):
     """The collector's state: its temperature at the end of a step and whether the solar pump ran in that step.
 
     The collector keeps two of them: the state of the step being iterated, as the latest pass computed it, and the
@@ -941,6 +941,25 @@ class SolarThermalSystemControllerConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
+class SolarPumpState(str, Enum):
+    """The solar pump controller's three states, of which it holds one at a time.
+
+    The pump stands and may start (:attr:`IDLE`), it runs (:attr:`RUNNING`), or it stands because the storage is full
+    (:attr:`HELD_BY_FULL_STORAGE`). A step that ends in :attr:`RUNNING` published a running pump, a step that ends in
+    one of the other two a standing one, also when the simulator forced the step. Two separate flags for running and
+    full could both be set, a pump running into a full storage; one state cannot say that.
+    """
+
+    #: The pump stood and no full-storage stop holds it. It starts once the collector is more than 7 K warmer than the storage.
+    IDLE = "idle"
+
+    #: The pump ran, for any part of the step. It keeps running while the collector is more than 3 K warmer than the storage.
+    RUNNING = "running"
+
+    #: The full-storage stop holds the pump off until the storage starts a step at least 3 K below the maximum.
+    HELD_BY_FULL_STORAGE = "held_by_full_storage"
+
+
 class SolarThermalSystemController(L1ControllerComponent):
     """Solar Controller.
 
@@ -985,9 +1004,10 @@ class SolarThermalSystemController(L1ControllerComponent):
     own outlet first, so in a layered storage they are up to 10 K warmer than the bottom, and a stop on the lower sensor
     lets them pass the maximum. In a mixed storage both sensors read the same water.
 
-    Whether the pump ran and whether the full-storage stop holds are the controller's saved state
-    (:class:`SolarThermalSystemControllerState`): set from the step's last pass in :meth:`i_save_state`, restored
-    before every pass, so the decision of a pass depends only on that pass's inputs and the saved state.
+    State machine for the solar pump: the controller's saved state is one :class:`SolarPumpState` member
+    (``IDLE``, ``RUNNING``, or ``HELD_BY_FULL_STORAGE``), transitioned by the pure function :meth:`next_state`, set
+    from the step's last pass in :meth:`i_save_state`, and restored before every pass, so the decision of a pass
+    depends only on that pass's inputs and the saved state.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -1089,18 +1109,15 @@ class SolarThermalSystemController(L1ControllerComponent):
 
         # Configure Output Channels
         self.control_signal_to_solar_thermal_system_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.ControlSignalToSolarThermalSystem,
-            loadtypes.LoadTypes.ANY,
-            loadtypes.Units.BINARY,
+            self.component_name, self.ControlSignalToSolarThermalSystem, loadtypes.LoadTypes.ANY, loadtypes.Units.BINARY,
             output_description="Control signal to solar pump in SolarThermalSystem",
             aggregation=loadtypes.OutputAggregation.MEAN,
         )
 
         #: The pump state of the step being iterated, as the latest pass decided it.
-        self.state = SolarThermalSystemControllerState(pump_runs=False, full_storage_stop_holds=False)
+        self.state: SolarPumpState = SolarPumpState.IDLE
         #: The saved state: the pump state the previous step ended with.
-        self.previous_state = SolarThermalSystemControllerState(pump_runs=False, full_storage_stop_holds=False)
+        self.previous_state: SolarPumpState = SolarPumpState.IDLE
 
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
         self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
@@ -1145,16 +1162,15 @@ class SolarThermalSystemController(L1ControllerComponent):
     def i_save_state(self) -> None:
         """Save the pump state the step that just ended was left with, from its last pass, as the state to start from.
 
-        The simulator calls this at the start of every step, so the saved state is whether the pump ran and whether
-        the full-storage stop held in the previous step: the two hysteresis bands of :meth:`pump_runs` and
-        :meth:`full_storage_stop_holds` read it. The pump counts as having run if the controller commanded it a ratio
-        above 0, after a forced pass if the collector reported one.
+        The simulator calls this at the start of every step, so the saved state is the :class:`SolarPumpState` the
+        previous step ended in, which :meth:`next_state` reads to choose both hysteresis bands. The pump counts as
+        ``RUNNING`` if the controller commanded it a ratio above 0, after a forced pass if the collector reported one.
         """
-        self.previous_state = dataclasses.replace(self.state)
+        self.previous_state = self.state
 
     def i_restore_state(self) -> None:
         """Return to the saved state before a pass, so a pass never sees what an earlier pass of the step decided."""
-        self.state = dataclasses.replace(self.previous_state)
+        self.state = self.previous_state
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
@@ -1168,114 +1184,95 @@ class SolarThermalSystemController(L1ControllerComponent):
     ) -> None:
         """Decide whether the pump runs and, above the part-load threshold, the fraction of the step it runs.
 
-        The full-storage stop follows :meth:`full_storage_stop_holds` from the upper sensor's start-of-step temperature
-        and whether the stop held in the previous step. In an unforced pass the pump's on/off decision follows
-        :meth:`pump_runs` from the collector's sensor and the lower sensor's start-of-step temperature, the full-storage
-        stop and whether the pump ran in the previous step; the state saves the pump as running only with a requested
-        ratio above 0. Under ``force_convergence`` the controller keeps the pump as the collector reports it ran (an
-        actual ratio above 0) and its requested-ratio port carries the actual ratio
-        (:meth:`hisim.part_load.PartLoadControl.publish_held`), so the device keeps running what it ran and the
-        iteration stops moving. All of it reads only inputs and the saved state. The inputs are start-of-step
-        quantities, so from the second pass on an unforced pass decides as the pass before it; the first pass, which
-        reads the previous step's sensors, may decide differently.
+        Every pass takes the decision of :meth:`next_state`, from the saved state and the start-of-step temperatures of
+        the collector's sensor and both storage sensors, and saves the state that belongs to what it publishes:
+
+        * a full storage publishes a standing pump and saves ``HELD_BY_FULL_STORAGE``, in a forced pass too;
+        * an unforced pass without the stop saves ``RUNNING`` with a requested ratio above 0, else ``IDLE``: a pump that
+          is switched on but gets the ratio 0 from :class:`~hisim.part_load.PartLoadControl` stands for the whole step;
+        * a forced pass without the stop holds the pump as the collector reports it ran: ``RUNNING`` with an actual
+          ratio above 0, else ``IDLE``. Its requested-ratio port carries the actual ratio
+          (:meth:`hisim.part_load.PartLoadControl.publish_held`), so the device keeps running what it ran and the
+          iteration stops moving.
+
+        All of it reads only inputs and the saved state. The temperatures are start-of-step quantities, so from the
+        second pass on an unforced pass decides as the pass before it; the first pass, which reads the previous step's
+        sensors, may decide differently.
         """
-        storage_temperature_at_start_in_celsius = stsv.get_input_value(
-            self.storage_temperature_at_start_deg_c_input_channel
-        )
         upper_storage_temperature_at_start_in_celsius = stsv.get_input_value(self.upper_storage_temperature_at_start_channel)
-        full_storage_stop_holds = self.full_storage_stop_holds(
-            storage_temperature_at_start_in_celsius=upper_storage_temperature_at_start_in_celsius,
-            stop_held_in_previous_step=self.previous_state.full_storage_stop_holds,
+        decided_state = self.next_state(
+            previous_state=self.previous_state,
+            collector_sensor_temperature_in_celsius=stsv.get_input_value(self.collector_sensor_temperature_input_channel),
+            storage_temperature_at_start_in_celsius=stsv.get_input_value(self.storage_temperature_at_start_deg_c_input_channel),
+            upper_storage_temperature_at_start_in_celsius=upper_storage_temperature_at_start_in_celsius,
         )
-        if force_convergence:
+        if force_convergence and decided_state is not SolarPumpState.HELD_BY_FULL_STORAGE:
             # the collector reports an actual ratio of 0 while its pump stood, above 0 while it ran
             pump_ran = self.part_load.actual_ratio(stsv) > 0.0
             stsv.set_output_value(self.control_signal_to_solar_thermal_system_channel, 1 if pump_ran else 0)
             self.part_load.publish_held(stsv)
-        else:
-            pump_runs = self.pump_runs(
-                collector_sensor_temperature_in_celsius=stsv.get_input_value(
-                    self.collector_sensor_temperature_input_channel
-                ),
-                storage_temperature_at_start_in_celsius=storage_temperature_at_start_in_celsius,
-                full_storage_stop_holds=full_storage_stop_holds,
-                pump_ran_in_previous_step=self.previous_state.pump_runs,
-            )
-            stsv.set_output_value(self.control_signal_to_solar_thermal_system_channel, 1 if pump_runs else 0)
-            requested_ratio = self.part_load.publish(
-                stsv,
-                device_runs=pump_runs,
-                start_temperature_in_celsius=upper_storage_temperature_at_start_in_celsius,
-                target_temperature_in_celsius=self.MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS,
-            )
-            pump_ran = pump_runs and requested_ratio > 0.0
-        self.state = SolarThermalSystemControllerState(
-            pump_runs=pump_ran, full_storage_stop_holds=full_storage_stop_holds
+            self.state = SolarPumpState.RUNNING if pump_ran else SolarPumpState.IDLE
+            return
+
+        pump_runs = decided_state is SolarPumpState.RUNNING
+        stsv.set_output_value(self.control_signal_to_solar_thermal_system_channel, 1 if pump_runs else 0)
+        requested_ratio = self.part_load.publish(
+            stsv,
+            device_runs=pump_runs,
+            start_temperature_in_celsius=upper_storage_temperature_at_start_in_celsius,
+            target_temperature_in_celsius=self.MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS,
         )
+        self.state = SolarPumpState.IDLE if pump_runs and not requested_ratio > 0.0 else decided_state
 
     @staticmethod
-    def full_storage_stop_holds(
-        *, storage_temperature_at_start_in_celsius: float, stop_held_in_previous_step: bool
-    ) -> bool:
-        """Return whether the full-storage stop holds the solar pump in this step, from the storage and the last step.
-
-        The full-storage stop enforces the controller's maximum storage temperature: it sets once the storage starts a
-        step above :attr:`MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS` (80 °C), and releases only once the storage starts a
-        step at least :attr:`FULL_STORAGE_RESTART_BELOW_MAXIMUM_IN_KELVIN` (3 K) below the maximum. Between the two
-        edges it keeps the state of the previous step. It reads the start-of-step temperature, which no pass of the
-        step moves. For example, a storage that started at 78.5 °C is held if the stop held in the previous step and
-        free otherwise; one that started at 77 °C is free; one that started at 80.02 °C is held.
-
-        Args:
-            storage_temperature_at_start_in_celsius: The upper sensor's start-of-step temperature, in °C.
-            stop_held_in_previous_step: Whether the stop held in the previous step, the controller's saved state.
-
-        Returns:
-            True while the full-storage stop holds the pump.
-        """
-        maximum_in_celsius = SolarThermalSystemController.MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS
-        if storage_temperature_at_start_in_celsius > maximum_in_celsius:
-            return True
-        restart_temperature_in_celsius = (
-            maximum_in_celsius - SolarThermalSystemController.FULL_STORAGE_RESTART_BELOW_MAXIMUM_IN_KELVIN
-        )
-        return stop_held_in_previous_step and storage_temperature_at_start_in_celsius > restart_temperature_in_celsius
-
-    @staticmethod
-    def pump_runs(
+    def next_state(
         *,
+        previous_state: SolarPumpState,
         collector_sensor_temperature_in_celsius: float,
         storage_temperature_at_start_in_celsius: float,
-        full_storage_stop_holds: bool,
-        pump_ran_in_previous_step: bool,
-    ) -> bool:
-        """Return whether the solar pump runs in a step, from the two sensors, the full-storage stop and its state.
+        upper_storage_temperature_at_start_in_celsius: float,
+    ) -> SolarPumpState:
+        """Return the state the temperatures at the start of the step call for, from the state the last step ended in.
 
-        A pump that stood in the previous step switches on when the collector's sensor reads more than
-        :attr:`SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN` (7 K) above the storage's start-of-step temperature; a pump
-        that ran keeps running while it reads more than :attr:`SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN` (3 K)
-        above it. Either way the pump stands while the full-storage stop (:meth:`full_storage_stop_holds`) holds. For
-        example, a collector sensor 5 K above the storage keeps a running pump on, does not switch on a pump that
-        stood, and runs neither while the full-storage stop holds.
+        The full-storage stop goes first: it sets once the storage's upper sensor starts a step above
+        :attr:`MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS` (80 °C), and a stop that holds releases only once that sensor
+        starts a step at least :attr:`FULL_STORAGE_RESTART_BELOW_MAXIMUM_IN_KELVIN` (3 K) lower. Without the stop a pump
+        that stood starts when the collector is more than :attr:`SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN` (7 K)
+        warmer than the storage's lower sensor, and a pump that ran keeps running above
+        :attr:`SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN` (3 K). For example, a collector at 50 °C over a storage at
+        45 °C keeps a running pump on and does not start a standing one.
+
+        It decides on temperatures only. The ratio follows from the decision, so :meth:`i_simulate` saves ``IDLE``
+        instead of ``RUNNING`` for a pump whose ratio is 0.
 
         Args:
+            previous_state: The state the previous step ended in, the controller's saved state.
             collector_sensor_temperature_in_celsius: The collector's sensor temperature at the start of the step,
                 in °C.
-            storage_temperature_at_start_in_celsius: The storage's start-of-step temperature, in °C.
-            full_storage_stop_holds: Whether the full-storage stop holds the pump in this step.
-            pump_ran_in_previous_step: Whether the pump ran in the previous step, the controller's saved state.
+            storage_temperature_at_start_in_celsius: The storage's lower sensor at the start of the step, in °C, which
+                the collector's sensor is compared with.
+            upper_storage_temperature_at_start_in_celsius: The storage's upper sensor at the start of the step, in °C,
+                which the full-storage stop reads.
 
         Returns:
-            True while the pump runs.
+            The state for this step.
         """
-        if full_storage_stop_holds:
-            return False
-        if pump_ran_in_previous_step:
-            least_difference_in_kelvin = SolarThermalSystemController.SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN
-        else:
-            least_difference_in_kelvin = SolarThermalSystemController.SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN
+        controller = SolarThermalSystemController
+        stop_above_in_celsius = controller.MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS
+        least_difference_in_kelvin = controller.SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN
+        match previous_state:
+            case SolarPumpState.IDLE:
+                pass
+            case SolarPumpState.RUNNING:
+                least_difference_in_kelvin = controller.SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN
+            case SolarPumpState.HELD_BY_FULL_STORAGE:
+                stop_above_in_celsius -= controller.FULL_STORAGE_RESTART_BELOW_MAXIMUM_IN_KELVIN
+            case _:
+                assert_never(previous_state)
+        if upper_storage_temperature_at_start_in_celsius > stop_above_in_celsius:
+            return SolarPumpState.HELD_BY_FULL_STORAGE
         difference_in_kelvin = collector_sensor_temperature_in_celsius - storage_temperature_at_start_in_celsius
-        return difference_in_kelvin > least_difference_in_kelvin
+        return SolarPumpState.RUNNING if difference_in_kelvin > least_difference_in_kelvin else SolarPumpState.IDLE
 
     def get_component_kpi_entries(
         self,
@@ -1284,21 +1281,3 @@ class SolarThermalSystemController(L1ControllerComponent):
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
         return []
-
-
-@dataclass(frozen=True)
-class SolarThermalSystemControllerState:
-    """The solar pump controller's state: whether the pump runs and whether the full-storage stop holds it.
-
-    The controller keeps two of them: the state of the step being iterated, as the latest pass decided it, and the
-    saved state, the one the previous step ended with. The saved state chooses the edges of both hysteresis bands: the
-    switch-on or switch-off temperature difference, and whether the storage must fall 3 K below the maximum storage
-    temperature before the pump runs again.
-    """
-
-    #: Whether the pump runs: signalled on with a part-load ratio above 0.
-    pump_runs: bool
-
-    #: Whether the full-storage stop holds the pump: set once the storage started a step above the maximum storage
-    #: temperature, released once it started a step at least 3 K below it.
-    full_storage_stop_holds: bool

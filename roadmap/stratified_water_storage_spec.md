@@ -934,8 +934,9 @@ Component tests, `base`, in `tests/test_stratified_dhw_storage.py` and `tests/te
   heating only, the energy check at the member, which compares the generator's booked heat with the tank's from the
   published sub-step-mean return).
 - **T11 the sensor wiring.** The default connections wire the backups' controllers to the upper pocket for on and off,
-  their part-load controls and the heat pump's coarse-step COP to the charge-control temperature, and the solar
-  controller and the collector's inlet sensor to the lower one, on both classes; a file may wire either; the
+  their part-load controls and the heat pump's coarse-step COP to the charge-control temperature, the solar pump's
+  full-tank stop to the upper pocket, and its switch-on and the collector's inlet sensor to the lower one, on both
+  classes; a file may wire either; the
   temperature check covers the hottest and the coldest layer.
 - **T12 the shared interface** (generic, `tests/test_dhw_cylinder_interface.py`). Builds `SimpleDHWStorage` and
   `StratifiedDHWStorage` from `preset_standard` through `tests/component_sweep.py` and checks §4.1 item by item: the
@@ -1557,8 +1558,8 @@ The pull requests, each small and stacked on the one before (AGENTS.md, "Pull re
    directions (the ten partner methods registered for both classes), the economics adapter's entries, the `partner:`
    lists of the assemblies, T9, T12 and T13. The two new columns on the mixed class are named in the description; no
    KPI moves.
-4. **The controllers' pocket wiring**: the solar controller's and the collector's default connections to the lower
-   pocket on both classes, the `cylinder_temperature` need of the solar assembly, T11; no result changes (on the
+4. **The controllers' pocket wiring**: the solar controller's switch-on temperature and the collector's inlet sensor read the
+   lower pocket on both classes, the `cylinder_temperature` need of the solar assembly, T11; no result changes (on the
    mixed class the lower pocket repeats the single temperature).
 5. **The solar houses switch** (D12): the three recorded solar twins state the stratified class and are re-recorded,
    their goldens re-blessed at 60 s and 900 s; RenoVisor's solar houses follow through the base files, the mapping

@@ -35,7 +35,8 @@ Nothing reads the data year. Sun position (`produce_weather_series`: pvlib `get_
    - `get_unique_key` gets `###weather=W` **only when set**.
    - `ParameterNormalisation.normalise` and `ParameterFileWriter` write `weather_year` only when set, and `ParameterFileName` gets a `_weatherW` suffix only when set.
    - `WeatherSeriesInputs` gets `weather_year: Optional[int]`.
-   - The LPG, car and solar-thermal caches key on W when set.
+   - Everything computed from the weather keys on W when set. The household (LPG) and car profiles do not: they read no
+     weather of HiSim, so the same profiles serve every weather year. (Until 2026-12-28 this said that they key on W too.)
    - Unset keys and records stay byte-identical.
 6. **Economics (PR D):**
    - `EvaluationInputs.weather_year: Optional[int]` is serialized in economic_inputs.json (read with `.get`), filled with the weather's effective year: W if set; otherwise the file's single declared year; otherwise None.

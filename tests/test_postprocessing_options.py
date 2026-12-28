@@ -177,8 +177,7 @@ def test_make_network_charts_alone_draws_the_chart_with_results() -> None:
 
     The fourth chart labels each connection with its output's sum or mean over the run. Those were
     computed only with a monthly option, so a run with the network charts alone
-    left the chart out. Only the totals are computed for it, not the resampled monthly, daily and hourly
-    frames.
+    left the chart out. Only the totals are computed for it, not the monthly frame.
     """
     case = _prepare_case(
         setup_module_name="simple_system_setup_one",

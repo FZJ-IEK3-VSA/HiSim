@@ -1,70 +1,62 @@
-"""The hot-water rules the dual-circuit generators share: the diverter valve, the lift a charge asks for, and the return.
+"""The diverter valve of the dual-circuit generators' controllers, and the return the generators' hot-water circuits read.
 
-The boiler, the electric heater and the district-heating substation, and their controllers, call these functions
-instead of keeping a copy each; the tests pin the rules once for all of them.
+The controllers of the boiler, the electric heater and the district-heating substation each build one instead of
+keeping a copy of its rules; the tests pin the rules once for all of them.
 """
 
-from typing import ClassVar, Optional
+from dataclasses import replace
+from typing import ClassVar, Tuple, Type, Union
 
 import pytest
 
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
-from hisim.components.generic_district_heating import DistrictHeatingController, DistrictHeatingControllerConfig
-from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig
+from hisim.components.generic_district_heating import DistrictHeating, DistrictHeatingConfig, DistrictHeatingController, DistrictHeatingControllerConfig
+from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig, ElectricHeatingController, ElectricHeatingControllerConfig
 from hisim.config import SizingContext
 from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
-from hisim.subcomponents.dual_circuit_hot_water import DualCircuitHotWater
 from hisim.subcomponents.valves import DiverterValve
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ("aim_temperature_in_celsius", "storage_temperature_in_celsius", "hysteresis_in_kelvin", "expected_lift_in_kelvin"),
-    [
-        (60.0, 50.0, 15.0, 25.0),  # below the aim: the distance plus the hysteresis
-        (60.0, 62.0, 15.0, 15.0),  # above the aim: the hysteresis only, the generator cannot cool
-        (60.0, 60.0, 10.0, 10.0),  # exactly at the aim
-        (60.0, 50.0, 0.0, 10.0),  # no hysteresis
-    ],
-)
-def test_a_hot_water_charge_asks_for_the_tank_s_distance_below_the_aim_plus_the_hysteresis(
-    aim_temperature_in_celsius: float,
-    storage_temperature_in_celsius: float,
-    hysteresis_in_kelvin: float,
-    expected_lift_in_kelvin: float,
-) -> None:
-    """A lift without the hysteresis would end a charge at the aim; a negative lift would ask a heater to cool."""
-    assert (
-        DualCircuitHotWater.lift_in_kelvin(
-            aim_temperature_in_celsius=aim_temperature_in_celsius,
-            storage_temperature_in_celsius=storage_temperature_in_celsius,
-            hysteresis_in_kelvin=hysteresis_in_kelvin,
-        )
-        == expected_lift_in_kelvin
-    )
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(("storage_return_temperature_in_celsius", "expected_return_in_celsius"), [(52.3, 52.3), (None, 0.0)])
-def test_the_hot_water_return_is_the_tank_s_step_mean_or_the_marker_without_a_tank(
-    storage_return_temperature_in_celsius: Optional[float], expected_return_in_celsius: float
-) -> None:
-    """A generator that read a return without a tank would fail; one that ignored its input would heat the wrong water."""
-    assert (
-        DualCircuitHotWater.return_temperature_in_celsius(
-            storage_return_temperature_in_celsius=storage_return_temperature_in_celsius
-        )
-        == expected_return_in_celsius
-    )
+from tests.part_load_rigs import AllInputsRig
 
 
 class TestDiverterValve:
 
     """The diverter valve's two-point hot-water control with its latch, and the mode it sets beside space heating."""
 
-    SET_TEMPERATURE_IN_CELSIUS = 60.0
-    HYSTERESIS_IN_KELVIN = 15.0
+    #: The boiler's valve: 60 °C hot water with a 15 K hysteresis, one circuit at a time.
+    VALVE: ClassVar[DiverterValve] = DiverterValve(dhw_set_temperature_in_celsius=60.0, hysteresis_in_kelvin=15.0)
+    #: The same valve with both circuits allowed at once.
+    PARALLEL_VALVE: ClassVar[DiverterValve] = replace(VALVE, parallel_space_heating_and_dhw_option=True)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("storage_temperature_in_celsius", "expected_lift_in_kelvin"),
+        [
+            (50.0, 25.0),  # below the set temperature: the distance plus the hysteresis
+            (62.0, 15.0),  # above it: the hysteresis only, the generator cannot cool
+            (60.0, 15.0),  # exactly at it
+        ],
+    )
+    def test_a_hot_water_charge_asks_for_the_tank_s_distance_below_the_set_temperature_plus_the_hysteresis(
+        self, storage_temperature_in_celsius: float, expected_lift_in_kelvin: float
+    ) -> None:
+        """A lift without the hysteresis would end a charge at the aim; a negative lift would ask a heater to cool."""
+        assert self.VALVE.hot_water_lift_in_kelvin(storage_temperature_in_celsius=storage_temperature_in_celsius) == expected_lift_in_kelvin
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("is_heating_season", "water_temperature_in_celsius", "expected"),
+        [(True, 44.9, True), (True, 45.0, False), (False, 44.9, False)],
+        ids=["below set plus hysteresis", "at set plus hysteresis", "outside the heating season"],
+    )
+    def test_space_heating_asks_for_heat_in_the_heating_season_below_set_plus_hysteresis(
+        self, is_heating_season: bool, water_temperature_in_celsius: float, expected: bool
+    ) -> None:
+        """Catches space heating that runs in summer, or that stops at another temperature than 30 + 15 = 45 °C."""
+        needed = self.VALVE.space_heating_needed(
+            is_heating_season=is_heating_season, water_temperature_in_celsius=water_temperature_in_celsius, set_temperature_in_celsius=30.0
+        )
+        assert needed is expected
 
     #: The hot-water transition table: the mode at the start of the step, the tank temperature in °C, and whether a
     #: charge runs in this step. The switch-on point is 60 - 15 = 45 °C.
@@ -93,69 +85,118 @@ class TestDiverterValve:
         A charge beside space heating that ended at 45 °C instead of 60 °C would top the tank up after every draw.
         """
         assert (
-            DiverterValve.hot_water_charge_needed(
-                controller_mode=controller_mode,
-                storage_temperature_in_celsius=storage_temperature_in_celsius,
-                set_temperature_in_celsius=self.SET_TEMPERATURE_IN_CELSIUS,
-                hysteresis_in_kelvin=self.HYSTERESIS_IN_KELVIN,
+            self.VALVE.hot_water_charge_needed(
+                controller_mode=controller_mode, storage_temperature_in_celsius=storage_temperature_in_celsius
             )
             is expected
         )
 
-    #: The mode transitions with the parallel option on a heating day: the mode at the start of the step, the tank
-    #: temperature in °C, the space-heating water temperature in °C (set 30 °C, so space heating is needed below 45 °C),
-    #: and the mode of the step.
+    #: The mode transitions with the parallel option: the mode at the start of the step, the tank temperature in °C,
+    #: whether space heating asks for heat, and the mode of the step.
     MODE_TRANSITIONS_WITH_PARALLEL_OPTION: ClassVar = [
-        (HeatingMode.SPACE_HEATING, 44.0, 25.0, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL),
-        (HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL, 50.0, 25.0, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL),
-        (HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL, 60.0, 25.0, HeatingMode.SPACE_HEATING),
-        (HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL, 50.0, 46.0, HeatingMode.DOMESTIC_HOT_WATER),
-        (HeatingMode.DOMESTIC_HOT_WATER, 50.0, 25.0, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL),
-        (HeatingMode.SPACE_HEATING, 50.0, 25.0, HeatingMode.SPACE_HEATING),
-        (HeatingMode.OFF, 50.0, 46.0, HeatingMode.OFF),
+        (HeatingMode.SPACE_HEATING, 44.0, True, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL),
+        (HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL, 50.0, True, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL),
+        (HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL, 60.0, True, HeatingMode.SPACE_HEATING),
+        (HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL, 50.0, False, HeatingMode.DOMESTIC_HOT_WATER),
+        (HeatingMode.DOMESTIC_HOT_WATER, 50.0, True, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL),
+        (HeatingMode.SPACE_HEATING, 50.0, True, HeatingMode.SPACE_HEATING),
+        (HeatingMode.OFF, 50.0, False, HeatingMode.OFF),
     ]
 
     @pytest.mark.base
     @pytest.mark.parametrize(
-        ("current_mode", "storage_temperature_in_celsius", "space_heating_water_temperature_in_celsius", "expected_mode"),
+        ("current_mode", "storage_temperature_in_celsius", "space_heating_requested", "expected_mode"),
         MODE_TRANSITIONS_WITH_PARALLEL_OPTION,
     )
     def test_every_mode_transition_with_the_parallel_option(
         self,
         current_mode: HeatingMode,
         storage_temperature_in_celsius: float,
-        space_heating_water_temperature_in_celsius: float,
+        space_heating_requested: bool,
         expected_mode: HeatingMode,
     ) -> None:
         """Catches a parallel charge that is dropped above the switch-on point, or a mode that ignores one of the circuits."""
-        mode = DiverterValve.determine_operating_mode(
-            with_domestic_hot_water_preparation=True,
+        mode = self.PARALLEL_VALVE.determine_operating_mode(
             current_controller_mode=current_mode,
-            is_heating_season=True,
-            space_heating_water_temperature_in_celsius=space_heating_water_temperature_in_celsius,
-            space_heating_set_temperature_in_celsius=30.0,
+            space_heating_requested=space_heating_requested,
             dhw_storage_temperature_in_celsius=storage_temperature_in_celsius,
-            dhw_set_temperature_in_celsius=self.SET_TEMPERATURE_IN_CELSIUS,
-            hysteresis_in_kelvin=self.HYSTERESIS_IN_KELVIN,
-            parallel_space_heating_and_dhw_option=True,
         )
         assert mode is expected_mode
 
     @pytest.mark.base
     def test_without_the_parallel_option_a_running_charge_keeps_priority_over_space_heating(self) -> None:
         """Catches a charge that gives way to space heating before the tank reaches its set temperature."""
-        mode = DiverterValve.determine_operating_mode(
-            with_domestic_hot_water_preparation=True,
-            current_controller_mode=HeatingMode.DOMESTIC_HOT_WATER,
-            is_heating_season=True,
-            space_heating_water_temperature_in_celsius=25.0,
-            space_heating_set_temperature_in_celsius=30.0,
-            dhw_storage_temperature_in_celsius=50.0,
-            dhw_set_temperature_in_celsius=self.SET_TEMPERATURE_IN_CELSIUS,
-            hysteresis_in_kelvin=self.HYSTERESIS_IN_KELVIN,
-            parallel_space_heating_and_dhw_option=False,
+        mode = self.VALVE.determine_operating_mode(
+            current_controller_mode=HeatingMode.DOMESTIC_HOT_WATER, space_heating_requested=True, dhw_storage_temperature_in_celsius=50.0
         )
         assert mode is HeatingMode.DOMESTIC_HOT_WATER
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("valve", [VALVE, PARALLEL_VALVE], ids=["one circuit at a time", "both at once"])
+    @pytest.mark.parametrize(
+        ("space_heating_requested", "expected_mode"), [(True, HeatingMode.SPACE_HEATING), (False, HeatingMode.OFF)]
+    )
+    def test_a_generator_without_a_tank_heats_the_rooms_or_nothing(
+        self, valve: DiverterValve, space_heating_requested: bool, expected_mode: HeatingMode
+    ) -> None:
+        """Catches a missing tank taken for a cold one, which would be charged for ever."""
+        mode = valve.determine_operating_mode(
+            current_controller_mode=HeatingMode.OFF,
+            space_heating_requested=space_heating_requested,
+            dhw_storage_temperature_in_celsius=None,
+        )
+        assert mode is expected_mode
+
+
+class TestHotWaterReturn:
+
+    """The generators read the hot-water circuit's return from the tank, idle or charging, and mark it without a tank."""
+
+    @staticmethod
+    def supply_in_celsius_and_power_in_watt(
+        generator_class: Type[Union[ElectricHeating, DistrictHeating]], *, with_tank: bool, mode: HeatingMode
+    ) -> Tuple[float, float]:
+        """Return the published hot-water supply and heat of a 10 kW generator that is to lift a 47.5 °C tank by 5 K."""
+        config: Union[ElectricHeatingConfig, DistrictHeatingConfig]
+        if generator_class is ElectricHeating:
+            heater = ElectricHeatingConfig.preset_resistive("Generator")
+            heater.maximum_electric_power_w = 10_000.0
+            config = heater
+        else:
+            connection = DistrictHeatingConfig.preset_standard("Generator")
+            connection.connected_load_in_w = 10_000.0
+            config = connection
+        config.with_domestic_hot_water_preparation = with_tank
+        inputs = {generator_class.HeatingMode: float(mode.value), generator_class.DeltaTemperatureNeededForDHW: 5.0}
+        if with_tank:
+            inputs |= {generator_class.WaterInputTemperatureDhw: 47.5, generator_class.SupplyTemperatureSetForDHWInCelsius: 52.5}
+        generator = generator_class(SimulationParameters.one_day_only(2021, 900), config)  # type: ignore[arg-type]
+        outputs = AllInputsRig.step_once(generator, inputs)
+        return outputs[generator_class.WaterOutputDhwTemperature], outputs[generator_class.ThermalOutputDhwPower]
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("generator_class", [ElectricHeating, DistrictHeating])
+    @pytest.mark.parametrize(
+        ("with_tank", "mode", "expected_supply_in_celsius", "expected_power_in_watt"),
+        [
+            (True, HeatingMode.OFF, 47.5, 0.0),
+            (True, HeatingMode.SPACE_HEATING, 47.5, 0.0),
+            (True, HeatingMode.DOMESTIC_HOT_WATER, 52.5, 500.0),  # the pumps carry 10 kW at a 100 K lift
+            (False, HeatingMode.OFF, 0.0, 0.0),
+        ],
+        ids=["off", "space heating", "charging", "without a tank"],
+    )
+    def test_the_hot_water_circuit_starts_from_the_tank_s_return(
+        self,
+        generator_class: Type[Union[ElectricHeating, DistrictHeating]],
+        with_tank: bool,
+        mode: HeatingMode,
+        expected_supply_in_celsius: float,
+        expected_power_in_watt: float,
+    ) -> None:
+        """Catches a generator that reads another input as its return, or none, or reads one without a tank."""
+        supply_and_power = self.supply_in_celsius_and_power_in_watt(generator_class, with_tank=with_tank, mode=mode)
+        assert supply_and_power == pytest.approx((expected_supply_in_celsius, expected_power_in_watt), rel=1e-9)
 
 
 class TestHysteresisGuard:
@@ -196,10 +237,8 @@ class TestHysteresisGuard:
     @pytest.mark.parametrize("controller", CONTROLLERS)
     @pytest.mark.parametrize("hysteresis_in_kelvin", [-5.0, 0.0, 60.0, 75.0, float("nan")])
     def test_a_hysteresis_outside_the_range_is_refused(self, controller: str, hysteresis_in_kelvin: float) -> None:
-        """The message names the field, the value and the range, so the author sees which number to change."""
-        with pytest.raises(
-            ValueError, match=r"needs hysteresis_water_temperature_offset\S* above 0 K and below its 60.0 °C"
-        ):
+        """The message names the value and the range, so the author sees which number to change."""
+        with pytest.raises(ValueError, match=rf"needs a hysteresis above 0 K and below its 60.0 °C .* got {hysteresis_in_kelvin!r} K"):
             self.build_controller(controller, hysteresis_in_kelvin)
 
     @pytest.mark.base

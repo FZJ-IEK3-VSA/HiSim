@@ -25,7 +25,6 @@ from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.tariffs import TariffContract
 from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics import heat_flows
-from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
 from hisim.economics.exports import ExportFileNames
@@ -872,6 +871,7 @@ def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimelin
                     payer=Actor(row["payer"]),
                     subsidy_scheme_id=row.get("subsidy_scheme_id") or None,
                     provenance_ids=provenance,
+                    heat_cost_share=float(row["heat_cost_share"]) if row.get("heat_cost_share") else None,
                 )
             )
     return timelines
@@ -1004,7 +1004,8 @@ def result_from_json(
         ledger=ledger,
         scope_payer=Actor(raw.get("scope_payer", Actor.SYSTEM.value)),
         subject_metadata=_subject_metadata_from_json(raw),
-        heat_cost_basis=HeatCostBasis.from_json(raw["heat_cost_basis"]),
+        annual_heat_demand_in_kwh=raw["annual_heat_demand_in_kwh"],
+        heat_subjects=frozenset(raw["heat_subjects"]),
         annual_energy_quantities_by_carrier={
             carrier: AnnualEnergyQuantities(
                 bought_in_kwh=item.get("bought_in_kwh", 0.0), sold_in_kwh=item.get("sold_in_kwh", 0.0)

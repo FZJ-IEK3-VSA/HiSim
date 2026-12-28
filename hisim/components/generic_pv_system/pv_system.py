@@ -29,6 +29,7 @@ from hisim.components.generic_pv_system.config import PVSystemConfig
 from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep, read_pv_series, write_pv_series  # noqa: F401  # pylint: disable=unused-import
 from hisim.config import DisplayConfig, concrete
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.kpi_names import PhotovoltaicKpiNames
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.preparation.step import PreparedKind
@@ -112,8 +113,11 @@ class PVSystem(cp.PhysicsComponent):
     # Lifecycle cost engine declaration (roadmap/cost_spec.md §9.2).
     cost_relevance = CostRelevance.PRICED
 
-    #: The name of the KPI of the AC electricity this array generated over the run, in kWh.
-    PV_PRODUCTION_KPI: ClassVar[str] = "PV production"
+    #: The most an array's inverters may draw at night, in W per W of the modules' peak power. Of the inverters up to 2 kW in
+    #: the bundled CEC and Sandia files the highest night draw is 0.80 % of the rating (Heart Transverter HT2000), and the
+    #: rating may be twice the module's peak power (``MAX_PACO_PER_MODULE_PEAK_POWER``). That gives 1.6 %, rounded up here. A
+    #: larger draw is a wrong sign and no night draw.
+    LARGEST_NIGHT_DRAW_PER_PEAK_POWER: ClassVar[float] = 0.02
 
     # Inputs
     TemperatureOutside = "TemperatureOutside"
@@ -383,10 +387,10 @@ class PVSystem(cp.PhysicsComponent):
         """Return the AC electricity this array generated over the run, in kWh, as its component KPI.
 
         Each array reports its own unrounded production under ``KpiTagEnumClass.ROOFTOP_PV`` so multi-array
-        buildings keep per-instance yields beside the building's derived ``General`` total. Negative steps
-        (night standby draw of a named microinverter row) are clipped to 0 W here, matching how the building's
-        derived ``PV production`` counts only generation and books negative draws as consumption. For example,
-        an array delivering 2,000 W for 2 hours and drawing 10 W at night reports 4.0 kWh.
+        buildings keep per-instance yields beside the building's derived ``General`` total. What a named microinverter
+        draws at night, a small negative power, counts as consumption and is not subtracted, by the rule of the
+        building's total (:meth:`KpiHelperClass.generated_power_in_watt`). For example, an array of 5 kW delivering
+        2,000 W for 2 hours and drawing 10 W at night reports 4.0 kWh.
 
         Args:
             all_outputs: Every output of the run, in column order.
@@ -396,30 +400,30 @@ class PVSystem(cp.PhysicsComponent):
             A one-element list containing this array's unrounded ``PV production`` entry in kWh.
 
         Raises:
-            ValueError: If ``all_outputs`` holds no ``ElectricityOutput`` output in W for this array.
+            ValueError: If ``all_outputs`` holds no ``ElectricityOutput`` output in W for this array, or if its power is
+                missing in a step or lower than any night draw (:attr:`LARGEST_NIGHT_DRAW_PER_PEAK_POWER`).
         """
-        electricity_output_indices = [
-            index
-            for index, output in enumerate(all_outputs)
-            if output.component_name == self.component_name
-            and output.field_name == self.ElectricityOutput
-            and output.unit == lt.Units.WATT
-        ]
-        if not electricity_output_indices:
+        ac_power_in_watt = KpiHelperClass.output_series(
+            all_outputs=all_outputs,
+            results=postprocessing_results,
+            component_name=self.component_name,
+            field_name=self.ElectricityOutput,
+            unit=lt.Units.WATT,
+        )
+        peak_power_in_watt = self.require_valid_peak_power_in_watt()
+        largest_draw_in_watt = self.LARGEST_NIGHT_DRAW_PER_PEAK_POWER * peak_power_in_watt
+        if not (ac_power_in_watt >= -largest_draw_in_watt).all():
             raise ValueError(
-                f"The outputs passed to get_component_kpi_entries of PV system {self.component_name} hold no "
-                f"{self.ElectricityOutput} output in {lt.Units.WATT.value}."
+                f"{self.component_name} reports an AC power of {ac_power_in_watt.min()} W; an inverter of {peak_power_in_watt} W of "
+                f"modules draws at most {largest_draw_in_watt} W at night, so the sign of the power is wrong or a value is missing."
             )
-        pv_production_in_kwh = sum(
-            KpiHelperClass.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=postprocessing_results.iloc[:, index].clip(lower=0.0),
-                time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-            )
-            for index in electricity_output_indices
+        pv_production_in_kwh = KpiHelperClass.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=KpiHelperClass.generated_power_in_watt(ac_power_in_watt.to_frame()),
+            time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
         )
         return [
             KpiEntry(
-                name=self.PV_PRODUCTION_KPI,
+                name=PhotovoltaicKpiNames.PRODUCTION,
                 unit="kWh",
                 value=pv_production_in_kwh,
                 tag=KpiTagEnumClass.ROOFTOP_PV,

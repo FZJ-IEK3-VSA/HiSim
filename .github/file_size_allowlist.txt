@@ -42,5 +42,5 @@ files:
 - {file: "tests/test_energy_balance.py", count: 1373, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_generic_boiler.py", count: 1437, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_heating_curve.py", count: 755, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/test_solar_thermal_system.py", count: 884, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/test_solar_thermal_system.py", count: 808, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/worked_example_runners.py", count: 755, bead: "hisim-repo-cleanup-o6a"}

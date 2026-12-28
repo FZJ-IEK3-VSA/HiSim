@@ -97,7 +97,7 @@ def _perspective_section_html(matrix: EvaluationMatrix, context: _ChapterContext
     Putting all perspectives on one axis makes the expected orderings visible: a gross view above its net counterpart,
     operating-only below brownfield, the macroeconomic row differing from the financial one only by transfers and CO2
     damage. A violation points at the engine or the perspective bundle. The table gives NPV, equivalent annual cost,
-    monthly cost in year 1 and system cost per unit of heat per perspective, as bands. A sunk-cost column marked
+    monthly cost in year 1 and levelized cost of heat (LCOH) per perspective, as bands. A sunk-cost column marked
     "(info)" appears only when some perspective wrote off residual book value, since sunk cost is kept out of the
     decision KPIs.
 
@@ -433,7 +433,7 @@ def _kpi_section_html(matrix: EvaluationMatrix, context: _ChapterContext) -> str
 def _levelized_heat_cost_caption(matrix: EvaluationMatrix) -> str:
     """Write out the levelized cost of heat as its division, including what the numerator covers.
 
-    The figure divides the perspective's heat-cost NPV alone (`HeatCostAttribution`) by the annual delivered heat.
+    The figure divides the perspective's heat-cost NPV alone (`calculators.heat_cost`) by the annual delivered heat.
     The caption leads with the computed form, equivalent annual heat cost over annual heat demand, and gives the
     discounted-sum form of the LCOH literature as the equivalent second reading. Each perspective that publishes the
     figure divides its own heat-cost NPV, so each gets its own line; the caption collapses to one sentence only when

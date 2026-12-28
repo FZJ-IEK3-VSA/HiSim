@@ -34,7 +34,7 @@ import pytest
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
-from hisim.economics.calculators.heat_cost import HeatCostBasis
+from hisim.economics.calculators.heat_cost import HeatCostBasis, StageHeatAttribution
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.reporting.assembly import _one_assumption_text
 from hisim.economics.result_records import LifecycleCo2Result
@@ -69,7 +69,7 @@ def make_result(
 
     The result derives every KPI from the timeline, i.e. through the engine's own pivot rather than
     through hand-written totals — **including the heat-cost figure**, which is why `heat_demand` is
-    part of the result's heat-cost basis rather than multiplied out here. The
+    given to the result rather than multiplied out here. The gas bill and the boiler are heat costs. The
     derivation view checks itself against the published figure, and a fixture that published a
     figure this file had computed would have been checking the test's arithmetic against itself.
 
@@ -85,28 +85,25 @@ def make_result(
     parameters = EconomicParameters(observation_period_in_years=horizon, interest_rate=interest)
     timeline = CashFlowTimeline()
     timeline.extend(entries)
+    heat = HeatCostBasis(stages=(StageHeatAttribution(subject_weights={"GasBoiler": 1.0}, carrier_shares={"NATURAL_GAS": 1.0, "ELECTRICITY": 0.0}),))
     return LifecycleCostResult(
         perspective_id="test",
         parameters=parameters,
-        timeline=timeline,
+        timeline=heat.marked(timeline),
         lifecycle_co2_result=LifecycleCo2Result(),
         scope_payer=Actor.SYSTEM,
-        heat_cost_basis=HeatCostBasis(
-            annual_heat_demand_in_kwh=heat_demand,
-            subject_weights_by_year=({"HeatPump": 1.0},) * (horizon + 1),
-            carrier_shares_by_year=({"NATURAL_GAS": 1.0, "ELECTRICITY": 0.0},) * (horizon + 1),
-            fallback_subject_weights={"HeatPump": 1.0},
-        ),
+        annual_heat_demand_in_kwh=heat_demand,
+        heat_subjects=heat.heat_subjects,
     )
 
 
 class TestLevelizedHeatCostDerivation:
     """Q26 F6: the heat-cost KPI as a division a reader can redo, or a refusal."""
 
-    def heated_result(self, demand: float = 15000.0) -> LifecycleCostResult:
-        """Twenty years of gas, a heat carrier, priced per kWh of heat exactly as the engine does it.
+    def heated_result(self, demand: float = 15000.0, further_entries=()) -> LifecycleCostResult:
+        """Twenty years of gas, a heat carrier, and `further_entries`, priced per kWh of heat exactly as the engine does it.
 
-        The heat demand goes into the result's heat-cost basis, so the published figure is the engine's
+        The heat demand goes into the result, so the published figure is the engine's
         own quotient and the reconciliation below is a real check rather than a restatement of a
         number this file computed. The recorded demand on `assumptions` is the same one the
         evaluator records, which is what the derivation divides by.
@@ -115,7 +112,8 @@ class TestLevelizedHeatCostDerivation:
             [
                 entry(year, 1000.0, CostCategory.ENERGY_WORKING, subject="NATURAL_GAS", subject_kind=SubjectKind.CARRIER)
                 for year in range(1, 21)
-            ],
+            ]
+            + list(further_entries),
             heat_demand=demand,
         )
         return dataclasses.replace(result, assumptions=EconomicAssumptions(annual_heat_demand_in_kwh=demand))
@@ -149,19 +147,16 @@ class TestLevelizedHeatCostDerivation:
 
     def test_the_attribution_set_is_stated_truthfully(self):
         """The heat costs the numerator counts: the gas, not a photovoltaic array the perspective also books."""
-        result = self.heated_result()
-        result.timeline.extend(
-            [entry(0, 9000.0, CostCategory.INVESTMENT, subject="PhotovoltaicSystem")]
-        )
+        result = self.heated_result(further_entries=[entry(0, 9000.0, CostCategory.INVESTMENT, subject="PhotovoltaicSystem")])
         derivation = views.levelized_heat_cost_derivation(result)
         assert derivation is not None
         assert derivation.attributed_subjects == ("NATURAL_GAS",)
 
     def test_a_result_without_a_heat_cost_numerator_publishes_no_derivation(self):
-        """A result with unknown port-derived heat attribution publishes no heat-cost derivation."""
-        result = dataclasses.replace(
-            self.heated_result(), heat_cost_basis=HeatCostBasis.unknown(annual_heat_demand_in_kwh=15000.0)
-        )
+        """The cash flows of a run without a port record state no heat-cost share, so there is nothing to divide."""
+        result = self.heated_result()
+        result = dataclasses.replace(result, timeline=HeatCostBasis(stages=None).marked(result.timeline))
+        assert result.levelized_cost_of_heat_in_euro_per_kwh is None
         assert views.levelized_heat_cost_derivation(result) is None
 
     def test_a_run_without_a_heat_demand_publishes_no_derivation(self):
@@ -186,13 +181,13 @@ class TestLevelizedHeatCostDerivation:
         assert recorded is not None and not recorded.demand_inferred_from_published
 
     def test_a_perspective_that_books_nothing_states_no_subject_list(self):
-        """An empty scoped timeline books no subject, and the record says so with an empty tuple.
+        """A tenant who pays none of the costs books no subject, and the record says so with an empty tuple.
 
         The caption prints "namely <subjects>" after the attribution sentence; with nothing to
         name it must print no clause at all rather than "namely ." — which is what the empty
         tuple lets the renderer decide.
         """
-        result = dataclasses.replace(self.heated_result(), timeline=CashFlowTimeline())
+        result = dataclasses.replace(self.heated_result(), scope_payer=Actor.TENANT)
         derivation = views.levelized_heat_cost_derivation(result)
         assert derivation is not None
         assert derivation.attributed_subjects == ()

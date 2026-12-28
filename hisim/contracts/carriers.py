@@ -8,6 +8,10 @@ only at carrier boundaries is what rules out double counting.
 from __future__ import annotations
 
 import enum
+from types import MappingProxyType
+from typing import ClassVar, Mapping, Tuple
+
+from hisim.loadtypes import EnergyBalanceCarrier
 
 
 @enum.unique
@@ -32,3 +36,25 @@ class EnergyCarrier(str, enum.Enum):
     HYDROGEN = "HYDROGEN"
     LPG = "LPG"
     DIESEL = "DIESEL"
+
+
+class PricedCarriers:
+    """What the carriers a meter counts are bought as.
+
+    The energy balance names a carrier by its physics, the price files by the purchase. For example, a gas boiler burns
+    ``NATURAL_GAS`` in the balance, which the house buys as natural gas from the network or as LPG in a tank.
+    """
+
+    #: Every carrier a meter counts -> the carriers it can be bought as, the usual one first (read-only).
+    BY_BALANCE_CARRIER: ClassVar[Mapping[EnergyBalanceCarrier, Tuple[EnergyCarrier, ...]]] = MappingProxyType(
+        {
+            EnergyBalanceCarrier.ELECTRICITY: (EnergyCarrier.ELECTRICITY,),
+            EnergyBalanceCarrier.NATURAL_GAS: (EnergyCarrier.NATURAL_GAS, EnergyCarrier.LPG),
+            EnergyBalanceCarrier.HEATING_OIL: (EnergyCarrier.HEATING_OIL,),
+            EnergyBalanceCarrier.PELLETS: (EnergyCarrier.PELLETS,),
+            EnergyBalanceCarrier.WOOD_CHIPS: (EnergyCarrier.WOOD_CHIPS,),
+            EnergyBalanceCarrier.HYDROGEN: (EnergyCarrier.HYDROGEN,),
+            EnergyBalanceCarrier.DIESEL: (EnergyCarrier.DIESEL,),
+            EnergyBalanceCarrier.DISTRICT_HEAT: (EnergyCarrier.DISTRICT_HEATING,),
+        }
+    )

@@ -38,11 +38,11 @@ class HotWaterPriorityLimit(Subcomponent):
     space-heating interval; it then resumes, and repeats this until the tank reaches its target. A charge is never
     interrupted while space heating does not ask for heat (outside the heating season, or a space-heating circuit at
     its set temperature), and an interval ends early when space heating stops asking. The charge time counts the share
-    of each step the charge actually runs, its part-load ratio (1 for a whole step, always at and below the part-load
-    threshold); the interval counts whole steps. Both are compared at the start of a step, so they round up to whole
-    steps: with 15 / 15 minutes at 900 s whole-step charges and space heating take turns step by step, at 60 s 15 steps
-    each, and a 900 s charge that runs 0.4 of its first step keeps priority for a second one. A maximum time of 0 s
-    switches the limit off, and hot water has absolute priority.
+    of each step the charge actually runs, its part-load ratio (1 for a whole step, and 0 for a step in which the
+    generator runs no charge, as a pellet burner in its minimum pause); the interval counts whole steps. Both are
+    compared at the start of a step, so they round up to whole steps: with 15 / 15 minutes at 900 s whole-step charges
+    and space heating take turns step by step, at 60 s 15 steps each, and a 900 s charge that runs 0.4 of its first step
+    keeps priority for a second one. A maximum time of 0 s switches the limit off, and hot water has absolute priority.
 
     Sources: heat-pump system controllers interrupt a hot-water charge after an installer-set maximum time and then
     block it for a while, so space heating gets the generator: Vaillant multiMATIC VRC 700 ("Max. cylinder charge
@@ -118,9 +118,9 @@ class HotWaterPriorityLimit(Subcomponent):
             space_heating_requested: Whether the space-heating circuit asks for heat in this step.
             seconds_per_timestep: The step length, in s. The simulation parameters refuse one that is not a finite
                 number above 0.
-            charged_share_of_step: The share of the step the charge runs if it runs, its part-load ratio: the requested
-                ratio of :meth:`hisim.part_load.PartLoadControl.next_requested_ratio`, which lies from 0 to 1 because the
-                ratio the device reports is checked there; 1 for a controller whose charges run whole steps.
+            charged_share_of_step: The share of the step the charge runs if it runs, its part-load ratio, from 0 to 1:
+                the requested ratio of :meth:`hisim.part_load.PartLoadControl.next_requested_ratio` or the actual ratio
+                the device reports (:meth:`hisim.part_load.PartLoadControl.actual_ratio`), both checked there.
 
         Returns:
             Whether the charge runs in this step, and the timer at the step's end.

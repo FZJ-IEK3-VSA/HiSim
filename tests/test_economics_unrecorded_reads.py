@@ -213,6 +213,12 @@ class TestRegisterStatement:
         record = RegisterStatement.age_record(_asset(stated_age_in_years=3, installation_year_origin=InstallationYearOrigin.STAGE))
         assert (record.parameter, record.value, record.unit) == ("existing_assets.GAS_HEATER.stated_age_in_years", 3.0, "a")
 
+    @pytest.mark.parametrize("replaced_by, said", [([], "at the plan's year 0"), ([ComponentType.HEAT_PUMP], "in the year it is replaced")])
+    def test_a_stated_age_says_in_which_year_it_is_counted(self, replaced_by, said):
+        """A kept part is that old at the start of the plan, a replaced one when it leaves."""
+        record = RegisterStatement.age_record(_asset(stated_age_in_years=3, replaced_by_asset_classes=replaced_by))
+        assert said in (record.detail or "")
+
     def test_the_size_is_recorded_in_the_register_unit(self):
         """The like-for-like price is the row's price at this size."""
         record = RegisterStatement.size_record(_asset())

@@ -1,285 +1,224 @@
-"""State-machine unit tests for ``SolarThermalSystemController`` and ``SolarPumpState``.
+"""The solar pump controller as a state machine: every transition, the full-storage stop, forced passes and iteration safety.
 
-Verifies the 3-state ``SolarPumpState`` Enum, every transition and boundary of ``SolarThermalSystemController.next_state``,
-transition-table coverage, seeded random-sweep invariants (``hypothesis`` is not a declared test dependency, so properties
-are checked over deterministic random sweeps), and save/restore iteration safety across all three states including
-``force_convergence``.
+The thresholds stand here as numbers, not as the controller's constants, so a changed constant fails a test.
 """
 
+import itertools
 import random
-from typing import ClassVar, Set, Tuple
+from typing import Any, ClassVar, Dict, List, Tuple
 
 import pytest
 
-from hisim.components.solar_thermal_system import SolarPumpState, SolarThermalSystemController
-from tests.part_load_rigs import AllInputsRig, SolarControllerRig
+from hisim.components.solar_thermal_system import SolarPumpState, SolarThermalSystem, SolarThermalSystemController
+from tests.part_load_rigs import AllInputsRig, CollectorRig, SolarControllerRig
 
 pytestmark = pytest.mark.base
 
 
-class StateMachineSpec:
-    """Declared transition table and thresholds of ``SolarThermalSystemController.next_state``."""
+class SolarPumpTransitions:
+    """The transitions of the solar pump's controller, with both sides of every threshold."""
 
-    #: The switch-on temperature difference, in K.
-    ON_DIFF_K: ClassVar[float] = SolarThermalSystemController.SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN
-
-    #: The switch-off temperature difference, in K.
-    OFF_DIFF_K: ClassVar[float] = SolarThermalSystemController.SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN
-
-    #: The maximum storage temperature above which the full-storage stop sets, in °C.
-    MAX_STORAGE_C: ClassVar[float] = SolarThermalSystemController.MAXIMUM_STORAGE_TEMPERATURE_IN_CELSIUS
-
-    #: The storage temperature at and below which a held full-storage stop releases, in °C.
-    RESTART_STORAGE_C: ClassVar[float] = (
-        MAX_STORAGE_C - SolarThermalSystemController.FULL_STORAGE_RESTART_BELOW_MAXIMUM_IN_KELVIN
-    )
-
-    #: Tiny offset used to probe strict inequalities just past each hysteresis boundary.
-    EPSILON: ClassVar[float] = 1e-6
-
-    #: All 9 physically reachable ``(from_state, to_state)`` edges of the 3-state machine.
-    DECLARED_EDGES: ClassVar[Set[Tuple[SolarPumpState, SolarPumpState]]] = {
-        (previous, following) for previous in SolarPumpState for following in SolarPumpState
-    }
-
-    #: Rows: (previous_state, storage_c, diff_k, force_convergence, actual_ratio, expected_state, description).
-    TRANSITIONS: ClassVar = [
-        # From IDLE (unforced)
-        (SolarPumpState.IDLE, 50.0, ON_DIFF_K, False, 0.0, SolarPumpState.IDLE, "idle stays idle at switch-on edge"),
-        (SolarPumpState.IDLE, 50.0, ON_DIFF_K + EPSILON, False, 0.0, SolarPumpState.RUNNING, "idle starts above switch-on edge"),
-        (SolarPumpState.IDLE, MAX_STORAGE_C, ON_DIFF_K + 1.0, False, 0.0, SolarPumpState.RUNNING, "idle starts at max storage temp"),
-        (SolarPumpState.IDLE, MAX_STORAGE_C + EPSILON, ON_DIFF_K + 10.0, False, 0.0, SolarPumpState.HELD_BY_FULL_STORAGE, "idle enters stop above max temp"),
-        (SolarPumpState.IDLE, MAX_STORAGE_C + EPSILON, 0.0, False, 0.0, SolarPumpState.HELD_BY_FULL_STORAGE, "idle enters stop above max temp when cold"),
-        # From RUNNING (unforced)
-        (SolarPumpState.RUNNING, 50.0, OFF_DIFF_K + EPSILON, False, 0.0, SolarPumpState.RUNNING, "running stays on above switch-off edge"),
-        (SolarPumpState.RUNNING, 50.0, OFF_DIFF_K, False, 0.0, SolarPumpState.IDLE, "running stops at switch-off edge"),
-        (SolarPumpState.RUNNING, MAX_STORAGE_C, OFF_DIFF_K + 1.0, False, 0.0, SolarPumpState.RUNNING, "running stays on at max storage temp"),
-        (SolarPumpState.RUNNING, MAX_STORAGE_C + EPSILON, 20.0, False, 0.0, SolarPumpState.HELD_BY_FULL_STORAGE, "running enters stop above max temp"),
-        # From HELD_BY_FULL_STORAGE (unforced)
-        (SolarPumpState.HELD_BY_FULL_STORAGE, RESTART_STORAGE_C + EPSILON, 20.0, False, 0.0, SolarPumpState.HELD_BY_FULL_STORAGE, "held stays held above restart temp"),
-        (SolarPumpState.HELD_BY_FULL_STORAGE, RESTART_STORAGE_C, ON_DIFF_K, False, 0.0, SolarPumpState.IDLE, "held releases to idle at restart temp and on-edge"),
-        (SolarPumpState.HELD_BY_FULL_STORAGE, RESTART_STORAGE_C, ON_DIFF_K + EPSILON, False, 0.0, SolarPumpState.RUNNING, "held releases to running at restart temp"),
-        (SolarPumpState.HELD_BY_FULL_STORAGE, 50.0, 5.0, False, 0.0, SolarPumpState.IDLE, "held releases to idle in band (7 K threshold)"),
-        # Forced convergence: below/at stop threshold follows actual_part_load_ratio
-        (SolarPumpState.IDLE, 50.0, 0.0, True, 0.4, SolarPumpState.RUNNING, "forced idle with positive ratio becomes running"),
-        (SolarPumpState.IDLE, 50.0, 20.0, True, 0.0, SolarPumpState.IDLE, "forced idle with zero ratio stays idle"),
-        (SolarPumpState.RUNNING, 50.0, 20.0, True, 0.0, SolarPumpState.IDLE, "forced running with zero ratio becomes idle"),
-        (SolarPumpState.RUNNING, 50.0, 0.0, True, 1.0, SolarPumpState.RUNNING, "forced running with positive ratio stays running"),
-        (SolarPumpState.HELD_BY_FULL_STORAGE, RESTART_STORAGE_C, 0.0, True, 0.5, SolarPumpState.RUNNING, "forced held at restart temp with ratio > 0 runs"),
-        (SolarPumpState.HELD_BY_FULL_STORAGE, RESTART_STORAGE_C, 20.0, True, 0.0, SolarPumpState.IDLE, "forced held at restart temp with ratio 0 idles"),
-        # Forced convergence: full-storage stop takes precedence over actual_part_load_ratio > 0
-        (SolarPumpState.IDLE, MAX_STORAGE_C + EPSILON, 20.0, True, 0.5, SolarPumpState.HELD_BY_FULL_STORAGE, "forced idle above max temp enters stop"),
-        (SolarPumpState.RUNNING, MAX_STORAGE_C + EPSILON, 20.0, True, 0.8, SolarPumpState.HELD_BY_FULL_STORAGE, "forced running above max temp enters stop"),
-        (SolarPumpState.HELD_BY_FULL_STORAGE, RESTART_STORAGE_C + EPSILON, 20.0, True, 0.5, SolarPumpState.HELD_BY_FULL_STORAGE, "forced held above restart stays held"),
+    #: Each row: the state the last step ended in, the storage's start-of-step temperature in °C at both sensors, how
+    #: far the collector's sensor is above it in K, the state of this step, and what the row checks.
+    TABLE: ClassVar[List[Tuple[SolarPumpState, float, float, SolarPumpState, str]]] = [
+        (SolarPumpState.IDLE, 50.0, 7.0, SolarPumpState.IDLE, "a standing pump stays off at exactly 7 K"),
+        (SolarPumpState.IDLE, 50.0, 7.01, SolarPumpState.RUNNING, "a standing pump starts just above 7 K"),
+        (SolarPumpState.IDLE, 50.0, 5.0, SolarPumpState.IDLE, "a standing pump stays off between 3 K and 7 K"),
+        (SolarPumpState.IDLE, 50.0, -10.0, SolarPumpState.IDLE, "a standing pump stays off under a cold collector"),
+        (SolarPumpState.IDLE, 60.5, 20.0, SolarPumpState.RUNNING, "a storage above the backups' 60 °C aim is not full"),
+        (SolarPumpState.IDLE, 78.5, 20.0, SolarPumpState.RUNNING, "a released stop stays released between 77 °C and 80 °C"),
+        (SolarPumpState.IDLE, 80.0, 20.0, SolarPumpState.RUNNING, "the stop does not set at exactly 80 °C"),
+        (SolarPumpState.IDLE, 80.01, 20.0, SolarPumpState.HELD_BY_FULL_STORAGE, "the stop sets just above 80 °C"),
+        (SolarPumpState.IDLE, 80.01, 0.0, SolarPumpState.HELD_BY_FULL_STORAGE, "the stop sets under a cold collector too"),
+        (SolarPumpState.RUNNING, 50.0, 3.0, SolarPumpState.IDLE, "a running pump stops at exactly 3 K"),
+        (SolarPumpState.RUNNING, 50.0, 3.01, SolarPumpState.RUNNING, "a running pump keeps running just above 3 K"),
+        (SolarPumpState.RUNNING, 80.0, 5.0, SolarPumpState.RUNNING, "a running pump fills the storage to 80 °C"),
+        (SolarPumpState.RUNNING, 80.01, 20.0, SolarPumpState.HELD_BY_FULL_STORAGE, "the stop stops a running pump"),
+        (SolarPumpState.HELD_BY_FULL_STORAGE, 81.0, 20.0, SolarPumpState.HELD_BY_FULL_STORAGE, "the stop holds above 80 °C"),
+        (SolarPumpState.HELD_BY_FULL_STORAGE, 77.01, 20.0, SolarPumpState.HELD_BY_FULL_STORAGE, "the stop holds just above 77 °C"),
+        (SolarPumpState.HELD_BY_FULL_STORAGE, 77.0, 7.0, SolarPumpState.IDLE, "at 77 °C the stop releases a pump that stood"),
+        (SolarPumpState.HELD_BY_FULL_STORAGE, 77.0, 7.01, SolarPumpState.RUNNING, "a released pump starts just above 7 K"),
     ]
-
-
-def test_solar_pump_state_has_only_the_three_valid_states() -> None:
-    """Catches reintroduction of an impossible fourth state or extra enum member."""
-    assert set(SolarPumpState) == {
-        SolarPumpState.IDLE,
-        SolarPumpState.RUNNING,
-        SolarPumpState.HELD_BY_FULL_STORAGE,
-    }
 
 
 @pytest.mark.parametrize(
-    ("previous_state", "storage_c", "diff_k", "force_convergence", "actual_ratio", "expected_state"),
-    [row[:6] for row in StateMachineSpec.TRANSITIONS],
-    ids=[row[6] for row in StateMachineSpec.TRANSITIONS],
+    ("previous_state", "storage_c", "collector_above_storage_in_kelvin", "expected_state"),
+    [row[:4] for row in SolarPumpTransitions.TABLE],
+    ids=[row[4] for row in SolarPumpTransitions.TABLE],
 )
-def test_next_state_matches_every_declared_transition_and_boundary(
+def test_the_pump_starts_above_seven_kelvin_stops_at_three_and_stands_from_eighty_to_seventy_seven_degrees(
     previous_state: SolarPumpState,
     storage_c: float,
-    diff_k: float,
-    force_convergence: bool,
-    actual_ratio: float,
+    collector_above_storage_in_kelvin: float,
     expected_state: SolarPumpState,
 ) -> None:
-    """Catches any wrong hysteresis boundary, missing state branch, or forced-convergence precedence bug."""
-    result = SolarThermalSystemController.next_state(
+    """Every transition, with both sides of each threshold.
+
+    Without the first band the pump would switch every step, and without the second one a full storage would switch it
+    every second step. A pump that ignored the stop would heat a full storage further.
+    """
+    next_state = SolarThermalSystemController.next_state(
         previous_state=previous_state,
-        collector_sensor_temperature_in_celsius=storage_c + diff_k,
+        collector_sensor_temperature_in_celsius=storage_c + collector_above_storage_in_kelvin,
         storage_temperature_at_start_in_celsius=storage_c,
         upper_storage_temperature_at_start_in_celsius=storage_c,
-        force_convergence=force_convergence,
-        actual_part_load_ratio=actual_ratio,
     )
-    assert result is expected_state
+    assert next_state is expected_state
 
 
-def test_transition_table_covers_every_declared_edge_and_takes_no_undeclared_edge() -> None:
-    """Catches a dead state transition or an undeclared edge taken by the state machine."""
-    taken: Set[Tuple[SolarPumpState, SolarPumpState]] = set()
-    for previous_state, storage_c, diff_k, force_convergence, actual_ratio, expected_state, _ in StateMachineSpec.TRANSITIONS:
-        result = SolarThermalSystemController.next_state(
-            previous_state=previous_state,
-            collector_sensor_temperature_in_celsius=storage_c + diff_k,
-            storage_temperature_at_start_in_celsius=storage_c,
-            upper_storage_temperature_at_start_in_celsius=storage_c,
-            force_convergence=force_convergence,
-            actual_part_load_ratio=actual_ratio,
-        )
-        assert result is expected_state
-        taken.add((previous_state, result))
-    assert taken == StateMachineSpec.DECLARED_EDGES
+def test_the_transition_table_has_a_row_from_every_state_to_every_state() -> None:
+    """A step can lead from each of the three states to each of them; a pair without a row would be untested."""
+    assert {(row[0], row[3]) for row in SolarPumpTransitions.TABLE} == set(itertools.product(SolarPumpState, repeat=2))
 
 
-def test_seeded_random_sweep_preserves_state_machine_invariants_and_unforced_equivalence() -> None:
-    """Catches invariant violations across random multi-step trajectories of sensors and forced passes.
+@pytest.mark.parametrize(
+    ("upper_storage_c", "expected_state"), [(81.0, SolarPumpState.HELD_BY_FULL_STORAGE), (75.0, SolarPumpState.RUNNING)]
+)
+def test_the_full_storage_stop_reads_the_upper_sensor_and_the_difference_the_lower_one(
+    upper_storage_c: float, expected_state: SolarPumpState
+) -> None:
+    """Over a bottom at 30 °C a collector at 60 °C starts the pump under a top at 75 °C, and a top at 81 °C stops it.
 
-    Checks over 3000 deterministic pseudo-random steps:
-    * output is always a valid ``SolarPumpState``;
-    * storage strictly above 80 °C always yields ``HELD_BY_FULL_STORAGE`` (even when forced with ratio > 0);
-    * ``HELD_BY_FULL_STORAGE`` stays held while storage is strictly above 77 °C;
-    * unforced transitions match the legacy two-boolean hysteresis semantics identically.
+    A controller that read the two sensors the other way round would run into the hot top and stand under the cooler one.
+    """
+    controller, stsv, fakes = SolarControllerRig.build(900)
+    values = SolarControllerRig.values(start_c=30.0, collector_above_storage_in_kelvin=30.0)
+    values[controller.UpperStorageTemperatureAtStartOfStepInCelsius] = upper_storage_c
+    AllInputsRig.step(controller, stsv, fakes, values)
+    assert controller.state is expected_state
+
+
+def test_every_step_of_a_random_run_saves_the_state_whose_outputs_it_published() -> None:
+    """Over 2000 random steps, about a third of them forced, the saved state and the published outputs say the same.
+
+    A step that saved a stopped pump and published a running one would choose the wrong thresholds in the next step.
+    The seed is fixed, so a failure repeats. The storage stays near its maximum and the collector near the two
+    differences, where the decisions change.
     """
     rng = random.Random(20261226)
-    state = SolarPumpState.IDLE
-    states = tuple(SolarPumpState)
-    for _ in range(3000):
-        # Mix random temperatures with boundary values so exact edges are stressed too.
-        storage_c = rng.choice(
-            [
-                rng.uniform(10.0, 95.0),
-                StateMachineSpec.RESTART_STORAGE_C,
-                StateMachineSpec.MAX_STORAGE_C,
-                rng.uniform(76.5, 80.5),
-            ]
-        )
-        diff_k = rng.choice(
-            [
-                rng.uniform(-20.0, 40.0),
-                StateMachineSpec.OFF_DIFF_K,
-                StateMachineSpec.ON_DIFF_K,
-                rng.uniform(2.5, 7.5),
-            ]
-        )
-        collector_c = storage_c + diff_k
-        force_convergence = rng.random() < 0.2
-        actual_ratio = rng.choice([0.0, rng.uniform(0.01, 1.0), 1.0]) if force_convergence else 0.0
-
-        nxt = SolarThermalSystemController.next_state(
-            previous_state=state,
-            collector_sensor_temperature_in_celsius=collector_c,
-            storage_temperature_at_start_in_celsius=storage_c,
-            upper_storage_temperature_at_start_in_celsius=storage_c,
-            force_convergence=force_convergence,
-            actual_part_load_ratio=actual_ratio,
-        )
-        assert nxt in states
-
-        # Invariant 1: storage above maximum always latches full-storage stop.
-        if storage_c > StateMachineSpec.MAX_STORAGE_C:
-            assert nxt is SolarPumpState.HELD_BY_FULL_STORAGE
-
-        # Invariant 2: held full-storage stop never releases above restart temperature.
-        if state is SolarPumpState.HELD_BY_FULL_STORAGE and storage_c > StateMachineSpec.RESTART_STORAGE_C:
-            assert nxt is SolarPumpState.HELD_BY_FULL_STORAGE
-
-        # Invariant 3: exact equivalence with legacy 2-boolean logic on unforced passes.
-        if not force_convergence:
-            old_stop_held = state is SolarPumpState.HELD_BY_FULL_STORAGE
-            old_pump_ran = state is SolarPumpState.RUNNING
-            expected_stop = (storage_c > StateMachineSpec.MAX_STORAGE_C) or (
-                old_stop_held and storage_c > StateMachineSpec.RESTART_STORAGE_C
+    controller, stsv, fakes = SolarControllerRig.build(900)
+    committed_states = []
+    for timestep in range(2000):
+        controller.i_save_state()
+        previous_state = controller.previous_state
+        start_c = rng.uniform(74.0, 83.0)
+        outputs: Dict[str, float] = {}
+        for force_convergence in (False, rng.random() < 0.3):
+            values = SolarControllerRig.values(
+                start_c=start_c,
+                end_c=start_c + rng.uniform(-1.0, 6.0),
+                actual_ratio=rng.choice((0.0, 0.4, 1.0)),
+                collector_above_storage_in_kelvin=rng.uniform(-2.0, 12.0),
             )
-            if expected_stop:
-                assert nxt is SolarPumpState.HELD_BY_FULL_STORAGE
-            else:
-                threshold = StateMachineSpec.OFF_DIFF_K if old_pump_ran else StateMachineSpec.ON_DIFF_K
-                expected_run = (collector_c - storage_c) > threshold
-                assert nxt is (SolarPumpState.RUNNING if expected_run else SolarPumpState.IDLE)
-        elif nxt is not SolarPumpState.HELD_BY_FULL_STORAGE:
-            assert nxt is (SolarPumpState.RUNNING if actual_ratio > 0.0 else SolarPumpState.IDLE)
-
-        state = nxt
+            controller.i_restore_state()
+            outputs = AllInputsRig.step(
+                controller, stsv, fakes, values, timestep=timestep, force_convergence=force_convergence
+            )
+        signal = outputs[controller.ControlSignalToSolarThermalSystem]
+        ratio = outputs[controller.RequestedPartLoadRatio]
+        assert (controller.state is SolarPumpState.RUNNING) == (signal == 1 and ratio > 0.0)
+        stop_above_c = 77.0 if previous_state is SolarPumpState.HELD_BY_FULL_STORAGE else 80.0
+        assert (controller.state is SolarPumpState.HELD_BY_FULL_STORAGE) == (start_c > stop_above_c)
+        if controller.state is SolarPumpState.HELD_BY_FULL_STORAGE:
+            assert signal == 0
+        committed_states.append(controller.state)
+    assert set(committed_states) == set(SolarPumpState)
 
 
 @pytest.mark.parametrize("starting_state", list(SolarPumpState))
-def test_save_restore_preserves_every_state_across_interfering_passes(starting_state: SolarPumpState) -> None:
-    """Catches pass-to-pass state leakage or broken save/restore for any of the three saved states."""
-    fresh, fresh_stsv, fresh_fakes = SolarControllerRig.build(900)
-    iterated, iterated_stsv, iterated_fakes = SolarControllerRig.build(900)
-
-    def move_to_state(controller: SolarThermalSystemController, stsv: object, fakes: dict) -> None:
-        controller.i_save_state()
-        if starting_state is SolarPumpState.RUNNING:
-            values = SolarControllerRig.values(start_c=50.0, collector_above_storage_in_kelvin=10.0)
-        elif starting_state is SolarPumpState.HELD_BY_FULL_STORAGE:
-            values = SolarControllerRig.values(start_c=81.0, collector_above_storage_in_kelvin=10.0)
-        else:
-            values = SolarControllerRig.values(start_c=50.0, collector_above_storage_in_kelvin=0.0)
-        controller.i_restore_state()
-        AllInputsRig.step(controller, stsv, fakes, values, timestep=100)
-        controller.i_save_state()
-        assert controller.previous_state is starting_state
-        assert controller.state is starting_state
-
-    move_to_state(fresh, fresh_stsv, fresh_fakes)
-    move_to_state(iterated, iterated_stsv, iterated_fakes)
-
-    # Interfere with multiple passes hitting all states and forced convergence.
-    interfering = [
+def test_the_passes_before_a_pass_change_nothing_from_any_saved_state(starting_state: SolarPumpState) -> None:
+    """After passes with other inputs, one of them forced, a pass gives what it gives as the first pass of the step."""
+    starts = {
+        SolarPumpState.IDLE: SolarControllerRig.values(start_c=50.0, collector_above_storage_in_kelvin=0.0),
+        SolarPumpState.RUNNING: SolarControllerRig.values(start_c=50.0, collector_above_storage_in_kelvin=10.0),
+        SolarPumpState.HELD_BY_FULL_STORAGE: SolarControllerRig.values(start_c=81.0, collector_above_storage_in_kelvin=10.0),
+    }
+    other_passes = [
         (SolarControllerRig.values(start_c=82.0, collector_above_storage_in_kelvin=15.0), False),
         (SolarControllerRig.values(start_c=40.0, collector_above_storage_in_kelvin=15.0), False),
         (SolarControllerRig.values(start_c=40.0, collector_above_storage_in_kelvin=-5.0), False),
-        (SolarControllerRig.values(start_c=82.0, collector_above_storage_in_kelvin=15.0, actual_ratio=0.6), True),
+        (SolarControllerRig.values(start_c=40.0, collector_above_storage_in_kelvin=-5.0, actual_ratio=0.6), True),
     ]
-    for values, forced in interfering:
-        iterated.i_restore_state()
-        AllInputsRig.step(iterated, iterated_stsv, iterated_fakes, values, timestep=101, force_convergence=forced)
+    # inside both bands, where the saved state decides: 78.5 °C in the storage, 5 K of difference
+    final_values = SolarControllerRig.values(start_c=78.5, collector_above_storage_in_kelvin=5.0)
 
-    # Final probe sits inside both hysteresis bands (78.5 °C storage, 5 K collector delta).
-    probe = SolarControllerRig.values(start_c=78.5, collector_above_storage_in_kelvin=5.0)
-    fresh.i_restore_state()
-    expected_outputs = AllInputsRig.step(fresh, fresh_stsv, fresh_fakes, probe, timestep=101)
-    iterated.i_restore_state()
-    actual_outputs = AllInputsRig.step(iterated, iterated_stsv, iterated_fakes, probe, timestep=101)
+    def final_outputs(passes: List[Tuple[Dict[str, float], bool]]) -> Dict[str, float]:
+        """Return the outputs of the final pass, simulated after ``passes`` in a step that starts in ``starting_state``."""
+        controller, stsv, fakes = SolarControllerRig.build(900)
+        AllInputsRig.step(controller, stsv, fakes, starts[starting_state], timestep=100)
+        controller.i_save_state()
+        for values, force_convergence in passes:
+            controller.i_restore_state()
+            assert controller.state is starting_state
+            AllInputsRig.step(controller, stsv, fakes, values, timestep=101, force_convergence=force_convergence)
+        controller.i_restore_state()
+        outputs = AllInputsRig.step(controller, stsv, fakes, final_values, timestep=101)
+        assert controller.state is starting_state
+        return outputs
 
-    assert actual_outputs == expected_outputs
-    assert iterated.state is fresh.state
-    assert iterated.previous_state is starting_state
+    assert final_outputs(other_passes) == final_outputs([])
 
 
-def test_forced_pass_with_full_storage_and_positive_actual_ratio_holds_outputs_and_saves_full_storage_stop() -> None:
-    """Catches the impossible (pump_runs=True, full_storage_stop_holds=True) state under force_convergence.
+def test_a_forced_pass_keeps_the_pump_off_a_full_storage_even_if_the_collector_reports_a_run() -> None:
+    """A forced pass over a full storage publishes a standing pump and saves the stop, whatever ratio it reads.
 
-    On a forced pass whose storage is above 80 °C while the collector still reports a positive actual ratio, the
-    controller must keep publishing the held ratio so convergence stops moving, while saving ``HELD_BY_FULL_STORAGE``
-    so the next step still enforces the 3 K restart band.
+    A controller that published the reported ratio would heat the full storage and save a stop it did not publish. The
+    pump stood in that step, so after the stop releases it starts above 7 K, not above 3 K.
     """
     controller, stsv, fakes = SolarControllerRig.build(900)
-    controller.i_save_state()
 
-    forced_full = SolarControllerRig.values(start_c=81.0, actual_ratio=0.5, collector_above_storage_in_kelvin=15.0)
-    controller.i_restore_state()
-    forced_outputs = AllInputsRig.step(controller, stsv, fakes, forced_full, timestep=100, force_convergence=True)
-    assert forced_outputs[controller.ControlSignalToSolarThermalSystem] == 1
-    assert forced_outputs[controller.RequestedPartLoadRatio] == 0.5
+    def signal_and_ratio(force_convergence: bool = False, **values: float) -> Tuple[float, float]:
+        """Return the pump signal and the requested ratio of one pass from the saved state."""
+        controller.i_restore_state()
+        outputs = AllInputsRig.step(
+            controller, stsv, fakes, SolarControllerRig.values(**values), timestep=100, force_convergence=force_convergence
+        )
+        return outputs[controller.ControlSignalToSolarThermalSystem], outputs[controller.RequestedPartLoadRatio]
 
+    assert signal_and_ratio(force_convergence=True, start_c=81.0, actual_ratio=0.5) == (0.0, 0.0)
     controller.i_save_state()
     assert controller.previous_state is SolarPumpState.HELD_BY_FULL_STORAGE
-
-    # Next step cools to 78.5 °C (inside the 3 K restart band): stop must still hold.
-    next_step_values = SolarControllerRig.values(start_c=78.5, collector_above_storage_in_kelvin=15.0)
-    controller.i_restore_state()
-    next_outputs = AllInputsRig.step(controller, stsv, fakes, next_step_values, timestep=101)
-    assert next_outputs[controller.ControlSignalToSolarThermalSystem] == 0
-    assert next_outputs[controller.RequestedPartLoadRatio] == 0.0
-    assert controller.state is SolarPumpState.HELD_BY_FULL_STORAGE
+    assert signal_and_ratio(start_c=78.5) == (0.0, 0.0)  # not yet 3 K below the maximum
+    assert signal_and_ratio(start_c=76.0, collector_above_storage_in_kelvin=5.0) == (0.0, 0.0)
+    assert signal_and_ratio(start_c=76.0, collector_above_storage_in_kelvin=8.0) == (1.0, 1.0)
 
 
-def test_the_full_storage_stop_reads_the_upper_sensor_and_the_difference_the_lower_one() -> None:
-    """A hot top stops the pump over a cold bottom; a hot collector starts it over the same bottom while the top is cooler."""
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+@pytest.mark.parametrize(
+    ("storage_c", "expected_state"), [(45.0, SolarPumpState.RUNNING), (81.0, SolarPumpState.HELD_BY_FULL_STORAGE)]
+)
+def test_controller_and_collector_agree_at_the_end_of_a_forced_step(
+    storage_c: float, expected_state: SolarPumpState, seconds_per_timestep: int
+) -> None:
+    """The collector's own ratio, fed back pass by pass, matches the saved state after 12 free passes and a forced one.
 
-    def pump_after_idle(upper_storage_temperature_at_start_in_celsius: float) -> SolarPumpState:
-        return SolarThermalSystemController.next_state(
-            previous_state=SolarPumpState.IDLE,
-            collector_sensor_temperature_in_celsius=60.0,
-            storage_temperature_at_start_in_celsius=30.0,
-            upper_storage_temperature_at_start_in_celsius=upper_storage_temperature_at_start_in_celsius,
+    The step starts with a sunny collector whose pump ran through the step before. Over a storage at 45 °C it keeps
+    running; over one at 81 °C it stands, and the forced pass must not bring the reported run of the last step back.
+    """
+    controller, controller_stsv, controller_fakes = SolarControllerRig.build(seconds_per_timestep)
+    collector = CollectorRig.build(seconds_per_timestep, initial_collector_temperature_in_celsius=storage_c + 20.0)
+    collector_stsv, collector_fakes = AllInputsRig.build(collector)
+    controller.previous_state = SolarPumpState.RUNNING
+    commands: Dict[str, float] = {}
+    answer: Dict[str, Any] = {SolarThermalSystem.ActualPartLoadRatio: 1.0}
+    for number_of_pass in range(1, 14):
+        controller.i_restore_state()
+        commands = AllInputsRig.step(
+            controller,
+            controller_stsv,
+            controller_fakes,
+            SolarControllerRig.values(start_c=storage_c, actual_ratio=answer[SolarThermalSystem.ActualPartLoadRatio]),
+            force_convergence=number_of_pass == 13,
         )
-
-    assert pump_after_idle(81.0) is SolarPumpState.HELD_BY_FULL_STORAGE
-    assert pump_after_idle(75.0) is SolarPumpState.RUNNING
+        collector.i_restore_state()
+        inputs = CollectorRig.sunny_inputs(
+            control_signal=commands[controller.ControlSignalToSolarThermalSystem],
+            requested_ratio=commands[controller.RequestedPartLoadRatio],
+            inlet_at_start_of_step_c=storage_c,
+        )
+        inputs[SolarThermalSystem.TemperatureCollectorInletDegC] = storage_c
+        answer = AllInputsRig.step(collector, collector_stsv, collector_fakes, inputs)
+    expected = 1.0 if expected_state is SolarPumpState.RUNNING else 0.0
+    assert controller.state is expected_state
+    assert commands[controller.ControlSignalToSolarThermalSystem] == expected
+    assert answer[SolarThermalSystem.ActualPartLoadRatio] == expected

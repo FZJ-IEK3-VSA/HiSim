@@ -472,6 +472,8 @@ def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> Eval
 
     Used by every consumer that did not run the simulation: the `evaluate`, `explain` and `report` CLI commands and
     tests with hand-written input files. Other fields fall back to their dataclass defaults.
+    The fraction is the only trace of the run's length. A run of more than a year has to be refused when its file is
+    written: here, energy of two years stored with a fraction of 1.0 reads as that of one.
 
     Args:
         raw: The parsed ``economic_inputs.json`` payload.

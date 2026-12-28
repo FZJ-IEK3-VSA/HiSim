@@ -29,6 +29,7 @@ from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import adapter, heat_flows
 from hisim.economics.audit import build_input_audit, write_cost_audit
+from hisim.economics.calculators.annualization import PricedPeriod
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, UnresolvedSubject, effective_price_basis_year, require_resolvable_subjects
@@ -724,8 +725,8 @@ def build_evaluation_inputs(
     an `UNDECLARED` component; a recognized component whose facts cannot be built; a meter whose declared column
     is missing; a not-installed component whose meter reported energy (`_non_zero_energy_flows`). A run with no
     metered flows at all only warns. The useful heat the levelized cost of heat divides by is the delivered heat
-    read from `port_energies`. The simulated period becomes `simulated_period_fraction`; runs longer than a year are
-    clamped to one year with a warning. Finally the setup's `EconomicContext`, if any, is merged in.
+    read from `port_energies`. The simulated period becomes `simulated_period_fraction`; a run of more
+    than 366 days is refused, a leap year is not. Finally the setup's `EconomicContext`, if any, is merged in.
 
     Args:
         wrapped_components: The run's frozen `EconomicsInput`, which holds everything the other arguments name, or a list of
@@ -742,6 +743,7 @@ def build_evaluation_inputs(
         The `EvaluationInputs` that gets written to `economic_inputs.json`.
 
     Raises:
+        CostDataError: If the run simulates more than 366 days.
         TypeError: If another argument is given beside an `EconomicsInput`, or one is missing beside wrapped components.
     """
     if isinstance(wrapped_components, EconomicsInput):
@@ -774,9 +776,7 @@ def build_evaluation_inputs(
     component_sources: Dict[str, KpiSource] = {}
     for component in components:
         subject = component.component_name
-        component_sources[subject] = (
-            component.kpi_source if isinstance(component, ComponentEconomicsRecord) else component.kpi_source()
-        )
+        component_sources[subject] = component.kpi_source if isinstance(component, ComponentEconomicsRecord) else component.kpi_source()
         # The energy balance is a physical record: it is collected for every component, before
         # the cost-relevance branch, because a FREE_OF_COST PV system or an UNDECLARED load
         # profile still moves kilowatt hours.
@@ -862,25 +862,20 @@ def build_evaluation_inputs(
             "Lifecycle cost engine: no meter flows found — energy costs are missing from the "
             "lifecycle results (§3.4)."
         )
-    duration_seconds = (run_params.end_date - run_params.start_date).total_seconds()
-    fraction = min(1.0, duration_seconds / SECONDS_PER_YEAR)
-    if duration_seconds > SECONDS_PER_YEAR * 1.001:
-        log.warning(
-            "Simulation spans more than one year; the lifecycle cost engine uses the first "
-            "simulated year (roadmap/cost_module_issues.md #15)."
-        )
-        fraction = 1.0
-    elif fraction < 1.0:
+    duration = run_params.end_date - run_params.start_date
+    PricedPeriod.require(duration)
+    fraction = min(1.0, duration.total_seconds() / SECONDS_PER_YEAR)
+    if fraction < 1.0:
         # A short run: every energy quantity and bill is divided by this fraction to reach a year,
         # so a one-day run is multiplied by 365. Warned here, and the plausibility panel carries
         # the same statement into the outputs.
         log.warning(
-            f"Lifecycle cost engine: this run simulates {duration_seconds / 86400.0:.3g} day(s), "
+            f"Lifecycle cost engine: this run simulates {duration.total_seconds() / 86400.0:.3g} day(s), "
             f"which is {fraction:.4g} of a year, so year-1 energy quantities and bills are "
             f"extrapolated by a factor of {1.0 / max(fraction, 1e-12):.4g} (§8.5). Every lifecycle "
             "figure from this run is an extrapolation of the simulated period, not a measurement "
             "of a year: it inherits whatever weather, occupancy and control behaviour those "
-            f"{duration_seconds / 86400.0:.3g} day(s) happened to contain."
+            f"{duration.total_seconds() / 86400.0:.3g} day(s) happened to contain."
         )
     inputs = EvaluationInputs(
         simulation_year=run_params.year,
@@ -1125,7 +1120,7 @@ def compute_lifecycle_costs(
 
     Raises:
         CostDataError: If the cost database or a configured subsidy catalog cannot be loaded, a declared scenario cube
-            cannot be evaluated, or a cost subject is unresolvable.
+            cannot be evaluated, a cost subject is unresolvable, or the run simulates more than 366 days.
         TypeError: If another argument is given beside an `EconomicsInput`, or the outputs, the results or the port
             energies are missing beside wrapped components.
     """

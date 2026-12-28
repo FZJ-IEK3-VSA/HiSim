@@ -5,10 +5,12 @@ The doubles are plain dataclasses, not configuration classes: the plan and the p
 LPG package, :mod:`hisim.lpg.household_result`, which the producer layering accepts.
 """
 
+import contextlib
 import dataclasses
+import signal
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar, List, Mapping, Optional, Sequence, Tuple, Type, cast
+from typing import Any, ClassVar, Iterator, List, Mapping, Optional, Sequence, Tuple, Type, cast
 
 from hisim.config import ComponentID
 from hisim.lpg import household_result
@@ -62,6 +64,29 @@ def sums_of(config: Any, simulation_parameters: Any, upstream: Mapping[PreparedK
     """Request the result of the sum of the upstream results."""
     del config, simulation_parameters
     return [NumberRequest(sum(prepared.result for prepared in upstream[PreparedKind.LPG_HOUSEHOLD_RESULT]))]
+
+
+class TimeLimit:
+    """Fails a test that waits for a lock for ever; without it, pytest would hang until the CI job is stopped."""
+
+    #: Far longer than any test here takes, in s.
+    IN_SECONDS: ClassVar[float] = 90.0
+
+    @classmethod
+    @contextlib.contextmanager
+    def on_the_block(cls) -> Iterator[None]:
+        """Raise a ``TimeoutError`` in the block once the time is up, also while it waits for a lock."""
+
+        def fail(_signal_number: int, _frame: Any) -> None:
+            raise TimeoutError(f"still waiting after {cls.IN_SECONDS} s")
+
+        before = signal.signal(signal.SIGALRM, fail)
+        signal.setitimer(signal.ITIMER_REAL, cls.IN_SECONDS)
+        try:
+            yield
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, before)
 
 
 class Steps:

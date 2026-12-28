@@ -139,10 +139,10 @@ class BslibChargingParameters:
     """The parameters of a bslib battery that bound how much it can charge in one step.
 
     Adapter for the bslib library: bslib publishes no accessor for its capacity, its rated and minimum charging
-    powers or its recharge threshold, so :meth:`of_battery` reads them from the private attributes of its
+    powers or its charging deviation, so :meth:`of_battery` reads them from the private attributes of its
     ``ACBatMod`` alongside :class:`BslibDischargingParameters`. For example, the generic system ``SG1`` with 11.1 kWh and an 11.1 kW inverter,
     built by :meth:`BslibMeasuredIdleLosses.ac_battery`, gives a capacity of 11,100 Wh, a rated charging power of
-    11,100 W, a minimum charging power of 30 W (the idle loss) and a recharge threshold of 0.98.
+    11,100 W, a minimum charging power of 30 W (the idle loss) and a charging deviation of 0 W.
 
     The bounds describe the generic system exactly: it has no peripheral consumption and no stationary deviation of
     the charging power, and its standby draw applies only in a step in which it does not charge. A system with
@@ -155,26 +155,25 @@ class BslibChargingParameters:
     rated_charging_power_in_watt: float
     #: The smallest AC power the converter charges with, in W; bslib charges nothing at or below it.
     minimum_charging_power_in_watt: float
-    #: The state of charge, dimensionless between 0 and 1, the battery must fall below before it charges again once
-    #: bslib's recharge hysteresis (``_threshold``) has been set. bslib sets ``_threshold`` only when a step ends with
-    #: a state of charge strictly above 1, which none of bslib 0.7's AC systems (``SG1``, ``S2``) ever reach; only a
-    #: system with a positive stationary charging deviation (``_P_AC2BAT_DEV > 0``) could trigger it (see
-    #: :meth:`recharging_is_blocked`).
-    recharge_threshold_state_of_charge: float
+    #: What bslib adds to the AC charging power after capping it at the remaining capacity, in W: 0 for ``SG1``, -1.5 for
+    #: ``S2``. At most 0, see :meth:`__post_init__`.
+    charging_deviation_in_watt: float
 
     def __post_init__(self) -> None:
-        """Refuse a parameter that is not a finite number of at least 0, or a recharge threshold above 1.
+        """Refuse a size or power that is not a finite number of at least 0, or a charging deviation above 0.
 
         bslib describes some systems only partly: the DC-coupled systems ``S3`` and ``S4`` give NaN rated and minimum
         charging powers, and ``INV1`` also a NaN capacity. A NaN bound would reach the energy manager as the battery's
         published charging power and fail there in the first step; refusing it here fails the battery's construction
         instead, with the field that is wrong. For example, SG1 with 10 kWh and 5 kW (10,000 Wh, 5,000 W, 30 W,
-        0.98) is accepted; a NaN minimum charging power, a capacity of -1 Wh or a recharge threshold of 1.5 is
-        refused. The recharge threshold is a state of charge, so it must also be at most 1: above 1, a battery whose
-        recharge hysteresis is set would be let charge past full.
+        0 W) is accepted; a NaN minimum charging power, a capacity of -1 Wh or a charging deviation of 1.5 W is refused.
+
+        A charging deviation above 0 could fill the battery past a state of charge of 1. Only then does bslib set its
+        recharge hysteresis (``ACBatMod._threshold``), a flag it keeps outside the component's saved state, so one pass
+        of a time step would change the next.
 
         Raises:
-            ValueError: If any field is not finite or is below 0, or the recharge threshold is above 1.
+            ValueError: If a size or power is not finite or is below 0, or the charging deviation is not at most 0.
         """
         if not math.isfinite(self.capacity_in_watt_hour) or self.capacity_in_watt_hour <= 0.0:
             raise ValueError(
@@ -184,17 +183,16 @@ class BslibChargingParameters:
         for field_name, value in (
             ("rated_charging_power_in_watt", self.rated_charging_power_in_watt),
             ("minimum_charging_power_in_watt", self.minimum_charging_power_in_watt),
-            ("recharge_threshold_state_of_charge", self.recharge_threshold_state_of_charge),
         ):
             if not math.isfinite(value) or value < 0.0:
                 raise ValueError(
                     f"The bslib battery's {field_name} must be a finite number of at least 0, got {value!r}: the "
                     "battery's charging limits are computed from it."
                 )
-        if self.recharge_threshold_state_of_charge > 1.0:
+        if not self.charging_deviation_in_watt <= 0.0:
             raise ValueError(
-                "The bslib battery's recharge_threshold_state_of_charge must be a state of charge of at most 1, got "
-                f"{self.recharge_threshold_state_of_charge!r}."
+                f"The bslib battery's charging_deviation_in_watt must be at most 0, got {self.charging_deviation_in_watt!r}: "
+                "above 0 bslib could charge past full and set a recharge hysteresis that is not saved between passes."
             )
 
     @classmethod
@@ -209,63 +207,27 @@ class BslibChargingParameters:
             Its charging parameters.
 
         Raises:
-            ValueError: If bslib gives a parameter that is not a finite number of at least 0 for this system, as it
-                does for the DC-coupled systems ``S3``, ``S4`` and ``INV1``.
+            ValueError: If bslib gives a parameter that :meth:`__post_init__` refuses, as it does for the DC-coupled
+                systems ``S3``, ``S4`` and ``INV1``.
         """
         # bslib keeps these only as private attributes and has no accessor for them.
         # pylint: disable=protected-access
         capacity_in_watt_hour = float(battery._E_BAT)
         rated_charging_power_in_watt = float(battery._P_AC2BAT_IN)
         minimum_charging_power_in_watt = float(battery._P_AC2BAT_MIN)
-        recharge_threshold_state_of_charge = float(battery._SOC_THRESHOLD)
+        charging_deviation_in_watt = float(battery._P_AC2BAT_DEV)
         # pylint: enable=protected-access
         try:
             return cls(
                 capacity_in_watt_hour=capacity_in_watt_hour,
                 rated_charging_power_in_watt=rated_charging_power_in_watt,
                 minimum_charging_power_in_watt=minimum_charging_power_in_watt,
-                recharge_threshold_state_of_charge=recharge_threshold_state_of_charge,
+                charging_deviation_in_watt=charging_deviation_in_watt,
             )
         except ValueError as error:
             raise ValueError(
                 f"The bslib system {system_id!r} cannot be simulated as an AC-coupled battery: {error}"
             ) from error
-
-    @staticmethod
-    def recharging_is_blocked(battery: bsl.ACBatMod) -> bool:
-        """Return whether a bslib battery's internal recharge-hysteresis flag is set after its last simulated step.
-
-        bslib stores the flag as ``ACBatMod._threshold``, sets it only when a step ends with ``soc > 1``, and clears
-        it once ``soc <= _SOC_THRESHOLD``; while it is set, charging is blocked at ``soc >= _SOC_THRESHOLD``. None of
-        bslib 0.7's AC systems (``SG1`` with ``_P_AC2BAT_DEV = 0 W``, ``S2`` with ``-1.5 W``) can pass ``soc = 1``
-        from a valid state because ``avoid_overcharging`` caps AC power at the remaining capacity, non-positive
-        charging deviation never raises it, and inverter and cell losses keep the end-of-step state of charge below 1
-        (so ``_threshold`` stays ``False`` throughout). Only a future system with a positive charging deviation
-        (``_P_AC2BAT_DEV > 0``) could push a step past 1 and set the flag; pairing this reader with
-        :meth:`set_recharging_is_blocked` keeps ``_threshold`` inside ``BatteryState`` across save/restore.
-
-        Args:
-            battery: The bslib battery model, after a call of its ``simulate``.
-
-        Returns:
-            Whether the recharge hysteresis blocks charging at ``soc >= _SOC_THRESHOLD``.
-        """
-        return bool(battery._threshold)  # pylint: disable=protected-access  # bslib has no accessor
-
-    @staticmethod
-    def set_recharging_is_blocked(battery: bsl.ACBatMod, blocked: bool) -> None:
-        """Write the saved recharge-hysteresis flag back into bslib's ``ACBatMod._threshold``.
-
-        ``ACBatMod._threshold`` lives on the bslib instance and is mutated by ``simulate``. Writing the saved flag
-        from ``BatteryState`` back on restore and before each ``simulate`` call prevents a system that sets
-        ``_threshold`` mid-step (for example one with a positive stationary charging deviation) from leaking that flag
-        across convergence passes of the same time step.
-
-        Args:
-            battery: The bslib battery model whose internal flag is synchronized.
-            blocked: Whether recharge hysteresis blocks charging at the start of the step.
-        """
-        battery._threshold = bool(blocked)  # pylint: disable=protected-access  # bslib has no accessor
 
 
 @dataclass(frozen=True)

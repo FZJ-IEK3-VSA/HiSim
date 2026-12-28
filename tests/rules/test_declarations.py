@@ -120,8 +120,7 @@ def test_the_rules_after_the_run_refuse_results_without_a_kind(tmp_path: Path) -
     parameters.result_directory = str(tmp_path)
     ppdt = PostProcessingDataTransfer(
         results=pd.DataFrame(), all_outputs=[], simulation_parameters=parameters, wrapped_components=[], mode=1, setup_function="setup_function",
-        module_filename="undeclared", execution_time_in_s=0.0, results_monthly=None, results_hourly=None,
-        results_cumulative=None, results_daily=None,
+        execution_time_in_s=0.0, results_monthly=None, results_cumulative=None,
         run_record=PostProcessingInput(
             results=pd.DataFrame(), outputs=(), components=(), run_parameters=RunParameters.from_simulation_parameters(parameters)
         ),

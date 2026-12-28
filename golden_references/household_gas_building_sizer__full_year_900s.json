@@ -96,7 +96,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 207.5898943640978
+    "value": 207.58989436680187
   },
   "BUI1.Building.Degree-hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -548,6 +548,36 @@
     "unit": "kWh",
     "value": 11868.5
   },
+  "BUI1.Gas Boiler.Number of starts (CondensingGasBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "CondensingGasBoiler",
+      "name": "CondensingGasBoiler",
+      "path": []
+    },
+    "tag": "Gas Boiler",
+    "unit": "-",
+    "value": 9471.0
+  },
+  "BUI1.Gas Boiler.Operating hours (CondensingGasBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "CondensingGasBoiler",
+      "name": "CondensingGasBoiler",
+      "path": []
+    },
+    "tag": "Gas Boiler",
+    "unit": "h",
+    "value": 4576.6
+  },
   "BUI1.Gas Boiler.Thermal energy delivered for domestic hot water (CondensingGasBoiler)": {
     "building": "BUI1",
     "name": "Thermal energy delivered for domestic hot water",
@@ -764,14 +794,6 @@
     "unit": "%",
     "value": 99.49498172029331
   },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 91.38302566070902
-  },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
     "name": "Total electricity consumption",
@@ -862,7 +884,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 38.538658690443874
+    "value": 38.538658673207394
   },
   "BUI1.Heat Distribution System.Max inlet temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -877,7 +899,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 38.538658690443874
+    "value": 38.538658673207394
   },
   "BUI1.Heat Distribution System.Max return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",

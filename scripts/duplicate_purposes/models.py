@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass
 from typing import FrozenSet, Mapping, Optional, Tuple, TypeAlias, cast
 
+from scripts.chat_client import ChatSettings
+
 JsonScalar: TypeAlias = str | int | float | bool | None
 JsonValue: TypeAlias = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
 JsonObject: TypeAlias = dict[str, JsonValue]
@@ -41,10 +43,6 @@ class DuplicatePurposeError(RuntimeError):
 
 class JudgeConfigurationError(DuplicatePurposeError):
     """Raised when the judge endpoint or model environment variable is missing."""
-
-
-class JudgeRequestError(DuplicatePurposeError):
-    """Raised when the configured judge endpoint cannot be reached or returns an unusable envelope."""
 
 
 class SkipRules:
@@ -680,15 +678,13 @@ class Verdict:
 
 
 @dataclass(frozen=True)
-class JudgeSettings:
+class JudgeSettings(ChatSettings):
     """Endpoint, model, sampling controls and optional API key read from the environment.
 
     Settings are validated once at the start of the judge stage so a missing configuration
     refuses before any network request or report file is written.
     """
 
-    url: str
-    model: str
     api_key: Optional[str] = None
     temperature: float = JudgeEnvironment.DEFAULT_TEMPERATURE
     top_p: float = JudgeEnvironment.DEFAULT_TOP_P
@@ -752,20 +748,6 @@ class JudgeSettings:
             top_p=resolved_top_p,
             max_tokens=resolved_max_tokens,
         )
-
-    @staticmethod
-    def chat_completions_url(url: str) -> str:
-        """Return the full chat-completions URL from either a base URL or a complete endpoint URL.
-
-        A base URL gains ``/v1/chat/completions``, a ``/v1`` URL gains only ``/chat/completions``,
-        and a URL already ending in ``/chat/completions`` is returned unchanged.
-        """
-        stripped = url.rstrip("/")
-        if stripped.endswith("/chat/completions"):
-            return stripped
-        if stripped.endswith("/v1"):
-            return f"{stripped}/chat/completions"
-        return f"{stripped}/v1/chat/completions"
 
 
 def _parse_optional_float(

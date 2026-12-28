@@ -1,4 +1,4 @@
-"""The cycling term of the heat-pump model rework, step (b): Cdh in the rating and the physical start-up phase.
+"""The cycling of the compressor: Cdh in the rating, and the start-up loss in the heat pump's running totals.
 
 The certified A12/W24 and A12/W30 points are the part-load points of the EN 14825 rating, where an on/off machine
 cycles and an inverter does not. The Keymark population file of hisim-x2mu is not in the repository, so this module
@@ -6,9 +6,7 @@ uses the medians quoted in ``roadmap/heat_pump_model_rework_spec.md`` and in ste
 (``tests/test_heat_pump_carnot_cop.py``): air 1,743 units, brine 176 units, brine at 0 °C. Comparing the model with
 them means calibrating to the population's SCOP pair and applying the rating's Cdh at the bin's capacity ratio.
 
-Every compressor start of a simulation runs through :class:`StartUpProfile` / :class:`StartUpPhaseState`: during the
-start-up phase the compressor draws at least its sourced hold power and at most its mode's full load while delivered
-heat rises along the first-order thermal ramp, with zero carry-over across stops.
+``tests/test_heat_pump_start_up_profile.py`` tests what a start costs.
 """
 
 import dataclasses
@@ -18,11 +16,11 @@ from typing import ClassVar, Dict, Tuple
 import pytest
 
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump, CarnotEfficiencyCop, HeatSourceType
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, En14825Cycling, PartLoadRating, StartUpLossEnergyByMode, StartUpProfile
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, PartLoadRating, StartUpLossEnergyByMode
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop
-from tests.test_heat_pump_flow_booking import SingleStep, flow_thermal_power_in_watt
+from tests.test_heat_pump_flow_booking import SingleStep
 
 pytestmark = pytest.mark.base
 
@@ -35,19 +33,6 @@ def generic(group_id: int) -> CarnotCopHeatPump:
         rating_source_temperature_in_celsius=-7.0 if group_id == 1 else 0.0,
         rating_outlet_temperature_in_celsius=52.0,
     )
-
-
-class TestEn14825DegradationCoefficient:
-    """The EN 14825:2022 Cdh coefficient used exclusively inside StandardizedSeasonalCop."""
-
-    def test_cdh_defaults_and_group_controls(self) -> None:
-        """On/off uses Cdh 0.9, inverter uses Cdh 1.0; group 1 is inverter and groups 2-6 are on/off."""
-        assert En14825Cycling.DEGRADATION_COEFFICIENT[CompressorControl.ON_OFF] == 0.9
-        assert En14825Cycling.DEGRADATION_COEFFICIENT[CompressorControl.INVERTER] == 1.0
-        assert En14825Cycling.control_of_group(1) is CompressorControl.INVERTER
-        for group_id in range(2, 7):
-            assert En14825Cycling.control_of_group(group_id) is CompressorControl.ON_OFF
-        assert not hasattr(En14825Cycling, "START_UP_LOSS_TIME_IN_SECONDS")
 
 
 class TestTheEnergiesByMode:
@@ -67,12 +52,6 @@ class TestTheEnergiesByMode:
         assert energies.plus(mode=mode, energy_in_joule=5.0) == expected
         assert expected.total_in_joule == pytest.approx(65.0)
 
-    def test_two_sets_of_energies_add_mode_by_mode(self) -> None:
-        """10, 20 and 30 J combined with 1, 2 and 3 J give 11, 22 and 33 J."""
-        assert StartUpLossEnergyByMode(10.0, 20.0, 30.0).combined_with(StartUpLossEnergyByMode(1.0, 2.0, 3.0)) == (
-            StartUpLossEnergyByMode(11.0, 22.0, 33.0)
-        )
-
     def test_nothing_added_needs_no_mode(self) -> None:
         """An off step adds 0 J under mode 0, and the energies stay as they are."""
         energies = StartUpLossEnergyByMode(10.0, 20.0, 30.0)
@@ -83,130 +62,6 @@ class TestTheEnergiesByMode:
         """Energy under the off mode, a negative or a NaN energy would corrupt the run's split by mode."""
         with pytest.raises(ValueError, match=message):
             StartUpLossEnergyByMode().plus(mode=mode, energy_in_joule=energy)
-
-
-class TestThePublishedStep:
-    """Steps of the component book start-up phase excess on declared ports, never above full load, closing the balance."""
-
-    HEATING_STEP: ClassVar[Dict[str, float]] = {
-        MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1.0,
-        MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 2.0,
-        MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 2.0,
-        MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 30.0,
-        MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius: 30.0,
-        MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 35.0,
-        MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: 1.0,
-    }
-
-    HOT_WATER_STEP: ClassVar[Dict[str, float]] = {
-        MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW: 2,
-        MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 2.0,
-        MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 2.0,
-        MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 30.0,
-        MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
-    }
-
-    @staticmethod
-    def started_from_off(heat_pump: MoreAdvancedHeatPumpHPLib) -> MoreAdvancedHeatPumpHPLib:
-        """Return the heat pump with the state of a machine that has been off for ten minutes, so its next run starts."""
-        idle_track = OperatingTrack.idle(600)
-        heat_pump.state = dataclasses.replace(
-            heat_pump.state,
-            control=idle_track,
-            published=idle_track,
-        )
-        return heat_pump
-
-    def test_a_hot_water_start_from_off_stays_within_full_load_and_has_zero_carry_over_after_stop(self) -> None:
-        """A hot-water start from off ramps heat while drawing commanded/hold power <= full load; stopping clears state."""
-        heat_pump = self.started_from_off(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, 60))
-        outputs = SingleStep.step(heat_pump, self.HOT_WATER_STEP)
-        assert outputs[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 1
-        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
-        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] > 0.0
-        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] <= 4117.30
-        after_start = heat_pump.state.start_up_phase
-        assert after_start.active
-        assert after_start.elapsed_seconds == pytest.approx(60.0)
-        # Stopping clears the start-up phase with zero carry-over.
-        off_outputs = SingleStep.step(heat_pump, {MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 2.0})
-        after_stop = heat_pump.state.start_up_phase
-        assert off_outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == 0.0
-        assert not after_stop.active
-        assert after_stop.elapsed_seconds == 0.0
-
-    def test_an_active_cooling_start_from_off_ramps_cooling_and_stops_cleanly(self) -> None:
-        """An air/water active cooling start from off books start-up excess <= full load and resets on stop."""
-        heat_pump = self.started_from_off(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, 60))
-        outputs = SingleStep.step(
-            heat_pump,
-            {
-                MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: -1,
-                MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 28.0,
-                MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 28.0,
-                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 25.0,
-                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 20.0,
-            },
-        )
-        assert outputs[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 1
-        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling] > 0.0
-        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] > 0.0
-        assert outputs[MoreAdvancedHeatPumpHPLib.StartUpLossPowerInWatt] == pytest.approx(
-            outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
-        )
-        assert outputs[MoreAdvancedHeatPumpHPLib.StartUpLossPowerForCoolingInWatt] == pytest.approx(
-            outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
-        )
-        off_outputs = SingleStep.step(heat_pump, {MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 28.0})
-        assert off_outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == 0.0
-        assert heat_pump.state.start_up_phase.active is False
-
-    def test_the_declared_ports_close_the_components_energy_balance(self) -> None:
-        """Electricity and ambient heat in equal the circuit's heat, the heat rejected and both losses out."""
-        heat_pump = self.started_from_off(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, 60))
-        outputs = SingleStep.step(heat_pump, self.HEATING_STEP)
-        assert outputs[MoreAdvancedHeatPumpHPLib.StartUpLossPowerInWatt] > 0.0
-        delivered_heat_in_watt = flow_thermal_power_in_watt(
-            outputs,
-            MoreAdvancedHeatPumpHPLib.MassFlowOutputSH,
-            MoreAdvancedHeatPumpHPLib.TemperatureOutputSH,
-            MoreAdvancedHeatPumpHPLib.TemperatureInputSH,
-        )
-        consumption_in_watt = sum(
-            outputs[field]
-            for field in (
-                MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH,
-                MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW,
-                MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling,
-                MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump,
-                MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod,
-                MoreAdvancedHeatPumpHPLib.HeatFromAmbientInWatt,
-            )
-        )
-        production_and_loss_in_watt = sum(
-            outputs[field]
-            for field in (
-                MoreAdvancedHeatPumpHPLib.HeatToAmbientInWatt,
-                MoreAdvancedHeatPumpHPLib.ElectricityLostInWatt,
-                MoreAdvancedHeatPumpHPLib.StartUpLossPowerInWatt,
-            )
-        ) + delivered_heat_in_watt
-        assert consumption_in_watt == pytest.approx(production_and_loss_in_watt, rel=1e-9)
-
-    def test_a_repeated_pass_of_a_step_books_its_start_once(self) -> None:
-        """Saving the state, running a step's pass, restoring and running again advances elapsed time once."""
-        heat_pump = self.started_from_off(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, 60))
-        heat_pump.i_save_state()
-        first = SingleStep.step(heat_pump, self.HEATING_STEP)
-        heat_pump.i_restore_state()
-        second = SingleStep.step(heat_pump, self.HEATING_STEP)
-        assert second[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == pytest.approx(
-            first[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss], rel=1e-12
-        )
-        assert heat_pump.state.start_up_phase.elapsed_seconds == pytest.approx(60.0)
-        assert heat_pump.state.start_up_phase.total_energy.total_in_joule == pytest.approx(
-            second[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] * 60.0, rel=1e-9
-        )
 
 
 class TestTheSteppedEnergyTotals:
@@ -272,10 +127,20 @@ class TestTheSteppedEnergyTotals:
 
 
 class TestTheKeymarkA12Points:
-    """The calibrated law at the certified A12 points, with the rating's Cdh by machine type."""
+    """The calibrated law at the certified A12 points, with the rating's Cdh by machine type.
 
+    The population file is on the owner's machine, outside the repository, so the medians below are the ones the
+    rework spec and ``tests/test_heat_pump_carnot_cop.py`` quote. "Before" is a rating without a cycling term (Cdh 1.0
+    everywhere); "after" is the default of each machine's hplib group, on/off for brine and inverter for air.
+    """
+
+    #: The population's stated SCOP pair, W35 and W55, by hplib group.
     STATED_SCOPS: ClassVar[Dict[int, Tuple[float, float]]] = {1: (4.60, 3.39), 2: (5.20, 3.90)}
 
+    #: Group, application, outlet at A12, median certified COP, the machine's compressor control, and the model's
+    #: error against the certified COP before and after the cycling term, in percent. The air machines stay at +6.6 % and
+    #: +1.1 %; the brine machines go from +4.4 % and +8.4 % to -23.9 % and -20.4 %, below the medians, which are
+    #: steady-state values.
     A12_POINTS: ClassVar[Tuple[Tuple[int, ScopApplication, float, float, CompressorControl, float, float], ...]] = (
         (1, ScopApplication.W35, 24.0, 7.920, CompressorControl.INVERTER, 6.6, 6.6),
         (1, ScopApplication.W55, 30.0, 6.230, CompressorControl.INVERTER, 1.1, 1.1),
@@ -283,6 +148,7 @@ class TestTheKeymarkA12Points:
         (2, ScopApplication.W55, 30.0, 4.660, CompressorControl.ON_OFF, 8.4, -20.4),
     )
 
+    #: How far a reported error may lie from its pinned value, in percentage points: the rounding of the report.
     ERROR_TOLERANCE_IN_PERCENTAGE_POINTS: ClassVar[float] = 0.05
 
     @staticmethod
@@ -329,7 +195,7 @@ class TestTheKeymarkA12Points:
     @pytest.mark.parametrize(
         ("group_id", "application", "outlet", "certified", "control", "expected_before", "expected_after"), A12_POINTS
     )
-    def test_the_brine_error_moves_towards_zero_and_the_air_error_is_not_worse(
+    def test_the_brine_error_falls_below_the_median_and_the_air_error_stays(
         self,
         group_id: int,
         application: ScopApplication,
@@ -339,7 +205,11 @@ class TestTheKeymarkA12Points:
         expected_before: float,
         expected_after: float,
     ) -> None:
-        """The on/off brine unit's A12 error moves with Cdh 0.9; an inverter's Cdh of 1.0 changes nothing."""
+        """The on/off brine unit's A12 error moves with Cdh 0.9; an inverter's Cdh of 1.0 changes nothing.
+
+        Catches a Cdh applied to inverters (their air points would move), a calibration that still absorbs the cycling
+        loss (the brine points would stay at their old error), and any drift of the reported numbers.
+        """
         before, after = self.errors_in_percent(group_id, application, outlet, certified, control)
         assert before == pytest.approx(expected_before, abs=self.ERROR_TOLERANCE_IN_PERCENTAGE_POINTS)
         assert after == pytest.approx(expected_after, abs=self.ERROR_TOLERANCE_IN_PERCENTAGE_POINTS)
@@ -357,4 +227,3 @@ class TestTheKeymarkA12Points:
         without_cycling = ScopCalibration.of(heatpump, w35, w55, part_load=PartLoadRating(CompressorControl.INVERTER, 2500.0))
         with_cycling = ScopCalibration.of(heatpump, w35, w55, part_load=PartLoadRating(CompressorControl.ON_OFF))
         assert with_cycling.factors[ScopApplication.W55] > without_cycling.factors[ScopApplication.W55]
-        assert StartUpProfile.THERMAL_TIME_CONSTANT_IN_SECONDS == 120.0

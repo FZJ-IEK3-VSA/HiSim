@@ -1,19 +1,25 @@
-"""Heat Pump Operating Map & Bivalence Diagram overview chart (Chart 02).
+"""Heat pump operating map (Chart 02): efficiency and heat output over the outdoor temperature.
 
-Renders a two-panel engineering figure for heat-pump systems:
-- Panel A: Realized step COP (``P_th / P_el``) versus outdoor temperature colored by
-  supply temperature, with theoretical Carnot reference envelopes and frost/defrost zone.
-- Panel B: Space-heating thermal modulation hexbin density versus outdoor temperature,
-  overlaid with defrost points, backup heating-rod activations, and daily building load.
+- Panel A: the COP of every step in which the heat pump heats the rooms or the hot water, coloured by the temperature of
+  the water it supplies, with one Carnot curve for each of the two and the outdoor temperatures at which it defrosts.
+- Panel B: how often the heat pump gives which heat output, with the steps in which the backup rod helps, the heat the
+  building gets on each day, and the rated and the lowest output of the machine.
+
+Every number comes from the run. What the run does not tell is left out, for example the rated output.
 """
 
 from __future__ import annotations
 
-from typing import Final, Optional
+from dataclasses import dataclass
+from typing import ClassVar, Final, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+from matplotlib.axes import Axes
+from matplotlib.colors import Normalize
+from matplotlib.figure import Figure
 
+from hisim.postprocessing.overview_charts.columns import divide_rod_electricity, refuse_not_finite, sum_series
 from hisim.postprocessing.overview_charts.common import (
     OverviewChartContext,
     OverviewChartResult,
@@ -27,202 +33,266 @@ from hisim.postprocessing.overview_charts.common import (
 
 CHART_ID: Final[str] = "hp_operating_map"
 CHART_STEM: Final[str] = "overview_02_hp_operating_map"
-_ACTIVE_THRESHOLD_IN_KW: Final[float] = 0.05
 
 
-def _infer_rated_power_in_kw(active_thermal_in_kw: np.ndarray, context: OverviewChartContext) -> Optional[float]:
-    """Return rated heating power in kW from metadata or high-quantile thermal output."""
-    meta_rated = context.metadata.get("rated_heating_power_in_kw")
-    if isinstance(meta_rated, (int, float)) and meta_rated > 0:
-        return float(meta_rated)
-    if active_thermal_in_kw.size < 10:
-        return None
-    return float(np.nanpercentile(active_thermal_in_kw, 98.5))
+@dataclass(frozen=True)
+class HeatPumpMode:
+    """The steps in which the heat pump heats one of its two consumers, the rooms or the hot water.
+
+    Attributes:
+        outdoor_temp_in_celsius: The outdoor temperature of these steps.
+        cop: The heat over the electricity of the compressor and the backup rod.
+        supply_temp_in_celsius: The temperature of the water the heat pump supplies.
+    """
+
+    #: The offset between °C and K.
+    ZERO_CELSIUS_IN_KELVIN: ClassVar[float] = 273.15
+
+    outdoor_temp_in_celsius: np.ndarray
+    cop: np.ndarray
+    supply_temp_in_celsius: np.ndarray
+
+    @classmethod
+    def carnot_cop(cls, outdoor_temp_in_celsius: np.ndarray, supply_temp_in_celsius: np.ndarray) -> np.ndarray:
+        """Return the highest COP physics allows between two temperatures; NaN where the outdoor air is not colder than the water.
+
+        For example, 35 °C water at 0 °C outdoors gives 308.15 K / 35 K = 8.8.
+        """
+        lift_in_kelvin = np.asarray(supply_temp_in_celsius - outdoor_temp_in_celsius, dtype=float)
+        lift_in_kelvin = np.where(lift_in_kelvin > 0.0, lift_in_kelvin, np.nan)
+        return np.asarray((supply_temp_in_celsius + cls.ZERO_CELSIUS_IN_KELVIN) / lift_in_kelvin, dtype=float)
+
+    def median_carnot_share(self) -> Optional[float]:
+        """Return the median over the steps of the COP as a share of the Carnot COP, or None if no step has a lift."""
+        share = self.cop / self.carnot_cop(self.outdoor_temp_in_celsius, self.supply_temp_in_celsius)
+        share = share[np.isfinite(share)]
+        return float(np.median(share)) if share.size else None
+
+
+@dataclass(frozen=True)
+class HeatPumpOperation:
+    """What the chart shows of the heat pump.
+
+    Attributes:
+        outdoor_temp_in_celsius: The outdoor temperature of every step.
+        heat_in_kw: The heat output of every step, for the rooms and the hot water together, with the backup rod's.
+        rod_in_kw: The electricity of the backup rod, which is also its heat, of every step.
+        is_defrosting: The steps with a defrosting in them.
+        defrost_hours: How long the machine defrosted in the whole run, which is less than the steps of ``is_defrosting``.
+        space_heating: The steps that heat the rooms.
+        hot_water: The steps that heat the hot water.
+        lowest_heat_in_kw: The lowest output the compressor holds without switching off and on, or None.
+        has_ground_source: True if the machine runs a brine or well pump, so that its source is not the outdoor air.
+    """
+
+    #: A power below 1 W is a rounding error of the simulation, not an operation.
+    ROUNDING_ERROR_IN_KW: ClassVar[float] = 0.001
+
+    outdoor_temp_in_celsius: np.ndarray
+    heat_in_kw: np.ndarray
+    rod_in_kw: np.ndarray
+    is_defrosting: np.ndarray
+    defrost_hours: float
+    space_heating: HeatPumpMode
+    hot_water: HeatPumpMode
+    lowest_heat_in_kw: Optional[float]
+    has_ground_source: bool
+
+    @classmethod
+    def from_results(cls, results: pd.DataFrame) -> Tuple[Optional["HeatPumpOperation"], str]:
+        """Read the heat pump's operation from the result columns.
+
+        The heat output contains the heat of the backup rod, the electricity of the compressor does not contain the rod's.
+        The rod's electricity is therefore added to it. Example: 8 kW of heat from 1.5 kW for the compressor and
+        2 kW for the rod is a COP of 2.3 and not of 5.3. If several heat pumps heat the rooms and the hot water in the
+        same step, the rod's electricity is divided like the heat.
+
+        Args:
+            results: The result columns of the run.
+
+        Returns:
+            The operation and an empty text, or None and the reason why the chart cannot be drawn.
+
+        Raises:
+            ValueError: If a value is not finite.
+        """
+        hp = get_hp_series(results)
+        if hp is None:
+            return None, "The run has no heat pump that heats water (no ThermalOutputPowerSH or ThermalOutputPowerDHW)."
+        series = {
+            "TemperatureOutside": get_outdoor_temp_in_celsius(results),
+            "ThermalOutputPowerSH": hp.thermal_sh_in_kw,
+            "ElectricalInputPowerSH": hp.elec_sh_in_kw,
+            "TemperatureOutputSH": hp.supply_temp_sh_in_celsius,
+            "ElectricalInputPowerHeatingRod": hp.elec_rod_in_kw,
+            "DefrostHeatFromCircuitInWatt": hp.defrost_heat_in_kw,
+            "DefrostTimeInSeconds": hp.defrost_time_in_seconds,
+        }
+        if hp.thermal_dhw_in_kw is not None:
+            series["ThermalOutputPowerDHW"] = hp.thermal_dhw_in_kw
+            series["ElectricalInputPowerDHW"] = hp.elec_dhw_in_kw
+            series["TemperatureOutputDHW"] = hp.supply_temp_dhw_in_celsius
+        missing = [name for name, column in series.items() if column is None]
+        if missing:
+            return None, f"The results lack {', '.join(missing)}."
+        refuse_not_finite(series)
+        values = {name: column.to_numpy(dtype=float) for name, column in series.items() if column is not None}
+
+        outdoor_temp_in_celsius = values["TemperatureOutside"]
+        nothing = np.zeros(len(results), dtype=float)
+        # Defrosting during a hot water charge takes heat out of the space heating circuit: its output is then negative.
+        heat_sh_in_kw = np.maximum(values["ThermalOutputPowerSH"], 0.0)
+        heat_dhw_in_kw = np.maximum(values.get("ThermalOutputPowerDHW", nothing), 0.0)
+        heat_in_kw = heat_sh_in_kw + heat_dhw_in_kw
+        rod_in_kw = values["ElectricalInputPowerHeatingRod"]
+        rod_sh_in_kw, rod_dhw_in_kw = divide_rod_electricity(rod_in_kw, heat_sh_in_kw, heat_dhw_in_kw)
+
+        def mode(heat_of_mode_in_kw: np.ndarray, electricity_in_kw: np.ndarray, supply_temp_in_celsius: np.ndarray) -> HeatPumpMode:
+            active = (heat_of_mode_in_kw > cls.ROUNDING_ERROR_IN_KW) & (electricity_in_kw > cls.ROUNDING_ERROR_IN_KW)
+            return HeatPumpMode(outdoor_temp_in_celsius[active], heat_of_mode_in_kw[active] / electricity_in_kw[active], supply_temp_in_celsius[active])
+
+        space_heating = mode(heat_sh_in_kw, values["ElectricalInputPowerSH"] + rod_sh_in_kw, values["TemperatureOutputSH"])
+        hot_water = mode(heat_dhw_in_kw, values.get("ElectricalInputPowerDHW", nothing) + rod_dhw_in_kw, values.get("TemperatureOutputDHW", nothing))
+        if space_heating.cop.size + hot_water.cop.size == 0:
+            return None, "The heat pump never heats in this run."
+
+        lowest = sum_series(results, field_names=("ThermalPowerAtMinimumLoadSpaceHeatingInWatt",), power_to_kw=True)
+        source_pump = sum_series(results, field_names=("ElectricalInputPowerBrinePump",), power_to_kw=True)
+        operation = cls(
+            outdoor_temp_in_celsius=outdoor_temp_in_celsius,
+            heat_in_kw=heat_in_kw,
+            rod_in_kw=rod_in_kw,
+            is_defrosting=values["DefrostHeatFromCircuitInWatt"] > cls.ROUNDING_ERROR_IN_KW,
+            defrost_hours=float(values["DefrostTimeInSeconds"][-1]) / 3600.0,
+            space_heating=space_heating,
+            hot_water=hot_water,
+            lowest_heat_in_kw=None if lowest is None else float(lowest.iloc[-1]),
+            has_ground_source=source_pump is not None and bool((source_pump > 0.0).any()),
+        )
+        return operation, ""
+
+
+def one_marker_per_cell(x: np.ndarray, y: np.ndarray, color_value: np.ndarray, *, cell_size: Tuple[float, float]) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Put the points of a scatter chart that lie on top of each other together.
+
+    A year of one-minute steps has several hundred thousand points, which take half a minute to draw. Example: with
+    cells of 0.1 by 0.02 the points (1.01, 3.001) and (0.99, 2.999) become one at (1.0, 3.0).
+
+    Args:
+        x: The horizontal positions.
+        y: The vertical positions.
+        color_value: The value of each point that gives its colour.
+        cell_size: The width and the height of a cell, in the units of ``x`` and ``y``.
+
+    Returns:
+        The positions of the cells that have a point, and the mean of the colour value in each.
+    """
+    cells, cell_of_point = np.unique(np.round(np.column_stack((x / cell_size[0], y / cell_size[1]))), axis=0, return_inverse=True)
+    cell_of_point = cell_of_point.reshape(-1)
+    points_per_cell = np.bincount(cell_of_point, minlength=len(cells))
+    mean_color_value = np.bincount(cell_of_point, weights=color_value, minlength=len(cells)) / points_per_cell
+    return cells[:, 0] * cell_size[0], cells[:, 1] * cell_size[1], mean_color_value
+
+
+def _draw_efficiency(fig: Figure, ax: Axes, operation: HeatPumpOperation) -> None:
+    """Draw panel A: the COP over the outdoor temperature, coloured by the temperature of the supplied water."""
+    outdoor_temp_in_celsius = operation.outdoor_temp_in_celsius
+    supplies = np.concatenate([operation.space_heating.supply_temp_in_celsius, operation.hot_water.supply_temp_in_celsius])
+    norm = Normalize(vmin=float(supplies.min()), vmax=float(supplies.max()))
+    highest_cop = max(float(mode.cop.max()) for mode in (operation.space_heating, operation.hot_water) if mode.cop.size)
+    grid_in_celsius = np.linspace(float(outdoor_temp_in_celsius.min()), float(outdoor_temp_in_celsius.max()), 200)
+    markers = None
+    for name, mode, marker, size, line_style in (
+        ("Space heating", operation.space_heating, "o", 6.0, "-"),
+        ("Hot water", operation.hot_water, "^", 16.0, "--"),
+    ):
+        if mode.cop.size == 0:
+            continue
+        x, y, color_value = one_marker_per_cell(mode.outdoor_temp_in_celsius, mode.cop, mode.supply_temp_in_celsius, cell_size=(0.1, 0.02))
+        markers = ax.scatter(x, y, c=color_value, cmap="plasma", norm=norm, s=size, marker=marker, alpha=0.6, edgecolors="none", label=name, rasterized=True)
+        share = mode.median_carnot_share()
+        if share is not None and not operation.has_ground_source:
+            supply_in_celsius = float(np.median(mode.supply_temp_in_celsius))
+            curve = share * mode.carnot_cop(grid_in_celsius, np.full_like(grid_in_celsius, supply_in_celsius))
+            ax.plot(grid_in_celsius, curve, ls=line_style, color="#00695c", lw=1.6, label=f"{name}: {share:.0%} of Carnot at {supply_in_celsius:.0f} °C water (medians)")
+    if operation.is_defrosting.any():
+        defrosting_in_celsius = outdoor_temp_in_celsius[operation.is_defrosting]
+        coldest, warmest = float(defrosting_in_celsius.min()), float(defrosting_in_celsius.max())
+        label = f"Defrosts at {coldest:.1f} to {warmest:.1f} °C, {operation.defrost_hours:,.1f} h in total"
+        ax.axvspan(coldest, warmest, color="#bbdefb", alpha=0.35, lw=0.0, zorder=0, label=label)
+    ax.set_ylim(0.0, 1.08 * highest_cop)
+    ax.set_ylabel("COP of the step, compressor and backup rod [-]")
+    ax.set_title("A. Efficiency")
+    if markers is not None:
+        fig.colorbar(markers, ax=ax, pad=0.015).set_label("Temperature of the supplied water [°C]")
+
+
+def _draw_heat_output(fig: Figure, ax: Axes, operation: HeatPumpOperation, context: OverviewChartContext) -> None:
+    """Draw panel B: how often which heat output occurs, the backup rod, the building's heat and the machine's limits."""
+    heats = operation.heat_in_kw > operation.ROUNDING_ERROR_IN_KW
+    density = ax.hexbin(operation.outdoor_temp_in_celsius[heats], operation.heat_in_kw[heats], gridsize=36, cmap="YlGnBu", mincnt=1, bins="log")
+    fig.colorbar(density, ax=ax, pad=0.015).set_label("Steps per cell (logarithmic)")
+    highest_in_kw = float(operation.heat_in_kw.max())
+
+    rod_runs = operation.rod_in_kw > operation.ROUNDING_ERROR_IN_KW
+    if rod_runs.any():
+        rod_energy_in_kwh = float(operation.rod_in_kw.sum()) * context.timestep_in_hours
+        label = f"Backup rod helps (steps: {int(rod_runs.sum()):,}, {rod_energy_in_kwh:,.1f} kWh)"
+        ax.scatter(operation.outdoor_temp_in_celsius[rod_runs], operation.heat_in_kw[rod_runs], color="#d50000", marker="X", s=40, label=label, zorder=5, rasterized=True)
+
+    building_heat_in_kw = get_building_heat_delivered_in_kw(context.results)
+    if building_heat_in_kw is not None:
+        by_day = pd.DataFrame({"outdoor": operation.outdoor_temp_in_celsius, "heat": building_heat_in_kw.to_numpy(dtype=float)}, index=context.results.index)
+        by_day = by_day.resample("D").mean()
+        by_day = by_day[by_day["heat"] > 0.0]
+        if len(by_day):
+            name = "Heat to the building, mean of a day"
+            ax.scatter(by_day["outdoor"], by_day["heat"], color="#ef6c00", s=14, edgecolors="white", linewidths=0.4, label=name, zorder=4)
+
+    rated_in_kw: Optional[float] = context.metadata.get("rated_heating_power_in_kw")
+    for limit_in_kw, line_style, name in (
+        (rated_in_kw, "--", "Rated heat output at the design point"),
+        (operation.lowest_heat_in_kw, ":", "Lowest output without cycling"),
+    ):
+        if limit_in_kw is not None:
+            ax.axhline(limit_in_kw, color="#37474f", ls=line_style, lw=1.3, label=f"{name} ({limit_in_kw:.2f} kW)")
+            highest_in_kw = max(highest_in_kw, limit_in_kw)
+
+    ax.set_ylim(0.0, 1.08 * highest_in_kw)
+    ax.set_ylabel("Heat output, space heating and hot water [kW]")
+    ax.set_title("B. Heat Output")
+
+
+def draw_operating_map(operation: HeatPumpOperation, context: OverviewChartContext) -> Figure:
+    """Draw the two panels side by side.
+
+    Args:
+        operation: The heat pump's operation.
+        context: The inputs of the chart, for the building's heat and the rated output.
+
+    Returns:
+        The figure.
+    """
+    fig = create_figure((15.0, 7.6))
+    efficiency, heat_output = fig.subplots(1, 2, sharex=True)
+    fig.suptitle("Heat Pump over the Outdoor Temperature", fontsize=13.0, fontweight="bold")
+    _draw_efficiency(fig, efficiency, operation)
+    _draw_heat_output(fig, heat_output, operation, context)
+    for ax in (efficiency, heat_output):
+        ax.set_xlabel("Outdoor temperature [°C]")
+        ax.grid(True)
+        ax.set_axisbelow(True)
+        if ax.get_legend_handles_labels()[0]:
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), fontsize=8.5, frameon=False)
+    return fig
 
 
 def render_hp_operating_map(context: OverviewChartContext) -> OverviewChartResult:
-    """Render the heat-pump COP operating map and modulation/bivalence diagram."""
-    df = context.results
-    t_out_series = get_outdoor_temp_in_celsius(df)
-    hp = get_hp_series(df)
-    if t_out_series is None or hp is None:
-        return OverviewChartResult(
-            chart_id=CHART_ID,
-            stem=CHART_STEM,
-            skipped_reason="Requires outdoor temperature and heat-pump thermal/electrical columns.",
-        )
-
-    zeros = np.zeros(len(df), dtype=float)
-    t_out_in_c = t_out_series.to_numpy(dtype=float)
-    p_sh_in_kw = hp.thermal_sh_in_kw.to_numpy(dtype=float) if hp.thermal_sh_in_kw is not None else zeros
-    p_dhw_in_kw = hp.thermal_dhw_in_kw.to_numpy(dtype=float) if hp.thermal_dhw_in_kw is not None else zeros
-    e_sh_in_kw = hp.elec_sh_in_kw.to_numpy(dtype=float) if hp.elec_sh_in_kw is not None else zeros
-    e_dhw_in_kw = hp.elec_dhw_in_kw.to_numpy(dtype=float) if hp.elec_dhw_in_kw is not None else zeros
-    if hp.elec_sh_in_kw is None and hp.elec_total_in_kw is not None and hp.thermal_dhw_in_kw is None:
-        e_sh_in_kw = hp.elec_total_in_kw.to_numpy(dtype=float)
-
-    mask_sh = (p_sh_in_kw > _ACTIVE_THRESHOLD_IN_KW) & (e_sh_in_kw > _ACTIVE_THRESHOLD_IN_KW)
-    mask_dhw = (p_dhw_in_kw > _ACTIVE_THRESHOLD_IN_KW) & (e_dhw_in_kw > _ACTIVE_THRESHOLD_IN_KW)
-    if not (np.any(mask_sh) or np.any(mask_dhw)):
-        return OverviewChartResult(
-            chart_id=CHART_ID,
-            stem=CHART_STEM,
-            skipped_reason="No active heat-pump operating steps found in results.",
-        )
-
-    cop_sh = np.where(mask_sh, p_sh_in_kw / np.maximum(e_sh_in_kw, 1e-6), np.nan)
-    cop_dhw = np.where(mask_dhw, p_dhw_in_kw / np.maximum(e_dhw_in_kw, 1e-6), np.nan)
-    t_sup_sh_in_c = hp.supply_temp_sh_in_celsius.to_numpy(dtype=float) if hp.supply_temp_sh_in_celsius is not None else None
-    t_sup_dhw_in_c = hp.supply_temp_dhw_in_celsius.to_numpy(dtype=float) if hp.supply_temp_dhw_in_celsius is not None else None
-    defrost_in_kw = hp.defrost_heat_in_kw.to_numpy(dtype=float) if hp.defrost_heat_in_kw is not None else zeros
-    rod_in_kw = hp.elec_rod_in_kw.to_numpy(dtype=float) if hp.elec_rod_in_kw is not None else zeros
-    bldg_heat_in_kw = get_building_heat_delivered_in_kw(df)
-
-    finite_t_out = t_out_in_c[np.isfinite(t_out_in_c)]
-    x_min = min(-11.0, float(np.min(finite_t_out)) - 1.5)
-    x_max = max(26.0, float(np.max(finite_t_out)) + 1.5)
-    valid_cops = np.concatenate([cop_sh[mask_sh], cop_dhw[mask_dhw]])
-    y_cop_max = min(9.5, max(6.5, float(np.nanpercentile(valid_cops, 99.0)) + 1.0))
-
+    """Write the heat pump's operating map, or say why it is left out."""
+    operation, reason = HeatPumpOperation.from_results(context.results)
+    if operation is None:
+        return OverviewChartResult(chart_id=CHART_ID, stem=CHART_STEM, skipped_reason=reason)
     with overview_style():
-        fig = create_figure((15.0, 6.2), constrained_layout=True)
-        ax1, ax2 = fig.subplots(1, 2)
-        fig.suptitle(
-            "Heat Pump Operating Map & Bivalence Diagram — Realized COP, Carnot Envelope & Modulation",
-            fontsize=13.0,
-            fontweight="bold",
-        )
-
-        # Panel A: COP vs outdoor temperature colored by supply temperature
-        mappable = None
-        if np.any(mask_sh):
-            if t_sup_sh_in_c is not None:
-                mappable = ax1.scatter(
-                    t_out_in_c[mask_sh],
-                    cop_sh[mask_sh],
-                    c=t_sup_sh_in_c[mask_sh],
-                    cmap="plasma",
-                    vmin=25.0,
-                    vmax=70.0,
-                    s=6,
-                    alpha=0.45,
-                    label="Space Heating (effective COP)",
-                    rasterized=True,
-                )
-            else:
-                ax1.scatter(
-                    t_out_in_c[mask_sh],
-                    cop_sh[mask_sh],
-                    color="#1565c0",
-                    s=6,
-                    alpha=0.45,
-                    label="Space Heating (effective COP)",
-                    rasterized=True,
-                )
-        if np.any(mask_dhw):
-            if t_sup_dhw_in_c is not None:
-                sc_dhw = ax1.scatter(
-                    t_out_in_c[mask_dhw],
-                    cop_dhw[mask_dhw],
-                    c=t_sup_dhw_in_c[mask_dhw],
-                    cmap="plasma",
-                    vmin=25.0,
-                    vmax=70.0,
-                    s=12,
-                    marker="^",
-                    alpha=0.65,
-                    edgecolors="none",
-                    label="DHW (▲)",
-                    rasterized=True,
-                )
-                if mappable is None:
-                    mappable = sc_dhw
-            else:
-                ax1.scatter(
-                    t_out_in_c[mask_dhw],
-                    cop_dhw[mask_dhw],
-                    color="#d84315",
-                    s=12,
-                    marker="^",
-                    alpha=0.65,
-                    label="DHW (▲)",
-                    rasterized=True,
-                )
-
-        t_grid = np.linspace(x_min + 1.0, x_max - 1.0, 200)
-        for t_sup_ref, ls, color in ((35.0, "--", "#00897b"), (55.0, ":", "#d84315")):
-            carnot_cop = 0.45 * (t_sup_ref + 273.15) / np.maximum(t_sup_ref - t_grid, 5.0)
-            ax1.plot(t_grid, np.clip(carnot_cop, 1.0, y_cop_max), ls=ls, color=color, lw=1.6, label=f"Carnot ref (η=0.45, T_sup={t_sup_ref:.0f} °C)")
-        ax1.axvspan(-5.0, 7.0, color="#bbdefb", alpha=0.22, label="Frost/defrost window (-5..+7 °C)")
-        ax1.set_xlim(x_min, x_max)
-        ax1.set_ylim(1.0, y_cop_max)
-        ax1.set_xlabel("Outdoor Air Temperature [°C]")
-        ax1.set_ylabel("Effective Step COP (P_th / P_el) [-]")
-        ax1.set_title("A. Realized COP vs Outdoor Temp (colored by supply temp)")
-        ax1.grid(True)
-        ax1.legend(loc="upper left", fontsize=8.0, framealpha=0.92)
-        if mappable is not None:
-            cb1 = fig.colorbar(mappable, ax=ax1, pad=0.015)
-            cb1.set_label("HP Supply Temperature [°C]")
-
-        # Panel B: Thermal modulation hexbin, defrost, backup rod, and daily load line
-        p_tot_in_kw = p_sh_in_kw + p_dhw_in_kw
-        mod_mask = mask_sh if np.any(mask_sh) else mask_dhw
-        mod_power_in_kw = p_sh_in_kw[mod_mask] if np.any(mask_sh) else p_dhw_in_kw[mod_mask]
-        hb = ax2.hexbin(t_out_in_c[mod_mask], mod_power_in_kw, gridsize=36, cmap="YlGnBu", mincnt=1, bins="log")
-
-        mask_defrost = defrost_in_kw > _ACTIVE_THRESHOLD_IN_KW
-        if np.any(mask_defrost):
-            defrost_hours = float(np.sum(mask_defrost)) * context.timestep_in_hours
-            ax2.scatter(
-                t_out_in_c[mask_defrost],
-                p_tot_in_kw[mask_defrost],
-                color="#ef6c00",
-                s=14,
-                alpha=0.65,
-                label=f"Defrost active ({int(np.sum(mask_defrost))} steps / {defrost_hours:.0f} h)",
-                zorder=4,
-            )
-        mask_rod = rod_in_kw > _ACTIVE_THRESHOLD_IN_KW
-        if np.any(mask_rod):
-            ax2.scatter(
-                t_out_in_c[mask_rod],
-                p_tot_in_kw[mask_rod],
-                color="#d50000",
-                marker="X",
-                s=45,
-                label=f"Backup rod active ({int(np.sum(mask_rod))} steps)",
-                zorder=5,
-            )
-        if bldg_heat_in_kw is not None and isinstance(df.index, pd.DatetimeIndex):
-            daily_t = t_out_series.resample("D").mean()
-            daily_q = bldg_heat_in_kw.resample("D").mean()
-            mask_hd = daily_q > 0.1
-            if bool(mask_hd.any()):
-                ax2.scatter(daily_t[mask_hd], daily_q[mask_hd], color="#212121", s=12, alpha=0.55, label="Daily mean building heat load", zorder=3)
-
-        rated_in_kw = _infer_rated_power_in_kw(mod_power_in_kw, context)
-        if rated_in_kw is not None and rated_in_kw > 0:
-            ax2.axhline(rated_in_kw, color="#37474f", ls="--", lw=1.2, label=f"HP high output ({rated_in_kw:.2f} kW)")
-            min_mod_in_kw = float(np.nanpercentile(mod_power_in_kw, 5.0))
-            if min_mod_in_kw < 0.85 * rated_in_kw:
-                ax2.axhline(min_mod_in_kw, color="#78909c", ls=":", lw=1.2, label=f"HP low modulation ({min_mod_in_kw:.2f} kW)")
-
-        design_t_out = float(context.metadata.get("design_outdoor_temp_in_celsius", -7.0))
-        if x_min <= design_t_out <= x_max:
-            ax2.axvline(design_t_out, color="#c62828", ls="-.", lw=1.0, alpha=0.7, label=f"Design outdoor temp ({design_t_out:.0f} °C)")
-
-        y_max_kw = max(5.0, float(np.nanmax(p_tot_in_kw)) * 1.12)
-        ax2.set_xlim(x_min, x_max)
-        ax2.set_ylim(0.0, y_max_kw)
-        ax2.set_xlabel("Outdoor Air Temperature [°C]")
-        ax2.set_ylabel("Thermal Power [kW]")
-        ax2.set_title("B. Modulation Density, Defrost Zone & Daily Load Line")
-        ax2.grid(True)
-        ax2.legend(loc="upper right", fontsize=8.0, framealpha=0.92)
-        cb2 = fig.colorbar(hb, ax=ax2, pad=0.015)
-        cb2.set_label("log10(steps in bin)")
-
+        fig = draw_operating_map(operation, context)
         paths = save_figure(fig, context.output_dir, CHART_STEM, formats=context.formats, dpi=context.dpi)
-
     return OverviewChartResult(chart_id=CHART_ID, stem=CHART_STEM, paths=paths)

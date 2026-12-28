@@ -1418,8 +1418,8 @@ class ReportProse:
                  )),
                 ("Levelized cost of heat (LCOH)",
                  (
-                     "the annualized net present value of the heat costs only, divided by the annual heat (rooms "
-                     f"plus hot water). {HeatCostNaming.COUNTED}."
+                     "the annualized net present value of the heat costs only, divided by the annual heat: the "
+                     f"stated demand, else the heat delivered (rooms plus hot water). {HeatCostNaming.COUNTED}."
                  )),
                 ("Machine-readable export",
                  (
@@ -1432,7 +1432,7 @@ class ReportProse:
             calculation=(
                 (
                     "Each KPI names its recipe: the levelized cost of heat, for example, is the equivalent "
-                    "annual heat cost divided by the annual delivered heat — equivalently the heat-cost NPV "
+                    "annual heat cost divided by the annual heat — equivalently the heat-cost NPV "
                     "divided by the discounted heat sum. Every KPI is an aggregation of the same timeline as "
                     "every chart, so table and charts cannot disagree."
                 ),

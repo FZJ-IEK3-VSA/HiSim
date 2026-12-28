@@ -103,10 +103,11 @@ class EnergyPort:
     def __post_init__(self) -> None:
         """Refuse a port whose role or carrier is not one of the enums, or that skips a meter.
 
-        A metered port (``CONSUMPTION`` or ``PRODUCTION`` of electricity or a bought carrier) names no ``environment``: its peer is
-        the meter that reads it, and a boundary node named on it would take its flow past every meter (owner decision
-        Q-J). The grid nodes are no port's environment at all: "grid import" and "grid export" are where a meter's
-        published exchange comes from and goes to (:meth:`MeteredExchange.import_node`).
+        A ``CONSUMPTION`` or ``PRODUCTION`` port of electricity or a bought carrier names no ``environment``: its peer
+        is the meter that reads it, and a boundary node named on it would take its flow past every meter (owner
+        decision Q-J). One of a carrier bought past the meters comes from its supply node and from no other. The grid
+        nodes are no port's environment at all: "grid import" and "grid export" are where a meter's published exchange
+        comes from and goes to (:meth:`MeteredExchange.import_node`).
 
         Raises:
             ValueError: For any of the above, naming the port's role, carrier and environment.
@@ -120,12 +121,12 @@ class EnergyPort:
             )
         if (
             self.environment is not None
-            and self.carrier in self.METERED_CARRIERS
+            and self.carrier in self.SUPPLIED_CARRIERS | self.METERED_CARRIERS
             and self.role in (lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION)
         ):
             raise ValueError(
-                f"A {self.role.value} port of {self.carrier.value} is metered and names no environment "
-                f"({self.environment.value!r}): its peer is the meter that reads it."
+                f"A {self.role.value} port of {self.carrier.value} names no environment ({self.environment.value!r}): "
+                "its peer is the meter that reads it, or its supply node when no meter counts the carrier."
             )
         if self.cooling_only or self.cooling_share_output is not None:
             if self.carrier != lt.EnergyBalanceCarrier.ELECTRICITY or self.role not in (
@@ -278,14 +279,22 @@ class EnergyPort:
             lt.EnergyBalanceCarrier.WOOD_CHIPS,
             lt.EnergyBalanceCarrier.HYDROGEN,
             lt.EnergyBalanceCarrier.DIESEL,
+            lt.EnergyBalanceCarrier.VEHICLE_DIESEL,
             lt.EnergyBalanceCarrier.DISTRICT_HEAT,
         }
     )
 
-    #: The carriers whose flows a meter counts at the system boundary: electricity and every bought carrier.
-    METERED_CARRIERS: ClassVar[FrozenSet[lt.EnergyBalanceCarrier]] = SUPPLIED_CARRIERS | {
-        lt.EnergyBalanceCarrier.ELECTRICITY
-    }
+    #: The bought carriers that never pass a meter of the house, each with the carrier whose supply node it comes from
+    #: (read-only): a car's diesel comes from a filling station, drawn as "diesel supply" like any other diesel.
+    BOUGHT_PAST_THE_METERS: ClassVar[Mapping[lt.EnergyBalanceCarrier, lt.EnergyBalanceCarrier]] = MappingProxyType(
+        {lt.EnergyBalanceCarrier.VEHICLE_DIESEL: lt.EnergyBalanceCarrier.DIESEL}
+    )
+
+    #: The carriers whose flows a meter counts at the system boundary: electricity and every bought carrier but those of
+    #: :attr:`BOUGHT_PAST_THE_METERS`.
+    METERED_CARRIERS: ClassVar[FrozenSet[lt.EnergyBalanceCarrier]] = SUPPLIED_CARRIERS.difference(
+        BOUGHT_PAST_THE_METERS
+    ) | {lt.EnergyBalanceCarrier.ELECTRICITY}
 
     #: The boundary node of an ambient-heat port by its role.
     AMBIENT_HEAT_NODES: ClassVar[Mapping[lt.EnergyRole, lt.EnvironmentNode]] = MappingProxyType(
@@ -300,31 +309,34 @@ class EnergyPort:
         """The name of the boundary node a bought carrier comes from.
 
         For example, ``NATURAL_GAS`` comes from "natural gas supply" and ``DISTRICT_HEAT`` from "district heat
-        supply". The names are derived from the carrier, so a new fuel needs no new boundary node.
+        supply". The names are derived from the carrier, so a new fuel needs no new boundary node. A carrier bought past
+        the meters shares the node of its fuel (:attr:`BOUGHT_PAST_THE_METERS`): ``VEHICLE_DIESEL`` comes from "diesel supply".
 
         Args:
             carrier: The bought carrier.
 
         Returns:
-            The carrier's value with spaces for underscores, followed by "supply".
+            The value of the carrier, or of the fuel it is, with spaces for underscores, followed by "supply".
         """
-        return f"{carrier.value.replace('_', ' ')} supply"
+        fuel = EnergyPort.BOUGHT_PAST_THE_METERS.get(carrier, carrier)
+        return f"{fuel.value.replace('_', ' ')} supply"
 
     def default_boundary(self) -> Optional[str]:
         """The boundary node this port goes to when the wiring names no peer for it, or None when it has none.
 
-        The table of the complete Sankey spec, §4.3: a ``LOSS`` port, a bought carrier's ``CONSUMPTION`` port, an ambient-heat
-        ``CONSUMPTION`` or ``PRODUCTION`` port and a solar ``CONSUMPTION`` port have one; an electricity port and a heat port have none, and
-        such a port with no peer is unlinked. For example, a boiler's natural-gas ``CONSUMPTION`` port that no meter reads goes
-        to "natural gas supply", a heat pump's ambient-heat ``CONSUMPTION`` port to "ambient heat source", an air conditioner's
-        ambient-heat ``PRODUCTION`` port (the heat it rejects while cooling) to "ambient heat sink", a collector's solar
-        ``CONSUMPTION`` port to "sun", the solar ``LOSS`` port of a PV system or a collector (the sunlight it does not
-        convert) to "unconverted sunlight" and every other ``LOSS`` port, a building's ventilation loss or a boiler's flue loss, to
-        "heat loss to outdoors". The source and the sink of ambient heat are two nodes (owner decision Q-M of the
-        complete Sankey spec), so the Sankey draws the one left and the other right. The two sinks of a loss are chosen
-        by its carrier alone, with no list of devices: a loss of sunlight is light that was never converted, every other
-        loss ends as heat outside the house (owner decision D-e of ``roadmap/device_location_spec.md``). A port that
-        names its ``environment`` goes there.
+        The table of the complete Sankey spec, §4.3: a ``LOSS`` port, a bought carrier's ``CONSUMPTION`` port, an
+        ambient-heat ``CONSUMPTION`` or ``PRODUCTION`` port and a solar ``CONSUMPTION`` port have one; an electricity
+        port and a heat port have none, and such a port with no peer is unlinked. For example, a boiler's natural-gas
+        ``CONSUMPTION`` port that no meter reads goes to "natural gas supply", a car's vehicle-diesel ``CONSUMPTION``
+        port to "diesel supply", a heat pump's ambient-heat ``CONSUMPTION`` port to "ambient heat source", an air
+        conditioner's ambient-heat ``PRODUCTION`` port (the heat it rejects while cooling) to "ambient heat sink", a
+        collector's solar ``CONSUMPTION`` port to "sun", the solar ``LOSS`` port of a PV system or a collector (the
+        sunlight it does not convert) to "unconverted sunlight" and every other ``LOSS`` port, a building's
+        ventilation loss or a boiler's flue loss, to "heat loss to outdoors". The source and the sink of ambient heat
+        are two nodes (owner decision Q-M of the complete Sankey spec), so the Sankey draws the one left and the other
+        right. The two sinks of a loss are chosen by its carrier alone, with no list of devices: a loss of sunlight is
+        light that was never converted, every other loss ends as heat outside the house (owner decision D-e of
+        ``roadmap/device_location_spec.md``). A port that names its ``environment`` goes there.
 
         Returns:
             The boundary node's name, or None for a port whose carrier has no boundary default for its role.
@@ -345,10 +357,11 @@ class EnergyPort:
 
     @property
     def is_metered(self) -> bool:
-        """Whether a meter is to count this port's flow: a ``CONSUMPTION`` or ``PRODUCTION`` port of electricity or a bought carrier.
+        """Whether a meter is to count this port's flow: a ``CONSUMPTION`` or ``PRODUCTION`` port of :attr:`METERED_CARRIERS`.
 
-        For example, a heat pump's electricity ``CONSUMPTION`` port and a boiler's natural-gas ``CONSUMPTION`` port are metered, a
-        battery's electricity ``LOSS`` port is not. Such a port names no ``environment`` (:meth:`__post_init__`).
+        For example, a heat pump's electricity ``CONSUMPTION`` port and a boiler's natural-gas ``CONSUMPTION`` port are
+        metered; a battery's electricity ``LOSS`` port and a car's vehicle-diesel ``CONSUMPTION`` port, which is bought
+        past the meters, are not. A metered port names no ``environment`` (:meth:`__post_init__`).
         """
         return self.carrier in self.METERED_CARRIERS and self.role in (lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION)
 
@@ -392,13 +405,13 @@ class MeteredExchange:
         """Refuse an exchange of a carrier no meter counts, or whose import and export are the same output.
 
         Raises:
-            ValueError: If the carrier is not electricity or a bought carrier (:attr:`EnergyPort.METERED_CARRIERS`),
+            ValueError: If no meter counts the carrier (it is not in :attr:`EnergyPort.METERED_CARRIERS`),
                 or if ``import_output`` and ``export_output`` coincide: one output cannot be both directions.
         """
         if lt.EnergyBalanceCarrier(self.carrier) not in EnergyPort.METERED_CARRIERS:
             raise ValueError(
-                f"A metered exchange counts electricity or a bought carrier, not {self.carrier.value}: no meter "
-                "stands at the system boundary of it."
+                f"A metered exchange counts electricity or a carrier bought through a meter, not {self.carrier.value}: no "
+                "meter stands at the system boundary of it."
             )
         if self.export_output is not None and self.export_output == self.import_output:
             raise ValueError(

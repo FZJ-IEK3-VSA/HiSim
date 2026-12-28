@@ -3413,34 +3413,13 @@
                   },
                   "fuel": {
                     "enum": [
-                      "ANY",
                       "ELECTRICITY",
-                      "IRRADIANCE",
-                      "SPEED",
-                      "HEATING",
-                      "COOLING",
-                      "TEMPERATURE",
-                      "PRESSURE",
-                      "HUMIDITY",
-                      "TIME",
-                      "PRICE",
-                      "GAS",
-                      "AIR",
-                      "GREEN_HYDROGEN",
-                      "OXYGEN",
-                      "WATER",
-                      "WARM_WATER",
-                      "DIESEL",
-                      "OIL",
-                      "PELLETS",
-                      "WOOD_CHIPS",
-                      "DISTRICTHEATING",
-                      "ON_OFF",
-                      "ACTIVATION"
+                      "DIESEL"
                     ]
                   },
                   "consumption_per_km": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   }
                 }
               },
@@ -6725,21 +6704,6 @@
                   "received_carrier": {
                     "enum": [
                       "ELECTRICITY",
-                      "NATURAL_GAS",
-                      "HEATING_OIL",
-                      "PELLETS",
-                      "WOOD_CHIPS",
-                      "HYDROGEN",
-                      "DIESEL",
-                      "DISTRICT_HEAT",
-                      "SPACE_HEATING_HEAT",
-                      "DOMESTIC_HOT_WATER_HEAT",
-                      "COOLING",
-                      "AMBIENT_HEAT",
-                      "SOLAR",
-                      "ROOM_HEAT",
-                      "DRIVING",
-                      "VEHICLE_ELECTRICITY",
                       "WIND_ELECTRICITY"
                     ]
                   }
@@ -7102,6 +7066,7 @@
             "room_heat",
             "driving",
             "vehicle_electricity",
+            "vehicle_diesel",
             "wind_electricity"
           ]
         },
@@ -7194,6 +7159,7 @@
             "room_heat",
             "driving",
             "vehicle_electricity",
+            "vehicle_diesel",
             "wind_electricity"
           ]
         },

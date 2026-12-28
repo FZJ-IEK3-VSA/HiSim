@@ -320,8 +320,9 @@ class SankeyDiagram:
     #: The colour of each carrier's links, from the colour-blind-safe Okabe-Ito palette (hisim-energy-sankeys-9uoo.18). The
     #: bought fuels and district heat share one colour: their supply nodes tell them apart. Okabe-Ito has eight colours, so
     #: the carriers beyond them take colours of Paul Tol's colour-blind-safe muted palette: driving olive, the vehicle
-    #: electricity a car battery gives its car indigo, a darker blue than the electricity it was charged with, and the
-    #: electricity of a wind turbine the run does not model teal.
+    #: electricity a car battery gives its car indigo, a darker blue than the electricity it was charged with, vehicle
+    #: diesel wine, a darker reddish purple than bought fuels, and the electricity of a wind turbine the run does not
+    #: model teal.
     CARRIER_COLOURS: ClassVar[Mapping[lt.EnergyBalanceCarrier, str]] = {
         lt.EnergyBalanceCarrier.ELECTRICITY: "#0072B2",
         lt.EnergyBalanceCarrier.NATURAL_GAS: "#CC79A7",
@@ -339,6 +340,7 @@ class SankeyDiagram:
         lt.EnergyBalanceCarrier.SOLAR: "#F0E442",
         lt.EnergyBalanceCarrier.DRIVING: "#999933",
         lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY: "#332288",
+        lt.EnergyBalanceCarrier.VEHICLE_DIESEL: "#882255",
         lt.EnergyBalanceCarrier.WIND_ELECTRICITY: "#44AA99",
     }
     #: The colour of a link without a carrier: a converter's residual.
@@ -364,10 +366,12 @@ class SankeyDiagram:
     )
     #: The name of the explicit multi-carrier mobility view, beside the pure per-carrier filters.
     MOBILITY: ClassVar[str] = "mobility"
-    #: The carriers that only cars and their batteries give or take.
-    MOBILITY_CARRIERS: ClassVar[FrozenSet[str]] = frozenset(
-        {lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY.value, lt.EnergyBalanceCarrier.DRIVING.value}
+    #: The carriers a car runs on.
+    VEHICLE_CARRIERS: ClassVar[FrozenSet[str]] = frozenset(
+        {lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY.value, lt.EnergyBalanceCarrier.VEHICLE_DIESEL.value}
     )
+    #: The carriers that only cars and their batteries give or take.
+    MOBILITY_CARRIERS: ClassVar[FrozenSet[str]] = VEHICLE_CARRIERS | {lt.EnergyBalanceCarrier.DRIVING.value}
 
     @classmethod
     def link_colour(cls, carrier: Optional[str]) -> str:

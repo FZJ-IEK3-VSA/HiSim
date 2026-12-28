@@ -439,7 +439,7 @@ A **role** per drawn node, from kinds and carriers only, decided in this order (
 | `PV` | consumes `SOLAR`, produces `ELECTRICITY` to a drawn node |
 | `SOLAR_COLLECTOR` | consumes `SOLAR`, produces a heat carrier to a drawn node (the building also takes sun and loses room heat, but to loss nodes, so it does not match) |
 | `VEHICLE_STORAGE` | produces `VEHICLE_ELECTRICITY` |
-| `VEHICLE` | consumes `VEHICLE_ELECTRICITY` |
+| `VEHICLE` | consumes `VEHICLE_ELECTRICITY` or `VEHICLE_DIESEL` |
 | `ELECTRIC_STORAGE` | has a storage flow, consumes and produces `ELECTRICITY` to the same drawn node |
 | `HOUSEHOLD` | consumes `ELECTRICITY`, produces `ROOM_HEAT` to a drawn node |
 | `COOLER` | consumes `COOLING` from a drawn node, produces `AMBIENT_HEAT` to a boundary |
@@ -501,7 +501,7 @@ compass directions of the page.
 | `HOUSEHOLD` | E | N (lateral), from the meter above; on the chain (air-conditioner twin): tail (W) | – | body heat: S | heat to the building (two flows): head (E) | – | appliance electricity not released: S | – |
 | `ELECTRIC_STORAGE` | S | tail (N) | – | – | discharge (back to the meter's S side): W; inverter heat to the rooms: E | – | by rank: largest E, the rest head (S) | W |
 | `VEHICLE_STORAGE` | S | tail (N) | – | – | to the vehicle: head (S) | – | E | W |
-| `VEHICLE` | E | N (lateral), from the storage above | – | – | – | driving: head (E) | S | – |
+| `VEHICLE` | E | N (lateral), from the storage above; a diesel car has no storage and is a root | – | a diesel car's supply: N | – | driving: head (E) | S | – |
 | `COOLER` | E | tail (W) | electricity: N | – | – | to the ambient sink: head (E) | S | – |
 | `CONVERTER` | E | tail (W), N as a further consumer of a fuel meter (rule 11) | S | N | head (E) | head (E) | S | S |
 
@@ -557,7 +557,8 @@ Context rules, applied after the table:
    second heat source is enclosed by the tree connection's arrow and no route reaches it.
 9. **Children**: a `GENERATOR`, `CONVERTER` or `HOUSEHOLD` that is the chain's next node is a continuation child
    (E); a `HOT_WATER_TANK` hangs above its generator; `HOUSEHOLD`, `ELECTRIC_STORAGE` and `VEHICLE_STORAGE` hang
-   below the meter in the slot rank of rule 4; a `VEHICLE` hangs below its storage; a `COOLER` continues the
+   below the meter in the slot rank of rule 4; a `VEHICLE` hangs below its storage, a diesel car is a
+   tree of its own; a `COOLER` continues the
    building (E); a `CONVERTER`'s children continue it for the largest and hang below for the others.
 10. **Only one band holds the tail of an electricity meter.** When the meter hangs from another node (a CHP on the
    chain), that node's band does; else the largest source upstream of it does (`Orientation.tail_source`). Every

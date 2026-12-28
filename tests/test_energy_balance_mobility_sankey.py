@@ -174,7 +174,7 @@ def test_a_source_that_feeds_the_car_battery_directly_shows_with_that_link_only(
 @pytest.mark.base
 def test_diesel_car_mobility_view_shows_diesel_supply_losses_and_driving() -> None:
     """A diesel car writes ``mobility`` with diesel in, engine losses out, and driving out, closing every node."""
-    diesel = lt.EnergyBalanceCarrier.DIESEL
+    diesel = lt.EnergyBalanceCarrier.VEHICLE_DIESEL
     driving = lt.EnergyBalanceCarrier.DRIVING
     columns: List[Column] = [
         ("DieselCar", "DieselIn", lt.Units.KWH, EnergyPort(CONSUMPTION, diesel), [10.0]),
@@ -192,7 +192,7 @@ def test_diesel_car_mobility_view_shows_diesel_supply_losses_and_driving() -> No
     ]
     inputs = {"Meter": [wired_input("Heater", "Heater", "Power")]}
     diagrams = report(columns, inputs=inputs, classes={"Meter": Meter}).sankeys()
-    assert "diesel" in diagrams and "driving" in diagrams and "mobility" in diagrams
+    assert "vehicle_diesel" in diagrams and "driving" in diagrams and "mobility" in diagrams
     mobility = diagrams["mobility"]
     assert summed_flows(mobility) == {
         ("diesel supply", "DieselCar"): pytest.approx(10.0),
@@ -217,7 +217,7 @@ def test_a_generator_that_burns_diesel_is_no_car() -> None:
 
     driving = EnergyPort(PRODUCTION, lt.EnergyBalanceCarrier.DRIVING, environment=lt.EnvironmentNode.DRIVING)
     car: List[Column] = [
-        ("DieselCar", "DieselIn", lt.Units.KWH, EnergyPort(CONSUMPTION, diesel), [8.0]),
+        ("DieselCar", "DieselIn", lt.Units.KWH, EnergyPort(CONSUMPTION, lt.EnergyBalanceCarrier.VEHICLE_DIESEL), [8.0]),
         ("DieselCar", "Driving", lt.Units.KWH, driving, [8.0]),
     ]
     assert summed_flows(report(generator + car).sankeys()["mobility"]) == {
@@ -230,7 +230,7 @@ def test_a_generator_that_burns_diesel_is_no_car() -> None:
 def test_mixed_electric_and_diesel_fleet_appears_together_in_mobility_view() -> None:
     """A household with both an electric car and a diesel car shows both chains in ``mobility``."""
     veh_el = lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY
-    diesel = lt.EnergyBalanceCarrier.DIESEL
+    diesel = lt.EnergyBalanceCarrier.VEHICLE_DIESEL
     driving = lt.EnergyBalanceCarrier.DRIVING
     columns: List[Column] = [
         ("CarBattery", "Charge", lt.Units.KWH, EnergyPort(CONSUMPTION, ELECTRICITY), [5.0]),
@@ -349,20 +349,20 @@ def test_mobility_links_keep_the_residual_of_a_car_battery() -> None:
 
 @dataclass_json
 @dataclass
-class _DrivingStubConfig(ConfigBase):
+class DrivingStubConfig(ConfigBase):
     """Minimal configuration for a synthetic driving schedule used in the real-EV simulation test."""
 
-    MAIN_CLASS = "tests.test_energy_balance_mobility_sankey._DrivingStub"
+    MAIN_CLASS = "tests.test_energy_balance_mobility_sankey.DrivingStub"
 
     component_id: ComponentID
 
 
-class _DrivingStub(cp.DataSourceComponent):
+class DrivingStub(cp.DataSourceComponent):
     """Publishes a deterministic 1-day driving trip (steps 24..31, 5 km per 15-min step) without LPG."""
 
     ENERGY_PORTS_EXEMPT_BECAUSE = "publishes deterministic test driving distance and location, moves no energy"
 
-    def __init__(self, my_simulation_parameters: SimulationParameters, config: _DrivingStubConfig) -> None:
+    def __init__(self, my_simulation_parameters: SimulationParameters, config: DrivingStubConfig) -> None:
         """Create the location and distance output channels."""
         super().__init__(
             name=config.component_id.name,
@@ -415,7 +415,7 @@ def test_real_ev_components_write_mobility_view_and_html_with_zero_residual(tmp_
             my_simulation_parameters=params,
         )
         sim.declare_setup_kind(SetupKind.RESIDENTIAL)
-        driving = _DrivingStub(params, _DrivingStubConfig(component_id=ComponentID("CarDriving")))
+        driving = DrivingStub(params, DrivingStubConfig(component_id=ComponentID("CarDriving")))
         car = Car(params, CarConfig.preset_electric("Car"))
         car_battery = CarBattery(params, CarBatteryConfig.preset_standard("CarBattery"))
         controller = L1Controller(

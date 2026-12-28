@@ -1043,8 +1043,8 @@ class DeclaredPorts:
 
         A port of electricity or a bought carrier whose peer is neither a meter nor a component: a boiler's gas port
         that only the supply node feeds, or an electricity port nothing reads (owner decision Q-J: every bought
-        carrier's flow passes a meter). A port whose peer is a component hands its flow on, and that component's
-        ports are metered in turn.
+        carrier's flow passes a meter; a car's diesel is no metered port, Q-R). A port whose peer is a component hands
+        its flow on, and that component's ports are metered in turn.
         """
         return [
             series

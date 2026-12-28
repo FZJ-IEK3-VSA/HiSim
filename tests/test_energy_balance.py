@@ -299,10 +299,10 @@ def test_a_loss_goes_to_unconverted_sunlight_when_it_is_sunlight_and_to_heat_los
 @pytest.mark.parametrize(
     ("role", "carrier", "environment", "refusal"),
     [
-        (CONSUMPTION, ELECTRICITY, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "is metered and names no environment"),
-        (PRODUCTION, ELECTRICITY, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "is metered and names no environment"),
-        (CONSUMPTION, GAS, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "is metered and names no environment"),
-        (CONSUMPTION, lt.EnergyBalanceCarrier.DISTRICT_HEAT, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "is metered and names no environment"),
+        (CONSUMPTION, ELECTRICITY, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "{port} names no environment"),
+        (PRODUCTION, ELECTRICITY, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "{port} names no environment"),
+        (CONSUMPTION, GAS, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "{port} names no environment"),
+        (CONSUMPTION, lt.EnergyBalanceCarrier.DISTRICT_HEAT, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "{port} names no environment"),
         (CONSUMPTION, ELECTRICITY, lt.EnvironmentNode.GRID_IMPORT, "cannot name 'grid import'"),
         (LOSS, ELECTRICITY, lt.EnvironmentNode.GRID_EXPORT, "cannot name 'grid export'"),
         (PRODUCTION, SH, lt.EnvironmentNode.GRID_EXPORT, "cannot name 'grid export'"),
@@ -315,7 +315,7 @@ def test_a_port_cannot_name_an_environment_that_takes_its_flow_past_every_meter(
 
     A loss of electricity may still name its boundary, and a heat port any node but the grid.
     """
-    with pytest.raises(ValueError, match=refusal):
+    with pytest.raises(ValueError, match=refusal.format(port=f"A {role.value} port of {carrier.value}")):
         EnergyPort(role, carrier, environment=environment)
     assert EnergyPort(LOSS, ELECTRICITY, environment=lt.EnvironmentNode.AMBIENT_HEAT_SINK).default_boundary() == "ambient heat sink"
     assert not EnergyPort(LOSS, ELECTRICITY).is_metered and EnergyPort(CONSUMPTION, GAS).is_metered
@@ -452,7 +452,7 @@ def test_a_fuel_s_mass_flow_converts_by_the_lower_heating_value_physics_config_s
 @pytest.mark.base
 @pytest.mark.parametrize("carrier", [ELECTRICITY, SH, lt.EnergyBalanceCarrier.DIESEL, lt.EnergyBalanceCarrier.DISTRICT_HEAT])
 def test_a_mass_flow_of_a_carrier_without_a_stated_heating_value_is_refused(carrier: lt.EnergyBalanceCarrier) -> None:
-    """Only a fuel with a lower heating value in PhysicsConfig is counted in kg/s; diesel has none yet."""
+    """Only a fuel with a lower heating value in PhysicsConfig is counted in kg/s; diesel has one per litre, none per kilogram."""
     with pytest.raises(ValueError, match=f"mass flow .* not <Units.KG_PER_SEC: 'kg/s'> for {carrier.value}"):
         EnergyPort.validate_unit(lt.Units.KG_PER_SEC, carrier)
     with pytest.raises(ValueError, match="no stated lower heating value"):

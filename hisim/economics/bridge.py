@@ -724,11 +724,13 @@ def build_evaluation_inputs(
 
     These become an `UnresolvedSubject`, which later aborts the evaluation: energy-balance flows that cannot be placed;
     an `UNDECLARED` component; a recognized component whose facts cannot be built; a meter whose declared column
-    is missing; a not-installed component whose meter reported energy (`_non_zero_energy_flows`). A run with no
-    metered flows at all only warns. The useful heat the levelized cost of heat divides by is the delivered heat
-    read from `port_energies`. The simulated period becomes `simulated_period_fraction`; a run of more
-    than 366 days is refused, a leap year is not. The year of the weather comes from the weather components
-    (`effective_weather_year`) and may differ from the simulated calendar year. Finally the setup's `EconomicContext`, if any, is merged in.
+    is missing; a meter that read another amount than the components declare on their energy ports
+    (`HeatCostAttribution.completeness_problems`); a not-installed component whose meter reported energy
+    (`_non_zero_energy_flows`). A run with no metered flows at all only warns. The useful heat the levelized cost of
+    heat divides by is the delivered heat read from `port_energies`. The simulated period becomes
+    `simulated_period_fraction`; a run of more than 366 days is refused, a leap year is not. The year of the weather
+    comes from the weather components (`effective_weather_year`) and may differ from the simulated calendar year.
+    Finally the setup's `EconomicContext`, if any, is merged in.
 
     Args:
         wrapped_components: The run's frozen `EconomicsInput`, which holds everything the other arguments name, or a list of

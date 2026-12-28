@@ -1,157 +1,193 @@
-"""Tests for the L1 fuel cell controller.
+"""Tests of the fuel cell's controller: its phases, start-up times, power target and the demand it does not provide.
 
-Focuses on the resolution-independence of the ``PowerNotProvided`` energy
-accumulator: the deficit must be scaled by the timestep duration so the
-cumulative value is an energy (kWh) rather than a raw sum of instantaneous
-power values (kW) that drifts with the simulation resolution.
+The expected values are worked out by hand for a cell of 100 kW nominal and 20 to 110 kW, held at 10 kW in standby. A
+cold start of 1500 s to nominal output reaches the minimum output after 300 s, a warm start of 900 s after 180 s.
+Saving, restoring and forced passes belong to the base class (``tests/test_explicit_state_controllers.py``).
 """
 
-from typing import NamedTuple
+import math
+from typing import List
 
 import pytest
 
 from hisim import component as cp, loadtypes as lt
-from hisim.components import controller_l1_fuel_cell as fc
+from hisim.components.controller_l1_fuel_cell import FuelCellController, FuelCellControllerConfig, FuelCellControllerState, FuelCellPhase
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
-
-class _ControllerSetup(NamedTuple):
-    """A wired-up fuel cell controller plus its stsv buffer."""
-
-    controller: fc.FuelCellController
-    stsv: cp.SingleTimeStepValues
-    demand: cp.ComponentOutput
+pytestmark = pytest.mark.base
 
 
-def build_controller(seconds_per_timestep: int = 3600) -> _ControllerSetup:
-    """Build and wire a ``FuelCellController`` with a fake demand input.
+def cell(**changes: float) -> FuelCellControllerConfig:
+    """Return the configuration of the module docstring's cell, with the given fields changed."""
+    fields = {"min_output": 20.0, "standby_load": 10.0, "cold_start_time": 1500.0, "warm_start_time": 900.0, **changes}
+    return FuelCellControllerConfig(component_id=ComponentID(name="Controller"), **fields)
 
-    Constructs a controller from ``preset_pem`` (min 10 kW, max 110 kW,
-    standby 10 kW) for the requested timestep resolution, connects a fake
-    ``ComponentOutput`` source to its ``DemandProfile`` input channel,
-    allocates a ``SingleTimeStepValues`` buffer, and assigns global indices.
+
+def follow(
+    demands_in_kilowatt: List[float],
+    *,
+    seconds_per_timestep: float = 60.0,
+    config: FuelCellControllerConfig | None = None,
+    start: FuelCellControllerState = FuelCellControllerState(),
+) -> List[FuelCellControllerState]:
+    """Return the state of each step for a demand per step."""
+    states = [start]
+    for demand_in_kilowatt in demands_in_kilowatt:
+        states.append(
+            FuelCellController.next_state(
+                state=states[-1],
+                demand_in_kilowatt=demand_in_kilowatt,
+                config=config or cell(),
+                seconds_per_timestep=seconds_per_timestep,
+            )
+        )
+    return states[1:]
+
+
+@pytest.mark.parametrize(
+    "phase, demand_in_kilowatt, expected_phase, remaining_in_seconds, power_target_in_kilowatt, not_provided_in_kilowatt",
+    [
+        # From off: only a demand from the minimum output on starts the cell.
+        (FuelCellPhase.OFF, 9.9, FuelCellPhase.OFF, 0.0, 0.0, 9.9),
+        (FuelCellPhase.OFF, 10.0, FuelCellPhase.OFF, 0.0, 0.0, 10.0),
+        (FuelCellPhase.OFF, 20.0, FuelCellPhase.COLD_START, 240.0, 0.0, 20.0),
+        # In a cold start with 100 s left: it goes on, or is given up.
+        (FuelCellPhase.COLD_START, 0.0, FuelCellPhase.OFF, 0.0, 0.0, 0.0),
+        (FuelCellPhase.COLD_START, 15.0, FuelCellPhase.OFF, 0.0, 0.0, 15.0),
+        (FuelCellPhase.COLD_START, 50.0, FuelCellPhase.COLD_START, 40.0, 0.0, 50.0),
+        # From standby.
+        (FuelCellPhase.STANDBY, 9.9, FuelCellPhase.OFF, 0.0, 0.0, 9.9),
+        (FuelCellPhase.STANDBY, 10.0, FuelCellPhase.STANDBY, 0.0, 10.0, 0.0),
+        (FuelCellPhase.STANDBY, 50.0, FuelCellPhase.WARM_START, 120.0, 10.0, 40.0),
+        # In a warm start with 100 s left.
+        (FuelCellPhase.WARM_START, 5.0, FuelCellPhase.OFF, 0.0, 0.0, 5.0),
+        (FuelCellPhase.WARM_START, 15.0, FuelCellPhase.STANDBY, 0.0, 10.0, 5.0),
+        (FuelCellPhase.WARM_START, 50.0, FuelCellPhase.WARM_START, 40.0, 10.0, 40.0),
+        # From on.
+        (FuelCellPhase.ON, 5.0, FuelCellPhase.OFF, 0.0, 0.0, 5.0),
+        (FuelCellPhase.ON, 19.9, FuelCellPhase.STANDBY, 0.0, 10.0, 9.9),
+        (FuelCellPhase.ON, 20.0, FuelCellPhase.ON, 0.0, 20.0, 0.0),
+        (FuelCellPhase.ON, 120.0, FuelCellPhase.ON, 0.0, 110.0, 10.0),
+    ],
+)
+def test_every_phase_answers_every_kind_of_demand(
+    phase: FuelCellPhase,
+    demand_in_kilowatt: float,
+    expected_phase: FuelCellPhase,
+    remaining_in_seconds: float,
+    power_target_in_kilowatt: float,
+    not_provided_in_kilowatt: float,
+) -> None:
+    """Catches a wrong transition, a start-up time that is kept or lost, and unserved demand that is not demand minus target."""
+    starting = phase in (FuelCellPhase.COLD_START, FuelCellPhase.WARM_START)
+    start = FuelCellControllerState(phase, 100.0 if starting else 0.0, off_count=3, standby_count=5, energy_not_provided_in_kilowatt_hour=7.0)
+
+    state = follow([demand_in_kilowatt], start=start)[0]
+
+    assert state.phase is expected_phase
+    assert state.remaining_start_time_in_seconds == pytest.approx(remaining_in_seconds)
+    assert state.power_target_in_kilowatt == pytest.approx(power_target_in_kilowatt)
+    assert state.energy_not_provided_in_kilowatt_hour == pytest.approx(7.0 + not_provided_in_kilowatt / 60.0)
+    switched_off = phase is FuelCellPhase.ON and expected_phase is FuelCellPhase.OFF
+    to_standby = phase is FuelCellPhase.ON and expected_phase is FuelCellPhase.STANDBY
+    assert (state.off_count, state.standby_count) == (3 + switched_off, 5 + to_standby)
+
+
+@pytest.mark.parametrize(
+    "seconds_per_timestep, cold_start_time_in_seconds, steps_without_power",
+    [
+        (15.0, 1500.0, 20),
+        (60.0, 1500.0, 5),
+        (900.0, 1500.0, 1),
+        (60.0, 1501.0, 6),
+        (60.0, 0.0, 0),
+    ],
+)
+def test_a_cold_start_lasts_the_whole_steps_that_cover_its_time(
+    seconds_per_timestep: float, cold_start_time_in_seconds: float, steps_without_power: int
+) -> None:
+    """Catches a start-up that takes an extra step to begin or to end, so that its length follows the step length.
+
+    A fifth of the configured time brings the cell to its minimum output: 1500 s are 300 s, 1501 s are 300.2 s.
     """
-    my_simulation_parameters = SimulationParameters.one_day_only(2017, seconds_per_timestep)
-    config = fc.FuelCellControllerConfig.preset_pem("DefaultFuelCellController")
-    controller = fc.FuelCellController(my_simulation_parameters=my_simulation_parameters, config=config)
+    states = follow(
+        [50.0] * (steps_without_power + 1),
+        seconds_per_timestep=seconds_per_timestep,
+        config=cell(cold_start_time=cold_start_time_in_seconds),
+    )
 
+    assert [state.power_target_in_kilowatt for state in states] == [0.0] * steps_without_power + [50.0]
+    hours_without_power = steps_without_power * seconds_per_timestep / 3600.0
+    assert states[-1].energy_not_provided_in_kilowatt_hour == pytest.approx(50.0 * hours_without_power)
+
+
+def test_the_pem_preset_switches_off_below_its_minimum_and_never_stands_by() -> None:
+    """Catches a band whose equal standby and minimum output of 10 kW no longer leads from on straight to off."""
+    config = FuelCellControllerConfig.preset_pem("Controller")
+
+    states = follow([10.0] * 4 + [9.9], config=config)
+
+    assert [state.power_target_in_kilowatt for state in states] == [0.0, 0.0, 0.0, 10.0, 0.0]
+    assert (states[-1].phase, states[-1].off_count, states[-1].standby_count) == (FuelCellPhase.OFF, 1, 0)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"standby_load": 0.0},
+        {"standby_load": 21.0},
+        {"max_output": 19.0},
+        {"max_output": math.inf},
+        {"nom_output": 19.0},
+        {"min_output": math.nan},
+        {"warm_start_time": -1.0},
+        {"cold_start_time": -1.0},
+        {"cold_start_time": math.nan},
+        {"cold_start_time": math.inf},
+    ],
+)
+def test_a_band_or_start_time_no_cell_can_have_is_refused(changes: dict[str, float]) -> None:
+    """Catches a configuration whose cell would never start, never switch off or run without delivering anything."""
+    with pytest.raises(ValueError, match="Controller: the (outputs|start times) must be"):
+        cell(**changes)
+
+
+def test_the_component_reads_the_demand_and_publishes_its_decision() -> None:
+    """Catches a channel that carries another value, and a demand of negative sign that is not taken by its size.
+
+    Steps of 900 s: 60 kW start the cell up, 120 kW exceed its 110 kW, 12 kW leave it in standby, 50 kW start it again.
+    The forced pass sees no demand and publishes the decision of the pass before it.
+    """
+    controller = FuelCellController(SimulationParameters.one_day_only(2021, 900), cell())
     demand = cp.ComponentOutput(
-        "FakeDemand", "Demand", lt.LoadTypes.ELECTRICITY, lt.Units.KILOWATT, component_id=ComponentID("FakeDemand")
+        "Demand", "Demand", lt.LoadTypes.ELECTRICITY, lt.Units.KILOWATT, component_id=ComponentID("Demand")
     )
     controller.demand_profile.source_output = demand
+    stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([demand, controller]))
+    fft.add_global_index_of_components([demand, controller])
 
-    components = [demand, controller]
-    number_of_outputs = fft.get_number_of_outputs(components)
-    stsv: cp.SingleTimeStepValues = cp.SingleTimeStepValues(number_of_outputs)
-    fft.add_global_index_of_components(components)
+    def published(demand_in_kilowatt: float, *, forced: bool = False) -> dict[str, float]:
+        """Run one pass and return the outputs by name."""
+        stsv.values[demand.global_index] = demand_in_kilowatt
+        controller.i_restore_state()
+        controller.i_simulate(0, stsv, forced)
+        return {output.field_name: stsv.values[output.global_index] for output in controller.outputs}
 
-    return _ControllerSetup(controller=controller, stsv=stsv, demand=demand)
-
-
-@pytest.mark.base
-def test_power_not_provided_output_unit_is_kwh() -> None:
-    """The PowerNotProvided output must be declared in kWh (energy), not kW."""
-    setup = build_controller()
-    assert setup.controller.power_not_provided.unit == lt.Units.KWH
-
-
-@pytest.mark.base
-def test_power_not_provided_scales_with_timestep() -> None:
-    """The deficit energy is resolution-independent.
-
-    A constant 10 kW deficit sustained for one hour must accumulate to 10 kWh
-    regardless of whether the simulation uses one 3600 s step or sixty 60 s
-    steps.  Before the dt fix the 60 s run summed raw kW and produced 600.
-    """
-    # One 3600 s step: demand 120 kW, max_output 110 kW => 10 kW deficit.
-    setup_hour = build_controller(seconds_per_timestep=3600)
-    c = setup_hour.controller
-    c.load_check(120.0, c.min_output, c.max_output, c.standby_load)
-    assert c.power_not_provided_count == pytest.approx(10.0)
-
-    # Sixty 60 s steps: same physical deficit over one hour.
-    setup_minute = build_controller(seconds_per_timestep=60)
-    c = setup_minute.controller
-    for _ in range(60):
-        c.load_check(120.0, c.min_output, c.max_output, c.standby_load)
-    assert c.power_not_provided_count == pytest.approx(10.0)
-
-
-@pytest.mark.base
-def test_power_not_provided_standby_branch_scales() -> None:
-    """The standby branch deficit is also scaled to kWh."""
-    setup = build_controller(seconds_per_timestep=1800)
-    c = setup.controller
-    # demand 15 kW falls in [standby_load=10, min_output=10)? No: 15 > 10.
-    # Use min_output=20 to create a standby window [10, 20).
-    c.min_output = 20.0
-    # 15 kW demand, standby delivers 10 kW => 5 kW deficit for 0.5 h => 2.5 kWh.
-    c.load_check(15.0, c.min_output, c.max_output, c.standby_load)
-    assert c.power_not_provided_count == pytest.approx(2.5)
-
-
-@pytest.mark.base
-def test_power_not_provided_off_branch_scales() -> None:
-    """The OFF branch (demand below standby) deficit is also scaled to kWh."""
-    setup = build_controller(seconds_per_timestep=3600)
-    c = setup.controller
-    # demand 5 kW < standby_load 10 => full 5 kW deficit for 1 h => 5 kWh.
-    c.load_check(5.0, c.min_output, c.max_output, c.standby_load)
-    assert c.power_not_provided_count == pytest.approx(5.0)
-
-
-@pytest.mark.base
-def test_power_not_provided_within_range_adds_zero() -> None:
-    """When demand is within [min_output, max_output] no deficit is recorded."""
-    setup = build_controller(seconds_per_timestep=3600)
-    c = setup.controller
-    c.load_check(50.0, c.min_output, c.max_output, c.standby_load)
-    assert c.power_not_provided_count == pytest.approx(0.0)
-
-
-@pytest.mark.base
-def test_power_not_provided_via_i_simulate() -> None:
-    """i_simulate writes the scaled deficit to the stsv output buffer.
-
-    Drives the full integration path rather than calling ``load_check``
-    directly: a demand value is placed in the stsv input buffer, ``i_simulate``
-    runs ``load_check`` (wrapping the input through ``abs``) and writes the
-    accumulated ``power_not_provided`` output back to stsv.  A 120 kW demand
-    against a 110 kW max for one 3600 s step yields a 10 kWh deficit.
-    """
-    setup = build_controller(seconds_per_timestep=3600)
-    setup.stsv.values[setup.demand.global_index] = 120.0
-    setup.controller.i_simulate(0, setup.stsv, False)
-    result = setup.stsv.values[setup.controller.power_not_provided.global_index]
-    assert result == pytest.approx(10.0)
-
-
-@pytest.mark.base
-def test_power_not_provided_via_i_simulate_resolution_independent() -> None:
-    """The stsv output is resolution-independent through the full i_simulate path.
-
-    Sixty 60 s steps with the same 10 kW deficit produce the same 10 kWh as a
-    single 3600 s step, exercising the dt scaling end to end.
-    """
-    setup = build_controller(seconds_per_timestep=60)
-    for _ in range(60):
-        setup.stsv.values[setup.demand.global_index] = 120.0
-        setup.controller.i_simulate(0, setup.stsv, False)
-    result = setup.stsv.values[setup.controller.power_not_provided.global_index]
-    assert result == pytest.approx(10.0)
-
-
-@pytest.mark.base
-def test_power_not_provided_via_i_simulate_negative_demand() -> None:
-    """i_simulate wraps demand through abs(), so negative demand is treated as positive.
-
-    A demand of -120 kW is wrapped to 120 kW by ``abs`` inside ``i_simulate``,
-    producing the same 10 kWh deficit as a positive 120 kW demand.
-    """
-    setup = build_controller(seconds_per_timestep=3600)
-    setup.stsv.values[setup.demand.global_index] = -120.0
-    setup.controller.i_simulate(0, setup.stsv, False)
-    result = setup.stsv.values[setup.controller.power_not_provided.global_index]
-    assert result == pytest.approx(10.0)
+    controller.i_save_state()
+    assert published(-60.0) == {
+        "PowerTarget": 0.0, "CurrentMode": -1, "PowerNotProvided": 15.0, "OffCount": 0, "StandbyCount": 0
+    }
+    controller.i_save_state()
+    running = {"PowerTarget": 110.0, "CurrentMode": 1, "PowerNotProvided": 17.5, "OffCount": 0, "StandbyCount": 0}
+    assert published(-120.0) == running
+    assert published(0.0, forced=True) == running
+    controller.i_save_state()
+    assert published(12.0) == {
+        "PowerTarget": 10.0, "CurrentMode": 0, "PowerNotProvided": 18.0, "OffCount": 0, "StandbyCount": 1
+    }
+    controller.i_save_state()
+    assert published(50.0) == {
+        "PowerTarget": 10.0, "CurrentMode": 0, "PowerNotProvided": 28.0, "OffCount": 0, "StandbyCount": 1
+    }

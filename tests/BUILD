@@ -168,7 +168,7 @@ python_tests(
         "test_example_template.py": {"dependencies": ["simulation_parameters:files"]},
         "test_example_transformer.py": {"dependencies": ["simulation_parameters:files"]},
         "test_exp_cpu_independent.py": {"dependencies": ["simulation_parameters:files"]},
-        "test_explicit_state_controllers.py": {"dependencies": ["energy_systems:files", "hisim/components:tariff_provider", "simulation_parameters:files"]},
+        "test_explicit_state_controllers.py": {"dependencies": ["energy_systems:files", "hisim/components:tariff_provider", "simulation_parameters:files", "tests/energy_systems:yamls"]},
         "test_file_size.py": {"dependencies": ["hisim/components:all_components", "hisim/postprocessing", "scripts:data", "scripts:script_files", "scripts:scripts"], "tags": ["repo_lint"]},
         "test_find_duplicate_purposes.py": {"dependencies": ["scripts/chat_client.py", "scripts/duplicate_purposes:duplicate_purposes", "scripts/find_duplicate_purposes.py", "scripts/module_graph.py"]},
         "test_finite_results.py": {"dependencies": ["simulation_parameters:files"]},

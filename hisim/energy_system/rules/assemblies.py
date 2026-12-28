@@ -30,11 +30,11 @@ from __future__ import annotations
 
 import string
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Type
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Type, Union, get_args, get_origin, get_type_hints
 
 from hisim import loadtypes as lt
 from hisim.config.contributions import declared_facts_of
-from hisim.config.presets import presets_of
+from hisim.config.presets import constructors_of, presets_of, resolved_parameter_types
 from hisim.config.sizing import declared_field_unit
 from hisim.energy_system.assemblies.model import AssemblyFile, ConstraintKind, MemberTemplate, MonotoneDeclaration, ParameterType
 from hisim.energy_system.assemblies.parameters import ParameterChecks
@@ -54,7 +54,8 @@ class LibraryChecker:
     (the file's ``name`` is its library path, no parameter takes a reserved name), the parameters (description,
     default, and for a number a unit of ``lt.Units`` and a range), the units of the parameters against the config
     fields they feed (D16 b: ``EF-78`` for a mismatch, ``EF-79`` for a fed field declaring none, listed among the
-    problems under their own codes), that every parameter does something and every enum value selects something of
+    problems under their own codes), that the position of an instance feeds a whole number without a unit (``EF-78``),
+    that every parameter does something and every enum value selects something of
     its own, the ``exactly_one_of`` and ``all_or_none_of`` constraints, that the variants partition their selector,
     that every port names members that exist in every option where it can be active, the placeholders, the display
     templates, and the test contract. What needs the constructed components -- default connections, inputs, outputs,
@@ -275,7 +276,7 @@ class LibraryChecker:
                 )
 
     def _members(self) -> None:
-        """References between members, parameter references, units of parameters and of the instance index, presets and display templates."""
+        """References between members, parameter references, units of parameters, places of the instance index, presets and display templates."""
         names = set(self.model.member_names())
         for member in self.model.all_members():
             entry, path = member.entry, member.source_path
@@ -297,7 +298,12 @@ class LibraryChecker:
                 "constructor": dict(entry.constructor.arguments) if entry.constructor else {},
             }
             for root, tree in trees.items():
-                for parameter, value_path in ValuePlaceholder.parameters(tree):
+                for placeholder in ValuePlaceholder.walk(tree):
+                    parameter, value_path = placeholder.name or "", placeholder.path
+                    if placeholder.key == ValuePlaceholder.DERIVED:
+                        if parameter == DerivedPlaceholder.INSTANCE_INDEX.value:
+                            self._index(member, root, value_path)
+                        continue
                     if parameter not in self.model.parameters:
                         self.add(
                             path + (root,) + value_path,
@@ -307,7 +313,6 @@ class LibraryChecker:
                     self.uses[parameter].add("value")
                     if self.model.parameters[parameter].type.is_numeric:
                         self._unit(member, parameter, root, value_path)
-            self._index_unit(member)
             if member.preset_parameter is not None:
                 declaration = self.model.parameters.get(member.preset_parameter)
                 if declaration is None or declaration.type not in (ParameterType.ENUM, ParameterType.STRING):
@@ -337,10 +342,10 @@ class LibraryChecker:
         if config_class is None:
             return
         field_name = value_path[0]
-        if field_name not in getattr(config_class, "__dataclass_fields__", {}):
+        unit, takes = self._declared(member, root, value_path)
+        if takes is None:
             self.add(location, f"'{member.name}' sets '{field_name}', which is no field of {config_class.__name__}.")
             return
-        unit = declared_field_unit(config_class, field_name)
         if unit is None:
             self.add(
                 location,
@@ -356,19 +361,31 @@ class LibraryChecker:
                 f"'{member.name}') is in {unit.name}; a unit is never converted.",
             )
 
-    def _index_unit(self, member: MemberTemplate) -> None:
-        """Refuse the instance index, a count, on a config field in a physical unit such as a power in watt: ``EF-78``."""
-        for field_name, written in member.entry.config.items():
-            if ValuePlaceholder.read(written) != ValuePlaceholder(ValuePlaceholder.DERIVED, DerivedPlaceholder.INSTANCE_INDEX.value):
-                continue
-            config_class = self.config_class(member)
-            unit = declared_field_unit(config_class, field_name) if config_class is not None else None
-            if unit is not None and unit != lt.Units.ANY:
-                self.add(
-                    member.source_path + ("config", field_name),
-                    f"{EnergySystemErrorId.PARAMETER_UNIT_MISMATCH.value}: the instance index is a count, but '{field_name}' of "
-                    f"'{member.name}' is in {unit.name}.",
-                )
+    def _index(self, member: MemberTemplate, root: str, value_path: Tuple[str, ...]) -> None:
+        """The instance index, a count, fills a whole field or argument that takes a whole number without a unit: ``EF-78``."""
+        if self.config_class(member) is None:
+            return
+        unit, takes = self._declared(member, root, value_path)
+        if unit is not None or int not in (get_args(takes) if get_origin(takes) is Union else (takes,)):
+            self.add(
+                member.source_path + (root,) + value_path,
+                f"{EnergySystemErrorId.PARAMETER_UNIT_MISMATCH.value}: the instance index is a count and feeds only a whole config field "
+                f"or constructor argument that takes a whole number and declares no unit, not '{root}.{'.'.join(value_path)}' of "
+                f"'{member.name}'.",
+            )
+
+    def _declared(self, member: MemberTemplate, root: str, value_path: Tuple[str, ...]) -> Tuple[Optional[lt.Units], Any]:
+        """The unit and the type a member's class declares for the place a placeholder fills, each ``None`` where it declares none.
+
+        A constructor's arguments declare a type and no unit. A place inside a field or an argument declares neither.
+        """
+        config_class = self.config_class(member)
+        if config_class is None or len(value_path) != 1:
+            return None, None
+        if root == "config":
+            return declared_field_unit(config_class, value_path[0]), get_type_hints(config_class).get(value_path[0])
+        builder = constructors_of(config_class).get(member.entry.constructor.name) if member.entry.constructor is not None else None
+        return None, resolved_parameter_types(builder.function).get(value_path[0]) if builder is not None else None
 
     def _display(self, member: MemberTemplate) -> None:
         """A ``display:`` template names declared parameters and formats each by a spec its type accepts (§2.4)."""

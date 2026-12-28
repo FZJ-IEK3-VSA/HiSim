@@ -128,6 +128,7 @@ class StagedRegister:
 
         register = inputs[-1].existing_assets
         inventory = register.assets if register is not None else []
+        bound_by_house = {asset.subject for asset in inventory if asset.subject is not None}
         bought_before: Set[str] = set().union(*charged_by_stage[1:-1])
         entries.extend(asset for asset in inventory if asset.subject in current and asset.subject not in bought_before)
         answered = kept | {entry.subject for entry in entries}
@@ -149,12 +150,16 @@ class StagedRegister:
                 else:
                     matches, free = free[:1], free[1:]
                 entries.extend(replace(asset, subject=subject) for asset in matches)
-        old_parts = [part for stage in inputs[:-1] for part in stage.cost_facts]
+        # The parts that do not stay, each first as the last stage that had it states it; those of the stage before come first.
+        leaving = [part for stage in reversed(inputs[:-1]) for part in stage.cost_facts if part.subject not in current or part.subject in charged_by_stage[-1]]
         for position, entry in enumerate(entries):
             # An entry that states its age is a part the plan bought; the house's own is replaced if it says so.
             if entry.stated_age_in_years is None and entry.subject in current and current[entry.subject].asset_class in entry.replaced_by_asset_classes:
-                old = next((part for part in old_parts if part.facts.asset_class is entry.asset_class and units.is_house_part(part.subject, entry)), None)
+                old = units.part_of(entry, leaving)
                 entries[position] = units.leaving(entry, old, from_years[-1], plan_year_zero)
+                if old is not None and entry.subject in bound_by_house:
+                    # Every bound entry is another asset. An unbound one stands here once for each part it answers.
+                    leaving = [part for part in leaving if part.subject != old.subject]
         return ExistingAssetRegister(assets=entries)
 
     @staticmethod

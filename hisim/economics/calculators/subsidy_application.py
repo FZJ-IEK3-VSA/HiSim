@@ -9,7 +9,7 @@ within the horizon, ``OPERATIONAL`` per kWh sold for the award's duration. The e
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, installation_verdict
@@ -18,7 +18,7 @@ from hisim.economics.calculators.financing_application import LoanTerm, LoanTerm
 from hisim.economics.calculators.subsidy_inputs import SubsidyInputRecords
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import ExistingAssetRegister, StageStart
+from hisim.economics.facts import ExistingAssetRegister, StageStart, SubjectCostFacts
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, SubsidyMode
@@ -39,9 +39,6 @@ from hisim.economics.subsidies import (
 )
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.loadtypes import ComponentType, Units
-
-if TYPE_CHECKING:
-    from hisim.economics.evaluator import SubjectCostFacts
 
 
 @dataclass
@@ -98,7 +95,6 @@ class SubsidyRun:
         energy_sold_in_kwh_per_year: Carrier -> the energy the installation sells a year, for OPERATIONAL payouts; a purchase is
             paid on its share of it (``ComponentCostFacts.share_of_energy_sold``).
         simulated_period_fraction: Simulated share of a year, with which that energy was annualized.
-        ledger: Provenance ledger the applied schemes and their inputs are recorded in.
         parameters: Supply the horizon that truncates schedules and the discount factor the solver compares payouts with.
         price_basis_year: The economic "today" scheme validity is tested against, not the weather year of the simulation.
         stage_purchases: What the evaluation buys of each asset class, for a scheme all of it shares.
@@ -111,7 +107,6 @@ class SubsidyRun:
     mode: SubsidyMode
     energy_sold_in_kwh_per_year: Mapping[EnergyCarrier, float]
     simulated_period_fraction: float
-    ledger: ProvenanceLedger
     parameters: EconomicParameters
     price_basis_year: int
     stage_purchases: StagePurchases
@@ -195,7 +190,7 @@ def maximum_provenance_ids(
     return ProvenanceLedger.union_of_ids(groups)
 
 
-def _record_maxima(purchase: SubsidizedPurchase, decision: SubsidyDecision, run: SubsidyRun) -> None:
+def _record_maxima(purchase: SubsidizedPurchase, decision: SubsidyDecision, run: SubsidyRun, ledger: ProvenanceLedger) -> None:
     """Record the inputs of every scheme maximum of one decision that states an amount and attach their ids.
 
     The scheme is recorded by its benefit kind, the answers and facts it reads as an award's are (`SubsidyInputRecords`),
@@ -206,17 +201,18 @@ def _record_maxima(purchase: SubsidizedPurchase, decision: SubsidyDecision, run:
         purchase: The purchase the maxima are for.
         decision: The solver's decision; its `maximum_by_scheme` is replaced in place.
         run: What the purchases of the evaluation share.
+        ledger: The ledger the inputs are recorded in.
     """
     costing = purchase.costing
     for scheme_id, maximum in list(decision.maximum_by_scheme.items()):
         scheme = run.catalog.scheme_by_id(scheme_id)
         if maximum.amount_in_euro is None or scheme is None:
             continue
-        input_ids = SubsidyInputRecords.record_answers(run.ledger, scheme, run.context, costing.subject, costing.facts)
+        input_ids = SubsidyInputRecords.record_answers(ledger, scheme, run.context, costing.subject, costing.facts)
         benefit = scheme.benefit
         if isinstance(benefit, OperationalBenefit):
             input_ids += SubsidyInputRecords.record_energy_sold(
-                run.ledger,
+                ledger,
                 benefit.carrier,
                 run.energy_sold_in_kwh_per_year.get(benefit.carrier),
                 run.simulated_period_fraction,
@@ -224,15 +220,15 @@ def _record_maxima(purchase: SubsidizedPurchase, decision: SubsidyDecision, run:
                 costing.facts.share_of_energy_sold,
             )
         if isinstance(benefit, LoanTermsBenefit) and run.financing is not None:
-            input_ids += (run.ledger.record(LoanTermRecords.plan_record(run.financing, LoanTerm.FINANCED_SHARE)),)
-        scheme_record_id = run.catalog.provenance_for_scheme(scheme, run.ledger, scheme.benefit_kind.value)
+            input_ids += (ledger.record(LoanTermRecords.plan_record(run.financing, LoanTerm.FINANCED_SHARE)),)
+        scheme_record_id = run.catalog.provenance_for_scheme(scheme, ledger, scheme.benefit_kind.value)
         decision.maximum_by_scheme[scheme_id] = replace(
             maximum, provenance_ids=maximum_provenance_ids(scheme_record_id, scheme, costing, input_ids, purchase.cost_level_ids)
         )
 
 
 def stage_purchases_of(
-    cost_facts: Iterable["SubjectCostFacts"], context: InstallationContext, existing_assets: Optional[ExistingAssetRegister]
+    cost_facts: Iterable[SubjectCostFacts], context: InstallationContext, existing_assets: Optional[ExistingAssetRegister]
 ) -> StagePurchases:
     """Return what is bought of each asset class; a unit the house keeps is not in it.
 
@@ -284,8 +280,8 @@ def _measure_for_subsidy(purchase: SubsidizedPurchase, run: SubsidyRun) -> Measu
 
 
 def solve_subsidies(
-    cost_facts: Sequence["SubjectCostFacts"],
-    resolve: Callable[["SubjectCostFacts", ProvenanceLedger], DeviceCosting],
+    cost_facts: Sequence[SubjectCostFacts],
+    resolve: Callable[[SubjectCostFacts, ProvenanceLedger], DeviceCosting],
     level: YearZeroPriceLevel,
     stage_start: StageStart,
     run: SubsidyRun,
@@ -301,7 +297,7 @@ def solve_subsidies(
         resolve: Costs one subject and records it in the given ledger.
         level: The shift into year-0 money of the evaluation; not changed.
         stage_start: The price levels a staged plan books the purchases at.
-        run: What the purchases share; its ledger is not written to.
+        run: What the purchases share.
 
     Returns:
         Position of each purchase in `cost_facts` -> its decision.
@@ -331,13 +327,16 @@ def solve_subsidies(
     return dict(zip(measures, decisions, strict=True))
 
 
-def build_subsidy_flows(purchase: SubsidizedPurchase, decision: SubsidyDecision, run: SubsidyRun) -> SubsidyApplicationResult:
+def build_subsidy_flows(
+    purchase: SubsidizedPurchase, decision: SubsidyDecision, run: SubsidyRun, ledger: ProvenanceLedger
+) -> SubsidyApplicationResult:
     """Book the subsidies decided for one purchase: record what they rest on and lay each award out by its payout kind.
 
     Args:
-        purchase: The purchase, costed on the ledger of `run`.
+        purchase: The purchase, costed on `ledger`.
         decision: Its decision from :func:`solve_subsidies`.
         run: What the purchases of the evaluation share.
+        ledger: The evaluation's ledger, in which the applied schemes and their inputs are recorded.
 
     Returns:
         The decision, and its negative, revenue-mirrored SUBSIDY entries in nominal euros of their year.
@@ -349,9 +348,8 @@ def build_subsidy_flows(purchase: SubsidizedPurchase, decision: SubsidyDecision,
     if decision.measure_subject != costing.subject:
         raise ValueError(f"The subsidy decision of {decision.measure_subject!r} cannot be booked for {costing.subject!r}.")
     params = run.parameters
-    ledger = run.ledger
     result = SubsidyApplicationResult(decision)
-    _record_maxima(purchase, decision, run)
+    _record_maxima(purchase, decision, run, ledger)
     for award in decision.applied:
         # The scheme's own provenance, minted by the catalog that loaded and resolved it.
         scheme = run.catalog.scheme_by_id(award.scheme_id)

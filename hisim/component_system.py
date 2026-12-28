@@ -10,7 +10,6 @@ without importing ``hisim.setup_rules``. All three live in the ``component_model
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Callable, FrozenSet, Optional, Tuple
 
 if TYPE_CHECKING:
@@ -23,18 +22,15 @@ class AddedSystem:
     """The components of one run as they were added to the simulator, before the run prepares or connects them.
 
     The run hands it over first thing, so that a defect visible in the list of components alone (a class without a
-    kind, a name used twice, a lifecycle-cost run with a class no cost model describes) or in what the run is asked for
-    (lifecycle costs of more than a year) refuses the run before it prepares a result directory or a component.
-    ``components`` are in the order they were added; ``outputs`` are the outputs registered so far, in the order of the
-    result columns (a dynamic component grows more while it is connected); ``duration`` is the time the run simulates,
-    for example 365 days, and has no default, because a missing one would pass as a run of no length;
-    ``post_processing_options`` are the options the run's parameters request, members of ``PostProcessingOptions`` as
-    ``SimulationParameters`` holds them, for example ``COMPUTE_LIFECYCLE_COSTS``.
+    kind, a name used twice, a lifecycle-cost run with a class no cost model describes) refuses the run before it
+    prepares a result directory or a component. ``components`` are in the order they were added; ``outputs`` are the
+    outputs registered so far, in the order of the result columns (a dynamic component grows more while it is
+    connected); ``post_processing_options`` are the options the run's parameters request, members of
+    ``PostProcessingOptions`` as ``SimulationParameters`` holds them, for example ``COMPUTE_LIFECYCLE_COSTS``.
     """
 
     components: Tuple[Component, ...]
     outputs: Tuple[ComponentOutput, ...]
-    duration: timedelta
     post_processing_options: Tuple[int, ...] = ()
 
 

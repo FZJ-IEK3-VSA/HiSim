@@ -7,10 +7,11 @@ both for every subclass in ``hisim.components``, found as subclasses of the base
 
 * **No hidden state.** Each controller runs for one winter day at 900 s in a recorded energy system that names its
   class, with the predefined occupancy profile in place of the local LoadProfileGenerator. The hydrogen controllers
-  that no recorded system names run in ``tests/energy_systems/hydrogen_controllers.energy_system.yaml``. After every
-  step, no instance attribute other than the base's two state references may differ from its value after
-  ``i_prepare_simulation``. Channels, configuration, simulation parameters and the prepared series are not
-  memory and are left out; everything else is compared through deep copies.
+  and the example controller, which no recorded system names, run in
+  ``tests/energy_systems/hydrogen_controllers.energy_system.yaml``. After every step, no instance
+  attribute other than the base's two state references may differ from its value after ``i_prepare_simulation``.
+  Channels, configuration, simulation parameters and the prepared series are not memory and are left out; everything
+  else is compared through deep copies.
 * **The committed state belongs to the published outputs.** In the same run, after every step, :meth:`publish` (or
   :meth:`publish_forced` on a forced step) of the committed state writes exactly the outputs the step converged to.
 * **The lifecycle is the base's.** No subclass defines ``i_simulate``, ``i_save_state`` or ``i_restore_state``.
@@ -135,7 +136,7 @@ class ExplicitStateRuns:
 
     #: The repository's recorded energy systems.
     ENERGY_SYSTEMS: ClassVar[Path] = Path(__file__).resolve().parents[1] / "energy_systems"
-    #: A system for the hydrogen controllers that no recorded energy system names; tried last.
+    #: A system for the hydrogen controllers and the example controller, which no recorded energy system names; tried last.
     HYDROGEN_CONTROLLERS: ClassVar[Path] = (
         Path(__file__).resolve().parent / "energy_systems" / "hydrogen_controllers.energy_system.yaml"
     )

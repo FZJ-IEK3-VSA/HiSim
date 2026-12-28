@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Type
 import pytest
 
 from hisim import loadtypes as lt
+from hisim.config.channels import DispatchRule, DynamicConnectionChannel
 from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.assemblies.record import SourceLocation, SourceMap, SourceMapEntry
@@ -203,9 +204,11 @@ def test_input_exists_refuses_a_missing_input_and_a_written_wire_into_a_derived_
 
 def test_the_remedy_names_the_channels_of_a_component_that_grows_its_inputs() -> None:
     """Catches a component with channels refused without them, and a remedy about channels for one that has none."""
-    channel = SimpleNamespace(key="heat", tags=frozenset({lt.InandOutputType.HEAT_TO_BUILDING}))
+    channel = DynamicConnectionChannel(
+        key="heat", tags=frozenset({lt.InandOutputType.HEAT_TO_BUILDING}), load_type=lt.LoadTypes.HEATING, unit=lt.Units.WATT, dispatch=DispatchRule.FORBIDDEN
+    )
     remedy = InputExists.channels_remedy("house", SimpleNamespace(CHANNELS=(channel,)))  # type: ignore[arg-type]
-    assert remedy is not None and "'house' also grows an input for every output fed on one of its channels: heat (HEAT_TO_BUILDING)." in remedy
+    assert remedy is not None and "'house' also grows an input for every output fed on one of its channels: 'heat' (tags HEAT_TO_BUILDING)." in remedy
     assert InputExists.channels_remedy("weather", SimpleNamespace(CHANNELS=())) is None  # type: ignore[arg-type]
 
 

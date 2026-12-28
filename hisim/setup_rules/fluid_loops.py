@@ -26,7 +26,7 @@ from hisim.setup_rules.components import ConnectionRules
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
 
 if TYPE_CHECKING:
-    from hisim.component import FluidLoopPortSet
+    from hisim.contracts.energy_ports import FluidLoopEnd
     from hisim.fluid_loops import FluidLoopWalk
 
 
@@ -67,7 +67,7 @@ class FluidLoopRule(SetupRule[BuiltSystem]):
         return FluidLoopWalk(system.components)
 
     @staticmethod
-    def partly_connected(walk: FluidLoopWalk, port_set: FluidLoopPortSet) -> Optional[Dict[LoopQuantity, bool]]:
+    def partly_connected(walk: FluidLoopWalk, port_set: FluidLoopEnd) -> Optional[Dict[LoopQuantity, bool]]:
         """Return which channels of a port set are connected, when some are and some are not; ``None`` otherwise.
 
         A port set whose flow is read by two port sets is ``None`` as well: it breaks ``FL-03``, and the rules of a
@@ -90,7 +90,7 @@ class FluidLoopRule(SetupRule[BuiltSystem]):
         return connected
 
     @staticmethod
-    def open_channels(walk: FluidLoopWalk, port_set: FluidLoopPortSet, connected: Dict[LoopQuantity, bool]) -> str:
+    def open_channels(walk: FluidLoopWalk, port_set: FluidLoopEnd, connected: Dict[LoopQuantity, bool]) -> str:
         """Return the channels of a port set that are connected to no other member, as a message names them.
 
         Example: ``"Boiler.FlowIn (flow_in), Boiler.TemperatureIn (temperature_in)"`` for a boiler whose flow and

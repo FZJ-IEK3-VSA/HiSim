@@ -18,8 +18,9 @@ from hisim import hydronics
 from hisim.components.more_advanced_heat_pump.carnot_cop import HeatSourceType
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
-from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
+from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopCalibration
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.part_load import PartLoadRule
 from hisim.subcomponents.priority import HotWaterPriorityLimit, HotWaterPriorityTimer
 from tests.part_load_rigs import AllInputsRig, Parameters
@@ -184,34 +185,31 @@ def test_a_forced_pass_above_600_s_holds_the_ratio_the_heat_pump_ran() -> None:
 
 def test_the_priority_limit_counts_the_share_of_the_step_the_charge_runs() -> None:
     """A 900 s charge that runs 0.4 of its first step has had 360 s of priority, so it keeps the second step too."""
-    runs, timer = HotWaterPriorityLimit.decide(
+    limit = HotWaterPriorityLimit(
+        maximum_hot_water_priority_time_in_seconds=900.0, space_heating_interval_after_hot_water_priority_in_seconds=900.0
+    )
+    runs, timer = limit.decide(
         timer=HotWaterPriorityTimer(),
         charge_requested=True,
         space_heating_requested=True,
-        maximum_priority_time_in_seconds=900.0,
-        space_heating_interval_in_seconds=900.0,
         seconds_per_timestep=900.0,
         charged_share_of_step=0.4,
     )
     assert runs
     assert timer.charge_time_in_seconds == pytest.approx(360.0)
-    runs_again, timer = HotWaterPriorityLimit.decide(
+    runs_again, timer = limit.decide(
         timer=timer,
         charge_requested=True,
         space_heating_requested=True,
-        maximum_priority_time_in_seconds=900.0,
-        space_heating_interval_in_seconds=900.0,
         seconds_per_timestep=900.0,
         charged_share_of_step=1.0,
     )
     assert runs_again
     assert timer.charge_time_in_seconds == pytest.approx(1260.0)
-    yields, _ = HotWaterPriorityLimit.decide(
+    yields, _ = limit.decide(
         timer=timer,
         charge_requested=True,
         space_heating_requested=True,
-        maximum_priority_time_in_seconds=900.0,
-        space_heating_interval_in_seconds=900.0,
         seconds_per_timestep=900.0,
         charged_share_of_step=1.0,
     )
@@ -221,13 +219,14 @@ def test_the_priority_limit_counts_the_share_of_the_step_the_charge_runs() -> No
 @pytest.mark.parametrize("share", [-0.1, 1.5, float("nan")])
 def test_a_charged_share_outside_0_to_1_is_refused(share: float) -> None:
     """A share of the step is a fraction; anything else is a wiring or controller error."""
+    limit = HotWaterPriorityLimit(
+        maximum_hot_water_priority_time_in_seconds=900.0, space_heating_interval_after_hot_water_priority_in_seconds=900.0
+    )
     with pytest.raises(ValueError, match="charged share"):
-        HotWaterPriorityLimit.decide(
+        limit.decide(
             timer=HotWaterPriorityTimer(),
             charge_requested=True,
             space_heating_requested=True,
-            maximum_priority_time_in_seconds=900.0,
-            space_heating_interval_in_seconds=900.0,
             seconds_per_timestep=900.0,
             charged_share_of_step=share,
         )
@@ -276,8 +275,9 @@ class HotWaterStep:
 
     @staticmethod
     def outputs(position: PositionHotWaterStorageInSystemSetup, **values: float) -> Dict[str, float]:
-        """Every output of one hot-water step with the inputs above, overridden by field name."""
-        return SingleStep.step(SingleStep.heat_pump(position), {**HotWaterStep.HOT_WATER, **values})
+        """Every output of one hot-water step with the inputs above, overridden by field name, after a day of hot water."""
+        heat_pump = SingleStep.after_running(SingleStep.heat_pump(position), 2)
+        return SingleStep.step(heat_pump, {**HotWaterStep.HOT_WATER, **values})
 
 
 @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
@@ -388,8 +388,8 @@ class CopAlongTheTank:
 )
 def test_the_cop_of_a_charge_follows_the_warming_tank(start: float, end: float, limit: float, at_w35: float, at_w55: float) -> None:
     """Catches a COP taken at one temperature, a factor of the stated values taken at one outlet, and an outlet below the tank."""
-    cop = ScopCalibration({ScopApplication.W35: at_w35, ScopApplication.W55: at_w55}).cop_while_the_tank_warms(
-        HeatSourceType.AIR,
+    cop = ScopCalibration(factor_at_w35_anchor=at_w35, factor_at_w55_anchor=at_w55).cop_while_the_tank_warms(
+        source_type=HeatSourceType.AIR,
         source_temperature_in_celsius=2.0,
         start_temperature_in_celsius=start,
         end_temperature_in_celsius=end,

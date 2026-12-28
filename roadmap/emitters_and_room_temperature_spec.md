@@ -582,8 +582,9 @@ has stayed below the unraised switch-on point for the heat pump's minimum runnin
 *Amendment (owner, 2026-12-24), flag (a):* the heat pump's reachable supply is its setting
 `maximal_space_heating_supply_temperature_in_celsius`, 75 °C by default at every outside temperature, read from the
 realized record. A house with a T_dd between 60 and 75 °C is not flagged, and its rod runs only while the space-heating
-controller releases it for a shortfall of capacity. A default by
-refrigerant or unit is bead hisim-heat-pump-limit-by-refrigerant-h7qx.
+controller releases it for a shortfall of capacity. An existing heat pump with a stated installation year takes the
+limit of that year's typical refrigerant: 55 °C before 2019 (R410A), 60 °C from 2019 to 2022 (R32), 75 °C from 2023 on
+(R290; bead hisim-heat-pump-limit-by-refrigerant-h7qx), and is flagged above it.
 
 *Amendment (owner, 2026-11-07), flag (a):* with the new emitters sized at 1.1 L (D3 amended) T_dd is the type's design
 supply: a heat pump on new 55/45 °C radiators has T_dd = 55.0 °C < 56.72 °C and is not flagged, and on new floor heating
@@ -825,7 +826,7 @@ which replaces `for_type`; the exponent stays the type's. The controller resolve
 it onward as two facts beside the four it declares today: `emitter_design_supply_temperature_in_celsius` and
 `emitter_design_return_temperature_in_celsius` (two new `SizingContext` fields and `Size` terms). `HeatingCurveControllerConfig`
 and `HeatDistributionConfig` read them as sized fields and build their `EmitterDesign` from the type's exponent and the
-two temperatures (`EmitterDesign.at(type, supply, return)`), so neither the curve nor the physics learns why the
+two temperatures (`EmitterDesign.at`, which takes the type, the supply and the return by name), so neither the curve nor the physics learns why the
 design point is what it is, and a later override (Q2 of §9) changes the controller alone. The curve's
 `preset_direct_room_heating`, which pins the type for a house without a controller, pins the type's `CONVENTIONAL`
 design point.

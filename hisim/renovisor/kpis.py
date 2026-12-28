@@ -19,9 +19,10 @@ The three simulated figures and where they come from, two of them KPIs by name (
     self_sufficiency_in_percent              <- "Self-sufficiency rate according to solar htw berlin"
 
 The two names are HiSim internals that a later refactor may rename, which is exactly the drift the
-bindings table is guarded against, so they are gathered in :class:`KpiSources` and
-``tests/renovisor/test_kpis.py`` greps them out of ``kpi_preparation.py``: a rename becomes a
-failing build rather than a field that quietly disappears from every result.
+bindings table is guarded against, so they are gathered in :class:`KpiSources`. The rate's name is the
+constant the KPI preparation itself publishes under; ``tests/renovisor/test_kpis.py`` greps the others
+out of ``kpi_preparation.py``: a rename becomes a failing build rather than a field that quietly
+disappears from every result.
 
 Two properties of the period matter for every annual figure (requirement A14). A caller may run
 one January day, so an annual figure from such a run is the simulated figure divided by the share
@@ -41,6 +42,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 from hisim.components.building.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.contracts.kpi_names import ElectricityRateKpiNames
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
@@ -86,8 +88,10 @@ class KpiDocument:
     through :class:`~hisim.postprocessing.kpi_computation.kpi_address.KpiFinder`, the one index of
     a KPI collection in the repository.
 
-    A RenoVisor calculation is one dwelling, so a name is expected once in the whole document; the
-    district case the collection also serves does not arise here, and a name found twice raises.
+    A RenoVisor calculation is one dwelling, so a name is expected once in the whole document, and a
+    name found twice raises. Some names stand for both the dwelling and each of its components, such
+    as ``"PV production"`` of the building and of every array; a reader that means the dwelling's own
+    figure says so with ``derived=True``.
 
     Args:
         document: The parsed ``all_kpis.json``.
@@ -117,31 +121,29 @@ class KpiDocument:
         """
         self._finder = KpiFinder(document)
 
-    def _entry(self, name: str) -> Optional[Mapping[str, Any]]:
-        """The one dwelling-level entry of the document carrying the KPI name, or ``None`` when none does.
+    def _entry(self, name: str, *, derived: bool) -> Optional[Mapping[str, Any]]:
+        """Return the one entry of the document carrying the KPI name, or ``None`` when none does.
 
-        When both a building-level derived total (``source is None``) and per-component breakdowns
-        carry the same name -- for example ``"PV production"`` or ``"Battery charging energy"`` in
-        a dwelling with one or more arrays or batteries -- the unique derived entry is returned as
-        the dwelling's total. Two component entries without a derived total, or two derived entries
-        (such as two buildings), stay ambiguous and raise rather than guessing.
+        Args:
+            name: The KPI's plain name.
+            derived: Whether the dwelling's own figure is meant, the entry without a source component. Entries of
+                components may then stand beside it; they never stand in for it.
 
         Raises:
-            ValueError: Naming every entry of that name, if there is not one unambiguous match.
+            ValueError: If several entries could be meant, if they belong to several buildings, or if ``derived`` is asked
+                for and only components report the name. The message names every entry.
         """
         found = self._finder.entries(name=name)
         if not found:
             return None
-        if len(found) > 1:
-            derived = [item for item in found if item[0].source is None]
-            if len(derived) == 1:
-                return derived[0][1]
+        meant = self._finder.entries(name=name, derived=True) if derived else found
+        if len(meant) != 1 or len({address.building for address, _ in found}) > 1:
             addresses = ", ".join(address.dotted for address, _ in found)
             raise ValueError(
-                f"all_kpis.json carries {len(found)} KPIs named '{name}' ({addresses}); a RenoVisor "
-                "field reads exactly one, and taking either would publish one of them as the dwelling's."
+                f"all_kpis.json carries {len(found)} KPIs named '{name}' ({addresses}), {len(meant)} of which a RenoVisor "
+                "field could read; it reads exactly one of one dwelling, and taking another would publish it as the dwelling's."
             )
-        return found[0][1]
+        return meant[0][1]
 
     @classmethod
     def load(cls, results_directory: Path) -> Optional["KpiDocument"]:
@@ -160,48 +162,52 @@ class KpiDocument:
             return None
         return cls(json.loads(path.read_text(encoding="utf-8")))
 
-    def number(self, name: str) -> Optional[float]:
-        """Return one KPI's value as a number, or ``None`` when it is absent or not numeric.
+    def number(self, name: str, *, derived: bool = False) -> Optional[float]:
+        """Return one KPI's value as a number, or ``None`` when it is absent or has no value.
 
         Args:
-            name: The KPI's plain name, e.g. ``"Self-sufficiency rate of electricity"``.
+            name: The KPI's plain name, e.g. ``"Self-sufficiency rate according to solar htw berlin"``.
+            derived: Whether the dwelling's own figure is meant and never one of a component.
 
         Returns:
             The value, or ``None``.
 
         Raises:
-            ValueError: If two entries of the document carry the name.
+            ValueError: If not exactly one entry can be meant (:meth:`_entry`), or if the value is not a number.
         """
-        entry = self._entry(name)
+        entry = self._entry(name, derived=derived)
         value = None if entry is None else entry[self.VALUE_KEY]
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if value is None:
             return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"The KPI '{name}' in {self.FILE_NAME} has the value {value!r}, which is not a number.")
         return float(value)
 
-    def unit(self, name: str) -> Optional[str]:
+    def unit(self, name: str, *, derived: bool = False) -> Optional[str]:
         """Return one KPI's unit as the run wrote it, or ``None`` when it is absent or empty.
 
         Args:
             name: The KPI's plain name.
+            derived: Whether the dwelling's own figure is meant and never one of a component.
 
         Returns:
             The unit, e.g. ``"°C*h"``, or ``None``.
 
         Raises:
-            ValueError: If two entries of the document carry the name.
+            ValueError: If not exactly one entry can be meant (:meth:`_entry`).
         """
-        entry = self._entry(name)
+        entry = self._entry(name, derived=derived)
         unit = None if entry is None else entry.get(self.UNIT_KEY)
         return unit if isinstance(unit, str) and unit else None
 
-    def has(self, name: str) -> bool:
-        """Return whether the document carries a KPI of that name.
+    def has(self, name: str, *, derived: bool = False) -> bool:
+        """Return whether the document carries a KPI of that name; ``derived`` asks for the dwelling's own figure.
 
         Raises:
-            ValueError: If two entries of the document carry the name, as :meth:`number` and
-                :meth:`unit` do: ambiguity is an error wherever it is read.
+            ValueError: If not exactly one entry can be meant, as :meth:`number` and :meth:`unit` do:
+                ambiguity is an error wherever it is read.
         """
-        return self._entry(name) is not None
+        return self._entry(name, derived=derived) is not None
 
     def names(self) -> Tuple[str, ...]:
         """Return every KPI name the document carries, sorted, each once."""
@@ -212,10 +218,11 @@ class KpiSources:
     """Which HiSim KPI each contract field reads, and what its boundary is.
 
     One table, so that the mapping is a thing a test can check rather than a set of string
-    literals scattered through a builder. Every name here has to appear verbatim in
+    literals scattered through a builder. Every name here either comes from
+    :mod:`hisim.contracts.kpi_names` or has to appear verbatim in
     ``hisim/postprocessing/kpi_computation/kpi_preparation.py``; the unit test greps the source
-    file for each of them, which is the same drift guard the bindings table carries (challenge
-    C22).
+    file for each of the latter, which is the same drift guard the bindings table carries
+    (challenge C22).
     """
 
     #: Delivered energy, summed over carriers by HiSim itself: grid electricity plus grid gas plus
@@ -242,7 +249,7 @@ class KpiSources:
 
     #: The share of the dwelling's electricity that came from its own generation, in per cent
     #: (decision A10: a number, not a grade). A rate, so it is never scaled to a year.
-    SELF_SUFFICIENCY_NAME: ClassVar[str] = "Self-sufficiency rate according to solar htw berlin"
+    SELF_SUFFICIENCY_NAME: ClassVar[str] = ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE
 
     @classmethod
     def annual_names(cls) -> Dict[KpiField, str]:
@@ -268,7 +275,8 @@ class KpiSources:
         """Return every HiSim KPI name this module depends on, sorted.
 
         Returns:
-            The names the drift test looks for in ``kpi_preparation.py``.
+            The names the drift test looks for in ``kpi_preparation.py``: the self-sufficiency as the constant of
+            :class:`~hisim.contracts.kpi_names.ElectricityRateKpiNames`, every other one as its literal text.
         """
         names = set(cls.annual_names().values()) | set(cls.rate_names().values())
         names |= set(cls.ENERGY_DEMAND_CARRIER_NAMES)
@@ -676,6 +684,10 @@ class KpiBuilder:
     #: to report rather than none of it.
     EMBODIED_CO2_ABSENT_REASON: ClassVar[str] = "the package adds no insulation layer (R8)"
 
+    #: When the run writes the self-sufficiency KPI without a value, and the reason the field is then absent for.
+    UNDEFINED_RATE_CONDITION: ClassVar[str] = "the run consumed no electricity or has no electricity meter"
+    UNDEFINED_RATE_REASON: ClassVar[str] = f"the self-sufficiency is undefined: {UNDEFINED_RATE_CONDITION}"
+
     #: The mocked fields, each valued with HiSim's placeholder (:class:`MockedKpis`).
     MOCKED_SCALAR_FIELDS: ClassVar[Tuple[KpiField, ...]] = (
         KpiField.DISRUPTION_DAYS,
@@ -778,7 +790,7 @@ class KpiBuilder:
         Returns:
             The provenance object, or ``None`` when the KPI is absent from the run.
         """
-        value = self._document.number(name) if self._document is not None else None
+        value = self._document.number(name, derived=True) if self._document is not None else None
         if value is None:
             self._absent(field, f"the run's {KpiDocument.FILE_NAME} has no KPI '{name}'")
             return None
@@ -832,12 +844,14 @@ class KpiBuilder:
             name: The HiSim KPI to read.
 
         Returns:
-            The provenance object, or ``None`` when the KPI is absent from the run.
+            The provenance object, or ``None`` when the run has no such KPI or gives it no value.
         """
-        value = self._document.number(name) if self._document is not None else None
+        value = self._document.number(name, derived=True) if self._document is not None else None
         if value is None:
+            undefined = self._document is not None and self._document.has(name, derived=True)
             self._absent(
-                KpiField.SELF_SUFFICIENCY, f"the run's {KpiDocument.FILE_NAME} has no KPI '{name}'"
+                KpiField.SELF_SUFFICIENCY,
+                self.UNDEFINED_RATE_REASON if undefined else f"the run's {KpiDocument.FILE_NAME} has no KPI '{name}'",
             )
             return None
         clause, incomplete = self._energy_effect()
@@ -1135,7 +1149,7 @@ class PayloadFieldRow:
     provenance it is published with and the conditions that change it; or it is never published,
     and then it carries the sentence ``result.json["missing"]`` states instead. A field that is
     published *sometimes* carries both: its provenance, and the reason and the condition of its
-    absence (embodied carbon is the one such field today).
+    absence, as embodied carbon does.
 
     Args:
         block: Which block of ``result.json`` the field sits in -- ``kpis`` or ``costs``, the
@@ -1145,8 +1159,8 @@ class PayloadFieldRow:
             published and therefore has no source to name.
         provenance: The provenance it is published with, or ``None`` when no run fills it in.
         conditions: The circumstances that change the published provenance, one sentence each.
-        reason: The sentence ``result.json["missing"]`` carries when the field is absent, or
-            ``None`` when it never is.
+        reason: The sentence ``result.json["missing"]`` usually carries when the field is absent, or
+            ``None`` when it never is. A field whose KPI is not in the run's file names that KPI instead.
         when: When the field is absent, in one phrase, or ``None`` when it never is.
     """
 
@@ -1262,6 +1276,11 @@ class KpiSchema:
         "(district heating); the backup rod's leaves for a generator that is not a heat pump"
     )
 
+    #: When the self-sufficiency is absent.
+    SELF_SUFFICIENCY_WHEN: ClassVar[str] = (
+        f"absent when {KpiBuilder.UNDEFINED_RATE_CONDITION}, or when the run's all_kpis.json lacks the KPI"
+    )
+
     #: The energy label's one condition: the field exists and its value is always null.
     ENERGY_LABEL_CONDITION: ClassVar[str] = "the value is always null; no letter is invented"
 
@@ -1289,6 +1308,8 @@ class KpiSchema:
                 KpiField.SELF_SUFFICIENCY.value,
                 f"all_kpis.json '{KpiSources.SELF_SUFFICIENCY_NAME}' (a rate, never scaled)",
                 Provenance.SIMULATED,
+                reason=KpiBuilder.UNDEFINED_RATE_REASON,
+                when=cls.SELF_SUFFICIENCY_WHEN,
                 conditions=(cls.ENERGY_EFFECT_CONDITION,),
             ),
             PayloadFieldRow(

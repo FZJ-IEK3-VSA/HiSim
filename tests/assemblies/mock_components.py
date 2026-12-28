@@ -227,7 +227,7 @@ class MockOccupancyConfig(ConfigBase):
     MAIN_CLASS = "tests.assemblies.mock_components.MockOccupancy"
 
     component_id: ComponentID
-    residents: int = 2
+    residents: int = field(default=2, metadata={UNIT: lt.Units.ANY})
 
     @preset
     @classmethod

@@ -34,7 +34,7 @@ def test_every_fuel_has_the_minimum_times_of_its_source(
     energy_carrier: lt.LoadTypes, expected_firing_time_in_seconds: float, expected_pause_in_seconds: float
 ) -> None:
     """Catches a fuel that gets the times of another one, or none."""
-    assert BurnerTimes.of_fuel(energy_carrier) == BurnerTimes(
+    assert BurnerTimes.of_fuel(energy_carrier=energy_carrier) == BurnerTimes(
         minimum_firing_time_in_seconds=expected_firing_time_in_seconds, minimum_pause_in_seconds=expected_pause_in_seconds
     )
 
@@ -42,7 +42,7 @@ def test_every_fuel_has_the_minimum_times_of_its_source(
 def test_a_carrier_without_a_burner_is_refused() -> None:
     """Catches a new fuel that would get no minimum times without a word."""
     with pytest.raises(ValueError, match="No burner minimum times for the carrier"):
-        BurnerTimes.of_fuel(lt.LoadTypes.DISTRICTHEATING)
+        BurnerTimes.of_fuel(energy_carrier=lt.LoadTypes.DISTRICTHEATING)
 
 
 @pytest.mark.parametrize(

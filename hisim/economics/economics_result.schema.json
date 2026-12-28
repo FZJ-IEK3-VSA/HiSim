@@ -68,7 +68,7 @@
         },
         "weather_year": {
           "type": ["integer", "null"],
-          "description": "The year of the weather the stages were simulated with (simulation_year up to schema version 4). A fact of the run, accepted and ignored on input; it dates nothing in this document."
+          "description": "The calendar year of the weather data the stages were simulated with (simulation_year up to schema version 4); null when it is not known, as for a test reference year or for stages of an older HiSim that recorded none. A fact of the run, accepted and ignored on input; it dates nothing in this document."
         },
         "perspective_id": {"type": "string"},
         "subsidy_mode": {
@@ -120,7 +120,7 @@
         },
         "investment_overrides": {
           "type": "array",
-          "description": "The reader's quoted prices the plan was priced with, one per measure of a stage, in the order they were given; empty without any. Each replaces the year-0 investment (investment, planning and removal) of the measure's main subject in that stage; the measure's other subjects in that stage are bought at zero, keep their lifetimes and their later, database-priced replacements. The quote is exact and is booked as stated, nominal in its stage's year, never escalated, whatever year the stage starts in. Also an input of `staged --parameters`, where a stage the plan does not have, a measure the stage does not carry out, a measure that costs nothing (temperature_setpoints) and a second quote for one measure of one stage are refused.",
+          "description": "The reader's quoted prices the plan was priced with, one per measure of a stage, in the order they were given; empty without any. A quote for a stage that starts after the observation period is listed and prices nothing. Each replaces the year-0 investment (investment, planning and removal) of the measure's main subject in that stage; the measure's other subjects in that stage are bought at zero, keep their lifetimes and their later, database-priced replacements. The quote is exact and is booked as stated, nominal in its stage's year, never escalated, whatever year the stage starts in. Also an input of `staged --parameters`, where a stage the plan does not have, a measure the stage does not carry out, a measure that costs nothing (temperature_setpoints) and a second quote for one measure of one stage are refused.",
           "items": {
             "type": "object",
             "required": ["stage", "measure_id", "amount_in_euro", "source"],
@@ -215,7 +215,7 @@
           "from_year": {
             "type": "integer",
             "minimum": 0,
-            "description": "The year the stage is paid for and installed in. Its energy use, running costs, CO2 and rent increase count from the year after, for every start year: a purchase of year 0 saves from year 1, one of year 4 from year 5. A stage of the last year is paid for and keeps its residual value, but saves nothing."
+            "description": "The year the stage is paid for and installed in. Its energy use, running costs, CO2 and rent increase count from the year after, for every start year: a purchase of year 0 saves from year 1, one of year 4 from year 5. A stage of the last year is paid for and keeps its residual value, but saves nothing. A stage whose from_year is greater than parameters.horizon_years starts after the observation period: it is listed, but no figure counts it."
           },
           "job_id": {"type": ["string", "null"]},
           "measures": {"type": "array", "items": {"type": "string"}}
@@ -491,7 +491,7 @@
             },
             "sunk_cost_written_off_in_euro": {"$ref": "#/$defs/band"},
             "levelized_cost_of_heat_in_euro_per_kwh": {
-              "description": "Levelized cost of heat (LCOH): annualized NPV of heat costs only (heat subjects, heating fuels, and the heating devices' proportional share of the net electricity bill after PV self-consumption and electricity standing charge) divided by annual delivered heat. Null when delivered heat is zero, port attribution is unavailable/incomplete, or an unpriced heat subject is bought.",
+              "description": "Levelized cost of heat (LCOH): annualized NPV of heat costs only (heat subjects, heating fuels, and the heating devices' proportional share of the net electricity bill after PV self-consumption and electricity standing charge; a device that also cools or produces electricity counts with the share of heat in its useful output) divided by the annual heat: the one the setup declares, else the heat delivered to the rooms and the taps. Null when there is no annual heat, the run has no port record, nothing in the house makes heat, or an unpriced heat subject is bought. A meter that read another amount of energy than the components declare on their ports fails the cost run, so no document is written.",
               "$ref": "#/$defs/investmentDependentBand"
             }
           }

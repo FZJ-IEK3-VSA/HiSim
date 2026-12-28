@@ -7,7 +7,7 @@
 """
 
 import copy
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Optional
 
 import pytest
 
@@ -45,6 +45,37 @@ def _mockup(measures: List[Dict[str, Any]], country: str = "IE") -> Dict[str, An
 def _realized(system: TranslatedSystem) -> Dict[str, Any]:
     """Return every realized configuration of a translated twin, by component name."""
     return {name: config for name, _, config in RealizedTwin.of(system.model).components}
+
+
+class TestTheReportNamesTheDefrostMargin:
+    """What the mapping report says about a heat pump's output beside the load of the Irish house, 16781 W."""
+
+    LINE = "home_inventory.already_performed_measures.heating_system.power_w55_in_watt"
+
+    @pytest.mark.parametrize(
+        ("output_in_watt", "scops", "shortfall"),
+        [
+            (16000.0, {}, "it is below the house's heating load of 16781 W"),
+            (18000.0, {}, "it covers the house's heating load of 16781 W, but not the 9% more that defrosting takes"),
+            (18400.0, {}, None),
+            (18400.0, {"scop_en14825_w35": 6.0, "scop_en14825_w55": 4.5}, "but not the 11% more that defrosting takes"),
+            (None, {}, "sizes from the heating load, with a margin for defrosting where the design point has frost"),
+        ],
+    )
+    def test_the_line_of_an_output(self, output_in_watt: Optional[float], scops: Dict[str, float], shortfall: Optional[str]) -> None:
+        """The threshold is the size HiSim's own law gives the machine, its stated SCOPs included; a null names that law."""
+        document = _mockup([])
+        document["home_inventory"]["already_performed_measures"]["heating_system"] = {
+            "type_of_system": "air_source_heat_pump", "power_w55_in_watt": output_in_watt, **scops,
+        }
+
+        line = _translate(document).report.line(self.LINE)
+
+        assert line is not None and line.note is not None
+        if shortfall is None:
+            assert "defrosting" not in line.note and "fall short" not in line.note
+        else:
+            assert shortfall in line.note
 
 
 class TestDesignDayRatingBounds:
@@ -178,3 +209,29 @@ class TestFloorHeatingAndBaselineAssetSizing:
         assert line is not None and line.value == pytest.approx(12.0)
         assert "the rated output the request states, power_w55_in_watt" in (line.note or "")
         assert "costs the same with and without the package" in (line.note or "")
+
+    def test_a_heat_pump_without_a_stated_output_is_priced_at_the_size_the_run_gives_it(self) -> None:
+        """The register's size is the simulated machine's, the heating load and its margin for defrosting, not the bare load."""
+        document = _mockup([])
+        document["home_inventory"]["already_performed_measures"]["heating_system"] = {"type_of_system": "air_source_heat_pump"}
+
+        system = _translate(document)
+
+        realized = _realized(system)
+        simulated_in_kw = realized[system.names.generator].set_thermal_output_power_in_watt / 1000.0
+        load_in_kw = realized["HeatingCurveController"].building_heating_load_in_watt / 1000.0
+        assert simulated_in_kw == pytest.approx(1.0919 * load_in_kw, rel=1e-4), "the margin at -3 °C and 58.9 °C water"
+        assert system.economic_context is not None
+        existing = system.economic_context.existing_assets.find(ComponentType.HEAT_PUMP)
+        assert existing is not None and existing.size == pytest.approx(simulated_in_kw)
+        line = system.report.line("house.heating.nominal_power_in_kw")
+        assert line is not None and line.value == pytest.approx(simulated_in_kw) and "margin for defrosting" in (line.note or "")
+
+        document["package"]["measures"] = [{"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}}]
+        with_new_emitters = _translate(document)
+
+        plan_in_kw = _realized(with_new_emitters)[with_new_emitters.names.generator].set_thermal_output_power_in_watt / 1000.0
+        assert plan_in_kw == pytest.approx(1.1133 * load_in_kw, rel=1e-3), "the plan's run sizes it at 35 °C water"
+        assert with_new_emitters.economic_context is not None
+        kept = with_new_emitters.economic_context.existing_assets.find(ComponentType.HEAT_PUMP)
+        assert kept is not None and kept.size == pytest.approx(simulated_in_kw), "the kept machine costs the same with and without the package"

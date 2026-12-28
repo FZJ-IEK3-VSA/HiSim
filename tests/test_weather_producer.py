@@ -99,6 +99,8 @@ def test_the_producer_obeys_the_layering_rule() -> None:
         "hisim.components",
         "hisim.components.weather",
         "hisim.components.weather.calculation",
+        # Weather-year selection and calendar-year remapping: pure pandas/stdlib helper of the producer.
+        "hisim.components.weather.year_remapping",
         # The daily average's block length: the one exact number of timesteps per day the window
         # contract also uses. Standard library only and a few lines long, so it is rarely edited.
         "hisim.simulation_day",

@@ -16,7 +16,7 @@ from hisim import loadtypes as lt, log, utils
 from hisim.component import ComponentOutput, DataSourceComponent, SingleTimeStepValues
 from hisim.components.weather.calculation import WeatherSourceFiles
 from hisim.components.weather.config import WeatherConfig
-from hisim.components.weather.preparation import WeatherYearNotImplementedError, WeatherYearSeries
+from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.config import DisplayConfig
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.energy_port import StatisticTag
@@ -95,7 +95,6 @@ class Weather(DataSourceComponent):
         """
         if my_simulation_parameters is None:
             raise ValueError("my_simulation_parameters was None")
-        WeatherYearNotImplementedError.refuse(my_simulation_parameters)
         if my_display_config is None:
             my_display_config = DisplayConfig()
         self.last_timestep_with_update = -1
@@ -295,14 +294,19 @@ class Weather(DataSourceComponent):
         self.note_the_weather_year()
 
     def note_the_weather_year(self) -> None:
-        """Say at INFO when the weather file's own year is not the run's calendar year.
+        """Log at INFO when the weather file's year differs from the run's calendar year.
 
-        The readers lay the file's rows onto the calendar year by position and read no year from it
-        (``roadmap/weather_year.md``). A file whose rows declare years the calendar year is not among is how
-        every run so far has worked, and not a fault. A run that sets ``weather_year`` never gets here
-        (:class:`~hisim.components.weather.preparation.WeatherYearNotImplementedError`).
+        When ``weather_year`` is set, the producer selected that year's rows and remapped them onto the
+        calendar year by same date; a mismatch is noted as a date remapping. When ``weather_year`` is
+        unset, the readers lay the file's rows onto the calendar year by position and a mismatch between
+        the file's declared years and the calendar year is noted at INFO (never a warning).
         """
         calendar_year = self.my_simulation_parameters.year
+        weather_year = self.my_simulation_parameters.weather_year
+        if weather_year is not None:
+            if weather_year != calendar_year:
+                log.information(f"weather of {weather_year} remapped onto {calendar_year} by date")
+            return
         try:
             declared = WeatherSourceFiles.data_years(self.weather_config.data_source, self.weather_config.source_path)
         except (ValueError, UnicodeDecodeError) as error:
@@ -325,10 +329,7 @@ class Weather(DataSourceComponent):
             str: the note.
         """
         years = ", ".join(str(year) for year in sorted(declared))
-        return (
-            f"weather of {years} laid onto {calendar_year} by position; set weather_year to select a year "
-            "(hisim-weather-year-wps1.3)"
-        )
+        return f"weather of {years} laid onto {calendar_year} by position; set weather_year to select a year"
 
     def calc_sun_position2(self, hoy: Any) -> Any:
         """Calculates the sun position."""

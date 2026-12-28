@@ -35,7 +35,8 @@ Nothing reads the data year. Sun position (`produce_weather_series`: pvlib `get_
    - `get_unique_key` gets `###weather=W` **only when set**.
    - `ParameterNormalisation.normalise` and `ParameterFileWriter` write `weather_year` only when set, and `ParameterFileName` gets a `_weatherW` suffix only when set.
    - `WeatherSeriesInputs` gets `weather_year: Optional[int]`.
-   - The LPG, car and solar-thermal caches key on W when set.
+   - Everything computed from the weather keys on W when set. The household (LPG) and car profiles do not: they read no
+     weather of HiSim, so the same profiles serve every weather year.
    - Unset keys and records stay byte-identical.
 6. **Economics (PR D):**
    - `EvaluationInputs.weather_year: Optional[int]` is serialized in economic_inputs.json (read with `.get`), filled with the weather's effective year: W if set; otherwise the file's single declared year; otherwise None.
@@ -47,14 +48,15 @@ Nothing reads the data year. Sun position (`produce_weather_series`: pvlib `get_
 ## PRs
 - **A, the parameter:**
   - `weather_year` in SimulationParameters, with validation, keys and records only when set.
-  - If set, the weather component refuses by name until PR C lands.
+  - The weather component refuses a set weather year by name; PR C replaces the refusal by the selection.
   - Tests: .simulation.yaml round trip with and without the key; `get_unique_key()` pinned identical when unset; the realized record is identical when unset.
 - **B, declared data years:**
   - `WeatherSourceFiles.data_years(source, path) -> Optional[FrozenSet[int]]`, reading the year column, None for TRY, cached per content hash.
   - `Weather.i_prepare_simulation` logs the INFO mismatch note (it also published `weather_year_effective`, which nothing read, until 2026-12-22), plus a note in the record.
   - Tests: the data_years of every shipped file (NSRDB_15MIN {2019}, DWD_10MIN {2021}, DWD_15MIN {2024}, TRY None); the note is emitted; the series are unchanged. Closes hisim-midyear-windows-9g2.1.
 - **C, select and remap:**
-  - Readers filter by year when W is set; `remap_to_calendar(raw, W, C, clock)`; the refusals.
+  - Readers filter by year when W is set (`WeatherYearSelection.rows_of`), and lay the finished frame onto C
+    (`WeatherYearSelection.on_calendar`, and `interpolated_on_calendar` for the ERA5 convention); the refusals.
   - Tests: W = C frame-equal to unset; 365→leap (29 Feb = 28 Feb, 31 Dec real); leap→365; no duplicate or missing hour around the DST dates of W and C; sun series equal for W ≠ C; cold and warm cache equal.
 - **D, the economics echo:** as in decision 6.
 - **E, RenoVisor internal 2019/2019:** as in decision 7.

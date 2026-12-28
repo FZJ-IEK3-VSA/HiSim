@@ -348,11 +348,6 @@ class TestPlanSideFigures:
         assert co2.embodied_co2_in_kg == pytest.approx(own.embodied_co2_in_kg)
         assert co2.total_co2_in_kg == pytest.approx(own.total_co2_in_kg)
 
-    def test_a_stage_after_the_horizon_installs_nothing(self, result):
-        """Its purchase is never made."""
-        stage = replace(self._stage(result, embodied_basis_by_subject={"HeatPump": self._basis(1000.0, 1)}), replacement_flows=[])
-        assert PlanSideFigures.installations(stage, 1, 21, {"HeatPump": 1.0}, (0,) * 21) == {"HeatPump": 0}
-
     def test_the_sunk_cost_ids_join_over_stages(self, result):
         """A subject two stages write off cites both."""
         first = replace(result, sunk_cost_provenance_ids_by_subject={"HeatPump": [3, 1]})

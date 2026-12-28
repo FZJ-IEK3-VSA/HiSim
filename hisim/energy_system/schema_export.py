@@ -573,9 +573,9 @@ class SchemaBuilder:
         Field annotations are resolved against the defining module rather than read as the
         strings the description carries, because an annotation is only a type once it is
         resolved and the enumerations are what make a completion list worth having. A field
-        whose metadata declares a numeric bound (``minimum``, ``exclusiveMinimum``, ``maximum`` or
-        ``exclusiveMaximum``) gets that bound in its JSON Schema property, mirroring the limit its
-        configuration class refuses beyond. ``component_id`` is omitted because the entry's key is
+        whose metadata declares a numeric bound or the members it accepts of its enumeration gets that
+        limit in its JSON Schema property (:meth:`JsonTypes.limited`), mirroring what its configuration class
+        refuses. ``component_id`` is omitted because the entry's key is
         the component's identity and rule ``EF-17`` forbids writing it inside ``config``.
 
         Args:
@@ -590,23 +590,13 @@ class SchemaBuilder:
         except Exception:  # pylint: disable=broad-except  # an unresolvable field stays permissive
             hints = {}
         sizable = {field.name for field in description.fields if field.sizable}
-        numeric_bounds = {
-            config_field.name: {
-                key: config_field.metadata[key]
-                for key in ("minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum")
-                if key in config_field.metadata
-            }
-            for config_field in dataclasses.fields(config_class)
-        }
+        metadata = {config_field.name: config_field.metadata for config_field in dataclasses.fields(config_class)}
         properties = {}
         for field in description.fields:
             if field.name == PresetInfo.IDENTITY_FIELD:
                 continue
             schema = JsonTypes.of(hints.get(field.name, field.type_name), sizable=field.name in sizable)
-            for key, bound in numeric_bounds.get(field.name, {}).items():
-                # JSON Schema applies a numeric bound to numbers only, so it may stand beside any type the field admits
-                schema = {**schema, key: bound}
-            properties[field.name] = schema
+            properties[field.name] = JsonTypes.limited(schema, metadata.get(field.name, {}))
         return {
             "type": "object",
             "additionalProperties": False,

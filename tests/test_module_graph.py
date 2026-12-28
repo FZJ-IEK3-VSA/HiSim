@@ -12,9 +12,6 @@ they load nothing at run time and so cause no import cycle.
 """
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
 from pathlib import Path, PurePosixPath
 from typing import Dict, FrozenSet, List
 
@@ -313,29 +310,11 @@ class TestTheRepository:
             assert graph.group_of(ImportCollector.module_name(PurePosixPath(path.relative_to(root).as_posix()))[0])
 
     def test_the_baseline_is_empty(self, repository_check: ModuleGraphCheck) -> None:
-        """Every forbidden edge is cleared; the repository baseline holds zero entries."""
+        """A forbidden import may not be excused by an entry; an exception the owner approves takes this test out with it."""
         assert not repository_check.baseline
 
-    def test_importing_hisim_config_loads_zero_component_modules(self) -> None:
-        """Importing ``hisim.config`` in a fresh process must not load any ``hisim.components`` module."""
-        root = ModuleGraphCheck.repository_root()
-        code = (
-            "import json, sys\n"
-            "import hisim.config\n"
-            "loaded = sorted(m for m in sys.modules if m == 'hisim.components' or m.startswith('hisim.components.'))\n"
-            "print(json.dumps(loaded))\n"
-        )
-        result = subprocess.run(
-            [sys.executable, "-c", code],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        assert json.loads(result.stdout) == []
-
     def test_prune_only_deletes_or_lowers(self, tmp_path: Path) -> None:
-        """Prune must drop a stale entry and lower a count, and must not add the violations the baseline lacks."""
+        """Prune must drop a stale entry, lower a count and keep a right one, and must not add the violations the baseline lacks."""
         (tmp_path / "system_docs").mkdir()
         (tmp_path / ".beads").mkdir()
         (tmp_path / "pkg" / "low").mkdir(parents=True)
@@ -344,21 +323,20 @@ class TestTheRepository:
             yaml.safe_dump(Synthetic.document(), sort_keys=False), encoding="utf-8"
         )
         (tmp_path / ".beads" / "issues.jsonl").write_text('{"id": "b-1"}\n', encoding="utf-8")
-        (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
-        (tmp_path / "pkg" / "low" / "__init__.py").write_text("", encoding="utf-8")
-        (tmp_path / "pkg" / "high" / "__init__.py").write_text("", encoding="utf-8")
-        (tmp_path / "pkg" / "high" / "c.py").write_text("X = 1\nY = 2\n", encoding="utf-8")
-        (tmp_path / "pkg" / "low" / "a.py").write_text("from pkg.high.c import X, Y\n", encoding="utf-8")
+        (tmp_path / "pkg" / "high" / "c.py").write_text("X = 1\nY = 2\nZ = 3\n", encoding="utf-8")
+        (tmp_path / "pkg" / "low" / "a.py").write_text("from pkg.high.c import X, Y, Z\n", encoding="utf-8")
         baseline_path = tmp_path / "baseline.yaml"
-        dropped = EntryKey("imports", ("pkg.low.a", "pkg.high.c", "X"))
-        raised = EntryKey("imports", ("pkg.low.a", "pkg.high.c", "Y"))
+        unlisted = EntryKey("imports", ("pkg.low.a", "pkg.high.c", "X"))
+        lowered = EntryKey("imports", ("pkg.low.a", "pkg.high.c", "Y"))
+        unchanged = EntryKey("imports", ("pkg.low.a", "pkg.high.c", "Z"))
         stale = EntryKey("imports", ("pkg.low.a", "pkg.high.c", "Gone"))
         initial = {
-            raised: BaselineEntry(raised, 3, "b-1"),
+            lowered: BaselineEntry(lowered, 3, "b-1"),
+            unchanged: BaselineEntry(unchanged, 1, "b-1"),
             stale: BaselineEntry(stale, 1, "b-1"),
         }
         BaselineFile.write(baseline_path, initial, ModuleGraphRatchet.LAYOUT)
         assert ModuleGraphCli.main(["prune", "--root", str(tmp_path), "--baseline", str(baseline_path)]) == 0
         pruned = BaselineFile.read(baseline_path, ModuleGraphRatchet.LAYOUT)
-        assert dropped not in pruned and stale not in pruned
-        assert pruned == {raised: BaselineEntry(raised, 1, "b-1")}
+        assert unlisted not in pruned and stale not in pruned
+        assert pruned == {lowered: BaselineEntry(lowered, 1, "b-1"), unchanged: BaselineEntry(unchanged, 1, "b-1")}

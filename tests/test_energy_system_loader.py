@@ -84,6 +84,19 @@ def test_every_mockup_loads_and_validates_structurally(name: str) -> None:
 
 
 @pytest.mark.base
+def test_every_value_of_a_document_comes_after_the_one_that_holds_it() -> None:
+    """Catches a value missed in a tuple or a list, a wrong path, or an order other than the document's."""
+    assert list(RawDocument.nested({"b": [1, (2,)], "a": "text"}, ("x",))) == [
+        (("x",), {"b": [1, (2,)], "a": "text"}),
+        (("x", "b"), [1, (2,)]),
+        (("x", "b", "0"), 1),
+        (("x", "b", "1"), (2,)),
+        (("x", "b", "1", "0"), 2),
+        (("x", "a"), "text"),
+    ]
+
+
+@pytest.mark.base
 def test_the_minimal_mockup_classifies_its_input_items() -> None:
     """Catches an input item being read as the wrong one of the three shapes.
 

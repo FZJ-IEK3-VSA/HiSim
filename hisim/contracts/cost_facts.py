@@ -93,9 +93,13 @@ class CostRelevance(str, enum.Enum):
 
 
 class PricedPeriod:
-    """How long a run with lifecycle costs may simulate: one year at most, a leap year included."""
+    """How long a run with lifecycle costs may simulate: one year at most, a leap year included.
 
-    LONGEST: ClassVar[timedelta] = timedelta(days=366)
+    The limit counts days, not calendar years. The cost model takes 365 days as a full year and books a run of 366 days
+    as one year too, without scaling it down.
+    """
+
+    _LONGEST: ClassVar[timedelta] = timedelta(days=366)
 
     @classmethod
     def refusal(cls, duration: timedelta) -> Optional[str]:
@@ -108,11 +112,12 @@ class PricedPeriod:
         Args:
             duration: The time the run simulates.
         """
-        if duration <= cls.LONGEST:
+        if duration <= cls._LONGEST:
             return None
+        # 15 digits, because a run one second over the limit must not read as "366 days".
         return (
-            f"The run simulates {duration / timedelta(days=1):g} days and asks for lifecycle costs, which are computed from the energy of "
-            f"one year ({cls.LONGEST.days} days at most). Shorten the simulated time, or take the lifecycle cost options out of the run."
+            f"The run simulates {duration / timedelta(days=1):.15g} days and asks for lifecycle costs, which are computed from the energy of "
+            f"one year ({cls._LONGEST.days} days at most). Shorten the simulated time to one calendar year at most."
         )
 
     @classmethod

@@ -35,6 +35,7 @@ from hisim.economics.catalog_entries import (
     ResolvedPriceEntry,
     _uncertainty_band,
 )
+from hisim.economics.codec import EnumSpelling, parse_enum
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.sources import EvidenceStatement, FieldEvidence, RowEvidence, SourceEntry, SourceRegistry
 from hisim.loadtypes import CalorificBasis, ComponentType, LoadTypes
@@ -64,10 +65,10 @@ def _component_type_from_name(name: str, context: str) -> ComponentType:
     Raises:
         CostDataError: On an unknown name, naming the offending row (`context`).
     """
-    for member in ComponentType:
-        if name in (member.name, member.value):
-            return member
-    raise CostDataError(f"{context}: unknown component_type {name!r}.")
+    try:
+        return parse_enum(ComponentType, EnumSpelling.VALUE_OR_NAME, name)
+    except ValueError as err:
+        raise CostDataError(f"{context}: unknown component_type {name!r}.") from err
 
 
 def _energy_carrier_from_name(name: Any, context: str) -> EnergyCarrier:
@@ -83,11 +84,11 @@ def _energy_carrier_from_name(name: Any, context: str) -> EnergyCarrier:
     Raises:
         CostDataError: On an unknown or non-string carrier, naming the location and the value.
     """
-    for member in EnergyCarrier:
-        if name in (member.name, member.value):
-            return member
-    known = ", ".join(member.value for member in EnergyCarrier)
-    raise CostDataError(f"{context}: unknown carrier {name!r} (known carriers: {known}).")
+    try:
+        return parse_enum(EnergyCarrier, EnumSpelling.VALUE_OR_NAME, name)
+    except ValueError as err:
+        known = ", ".join(member.value for member in EnergyCarrier)
+        raise CostDataError(f"{context}: unknown carrier {name!r} (known carriers: {known}).") from err
 
 
 def _feed_in_kind_of_row(item: Dict[str, Any], carrier: EnergyCarrier, context: str) -> FeedInKind:

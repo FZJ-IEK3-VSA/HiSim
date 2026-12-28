@@ -201,7 +201,7 @@ class PlanSideFigures:
         """Return the plan's heat as one annual figure: the annuity of its discounted per-year heat.
 
         The plan's levelized cost of heat is NPV(costs) / NPV(heat), with each year's heat that of the stage active in
-        it. The aggregation divides `total_npv x annuity` by this figure, `annuity x sum_y heat_active[y] x df_y` over
+        it. The aggregation divides `heat_cost_npv x annuity` by this figure, `annuity x sum_y heat_active[y] x df_y` over
         years 1..T with the discount factors `CashFlowTimeline.npv` uses, so the annuity cancels. When every year's
         heat is the same, that figure is returned unchanged, to avoid rounding and match the unstaged evaluation.
 

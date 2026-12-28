@@ -17,7 +17,7 @@ from hisim.economics.calculators.investment import build_investment_schedule
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.serialization import facts_from_json, facts_to_json
+from hisim.economics.serialization import InputCodecs
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, heat_pump_stage, write_database
@@ -148,12 +148,5 @@ class TestTheInputsFile:
         """Written as ``one_off`` and read back as it was."""
         facts = _heat_pump(one_off=True)
 
-        assert facts_to_json(facts)["one_off"] is True
-        assert facts_from_json(facts_to_json(facts)).one_off is True
-
-    def test_a_file_without_the_key_reads_as_renewed(self):
-        """A file written before one-off purchases existed holds no key; its subjects are renewed as before."""
-        raw = facts_to_json(_heat_pump())
-        del raw["one_off"]
-
-        assert facts_from_json(raw).one_off is False
+        assert InputCodecs.COST_FACTS.as_json(facts)["one_off"] is True
+        assert InputCodecs.COST_FACTS.from_json(InputCodecs.COST_FACTS.as_json(facts)).one_off is True

@@ -29,13 +29,13 @@ files:
 - {file: "tests/assemblies/test_harness.py", count: 1032, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/economics/test_staged.py", count: 1093, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/economics/test_staged_cli.py", count: 1109, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/economics/test_staged_document.py", count: 1145, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/economics/test_staged_document.py", count: 1143, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_apply.py", count: 1012, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/renovisor/test_economics_context.py", count: 1482, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/renovisor/test_economics_context.py", count: 1480, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_request.py", count: 1539, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_translate.py", count: 1408, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_controller_l2_energy_management_system.py", count: 1528, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/test_economics_data_serialization.py", count: 878, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/test_economics_data_serialization.py", count: 871, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_economics_subsidies.py", count: 782, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_energy_balance.py", count: 1373, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_generic_boiler.py", count: 1298, bead: "hisim-repo-cleanup-o6a"}

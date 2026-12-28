@@ -50,32 +50,6 @@ class StatedEnergyPrice:
     working_price_in_euro_per_kwh: Optional[UncertainValue] = None
     standing_charge_in_euro_per_year: Optional[UncertainValue] = None
 
-    def to_json(self) -> Dict[str, Any]:
-        """Return the stated terms as JSON, one key per stated field.
-
-        Returns:
-            ``{"working_price_in_euro_per_kwh"?: …, "standing_charge_in_euro_per_year"?: …}``, each value written by
-                `UncertainValue.to_json` (a bare number for an exact figure).
-        """
-        return ParameterCodecs.STATED_ENERGY_PRICE.as_json(self)
-
-    @classmethod
-    def from_json(cls, raw: Any, context: str) -> "StatedEnergyPrice":
-        """The inverse of :meth:`to_json`.
-
-        Args:
-            raw: The mapping :meth:`to_json` wrote.
-            context: Where it stood, for the error message.
-
-        Returns:
-            The stated terms.
-
-        Raises:
-            ValueError: If `raw` is not a mapping, carries a key other than the two fields, or a
-                value is not a number or a band.
-        """
-        return ParameterCodecs.STATED_ENERGY_PRICE.from_json(raw, context)
-
 
 @dataclass
 class EconomicParameters:
@@ -138,6 +112,8 @@ class EconomicParameters:
     #: The bounds of the horizon and the interest rate; the staged command's parameter block refuses a value outside them as well.
     SHORTEST_OBSERVATION_PERIOD_IN_YEARS: ClassVar[int] = 1
     INTEREST_RATE_ABOVE: ClassVar[float] = -1.0
+    #: Every rate is a fraction, 0.03 for 3 %. A 3 would be 300 % a year, which is always a percentage written as a number.
+    RATE_BELOW: ClassVar[float] = 1.0
     #: The fields `stated_origins` may name: the assumptions the ledger records with a value.
     STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = (
         "observation_period_in_years",
@@ -163,14 +139,17 @@ class EconomicParameters:
         caught later by the data loaders.
 
         Raises:
-            ValueError: If the observation period is below 1 year, the interest rate is <= -1.0, a standing charge
-                is stated for `ELECTRICITY_FEED_IN`, or `stated_origins` names a field outside `STATABLE_FIELDS` or
+            ValueError: If the observation period is below 1 year, the interest rate is <= -1.0, a rate is 1.0 or
+                more, a standing charge is stated for `ELECTRICITY_FEED_IN`, or `stated_origins` names a field outside `STATABLE_FIELDS` or
                 holds something other than a `StatedProvenance`.
         """
         if self.observation_period_in_years < self.SHORTEST_OBSERVATION_PERIOD_IN_YEARS:
             raise ValueError(f"observation_period_in_years must be >= {self.SHORTEST_OBSERVATION_PERIOD_IN_YEARS}.")
         if self.interest_rate <= self.INTEREST_RATE_ABOVE:
             raise ValueError(f"interest_rate must be > {self.INTEREST_RATE_ABOVE:.0%}.")
+        for name, rate in self._rates().items():
+            if rate >= self.RATE_BELOW:
+                raise ValueError(f"{name} is {rate:g}, which is {rate * 100:g} % a year; a rate is a fraction, 0.03 for 3 %.")
         feed_in = self.energy_prices.get(EnergyCarrier.ELECTRICITY_FEED_IN)
         if feed_in is not None and feed_in.standing_charge_in_euro_per_year is not None:
             raise ValueError(f"energy_prices states a standing charge for ELECTRICITY_FEED_IN; {StatedEnergyPrice.NO_FEED_IN_STANDING_CHARGE}.")
@@ -179,6 +158,20 @@ class EconomicParameters:
             raise ValueError(f"EconomicParameters.stated_origins names {unknown}; it may name {list(self.STATABLE_FIELDS)}.")
         if not all(isinstance(statement, StatedProvenance) for statement in self.stated_origins.values()):
             raise ValueError("EconomicParameters.stated_origins must map each field to a StatedProvenance.")
+
+    def _rates(self) -> Dict[str, float]:
+        """Return every stated yearly rate by its name, e.g. ``{"interest_rate": 0.03, "energy_price_escalation_rates.ELECTRICITY": 0.02}``."""
+        rates: Dict[str, Optional[float]] = {
+            "interest_rate": self.interest_rate,
+            "general_price_escalation_rate": self.general_price_escalation_rate,
+            "feed_in_escalation_rate": self.feed_in_escalation_rate,
+            "investment_price_escalation_rate": self.investment_price_escalation_rate,
+            "spread_escalation_rate": self.spread_escalation_rate,
+            "grid_fee_escalation_rate": self.grid_fee_escalation_rate,
+            **{f"energy_price_escalation_rates.{carrier.value}": rate for carrier, rate in self.energy_price_escalation_rates.items()},
+            **{f"investment_price_escalation_rates.{asset.value}": rate for asset, rate in self.investment_price_escalation_rates.items()},
+        }
+        return {name: rate for name, rate in rates.items() if rate is not None}
 
     def discount_factor(self, year: int) -> float:
         """Return ``1 / (1 + i)**year`` at this interest rate, via `timeline.discount_factor`.
@@ -233,13 +226,16 @@ class ParameterCodecs:
     STATED_ENERGY_PRICE: ClassVar[DataclassCodec[StatedEnergyPrice]] = DataclassCodec(
         StatedEnergyPrice, omit_empty_fields=(StatedEnergyPrice.WORKING_PRICE_KEY, StatedEnergyPrice.STANDING_CHARGE_KEY)
     )
-    ECONOMIC_PARAMETERS: ClassVar[DataclassCodec[EconomicParameters]] = DataclassCodec(
-        EconomicParameters,
-        omit_empty_fields=(EconomicParameters.STATED_ORIGINS_KEY,),
-        enum_spellings={
+    _OPTIONS: ClassVar[Mapping[str, Any]] = {
+        "omit_empty_fields": (EconomicParameters.STATED_ORIGINS_KEY,),
+        "enum_spellings": {
             "energy_price_escalation_rates": EnumSpelling.VALUE_OR_NAME,
             "investment_price_escalation_rates": EnumSpelling.VALUE_OR_NAME,
             "energy_prices": EnumSpelling.VALUE_OR_NAME,
         },
-        nested={StatedEnergyPrice: STATED_ENERGY_PRICE.as_field(), StatedProvenance: contract_field(StatedProvenance)},
-    )
+        "nested": {StatedEnergyPrice: STATED_ENERGY_PRICE.as_field(), StatedProvenance: contract_field(StatedProvenance)},
+    }
+    #: A parameters file a person writes: a key left out keeps the engine's default.
+    ECONOMIC_PARAMETERS: ClassVar[DataclassCodec[EconomicParameters]] = DataclassCodec(EconomicParameters, **_OPTIONS)
+    #: The parameters in ``lifecycle_costs.json``, which HiSim writes with every key.
+    STORED_PARAMETERS: ClassVar[DataclassCodec[EconomicParameters]] = DataclassCodec(EconomicParameters, requires_every_key=True, **_OPTIONS)

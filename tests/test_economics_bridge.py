@@ -1082,17 +1082,6 @@ class TestUsefulHeat:
         assert reloaded.annual_heat_demand() == pytest.approx(12000.0)
         assert reloaded.heat_cost_omits_hot_water()
 
-    def test_a_file_without_the_split_still_loads_its_total(self):
-        """An archived extract without the split keeps its total and states no delivered carriers."""
-        raw = serialization.inputs_to_json(self._inputs(None, 3000.0))
-        del raw["useful_heat_of_simulated_period_by_kind_in_kwh"]
-
-        reloaded = serialization.inputs_from_json(raw)
-
-        assert reloaded.useful_heat_of_simulated_period_by_kind_in_kwh == {}
-        assert reloaded.annual_heat_demand() == pytest.approx(12000.0)
-        assert not reloaded.heat_cost_omits_hot_water()
-
     @pytest.mark.parametrize("key", ["ROOM_HEATING", "HOT_WATER", "ROOM_HEATING_TYPO", "ELECTRICITY", "HOT_WATER_TYPO"])
     def test_an_unknown_or_legacy_heat_carrier_key_fails_loudly(self, key):
         """Catches a typo, unknown carrier or retired pre-versioned kind key silently loading as useful heat."""

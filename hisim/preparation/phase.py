@@ -189,7 +189,7 @@ class PreparationPhase:
         simulation_parameters: Any,
         store: PreparedSeriesStore,
     ) -> List[Tuple[str, FailedRequest]]:
-        """Have the misses of one step answered in one call, file the results and return what failed.
+        """Have the misses of one step answered, file the results and return what failed.
 
         A producer answers a request it cannot compute with a ``FailedRequest`` and goes on with the others, so only
         that request's configuration is named. An exception fails every request that was handed over: each is listed with

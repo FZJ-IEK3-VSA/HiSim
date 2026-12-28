@@ -11,7 +11,6 @@ at all.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from types import MappingProxyType
 from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
@@ -34,7 +33,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.codec import SchemaVersions
 from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
 from hisim.economics.engine_defaults import EngineDefaults
-from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, QuotedPurchase
+from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, QuotedPurchase, StageStart
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective
 from hisim.economics.provenance import ProvenanceLedger, ResolvedSource
@@ -339,8 +338,8 @@ class EconomicEvaluator:
             cost_database: Device, energy price and default-rate data.
             parameters: The economic assumptions.
             subsidy_catalog: The subsidy schemes, or None for no subsidies.
-            plan_year_zero: The calendar year of the timeline's year 0, at which register assets are aged and whose
-                money the timeline is in (`YearZeroPriceLevel`). Only the staged evaluator sets it; None ages and
+            plan_year_zero: The calendar year of the timeline's year 0, at which register assets are aged that
+                state no age of their own, and whose money the timeline is in (`YearZeroPriceLevel`). Only the staged evaluator sets it; None ages and
                 prices at the price basis year.
             book_anyway_credit: Whether the anyway credit of a replaced asset (the avoided cost of a replacement
                 that was due anyway) is booked as an `ANYWAY_COST_CREDIT` flow. The staged evaluator turns it off
@@ -382,8 +381,8 @@ class EconomicEvaluator:
         """Return the calendar year of the timeline's year 0.
 
         That is the staged plan's year 0 if the evaluator was given one, else the price basis year. Register assets are
-        aged at this year and the timeline is in its money; `year 0 - price basis year` is the shift
-        `YearZeroPriceLevel` applies.
+        aged at this year unless their entry states the age (`ExistingAsset.stated_age_in_years`), and the timeline is in
+        its money; `year 0 - price basis year` is the shift `YearZeroPriceLevel` applies.
         """
         return price_basis_year if self._plan_year_zero is None else self._plan_year_zero
 
@@ -485,8 +484,7 @@ class EconomicEvaluator:
         perspective: Perspective,
         ledger: ProvenanceLedger,
         quoted_purchases: Sequence[QuotedPurchase] = (),
-        booked_price_levels: Mapping[str, float] = MappingProxyType({}),
-        replacement_year: int = 0,
+        stage_start: StageStart = StageStart(),
         already_awarded_schemes: Optional[Mapping[str, str]] = None,
     ) -> TimelineBuildResult:
         """Build the canonical timeline for one perspective, plus its non-cash outputs.
@@ -503,12 +501,8 @@ class EconomicEvaluator:
             quoted_purchases: Purchases with no cost facts, priced by a stated amount (`facts.QuotedPurchase`): one
                 year-0 INVESTMENT entry each, included in the levy basis and before financing. Empty except for a
                 staged plan.
-            booked_price_levels: Subject -> the price level, relative to year 0, at which the caller books its year-0
-                purchase (a later stage's purchase is booked in the stage's year). Subsidies and the levy basis are
-                valued at that level. Missing or 1.0 means year-0 money. Empty except for a staged plan.
-            replacement_year: Plan year in which this stage's replacements take place, relative to year 0; 0 outside a
-                later stage of a staged plan. Used to age replaced assets (including renewals in between) to the year
-                they actually leave the house.
+            stage_start: The year a staged plan starts this stage in, and the price levels it books the stage's year-0
+                purchases at. Subsidies and the levy basis are valued at those levels. The default is year 0.
             already_awarded_schemes: Id of each once-per-dwelling grant an earlier stage received -> the purchase that
                 received it; those grants are not awarded again. None outside a staged plan.
 
@@ -551,8 +545,7 @@ class EconomicEvaluator:
             subsidy_context=subsidy_context,
             stage_purchases=purchases,
             quoted_purchases=quoted_purchases,
-            booked_price_levels=booked_price_levels,
-            replacement_year=replacement_year,
+            stage_start=stage_start,
             book_anyway_credit=self.book_anyway_credit,
         )
         if context.books_subsidies:
@@ -565,7 +558,7 @@ class EconomicEvaluator:
                     existing_assets=inputs.existing_assets,
                     database=self.database,
                     ageing_reference_year=ageing_reference_year,
-                    booked_price_levels=booked_price_levels,
+                    booked_price_levels=stage_start.booked_price_levels,
                     level=level,
                     run=SubsidyRunContext(
                         subsidy_catalog=self.subsidy_catalog,
@@ -628,8 +621,7 @@ class EconomicEvaluator:
         perspective: Perspective,
         ledger: Optional[ProvenanceLedger] = None,
         quoted_purchases: Sequence[QuotedPurchase] = (),
-        booked_price_levels: Mapping[str, float] = MappingProxyType({}),
-        replacement_year: int = 0,
+        stage_start: StageStart = StageStart(),
         already_awarded_schemes: Optional[Mapping[str, str]] = None,
     ) -> LifecycleCostResult:
         """Evaluate one perspective: build the timeline, allocate payers, discount and aggregate into a result.
@@ -645,8 +637,7 @@ class EconomicEvaluator:
             perspective: The installation context, actor scope, subsidy mode, financing and accounting to evaluate.
             ledger: Provenance ledger to record into; a fresh one when None. Stored on the result for `explain()`.
             quoted_purchases: Purchases priced by a stated amount; see `build_timeline`.
-            booked_price_levels: Subject -> the price level its year-0 purchase is booked at; see `build_timeline`.
-            replacement_year: Plan year in which this stage's replacements take place; see `build_timeline`.
+            stage_start: The year a staged plan starts this stage in and its price levels; see `build_timeline`.
             already_awarded_schemes: The once-per-dwelling grants earlier stages received; see `build_timeline`.
 
         Returns:
@@ -658,9 +649,7 @@ class EconomicEvaluator:
         # `is None`, not `or`: `ProvenanceLedger` defines `__len__`, so a caller-supplied but
         # still-empty ledger is falsy and must not be replaced by a fresh one.
         ledger = ledger if ledger is not None else ProvenanceLedger()
-        build = self.build_timeline(
-            inputs, perspective, ledger, quoted_purchases, booked_price_levels, replacement_year, already_awarded_schemes
-        )
+        build = self.build_timeline(inputs, perspective, ledger, quoted_purchases, stage_start, already_awarded_schemes)
         timeline = build.timeline
         co2_result = build.co2_result
 

@@ -150,7 +150,8 @@ The record of a run keeps the spelling of the file it ran.
 ### Stating a size instead of letting the system size it
 
 A preset that leaves a sizable field `AUTO` sizes the device from the system around it: the heat
-pump `MoreAdvancedHeatPumpHPLib` from the building's heating load, the battery `Battery` from the
+pump `MoreAdvancedHeatPumpHPLib` from the building's heating load, with a margin for defrosting on an air/water machine
+(7 % at -7 °C outside and 52 °C water), the battery `Battery` from the
 household's yearly electricity consumption and the photovoltaic peak power: its capacity is
 `max(min(2.0 * mean daily household consumption, 1.5 kWh/kWp * PV peak power), 10 kWh)` rounded to
 0.5 kWh (the floor wins over the PV cap), and its inverter power follows that rounded capacity at
@@ -502,7 +503,8 @@ cylinder's solar coil),
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
-wallbox) and `cooling/air_conditioner` (a split unit and its controller). 
+wallbox; the battery stands outdoors, and `location: HEATED_ZONE` puts it into an integral garage, where its charging
+losses heat the building) and `cooling/air_conditioner` (a split unit and its controller).
 **The composed houses.** Thirteen houses of this directory are composed of these assemblies and have golden references.
 `household_heatpump_building_sizer.composed.energy_system.yaml` is a site plus six imports: the heat pump with hot
 water, the cylinder, the array, the battery, the energy manager and the grid. The gas, oil, pellet, wood-chip and

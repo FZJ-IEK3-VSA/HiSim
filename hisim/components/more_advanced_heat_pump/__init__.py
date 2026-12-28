@@ -15,22 +15,26 @@ The package's modules:
 - ``heat_pump_operation.py`` -- the frozen values one step passes between the component's functions.
 - ``seasonal_cop.py`` -- the EN 14825 seasonal rating (:class:`~.seasonal_cop.StandardizedSeasonalCop`) and the
   calibration to a datasheet SCOP pair (:class:`~.seasonal_cop.ScopCalibration`).
-- ``cycling.py`` -- the compressor control (:class:`~.cycling.CompressorControl`), how long the compressor runs in a step
-  (:class:`~.cycling.CompressorRunningTime`), EN 14825's cycling term of a rating
-  (:class:`~.cycling.PartLoadRating`) and the start-up loss one Cdh test cycle implies (:class:`~.cycling.En14825Cycling`).
+- ``cycling.py`` -- the compressor control (:class:`~.cycling.CompressorControl`), EN 14825's cycling term of a rating
+  (:class:`~.cycling.PartLoadRating`, :class:`~.cycling.En14825Cycling`) and what a compressor delivers and draws while
+  it starts (:class:`~.cycling.StartUpProfile`).
 - ``backup_rod.py`` -- the backup heating rod (:class:`~.backup_rod.BackupHeatingRod`), one heating circuit's request
   with raised and unraised outlets (:class:`~.backup_rod.RodHeatingCircuit`), and the resulting shared step
   (:class:`~.backup_rod.RodAssistedHeating`), and the space-heating controller's rule that releases the rod
   (:func:`~.backup_rod.next_backup_rod_release`).
+- ``refrigerant.py`` -- the refrigerants (:class:`~.refrigerant.HeatPumpRefrigerant`), the typical one of an installation
+  year, and the highest space-heating supply a compressor reaches with each (:class:`~.refrigerant.SpaceHeatingSupplyLimit`).
 - ``defrost.py`` -- the frost on an air/water machine's evaporator and the reverse cycle that melts it
   (:class:`~.defrost.AirSourceDefrost`), the ice state the heat pump saves between steps
   (:class:`~.defrost.DefrostState`) and what one step of defrosting adds to its ports
   (:class:`~.defrost.DefrostContribution`, :func:`~.defrost.operation_with_defrost`).
+- ``defrost_sizing.py`` -- the rated power of a machine that is not given one, the heating load and a margin for
+  defrosting (:class:`~.defrost_sizing.DefrostSizing`).
 - ``controller_space_heating.py``, ``controller_dhw.py`` -- the two L1 controllers.
 
 The modules import each other in one direction only: ``backup_rod`` <- ``heat_pump_operation`` <- ``defrost``,
 ``carnot_cop`` <- ``defrost``, ``carnot_cop`` and ``cycling`` <- ``seasonal_cop``, ``backup_rod`` <-
-``controller_space_heating`` <- ``controller_dhw``, and ``heat_pump`` imports all of them; the two ways back, the two
+``controller_space_heating`` <- ``controller_dhw``, ``refrigerant`` imports none of them, and ``heat_pump`` imports all of them; the two ways back, the two
 controllers' default connections to the heat pump, import ``heat_pump`` inside the method that needs it.
 
 This ``__init__`` re-exports the component classes, their configurations and their public nouns, so

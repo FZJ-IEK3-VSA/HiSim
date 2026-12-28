@@ -233,7 +233,7 @@ def boiler_installation_year(stated: StatedLookup, path: str) -> ProvenanceSpec:
 def heat_pump_refrigerant(
     stated: StatedLookup, path: str, installation_year: int, refrigerant: str, limit_in_celsius: float
 ) -> ProvenanceSpec:
-    """Build provenance for ``MoreAdvancedHeatPumpHPLib.refrigerant`` inferred from installation year."""
+    """Build provenance for the heating import's ``refrigerant``, inferred from the heat pump's installation year."""
     return ProvenanceSpec(
         WriteOrigin.REQUEST_CONVERTED,
         {path: stated(path)},

@@ -25,7 +25,6 @@ import pytest
 
 from hisim.components.advanced_battery_bslib import BatteryConfig
 from hisim.components.generic_pv_system import PVSystemConfig
-from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost
 from hisim.config import SizingContext, resolve_all
 from hisim.config.laws import ConfigSizingError
 from hisim.energy_system import EnergySystemErrorId, EnergySystemSizingError, expand_groups
@@ -177,14 +176,8 @@ class TestExplicitSizes:
 
         heating_loads = PinnedTwin.facts_read(configured, PinnedTwin.HEAT_PUMP, "heating_load_in_watt")
         assert len(heating_loads) == 1
-        heat_pump = configured.config_of(PinnedTwin.HEAT_PUMP)
-        expected_power = AirSourceDefrost.sized_thermal_output_power_in_watt(
-            heating_load_in_watt=heating_loads[0],
-            group_id=heat_pump.group_id,
-            heating_reference_temperature_in_celsius=heat_pump.heating_reference_temperature_in_celsius,
-            flow_temperature_in_celsius=heat_pump.flow_temperature_in_celsius,
-        )
-        assert heat_pump.set_thermal_output_power_in_watt == pytest.approx(expected_power, rel=1e-12)
+        # The heating load times the defrost margin of -7 °C outside and 52 °C water.
+        assert configured.config_of(PinnedTwin.HEAT_PUMP).set_thermal_output_power_in_watt == pytest.approx(1.067255 * heating_loads[0], rel=1e-6)
         # The battery's capacity reads the shipped CHR01 consumption (2,972 kWh/a -> 16.28 kWh -> 16.5 kWh)
         # and sums every array's peak power (22.27 kWp -> 33.4 kWh cap); consumption drives it here.
         consumption = PinnedTwin.facts_read(

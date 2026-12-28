@@ -42,7 +42,10 @@ class PricedCarriers:
     """What the carriers a meter counts are bought as.
 
     The energy balance names a carrier by its physics, the price files by the purchase. For example, a gas boiler burns
-    ``NATURAL_GAS`` in the balance, which the house buys as natural gas from the network or as LPG in a tank.
+    ``NATURAL_GAS`` in the balance, which the house buys as natural gas from the network or as LPG in a tank. Every other
+    list of these carriers follows from this table: which carriers a meter counts
+    (``EnergyPort.METERED_CARRIERS`` in ``hisim/contracts/energy_ports.py``), which load type a priced fuel is
+    (``CostDatabase.FUEL_LOAD_TYPES``) and at which ports a priced carrier is taken (``HeatCostAttribution.balance_carriers``).
     """
 
     #: Every carrier a meter counts -> the carriers it can be bought as, the usual one first (read-only).

@@ -66,6 +66,9 @@ def test_pv_arrays_are_summed_and_nothing_else_is_taken_for_pv() -> None:
     """Two arrays in W and kW add up; the simple heat pump also has an ElectricityOutput, which is what it consumes."""
     frame = _frame({"east-PVSystem - ElectricityOutput [Electricity - W]": 500.0, "west-PVSystem - ElectricityOutput [Electricity - kW]": 2.0})
     assert _first(columns.get_pv_output_in_kw(frame)) == pytest.approx(2.5)
+    night = _frame({"PVSouth - ElectricityOutput [Electricity - W]": -10.0, "PVWest - ElectricityOutput [Electricity - kW]": 0.5})
+    assert list(columns.powers_in_watt(night, list(night.columns)).iloc[0]) == [-10.0, 500.0]
+    assert _first(columns.get_pv_output_in_kw(night)) == pytest.approx(0.5)
     assert columns.get_pv_output_in_kw(_frame({"HeatPump - ElectricityOutput [Electricity - W]": 500.0})) is None
 
 

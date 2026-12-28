@@ -28,6 +28,7 @@ TIME_RESOLUTION_TEST_FILES: tuple[str, ...] = (
     "tests/test_air_conditioner_time_resolution.py",
     "tests/test_battery_round_trip_band.py",
     "tests/test_dhw_chain_time_resolution.py",
+    "tests/test_fuel_cell_time_resolution.py",
     "tests/test_heat_distribution_mixing.py",
     "tests/test_heat_pump_cooling_into_buffer.py",
     "tests/test_heat_pump_defrost_season.py",

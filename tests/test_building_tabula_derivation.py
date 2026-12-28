@@ -6,15 +6,18 @@ description alone, its window geometries among them, and a building whose opaque
 not lie strictly between 0 and the mass conductance h_ms · A_m is refused (R7).
 """
 
+import copy
 import dataclasses
-from typing import Any, Dict
+import math
+from typing import Any, Dict, Type
 
 import pytest
 
-from hisim.components.building import Building, BuildingConfig, BuildingModelParameters, TabulaBuildingFacts, WindowDescription
+from hisim.components.building import Building, BuildingConfig, BuildingModelParameters, WindowDescription
+from hisim.components.building.envelope import EnvelopeRadiationParameters
 from hisim.components.building.solar_gains import WindowGeometry
 from hisim.components.building.tabula_corrections import TabulaCorrections
-from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
+from hisim.components.building.tabula_derivation import HeatCapacityClass, TabulaBuildingDerivation
 from tests.test_building_one_day_snapshot import OneDaySnapshot
 
 #: The default German single-family home, 121.2 m² in its TABULA row.
@@ -205,8 +208,7 @@ def test_a_surcharge_of_zero_stays_zero_only_where_the_corrections_file_confirms
 def test_the_ventilation_conductance_is_air_heat_capacity_times_air_changes_times_volume(floor_area_in_m2: object) -> None:
     """Fails if V is not the room height times the floor area, or H_ve = 0.34 Wh/(m³K) · (n_use + n_inf) · V changes order."""
     information = _config(absolute_conditioned_floor_area_in_m2=floor_area_in_m2).model_parameters()
-    assert information.tabula_facts is not None
-    row = information.tabula_facts.buildingdata_ref
+    row = TabulaBuildingDerivation.lookup_row(GERMAN_SINGLE_FAMILY_HOME)
     description = information.description
     assert description.conditioned_air_volume_in_m3 == float(row["h_room"].values[0]) * description.conditioned_floor_area_in_m2
     assert information.heat_conductance_ventilation_in_watt_per_kelvin == 0.34 * (
@@ -267,19 +269,127 @@ def test_the_azimuths_of_the_window_directions_cannot_be_changed() -> None:
 
 
 @pytest.mark.base
-def test_building_model_parameters_computes_directly_from_description_alone() -> None:
-    """Fails if ``BuildingModelParameters`` needs TABULA facts or a ``BuildingConfig`` to compute every model parameter."""
-    config = _config()
-    description, tabula_facts = TabulaBuildingDerivation.derive(config)
-    from_description_only = BuildingModelParameters(description, heating_reference_temperature_in_celsius=-7.0)
-    from_config = config.model_parameters()
+def test_the_model_parameters_need_nothing_but_the_description() -> None:
+    """Fails if the model parameters of the default home differ from those worked out by hand from the numbers of its row.
 
-    assert from_description_only.tabula_facts is None
-    assert isinstance(from_config.tabula_facts, TabulaBuildingFacts)
-    assert from_config.tabula_facts == tabula_facts
-    assert from_description_only.total_heat_conductance_transmission == from_config.total_heat_conductance_transmission
-    assert from_description_only.total_heat_conductance_ventilation == from_config.total_heat_conductance_ventilation
-    assert from_description_only.max_thermal_building_demand_in_watt == from_config.max_thermal_building_demand_in_watt
-    assert from_description_only.sky_radiation_loss_in_watt == from_config.sky_radiation_loss_in_watt
-    assert from_description_only.window_geometries() == from_config.window_geometries()
-    assert from_description_only.opaque_surface_geometries() == from_config.opaque_surface_geometries()
+    Transmission: door 2.1 · 1.3, window 27.1 · 1.3, wall 141.2 · 0.234 + 8.7 · 0.213 · 0, floor 115.8 · 0.311 · 0.5, roof
+    168.9 · 0.41 and 0.1 on 463.8 m² of envelope are 204.6367 W/K. Ventilation: 0.34 · 0.6 · 2.5 · 121.2 = 61.812 W/K. The
+    heating load is their sum times 29 K. The sky term is 0.04 · 4.5 · 11 = 1.98 K times U · A · F_r, summed over the wall
+    against the air, the roof at 35°, the 25 m² of windows by direction and the door.
+    """
+    parameters = BuildingModelParameters(
+        TabulaBuildingDerivation(_config()).description,
+        heating_reference_temperature_in_celsius=-7.0,
+        envelope_radiation_parameters=EnvelopeRadiationParameters(),
+    )
+
+    assert parameters.tabula_facts is None
+    assert parameters.total_heat_conductance_transmission == pytest.approx(204.6367)
+    assert parameters.total_heat_conductance_ventilation == pytest.approx(61.812)
+    assert parameters.max_thermal_building_demand_in_watt == pytest.approx((204.6367 + 61.812) * 29.0)
+    roof_view_factor = (1.0 + math.cos(math.radians(35.0))) / 2.0
+    assert parameters.sky_radiation_loss_in_watt == pytest.approx(
+        1.98 * (0.5 * 141.2 * 0.234 + roof_view_factor * 168.9 * 0.41 + 0.5 * 25.0 * 1.3 + 0.5 * 2.1 * 1.3)
+    )
+    assert parameters.window_geometries() == DEFAULT_HOME_WINDOW_GEOMETRIES
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("stated", "error", "message"),
+    [
+        ({"heating_reference_temperature_in_celsius": math.nan}, ValueError, "heating_reference_temperature_in_celsius must be a finite number"),
+        ({"heating_reference_temperature_in_celsius": 22.0}, ValueError, r"heating_reference_temperature_in_celsius must be in \(-273.15, 22\)"),
+        ({"heating_reference_temperature_in_celsius": "-7"}, TypeError, "heating_reference_temperature_in_celsius must be a number"),
+        ({"max_thermal_building_demand_in_watt": math.nan}, ValueError, "max_thermal_building_demand_in_watt must be a finite number"),
+        ({"max_thermal_building_demand_in_watt": 0.0}, ValueError, "max_thermal_building_demand_in_watt must be > 0"),
+        ({"max_thermal_building_demand_in_watt": -5000.0}, ValueError, "max_thermal_building_demand_in_watt must be > 0"),
+        (
+            {"max_thermal_building_demand_in_watt": 5000.0, "heating_reference_temperature_in_celsius": math.inf},
+            ValueError, "heating_reference_temperature_in_celsius must be a finite number",
+        ),
+    ],
+)
+def test_a_number_that_gives_no_heating_load_is_refused(stated: Dict[str, Any], error: Type[Exception], message: str) -> None:
+    """Fails if such a number passes: every heater, tank and heat pump would be sized for no load, a negative one or NaN."""
+    with pytest.raises(error, match=message):
+        _config(**stated).model_parameters()
+
+
+@pytest.mark.base
+def test_the_facts_of_another_building_are_refused() -> None:
+    """Fails if the report and the TABULA reference value could describe another house than the one that is computed."""
+    description = TabulaBuildingDerivation(_config()).description
+    other = TabulaBuildingDerivation(_config("DE.N.SFH.11.Gen.ReEx.001.002")).tabula_facts
+    without_windows = dataclasses.replace(description, solar_windows=())
+
+    for stated, facts in ((description, other), (without_windows, TabulaBuildingDerivation(_config()).tabula_facts)):
+        with pytest.raises(ValueError, match=rf"derived for .*, and the description's source is 'TABULA {GERMAN_SINGLE_FAMILY_HOME}"):
+            BuildingModelParameters(
+                stated, heating_reference_temperature_in_celsius=-7.0,
+                envelope_radiation_parameters=EnvelopeRadiationParameters(), tabula_facts=facts,
+            )
+
+
+@pytest.mark.base
+def test_a_row_of_another_code_is_refused() -> None:
+    """Fails if an Irish row passes for a German house, which would get its walls from the one and its door from the other."""
+    irish_row = TabulaBuildingDerivation.lookup_row("IE.N.TH.04.Gen.ReEx.001.001")
+    with pytest.raises(ValueError, match=rf"names the TABULA code '{GERMAN_SINGLE_FAMILY_HOME}', but the given row is that of 'IE.N.TH.04"):
+        TabulaBuildingDerivation.derive_from_row(_config(), irish_row)
+
+
+@pytest.mark.base
+def test_the_facts_cannot_be_changed_and_equal_buildings_have_equal_facts() -> None:
+    """Fails if a field of the facts holds something that can be changed: only what cannot has a hash."""
+    facts = TabulaBuildingDerivation(_config()).tabula_facts
+    assert len({facts, TabulaBuildingDerivation(_config()).tabula_facts}) == 1
+    assert copy.deepcopy(facts) == facts
+
+
+@pytest.mark.base
+def test_a_class_given_as_the_enumeration_is_recorded_like_its_name() -> None:
+    """Fails if ``HeatCapacityClass.HEAVY`` is recorded as another word than the name "heavy"."""
+    by_member, by_name = (TabulaBuildingDerivation(_config(building_heat_capacity_class=each)) for each in (HeatCapacityClass.HEAVY, "heavy"))
+    assert by_member.description == by_name.description and "heat capacity class heavy" in by_member.description.source
+    assert by_member.tabula_facts.building_heat_capacity_class == "heavy"
+    assert dict(by_member.tabula_facts.building_heat_capacity_class_f_a)["heavy"] == 3.0
+
+
+@pytest.mark.base
+def test_a_building_that_states_its_description_has_no_tabula_facts() -> None:
+    """Fails if the choice between a stated description and a TABULA row goes wrong for either kind of building."""
+    config = _config()
+    description, facts = TabulaBuildingDerivation.description_and_facts_of(config)
+    assert facts is not None and facts.description == description == TabulaBuildingDerivation(config).description
+    assert TabulaBuildingDerivation.description_and_facts_of(config.record_view()) == (description, None)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("columns", [{"u_value_columns": ("U_Actual_Wall_1",)}, {"transmission_adjustment_columns": ("b_Transmission_Wall_1",)}])
+def test_an_element_whose_columns_do_not_belong_together_is_refused(columns: Dict[str, Any]) -> None:
+    """Fails if a descriptor may pair three areas with one U-value or one adjustment factor."""
+    with pytest.raises(ValueError, match="element 'wall' has 3 area columns"):
+        dataclasses.replace(TabulaBuildingDerivation.WALL_ELEMENT, **columns)
+
+
+@pytest.mark.base
+def test_every_element_names_fields_of_the_configuration() -> None:
+    """Fails if an element is overridden by a field the configuration does not have, or two elements by the same one."""
+    derivation = TabulaBuildingDerivation
+    elements = (derivation.FLOOR_ELEMENT, derivation.WALL_ELEMENT, derivation.ROOF_ELEMENT, derivation.WINDOW_ELEMENT, derivation.DOOR_ELEMENT)
+    named = {name for element in elements for name in (element.configured_area_field, element.configured_u_value_field)}
+    assert len(named) == 10 and named <= set(derivation.OVERRIDE_FIELDS)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("wall_columns", "configured_area_in_m2", "factor"),
+    [({}, None, 2.0), ({}, 299.8, 2.0), ({"A_Wall_1": 0.0, "A_Wall_2": 0.0}, 100.0, 0.0)],
+    ids=["scaled with the floor area", "configured", "no wall in the row"],
+)
+def test_the_sub_areas_of_the_walls_add_up_to_the_wall(wall_columns: Dict[str, float], configured_area_in_m2: object, factor: float) -> None:
+    """Fails if the walls that get sun have another area than the walls that lose heat. The row has 141.2 + 8.7 = 149.9 m² of wall."""
+    row = TabulaBuildingDerivation.lookup_row(GERMAN_SINGLE_FAMILY_HOME).assign(**wall_columns)
+    config = _config(absolute_conditioned_floor_area_in_m2=242.4, facade_area_in_m2=configured_area_in_m2)
+    assert TabulaBuildingDerivation.derive_areas(config, row).facade_scaling_factor == pytest.approx(factor)

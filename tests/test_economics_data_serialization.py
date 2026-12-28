@@ -737,7 +737,7 @@ class TestSerializationRoundtrip:
                 heating_leg_in_euro=UncertainValue.exact(600.0), cap_in_euro_per_m2_per_month=3.0,
                 binding_mechanism_by_slot=PerSlot(low=None, best_estimate="§559 general cap 3.00 EUR/m2*mo", high=None),
             ),
-            assumptions=EconomicAssumptions(escalation_rates={"general": ResolvedRate(rate=0.02, origin=RateOrigin.COUNTRY_DEFAULTS)}, annual_heat_demand_in_kwh=15000.0),
+            assumptions=EconomicAssumptions(escalation_rates={"general": ResolvedRate(rate=0.02, origin=RateOrigin.COUNTRY_DEFAULTS)}),
         )
         matrix = EvaluationMatrix(results={"gross": result})
         write_lifecycle_costs_json(matrix, str(tmp_path))
@@ -757,7 +757,7 @@ class TestSerializationRoundtrip:
         assert verdict is not None and verdict.startswith("§559")
         assert reloaded.assumptions is not None
         assert reloaded.assumptions.escalation_rates["general"].origin == RateOrigin.COUNTRY_DEFAULTS
-        assert reloaded.assumptions.annual_heat_demand_in_kwh == pytest.approx(15000.0)
+        assert reloaded.annual_heat_demand_in_kwh == pytest.approx(15000.0)
         assert reloaded.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh == {"ELECTRICITY": 0.38}
         assert reloaded.lifecycle_co2_result.embodied_basis_by_subject["HeatPump"].installations == 2
 

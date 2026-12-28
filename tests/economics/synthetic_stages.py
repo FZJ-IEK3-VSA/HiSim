@@ -53,6 +53,10 @@ class SyntheticPlan:
     #: The year the synthetic simulations are dated to, and the database's only price year.
     YEAR = 2024
 
+    #: The year of the weather data every synthetic state was simulated with; another one than :attr:`YEAR`, so that a
+    #: document that mixes the two up shows.
+    WEATHER_YEAR = 2019
+
     #: Horizon of every synthetic evaluation, in years.
     HORIZON = 12
 
@@ -496,6 +500,7 @@ def state_inputs(
     """
     return EvaluationInputs(
         simulation_year=SyntheticPlan.YEAR,
+        weather_year=SyntheticPlan.WEATHER_YEAR,
         simulated_period_fraction=1.0,
         cost_facts=[
             SubjectCostFacts(subject, device_facts(asset_class, size, investment))

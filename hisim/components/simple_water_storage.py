@@ -984,7 +984,8 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             fluid_loop=self.secondary_generator_loop.temperature_out if parallel else None,
         )
         self.heat_distribution_return_temperature_channel: ComponentOutput = self.add_output(
-            self.component_name, self.HeatDistributionReturnTemperatureInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            object_name=self.component_name, field_name=self.HeatDistributionReturnTemperatureInCelsius,
+            load_type=lt.LoadTypes.TEMPERATURE, unit=lt.Units.CELSIUS,
             output_description="Return temperature of the heat distribution circuit entering the buffer, in °C (buffer circuit temperature when distribution flow is 0).",
         )
         # The fourth channel of each loop: the flow passed back unchanged. In series with its heat source the buffer
@@ -1390,9 +1391,10 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             stsv: The step's values, read for the inflows and written with every output.
         """
         start_temperature_in_celsius = self.state.mean_water_temperature_in_celsius
+        inflows = self.circuit_inflows(stsv)
         node = hydronics.MixedNode.step(
             t0_c=start_temperature_in_celsius,
-            inflows=self.circuit_inflows(stsv),
+            inflows=inflows,
             ua_w_per_k=self.heat_loss_coefficient_in_watt_per_kelvin,
             t_amb_c=stsv.get_input_value(self.surrounding_temperature_channel),
             dt_s=self.seconds_per_timestep,
@@ -1406,6 +1408,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             end_temperatures_without_circuit_in_celsius=(node.t_end_c, node.t_end_c, node.t_end_c),
             heats_in_joule=node.heat_in_j_per_inflow,
             loss_in_joule=node.loss_j,
+            distribution=inflows[2],
         )
 
     @staticmethod
@@ -1495,9 +1498,10 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             stsv: The step's values.
         """
         start_temperature_in_celsius = self.state.mean_water_temperature_in_celsius
+        inflows = self.circuit_inflows(stsv)
         node = self.start_of_step_node_step(
             t0_c=start_temperature_in_celsius,
-            inflows=self.circuit_inflows(stsv),
+            inflows=inflows,
             ua_w_per_k=self.heat_loss_coefficient_in_watt_per_kelvin,
             t_amb_c=stsv.get_input_value(self.surrounding_temperature_channel),
             dt_s=self.seconds_per_timestep,
@@ -1514,6 +1518,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             ),
             heats_in_joule=node.heat_in_j_per_inflow,
             loss_in_joule=node.loss_j,
+            distribution=inflows[2],
         )
 
     def publish_node_step(
@@ -1526,6 +1531,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         end_temperatures_without_circuit_in_celsius: Tuple[float, ...],
         heats_in_joule: Tuple[float, ...],
         loss_in_joule: float,
+        distribution: hydronics.Inflow,
     ) -> None:
         """Publish one node step of the buffer, in either model, and end the buffer's step at its end temperature.
 
@@ -1546,6 +1552,8 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             heats_in_joule: The heat each circuit brought over the step, in J, in the same order; the distribution's
                 is negative while it heats.
             loss_in_joule: The standby loss over the step, in J.
+            distribution: The heat distribution's return stream, whose temperature is passed on; while it stands still, the
+                temperature on the circuit ports.
         """
         heat_primary_in_joule, heat_secondary_in_joule, heat_distribution_in_joule = heats_in_joule
         joules_per_watt_hour = hydronics.UnitConversion.JOULES_PER_WATT_HOUR
@@ -1556,26 +1564,20 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             self.water_temperature_secondary_heat_generator_output_channel,
         ):
             stsv.set_output_value(channel, circuit_temperature_in_celsius)
-        hds_flow = stsv.get_input_value(self.water_mass_flow_rate_heat_distribution_system_input_channel)
-        hds_ret_c = stsv.get_input_value(self.water_temperature_heat_distribution_system_input_channel) if hds_flow > 0.0 else circuit_temperature_in_celsius
-        stsv.set_output_value(self.heat_distribution_return_temperature_channel, hds_ret_c)
+        stsv.set_output_value(self.heat_distribution_return_temperature_channel, distribution.temperature_or_idle_c(circuit_temperature_in_celsius))
         stsv.set_output_value(self.water_temperature_mean_channel, start_temperature_in_celsius)
         stsv.set_output_value(self.water_temperature_at_start_of_step_channel, start_temperature_in_celsius)
         stsv.set_output_value(self.water_temperature_at_end_of_step_channel, end_temperature_in_celsius)
         for channel, end_without_in_celsius in zip(
-            self.water_temperature_at_end_of_step_without_circuit_channels, end_temperatures_without_circuit_in_celsius
-        , strict=True):
+            self.water_temperature_at_end_of_step_without_circuit_channels, end_temperatures_without_circuit_in_celsius, strict=True
+        ):
             stsv.set_output_value(channel, end_without_in_celsius)
         stsv.set_output_value(
             self.thermal_energy_in_storage_channel,
             self.heat_capacity_in_joule_per_kelvin * end_temperature_in_celsius / joules_per_watt_hour,
         )
-        stsv.set_output_value(
-            self.thermal_energy_from_heat_generator_channel, heat_primary_in_joule / joules_per_watt_hour
-        )
-        stsv.set_output_value(
-            self.thermal_energy_from_secondary_heat_generator_channel, heat_secondary_in_joule / joules_per_watt_hour
-        )
+        stsv.set_output_value(self.thermal_energy_from_heat_generator_channel, heat_primary_in_joule / joules_per_watt_hour)
+        stsv.set_output_value(self.thermal_energy_from_secondary_heat_generator_channel, heat_secondary_in_joule / joules_per_watt_hour)
         stsv.set_output_value(
             self.thermal_energy_input_heat_distribution_system_channel,
             heat_distribution_in_joule / joules_per_watt_hour,

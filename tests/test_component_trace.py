@@ -17,7 +17,7 @@ import subprocess
 import sys
 import types
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Union
 
 import numpy as np
 import pytest
@@ -368,6 +368,90 @@ def test_a_snapshot_restores_named_tuples_frozen_dataclasses_and_arrays_to_their
     assert holder.layers.shape == (1, 2) and holder.layers.dtype == np.float64 and holder.layers[0, 1] == 45.0
 
 
+class StarterPhase(enum.Enum):
+    """The phases of :class:`Starter` without a timer."""
+
+    OFF = "off"
+    ON = "on"
+
+
+class ColdStart(NamedTuple):
+    """A start with a timer."""
+
+    remaining_time_in_seconds: float
+
+
+class WarmStart(NamedTuple):
+    """Another start with the same field."""
+
+    remaining_time_in_seconds: float
+
+
+class StarterState(NamedTuple):
+    """The state of :class:`Starter`: its phase is an enum member or one of two records."""
+
+    phase: Union[StarterPhase, ColdStart, WarmStart]
+
+
+class Starter:  # pylint: disable=too-few-public-methods
+    """A step that starts for two calls from off, or for one call from on, and then runs."""
+
+    def __init__(self, phase: Union[StarterPhase, ColdStart, WarmStart] = StarterPhase.OFF) -> None:
+        """One output, the time left."""
+        self.component_name = "Starter"
+        self.inputs: List[cp.ComponentInput] = []
+        self.outputs = [cp.ComponentOutput("Starter", "Left", lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Starter"))]
+        self.outputs[0].global_index = 0
+        self.state = StarterState(phase)
+
+    def i_simulate(self, timestep: int, stsv: Any, force_convergence: bool) -> None:  # pylint: disable=unused-argument
+        """Take the next phase and output the time left."""
+        following: Dict[Any, Union[StarterPhase, ColdStart, WarmStart]] = {
+            StarterPhase.OFF: ColdStart(120.0), (ColdStart, 120.0): ColdStart(60.0), (ColdStart, 60.0): StarterPhase.ON,
+            StarterPhase.ON: WarmStart(60.0), (WarmStart, 60.0): StarterPhase.OFF,
+        }
+        phase = self.state.phase
+        self.state = StarterState(following[phase if isinstance(phase, StarterPhase) else (type(phase), phase.remaining_time_in_seconds)])
+        stsv.set_output_value(self.outputs[0], getattr(self.state.phase, "remaining_time_in_seconds", 0.0))
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("recorded", [StarterPhase.OFF, StarterPhase.ON, ColdStart(120.0), WarmStart(60.0)], ids=str)
+@pytest.mark.parametrize("present", [StarterPhase.OFF, ColdStart(120.0), WarmStart(60.0)], ids=str)
+def test_a_snapshot_restores_a_state_that_holds_an_enum_member_or_a_record(recorded: Any, present: Any) -> None:
+    """Catches a start-up restored onto a stopped component, which has no timer, and the other way round."""
+    component = Starter(present)
+    StateSnapshot.restore(component, StateSnapshot.take(Starter(recorded)))
+    assert type(component.state.phase) is type(recorded) and component.state.phase == recorded
+
+
+@pytest.mark.base
+def test_a_record_the_attribute_is_not_declared_to_hold_is_refused() -> None:
+    """Catches a snapshot of another class that would leave a value of the wrong type behind."""
+    with pytest.raises(KeyError, match="HotStart"):
+        StateSnapshot.restore(Starter(), {"state.phase": {"__record__": "HotStart"}})
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("first_phase", [StarterPhase.OFF, ColdStart(120.0)], ids=str)
+def test_a_trace_of_a_state_that_changes_its_fields_reads_back_and_replays(tmp_path: Path, first_phase: Any) -> None:
+    """Catches the timer of a start-up that stays in the recorded state after the start-up, or the phase from before it."""
+    component = Starter(first_phase)
+    wrapper = types.SimpleNamespace(my_component=component, calculate_component=component.i_simulate, save_state=lambda: None,
+                                    restore_state=lambda: None)
+    recorder = trace.TraceRecorder(wrapper, ComponentTraceSettings(("Starter",)), tmp_path, {})
+    expected = []
+    for timestep in range(7):
+        wrapper.calculate_component(timestep, cp.SingleTimeStepValues(1), False)
+        expected.append(StateSnapshot.take(component))
+    recorder.close()
+    calls = [record for record in trace.read(recorder.path) if record["event"] == "call"]
+    assert [record["state_after"] for record in calls] == expected
+    for shuffle_seed in (None, 7):
+        result = trace.replay(recorder.path, trace.PythonReplayTarget(Starter()), shuffle_seed=shuffle_seed)
+        assert result.passed and result.calls == 7, result.mismatches
+
+
 @pytest.mark.base
 def test_state_set_between_calls_counts_as_mutable(tmp_path: Path) -> None:
     """A path that only ``i_save_state`` changes, between calls, is part of the state a replay sets."""
@@ -501,6 +585,46 @@ def test_the_replay_leaves_unconnected_the_inputs_the_run_left_unconnected(tmp_p
     assert trace.replay(path, trace.PythonReplayTarget(WiringSensitive())).passed
     fed = trace.replay(path, trace.PythonReplayTarget(WiringSensitive(), unconnected_inputs=[]))
     assert [(mismatch.what, mismatch.expected, mismatch.got) for mismatch in fed.mismatches] == [("output Out", 1.0, 0.0)]
+
+
+class AddsToItsLastOutput:  # pylint: disable=too-few-public-methods
+    """A step that adds its input to the value its own output holds from the pass before, and reads the sum back."""
+
+    def __init__(self) -> None:
+        """One input, ``In``, on a fake output, and one output, ``Sum``."""
+        self.component_name = "A"
+        self.source = cp.ComponentOutput("Source", "In", lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Source"))
+        self.inputs = [cp.ComponentInput("A", "In", lt.LoadTypes.ANY, lt.Units.ANY, mandatory=True)]
+        self.inputs[0].source_output = self.source
+        self.outputs = [cp.ComponentOutput("A", "Sum", lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("A"))]
+        self.source.global_index, self.outputs[0].global_index = 0, 1
+
+    def i_simulate(self, timestep: int, stsv: Any, force_convergence: bool) -> None:  # pylint: disable=unused-argument
+        """Add the input to the last sum; the read after the write returns this pass's own value."""
+        total = stsv.get_output_value(self.outputs[0]) + stsv.get_input_value(self.inputs[0])
+        stsv.set_output_value(self.outputs[0], total)
+        assert stsv.get_output_value(self.outputs[0]) == total
+
+
+@pytest.mark.base
+def test_the_replay_sets_the_outputs_a_call_read_from_the_pass_before(tmp_path: Path) -> None:
+    """Catches a trace that starts after step 0, or is replayed shuffled, and adds to 0 or to a foreign sum instead."""
+    component = AddsToItsLastOutput()
+    wrapper = types.SimpleNamespace(my_component=component, calculate_component=component.i_simulate, save_state=lambda: None,
+                                    restore_state=lambda: None)
+    recorder = trace.TraceRecorder(wrapper, ComponentTraceSettings(("A",), first_timestep=1), tmp_path, {})
+    values = cp.SingleTimeStepValues(2)
+    for timestep, step_input in enumerate([1.0, 2.0, 4.0, 8.0]):
+        values.set_output_value(component.source, step_input)
+        wrapper.calculate_component(timestep, values, False)
+    recorder.close()
+    calls = [record for record in trace.read(recorder.path) if record["event"] == "call"]
+    assert [(record["previous_outputs"], record["outputs"]) for record in calls] == [
+        ({"Sum": 1.0}, {"Sum": 3.0}), ({"Sum": 3.0}, {"Sum": 7.0}), ({"Sum": 7.0}, {"Sum": 15.0})
+    ]
+    for shuffle_seed in (None, 7):
+        result = trace.replay(recorder.path, trace.PythonReplayTarget(AddsToItsLastOutput()), keys=[], shuffle_seed=shuffle_seed)
+        assert result.passed and result.calls == 3, result.mismatches
 
 
 @pytest.mark.extendedbase

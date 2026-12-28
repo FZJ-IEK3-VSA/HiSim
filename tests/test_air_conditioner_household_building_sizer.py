@@ -278,7 +278,7 @@ def test_recorded_twin_structure() -> None:
     assert components["Building"]["preset"] == "german_single_family_home"
     assert components["Building"]["config"]["number_of_apartments"] == 1.0
 
-    # The assembly's default is the generic unit of 2 kW that only cools; what the unit does at part load stays with the preset.
+    # The assembly's default is the generic unit of 2 kW that only cools. It leaves the part load AUTO, which the size of cooling_points decides.
     assert components["cooling-AirConditioner"]["preset"] == "generic_split"
     config = components["cooling-AirConditioner"]["config"]
     assert set(config) == {"cooling_points", "heating_points"} and config["heating_points"] == []

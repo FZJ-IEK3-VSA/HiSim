@@ -15,6 +15,7 @@ from enum import Enum, unique
 from typing import TYPE_CHECKING, ClassVar, Dict, Optional
 
 from hisim.config import concrete
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.hydronics import MixedNode
 
 if TYPE_CHECKING:
@@ -155,14 +156,15 @@ class StartUpLossEnergyByMode:
         """Return the energy of all three modes, in J."""
         return self.space_heating_in_joule + self.hot_water_in_joule + self.cooling_in_joule
 
-    def plus(self, *, mode: float, energy_in_joule: float) -> "StartUpLossEnergyByMode":
+    def plus(self, *, mode: HeatPumpMode, energy_in_joule: float) -> "StartUpLossEnergyByMode":
         """Return these energies with ``energy_in_joule`` added to the mode's.
 
-        For example, ``StartUpLossEnergyByMode(hot_water_in_joule=10.0).plus(mode=2, energy_in_joule=5.0)`` has
-        15 J of hot water. Adding 0 J returns the energies unchanged whatever the mode, so an off step needs no mode.
+        For example, ``StartUpLossEnergyByMode(hot_water_in_joule=10.0).plus(mode=HeatPumpMode.DHW,
+        energy_in_joule=5.0)`` has 15 J of hot water. Adding 0 J returns the energies unchanged whatever the mode, so an
+        off step needs no mode.
 
         Args:
-            mode: The heat pump's mode: 1 space heating, 2 hot water, -1 active cooling.
+            mode: The heat pump's mode: space heating, hot water or active cooling.
             energy_in_joule: The energy to add, in J, 0 or more.
 
         Returns:
@@ -175,13 +177,13 @@ class StartUpLossEnergyByMode:
             raise ValueError(f"A start-up loss energy is 0 J or more, got {energy_in_joule!r} J.")
         if energy_in_joule == 0.0:
             return self
-        if mode == 1:
+        if mode is HeatPumpMode.SPACE_HEATING:
             return StartUpLossEnergyByMode(self.space_heating_in_joule + energy_in_joule, self.hot_water_in_joule, self.cooling_in_joule)
-        if mode == 2:
+        if mode is HeatPumpMode.DHW:
             return StartUpLossEnergyByMode(self.space_heating_in_joule, self.hot_water_in_joule + energy_in_joule, self.cooling_in_joule)
-        if mode == -1:
+        if mode is HeatPumpMode.COOLING:
             return StartUpLossEnergyByMode(self.space_heating_in_joule, self.hot_water_in_joule, self.cooling_in_joule + energy_in_joule)
-        raise ValueError(f"A compressor start enters space heating (1), hot water (2) or active cooling (-1), got {mode!r}.")
+        raise ValueError(f"A compressor start enters space heating, hot water or active cooling, got {mode!r}.")
 
 
 class StartUpProfile:

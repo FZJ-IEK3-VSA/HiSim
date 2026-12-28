@@ -27,11 +27,11 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibState,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, SimpleHotWaterStorageConfig
 from hisim.config import ComponentID, SizingContext, resolve_all
 from hisim.config.laws import ConfigSizingError, SizingError
-from hisim.contracts.compressor_running_time import CompressorRunningTime
+from hisim.contracts.compressor_running_time import CompressorRunningTime, HeatPumpMode
 from hisim.loadtypes import HeatDistributionSystemType, InstallationLocation
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -269,11 +269,11 @@ class HeatPumpCounters:
     """The heat pump's switch counters after one step, from a state before it."""
 
     @staticmethod
-    def state(*, control_before: float, published_before: float) -> MoreAdvancedHeatPumpHPLibState:
+    def state(*, control_before: int, published_before: int) -> MoreAdvancedHeatPumpHPLibState:
         """A state with counters at 0 and the two modes of the step before."""
         return MoreAdvancedHeatPumpHPLibState(
-            control=OperatingTrack(HeatPumpMode.from_signal(control_before), 0),
-            published=OperatingTrack(HeatPumpMode.from_signal(published_before), 0),
+            control=OperatingTrack(HeatPumpMode(control_before), 0),
+            published=OperatingTrack(HeatPumpMode(published_before), 0),
             cumulative_thermal_energy_tot_in_watt_hour=0.0, cumulative_thermal_energy_space_heating_in_watt_hour=0.0,
             cumulative_thermal_energy_dhw_in_watt_hour=0.0, cumulative_electrical_energy_tot_in_watt_hour=0.0,
             cumulative_electrical_energy_space_heating_in_watt_hour=0.0,
@@ -295,7 +295,7 @@ class HeatPumpCounters:
     ],
 )
 def test_the_heat_pump_adds_the_commanded_starts_and_does_not_count_a_resumed_charge(
-    control_before: float, published_before: float, control_now: float, published_now: float, commanded: int,
+    control_before: int, published_before: int, control_now: int, published_now: int, commanded: int,
     hot_water_starts: int, on_off: int, space_heating: int, hot_water: int,
 ) -> None:
     """The on/off and space-heating counters grow by the commanded starts; resumed space heating is no start of its own.
@@ -306,8 +306,8 @@ def test_the_heat_pump_adds_the_commanded_starts_and_does_not_count_a_resumed_ch
     or that drops the estimate.
     """
     counters = MoreAdvancedHeatPumpHPLib.switch_counters(
-        on_off=published_now,
-        control_on_off=control_now,
+        on_off=HeatPumpMode(published_now),
+        control_on_off=HeatPumpMode(control_now),
         state=HeatPumpCounters.state(control_before=control_before, published_before=published_before),
         commanded_starts=commanded,
         hot_water_starts=hot_water_starts,
@@ -319,7 +319,7 @@ def test_the_heat_pump_refuses_negative_commanded_starts() -> None:
     """A negative start would shrink a counter; it is refused."""
     with pytest.raises(ValueError, match="0 or more compressor starts"):
         MoreAdvancedHeatPumpHPLib.switch_counters(
-            on_off=1, control_on_off=1, state=HeatPumpCounters.state(control_before=1, published_before=1),
+            on_off=HeatPumpMode.SPACE_HEATING, control_on_off=HeatPumpMode.SPACE_HEATING, state=HeatPumpCounters.state(control_before=1, published_before=1),
             commanded_starts=-1, hot_water_starts=0,
         )
 

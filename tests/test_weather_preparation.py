@@ -3,7 +3,7 @@
 import dataclasses
 import datetime
 import pathlib
-from typing import ClassVar, List, Tuple
+from typing import Any, ClassVar, List, Tuple
 
 import numpy as np
 import pandas as pd
@@ -118,6 +118,24 @@ def test_the_request_carries_the_weather_year_and_separates_its_cache_key() -> N
     assert f'"{unset_request.source_content_hash} weather_year=2019"' in CanonicalJson.dumps(set_request)
     assert dataclasses.replace(set_request, seconds_per_timestep=3600) == set_request
     assert step.key_of(unset_request) != step.key_of(set_request)
+
+
+def test_a_request_whose_hash_does_not_name_its_weather_year_is_refused() -> None:
+    """Catches the series of one weather year filed under the key of another or of an unset run, also when a request is copied."""
+    config = WeatherConfig.for_location("Weather", LocationEnum.DE, -10.0)
+    [unset] = WeatherSeriesStep.requests_of(config, SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600), {})
+    content_hash = unset.source_content_hash
+    year_as_text: Any = "2019"
+    of_2019 = dataclasses.replace(unset, weather_year=2019, source_content_hash=WeatherSeriesInputs.hash_of_rows(content_hash, 2019))
+
+    assert of_2019.source_content_hash == f"{content_hash} weather_year=2019"
+    assert WeatherSeriesInputs.hash_of_rows(content_hash, None) == content_hash
+    assert dataclasses.replace(of_2019, weather_year=None, source_content_hash=content_hash) == unset
+    for request, weather_year in ((unset, 2019), (of_2019, 2020), (of_2019, None)):
+        with pytest.raises(ValueError, match=f"does not belong to weather_year={weather_year}"):
+            dataclasses.replace(request, weather_year=weather_year)
+    with pytest.raises(ValueError, match="has to be an int such as 2019, not '2019'"):
+        dataclasses.replace(of_2019, weather_year=year_as_text)
 
 
 def test_the_series_of_a_miss_are_computed_once_and_a_hit_gives_the_same_bits(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

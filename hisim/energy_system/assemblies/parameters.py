@@ -30,7 +30,7 @@ from hisim.config.presets import presets_of
 from hisim.config.sizing import AutoSize, sizable_fields
 from hisim.energy_system.assemblies.model import AssemblyFile, MemberTemplate, ParameterDeclaration, ParameterType
 from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
-from hisim.energy_system.imports_model import ParameterReference, Port, PortState
+from hisim.energy_system.imports_model import Port, PortState, ValuePlaceholder
 
 
 class ParameterChecks:
@@ -259,7 +259,7 @@ def _unstated_parameter_refusals(
     configs: Dict[str, type] = {}
     refusals: List[ImportRefusal] = []
     for member in members:
-        for parameter, path in ParameterReference.walk(member.entry.config):
+        for parameter, path in ValuePlaceholder.parameters(member.entry.config):
             declaration = assembly.parameters.get(parameter)
             if parameter not in unstated or declaration is None or not declaration.type.is_numeric:
                 continue

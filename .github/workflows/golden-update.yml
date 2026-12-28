@@ -51,8 +51,8 @@
 # every pair's file arrived.
 #
 # TIMEOUTS. A hung simulation must not hold a runner until GitHub's six-hour default. A full-year
-# job runs its one pair in-process, so the job's own limit is the guard: 30 minutes, as in
-# golden-year.yml, almost three times the slowest full-year job measured (11 minutes). The same
+# job runs its one pair in-process, so the job's own limit is the guard: 60 minutes, twice the
+# slowest full-year job measured (29 minutes, with every runner of its server busy). The same
 # limit fits the shards (4 to 5 minutes), whose pairs run in child processes that are
 # each killed after three times their recorded seconds (scripts/runner.py,
 # ChildRuns.timeout_in_seconds).
@@ -111,8 +111,8 @@ jobs:
     needs: discover
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
-    # See TIMEOUTS above: almost three times the slowest full-year job measured (11 minutes).
-    timeout-minutes: 30
+    # See TIMEOUTS above: twice the slowest full-year job measured (29 minutes).
+    timeout-minutes: 60
     container:
       image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:

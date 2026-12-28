@@ -25,6 +25,10 @@ subroutines:
   :mod:`hisim.postprocessing.chart_singleday` (base class
   :class:`~hisim.postprocessing.chartbase.Chart`).
 
+* **System overview** — ``PLOT_SYSTEM_OVERVIEW`` draws charts that show several
+  parts of the system side by side
+  (:mod:`hisim.postprocessing.overview_charts`).
+
 * **System flow charts** — component network diagrams showing how outputs
   feed into inputs across the whole system are produced by
   :mod:`hisim.postprocessing.system_chart`
@@ -72,6 +76,10 @@ Sub-packages and Modules
 
 * :mod:`hisim.postprocessing.chart_singleday` — single-day chart generation
   via :class:`~hisim.postprocessing.chart_singleday.ChartSingleDay`.
+
+* :mod:`hisim.postprocessing.overview_charts` — sub-package with the system
+  overview charts, one module per chart; its ``runner`` draws every chart that
+  is registered there.
 
 * :mod:`hisim.postprocessing.system_chart` — component network/flow diagram
   generation via :class:`~hisim.postprocessing.system_chart.SystemChart`.

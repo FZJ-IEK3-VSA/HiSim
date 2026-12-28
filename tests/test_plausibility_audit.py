@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 import yaml
 
+from hisim import log as hisim_log
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.database import CostDatabase
@@ -21,6 +22,8 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective
 from hisim.economics.serialization import write_inputs
 from hisim.loadtypes import ComponentType, Units
+from hisim.postprocessing.overview_charts import runner as overview_runner
+from hisim.postprocessing.overview_charts.common import OverviewChartContext, OverviewChartResult
 from scripts import plausibility_audit
 from scripts.plausibility_audit_lib import runner
 from scripts.plausibility_audit_lib.catalogue import AuditLog, Check, Checks, Family
@@ -552,6 +555,28 @@ def test_the_parameters_of_a_run_hold_period_country_and_options(tmp_path: Path)
     year = runner.SimulationParametersFile.content(spec, runner.RunOptions(tmp_path), with_lifecycle_costs=True)
     assert year["end_date"] == "2020-01-01T00:00:00"
     assert set(runner.SimulationParametersFile.LIFECYCLE_OPTIONS) <= set(year["post_processing_options"])
+    assert "PLOT_SYSTEM_OVERVIEW" in year["post_processing_options"]
+
+
+@pytest.mark.base
+def test_an_overview_chart_that_failed_is_a_missing_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a chart that failed and is only in the log; one left out for want of data is not missing."""
+
+    def broken(_: OverviewChartContext) -> OverviewChartResult:
+        raise ValueError("no such column")
+
+    def without_data(_: OverviewChartContext) -> OverviewChartResult:
+        return OverviewChartResult("without_data", "without_data", skipped_reason="no heat pump")
+
+    lines: List[str] = []
+    monkeypatch.setattr(hisim_log, "error", lines.append)
+    monkeypatch.setattr(hisim_log, "information", lines.append)
+    specs = (overview_runner.ChartSpec("broken", "broken", broken), overview_runner.ChartSpec("without_data", "without_data", without_data))
+    monkeypatch.setattr(overview_runner, "CHART_REGISTRY", specs)
+    before = runner.SimulationParametersFile.missing_files(tmp_path, with_lifecycle_costs=False)
+    overview_runner.generate_overview_charts(OverviewChartContext(results=pd.DataFrame(), output_dir=tmp_path))
+    (tmp_path / runner.SimulationParametersFile.LOG_FILE).write_text("\n".join(lines), encoding="utf-8")
+    assert runner.SimulationParametersFile.missing_files(tmp_path, with_lifecycle_costs=False) == [*before, "the overview chart broken"]
 
 
 class FakeRun:

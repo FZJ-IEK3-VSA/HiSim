@@ -227,6 +227,7 @@ def test_options_compare_as_a_sorted_set() -> None:
     [
         ("2021-01-01T00:00:00", "2021-01-02T00:00:00", 900, ("EXPORT_TO_CSV",), "one_day_15min_export"),
         ("2021-01-01T00:00:00", "2022-01-01T00:00:00", 60, ("PLOT_LINE",), "2021_minutely_plots"),
+        ("2021-01-01T00:00:00", "2022-01-01T00:00:00", 60, ("PLOT_SYSTEM_OVERVIEW",), "2021_minutely_plots"),
         ("2021-01-01T00:00:00", "2021-01-08T00:00:00", 3600, (), "one_week_hourly_plain"),
         (
             "2021-03-01T00:00:00",

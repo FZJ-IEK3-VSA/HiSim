@@ -128,6 +128,10 @@ class PostProcessingOptionTestFramework:
                 files_after_postprocessing=set(files_after_postprocessing),
             )
 
+    def run_directory_of(self, option: PostProcessingOptions) -> Path:
+        """Return the result directory of the run :meth:`run` made for an option, for assertions on its files."""
+        return self._runs_by_option[option]
+
     def _case_for_option(self, option: PostProcessingOptions) -> PreparedPostProcessingCase:
         if option in OPTIONS_USING_SINGLE_DAY_MINUTELY_BASELINE:
             if self._single_day_minutely_case is None:

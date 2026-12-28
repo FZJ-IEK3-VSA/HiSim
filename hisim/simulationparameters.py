@@ -732,11 +732,13 @@ class SimulationParameters:
         self.post_processing_options.extend(PostProcessingOptions)
 
     def enable_plots_only(self) -> None:
-        """Enables line and carpet plots."""
+        """Enable the plots of single outputs and the file explorer.
+
+        The Sankey and the system overview charts are not among them; a run asks for each by its option.
+        """
         self.post_processing_options.extend([
             PostProcessingOptions.PLOT_LINE,
             PostProcessingOptions.PLOT_CARPET,
-            # PostProcessingOptions.PLOT_SANKEY,
             PostProcessingOptions.PLOT_SINGLE_DAYS,
             PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS,
             PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER,

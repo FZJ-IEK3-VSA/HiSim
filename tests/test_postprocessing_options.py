@@ -18,18 +18,22 @@ import warnings
 from pathlib import Path
 from uuid import uuid4
 
+import matplotlib.pyplot as plt
+import pandas as pd
 import pytest
 
 from hisim import component as cp, loadtypes as lt, log
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.contracts.setup_kind import SetupKind
+from hisim.energy_system.executor import build_energy_system
 from hisim.postprocessing import postprocessing_main
+from hisim.postprocessing.overview_charts import columns
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider, RunMode
 from hisim.setup_rules.hooks import RuleHooks
-from hisim.simulationparameters import SimulationParameters
+from hisim.simulationparameters import FigureFormat, SimulationParameters
 from hisim.simulator import Simulator
-from tests.postprocessing_option_test_framework import PostProcessingOptionTestFramework, _prepare_case
+from tests.postprocessing_option_test_framework import ENERGY_SYSTEMS, PostProcessingOptionTestFramework, _prepare_case
 
 pytestmark: pytest.MarkDecorator = pytest.mark.postprocessingoptions
 
@@ -508,6 +512,57 @@ def test_postprocessing_option_export_energy_balance(
         PostProcessingOptions.EXPORT_ENERGY_BALANCE,
         expected_files=["balance_report.json", "energy_sankeys/energy_sankey.json"],
     )
+
+
+def test_postprocessing_option_plot_system_overview(
+    postprocessing_option_framework: PostProcessingOptionTestFramework,
+) -> None:
+    """Test that PostProcessingOptions.PLOT_SYSTEM_OVERVIEW leaves the carpets of a system without a grid or a building out and says why in the log."""
+    postprocessing_option_framework.run(PostProcessingOptions.PLOT_SYSTEM_OVERVIEW, expected_files=["hisim_simulation.log"])
+    result_directory = postprocessing_option_framework.run_directory_of(PostProcessingOptions.PLOT_SYSTEM_OVERVIEW)
+    assert "Left out overview chart 'sync_carpets': No compatible grid" in (result_directory / "hisim_simulation.log").read_text(encoding="utf-8")
+    assert not (result_directory / "overview_charts").exists()
+
+
+def test_plot_system_overview_draws_the_charts_of_a_household() -> None:
+    """A run of four weeks draws the carpets only with PLOT_SYSTEM_OVERVIEW, in the run's figure format and before the explorer opens."""
+    case = _prepare_case(
+        setup_module_name="basic_household",
+        start_date=datetime.datetime(2021, 1, 1),
+        end_date=datetime.datetime(2021, 1, 29),
+        seconds_per_timestep=3600,
+        test_name_prefix="system_overview",
+        post_processing_options=[PostProcessingOptions.PLOT_SYSTEM_OVERVIEW, PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER],
+    )
+    case.ppdt.simulation_parameters.figure_format = FigureFormat.JPG
+    chart = Path(case.ppdt.simulation_parameters.result_directory) / "overview_charts" / "overview_01_synchronized_carpets.jpg"
+    seen_by_the_explorer: list[bool] = []
+    post_processor = postprocessing_main.PostProcessor()
+    post_processor.open_dir_in_file_explorer = lambda ppdt: seen_by_the_explorer.append(chart.is_file())  # type: ignore[method-assign]
+    energy_balance = RuleHooks.judge_results(case.ppdt)
+    options = case.ppdt.post_processing_options
+    case.ppdt.post_processing_options = [PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER]
+    post_processor.run(ppdt=case.ppdt, energy_balance=energy_balance)
+    case.ppdt.post_processing_options = options
+    post_processor.run(ppdt=case.ppdt, energy_balance=energy_balance)
+    assert seen_by_the_explorer == [False, True]
+    assert plt.imread(chart).std() > 10.0
+
+
+def test_the_overview_charts_find_the_outputs_of_a_heat_pump_household(tmp_path: Path) -> None:
+    """Every track of the carpets, and every quantity the other getters read, has a column among the outputs the real components declare."""
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    parameters.result_directory = str(tmp_path)
+    simulator = build_energy_system(ENERGY_SYSTEMS / "household_heatpump_building_sizer.composed.energy_system.yaml", parameters).simulator
+    headers = [output.get_pretty_name() for output in simulator.all_outputs]
+    results = pd.DataFrame(1.0, index=pd.date_range("2021-01-01", periods=24, freq="60min"), columns=headers)
+    found = {
+        name: function(results, *([1.0] if "timestep_in_hours" in inspect.signature(function).parameters else []))
+        for name, function in inspect.getmembers(columns, inspect.isfunction)
+        if name.startswith("get_") and name != "get_simple_heat_pump_series"
+    }
+    assert len(found) > 15
+    assert not [name for name, series in found.items() if series is None]
 
 
 def test_each_postprocessing_option_has_a_named_test() -> None:

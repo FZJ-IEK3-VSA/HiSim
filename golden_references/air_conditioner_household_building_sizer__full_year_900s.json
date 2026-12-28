@@ -12,7 +12,7 @@
     },
     "tag": "Air Conditioner",
     "unit": "kWh",
-    "value": 105.6
+    "value": 99.3
   },
   "BUI1.Air Conditioner.Thermal energy delivered - cooling (AirConditioner)": {
     "building": "BUI1",
@@ -336,7 +336,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 202.74894775538723
+    "value": 202.7489477553873
   },
   "BUI1.Building.Temperature deviation of building indoor air temperature being below set temperature 20.0 Celsius (Building)": {
     "building": "BUI1",
@@ -426,7 +426,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 0.3701482886360269
+    "value": 0.369437739901301
   },
   "BUI1.Electricity Meter.Mean power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -486,7 +486,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 3242.4990084515957
+    "value": 3236.274601535397
   },
   "BUI1.Electricity Meter.Total energy to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -525,7 +525,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 3242.4990084515957
+    "value": 3236.274601535397
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -605,7 +605,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 3242.4990084515953
+    "value": 3236.2746015353964
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",

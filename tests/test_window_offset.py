@@ -459,7 +459,7 @@ def test_an_hourly_nsrdb_file_of_two_years_is_refused(tmp_path: pathlib.Path) ->
     """Twice the rows are two years, not one year of half-hours."""
     source_path = _madrid(tmp_path, lambda lines: lines + lines[12:])
 
-    with pytest.raises(ValueError, match="holds 17520 rows, not the 8760 hours of a 365-day year"):
+    with pytest.raises(ValueError, match="holds 17520 rows, not the 8760 of a 365-day year"):
         calculation.read_nsrdb_data(source_path, 2019)
 
 

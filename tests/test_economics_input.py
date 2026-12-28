@@ -16,12 +16,13 @@ Verifies:
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Set
+from typing import Any, Optional, Set
 from unittest import mock
 
 import pandas as pd
@@ -414,13 +415,27 @@ def test_a_run_with_costs_draws_the_chart_of_the_costs(tmp_path: Path) -> None:
     assert (tmp_path / "run_out" / "overview_charts" / "overview_09_economics_waterfall_bubbles.jpg").is_file()
 
 
-@pytest.mark.parametrize("engine_fails", [False, True])
-def test_a_run_without_costs_says_why_it_draws_no_chart_of_them(tmp_path: Path, engine_fails: bool) -> None:
-    """Catches a chart that is left out silently, because nobody asked for the costs or because the engine failed."""
-    options = [PostProcessingOptions.PLOT_SYSTEM_OVERVIEW] + ([PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS] if engine_fails else [])
-    simulator = _probe_simulator(tmp_path, options)
-    with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=RuntimeError("engine exploded")):
-        with mock.patch("hisim.log.information") as logged:
-            simulator.run_all_timesteps()
-    assert any("Left out overview chart 'econ_waterfall': The run has no lifecycle costs" in call.args[0] for call in logged.call_args_list)
-    assert (tmp_path / "run_out" / "finished.flag").is_file()
+def test_a_run_that_asks_only_for_the_costs_draws_no_chart(tmp_path: Path) -> None:
+    """Catches the chart in a run without the option of the overview charts."""
+    _probe_simulator(tmp_path, [PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS]).run_all_timesteps()
+    assert (tmp_path / "run_out" / "lifecycle_costs.json").is_file() and not (tmp_path / "run_out" / "overview_charts").exists()
+
+
+@pytest.mark.parametrize(
+    ("broken", "options", "reason"),
+    [
+        (None, [], "did not ask"),
+        ("hisim.economics.bridge.compute_lifecycle_costs", [PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS], "calculation of the lifecycle costs failed"),
+        ("hisim.economics.cost_overview.cost_overview_of", [PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS], "engine exploded"),
+    ],
+)
+def test_a_run_without_the_chart_of_the_costs_ends_and_says_why(
+    tmp_path: Path, broken: Optional[str], options: list[PostProcessingOptions], reason: str
+) -> None:
+    """Catches a chart left out without its own reason: nobody asked for the costs, or their calculation or their sums failed."""
+    simulator = _probe_simulator(tmp_path, [PostProcessingOptions.PLOT_SYSTEM_OVERVIEW, *options])
+    failure = mock.patch(broken, side_effect=RuntimeError("engine exploded")) if broken else contextlib.nullcontext()
+    with failure, mock.patch("hisim.log.information") as logged:
+        simulator.run_all_timesteps()
+    assert [reason in call.args[0] for call in logged.call_args_list if "econ_waterfall" in call.args[0]] == [True]
+    assert not list((tmp_path / "run_out").rglob("overview_09*")) and (tmp_path / "run_out" / "finished.flag").is_file()

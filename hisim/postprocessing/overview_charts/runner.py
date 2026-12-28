@@ -9,7 +9,7 @@ traceback; it does not take the other charts or the rest of the run with it.
 from __future__ import annotations
 
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, Final, Optional, Tuple
 
@@ -36,6 +36,7 @@ from hisim.postprocessing.overview_charts.common import (
     rated_heat_pump_power_in_kw,
 )
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
+from hisim.postprocessingoptions import PostProcessingOptions
 
 ChartGenerator = Callable[[OverviewChartContext], OverviewChartResult]
 
@@ -104,12 +105,13 @@ def generate_overview_charts_from_ppdt(ppdt: PostProcessingDataTransfer) -> Over
     return generate_overview_charts(context_of(ppdt))
 
 
-def generate_cost_chart_from_ppdt(ppdt: PostProcessingDataTransfer, costs: Optional[CostOverview]) -> OverviewChartResult:
+def generate_cost_chart_from_ppdt(ppdt: PostProcessingDataTransfer, costs: Optional[Callable[[], CostOverview]]) -> OverviewChartResult:
     """Draw the chart of the lifecycle costs beside the other overview charts of a run.
 
     Args:
         ppdt: The results, parameters and components of the run.
-        costs: The lifecycle costs, or None if the run has none.
+        costs: Sums the lifecycle costs, or None if the run has none. It is called here, so that costs which cannot be summed
+            are an error in the log like any other fault of a chart and do not end the run.
 
     Returns:
         The chart with its files, or with the reason why it was left out, which is also in the log.
@@ -117,15 +119,20 @@ def generate_cost_chart_from_ppdt(ppdt: PostProcessingDataTransfer, costs: Optio
     Raises:
         ValueError: If the results have no regular times, as for the other charts.
     """
-    return draw_chart(COST_CHART, context_of(ppdt, costs))
+
+    def render(context: OverviewChartContext) -> OverviewChartResult:
+        if costs is None and PostProcessingOptions.requests_lifecycle_costs(ppdt.post_processing_options):
+            return OverviewChartResult(chart_id=COST_CHART.chart_id, stem=COST_CHART.stem, skipped_reason="The calculation of the lifecycle costs failed.")
+        return COST_CHART.generator(replace(context, costs=None if costs is None else costs()))
+
+    return draw_chart(replace(COST_CHART, generator=render), context_of(ppdt))
 
 
-def context_of(ppdt: PostProcessingDataTransfer, costs: Optional[CostOverview] = None) -> OverviewChartContext:
+def context_of(ppdt: PostProcessingDataTransfer) -> OverviewChartContext:
     """Return what the charts of a run are drawn from.
 
     Args:
         ppdt: The results, parameters and components of the run.
-        costs: The lifecycle costs, or None as long as there are none.
 
     Returns:
         The context, with the result directory and the figure format of the run.
@@ -143,6 +150,5 @@ def context_of(ppdt: PostProcessingDataTransfer, costs: Optional[CostOverview] =
         output_dir=Path(ppdt.simulation_parameters.result_directory) / OVERVIEW_SUBDIR,
         formats=(ppdt.simulation_parameters.figure_format.value.lstrip("."),),
         dpi=DEFAULT_DPI,
-        costs=costs,
         metadata=metadata,
     )

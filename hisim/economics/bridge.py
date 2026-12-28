@@ -756,7 +756,8 @@ def build_evaluation_inputs(
     """
     if isinstance(wrapped_components, EconomicsInput):
         _refuse_live_arguments(
-            all_outputs=all_outputs, postprocessing_results=postprocessing_results, simulation_parameters=simulation_parameters, port_energies=port_energies
+            all_outputs=all_outputs, postprocessing_results=postprocessing_results,
+            simulation_parameters=simulation_parameters, port_energies=port_energies,
         )
         components: Sequence[Any] = wrapped_components.components
         outputs: Sequence[Any] = wrapped_components.outputs

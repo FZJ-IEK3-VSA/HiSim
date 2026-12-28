@@ -30,6 +30,7 @@ from hisim.postprocessing.overview_charts.common import (
     MIN_DAYS_FOR_MONTHLY,
     OverviewChartContext,
     OverviewChartResult,
+    add_legend_beside,
     create_figure,
     get_grid_export_in_kw,
     get_grid_import_in_kw,
@@ -119,7 +120,7 @@ class HeatPumpUse:
             "ElectricalInputPowerSH": hp.elec_sh_in_kw,
             "ElectricalInputPowerHeatingRod": hp.elec_rod_in_kw,
             "ElectricalInputPowerTotalHeatpump": hp.elec_total_in_kw,
-            "ThermalPowerDrawnForCooling": sum_series(results, field_names=("ThermalPowerDrawnForCooling",), power_to_kw=True),
+            "ThermalPowerDrawnForCooling": hp.cooling_in_kw,
         }
         if hp.thermal_dhw_in_kw is not None:
             series["ThermalOutputPowerDHW"] = hp.thermal_dhw_in_kw
@@ -276,11 +277,9 @@ class MonthlyHeat:
                     "Both": MonthlySums.ratio(rooms + hot_water, for_rooms + for_hot_water),
                 },
             )
-        series = {"Rooms": generator.thermal_sh_in_kw, "Hot water": generator.thermal_dhw_in_kw, "total": generator.thermal_total_in_kw}
+        series = {"Rooms": generator.thermal_sh_in_kw, "Hot water": generator.thermal_dhw_in_kw, "Not divided": generator.undivided_in_kw}
         refuse_not_finite(series)
         heat = {name: MonthlySums.in_kwh(power, timestep_in_hours) for name, power in series.items() if power is not None}
-        # What a generator publishes only as a total, without telling what the heat is for.
-        heat["Not divided"] = heat.pop("total") - sum(heat[name] for name in ("Rooms", "Hot water") if name in heat)
         return cls(generator_label=generator.label, heat_in_kwh=heat, performance_factors={})
 
 
@@ -378,10 +377,7 @@ def draw_butterfly_spf(months: List[str], electricity: Optional[MonthlyElectrici
         ax.set_xticks(np.arange(len(months)), months)
         ax.grid(True, axis="y")
         ax.set_axisbelow(True)
-        entries = [source.get_legend_handles_labels() for source in sources]
-        handles, labels = [handle for handles, _ in entries for handle in handles], [label for _, labels in entries for label in labels]
-        if handles:
-            ax.legend(handles, labels, loc="upper left", bbox_to_anchor=(1.05, 1.0), borderaxespad=0.0, fontsize=8.5)
+        add_legend_beside(ax, sources)
     return fig
 
 

@@ -296,7 +296,7 @@ class TestANegativeProductionIsConsumption:
         assert list(filtered["building_consumption"]) == [100.0, 125.0]
 
     @pytest.mark.base
-    def test_unpaired_battery_standby_is_refused_and_battery_charge_never_goes_negative(self) -> None:
+    def test_a_battery_standby_without_or_above_its_charging_power_is_refused(self) -> None:
         """Catches STANDBY_CONSUMPTION without CHARGE_DISCHARGE, or standby exceeding positive charging power."""
         standby_only = ComponentOutput(
             object_name="OrphanBattery",
@@ -340,9 +340,9 @@ class TestANegativeProductionIsConsumption:
             postprocessing_flag=[InandOutputType.STANDBY_CONSUMPTION, ComponentType.BATTERY],
             component_id=ComponentID(name="Battery"),
         )
-        filtered = preparation.filter_results_according_to_postprocessing_flags(
-            all_outputs=[charge, stored, standby],
-            results=pd.DataFrame({0: [10.0], 1: [0.0], 2: [16.0]}),
-            building_objects_in_district=building,
-        )
-        assert list(filtered["battery_charge"]) == [0.0]
+        with pytest.raises(ValueError, match="in step 0 it is 16.0 W of 10.0 W"):
+            preparation.filter_results_according_to_postprocessing_flags(
+                all_outputs=[charge, stored, standby],
+                results=pd.DataFrame({0: [10.0], 1: [0.0], 2: [16.0]}),
+                building_objects_in_district=building,
+            )

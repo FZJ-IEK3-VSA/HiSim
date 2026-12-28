@@ -107,4 +107,4 @@ Finally, the correct temperature of the ``Thermal Energy Storage`` is reiterated
 
    Forth and Fifth Iteration
 
-In case after 10 iterations no convergence has been reached, ``Simulator`` would tell all oscillating components to just stick to the last value. Forcing the components to stick to the last iterated value is the technique called Anti-Oscillation-Switch.
+In case no convergence has been reached after 12 iterations, the ``Simulator`` tells the controllers to stick to their last decision, while the devices go on calculating with it. This technique is called Anti-Oscillation-Switch.

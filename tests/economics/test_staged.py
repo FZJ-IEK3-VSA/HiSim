@@ -32,6 +32,7 @@ from hisim.economics.perspectives import InstallationContext, Perspective, Subsi
 from hisim.economics.staged import IncrementSubjects, Stage, StagedEvaluationError, StagedEvaluator
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_parameters import EchoOrigin, ParameterKeys, PlanYearBounds, StagedParameters
+from hisim.economics.staged_standing_units import StandingUnits
 from hisim.economics.timeline import Actor, CostCategory
 from hisim.loadtypes import ComponentType, Units
 from hisim.write_guard import CalculationDirectories, WriteGuard
@@ -196,7 +197,7 @@ class TestStagingSemantics:
         # pylint: disable=protected-access  # the merge has no public surface of its own
         charged = [evaluator._charged_subjects(stages, index) for index in (0, 1)]
         assert charged[1] == {SyntheticPlan.ENVELOPE_SUBJECT: 1.0}
-        merged = evaluator._staged_inputs(stages, 2, charged, SyntheticPlan.YEAR)
+        merged = evaluator._staged_inputs(stages, 2, charged, SyntheticPlan.YEAR, StandingUnits())
         assert merged.existing_assets is not None
         installed = {asset.asset_class.value: asset.installation_year for asset in merged.existing_assets.assets}
         assert installed["WallExternalInsulation"] == SyntheticPlan.YEAR + 2
@@ -215,7 +216,7 @@ class TestStagingSemantics:
         # pylint: disable=protected-access  # the merge has no public surface of its own
         charged = [evaluator._charged_subjects(stages, 0)]
         assert charged[0] == {SyntheticPlan.BOILER_SUBJECT: 1.0}
-        merged = evaluator._staged_inputs(stages, 1, charged, SyntheticPlan.YEAR)
+        merged = evaluator._staged_inputs(stages, 1, charged, SyntheticPlan.YEAR, StandingUnits())
         assert merged.existing_assets is not None
         boilers = [asset for asset in merged.existing_assets.assets if asset.asset_class is ComponentType.GAS_HEATER]
         assert len(boilers) == 1
@@ -566,7 +567,7 @@ class TestAgeingFromTheStagesOwnYear:
         evaluator = StagedEvaluator(database)
         # pylint: disable=protected-access  # the merge has no public surface of its own
         charged = [evaluator._charged_subjects(stages, 0)]
-        merged = evaluator._staged_inputs(stages, 1, charged, SyntheticPlan.YEAR)
+        merged = evaluator._staged_inputs(stages, 1, charged, SyntheticPlan.YEAR, StandingUnits())
         assert merged.existing_assets is not None
         classes = {asset.asset_class for asset in merged.existing_assets.assets}
         assert ComponentType.HEAT_PUMP not in classes
@@ -1247,15 +1248,14 @@ class TestStatedPricesAgainstTheCarbonPath:
 
 
 class TestThePlanStartYear:
-    """The weather year and the plan's calendar are different things (renovisorissues #57).
+    """The year the stages were simulated in and the plan's calendar are different things.
 
-    The stages' ``simulation_year`` is the year of the weather they were simulated with. A plan
-    that states when it starts is dated and — when nothing states a price basis year — priced
-    from that year, never from its weather.
+    A plan that states when it starts is dated and — when nothing states a price basis year — priced
+    from that year, never from the ``simulation_year`` of its stages.
     """
 
-    #: A weather year no price data covers, so a basis year re-derived from it would show.
-    WEATHER_YEAR = SyntheticPlan.YEAR + 6
+    #: A simulation year no price data covers, so a basis year re-derived from it would show.
+    SIMULATION_YEAR = SyntheticPlan.YEAR + 6
 
     @pytest.fixture(name="warnings", autouse=True)
     def fixture_warnings(self, monkeypatch) -> List[str]:
@@ -1266,9 +1266,9 @@ class TestThePlanStartYear:
 
     @classmethod
     def _stages(cls) -> List[Stage]:
-        """The baseline and a heat pump in year 3, simulated with the weather of another year."""
+        """The baseline and a heat pump in year 3, simulated in another year."""
         return [
-            replace(stage, inputs=replace(stage.inputs, simulation_year=cls.WEATHER_YEAR))
+            replace(stage, inputs=replace(stage.inputs, simulation_year=cls.SIMULATION_YEAR))
             for stage in (baseline_stage(), heat_pump_stage(3))
         ]
 
@@ -1281,7 +1281,7 @@ class TestThePlanStartYear:
         assert result.plan_start_year == SyntheticPlan.YEAR
         for evaluated in (result.reference, result.plan, *result.per_stage):
             assert evaluated.parameters.price_basis_year == SyntheticPlan.YEAR
-            assert evaluated.simulation_year == self.WEATHER_YEAR
+            assert evaluated.simulation_year == self.SIMULATION_YEAR
 
     def test_a_stated_basis_year_wins_over_the_plan_start_year(self, database, parameters):
         """The start year dates the plan; it does not overrule a basis year the caller named."""
@@ -1410,16 +1410,16 @@ class TestOnePlanYearZero:
 
     Owner decision 2026-09-26: one anchor ages the house's own equipment, dates what a stage buys
     (``year 0 + from_year``) and is the year ``calendar_year`` counts from whenever the plan states
-    a start year. The stages' ``simulation_year`` is the year of their weather and dates nothing;
+    a start year. The stages' ``simulation_year`` dates nothing;
     before this, a stage's purchase was dated from it and a later stage aged it
-    ``price basis year - weather year`` years too old.
+    ``price basis year - simulation year`` years too old.
 
-    Every case below is simulated with the weather of 2019 and priced at 2026, the RenoVisor
+    Every case below is simulated in the calendar year 2019 and priced at 2026, the RenoVisor
     mockup's seven-year gap, over a 20-year horizon so a replacement ``from_year + L`` falls inside
     it. The service life of every synthetic subject is ``L = 10``.
     """
 
-    WEATHER_YEAR = 2019
+    SIMULATION_YEAR = 2019
     BASIS_YEAR = 2026
     HORIZON = 20
 
@@ -1436,9 +1436,9 @@ class TestOnePlanYearZero:
         return gapped
 
     @classmethod
-    def _weathered(cls, stage: Stage, register: Optional[ExistingAssetRegister] = None) -> Stage:
-        """The stage simulated with 2019's weather, optionally over another register."""
-        inputs = replace(stage.inputs, simulation_year=cls.WEATHER_YEAR)
+    def _simulated_in_2019(cls, stage: Stage, register: Optional[ExistingAssetRegister] = None) -> Stage:
+        """The stage simulated in the calendar year 2019, optionally over another register."""
+        inputs = replace(stage.inputs, simulation_year=cls.SIMULATION_YEAR)
         if register is not None:
             inputs = replace(inputs, existing_assets=register)
         return replace(stage, inputs=inputs)
@@ -1451,7 +1451,7 @@ class TestOnePlanYearZero:
         a stage evaluated with the ageing register, which is the path hisim-dutz is about.
         """
         later = replace(heat_pump_stage(5), label="stage 3", job_id="job-later")
-        return [cls._weathered(stage) for stage in (baseline_stage(), heat_pump_stage(3), later)]
+        return [cls._simulated_in_2019(stage) for stage in (baseline_stage(), heat_pump_stage(3), later)]
 
     @staticmethod
     def _years(result, subject: str, category: CostCategory) -> List[int]:
@@ -1468,7 +1468,7 @@ class TestOnePlanYearZero:
         return ExistingAssetRegister(assets=[replace(boiler, installation_year=self.KEPT_BOILER_YEAR)])
 
     def test_a_stage_purchase_is_dated_from_the_plan_start_year(self, database, gap_parameters):
-        """Weather 2019, basis 2026, start 2026: the heat pump bought in year 3 is installed in 2029.
+        """Simulation year 2019, basis 2026, start 2026: the heat pump bought in year 3 is installed in 2029.
 
         f = 3, L = 10, T = 20.
 
@@ -1478,7 +1478,7 @@ class TestOnePlanYearZero:
             its calendar year                 = 2026 + 13    = 2039
 
         Before, the third stage aged the 2022 unit at 2026, age 4, and replaced it in year
-        L - 4 = 6 = f + L - 7: seven years early, the weather-to-basis gap.
+        L - 4 = 6 = f + L - 7: seven years early, the simulation-to-basis gap.
         """
         result = StagedEvaluator(database).evaluate(
             self._three_stages(), gap_parameters, brownfield_perspective(), plan_start_year=self.BASIS_YEAR
@@ -1494,11 +1494,11 @@ class TestOnePlanYearZero:
         assert document["plan"]["annual"][due]["calendar_year"] == 2039
 
     def test_without_a_start_year_a_stage_purchase_is_dated_from_the_basis_year(self, database, gap_parameters):
-        """No start year: plan year 0 is the price basis year 2026, never the weather year 2019.
+        """No start year: plan year 0 is the price basis year 2026, never the simulation year 2019.
 
         The same plan and the same arithmetic as above, anchored on the basis year: installed
         2026 + 3 = 2029, replaced in year 13. The result states no start year, so the document
-        dates no year (``calendar_year`` null). This pins the change from the weather year.
+        dates no year (``calendar_year`` null). This pins the change from the simulation year.
         """
         result = StagedEvaluator(database).evaluate(self._three_stages(), gap_parameters, brownfield_perspective())
         assert result.plan_start_year is None
@@ -1516,7 +1516,7 @@ class TestOnePlanYearZero:
         Three years earlier in plan years, the same calendar year, which the document publishes
         as the row's ``calendar_year``: the price basis year (2026 in both) no longer ages it.
         """
-        baseline = self._weathered(baseline_stage(), self._kept_boiler_register())
+        baseline = self._simulated_in_2019(baseline_stage(), self._kept_boiler_register())
         result = StagedEvaluator(database).evaluate(
             [baseline], gap_parameters, brownfield_perspective(), plan_start_year=start
         )
@@ -1532,7 +1532,7 @@ class TestOnePlanYearZero:
 
         which is the replacement year a plain evaluation books too.
         """
-        baseline = self._weathered(baseline_stage(), self._kept_boiler_register())
+        baseline = self._simulated_in_2019(baseline_stage(), self._kept_boiler_register())
         staged = StagedEvaluator(database).evaluate([baseline], gap_parameters, brownfield_perspective())
         plain = EconomicEvaluator(database, gap_parameters).evaluate(baseline.inputs, brownfield_perspective())
         assert self._years(staged, SyntheticPlan.BOILER_SUBJECT, CostCategory.REPLACEMENT)[0] == 4
@@ -1569,7 +1569,7 @@ class TestOnePlanYearZero:
             SyntheticPlan.RENOVATED_ELECTRICITY_IN_KWH,
         )
         third = Stage(inputs=replacing, from_year=8, label="stage 3", job_id="job-again")
-        stages = [self._weathered(stage) for stage in (baseline_stage(), heat_pump_stage(3), third)]
+        stages = [self._simulated_in_2019(stage) for stage in (baseline_stage(), heat_pump_stage(3), third)]
         parameters = replace(gap_parameters, anyway_threshold_years=5.0)
         result = StagedEvaluator(database).evaluate(stages, parameters, brownfield_perspective())
         replacing_stage = result.per_stage[2]
@@ -1582,10 +1582,8 @@ class TestOnePlanYearZero:
         staged = StagedEvaluator(database)
         # pylint: disable=protected-access
         charged = [staged._charged_subjects(tuple(stages), index) for index in range(2)]
-        inputs = staged._staged_inputs(tuple(stages), 2, charged, self.BASIS_YEAR)
-        booked = EconomicEvaluator(database, parameters, plan_year_zero=self.BASIS_YEAR).evaluate(
-            inputs, brownfield_perspective()
-        )
+        inputs = staged._staged_inputs(tuple(stages), 2, charged, self.BASIS_YEAR, StandingUnits())
+        booked = EconomicEvaluator(database, parameters, plan_year_zero=self.BASIS_YEAR).evaluate(inputs, brownfield_perspective())
         assert [
             entry.year
             for entry in booked.timeline.entries
@@ -1593,7 +1591,7 @@ class TestOnePlanYearZero:
         ] == [5]
 
     def test_a_plan_stating_no_year_zero_is_refused(self, database, gap_parameters):
-        """Neither a price basis year nor a start year: year 0 would be the weather year, refused."""
+        """Neither a price basis year nor a start year: year 0 would be the simulation year, refused."""
         with pytest.raises(StagedEvaluationError) as refusal:
             StagedEvaluator(database).evaluate(
                 self._three_stages(), replace(gap_parameters, price_basis_year=None), brownfield_perspective()
@@ -1601,7 +1599,7 @@ class TestOnePlanYearZero:
         assert _problem_codes(refusal.value) == ["parameters.price_basis_year.missing"]
 
     def test_the_anchor_itself(self):
-        """``plan_start_year`` when stated, else the price basis year; never a weather year."""
+        """``plan_start_year`` when stated, else the price basis year; never a simulation year."""
         assert StagedEvaluator.plan_year_zero(2029, 2026) == 2029
         assert StagedEvaluator.plan_year_zero(None, 2026) == 2026
 

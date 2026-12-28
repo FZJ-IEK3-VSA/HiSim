@@ -78,7 +78,6 @@ State record: `BatteryState`
 | Field | Type |
 | --- | --- |
 | `state_of_charge` | `float` |
-| `recharging_is_blocked` | `bool` |
 
 What the component keeps beside this record is not listed.
 

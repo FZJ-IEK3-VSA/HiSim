@@ -31,6 +31,7 @@ directly on the bridge's own functions with an empty fleet, which is enough: non
 on what was simulated.
 """
 
+import dataclasses
 import datetime
 import json
 import os
@@ -45,12 +46,15 @@ from hisim import loadtypes, utils
 from hisim.components import building, electricity_meter, generic_pv_system, idealized_electric_heater, lpg_household, weather
 from hisim.config import SizingContext
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.economics_input import EconomicsInput
 from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.run_record import RunParameters
 from hisim.contracts.setup_kind import SetupKind
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import bridge, serialization
 from hisim.economics.bridge import EconomicContext, SubjectCostOverride
+from hisim.economics.calculators.annualization import check_simulated_period_fraction
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -363,13 +367,26 @@ class TestExtrapolationOfAPartialYear:
 
         assert "extrapolat" not in capsys.readouterr().out
 
-    def test_a_run_longer_than_a_year_is_refused_and_a_leap_year_is_not(self, tmp_path: Path) -> None:
-        """Catches the energy of two years booked as that of one."""
-        with pytest.raises(CostDataError, match="The run simulates 730 days"):
-            bridge.build_evaluation_inputs([], [], pd.DataFrame(), _Parameters(str(tmp_path), days=730.0), port_energies=PortEnergies())
+    @pytest.mark.parametrize("days", [730.0, 367.0, 366.5])
+    def test_a_run_longer_than_a_year_is_refused(self, tmp_path: Path, days: float) -> None:
+        """Catches the energy of more than a year booked as that of one, from live parameters and from a frozen input."""
+        parameters = _Parameters(str(tmp_path), days=days)
+        frozen_parameters = dataclasses.replace(
+            RunParameters.from_simulation_parameters(SimulationParameters.one_day_only(year=2024, seconds_per_timestep=3600)),
+            start_date=parameters.start_date, end_date=parameters.end_date,
+        )
+        frozen = EconomicsInput(results=pd.DataFrame(), outputs=(), components=(), run_parameters=frozen_parameters, port_energies=PortEnergies())
 
-        leap_year = bridge.build_evaluation_inputs([], [], pd.DataFrame(), _Parameters(str(tmp_path), days=366.0), port_energies=PortEnergies())
-        assert leap_year.simulated_period_fraction == 1.0
+        with pytest.raises(CostDataError, match=f"The run simulates {days:g} days"):
+            bridge.build_evaluation_inputs([], [], pd.DataFrame(), parameters, port_energies=PortEnergies())
+        with pytest.raises(CostDataError, match=f"The run simulates {days:g} days"):
+            bridge.build_evaluation_inputs(frozen)
+
+    def test_a_fraction_above_one_is_refused(self) -> None:
+        """Catches a hand-written inputs file that states two simulated years, whose energy would be halved without a word."""
+        with pytest.raises(ValueError, match="at most 1"):
+            check_simulated_period_fraction(2.0)
+        check_simulated_period_fraction(1.0)
 
     def test_the_panel_carries_the_same_statement(self):
         """Catches the extrapolation living only in a log the reader of the report never sees.

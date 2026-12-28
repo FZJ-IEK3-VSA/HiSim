@@ -271,7 +271,33 @@ class BuildingModelParameters:
         lines.append(
             f"Sky Radiation Loss of Walls, Roof, Windows and Door (Phi_sky, ISO 13790 11.3) [W]: {self.sky_radiation_loss_in_watt:.2f}"
         )
+        lines.append(
+            f"  Of which Taken out of the Heated Zone (Output SkyRadiationLossInWatt) [W]: {self.sky_radiation_loss_of_heated_zone_in_watt:.2f}"
+        )
         return lines
+
+    @property
+    def share_of_gains_lost_through_windows(self) -> float:
+        """The share s = H_tr,w / (h_ms · A_t) of the sun and of half the internal gains that reaches no node, dimensionless.
+
+        ISO 13790's gain split (C.2, C.3) leaves it out: the gains on the window surfaces, which leave through the
+        windows. For example, 38 W/K of windows and door and 545 m² of internal surface give 38 / (9.1 · 545) = 0.8 %.
+        The model parameters refuse a building in which it and the thermal mass's share exceed 1, so it lies in [0, 1].
+        """
+        return (self.heat_conductance_window_in_watt_per_kelvin + self.heat_conductance_door_in_watt_per_kelvin) / (
+            self.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+            * self.total_internal_surface_area_in_m2
+        )
+
+    @property
+    def sky_radiation_loss_of_heated_zone_in_watt(self) -> float:
+        """The part (1 - s) Φ_sky of the envelope's radiation to the sky whose heat comes out of the heated zone, in W.
+
+        ISO 13790 subtracts Φ_sky (``sky_radiation_loss_in_watt``) from the solar gains, and the gain split hands the
+        share s of the difference to no node, so the zone never supplies s · Φ_sky. For example, 192.3 W and s = 0.76 %
+        give 190.8 W.
+        """
+        return (1.0 - self.share_of_gains_lost_through_windows) * self.sky_radiation_loss_in_watt
 
     @property
     def tabula_report_lines(self) -> List[str]:
@@ -439,17 +465,13 @@ class BuildingModelParameters:
         )
         self.refuse_gains_that_leave_nothing_for_the_internal_surface(
             mass_share_of_the_internal_surface=self.effective_mass_area_in_m2 / self.total_internal_surface_area_in_m2,
-            share_lost_through_windows=(
-                (self.heat_conductance_window_in_watt_per_kelvin + self.heat_conductance_door_in_watt_per_kelvin)
-                / (
-                    self.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
-                    * self.total_internal_surface_area_in_m2
-                )
-            ),
+            share_lost_through_windows=self.share_of_gains_lost_through_windows,
             source=description.source,
         )
         radiation = self._envelope_radiation_parameters
         self.refuse_an_inward_share_above_one(description, radiation)
+        #: Φ_sky, all the heat the envelope radiates to the sky, in W; what the zone loses of it is
+        #: :attr:`sky_radiation_loss_of_heated_zone_in_watt`.
         self.sky_radiation_loss_in_watt = building_sky_radiation_loss_in_watt(
             description.sky_facing_surfaces, description.solar_windows, description.window, description.door, radiation
         )

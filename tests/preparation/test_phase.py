@@ -1,6 +1,7 @@
 """Tests for the preparation phase (hisim/preparation/phase.py): batches, duplicates, upstream results, failures."""
 
 import dataclasses
+import pathlib
 from typing import Any, List, Sequence
 
 import pytest
@@ -9,7 +10,7 @@ from hisim.preparation.phase import PreparationError, PreparationPhase
 from hisim.preparation.plan import PlannedStep
 from hisim.preparation.step import FailedRequest, PreparedKind
 from hisim.preparation.store import PreparedSeriesStore
-from tests.preparation.doubles import Configuration, NumberRequest, Producer, Steps, configuration, numbers_of
+from tests.preparation.doubles import Configuration, NumberRequest, Producer, Steps, configuration, numbers_of, parameters_with_cache
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -66,9 +67,8 @@ def test_every_failed_request_of_a_kind_is_listed_in_one_error_and_nothing_is_as
 def test_produce_files_the_answers_and_lists_the_failures_and_a_raising_producer_fails_every_request() -> None:
     """Catches a producer's exception escaping without naming the configurations, or answers filed under the wrong key."""
     store = PreparedSeriesStore()
-    failures = PreparationPhase.produce(
-        PreparedKind.LPG_HOUSEHOLD_RESULT, Producer(failing=(2,)), {"k1": ("First", NumberRequest(1)), "k2": ("Second", NumberRequest(2))}, None, store
-    )
+    requests = {"k1": ("First", NumberRequest(1)), "k2": ("Second", NumberRequest(2))}
+    failures = PreparationPhase.produce(Steps.numbers(Producer(failing=(2,))), requests, None, store)
     assert failures == [("Second", FailedRequest("2 failed"))]
     assert store.holds("k1") and not store.holds("k2")
 
@@ -76,15 +76,32 @@ def test_produce_files_the_answers_and_lists_the_failures_and_a_raising_producer
         raise RuntimeError("no generator")
 
     with pytest.raises(PreparationError, match="First: RuntimeError: no generator; Second: RuntimeError: no generator") as raised:
-        PreparationPhase.produce(PreparedKind.LPG_HOUSEHOLD_RESULT, unreachable, {"k1": ("First", NumberRequest(1)), "k2": ("Second", NumberRequest(2))}, None, store)
+        PreparationPhase.produce(dataclasses.replace(Steps.numbers(Producer()), produce_missing=unreachable), requests, None, store)
     assert isinstance(raised.value.__cause__, RuntimeError)
 
     def short(requests: Sequence[NumberRequest], simulation_parameters: Any) -> List[Any]:
         del requests, simulation_parameters
         return []
 
-    with pytest.raises(ValueError, match="answered 0 of 1 requests"):
-        PreparationPhase.produce(PreparedKind.LPG_HOUSEHOLD_RESULT, short, {"k1": ("First", NumberRequest(1))}, None, store)
+    with pytest.raises(PreparationError, match=r"First: ValueError: The producer of LPG_HOUSEHOLD_RESULT gave fewer answers than the 2 request\(s\) it got"):
+        PreparationPhase.produce(dataclasses.replace(Steps.numbers(Producer()), produce_missing=short), requests, None, store)
+
+
+@pytest.mark.base
+def test_two_steps_that_share_a_producer_each_keep_their_own_declaration(tmp_path: pathlib.Path) -> None:
+    """Catches the requests of one configuration class answered with the step of another, here filed on disk by a step that keeps nothing there."""
+    producer = Producer()
+    in_memory = Steps.numbers(producer)
+    on_disk = Steps.numbers_on_disk(producer)
+    configurations = [
+        configuration(Configuration.with_steps(on_disk), "OnDisk", 1),
+        configuration(Configuration.with_steps(in_memory), "InMemory", 2),
+    ]
+    store = PreparedSeriesStore()
+    PreparationPhase.run(configurations, parameters_with_cache(tmp_path), store)
+
+    assert store.results_for("OnDisk", in_memory.kind) == (10,) and store.results_for("InMemory", in_memory.kind) == (20,)
+    assert [path.read_text(encoding="utf-8") for path in tmp_path.glob("*.cache")] == ["10"]
 
 
 @pytest.mark.base

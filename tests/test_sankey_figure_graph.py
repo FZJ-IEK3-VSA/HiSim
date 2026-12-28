@@ -219,7 +219,7 @@ def test_build_gives_roles_chain_and_trees(house: DrawnGraph) -> None:
         ([("g", 5.0, "natural_gas", FlowKind.BOUNDARY, "supply")], "meter", Role.FUEL_METER),
         ([("v", -5.0, "vehicle_electricity", FlowKind.LINK, "Car")], "component", Role.VEHICLE_STORAGE),
         ([("v", 5.0, "vehicle_electricity", FlowKind.LINK, "CB")], "component", Role.VEHICLE),
-        ([("d", 5.0, "vehicle_diesel", FlowKind.BOUNDARY, "diesel supply"), ("o", -5.0, "driving", FlowKind.BOUNDARY, "driving")], "component", Role.VEHICLE),
+        ([("d", 5.0, "vehicle_diesel", FlowKind.BOUNDARY, "diesel supply")], "component", Role.VEHICLE),
         ([("c", 5.0, "cooling", FlowKind.LINK, "B"), ("a", -6.0, "ambient_heat", FlowKind.BOUNDARY, "sink")], "component", Role.COOLER),
         ([("t", -5.0, "domestic_hot_water_heat", FlowKind.BOUNDARY, "taps")], "component", Role.HOT_WATER_TANK),
         ([("i", 5.0, "space_heating_heat", FlowKind.LINK, "A"), ("o", -5.0, "space_heating_heat", FlowKind.LINK, "B")], "undeclared", Role.DISTRIBUTION),
@@ -545,6 +545,14 @@ def test_a_source_class_wins_over_the_plain_source_port_and_an_own_port_wins_ove
     assert style.flow_name(battery, "Building", "Battery") == "Battery heat to the rooms"
     own = replace(battery, label="Building.HeatReceivedInWatt")
     assert style.flow_name(own, "Building", "Battery") == "Heat to the rooms"
+
+
+@pytest.mark.base
+def test_the_shipped_table_names_the_heat_of_an_air_conditioner_at_the_building() -> None:
+    """Catches the heat of the unit losing its name when the building grows its input for it from a tag."""
+    label = "Building.HeatDeliveredInWattFromcooling-AirConditioner"
+    heat = Flow(f"B|{label}", "B", label, 2.0, "space_heating_heat", FlowKind.LINK, "cooling-AirConditioner", source_label="cooling-AirConditioner.HeatDeliveredInWatt")
+    assert SankeyStyle.load().flow_name(heat, "Building", "AirConditioner") == "Heat from\nthe air conditioner"
 
 
 @pytest.mark.base

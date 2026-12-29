@@ -143,17 +143,12 @@ def test_a_step_with_mixing_caps_the_supply_publishes_the_drawn_flow_and_closes_
     return_temperature_in_celsius = outputs[HeatDistribution.WaterTemperatureOutput]
     drawn_in_kg_per_second = outputs[HeatDistribution.WaterMassFlowHDS]
     delivered_in_watt = outputs[HeatDistribution.ThermalPowerDelivered]
-    expected_delivered = HeatDistribution.exchange_with_the_building(
-        emitter_law=rig.hds.emitter_law,
-        supply_temperature_in_celsius=cap_in_celsius,
-        room_temperature_in_celsius=20.0,
-        mass_flow_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
-        is_heating=True,
-    ).thermal_power_delivered_in_watt
-
+    # Hand-derived EN 442-2 value for floor heating rated Q_n = 7900.2 W at 35/28 °C in 20 °C (n = 1.1, K = 557.5048 W/K^1.1):
+    # at 40 °C supply, 20 °C room and 0.27 kg/s, Q = K * ΔT_lm**1.1 = m c (40 - T_ret) gives T_ret = 30.4782 °C and 10746.35 W.
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 50.0
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == cap_in_celsius
-    assert delivered_in_watt == pytest.approx(expected_delivered)
+    assert delivered_in_watt == pytest.approx(10746.3527, rel=1e-6)
+    assert return_temperature_in_celsius == pytest.approx(30.478156, rel=1e-6)
     assert drawn_in_kg_per_second < HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert drawn_in_kg_per_second == pytest.approx(
         HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - return_temperature_in_celsius) / (50.0 - return_temperature_in_celsius)
@@ -188,18 +183,12 @@ def test_a_step_below_the_limit_is_bit_identical_to_the_unmixed_law() -> None:
     """Catches a cap, a mixing division or a changed exchange applied when the inlet needs no mixing."""
     rig = HdsRig(True)
     step = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
-    expected = HeatDistribution.exchange_with_the_building(
-        emitter_law=rig.hds.emitter_law,
-        supply_temperature_in_celsius=35.0,
-        room_temperature_in_celsius=20.0,
-        mass_flow_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
-        is_heating=True,
-    )
+    # 35 °C supply into a 20 °C room at 0.27 kg/s is the rig's exact 35/28 °C design point: 28 °C return, 7900.2 W delivered.
     outputs = step.outputs
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == 35.0
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 35.0
-    assert outputs[HeatDistribution.WaterTemperatureOutput] == expected.return_temperature_in_celsius
-    assert outputs[HeatDistribution.ThermalPowerDelivered] == expected.thermal_power_delivered_in_watt
+    assert outputs[HeatDistribution.WaterTemperatureOutput] == pytest.approx(28.0, rel=1e-9)
+    assert outputs[HeatDistribution.ThermalPowerDelivered] == pytest.approx(HdsRig.EMITTER_DESIGN_LOAD_IN_WATT, rel=1e-9)
     assert outputs[HeatDistribution.WaterMassFlowHDS] == HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert outputs[HeatDistribution.ActualPartLoadRatio] == 1.0
 

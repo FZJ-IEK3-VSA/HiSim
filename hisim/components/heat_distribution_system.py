@@ -199,11 +199,13 @@ class HeatDistributionConfig(ConfigBase):
     #: Whether the circuit may cool, copied from the heat distribution controller's ``cooling_enabled``. Sizable: left
     #: ``AUTO`` it is the controller's own choice. The system refuses a cooling command (``State`` -1) when it is false.
     cooling_enabled: Sizable[bool] = sized_field(rule=Size.HEAT_DISTRIBUTION_COOLING_ENABLED)
-    #: Whether the system pumps its distribution loop: True, the default, for a system that pumps its design flow,
-    #: behind a buffer or a generator without a pump; False for one that passes on the flow its heat generator pumps.
+    #: Whether the system pumps its distribution loop (D16 of ``roadmap/fluid_loops_spec.md``, owner 2026-10-27): True,
+    #: the default, for a system that pumps its design flow, behind a buffer or a generator without a pump; False for
+    #: one that passes on the flow its heat generator pumps.
     pumps_the_distribution_loop: bool = True
-    #: Whether a buffer tank stands in front of the circuit: True, the default, leaves out the water in the circuit's
-    #: pipes, since the buffer is the store; False, for a circuit fed by its generator directly, calculates it.
+    #: Whether a buffer tank stands in front of the circuit: True, the default, keeps the removed ``PARALLEL`` default
+    #: until every house models its pipe water and leaves out the water in the circuit's pipes, since the buffer is the
+    #: store; False, for a circuit fed by its generator directly, calculates it (bead ``hisim-pnw7``).
     is_behind_buffer: bool = True
 
     @preset
@@ -492,7 +494,7 @@ class HeatDistribution(cp.PhysicsComponent):
         self.valve_opening_channel: cp.ComponentInput = self.add_input(self.component_name, self.ValveOpening, lt.LoadTypes.ANY, lt.Units.FRACTION, True)
 
         # The connection to the heat generator or buffer, the supply's temperature and flow. Both are declared optional,
-        # and the system refuses a missing or half connection itself (refuse_a_missing_or_half_generator_connection).
+        # and the system refuses a missing or half connection itself (i_prepare_simulation).
         self.water_temperature_input_channel: cp.ComponentInput = self.add_input(
             self.component_name,
             self.WaterTemperatureInput,
@@ -624,9 +626,9 @@ class HeatDistribution(cp.PhysicsComponent):
             output_description=(
                 "The mass flow drawn from the buffer or generator, in kg/s. Where the circuit has its own pump: its "
                 "design flow while the inlet is at or below the emitters' maximal supply, less while it mixes a "
-                "hotter inlet with its own return (times the part-load ratio behind a buffer), 0 while the valve "
-                "stops the pump. Where it has none: the flow its heat generator pumps, read at WaterMassFlowInput "
-                "and passed on."
+                "hotter inlet with its own return (times the controller's part-load ratio, which is 1 unless the "
+                "controller reads a buffer), 0 while the valve stops the pump. Where it has none: the flow its heat "
+                "generator pumps, read at WaterMassFlowInput and passed on."
             ),
             fluid_loop=self.distribution_loop.flow_out,
         )
@@ -707,29 +709,34 @@ class HeatDistribution(cp.PhysicsComponent):
         return connections
 
     def i_prepare_simulation(self) -> None:
-        """Refuse a circuit without a heat generator or buffer, or with one connected by half, before the first step."""
-        self.refuse_a_missing_or_half_generator_connection()
-
-    def refuse_a_missing_or_half_generator_connection(self) -> None:
-        """Refuse a circuit whose supply is not connected with both its temperature and its flow.
+        """Refuse a circuit whose supply is not connected with both its temperature and its flow to one source.
 
         An input that is not connected reads 0: a circuit without a supply temperature would run on water of 0 °C, and
         one without the flow could not close its water loop. For example, a boiler's supply temperature connected to
-        ``WaterTemperatureInput`` with ``WaterMassFlowInput`` left open is refused.
+        ``WaterTemperatureInput`` with ``WaterMassFlowInput`` left open is refused, and so are supply temperature and
+        flow wired to two different components.
+
+        Called before the simulator resolves ``source_output`` (``Simulator.prepare_calculation`` precedes
+        ``connect_all_components``), so this check reads the declared source name (``src_object_name``); the fluid-loop
+        build rules (``FL-02`` to ``FL-06``) check the resolved outputs afterwards.
 
         Raises:
-            NoHeatGeneratorConnectedError: If one or both of the two inputs are not connected, naming them.
+            NoHeatGeneratorConnectedError: If one or both of the two inputs are not connected, or if they name
+                different source components.
         """
         connection = (self.water_temperature_input_channel, self.water_mass_flow_rate_hp_in_kg_per_second_channel)
         open_inputs = [channel.field_name for channel in connection if channel.src_object_name is None]
-        if not open_inputs:
-            return
-        found = "is connected to no heat generator" if len(open_inputs) == len(connection) else "is connected to its heat generator by half"
-        raise NoHeatGeneratorConnectedError(
-            f"The heat distribution system '{self.component_name}' {found}: {' and '.join(open_inputs)} not connected. Connect "
-            f"{self.WaterTemperatureInput} and {self.WaterMassFlowInput} to the supply temperature and the mass flow of the same "
-            "buffer or heat generator."
-        )
+        if open_inputs:
+            found = "is connected to no heat generator" if len(open_inputs) == len(connection) else "is connected to its heat generator by half"
+            raise NoHeatGeneratorConnectedError(
+                f"The heat distribution system '{self.component_name}' {found}: {' and '.join(open_inputs)} not connected. Connect "
+                f"{self.WaterTemperatureInput} and {self.WaterMassFlowInput} to the supply temperature and the mass flow of the same buffer or heat generator."
+            )
+        if connection[0].src_object_name != connection[1].src_object_name:
+            raise NoHeatGeneratorConnectedError(
+                f"The heat distribution system '{self.component_name}' reads its supply from two different sources: {self.WaterTemperatureInput} "
+                f"from '{connection[0].src_object_name}' and {self.WaterMassFlowInput} from '{connection[1].src_object_name}'; connect both to the same source."
+            )
 
     def i_save_state(self) -> None:
         """Save the current state."""
@@ -777,10 +784,9 @@ class HeatDistribution(cp.PhysicsComponent):
                 "distribution system has no pump of its own, so it cannot mix its return into a hot supply, and in "
                 f"timestep {timestep} its emitters would see {self.state.water_input_temperature_in_celsius:.2f} °C, "
                 f"above their maximal supply of {self.maximal_emitter_supply_temperature_in_celsius:.2f} °C (design "
-                f"supply plus {self.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN:.1f} K). Give the circuit its own pump: put a "
-                "buffer in front of it or let it pump its design flow "
-                "(pumps_the_distribution_loop: true); or keep the generator's supply at or below the emitters' maximal "
-                "supply."
+                f"supply plus {self.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN:.1f} K). Give the circuit its own pump "
+                "(pumps_the_distribution_loop: true, optionally behind a buffer); or keep the generator's supply at or "
+                "below the emitters' maximal supply."
             )
 
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
@@ -799,14 +805,15 @@ class HeatDistribution(cp.PhysicsComponent):
         effective supply less what the building takes, and both ends book ``m_drawn c (T_in - T_ret)`` from the same
         values. Without a buffer the drawn flow runs through the pipe water
         (:meth:`hisim.components.pipe_water_node.PipeWaterNode.advance`): the circuit returns the water's step mean and
-        publishes what the water stores, both this step's as well, and it always runs whole steps. Only a circuit with
-        its own pump mixes; one without passes its generator's flow on at the inlet temperature
+        publishes what the water stores, both this step's as well. Only a circuit with
+        its own pump mixes; one without passes its generator's flow on at the inlet temperature for whole steps
         (:meth:`refuse_an_unmixable_hot_inlet`). The heat follows
         the emitters' law at the flow the valve lets through, its effective supply and the room's start-of-step
         temperature (:meth:`exchange_with_the_building`), so the return stays between the effective supply and the
         room. A supply on the wrong side of the room, for example 16 °C while heating a room at 20 °C, returns
-        unchanged and delivers no heat. Behind a buffer the
-        circuit runs the requested ratio, the fraction of the step its controller commands (``RequestedPartLoadRatio``):
+        unchanged and delivers no heat. A circuit with its own pump
+        runs the requested ratio, the fraction of the step its controller commands (``RequestedPartLoadRatio``, which
+        the controller sets to 1 unless it reads a buffer, so recorded bufferless houses run whole steps):
         it publishes that fraction of the drawn flow and of its heat, and reports the actual ratio, the fraction it ran
         (``ActualPartLoadRatio``). While the buffer is held at its floor and the circuit's power still changes between
         passes, mostly because the valve moves, it runs the fraction that draws the power the controller allows instead
@@ -909,8 +916,9 @@ class HeatDistribution(cp.PhysicsComponent):
 
         actual_ratio = 1.0 if mass_flow_drawn_in_kg_per_second > 0 else 0.0
         if self.pump is not None and mass_flow_drawn_in_kg_per_second > 0:
-            # the requested ratio, 1 unless the controller reads a buffer; or with the buffer at its floor and a changed power the
-            # one that draws what the controller allows; until the outputs are set below they hold the previous pass
+            # only a circuit with its own pump runs a fraction of the step (one without passes its generator's flow on
+            # whole); the controller requests 1 unless it reads a buffer, or with the buffer at its floor and a changed
+            # power the fraction that draws what the controller allows; until the outputs are set below they hold the previous pass
             actual_ratio = self.part_load_command.requested_ratio_for_draw(
                 stsv=stsv, force_convergence=force_convergence,
                 whole_step_power_in_watt=thermal_power_delivered_in_watt,

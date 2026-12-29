@@ -381,7 +381,65 @@ class AllInputsRig:
 
 
 class CollectorRig:
-    """A flat-plate collector on a hot-water tank at noon, one step on fake inputs."""
+    """A flat-plate collector on a hot-water tank at noon, on fake inputs."""
+
+    @staticmethod
+    def build(
+        seconds_per_timestep: int,
+        *,
+        name: str = "SolarThermalSystem",
+        initial_collector_temperature_in_celsius: Optional[float] = 65.0,
+    ) -> Any:
+        """Return the preset's collector for one apartment, not yet wired.
+
+        Args:
+            seconds_per_timestep: The step length, s.
+            name: The component's name.
+            initial_collector_temperature_in_celsius: Saved start-of-step collector temperature, °C; ``None`` starts at
+                the outside air temperature.
+
+        Returns:
+            The collector.
+        """
+        config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate(name).resolve(
+            SizingContext(number_of_apartments=1)
+        )
+        collector = solar_thermal_system.SolarThermalSystem(
+            config=config, my_simulation_parameters=Parameters.one_day(seconds_per_timestep)
+        )
+        collector.previous_state = solar_thermal_system.SolarThermalSystemState(
+            collector_temperature_in_celsius=initial_collector_temperature_in_celsius
+        )
+        return collector
+
+    @staticmethod
+    def sunny_inputs(
+        *, control_signal: float, requested_ratio: float, inlet_at_start_of_step_c: float = 45.0
+    ) -> Dict[str, float]:
+        """Return the inputs of a noon step at a 45 °C tank mean, 800 W/m² global and 100 W/m² diffuse irradiance.
+
+        The sun stands 30° from the zenith due south (no weather file, no cache); the air is at 20 °C.
+
+        Args:
+            control_signal: The controller's pump signal, 1 for running.
+            requested_ratio: The requested part-load ratio the controller commands.
+            inlet_at_start_of_step_c: The tank's start-of-step temperature, the collector inlet's, °C.
+
+        Returns:
+            The values by input field name.
+        """
+        system = solar_thermal_system.SolarThermalSystem
+        return {
+            system.ControlSignal: control_signal,
+            system.GlobalHorizontalIrradianceWM2: 800.0,
+            system.DiffuseHorizontalIrradianceWM2: 100.0,
+            system.TemperatureOutsideDegC: 20.0,
+            system.ApparentZenith: 30.0,
+            system.Azimuth: 180.0,
+            system.TemperatureCollectorInletDegC: 45.0,
+            system.TemperatureCollectorInletAtStartOfStepInCelsius: inlet_at_start_of_step_c,
+            system.RequestedPartLoadRatio: requested_ratio,
+        }
 
     @staticmethod
     def charge(
@@ -392,10 +450,10 @@ class CollectorRig:
         inlet_at_start_of_step_c: float = 45.0,
         initial_collector_temperature_in_celsius: Optional[float] = 65.0,
     ) -> Dict[str, float]:
-        """Return every output of one step at a 45 °C tank mean, 800 W/m² global and 100 W/m² diffuse irradiance.
+        """Return every output of one step on :meth:`sunny_inputs`.
 
-        The sun stands 30° from the zenith due south (no weather file, no cache); the air is at 20 °C. By default the
-        collector starts at its 65 °C steady-state outlet temperature (45 °C inlet plus the 20 K target lift).
+        By default the collector starts at its 65 °C steady-state outlet temperature (45 °C inlet plus the 20 K target
+        lift).
 
         Args:
             seconds_per_timestep: The step length, s.
@@ -409,29 +467,15 @@ class CollectorRig:
         Returns:
             The collector's outputs by field name.
         """
-        config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem").resolve(
-            SizingContext(number_of_apartments=1)
-        )
-        collector = solar_thermal_system.SolarThermalSystem(
-            config=config, my_simulation_parameters=Parameters.one_day(seconds_per_timestep)
-        )
-        collector.previous_state = solar_thermal_system.SolarThermalSystemState(
-            collector_temperature_in_celsius=initial_collector_temperature_in_celsius
-        )
-        system = solar_thermal_system.SolarThermalSystem
         return AllInputsRig.step_once(
-            collector,
-            {
-                system.ControlSignal: control_signal,
-                system.GlobalHorizontalIrradianceWM2: 800.0,
-                system.DiffuseHorizontalIrradianceWM2: 100.0,
-                system.TemperatureOutsideDegC: 20.0,
-                system.ApparentZenith: 30.0,
-                system.Azimuth: 180.0,
-                system.TemperatureCollectorInletDegC: 45.0,
-                system.TemperatureCollectorInletAtStartOfStepInCelsius: inlet_at_start_of_step_c,
-                system.RequestedPartLoadRatio: requested_ratio,
-            },
+            CollectorRig.build(
+                seconds_per_timestep, initial_collector_temperature_in_celsius=initial_collector_temperature_in_celsius
+            ),
+            CollectorRig.sunny_inputs(
+                control_signal=control_signal,
+                requested_ratio=requested_ratio,
+                inlet_at_start_of_step_c=inlet_at_start_of_step_c,
+            ),
         )
 
 

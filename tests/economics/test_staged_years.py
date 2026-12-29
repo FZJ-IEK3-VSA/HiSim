@@ -73,7 +73,12 @@ def fixture_evaluate(tmp_path_factory):
 
 
 class TestStageYears:
-    """`StageYears.of_plan` on its own."""
+    """`StageYears` on its own."""
+
+    @pytest.mark.parametrize("from_years, number", [([0], 1), ([0, 0, 3, 4], 4), ([0, 4, 5], 2), ([0, 5, 5], 1)])
+    def test_the_stages_of_a_period_of_four_years(self, from_years: List[int], number: int) -> None:
+        """A stage of year 4 counts, one of year 5 does not."""
+        assert StageYears.number_in_period(from_years, 4) == number
 
     @pytest.mark.parametrize(
         "from_years, installed, active",
@@ -154,8 +159,7 @@ class TestTheSavingsStartTheYearAfter:
     def test_the_heat_of_the_start_year_is_the_stage_befores(self, evaluate):
         """10,000 kWh in the years 1 to 4 and 4,000 in 5 to 12: 72,000 kWh over twelve years are 6,000 a year without interest."""
         result = evaluate(Bills.stage(0, [], 1000.0, heat_in_kwh=10000.0), Bills.stage(4, [Bills.WALL], 400.0, heat_in_kwh=4000.0))
-        assert result.plan.assumptions is not None
-        assert result.plan.assumptions.annual_heat_demand_in_kwh == pytest.approx(6000.0)
+        assert result.plan.annual_heat_demand_in_kwh == pytest.approx(6000.0)
 
 
 class TestWhatIsRenewed:

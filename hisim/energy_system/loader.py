@@ -126,6 +126,7 @@ class EnergySystemReader:
                 alternatives=cls.COMPONENT_BLOCKS,
                 alternatives_label="blocks that hold components",
             )
+        ImportsReader.check_placeholders(document, origin, allowed=lambda placeholder: False)
         return EnergySystemFile(
             schema_version=version,
             name=RawDocument.string(document.get("name"), f"{origin}.name", required=True) or "",

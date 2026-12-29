@@ -8,8 +8,7 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint
-from hisim.config import SizingContext, concrete
+from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint, TypicalSplitUnits
 from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request_bounds import BoundsTable, as_float, is_number
@@ -20,7 +19,7 @@ class CoolingUnit:
     """A unit that cools the rooms with a refrigerant, in the terms of the ``cooling/air_conditioner`` assembly.
 
     Example: a split unit rated 3500 W with an efficiency of 3.2 at 35 °C has one cooling point, ``{"outdoor_temperature_in_celsius":
-    35.0, "capacity_in_watt": 3500.0, "efficiency": 3.2}``, and runs down to 1300 W.
+    35.0, "capacity_in_watt": 3500.0, "efficiency": 3.2}``, and runs down to 913.5 W, the usual smallest power of its size.
 
     Args:
         cooling_points: The capacity and the efficiency at each outdoor temperature, in rising order of the temperature, and the share
@@ -58,8 +57,8 @@ class CoolingUnit:
     ROUNDING_MARGIN: ClassVar[float] = 1e-12
 
     #: The usual sizes of a single unit in the manufacturers' lists, and the step a load above the largest is rounded up to:
-    #: a larger house gets several units, whose sum is simulated as one.
-    SIZES_IN_WATT: ClassVar[Tuple[float, ...]] = (2000.0, 2500.0, 3500.0, 5000.0, 7100.0)
+    #: a larger house gets several units, whose sum is simulated as one. The data sheets behind the typical values hold none of 2 kW.
+    SIZES_IN_WATT: ClassVar[Tuple[float, ...]] = (2000.0, *TypicalSplitUnits.SIZES_IN_WATT)
     STEP_ABOVE_THE_SIZES_IN_WATT: ClassVar[float] = 500.0
     #: The largest unit a request can state, and the largest one a house gets.
     LARGEST_SIMULATED_IN_WATT: ClassVar[float] = 50000.0
@@ -77,9 +76,7 @@ class CoolingUnit:
         compressor. Example: 0.261 for a unit of 3.5 kW of any kind. Every unit from 7.1 kW on has the 0.229 of 7.1 kW, so one of
         12 kW runs down to 2.7 kW.
         """
-        generic: AirConditionerConfig = self._generic(self.nominal_cooling_power_in_watt).resolve(SizingContext())
-        minimum_power_share: float = concrete(generic.minimum_cooling_power_share)
-        return minimum_power_share
+        return TypicalSplitUnits.at(TypicalSplitUnits.MINIMUM_COOLING_POWER_SHARE, self.nominal_cooling_power_in_watt)
 
     @classmethod
     def is_simulated(cls, options: Optional[Mapping[str, Any]]) -> bool:
@@ -175,18 +172,12 @@ class CoolingUnit:
         step_in_watt = cls.STEP_ABOVE_THE_SIZES_IN_WATT
         above_in_watt = math.ceil(design_load_in_watt / step_in_watt) * step_in_watt
         power_in_watt = next((size for size in cls.SIZES_IN_WATT if size >= design_load_in_watt), min(above_in_watt, cls.LARGEST_SIMULATED_IN_WATT))
-        (generic,) = concrete(cls._generic(power_in_watt).cooling_points)
         point = {
-            cls.OUTDOOR_TEMPERATURE: generic.outdoor_temperature_in_celsius,
+            cls.OUTDOOR_TEMPERATURE: AirConditionerConfig.RATING_OUTDOOR_AIR_TEMPERATURE_IN_CELSIUS,
             cls.CAPACITY: power_in_watt,
-            cls.EFFICIENCY: generic.efficiency,
+            cls.EFFICIENCY: TypicalSplitUnits.at(TypicalSplitUnits.COOLING_EFFICIENCY, power_in_watt),
         }
         return cls((point,), power_in_watt, air_conditioner_type, design_load_in_watt)
-
-    @staticmethod
-    def _generic(nominal_cooling_power_in_watt: float) -> AirConditionerConfig:
-        """Return HiSim's generic unit of a size, which says what is usual for it."""
-        return AirConditionerConfig.for_generic_split("AirConditioner", nominal_cooling_power_in_watt, can_heat=False)
 
     @classmethod
     def stated_capacity_in_watt(cls, options: Mapping[str, Any]) -> Optional[float]:
@@ -232,7 +223,7 @@ class CoolingUnit:
         Args:
             outdoor_temperature_in_celsius: The outdoor temperature of the point.
         """
-        unit = cls._generic(AirConditionerConfig.GENERIC_NOMINAL_COOLING_POWER_IN_WATT)
+        unit = AirConditionerConfig.preset_generic_split("AirConditioner")
         point = AirConditionerRatingPoint(float(outdoor_temperature_in_celsius), unit.nominal_cooling_power_in_watt, 1.0)
         (share_of_the_loss_free_cycle,) = replace(unit, cooling_points=[point]).cooling_quality_grades()
         return (1.0 - cls.ROUNDING_MARGIN) / share_of_the_loss_free_cycle

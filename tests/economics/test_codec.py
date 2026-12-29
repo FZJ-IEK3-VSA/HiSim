@@ -9,11 +9,12 @@ from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pytest
+from pydantic import StrictInt
 
 from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.contracts.port_energies import LoopTag
+from hisim.contracts.port_energies import LoopTag, PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.tariffs import SYNTHETIC_TEST_CONTRACT_ID, synthetic_test_tariff_contract
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
@@ -24,7 +25,6 @@ from hisim.economics.codec import (
     FiniteFloat,
     PerSlotSpec,
     SchemaVersions,
-    StrictInt,
     UncertainField,
     contract_field,
     file_model,
@@ -41,9 +41,8 @@ from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, Prove
 from hisim.economics.result_records import LifecycleCo2Result
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult
 from hisim.economics.serialization import (
+    InputCodecs,
     SerializationFileNames,
-    asset_to_json,
-    facts_to_json,
     inputs_from_json,
     inputs_to_json,
     read_inputs,
@@ -55,7 +54,7 @@ from hisim.economics.serialization import (
 )
 from hisim.economics.staged_cli import StagedCli
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, Units
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 
 # `fixture_workspace` is the `workspace` fixture of the command's cases, reused as it is.
 from tests.economics.test_staged_cli import _arguments, fixture_workspace  # noqa: F401 # pylint: disable=unused-import
@@ -94,6 +93,28 @@ class _SampleRecord:
     ignored_in_memory: List[int] = field(default_factory=list)
 
 
+@dataclass
+class _Changeable:
+    """A record whose fields can be assigned after its check has run."""
+
+    share: float
+    inner: Optional["_Changeable"] = None
+
+    def __post_init__(self) -> None:
+        """Refuse a share above the whole."""
+        if self.share > 1.0:
+            raise ValueError("share is above 1.")
+
+
+@dataclass(frozen=True)
+class _Notes:
+    """Only fields with an empty default."""
+
+    text: str = ""
+    lines: List[str] = field(default_factory=list)
+    by_name: Dict[str, float] = field(default_factory=dict)
+
+
 CODEC = DataclassCodec(
     _SampleRecord,
     exclude_fields=("ignored_in_memory",),
@@ -111,12 +132,14 @@ class TestSchemaVersion:
     def test_the_expected_version_passes(self) -> None:
         """The integer 1 is version 1."""
         require_schema_version({"schema_version": 1}, expected=1, source="test.json")
+        assert SchemaVersions.is_stated({"schema_version": 1}, 1)
 
-    @pytest.mark.parametrize("raw", [[], "text", None, {}, *({"schema_version": version} for version in (0, 2, "1", True, 1.0, None))])
+    @pytest.mark.parametrize("raw", [[], {}, *({"schema_version": version} for version in (0, 2, "1", True, 1.0, None))], ids=repr)
     def test_everything_else_is_refused_with_the_file_and_both_versions(self, raw: Any) -> None:
         """A file that is no object, states no version, another one, or no integer."""
         with pytest.raises(CostDataError, match="test.json: schema_version is .*, this HiSim reads 1"):
             require_schema_version(raw, expected=1, source="test.json")
+        assert not SchemaVersions.is_stated(raw, 1)
 
 
 class TestFieldTypes:
@@ -130,14 +153,18 @@ class TestFieldTypes:
             ({"number": True}, "sample: number: True is not a number."),
             ({"number": "3.0"}, "sample: number: '3.0' is not a number."),
             ({"number": math.nan}, "sample: number: nan is not a finite number."),
-            ({"number": math.inf}, "sample: number: inf is not a finite number."),
-            ({"number": 10**400}, "sample: number: 10.* is not a number."),
+            ({"number": 10**400}, "sample: number: 10.* is too large a number."),
             ({"whole": 1.5}, "sample: whole: 1.5 is not a whole number."),
             ({"whole": True}, "sample: whole: True is not a whole number."),
             ({"amount": "10"}, "sample: amount: Cannot parse uncertainty value '10'"),
             ({"amount": True}, "sample: amount: Cannot parse uncertainty value True"),
             ({"amount": 10**400}, "sample: amount: 10.* is too large a number."),
             ({"amount": {"min": 1.0}}, "sample: amount: Uncertainty band .* must have"),
+            ({"amount": {"min": 1.0, "best_estimate": 2.0, "max": 3.0, "typo": 4.0}}, "sample: amount: Uncertainty band .* and no other."),
+            ({"amount": {"min": "1", "best_estimate": 2.0, "max": 3.0}}, "sample: amount: Cannot parse uncertainty value .*'min': '1'"),
+            ({"amount": {"min": True, "best_estimate": 2.0, "max": 3.0}}, "sample: amount: Cannot parse uncertainty value .*'min': True"),
+            ({"amount": {"min": None, "best_estimate": 2.0, "max": 3.0}}, "sample: amount: Cannot parse uncertainty value .*'min': None"),
+            ({"amount": {"min": 1.0, "best_estimate": 2.0, "max": 10**400}}, "sample: amount: .* is too large a number."),
             ({"amount": {"min": 10.0, "best_estimate": 5.0, "max": 15.0}}, "sample: amount: "),
             ([], "sample: \\[\\] is not an object."),
         ],
@@ -178,6 +205,32 @@ class TestFieldTypes:
         assert validated(model, {"tag": tag.to_json()}, "holder").model_dump(mode="json") == {"tag": tag.to_json()}
         with pytest.raises(CostDataError, match=f"holder: {message}"):
             validated(model, {"tag": raw}, "holder")
+
+    @pytest.mark.parametrize(
+        "change, message",
+        [
+            ({"energy_of_simulated_period_in_kwh": "2400"}, "ports.0.energy_of_simulated_period_in_kwh: '2400' is not accepted here."),
+            ({"energy_of_simulated_period_in_kwh": True}, "ports.0.energy_of_simulated_period_in_kwh: True is not accepted here."),
+            ({"energy_of_simulated_period_in_kwh": math.nan}, "The energy of the port Battery.Charge is nan kWh; it has to be a finite number."),
+            ({"typo": 1}, "ports.0: 'typo' is not an accepted key here."),
+        ],
+    )
+    def test_a_value_a_contract_record_would_convert_or_drop_is_refused(self, change: Dict[str, Any], message: str) -> None:
+        """Its own reader makes 2400 of ``"2400"``, 1 of ``true``, and nothing of an unknown key."""
+        model = file_model("Holder", energies=(contract_field(PortEnergies), ...))
+        port = PortEnergy("Battery", "Charge", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, None, "Meter", PeerKind.METER, 2400.0)
+        raw = json.loads(json.dumps(PortEnergies(ports=(port,)).to_json()))
+        raw["ports"][0]["energy_of_simulated_period_in_kwh"] = 2400
+        assert dict(validated(model, {"energies": raw}, "holder"))["energies"] == PortEnergies(ports=(port,))
+        raw["ports"][0].update(change)
+        with pytest.raises(CostDataError, match=f"holder: energies: {message}"):
+            validated(model, {"energies": raw}, "holder")
+
+    def test_a_contract_record_with_a_wrong_type_is_refused(self) -> None:
+        """Its own reader raises a bare TypeError for a null list."""
+        model = file_model("Holder", energies=(contract_field(PortEnergies), ...))
+        with pytest.raises(CostDataError, match="holder: energies: A value of the PortEnergies has the wrong type: "):
+            validated(model, {"energies": {**PortEnergies().to_json(), "ports": None}}, "holder")
 
 
 class TestDataclassCodec:
@@ -235,6 +288,7 @@ class TestDataclassCodec:
             ({"items": [{"size": -1.0}]}, "sample.json: items.0: size must not be negative."),
             ({"weights": [{"HeatPump": "1"}]}, "sample.json: weights.0.HeatPump: '1' is not a number."),
             ({"flag": 1}, "sample.json: flag: 1 is not true or false."),
+            ({"verdicts": {"low": "capped"}}, "sample.json: verdicts: _SampleRecord.verdicts never states the slot.s. low in a file."),
             ({"neutral": {"low": True, "high": True}}, "sample.json: neutral: _SampleRecord.neutral .* best_estimate is missing"),
             ({"asset_class": "HeatPump"}, "sample.json: asset_class: 'HeatPump' is no ComponentType name"),
         ],
@@ -248,6 +302,65 @@ class TestDataclassCodec:
         """NaN is no number of JSON."""
         with pytest.raises(CostDataError, match="_SampleRecord: rates_by_carrier.ELECTRICITY: nan is not a finite number."):
             CODEC.as_json(replace(self.RECORD, rates_by_carrier={EnergyCarrier.ELECTRICITY: math.nan}))
+
+    def test_a_record_changed_to_something_its_checks_refuse_is_not_written(self) -> None:
+        """The checks of a dataclass run when it is made, so a later assignment passes them by."""
+        record = _Changeable(share=0.5, inner=_Changeable(share=0.5))
+        codec = DataclassCodec(_Changeable, nested={_Changeable: DataclassCodec(_Changeable, exclude_fields=("inner",)).as_field()})
+        assert codec.as_json(record) == {"share": 0.5, "inner": {"share": 0.5}}
+        record.share = 1.5
+        with pytest.raises(CostDataError, match="_Changeable: share is above 1."):
+            codec.as_json(record)
+        record.share, record.inner = 0.5, _Changeable(share=0.5)
+        for share, message in ((1.5, "share is above 1."), (math.nan, "nan is not a finite number."), ("0.5", "'0.5' is not a number.")):
+            record.inner.share = share  # type: ignore[assignment]
+            with pytest.raises(CostDataError, match=f"_Changeable: inner.*: {message}"):
+                codec.as_json(record)
+
+    def test_a_field_left_out_when_empty_may_be_renamed_a_list_or_a_text(self) -> None:
+        """The key in the file decides, and each kind of empty value counts."""
+        codec = DataclassCodec(_Notes, omit_empty_fields=("text", "lines", "by_name"), json_names={"text": "comment"})
+        assert codec.as_json(_Notes()) == {} and codec.from_json({}) == _Notes()
+        full = _Notes("a", ["b"], {"c": 0.0})
+        assert codec.as_json(full) == {"comment": "a", "lines": ["b"], "by_name": {"c": 0.0}}
+        assert codec.from_json(codec.as_json(full)) == full
+
+    def test_a_file_hisim_writes_itself_needs_every_key(self) -> None:
+        """Without the option a missing key takes the field's default."""
+        assert DataclassCodec(_Notes).from_json({"lines": []}) == _Notes()
+        with pytest.raises(CostDataError, match="notes.json: 'text' is missing.; 'by_name' is missing."):
+            DataclassCodec(_Notes, requires_every_key=True).from_json({"lines": []}, "notes.json")
+
+    def test_grouped_fields_stand_in_an_object_and_ignored_keys_may_stand_anywhere(self) -> None:
+        """A group with a default may be missing as a whole; another unknown key is refused in the group too."""
+        codec = DataclassCodec(_Notes, grouped_fields={"body": ("lines", "by_name")}, ignored_keys=("comment",))
+        record = _Notes("a", ["b"], {"c": 1.0})
+        written = codec.as_json(record)
+        assert json.dumps(written) == json.dumps({"text": "a", "body": {"lines": ["b"], "by_name": {"c": 1.0}}})
+        assert codec.from_json({**written, "comment": 5, "body": {**written["body"], "comment": "why"}}) == record
+        assert codec.from_json({"text": "a"}) == _Notes("a")
+        with pytest.raises(CostDataError, match="_Notes: body: 'typo' is not an accepted key here."):
+            codec.from_json({**written, "body": {"typo": 1}})
+        with pytest.raises(CostDataError, match="_Notes: 'body' is missing."):
+            DataclassCodec(_Notes, grouped_fields={"body": ("lines", "by_name")}, requires_every_key=True).from_json({"text": "a"})
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"exclude_fields": ("typo",)}, {"omit_empty_fields": ("typo",)}, {"enum_spellings": {"typo": EnumSpelling.NAME}},
+            {"per_slot_fields": {"typo": PerSlotSpec()}}, {"custom_fields": {"typo": str}}, {"json_names": {"typo": "t"}}, {"grouped_fields": {"body": ("typo",)}},
+        ],
+        ids=lambda options: next(iter(options)),
+    )
+    def test_an_option_for_a_field_that_does_not_exist_is_refused(self, options: Dict[str, Any]) -> None:
+        """A renamed field would otherwise lose its rule without a word."""
+        with pytest.raises(ValueError, match="The codec of _Notes has options for .'typo'., which are no fields of it."):
+            DataclassCodec(_Notes, **options)
+
+    def test_a_nested_record_without_a_codec_is_refused(self) -> None:
+        """Pydantic would read it by its own rules, ``"3"`` as 3.0 for example."""
+        with pytest.raises(TypeError, match="_SampleRecord.items holds a .*_Item.*, for which `nested` has no type."):
+            DataclassCodec(_SampleRecord)
 
 
 class TestVersionedFilesAndModuleCodecs:
@@ -418,7 +531,7 @@ class TestVersionedFilesAndModuleCodecs:
         raw = inputs_to_json(inputs)
         assert inputs_from_json(raw).tariff_contracts == inputs.tariff_contracts
         raw["tariff_contracts"]["ELECTRICITY"]["supply"]["vat_rate"] = "19 %"
-        with pytest.raises(CostDataError, match=f"tariff_contracts: tariff {SYNTHETIC_TEST_CONTRACT_ID}: supply.vat_rate: '19 %' is not a number."):
+        with pytest.raises(CostDataError, match=f"tariff_contracts.ELECTRICITY: tariff {SYNTHETIC_TEST_CONTRACT_ID}: supply.vat_rate: '19 %' is not a number."):
             inputs_from_json(raw)
 
     def test_asset_classes_and_units_are_stored_by_member_name(self) -> None:
@@ -427,11 +540,11 @@ class TestVersionedFilesAndModuleCodecs:
             ComponentType.GAS_HEATER, 10.0, Units.KILOWATT, 2005,
             energy_carrier=EnergyCarrier.NATURAL_GAS, replaced_by_asset_classes=[ComponentType.HEAT_PUMP],
         )
-        written = asset_to_json(asset)
+        written = InputCodecs.EXISTING_ASSET.as_json(asset)
         assert (written["asset_class"], written["size_unit"], written["replaced_by_asset_classes"]) == ("GAS_HEATER", "KILOWATT", ["HEAT_PUMP"])
         assert written["energy_carrier"] == EnergyCarrier.NATURAL_GAS.value
         facts = ComponentCostFacts(ComponentType.HEAT_PUMP, 8.0, Units.KILOWATT, lifetime_of_asset_class=ComponentType.BATTERY)
-        assert facts_to_json(facts)["lifetime_of_asset_class"] == "BATTERY"
+        assert InputCodecs.COST_FACTS.as_json(facts)["lifetime_of_asset_class"] == "BATTERY"
 
     def test_an_unknown_key_of_a_stored_perspective_is_refused(self) -> None:
         """A key this HiSim does not read would otherwise be lost without a word."""

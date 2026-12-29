@@ -8,11 +8,12 @@ from hisim.components.window_controller import WindowController, WindowControlle
 
 
 class AiredHouse:
-    """A building under test with its window controller, simulated until the two agree.
+    """A building under test with its window controller, running one pass per component per step.
 
     A building that opens no windows (``enable_opening_windows`` off) gets no controller. For example,
-    ``AiredHouse(building, source_outputs)`` for a building wired to the synthetic day; :attr:`components` then need their
-    global indices, and :meth:`simulate` solves a step.
+    ``AiredHouse(building)`` (or ``AiredHouse(building, 22.0)``) for a building wired to the synthetic day;
+    :attr:`components` then need their global indices, and :meth:`simulate` solves a step in one pass per component
+    (two with a controller), which settles the linear building step.
     """
 
     #: The controller's inputs that read what the building reads too, by the building's channel attribute.
@@ -48,6 +49,8 @@ class AiredHouse:
     def start_with_windows(self, open_share_of_step: float) -> None:
         """Let the step before have left the windows open for this share of it, from 0 (shut) to 1."""
         assert self.controller is not None, "a building that opens no windows has no window controller"
+        if not 0.0 <= open_share_of_step <= 1.0:
+            raise ValueError(f"open_share_of_step must lie between 0 and 1, got {open_share_of_step!r}.")
         self.controller.state_of_last_free_pass = self.controller.state_at_step_start._replace(
             windows_are_open=open_share_of_step > 0.0, open_share_of_step=open_share_of_step
         )
@@ -73,7 +76,7 @@ class AiredHouse:
         for _ in range(len(self.components)):
             for component in self.components:
                 component.i_restore_state()
-                component.i_simulate(timestep, stsv, force_convergence and component is self.building)
+                component.i_simulate(timestep, stsv, force_convergence)
 
     def outputs(self, stsv: cp.SingleTimeStepValues) -> Dict[str, float]:
         """Return every output of the two by its name."""

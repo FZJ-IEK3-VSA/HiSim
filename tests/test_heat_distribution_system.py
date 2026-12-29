@@ -15,6 +15,7 @@ from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete
 from hisim.hydronics import Water
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.emitters import EmitterDesign
 from tests.part_load_rigs import AllInputsRig
 
 
@@ -56,19 +57,24 @@ def test_hds() -> None:
             )
             expected = capacity if is_heating else -capacity
             assert delivered_in_watt == pytest.approx(expected, rel=1e-12, abs=1e-9)
-            # what the water brings is the heat to the rooms and what the pipe water, 21 °C at first, stores
-            stored_in_watt = (
-                (hds.state.pipe_water_temperature_in_celsius - 21.0)
-                * hds.pipe_water_node.heat_capacity_j_per_k
-                / hds.my_simulation_parameters.seconds_per_timestep
+            # independent closed-form pipe-water integration from 21 °C over 60 s using test-side pipe geometry
+            pipe_length_in_meter = 8.8 * hds.absolute_conditioned_floor_area_in_m2
+            pipe_capacity_in_j_per_k = (
+                (math.pi / 4.0) * (0.016**2) * pipe_length_in_meter * Water.DENSITY_KG_PER_M3 * Water.SPECIFIC_HEAT_J_PER_KG_K
             )
+            dt_s = 60.0
+            a = heat_capacity_flow * dt_s / pipe_capacity_in_j_per_k
+            phi = -math.expm1(-a) / a
+            t_inf_c = water_input_temperature - expected / heat_capacity_flow
+            expected_t_mean_c = t_inf_c + (21.0 - t_inf_c) * phi
+            expected_t_end_c = 21.0 + (t_inf_c - 21.0) * a * phi
+            assert water_output_temperature == pytest.approx(expected_t_mean_c, rel=1e-9, abs=1e-9)
+            assert hds.state.pipe_water_temperature_in_celsius == pytest.approx(expected_t_end_c, rel=1e-9, abs=1e-9)
+            stored_in_watt = (expected_t_end_c - 21.0) * pipe_capacity_in_j_per_k / dt_s
             brought_in_watt = heat_capacity_flow * (water_input_temperature - water_output_temperature)
             assert brought_in_watt == pytest.approx(delivered_in_watt + stored_in_watt, rel=1e-9, abs=1e-6)
             if excess <= 0:
                 assert delivered_in_watt == 0.0
-            else:
-                low, *_, high = sorted((water_input_temperature, residence_temperature_in_celsius, 21.0))
-                assert low <= water_output_temperature <= high
 
 
 def simulate_hds_for_valve_command(
@@ -243,7 +249,9 @@ class TestEmitterLaw:
         """Return the law of an emitter type at its test rating."""
         return heat_distribution_system.EmitterLaw(
             emitter_design_load_in_watt=TestEmitterLaw.RATINGS_IN_WATT[emitter],
-            emitter_design=heat_distribution_system.EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL),
+            emitter_design=EmitterDesign.for_type_and_class(
+                heat_distribution_system_type=emitter, design_supply_class=lt.DesignSupplyClass.CONVENTIONAL
+            ),
         )
 
     @staticmethod
@@ -335,8 +343,9 @@ class TestEmitterLaw:
         with pytest.raises(ValueError, match="above 0 W"):
             heat_distribution_system.EmitterLaw(
                 emitter_design_load_in_watt=rating_in_watt,
-                emitter_design=heat_distribution_system.EmitterDesign.for_type_and_class(
-                    lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
+                emitter_design=EmitterDesign.for_type_and_class(
+                    heat_distribution_system_type=lt.HeatDistributionSystemType.RADIATOR,
+                    design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
                 ),
             )
 
@@ -347,7 +356,7 @@ class TestEmitterLaw:
         with pytest.raises(ValueError, match="design return"):
             heat_distribution_system.EmitterLaw(
                 emitter_design_load_in_watt=5000.0,
-                emitter_design=heat_distribution_system.EmitterDesign(
+                emitter_design=EmitterDesign(
                     maximal_supply_temperature_in_celsius=supply_in_celsius,
                     maximal_return_temperature_in_celsius=return_in_celsius,
                     exponent=1.1,
@@ -510,7 +519,9 @@ class TestDesignPointByGenerator:
         """Catches a curve or an emitter law that rates the emitters at another design point than the controller."""
         config = self.resolved(emitter, generator_design_supply_class)
         facts = heat_distribution_system.HeatDistributionControllerConfig.sizing_facts(config, SizingContext())
-        expected = heat_distribution_system.EmitterDesign.for_type_and_class(emitter, generator_design_supply_class)
+        expected = EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=emitter, design_supply_class=generator_design_supply_class
+        )
         simulation_parameters = SimulationParameters.one_day_only(2021, 60)
         curve_config = heating_curve.HeatingCurveControllerConfig.preset_building_derived("HeatingCurveController").resolve(
             SizingContext(
@@ -591,10 +602,12 @@ class TestEmitterSizing:
         assert config.emitter_design_load_in_watt == pytest.approx(1.1 * 6030.0, rel=1e-15)
         information = heat_distribution_system.HeatDistributionControllerInformation(config=config)
         assert information.water_mass_flow_rate_in_kg_per_second == pytest.approx(
-            1.1 * heat_distribution_system.HeatDistributionControllerInformation.water_mass_flow_rate_for(
+            1.1
+            * heat_distribution_system.HeatDistributionControllerInformation.water_mass_flow_rate_for(
                 heating_load_in_watt=6030.0,
-                emitter_design=heat_distribution_system.EmitterDesign.for_type_and_class(
-                    lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
+                emitter_design=EmitterDesign.for_type_and_class(
+                    heat_distribution_system_type=lt.HeatDistributionSystemType.RADIATOR,
+                    design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
                 ),
             ),
             rel=1e-14,
@@ -688,7 +701,9 @@ class TestEmitterSizing:
         the controller's unrounded design flow, since the distribution system's configured flow is rounded to two
         decimals (``Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)``) and would miss 1e-6 by that alone.
         """
-        emitter_design = heat_distribution_system.EmitterDesign.for_type_and_class(config.heating_system, lt.DesignSupplyClass.CONVENTIONAL)
+        emitter_design = EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=config.heating_system, design_supply_class=lt.DesignSupplyClass.CONVENTIONAL
+        )
         set_point_in_celsius = concrete(config.set_heating_temperature_for_building_in_celsius)
         law = heat_distribution_system.EmitterLaw(
             emitter_design_load_in_watt=concrete(config.emitter_design_load_in_watt), emitter_design=emitter_design
@@ -731,12 +746,14 @@ class TestEmitterSizing:
     ) -> None:
         """Catches a conversion that moves anything at 20 °C, where every twin and golden stands."""
         config = self.resolved_at(emitter, 20.0)
-        emitter_design = heat_distribution_system.EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL)
-        assert config.emitter_design_load_in_watt == 6030.0 * heat_distribution_system.EmitterDesign.EMITTER_SIZING_MARGIN
+        emitter_design = EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=emitter, design_supply_class=lt.DesignSupplyClass.CONVENTIONAL
+        )
+        assert config.emitter_design_load_in_watt == 6030.0 * EmitterDesign.EMITTER_SIZING_MARGIN
         assert heat_distribution_system.HeatDistributionControllerInformation(
             config=config
         ).water_mass_flow_rate_in_kg_per_second == heat_distribution_system.HeatDistributionControllerInformation.water_mass_flow_rate_for(
-            heating_load_in_watt=6030.0 * heat_distribution_system.EmitterDesign.EMITTER_SIZING_MARGIN, emitter_design=emitter_design
+            heating_load_in_watt=6030.0 * EmitterDesign.EMITTER_SIZING_MARGIN, emitter_design=emitter_design
         )
 
     @pytest.mark.base
@@ -754,8 +771,9 @@ class TestEmitterSizing:
         6030 / 15260 x 1.1 and the design flow carries 15,260 W at the 15 K spread.
         """
         config = self.resolved_at(lt.HeatDistributionSystemType.RADIATOR, 22.0, 16270.0)
-        radiator = heat_distribution_system.EmitterDesign.for_type_and_class(
-            lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
+        radiator = EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=lt.HeatDistributionSystemType.RADIATOR,
+            design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
         )
         heat_in_the_room_in_watt = (
             16270.0

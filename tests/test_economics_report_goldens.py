@@ -40,7 +40,7 @@ from typing import Optional
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
+from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.audit import build_input_audit
 from hisim.economics.carriers import EnergyCarrier
@@ -70,13 +70,13 @@ REPORT_GOLDEN = "lifecycle_report.html"
 PARAMETERS = EconomicParameters(country="DE", price_basis_year=2026)
 
 
-def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0) -> EvaluationInputs:
+def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0, gas_in_kwh: float = 0.0) -> EvaluationInputs:
     """A brownfield retrofit that exercises every report section.
 
     Banded heat-pump investment (whiskers), a second envelope subject (per-subject charts), an
     existing gas heater and old windows (removal, anyway credits, residual value), bought *and*
     sold electricity (feed-in in the year-1 bill), a subsidy context the DE catalog can price
-    (decision cards, awards table) and tenancy data (the §6.5 actor split).
+    (decision cards, awards table) and tenancy data (the §6.5 actor split). `gas_in_kwh` adds a gas bill for a stove.
     """
     heat_pump = ComponentCostFacts(
         asset_class=ComponentType.HEAT_PUMP,
@@ -122,7 +122,8 @@ def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0) -> Eval
                 carrier=EnergyCarrier.ELECTRICITY,
                 energy_bought_in_kwh=energy_kwh,
                 energy_sold_in_kwh=2500.0,
-            )
+            ),
+            *([BillingDeterminants(carrier=EnergyCarrier.NATURAL_GAS, energy_bought_in_kwh=gas_in_kwh)] if gas_in_kwh else []),
         ],
         # The heat pump's declared ports beside the appliances': heat bears 70 % of the net electricity bill.
         port_energies=PortEnergies(
@@ -139,6 +140,7 @@ def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0) -> Eval
                     "Occupancy", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
                     None, "ElectricityMeter", PeerKind.METER, 0.3 * energy_kwh,
                 ),
+                PortEnergy("Stove", "GasDemand", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.NATURAL_GAS, None, "GasMeter", PeerKind.METER, gas_in_kwh),
             ),
         ),
         existing_assets=register,
@@ -206,42 +208,18 @@ PERSPECTIVES = [
 #: so that the two sides of the balance do *not* close by construction — 15,400 kWh/a in against
 #: 14,700 out — because the residual terminal the balance books for the difference is part of what
 #: the golden is there to pin.
-DEVICE_PORT_ENERGIES = PortEnergies(
+DEVICE_PORT_ENERGIES = AnnualPortEnergies(
     ports=(
-        PortEnergy(
-            "PVSystem", "ElectricityOutput", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY,
-            None, "ElectricityMeter", PeerKind.METER, 9000.0,
-        ),
-        PortEnergy(
-            "Battery", "ChargingPower", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
-            None, "ElectricityMeter", PeerKind.METER, 1400.0,
-        ),
-        PortEnergy(
-            "Battery", "DischargingPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY,
-            None, "ElectricityMeter", PeerKind.METER, 1200.0,
-        ),
-        PortEnergy(
-            "Battery", "StoredEnergyIncrease", EnergyRole.STORED_CHANGE, EnergyBalanceCarrier.ELECTRICITY,
-            None, "Battery", PeerKind.STORE, 0.0,
-        ),
-        PortEnergy(
-            "HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
-            None, "ElectricityMeter", PeerKind.METER, 6000.0,
-        ),
-        PortEnergy(
-            "HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT,
-            None, "Building", PeerKind.COMPONENT, 15000.0,
-        ),
-        PortEnergy(
-            "Household", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
-            None, "ElectricityMeter", PeerKind.METER, 4800.0,
-        ),
+        AnnualPortEnergy("PVSystem", "ElectricityOutput", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 9000.0),
+        AnnualPortEnergy("Battery", "ChargingPower", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 1400.0),
+        AnnualPortEnergy("Battery", "DischargingPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 1200.0),
+        AnnualPortEnergy("Battery", "StoredEnergyIncrease", EnergyRole.STORED_CHANGE, EnergyBalanceCarrier.ELECTRICITY, 0.0),
+        AnnualPortEnergy("HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 6000.0),
+        AnnualPortEnergy("HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT, 15000.0),
+        AnnualPortEnergy("Household", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 4800.0),
     ),
     meters=(
-        MeterEnergy(
-            "ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY,
-            "ElectricityFromGridInWatt", "ElectricityToGridInWatt", 5200.0, 2500.0, agrees=False,
-        ),
+        AnnualMeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, 5200.0, 2500.0),
     ),
 )
 
@@ -390,10 +368,10 @@ class TestFixtureIsRich:
         section that drifted back into the perspective-free chapter fails here rather than in a
         golden diff nobody reads line by line.
 
-        The energy balance used to be absent from it — its quantities come from the simulation's
-        own output columns, which `bridge.py` collects and no in-memory fixture produces, so the
+        The energy balance used to be absent from it — its quantities come from the energy
+        balance's port record of a run, which no in-memory fixture produces, so the
         section skipped itself here and the oracle pinned nothing about a diagram the report
-        draws for every real run. `DEVICE_ENERGY_FLOWS` supplies that record by hand instead,
+        draws for every real run. `DEVICE_PORT_ENERGIES` supplies that record by hand instead,
         reconciled against the fixture's own meter, and the balance is now asserted like every
         other section of its chapter.
 
@@ -577,16 +555,14 @@ class TestStoredResultsRoundTrip:
             original.subsidy_decisions[0].applied[0].scheme_id
         )
 
-    def test_a_result_written_before_the_award_fields_existed_still_renders(self, rendered, tmp_path):
-        """Q20/Q26 F8: an archived `lifecycle_costs.json` predates every award field added since.
+    def test_an_award_without_its_arithmetic_still_renders(self, rendered, tmp_path):
+        """An award of a scheme without a name, a rate or a ceiling states none of them.
 
-        The fields the award caption is built from — the display name, the two factors, the two
-        pre-cap rates, the eligible-cost ceiling — were all added after results had already been
-        written, and `serialization` reads each with `dict.get` for exactly that reason. This
-        strips them back out of a freshly written file and renders both documents from what
-        remains, which is the archived shape: the awards still have to be listed, under their raw
-        scheme ids since no friendly name survives, and the caption has to say nothing at all
-        rather than print a multiplication with missing factors.
+        The award caption is built from the display name, the two factors, the two pre-cap rates and
+        the eligible-cost ceiling. This empties them in a freshly written file and renders both
+        documents from what remains: the awards still have to be listed, under their raw scheme ids,
+        and the caption has to say nothing at all rather than print a multiplication with missing
+        factors.
         """
         import json
 
@@ -599,8 +575,7 @@ class TestStoredResultsRoundTrip:
         path = os.path.join(directory, "lifecycle_costs.json")
         with open(path, encoding="utf-8") as file:
             document = json.load(file)
-        removed = (
-            "display_name",
+        emptied = (
             "benefit_rate",
             "benefit_rate_before_group_cap",
             "benefit_rate_before_overall_cap",
@@ -611,8 +586,9 @@ class TestStoredResultsRoundTrip:
         for perspective_id in rendered.matrix.results:
             for decision in document[perspective_id].get("subsidy_decisions", []):
                 for award in decision.get("applied", []):
-                    stripped += sum(award.pop(field, None) is not None for field in removed)
-        assert stripped > 0, "the fixture wrote no award fields — nothing was stripped"
+                    stripped += sum(award[field] is not None for field in emptied)
+                    award.update(dict.fromkeys(emptied), display_name="")
+        assert stripped > 0, "the fixture wrote no award fields — nothing was emptied"
         with open(path, "w", encoding="utf-8") as file:
             json.dump(document, file)
 
@@ -633,7 +609,7 @@ class TestStoredResultsRoundTrip:
             assert award.scheme_id in summary
             assert award.scheme_id in report
         # No caption at all: both halves of the phrase `_award_arithmetic_str` appends are keyed
-        # on fields that are gone. The control is the unstripped rendering, which carries both —
+        # on fields that are empty. The control is the unstripped rendering, which carries both —
         # without it these would pass on any report that simply lost its subsidy section.
         assert "EUR eligible basis" in rendered.summary and "EUR eligible cost" in rendered.summary
         for document in (summary, report):

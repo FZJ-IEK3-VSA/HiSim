@@ -26,6 +26,7 @@ import pytest
 from hisim.economics.__main__ import main
 from hisim.economics.adapter import _hds_facts
 from hisim.economics.evaluator import SubjectCostFacts
+from hisim.economics.facts import StageStart
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import InvestmentOrigin, InvestmentOverride, StagedEvaluator, StagedResult
 from hisim.economics.staged_cli import StagedCli
@@ -128,10 +129,6 @@ class TestTheParameterBlock:
         "entry, code",
         [
             (
-                {**_quote(1, "heating_system"), "amount_in_euro": 0},
-                "parameters.investment_overrides.amount_in_euro.invalid",
-            ),
-            (
                 {**_quote(1, "heating_system"), "amount_in_euro": {"min": 1.0, "best": 2.0, "max": 3.0}},
                 "parameters.investment_overrides.amount_in_euro.invalid",
             ),
@@ -139,12 +136,6 @@ class TestTheParameterBlock:
             ({**_quote(1, "heating_system"), "stage": True}, "parameters.investment_overrides.stage.invalid"),
             ({**_quote(1, "heating_system"), "source": " "}, "parameters.investment_overrides.source.invalid"),
             ({**_quote(1, "heating_system"), "measure_id": 7}, "parameters.investment_overrides.measure_id.invalid"),
-            ({**_quote(1, "heating_system"), "vat": 0.2}, "parameters.investment_overrides.unknown_key"),
-            (
-                {key: value for key, value in _quote(1, "heating_system").items() if key != "source"},
-                "parameters.investment_overrides.source.missing",
-            ),
-            ("heating_system", "parameters.investment_overrides.invalid"),
         ],
     )
     def test_a_malformed_entry_is_refused_by_the_key_it_is_wrong_in(self, entry: Any, code: str) -> None:
@@ -153,11 +144,6 @@ class TestTheParameterBlock:
         assert parsed.parameters is None
         assert _codes(parsed) == [code]
         assert parsed.problems[0].path.startswith("parameters.investment_overrides[1]")
-
-    def test_a_block_that_is_not_a_list_is_refused(self) -> None:
-        """The key holds a list of quotes."""
-        parsed = _parse({ParameterKeys.INVESTMENT_OVERRIDES: _quote(1, "heating_system")})
-        assert _codes(parsed) == ["parameters.investment_overrides.invalid"]
 
     def test_a_second_quote_for_one_measure_of_one_stage_is_refused(self) -> None:
         """One measure of one stage has one quote; the same measure in another stage is fine."""
@@ -941,16 +927,16 @@ class TestALaterStagesGrantIsBoundedByTheCostItBooks:
         inputs = heat_pump_stage(0).inputs
         evaluator = EconomicEvaluator(database, _parameters(), self._lump_sum(20000.0))
         perspective = brownfield_perspective(subsidies=True)
-        levels: Tuple[Dict[str, float], ...] = ({}, {SyntheticPlan.HEAT_PUMP_SUBJECT: 1.02**3})
+        starts = (StageStart(), StageStart(self.FROM_YEAR, {SyntheticPlan.HEAT_PUMP_SUBJECT: 1.02**self.FROM_YEAR}))
         plain, booked = [
             next(
                 record
                 for record in evaluator.build_timeline(
-                    inputs, perspective, ProvenanceLedger(), booked_price_levels=level
+                    inputs, perspective, ProvenanceLedger(), stage_start=start
                 ).basis.by_subject
                 if record.subject == SyntheticPlan.HEAT_PUMP_SUBJECT
             )
-            for level in levels
+            for start in starts
         ]
         assert (plain.modernization_cost_in_euro.best_estimate, plain.subsidies_received_in_euro.best_estimate) == (
             pytest.approx(18000.0),

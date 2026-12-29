@@ -90,7 +90,7 @@ def test_no_node_of_the_connected_diagram_is_undeclared_unlinked_or_unaccounted(
 
 @pytest.mark.extendedbase2
 def test_every_component_and_every_link_closes_within_the_tolerance(twin: Tuple[str, Path]) -> None:
-    """Every component's residual is within 0.1 % of its throughput and no step is beyond the per-step tolerance.
+    """Every component's residual is within max(1e-6 kWh, 0.1 % of its throughput) over the run and no step exceeds the per-step tolerance.
 
     Catches a component that creates or loses energy, and a transfer that its sender and its receiver book
     differently.
@@ -101,7 +101,7 @@ def test_every_component_and_every_link_closes_within_the_tolerance(twin: Tuple[
     assert report["tolerance"] == {"annual_relative": 0.001, "step_relative": 0.001, "absolute_kwh": 1e-06}
     for entry in report["components"]:
         assert entry["verdict"] == "closes" and entry["failing_steps"] == 0, entry["component"]
-        assert abs(entry["residual_kwh"]) <= 0.001 * entry["throughput_kwh"] + 1e-6, entry["component"]
+        assert abs(entry["residual_kwh"]) <= max(1e-6, 0.001 * entry["throughput_kwh"]), entry["component"]
     assert report["links"] and all(link["verdict"] == "closes" for link in report["links"])
     assert not report["loop_faults"]
 

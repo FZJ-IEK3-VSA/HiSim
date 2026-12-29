@@ -533,7 +533,9 @@ plus the air conditioner and the grid. An air conditioner can also stand beside 
 several: the building's `observes:` finds the heat every device gives to the room air or takes from it by the tags
 `HEATING_OF_ROOM_AIR` and `COOLING_OF_ROOM_AIR`, and adds it up.
 A house whose occupants open the windows sets `enable_opening_windows: true` on the building, declares a `WindowController`
-and names it in the building's `inputs`; without one the file is refused (`EF-31`). Beside an air conditioner
+and names it in the building's `inputs`; without one the file is refused (`EF-31`). The closing temperature
+`window_closing_temperature_in_celsius` (default 22 °C) belongs to `WindowController.config`, having moved there from
+`Building.config`. Beside an air conditioner
 they air on the days of the heating season and leave the cooling to the unit on the others. A house
 that is cooled by its heat distribution system or by a reversible heat pump states `heating_device_also_cools: true` for that.
 

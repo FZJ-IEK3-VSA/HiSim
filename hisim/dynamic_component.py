@@ -8,7 +8,7 @@ import hisim.loadtypes as lt
 from hisim import log
 from hisim.component import Component, ComponentInput, ComponentOutput
 from hisim.config import ConfigBase, DisplayConfig, NameSyntax
-from hisim.config.channels import ChannelDeclarationError, DynamicConnectionChannel, ResolvedDynamicConnection
+from hisim.config.channels import ChannelDeclarationError, ConfiguredCarrier, DynamicConnectionChannel, ResolvedDynamicConnection
 from hisim.energy_port import EnergyPort
 from hisim.simulationparameters import SimulationParameters
 
@@ -503,13 +503,16 @@ class DynamicComponent(Component):
                 channels and sorted deterministically by the resolver.
 
         Raises:
-            ValueError: If a feed carries a carrier this instance is not configured for (:meth:`carrier_problem`), before
-                any port is created. The resolver turns it into a located energy-system error.
+            ValueError: If a feed carries a carrier this instance is not configured for (:meth:`configured_carrier`),
+                before any port is created. The resolver turns it into a located energy-system error.
         """
         for connection in connections:
-            problem = self.carrier_problem(connection.source_port.load_type)
-            if problem:
-                raise ValueError(f"the feed '{connection.source_name}.{connection.source_output}' {problem}")
+            carrier = self.configured_carrier(connection.channel)
+            if carrier is not None and not carrier.accepts(connection.source_port.load_type):
+                raise ValueError(
+                    f"the feed '{connection.source_name}.{connection.source_output}' "
+                    f"{carrier.refusal_reason(connection.source_port.load_type)}"
+                )
         for connection in connections:
             self.add_resolved_dynamic_input(connection)
             if connection.dispatch_output_name is not None:
@@ -654,14 +657,15 @@ class DynamicComponent(Component):
             f"connection for the same source: do one or the other, not both."
         )
 
-    def carrier_problem(self, load_type: lt.LoadTypes) -> str:
-        """Say why this instance refuses a feed of this load type although its channel accepts it; empty when it takes it.
+    def configured_carrier(self, channel: DynamicConnectionChannel) -> Optional[ConfiguredCarrier]:
+        """Return the carrier this instance restricts ``channel`` to, or ``None`` when the channel's own load type suffices.
 
-        A channel is declared for the class, which cannot know the fuel one meter is configured for, so a fuel or gas
-        meter's channel accepts every load type and the meter overrides this method. Both ways of wiring ask it.
+        A class-level channel with ``LoadTypes.ANY`` cannot know which fuel or gas one meter instance was configured to
+        price, so a fuel or gas meter overrides this method for its wildcard channels. Both declarative resolution and
+        imperative wiring consult it.
         """
-        del load_type
-        return ""
+        del channel
+        return cast(Optional[ConfiguredCarrier], None)
 
     def _refuse_unfit_feed(
         self,
@@ -673,9 +677,9 @@ class DynamicComponent(Component):
         """Refuse a feed wired in Python that this aggregator could not read, before anything is created for it.
 
         The tags must select exactly one declared channel, by the rule an energy-system file is matched with
-        (:meth:`~hisim.config.channels.DynamicConnectionChannel.most_specific_matches`), and the channel and this
-        instance's own carrier must accept every given load type and unit. An aggregator that declares no channels
-        accepts every feed.
+        (:meth:`~hisim.config.channels.DynamicConnectionChannel.most_specific_matches`), the channel must accept every
+        given load type and unit, and this instance's configured carrier (:meth:`configured_carrier`) must accept every
+        given load type. An aggregator that declares no channels accepts every feed.
 
         Args:
             source_object_name: The component that publishes the feed.
@@ -696,15 +700,41 @@ class DynamicComponent(Component):
                 f"{len(channels)} channels instead of one of {[channel.describe() for channel in self.CHANNELS]}."
             )
         channel = channels[0]
+        carrier = self.configured_carrier(channel)
         for load_type, unit in port_types:
             if not channel.accepts_load_type(load_type) or not channel.accepts_unit(unit):
                 raise UnfitComponentFeedError(
                     f"EF-30: {feed} is '{load_type.name}' in '{unit.value}', but its channel {channel.describe()} "
                     f"carries '{channel.load_type.name}' in '{channel.unit.value}'."
                 )
-            problem = self.carrier_problem(load_type)
-            if problem:
-                raise UnfitComponentFeedError(f"EF-30: {feed} {problem}")
+            if carrier is not None and not carrier.accepts(load_type):
+                raise UnfitComponentFeedError(f"EF-30: {feed} {carrier.refusal_reason(load_type)}")
+
+    def refuse_unfit_connected_feeds(self) -> None:
+        """Refuse any connected dynamic feed whose actual source output does not fit its channel or configured carrier.
+
+        :meth:`add_component_input_and_connect` and a hand-built :class:`DynamicComponentConnection` without an attached
+        source component only see the caller-stated load type and unit at wiring time, so a caller stating a wildcard
+        or misstating the output's type cannot be checked against the real port until input connection binds
+        ``ComponentInput.source_output``. Running the same channel and carrier check against every connected output
+        closes that gap before the first simulation step.
+
+        Raises:
+            UnfitComponentFeedError: Naming the feed, this aggregator and what on the connected output does not fit.
+        """
+        if not self.CHANNELS:
+            return
+        for dynamic_input in self.my_component_inputs:
+            component_input: Optional[ComponentInput] = getattr(self, dynamic_input.source_component_class, None)
+            if component_input is None or component_input.source_output is None:
+                continue
+            output = component_input.source_output
+            self._refuse_unfit_feed(
+                output.component_name,
+                output.field_name,
+                dynamic_input.source_tags,
+                (output.load_type, output.unit),
+            )
 
     def add_component_input_and_connect(
         self,
@@ -733,7 +763,8 @@ class DynamicComponent(Component):
 
         Raises:
             DuplicateComponentFeedError: if this component is already fed by that source output.
-            UnfitComponentFeedError: if the feed fits no single channel of this component.
+            UnfitComponentFeedError: if the tags select no single channel (``EF-28``), or if the stated load type,
+                unit or carrier does not fit the selected channel (``EF-30``).
         """
         # Refuse a second feed of the same source output before creating anything. The two ways of
         # wiring a dynamic component -- by hand here, and through the default connections that
@@ -820,7 +851,8 @@ class DynamicComponent(Component):
                 component, the field name and the outputs that component does publish.
             DuplicateComponentFeedError: If one source output is listed twice or already feeds this
                 component through an existing input.
-            UnfitComponentFeedError: If a source output, or the stated load type and unit, fits no single channel.
+            UnfitComponentFeedError: If the tags select no single channel (``EF-28``), or if a source output or the
+                stated load type, unit or carrier does not fit the selected channel (``EF-30``).
         """
         field_name = str(source_component_field_name)
         if not source_component_classes:
@@ -935,10 +967,22 @@ class DynamicComponent(Component):
                 connection itself is tagged with. The dispatch pairs an input to an output by
                 that type and the weight, so a target disagreeing with its own feed about it
                 would answer for somebody else's participant or for nobody at all.
-            UnfitComponentFeedError: If a connection, or the output it measures, fits no single channel; raised before
-                any port of the list is created.
+            UnfitComponentFeedError: If an active connection's tags select no single channel (``EF-28``), or if its
+                stated or measured load type, unit or carrier does not fit the selected channel (``EF-30``); raised
+                before any port of the list is created.
         """
+        active_connections: List[DynamicComponentConnection] = []
         for connection in dynamic_component_connections:
+            src_name: str = cast(str, connection.source_instance_name)
+            if connection.allow_unconnected_mandatory and not _source_publishes_the_measured_field(connection):
+                log.debug(
+                    f"'{src_name}' publishes no '{connection.source_component_field_name}' in this "
+                    f"configuration, so '{self.component_name}' neither measures nor steers it."
+                )
+                continue
+            active_connections.append(connection)
+
+        for connection in active_connections:
             port_types = [(connection.source_load_type, connection.source_unit)]
             measured = _measured_output(connection)
             if measured is not None:
@@ -947,15 +991,8 @@ class DynamicComponent(Component):
                 cast(str, connection.source_instance_name), connection.source_component_field_name, connection.source_tags, *port_types
             )
 
-        for connection in dynamic_component_connections:
-            src_name: str = cast(str, connection.source_instance_name)
-
-            if connection.allow_unconnected_mandatory and not _source_publishes_the_measured_field(connection):
-                log.debug(
-                    f"'{src_name}' publishes no '{connection.source_component_field_name}' in this "
-                    f"configuration, so '{self.component_name}' neither measures nor steers it."
-                )
-                continue
+        for connection in active_connections:
+            src_name = cast(str, connection.source_instance_name)
 
             self.add_component_input_and_connect(
                 source_component_output=connection.source_component_field_name,

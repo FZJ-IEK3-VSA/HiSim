@@ -5,7 +5,7 @@ keeping a copy of its rules; the tests pin the rules once for all of them.
 """
 
 from dataclasses import replace
-from typing import ClassVar, Tuple, Type, Union
+from typing import ClassVar, Optional, Tuple, Type, Union
 
 import pytest
 
@@ -23,10 +23,22 @@ class TestDiverterValve:
 
     """The diverter valve's two-point hot-water control with its latch, and the mode it sets beside space heating."""
 
-    #: The boiler's valve: 60 °C hot water with a 15 K hysteresis, one circuit at a time.
-    VALVE: ClassVar[DiverterValve] = DiverterValve(dhw_set_temperature_in_celsius=60.0, hysteresis_in_kelvin=15.0)
+    #: The valve of the electric heater and the district-heating substation as shipped: 60 °C hot water with a 15 K
+    #: hysteresis, one circuit at a time.
+    VALVE: ClassVar[DiverterValve] = DiverterValve(
+        dhw_set_temperature_in_celsius=60.0, hysteresis_in_kelvin=15.0, with_domestic_hot_water_preparation=True
+    )
     #: The same valve with both circuits allowed at once.
     PARALLEL_VALVE: ClassVar[DiverterValve] = replace(VALVE, parallel_space_heating_and_dhw_option=True)
+    #: The same valve of a generator without a hot-water tank.
+    VALVE_WITHOUT_TANK: ClassVar[DiverterValve] = replace(VALVE, with_domestic_hot_water_preparation=False)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("set_temperature_in_celsius", [0.0, -5.0, float("nan"), float("inf")])
+    def test_an_impossible_set_temperature_is_refused(self, set_temperature_in_celsius: float) -> None:
+        """Catches a tank that is charged for ever, and a wrong set temperature that is blamed on the hysteresis."""
+        with pytest.raises(ValueError, match="dhw_set_temperature_in_celsius"):
+            replace(self.VALVE, dhw_set_temperature_in_celsius=set_temperature_in_celsius)
 
     @pytest.mark.base
     @pytest.mark.parametrize(
@@ -132,20 +144,34 @@ class TestDiverterValve:
         assert mode is HeatingMode.DOMESTIC_HOT_WATER
 
     @pytest.mark.base
-    @pytest.mark.parametrize("valve", [VALVE, PARALLEL_VALVE], ids=["one circuit at a time", "both at once"])
     @pytest.mark.parametrize(
         ("space_heating_requested", "expected_mode"), [(True, HeatingMode.SPACE_HEATING), (False, HeatingMode.OFF)]
     )
     def test_a_generator_without_a_tank_heats_the_rooms_or_nothing(
-        self, valve: DiverterValve, space_heating_requested: bool, expected_mode: HeatingMode
+        self, space_heating_requested: bool, expected_mode: HeatingMode
     ) -> None:
         """Catches a missing tank taken for a cold one, which would be charged for ever."""
-        mode = valve.determine_operating_mode(
+        mode = self.VALVE_WITHOUT_TANK.determine_operating_mode(
             current_controller_mode=HeatingMode.OFF,
             space_heating_requested=space_heating_requested,
             dhw_storage_temperature_in_celsius=None,
         )
         assert mode is expected_mode
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("valve", "tank_temperature_in_celsius"), [(VALVE, None), (VALVE_WITHOUT_TANK, 30.0)], ids=["missing", "without a tank"]
+    )
+    def test_a_tank_and_its_temperature_go_together(
+        self, valve: DiverterValve, tank_temperature_in_celsius: Optional[float]
+    ) -> None:
+        """Catches a missing temperature that switches the hot water off, and a charge of a tank that is not configured."""
+        with pytest.raises(ValueError, match="with_domestic_hot_water_preparation"):
+            valve.determine_operating_mode(
+                current_controller_mode=HeatingMode.OFF,
+                space_heating_requested=True,
+                dhw_storage_temperature_in_celsius=tank_temperature_in_celsius,
+            )
 
 
 class TestHotWaterReturn:
@@ -156,7 +182,10 @@ class TestHotWaterReturn:
     def supply_in_celsius_and_power_in_watt(
         generator_class: Type[Union[ElectricHeating, DistrictHeating]], *, with_tank: bool, mode: HeatingMode
     ) -> Tuple[float, float]:
-        """Return the published hot-water supply and heat of a 10 kW generator that is to lift a 47.5 °C tank by 5 K."""
+        """Return the published hot-water supply and heat of a 10 kW generator that is asked for a 5 K hot-water lift.
+
+        With a tank it reads the tank's 47.5 °C and a set temperature of 52.5 °C; without one it has neither input.
+        """
         config: Union[ElectricHeatingConfig, DistrictHeatingConfig]
         if generator_class is ElectricHeating:
             heater = ElectricHeatingConfig.preset_resistive("Generator")
@@ -237,8 +266,8 @@ class TestHysteresisGuard:
     @pytest.mark.parametrize("controller", CONTROLLERS)
     @pytest.mark.parametrize("hysteresis_in_kelvin", [-5.0, 0.0, 60.0, 75.0, float("nan")])
     def test_a_hysteresis_outside_the_range_is_refused(self, controller: str, hysteresis_in_kelvin: float) -> None:
-        """The message names the value and the range, so the author sees which number to change."""
-        with pytest.raises(ValueError, match=rf"needs a hysteresis above 0 K and below its 60.0 °C .* got {hysteresis_in_kelvin!r} K"):
+        """The message names the configuration's field and the value, so the author sees which number to change."""
+        with pytest.raises(ValueError, match=rf"hysteresis_water_temperature_offset .* {hysteresis_in_kelvin!r} K"):
             self.build_controller(controller, hysteresis_in_kelvin)
 
     @pytest.mark.base

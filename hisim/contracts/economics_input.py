@@ -44,6 +44,7 @@ class ComponentEconomicsRecord:
         declared_cost_facts_error: Error text if ``get_cost_facts()`` raised :class:`CostDataError`.
         metered_exchanges: What the component meters at the system boundary, as its ``metered_exchanges()`` declares it;
             empty for a component that meters nothing. A component that is no meter by its kind may declare one too.
+        metered_exchanges_error: Error text if the declaration was refused, for example because it names a carrier twice.
         config_scalars: Resolved plain scalar and enum configuration fields as ``(name, value)`` pairs.
         capacity_billing_interval: Optional ``(carrier, billing_interval_in_minutes)`` read from a tariff provider's
             contract.
@@ -59,6 +60,7 @@ class ComponentEconomicsRecord:
     declared_cost_facts: Optional[ComponentCostFacts] = None
     declared_cost_facts_error: Optional[str] = None
     metered_exchanges: Tuple[MeteredExchange, ...] = ()
+    metered_exchanges_error: Optional[str] = None
     config_scalars: Tuple[Tuple[str, Any], ...] = ()
     capacity_billing_interval: Optional[Tuple[EnergyCarrier, int]] = None
     weather_years: Optional[Tuple[int, ...]] = None

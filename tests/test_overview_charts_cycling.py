@@ -216,6 +216,7 @@ def test_the_emitters_show_only_flowing_water() -> None:
     assert flows[np.isfinite(flows)].tolist() == pytest.approx([0.25])
     assert (ax.get_xlim(), ax.get_ylim()) == ((27.0, 29.5), (34.0, 36.5))
     assert [text.get_text() for text in ax.texts] == ["5 K"]
+    assert ax.get_xlabel().startswith("Circuit return water (pipe mean) [°C]")
     assert _legend(ax) == [], "without a design supply temperature in the run none is drawn"
 
 

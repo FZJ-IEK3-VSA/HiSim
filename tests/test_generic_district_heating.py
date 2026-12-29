@@ -189,18 +189,14 @@ def given_default_component_testee(with_warm_water: bool = False) -> DistrictHea
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    ("both_at_once", "expected_mode"),
-    [(True, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL), (False, HeatingMode.DOMESTIC_HOT_WATER)],
-)
-def test_the_controller_heats_both_circuits_at_once_only_if_configured(both_at_once: bool, expected_mode: HeatingMode) -> None:
+def test_the_controller_heats_both_circuits_at_once_if_configured() -> None:
     """Catches a controller that drops its parallel option: a 20 °C circuit below its 70 °C and a cold tank ask at once."""
     config = DistrictHeatingControllerConfig.preset_standard("DistrictHeatingController")
     config.with_domestic_hot_water_preparation = True
-    config.parallel_space_heating_and_dhw_option = both_at_once
+    config.parallel_space_heating_and_dhw_option = True
     controller = DistrictHeatingController(sim.SimulationParameters.one_day_only(2021, 900), config)
     controller.determine_operating_mode(True, 20.0, 70.0, 30.0)
-    assert controller.controller_mode is expected_mode
+    assert controller.controller_mode is HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL
 
 
 @pytest.mark.base

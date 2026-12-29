@@ -16,7 +16,6 @@ Example::
 from __future__ import annotations
 
 from dataclasses import replace
-from types import MappingProxyType
 from typing import Any, ClassVar, Dict, Mapping, Tuple
 
 from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
@@ -26,18 +25,13 @@ from hisim.economics.staged_parameters import ParameterKeys, StagedParameters
 class StagedParameterOrigins:
     """States a CONFIG_OVERRIDE origin for every assumption a parsed `--parameters` block sets.
 
-    `ParameterKeys.ENGINE_FIELDS` and `LOAN_FIELDS` map a key path of the block to the field of `EconomicParameters`
-    and of `FinancingPlan` it sets; `applied` adds one `StatedProvenance` per key the block states.
+    `ParameterKeys.ENGINE_FIELDS` and `ParameterKeys.LOAN_FIELDS` map a key path of the block to the field of
+    `EconomicParameters` and of `FinancingPlan` it sets; `applied` adds one `StatedProvenance` per key the block
+    states.
     """
 
     #: The source text of an assumption the block sets; ``{path}`` is the key's dotted path, as problems name it.
     SOURCE_TEXT: ClassVar[str] = "the staged command's --parameters block ({path})"
-    #: Key path of the block -> the field of `FinancingPlan` it sets, for a loan.
-    LOAN_FIELDS: ClassVar[Mapping[Tuple[str, ...], str]] = MappingProxyType({
-        (ParameterKeys.FINANCING, ParameterKeys.FINANCING_SHARE): "financed_share",
-        (ParameterKeys.FINANCING, ParameterKeys.FINANCING_INTEREST_RATE): "nominal_interest_rate",
-        (ParameterKeys.FINANCING, ParameterKeys.FINANCING_TERM): "term_in_years",
-    })
 
     @staticmethod
     def statements(raw: Mapping[str, Any], fields: Mapping[Tuple[str, ...], str]) -> Dict[str, StatedProvenance]:
@@ -49,17 +43,14 @@ class StagedParameterOrigins:
 
         Args:
             raw: The `--parameters` block as read, already accepted by `StagedParameters.from_mapping`.
-            fields: Key path -> field name, `ParameterKeys.ENGINE_FIELDS` or `LOAN_FIELDS`.
+            fields: Key path -> field name, `ParameterKeys.ENGINE_FIELDS` or `ParameterKeys.LOAN_FIELDS`.
 
         Returns:
             Field name -> its statement, for the key paths the block states.
         """
         stated: Dict[str, StatedProvenance] = {}
         for path, field_name in fields.items():
-            value: Any = raw
-            for key in path:
-                value = value.get(key) if isinstance(value, Mapping) else None
-            if value is not None:
+            if ParameterKeys.at(raw, path) is not None:
                 dotted = ".".join((ParameterKeys.ROOT_PATH, *path))
                 stated[field_name] = StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=StagedParameterOrigins.SOURCE_TEXT.format(path=dotted))
         return stated
@@ -83,5 +74,5 @@ class StagedParameterOrigins:
         stated = {**parsed.parameters.stated_origins, **StagedParameterOrigins.statements(raw, ParameterKeys.ENGINE_FIELDS)}
         financing = parsed.financing
         if financing is not None:
-            financing = replace(financing, stated_origins=StagedParameterOrigins.statements(raw, StagedParameterOrigins.LOAN_FIELDS))
+            financing = replace(financing, stated_origins=StagedParameterOrigins.statements(raw, ParameterKeys.LOAN_FIELDS))
         return replace(parsed, parameters=replace(parsed.parameters, stated_origins=stated), financing=financing)

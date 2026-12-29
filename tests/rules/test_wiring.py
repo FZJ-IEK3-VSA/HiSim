@@ -79,6 +79,7 @@ class Rig:
             component_name=name,
             outputs=list(outputs),
             inputs=list(inputs),
+            default_connections={},
             dynamic_default_connections=feeds or {},
             get_full_classname=lambda: f"tests.Stand{name}",
             get_classname=lambda: f"Stand{name}",

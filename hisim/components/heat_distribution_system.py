@@ -24,7 +24,7 @@ from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.emitters import EmitterDesign
-from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
+from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveDecision
 from hisim.subcomponents.pumps import ConstantFlowPump
 
 
@@ -1586,28 +1586,7 @@ class HeatDistributionControllerConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
-class HeatDistributionControllerState(NamedTuple):
-    """The whole memory of the heat-distribution controller.
-
-    It holds the published state and opening, the two integrals and the search for the opening within
-    the step. The integrals of a pass count from the state the step started with, so repeating a pass does not add them up;
-    the opening and the search go on from the last unforced pass. A forced pass publishes the state of the last unforced pass
-    again, and the next step starts from it.
-    """
-
-    #: The published ``State``: 1 heating, -1 cooling, 0 closed.
-    state: int
-    #: The published ``ValveOpening`` in ``[0, 1]``.
-    opening: float = 0.0
-    #: Dimensionless heating integral bias committed for the next step.
-    integral_heating: float = 0.0
-    #: Dimensionless cooling integral bias committed for the next step.
-    integral_cooling: float = 0.0
-    #: Within-step bracketed secant solver memory.
-    secant: PiValveSecantMemory = PiValveSecantMemory()
-
-
-class HeatDistributionController(ExplicitStateController[HeatDistributionControllerState], cp.L1ControllerComponent):
+class HeatDistributionController(ExplicitStateController[PiValveDecision], cp.L1ControllerComponent):
     """L1 PI room-thermostat controller of the heat distribution circuit: commands a continuous valve opening.
 
     Reads the room thermostat's effective band, the building's indoor air temperature and the heating curve's season,
@@ -1624,7 +1603,8 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
     whole step.
 
     The room answers the valve within the step, so each pass reads the room temperature of this step and moves the opening
-    towards the one that agrees with it. Everything it remembers is in :class:`HeatDistributionControllerState`.
+    towards the one that agrees with it. Everything it remembers is the valve it decided,
+    :class:`hisim.subcomponents.pi_thermostat.PiValveDecision`, whose state and opening it publishes.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -1776,13 +1756,13 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
             )
         ]
 
-    def initial_state(self) -> HeatDistributionControllerState:
+    def initial_state(self) -> PiValveDecision:
         """Return the state before the first step: a closed valve, publishing 0.
 
         Returns:
             The initial state.
         """
-        return HeatDistributionControllerState(state=0)
+        return PiValveDecision.shut()
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
@@ -1792,8 +1772,8 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         return ["Heat Distribution Controller"]
 
     def decide(
-        self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState
-    ) -> HeatDistributionControllerState:
+        self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: PiValveDecision
+    ) -> PiValveDecision:
         """Compute the valve opening and direction for this pass from room temperature, thermostat band and season.
 
         The integrals are read from the start of the step, the opening and the search for it from the last unforced pass.
@@ -1806,30 +1786,19 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         Returns:
             The valve's state, opening and memory after this pass.
         """
-        previous_pass = self.state_of_last_free_pass
-        decision = self.pi_valve.decide_step(
+        cooling_enabled = self.hsd_controller_config.cooling_enabled
+        return self.pi_valve.decide_step(
             room_temperature_in_celsius=stsv.get_input_value(self.room_temperature_channel),
             set_heating_temperature_in_celsius=stsv.get_input_value(self.effective_set_heating_temperature_channel),
-            set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
+            set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel) if cooling_enabled else None,
             is_heating_season=stsv.get_input_value(self.heating_season_channel) > 0.5,
-            cooling_enabled=self.hsd_controller_config.cooling_enabled,
-            integral_heating=state.integral_heating,
-            integral_cooling=state.integral_cooling,
-            previous_state=previous_pass.state,
-            previous_opening=previous_pass.opening,
-            previous_secant=previous_pass.secant,
+            at_step_start=state,
+            last_pass=self.state_of_last_free_pass,
             timestep=timestep,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
-        return HeatDistributionControllerState(
-            state=decision.state,
-            opening=decision.opening,
-            integral_heating=decision.integral_heating,
-            integral_cooling=decision.integral_cooling,
-            secant=decision.secant,
-        )
 
-    def publish(self, *, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState) -> None:
+    def publish(self, *, stsv: cp.SingleTimeStepValues, state: PiValveDecision) -> None:
         """Write ``State``, ``ValveOpening`` and the requested ratio for ``state`` (:meth:`publish_fraction`).
 
         A forced pass publishes the state of the last unforced pass through this method too: the opening is held, and the

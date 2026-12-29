@@ -8,6 +8,8 @@ re-simulating. Scenario axes vary these fields.
 
 from __future__ import annotations
 
+import math
+import numbers
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
@@ -140,14 +142,20 @@ class EconomicParameters:
         caught later by the data loaders.
 
         Raises:
-            ValueError: If the observation period is below 1 year, the interest rate is <= -1.0, a rate is 1.0 or
-                more, a standing charge is stated for `ELECTRICITY_FEED_IN`, or `stated_origins` names a field outside `STATABLE_FIELDS` or
-                holds something other than a `StatedProvenance`.
+            ValueError: If the observation period is not a whole number >= 1, the interest rate is non-finite or
+                <= -1.0, a rate is 1.0 or more, a standing charge is stated for `ELECTRICITY_FEED_IN`, or
+                `stated_origins` names a field outside `STATABLE_FIELDS` or holds something other than a
+                `StatedProvenance`.
         """
-        if self.observation_period_in_years < self.SHORTEST_OBSERVATION_PERIOD_IN_YEARS:
+        horizon: Any = self.observation_period_in_years
+        if isinstance(horizon, bool) or not isinstance(horizon, numbers.Integral) or horizon < self.SHORTEST_OBSERVATION_PERIOD_IN_YEARS:
             raise ValueError(f"observation_period_in_years must be >= {self.SHORTEST_OBSERVATION_PERIOD_IN_YEARS}.")
-        if self.interest_rate <= self.INTEREST_RATE_ABOVE:
-            raise ValueError(f"interest_rate must be > {self.INTEREST_RATE_ABOVE:.0%}.")
+        try:
+            finite_interest = math.isfinite(self.interest_rate)
+        except (TypeError, OverflowError):
+            finite_interest = False
+        if isinstance(self.interest_rate, bool) or not finite_interest or not self.interest_rate > self.INTEREST_RATE_ABOVE:
+            raise ValueError(f"interest_rate must be > {self.INTEREST_RATE_ABOVE * 100:.0f} %.")
         for name, rate in self._rates().items():
             if rate >= self.RATE_BELOW:
                 raise ValueError(f"{name} is {rate:g}, which is {rate * 100:g} % a year; a rate is a fraction, 0.03 for 3 %.")

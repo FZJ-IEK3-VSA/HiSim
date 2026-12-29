@@ -25,6 +25,7 @@ from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, descri
 from hisim.contracts.economics_input import ComponentEconomicsRecord, EconomicsInput
 from hisim.contracts.energy_ports import EnergyPort, MeteredExchange
 from hisim.contracts.kpi_structure import KpiSource
+from hisim.contracts.metering import BilledExchanges, MeterColumns
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.contracts.tariffs import CapacityCharge
@@ -45,7 +46,7 @@ from hisim.economics.results import EvaluationMatrix
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.serialization import write_inputs
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext
-from hisim.loadtypes import ComponentType, EnergyBalanceCarrier
+from hisim.loadtypes import CalorificBasis, ComponentType, EnergyBalanceCarrier
 
 if TYPE_CHECKING:  # The renderer is imported lazily; only its record type is needed for typing.
     from hisim.economics.report_plots import SkippedPlot
@@ -277,48 +278,6 @@ class EconomicContext:
             )
 
 
-def _metered_energy_in_kwh(
-    component_name: str,
-    field_name: str,
-    carrier: EnergyBalanceCarrier,
-    all_outputs: Sequence[Any],
-    results: pd.DataFrame,
-    seconds_per_timestep: int,
-) -> pd.Series:
-    """Return what one output of a meter counted in each step, in kWh.
-
-    The column is found by the position of its declaration and converted by the unit it is declared in, with the factor
-    the energy balance applies to the same column (`EnergyPort.kilowatt_hours_per_step`), so a bill and the balance
-    show the same energy. Example: 4000 W over a step of 900 s are 1 kWh.
-
-    Args:
-        component_name: The meter's runtime name.
-        field_name: The output its exchange names for one direction.
-        carrier: The carrier the meter counts; a fuel counted in kg/s is converted by its heating value.
-        all_outputs: The run's output declarations, in the order of the frame's columns.
-        results: The per-timestep results frame.
-        seconds_per_timestep: The length of one step.
-
-    Returns:
-        The energy of each step in kWh, one value per row of the frame.
-
-    Raises:
-        CostDataError: If the run has no such output, or it is in a unit that gives no energy, such as °C. The meter then
-            becomes an unresolved subject, since a bill without this flow would be too low without a word.
-    """
-    for index, output in enumerate(all_outputs):
-        if output.component_name == component_name and output.field_name == field_name:
-            try:
-                kwh_per_step = EnergyPort.kilowatt_hours_per_step(output.unit, seconds_per_timestep, carrier)
-            except ValueError as err:
-                raise CostDataError(f"The output {field_name} of the meter {component_name} cannot be billed: {err}") from err
-            return results.iloc[:, index].astype(float) * kwh_per_step
-    raise CostDataError(
-        f"The meter {component_name} declares that it counts {carrier.value} on its output {field_name}, which this run "
-        "does not have, so what it measured cannot be billed."
-    )
-
-
 def _peaks_from_power_series(
     series: pd.Series, seconds_per_timestep: int, billing_interval_minutes: int = CapacityCharge.billing_interval_in_minutes
 ) -> Tuple[List[float], float]:
@@ -395,58 +354,51 @@ def _capacity_billing_intervals(wrapped_components: Sequence[Any]) -> Dict[Energ
     return intervals
 
 
-def _exchanges_to_bill(component: Any, relevance: CostRelevance) -> Tuple[MeteredExchange, ...]:
-    """Return the exchanges a component is billed from, and refuse one whose declarations contradict each other.
+def _refuse_mass_flow_at_a_gross_price(component_name: str, exchange: MeteredExchange, columns: MeterColumns) -> None:
+    """Refuse to bill a fuel counted in kg/s whose price is per kWh of the gross calorific value: natural gas, LPG and hydrogen.
 
-    Example: the electricity meter gives its grid exchange, a boiler nothing. A component that declares `PRICED` is
-    billed from the exchanges it declares as well.
+    The conversion of a mass flow uses the lower heating value, as every energy port does. For oil, pellets and wood
+    chips the price is per kWh of that value too. A kilogram of natural gas billed so would be 10 % too cheap.
 
     Args:
-        component: The component or its frozen economics record.
-        relevance: The cost role its class declares.
-
-    Returns:
-        What it declares to count at the system boundary, one exchange per carrier; empty for a component that is no meter.
+        component_name: The meter's runtime name.
+        exchange: One of its exchanges, of which no output is missing.
+        columns: The columns of the run.
 
     Raises:
-        CostDataError: If a `METER` declares no exchange, or a `FREE_OF_COST` component declares one: what it measured
-            would be missing from the bill without a word.
+        CostDataError: If the import or the export is such a mass flow.
     """
-    exchanges = MeteredExchange.declared_by(component)
-    if relevance is CostRelevance.METER and not exchanges:
-        raise CostDataError(
-            f"The class {adapter.class_name_of(component)} declares cost_relevance METER but no metered_exchanges(), so nothing it "
-            "measures can be billed. Declare the exchange it counts at the system boundary, or FREE_OF_COST for a meter inside the house."
-        )
-    if relevance is CostRelevance.FREE_OF_COST and exchanges:
-        raise CostDataError(
-            f"The class {adapter.class_name_of(component)} declares cost_relevance FREE_OF_COST, yet it meters "
-            f"{', '.join(exchange.carrier.value for exchange in exchanges)}, which would not be billed. Declare METER."
-        )
-    return exchanges
+    for field_name in (exchange.import_output, exchange.export_output):
+        if field_name is None or columns.output(component_name, field_name).unit not in EnergyPort.MASS_FLOW_UNITS_IN_KG_PER_SECOND:
+            continue
+        fuel = EnergyPort.MASS_FLOW_FUELS.get(exchange.carrier)
+        if fuel is not None and CalorificBasis.reported_for(fuel) == CalorificBasis.GROSS:
+            raise CostDataError(
+                f"The output {field_name} of the meter {component_name} counts {exchange.carrier.value} in kg/s, which gives its energy by the "
+                "net calorific value, but its price is per kWh of the gross calorific value. Publish the energy bought in Wh."
+            )
 
 
 def _billing_determinants(
     component_name: str,
     exchanges: Sequence[MeteredExchange],
-    all_outputs: Sequence[Any],
-    results: pd.DataFrame,
+    columns: MeterColumns,
     seconds_per_timestep: int,
     billing_intervals: Dict[EnergyCarrier, int],
 ) -> List[BillingDeterminants]:
     """Return what one meter's exchanges are billed on: the energy of each direction and the peaks of electricity.
 
-    Every carrier stays in kWh; the price of a fuel sold by the ton or liter is converted when it is looked up. Energy
-    that leaves through the meter is counted as sold for every carrier, and earns what the feed-in terms of the
-    carrier's contract pay: without such terms, as for hydrogen by default, nothing. Only electricity is ever charged by
-    its peaks (`TariffContract`).
+    The energy is the one the energy balance reports for the meter, read by the same `MeterColumns` and summed over the
+    steps in kWh. Every carrier stays in kWh; the price of a fuel sold by the ton or liter is converted when it is looked
+    up. Energy that leaves through the meter is counted as sold for every carrier, and earns what the feed-in terms of
+    the carrier's contract pay: without such terms, as for hydrogen by default, nothing. Only electricity is ever charged
+    by its peaks (`TariffContract`).
 
     Args:
         component_name: The meter's runtime name.
-        exchanges: What it declares to count (`_exchanges_to_bill`); a component without any gives an empty list.
-        all_outputs: The run's output declarations, in the order of the frame's columns.
-        results: The per-timestep results frame.
-        seconds_per_timestep: The length of one step.
+        exchanges: What it declares to count (`BilledExchanges.of`); a component without any gives an empty list.
+        columns: The columns of the run.
+        seconds_per_timestep: The length of one step, over which the peaks are averaged.
         billing_intervals: Carrier -> interval of its capacity charge in minutes (`_capacity_billing_intervals`); a
             missing carrier has the usual one of `CapacityCharge`.
 
@@ -454,23 +406,38 @@ def _billing_determinants(
         One record per exchange, in the order declared.
 
     Raises:
-        CostDataError: If the run lacks a declared output or it is in a unit that gives no energy.
+        CostDataError: If the run lacks a declared output, or it is in a unit that gives no energy or none the carrier's
+            price is stated for. The meter then becomes an unresolved subject, since a bill without this flow would be
+            too low without a word.
     """
     billed: List[BillingDeterminants] = []
     for exchange in exchanges:
-        bought_in_kwh = _metered_energy_in_kwh(component_name, exchange.import_output, exchange.carrier, all_outputs, results, seconds_per_timestep)
-        energy_sold_in_kwh = 0.0
-        if exchange.export_output is not None:
-            sold_in_kwh = _metered_energy_in_kwh(component_name, exchange.export_output, exchange.carrier, all_outputs, results, seconds_per_timestep)
-            energy_sold_in_kwh = float(sold_in_kwh.to_numpy().sum())
-        determinants = BillingDeterminants(exchange.pricing_carrier, float(bought_in_kwh.to_numpy().sum()), energy_sold_in_kwh)
+        missing = columns.missing_outputs(component_name, exchange)
+        if missing:
+            raise CostDataError(f"{columns.describe_missing_output(component_name, exchange, missing[0])} What it measured cannot be billed.")
+        _refuse_mass_flow_at_a_gross_price(component_name, exchange, columns)
+        try:
+            bought_in_kwh, sold_in_kwh = columns.kilowatt_hours(component_name, exchange)
+        except ValueError as err:
+            raise CostDataError(f"What the meter {component_name} counts of {exchange.carrier.value} cannot be billed: {err}") from err
+        carrier = exchange.pricing_carrier
+        monthly_peaks_in_kw: List[float] = []
+        annual_peak_in_kw = 0.0
         if exchange.carrier is EnergyBalanceCarrier.ELECTRICITY:
-            determinants.peak_per_billing_period_in_kw, determinants.annual_peak_in_kw = _peaks_from_power_series(
-                bought_in_kwh * (EnergyPort.JOULES_PER_KILOWATT_HOUR / seconds_per_timestep),
+            monthly_peaks_in_kw, annual_peak_in_kw = _peaks_from_power_series(
+                pd.Series(bought_in_kwh * (EnergyPort.JOULES_PER_KILOWATT_HOUR / seconds_per_timestep)),
                 seconds_per_timestep,
-                billing_intervals.get(determinants.carrier, CapacityCharge.billing_interval_in_minutes),
+                billing_intervals.get(carrier, CapacityCharge.billing_interval_in_minutes),
             )
-        billed.append(determinants)
+        billed.append(
+            BillingDeterminants(
+                carrier=carrier,
+                energy_bought_in_kwh=float(bought_in_kwh.sum()),
+                energy_sold_in_kwh=float(sold_in_kwh.sum()),
+                peak_per_billing_period_in_kw=monthly_peaks_in_kw,
+                annual_peak_in_kw=annual_peak_in_kw,
+            )
+        )
     return billed
 
 
@@ -528,15 +495,16 @@ def build_evaluation_inputs(
     """Collect cost facts and billing determinants from a finished simulation into `EvaluationInputs`.
 
     Each component is asked for its cost relevance (`effective_cost_relevance`), what it metered at the system boundary
-    (`_exchanges_to_bill`, `_billing_determinants`) and its `ComponentCostFacts`. A meter with capex answers several.
+    (`BilledExchanges.of`, `_billing_determinants`) and its `ComponentCostFacts`. A meter with capex answers several.
     Device energy flows for the household balance and LCOH come from the energy balance's `port_energies` record rather
     than from per-class output tables. No prices are decided here.
 
     These become an `UnresolvedSubject`, which later aborts the evaluation: a priced-carrier meter in `port_energies`
     that disagrees with its declared ports (completeness rule); an `UNDECLARED` component; a recognized component whose
-    facts cannot be built; a meter that declares no exchange or whose output the run lacks; a not-installed component whose meter reported
-    energy (`_non_zero_energy_flows`). A run with no metered flows at all only warns. The useful heat the levelized
-    cost of heat divides by is the delivered heat read from `port_energies`. The simulated period becomes
+    facts cannot be built; a component whose exchanges contradict each other or its cost role (`BilledExchanges.of`), or name
+    an output the run lacks; a not-installed component whose meter reported energy (`_non_zero_energy_flows`). A run with
+    no metered flows at all only warns. The useful heat the levelized cost of heat divides by is the delivered heat read
+    from `port_energies`. The simulated period becomes
     `simulated_period_fraction`; a run of more than 366 days is refused, a leap year is not. The year of the weather
     comes from the weather components (`effective_weather_year`) and may differ from the simulated calendar year.
     Finally the setup's `EconomicContext`, if any, is merged in.
@@ -580,6 +548,7 @@ def build_evaluation_inputs(
         resolved_port_energies = port_energies
         context = getattr(simulation_parameters, "economic_context", None)
         billing_intervals = _capacity_billing_intervals(wrapped_components)
+    columns = MeterColumns(outputs, results, run_params.seconds_per_timestep)
     cost_facts: List[SubjectCostFacts] = []
     billing: List[BillingDeterminants] = []
     unresolved: List[UnresolvedSubject] = []
@@ -600,10 +569,10 @@ def build_evaluation_inputs(
                 )
                 unresolved.append(UnresolvedSubject(subject=subject, reason=reason))
                 continue
-            exchanges = _exchanges_to_bill(component, relevance)
+            exchanges = BilledExchanges.of(component, adapter.class_name_of(component), relevance)
             if relevance == CostRelevance.FREE_OF_COST:
                 continue
-            determinants_list = _billing_determinants(subject, exchanges, outputs, results, run_params.seconds_per_timestep, billing_intervals)
+            determinants_list = _billing_determinants(subject, exchanges, columns, run_params.seconds_per_timestep, billing_intervals)
             # Meters can also be PRICED devices (the meter hardware itself has capex).
             extraction = adapter.extract_cost_facts(component)
         except CostDataError as err:

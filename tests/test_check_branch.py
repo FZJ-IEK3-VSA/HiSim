@@ -125,7 +125,7 @@ class TestWhichChecksRun:
     def test_a_change_of_the_model_gets_everything(self, tmp_path: Path) -> None:
         """All linters, all mypy runs, semgrep and the translation map."""
         names = _names(tmp_path, "hisim/building.py")
-        assert {"check_file_size", "check_config_attrs", "check_criteria", "mypy hisim", "mypy tests", "mypy examples"} <= set(names)
+        assert {"check_file_size", "check_config_attrs", "check_criteria", "component_records", "mypy hisim", "mypy tests", "mypy examples"} <= set(names)
         assert {"pylint", "ruff", "prospector", "semgrep", "translation map", "tests of the whole repository"} <= set(names)
 
     @pytest.mark.parametrize(
@@ -349,6 +349,7 @@ class TestTheProgramsThatRun:
         Checks(_branch(repository.root, "hisim/changed.py", "scripts/new.py"), Tools(repository.root, repository.root)).run()
 
         assert sorted(started) == [
+            "hisim.cli component-record check",
             "hisim.renovisor map",
             "linters/bin/ruff check hisim/changed.py scripts/new.py",
             "mypy --config-file mypy_moderate.ini --disable-error-code import-untyped tests/",

@@ -89,6 +89,28 @@ class CostRelevance(str, enum.Enum):
     FREE_OF_COST = "FREE_OF_COST"  # controllers, weather, idealized devices, meters of heat inside the house; no exchange
     METER = "METER"  # must declare metered_exchanges(), from which the cost engine bills
 
+    @classmethod
+    def declared_by(cls, component_class: type) -> "CostRelevance":
+        """Return the cost role a class declares, as the member also where the class wrote its text.
+
+        For example, a class with ``cost_relevance = "METER"`` gives ``METER``, and one without the attribute gives
+        ``UNDECLARED``.
+
+        Args:
+            component_class: A component's class.
+
+        Raises:
+            CostDataError: If what the class declares is no cost role, such as ``"meter"``.
+        """
+        declared = getattr(component_class, "cost_relevance", cls.UNDECLARED)
+        try:
+            return cls(declared)
+        except ValueError as err:
+            raise CostDataError(
+                f"{component_class.__name__} (module {component_class.__module__}) declares cost_relevance {declared!r}, which is none of "
+                f"{', '.join(member.value for member in cls)}."
+            ) from err
+
 
 def describe_undeclared_class_name(class_name: str, module_name: str) -> str:
     """Return one sentence naming an undeclared component class, its module, and what its author must write.

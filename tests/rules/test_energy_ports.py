@@ -77,6 +77,7 @@ class Rig:
                     inputs=[LoopRig.wired("Flow", "Unit", "Flow", taken if receives_port else None)],
                     outputs=[cls.output(reader, "Loss", EnergyPort(lt.EnergyRole.LOSS, ROOM_HEAT))],
                     port_sets=tuple,
+                    metered_exchanges=tuple,
                 )
             )
         return cls.system(components)
@@ -143,6 +144,7 @@ class Rig:
                 inputs=[LoopRig.wired(field, "Household", field, None if reader == "Controller" else received) for field in cls.OCCUPANCY_OUTPUTS],
                 outputs=[cls.output(reader, "Loss", EnergyPort(lt.EnergyRole.LOSS, ROOM_HEAT))] if reader != "Controller" else [],
                 port_sets=tuple,
+                metered_exchanges=tuple,
             )
             if reader == "Controller":
                 reading = ExemptController(reading)
@@ -161,6 +163,7 @@ class ExemptController:
         self.inputs = stand_in.inputs
         self.outputs = stand_in.outputs
         self.port_sets = stand_in.port_sets
+        self.metered_exchanges = stand_in.metered_exchanges
 
 
 def codes_and_places(faults: Sequence[Any]) -> List[Tuple[str, Optional[str], Optional[str]]]:

@@ -8,6 +8,7 @@ import numbers
 from typing import Any, List, Optional, Tuple
 
 import hisim.component as cp
+import hisim.dynamic_component as dcp
 import hisim.loadtypes as lt
 from hisim import log
 from hisim.contracts.cost_errors import CostDataError
@@ -89,7 +90,7 @@ class ComponentWrapper:
         """Freeze this wrapped component's economics declarations and scalars into :class:`ComponentEconomicsRecord`."""
         component = self.my_component
         component_class = type(component)
-        relevance: CostRelevance = getattr(component_class, "cost_relevance", CostRelevance.UNDECLARED)
+        relevance = CostRelevance.declared_by(component_class)
         declared_cost_facts: Optional[ComponentCostFacts] = None
         declared_cost_facts_error: Optional[str] = None
         if relevance not in (CostRelevance.UNDECLARED, CostRelevance.FREE_OF_COST):
@@ -101,6 +102,12 @@ class ComponentWrapper:
                     declared_cost_facts = None
                 except CostDataError as err:
                     declared_cost_facts_error = str(err)
+        metered_exchanges: Tuple[MeteredExchange, ...] = ()
+        metered_exchanges_error: Optional[str] = None
+        try:
+            metered_exchanges = MeteredExchange.declared_by(component)
+        except ValueError as err:
+            metered_exchanges_error = str(err)
         contract = getattr(component, "contract", None)
         capacity_charge = getattr(contract, "capacity_charge", None)
         carrier = getattr(contract, "carrier", None)
@@ -114,7 +121,8 @@ class ComponentWrapper:
             kpi_source=component.kpi_source(),
             declared_cost_facts=declared_cost_facts,
             declared_cost_facts_error=declared_cost_facts_error,
-            metered_exchanges=MeteredExchange.declared_by(component),
+            metered_exchanges=metered_exchanges,
+            metered_exchanges_error=metered_exchanges_error,
             config_scalars=self._freeze_config_scalars(getattr(component, "config", None)),
             capacity_billing_interval=billing_interval,
             weather_years=component.get_weather_years(),
@@ -287,7 +295,10 @@ class ComponentWrapper:
         the first step: ``CB-04`` two concretely differing load types, ``CB-05`` two concretely
         differing units, ``CB-06`` a mandatory input that names no registered output. Two cases are
         only logged here: a unit ``Units.ANY`` on one side only (the units might not fit), and a
-        mandatory input marked ``allow_unconnected_mandatory`` that stays unconnected.
+        mandatory input marked ``allow_unconnected_mandatory`` that stays unconnected. For a
+        :class:`~hisim.dynamic_component.DynamicComponent` declaring channels, each connected dynamic
+        feed's actual source output is also verified against its channel and configured carrier
+        (:meth:`~hisim.dynamic_component.DynamicComponent.refuse_unfit_connected_feeds`).
 
         Args:
             all_outputs: Global list of all ComponentOutput objects to match against.
@@ -329,3 +340,6 @@ class ComponentWrapper:
                     "This mandatory input is marked as allow_unconnected_mandatory, so the simulation proceeds without it. "
                     "Likely, the source component does not provide this output in the current configuration."
                 )
+
+        if isinstance(self.my_component, dcp.DynamicComponent):
+            self.my_component.refuse_unfit_connected_feeds()

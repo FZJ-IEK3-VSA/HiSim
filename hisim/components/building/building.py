@@ -182,9 +182,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     #: value no pass of the step moves, for components that decide on the room temperature within the step.
     #: On the first step it is the configured initial indoor temperature.
     TemperatureIndoorAirAtStartOfStepInCelsius = "TemperatureIndoorAirAtStartOfStepInCelsius"
-    #: The indoor air temperature the step would end at with shut windows, and with windows open for the whole step, in °C.
-    TemperatureIndoorAirWithShutWindowsInCelsius = "TemperatureIndoorAirWithShutWindowsInCelsius"
-    TemperatureIndoorAirWithOpenWindowsInCelsius = "TemperatureIndoorAirWithOpenWindowsInCelsius"
     #: 1 in a building with a device that can cool the rooms, else 0.
     RoomsHaveACoolingDevice = "RoomsHaveACoolingDevice"
     #: The effective heating set temperature the thermostat publishes in this step, in °C. The underheating KPIs
@@ -611,17 +608,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             lt.Units.WATT,
             output_description=f"here a description for {self.TotalThermalMassHeatFlux} will follow.",
         )
-        self.air_temperature_with_shut_windows_channel: cp.ComponentOutput = self.add_output(
-            self.component_name, self.TemperatureIndoorAirWithShutWindowsInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
-            output_description="The indoor air temperature this step would end at with shut windows, in °C, with the heat of the same pass.",
-        )
-        self.air_temperature_with_open_windows_channel: cp.ComponentOutput = self.add_output(
-            self.component_name, self.TemperatureIndoorAirWithOpenWindowsInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
-            output_description=(
-                "The indoor air temperature this step would end at with the windows open for the whole step, in °C, with the heat "
-                "of the same pass. In a building whose occupants open no windows it is the one with shut windows."
-            ),
-        )
         self.rooms_have_a_cooling_device_channel: cp.ComponentOutput = self.add_output(
             self.component_name, self.RoomsHaveACoolingDevice, lt.LoadTypes.ANY, lt.Units.BINARY,
             output_description="1 in a building with a device that can cool the rooms, else 0; the same in every step.",
@@ -969,40 +955,32 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         total_thermal_power_to_residence_in_watt = internal_heat_gains_in_watt + solar_heat_gains_in_watt + thermal_power_delivered_in_watt
 
         base_ventilation_conductance_in_watt_per_kelvin = self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-
-        def solve_step(
-            ventilation_conductance_in_watt_per_kelvin: float,
-        ) -> Tuple[float, float, float, float, float, float, float, float]:
-            """Return the step's node temperatures in °C and heat flows in W for one ventilation conductance in W/K."""
-            return self.calc_crank_nicolson(
-                thermal_power_delivered_in_watt=thermal_power_delivered_in_watt,
-                internal_heat_gains_in_watt=internal_heat_gains_in_watt,
-                solar_heat_gains_in_watt=solar_heat_gains_in_watt,
-                outside_temperature_in_celsius=temperature_outside_in_celsius,
-                thermal_mass_temperature_prev_in_celsius=previous_thermal_mass_temperature_in_celsius,
-                ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
-            )
-
-        # calc temperatures and heat flow rates with crank nicolson method from ISO 13790, first with shut and with open
-        # windows, which the window controller chooses between
-        shut_windows_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin)
-        open_windows_result = shut_windows_result
-        if self.buildingconfig.enable_opening_windows:
-            open_windows_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin + self.airing_conductance_in_watt_per_kelvin)
         window_open_share_of_step = stsv.get_input_value(self.window_open_share_of_step_channel)
-        airing_conductance_of_step_in_watt_per_kelvin = window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
-        if not self.buildingconfig.enable_opening_windows and (self.window_open_share_of_step_channel.source_output is not None or window_open_share_of_step != 0.0):
+        if not self.buildingconfig.enable_opening_windows and (
+            self.window_open_share_of_step_channel.source_output is not None or window_open_share_of_step != 0.0
+        ):
             raise ValueError(
                 f"The windows of {self.component_name!r} are to be open for a share of {window_open_share_of_step} at step {timestep}, "
-                "or a window controller feeds them, while enable_opening_windows is False.")
-        if window_open_share_of_step == 0.0:
-            step_result = shut_windows_result
-        elif not 0.0 < window_open_share_of_step <= 1.0:
-            raise ValueError(f"The windows of {self.component_name!r} are to be open for a share of {window_open_share_of_step} at step {timestep}: must be in [0, 1].")
-        elif window_open_share_of_step == 1.0:
-            step_result = open_windows_result
-        else:
-            step_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin + airing_conductance_of_step_in_watt_per_kelvin)
+                "or a window controller feeds them, while enable_opening_windows is False."
+            )
+        if not 0.0 <= window_open_share_of_step <= 1.0:
+            raise ValueError(
+                f"The windows of {self.component_name!r} are to be open for a share of {window_open_share_of_step} at step {timestep}: must be in [0, 1]."
+            )
+        airing_conductance_of_step_in_watt_per_kelvin = (
+            window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
+        )
+        # calc temperatures and heat flow rates with crank nicolson method from ISO 13790
+        step_result = self.calc_crank_nicolson(
+            thermal_power_delivered_in_watt=thermal_power_delivered_in_watt,
+            internal_heat_gains_in_watt=internal_heat_gains_in_watt,
+            solar_heat_gains_in_watt=solar_heat_gains_in_watt,
+            outside_temperature_in_celsius=temperature_outside_in_celsius,
+            thermal_mass_temperature_prev_in_celsius=previous_thermal_mass_temperature_in_celsius,
+            ventilation_conductance_in_watt_per_kelvin=(
+                base_ventilation_conductance_in_watt_per_kelvin + airing_conductance_of_step_in_watt_per_kelvin
+            ),
+        )
 
         # The heating season is a daily signal, so it cannot change between the passes of one step: by default
         # (``both_set_points_every_step=False``) it decides which of the two set temperatures the theoretical demand holds.
@@ -1153,8 +1131,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             internal_heat_flux_to_internal_room_surface_in_watt,
         )
         stsv.set_output_value(self.total_heat_flow_rates_thermal_mass_channel, total_thermal_mass_heat_flux_in_watt)
-        stsv.set_output_value(self.air_temperature_with_shut_windows_channel, shut_windows_result[2])
-        stsv.set_output_value(self.air_temperature_with_open_windows_channel, open_windows_result[2])
         has_cooling = float(bool(self.device_heat_inputs.cooling_room_air) or self.buildingconfig.heating_device_also_cools)
         stsv.set_output_value(self.rooms_have_a_cooling_device_channel, has_cooling)
         stsv.set_output_value(self.ventilation_loss_channel, heat_losses.ventilation_in_watt)

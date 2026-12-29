@@ -38,7 +38,7 @@ class ControllerPass:
     #: The step length, in s: above the 600 s part-load threshold.
     SECONDS_PER_TIMESTEP: ClassVar[int] = 900
 
-    #: The timestep of the pass: late enough that no minimum running or resting time of the controller applies.
+    #: The timestep of the pass; the controllers' decisions do not depend on it.
     TIMESTEP: ClassVar[int] = 50
 
     @classmethod

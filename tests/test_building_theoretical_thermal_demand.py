@@ -93,7 +93,7 @@ def _connect_components(
 
     The building consumes irradiance/temperature from the weather, internal gains
     from occupancy, and the delivered thermal power from the idealized heater. The
-    heater in turn reads the building's theoretical thermal demand.
+    heater's own controller is wired by the caller.
     """
     # Building
     my_building.connect_input(

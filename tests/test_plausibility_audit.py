@@ -493,10 +493,11 @@ def test_a_run_without_a_file_skips_its_checks_with_the_reason(tmp_path: Path) -
     "name, content, reason",
     [
         ("lifecycle_costs.json", "{}", "schema_version is None, this HiSim reads 1"),
+        ("lifecycle_costs.json", '{"schema_version": 1, ', "lifecycle_costs.json is damaged"),
         ("cash_flow_timeline.csv", None, "No cash_flow_timeline.csv"),
         ("economic_inputs.json", None, "the run wrote no economic_inputs.json"),
     ],
-    ids=["older version", "no cash flows", "no inputs"],
+    ids=["older version", "malformed json", "no cash flows", "no inputs"],
 )
 def test_costs_that_cannot_be_read_are_skipped_with_the_reason(tmp_path: Path, name: str, content: Optional[str], reason: str) -> None:
     """Catches an audit that stops at a run of an older HiSim, and a reason that names three files where one is missing."""
@@ -842,3 +843,17 @@ def test_options_that_do_not_fit_together_stop_before_a_run(arguments: List[str]
     with pytest.raises(SystemExit) as stop:
         plausibility_audit.main(arguments)
     assert stop.value.code == 2
+
+
+@pytest.mark.base
+def test_stress_scenario_s5_builds_with_window_controller(tmp_path: Path) -> None:
+    """S5 (cooling_summer) enables window opening with a wired WindowController so EF-31 does not refuse it."""
+    from hisim.energy_system.executor import build_energy_system
+    from hisim.simulationparameters import SimulationParameters
+
+    spec = runner.StressScenarios.all()["S5"]
+    es_path = runner.prepare_scenario_yaml(spec, tmp_path)
+    es_path.write_text(es_path.read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    built = build_energy_system(es_path, SimulationParameters.one_day_only(2021, 900))
+    names = {name for name, _ in built.wired.components}
+    assert {"Building", "WindowController"} <= names

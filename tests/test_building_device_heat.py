@@ -189,7 +189,7 @@ class HeatedZoneDay:
     def balance_report(self, table: pd.DataFrame) -> EnergyBalanceReport:
         """Return the energy balance of the day: the building, the heater and the synthetic source without ports."""
         synthetic_source = SimpleNamespace(
-            component_name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME, inputs=[], outputs=list(self.source_outputs.values()), port_sets=tuple
+            component_name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME, inputs=[], outputs=list(self.source_outputs.values()), port_sets=tuple, metered_exchanges=tuple
         )
         components: List[Any] = [synthetic_source, *self.components]
         return EnergyBalanceReport(table, self.all_outputs, components, SyntheticDayProfiles.SECONDS_PER_TIMESTEP)

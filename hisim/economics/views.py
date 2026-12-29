@@ -3896,9 +3896,6 @@ def levelized_heat_cost_derivations(
 
     Returns:
         `{perspective id: derivation}`, omitting perspectives without the figure.
-
-    Raises:
-        CostDataError: If any perspective's division does not reproduce its published figure.
     """
     derivations: Dict[str, LevelizedHeatCostDerivation] = {}
     for perspective_id, result in matrix.results.items():

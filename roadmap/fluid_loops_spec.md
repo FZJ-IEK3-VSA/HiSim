@@ -1,8 +1,8 @@
 # Spec: named fluid loops — every fluid loop has an id, one declared pump owner and a conservation check after the run
 
-- **Status:** decided, nothing is built; no question is open (§6). Owner: Noah. Epic: hisim-hydraulic-circuits-wci7
-  (P2, `components`). PR: #1122 (spec only; no code, result, golden or recorded file changes; the epic bead's wording
-  is updated to "fluid loops", its id stays).
+- **Status:** stages 0, 1a, 1b and 2 built; stage 3 built for the HDS (heat pump and water storages open on
+  `hisim-fluid-loop-enums-go-8dtc`); stage 4 open (`hisim-fluid-loop-energy-check-on-lpv9`); no question is open (§6).
+  Owner: Noah. Epic: hisim-hydraulic-circuits-wci7 (P2, `components`). Spec PR: #1122.
 - **Decided** (§7): D1 to D5 and D7 (owner, 2026-10-22); D8 to D11 (owner, 2026-10-27; D11 was agreed on 2026-10-23);
   D12 to D24 (owner, 2026-10-27, the answers to every question of §6). D6 is withdrawn (D13).
 - **Builds on:** `roadmap/hydronic_coupling_spec.md` (§3 circuits and pump owners, §3.5 `HydronicPort`, §4.6 D25 with
@@ -835,7 +835,8 @@ Its own small PR right after 1a and before the building branch opens as a PR.
   its pipe water in every house, so its loop always says `may_cool=True`: when the pump starts, pipe water warmer than the
   buffer or generator gives its heat back to the buffer or generator. `cooling_enabled` alone decides whether the HDS takes heat from the rooms. The
   heat pump's and the water storages' enums remain (bead hisim-fluid-loop-enums-go-8dtc).
-- **Tests:** every test that named an enum rewritten against the pumping flag; the 6 recorded lines gone.
+- **Tests:** every test that named the HDS enum rewritten against the pumping flag; the 6 recorded lines gone (the heat
+  pump's and water storages' tests follow with hisim-fluid-loop-enums-go-8dtc).
 - **Depends on:** stage 2 and hisim-pnw7 merged.
 
 ### Stage 4 — the energy check switched on
@@ -1061,6 +1062,6 @@ closed as absorbed.
 | hisim-energy-input-ports-93jl (P2, PR #1161) | D9: `energy_port=` on `add_input`; `peer_input`/`peer_output` and the copy-outputs go; the HDS's two outputs read by the building's two inputs (D20) | the D9 PR, after stage 1a |
 | hisim-fluid-loop-walk-x4rd (P2, PR #1174) | stage 1b: the fourth wire, the pumping flag everywhere, the loop walk and its refusals, the D16 booleans, the sentence under B4 (D13), the recorded-files test (D22) | after stage 1a |
 | hisim-fluid-loop-post-run-check-vnw7 (P2) | stage 2: the mass check at every member and the heating-only check in the post-run check (D11, D14, D24), the energy check coded off (D15), `FluidLoopConservationError` | after 1b |
-| hisim-fluid-loop-enums-go-8dtc (P2) | stage 3: the three enums and `declares_energy_ports` go | after pnw7 |
+| hisim-fluid-loop-enums-go-8dtc (P2) | stage 3: HDS enum gone; heat pump's and water storages' enums remain (`declares_energy_ports` gone) | after pnw7 |
 | hisim-fluid-loop-energy-check-on-lpv9 (P3) | stage 4: the energy check switched on (D15) | after pnw7 and stage 3 |
 | hisim-kpis-select-by-port-95ka (P3, `owner-decision`) | the KPIs and the energy manager select by the port; the three flow flags retire (Q10's old option b, neither rejected nor chosen, D21) | after the Sankey stack |

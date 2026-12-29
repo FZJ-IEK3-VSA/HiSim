@@ -141,9 +141,8 @@ HDS, the buffer, the hot-water tank and `SimpleHeatSource` publish no flow out o
 boiler, the heat pump, the electric heater, the solar collector and the substation's hot-water side read no flow in on
 the loops they pump. §8 lists what each gains.
 
-**The types.** `LoopFluid` in `hisim/hydronics.py`, beside `Water`; three small types in `hisim/contracts/energy_ports.py`,
-beside `EnergyPort` (the module keeps its name: it holds what a channel is in its component's energy exchange;
-`HydronicPort` and `CircuitEnd` leave it, D8):
+**The types.** `LoopFluid` and the three loop types live in `hisim/contracts/energy_ports.py`, beside `EnergyPort`
+(moved from the deleted `hisim/energy_port.py`; `HydronicPort` and `CircuitEnd` left it, D8):
 
 ```python
 class LoopFluid(str, Enum):
@@ -548,7 +547,7 @@ What was unlike: an `EnergyPort` could sit on an output, never on an input.
 `sum(IN) − sum(OUT) − sum(LOSS) − sum(STORED_CHANGE) = 0`. Its two exchange members are renamed to the words HiSim's
 flags and KPIs have always used: `IN` → `CONSUMPTION` (`"consumption"`), `OUT` → `PRODUCTION` (`"production"`);
 `LOSS` and `STORED_CHANGE` stay. On main the two members are used on 73 lines of `hisim/` and `tests/` (`IN` 39,
-`OUT` 34: `loadtypes.py`, `energy_port.py` with its docstrings, nine component files, the meter's `FLOW_TAG_OF_ROLE`
+`OUT` 34: `loadtypes.py`, `hisim/contracts/energy_ports.py` (then `energy_port.py`) with its docstrings, nine component files, the meter's `FLOW_TAG_OF_ROLE`
 (`electricity_meter.py:128-133`), `wiring_checks.py:450`, the balance's `check.py`, `meters.py`, `ports.py`,
 `sankey.py:252` and `export.py:150`, which writes the value into `balance_report.json`; the tests that assert the
 values as strings, `test_energy_balance_electricity.py:39-54`, `test_energy_balance_generators.py:152`,
@@ -720,7 +719,7 @@ One fix per PR, stacked, in this order (D23). No KPI moves in any stage; goldens
 ### Stage 0 — the roles say consumption and production, and the flags agree with the ports
 
 - **Implements:** `lt.EnergyRole.IN` → `CONSUMPTION`, `OUT` → `PRODUCTION`, values `"consumption"` and
-  `"production"`, across the 73 uses of §3.7 (`loadtypes.py`, `energy_port.py` and its docstrings, the nine component
+  `"production"`, across the 73 uses of §3.7 (`loadtypes.py`, `hisim/contracts/energy_ports.py` (then `energy_port.py`) and its docstrings, the nine component
   files, the meter's `FLOW_TAG_OF_ROLE`, `wiring_checks.py`, the balance's `check.py`, `meters.py`, `ports.py`,
   `sankey.py`, `export.py`, the tests and `tests/assemblies/mock_components.py`); the agreement test of §3.7.
 - **Results:** bit-identical. `balance_report.json` writes the new role values; it is no golden.
@@ -733,7 +732,7 @@ The PR is #1109 itself, rebased onto stage 0. Its declaration layer goes and its
 
 | #1109 (`origin/sankey-pr3-storages` at da66cfe43) | After D8 |
 |---|---|
-| `HydronicPort` (three names, role, carrier) and `CircuitEnd` (which names are inputs), `hisim/contracts/energy_ports.py` | go. The names are the channels themselves; "which are inputs" is the channel kind; the role is `supplies` on the `FluidLoop` and the direction of each step is the supplier's sign (§3.4); the carrier and the fluid are on the `FluidLoop`. |
+| `HydronicPort` (three names, role, carrier) and `CircuitEnd` (which names are inputs), formerly in `hisim/energy_port.py:361-558` (deleted) | go. The names are the channels themselves; "which are inputs" is the channel kind; the role is `supplies` on the `FluidLoop` and the direction of each step is the supplier's sign (§3.4); the carrier and the fluid are on the `FluidLoop` (now in `hisim/contracts/energy_ports.py`). |
 | `Component.add_hydronic_port` (`component.py:498-559`), `hydronic_ports`, `CIRCUIT_LEG_UNITS`, `HydronicPortError` | go. `add_input`/`add_output` take `fluid_loop=`; `Component.port_sets()` groups the tagged channels; `FluidLoopError` at the declaration. |
 | `HydronicPort.heat_in_kilowatt_hour` and `heat_in_kilowatt_hours_per_step`, the one rule `m c (T_sup − T_ret) dt` | stay, as functions of `hisim/hydronics.py` beside `circuit_power_w`, which gains the loop fluid's `c`; applied per member to its own four columns, `m_out c (T_out − T_in)`. |
 | `DeclaredPorts.circuit_ends_of`, `Wiring.resolve_circuit`, `CircuitColumns` (three columns per circuit) | stay in substance, adapted and renamed to loops: an end is a port set, its columns are its four (`flow_in` and `temperature_in` followed through the wire to the previous member's outputs). `circuit_ends_of` became `DeclaredPorts.booked_port_sets_of`, beside `ComponentRunRecord.port_sets_of` for every loop a component declares; the other two were renamed on 2026-11-07 (owner): `Wiring.resolve_loop`, `LoopColumns`, still three columns. |

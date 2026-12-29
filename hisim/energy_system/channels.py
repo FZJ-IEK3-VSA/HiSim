@@ -13,8 +13,10 @@ And :class:`TagDecoder` is the step between the two: it turns a written name int
 and records a name neither vocabulary knows as a refusal listing both, which the wiring rule ``EF-2A``
 (``hisim/energy_system/rules/wiring.py:KnownTag``) refuses.
 
-The rule that picks a channel for a feed — most-specific subset — and the checks that follow from
-it live next door in :mod:`hisim.energy_system.channel_matching`.
+The pure most-specific-subset selection rule lives beside the declarations in
+:meth:`hisim.config.channels.DynamicConnectionChannel.most_specific_matches` so both build paths
+share it; applying it to written feeds and running the checks that follow from it live next door
+in :mod:`hisim.energy_system.channel_matching`.
 """
 
 from __future__ import annotations

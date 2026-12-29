@@ -133,7 +133,7 @@ class ActorScope(str, enum.Enum):
         }[self]
 
 
-@dataclass
+@dataclass(frozen=True)
 class Perspective:
     """One perspective: an id plus the five dimensions.
 

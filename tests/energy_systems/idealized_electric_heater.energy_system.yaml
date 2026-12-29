@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=../../hisim/energy_system_v3.schema.json
+# Hand-written test fixture: the idealized heater, which measures a building's demand and which no recorded energy system names.
+# Used by tests/test_explicit_state_controllers.py, tests/test_component_iteration_safety.py and
+# tests/test_electric_heaters_time_resolution.py.
+schema_version: 6
+name: idealized_electric_heater
+setup_kind: demo
+description: The idealized electric heater in a German single-family house.
+components:
+  Weather:
+    class: hisim.components.weather.Weather
+    preset: aachen
+  RoomThermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+  Building:
+    class: hisim.components.building.Building
+    preset: german_single_family_home
+    config:
+      number_of_apartments: 1.0
+    inputs:
+      - Weather
+      - RoomThermostat
+      - HeatingCurveController
+      - input: ThermalPowerDelivered
+        from: IdealizedElectricHeater.ThermalPowerDelivered
+      - input: HeatReceivedInWatt
+        from: IdealizedElectricHeater.HeatingPowerDelivered
+      - input: HeatRemovedByCoolingInWatt
+        from: IdealizedElectricHeater.HeatDrawnForCoolingInWatt
+  HeatingCurveController:
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: direct_room_heating
+    inputs:
+      - Weather
+      - RoomThermostat
+  IdealizedElectricHeaterController:
+    class: hisim.components.idealized_electric_heater.IdealizedElectricHeaterController
+    preset: standard
+    inputs:
+      - Building
+      - RoomThermostat
+      - HeatingCurveController
+  IdealizedElectricHeater:
+    class: hisim.components.idealized_electric_heater.IdealizedElectricHeater
+    preset: standard
+    inputs:
+      - input: ThermalPowerSetInWatt
+        from: IdealizedElectricHeaterController.ThermalPowerSetInWatt
+  ElectricityMeter:
+    class: hisim.components.electricity_meter.ElectricityMeter
+    preset: standard
+    observes:
+      - flow: [ELECTRICITY_CONSUMPTION_UNCONTROLLED]

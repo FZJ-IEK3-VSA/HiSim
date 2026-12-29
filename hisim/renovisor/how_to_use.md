@@ -41,7 +41,7 @@ path verification (below).
 | --- | --- |
 | `renovisor_<hash>.energy_system.yaml` | the file that ran; `<hash>` is the first 16 hex of the SHA-256 of the canonical request |
 | `mapping_report.json` | what the translator did with every leaf of the request and every measure, and under `economics_stage` the record `python -m hisim.economics staged` reads (below) |
-| `realized.energy_system.yaml`, `realized.audit.yaml`, `realized.simulation.yaml`, `component_connections.json` | what HiSim made of it, written before the first timestep |
+| `realized.energy_system.yaml`, `realized.audit.yaml`, `realized.simulation.yaml`, `component_connections.json`, `building.expanded.yaml` | what HiSim made of it, written before the first timestep |
 | `results/` | the simulation's own outputs, including `all_kpis.json` |
 | `result.json` | the KPIs and the costs, every value with its provenance |
 | `calculation.json` | the success manifest: the translator version, the image digest, the options used, and `simulated_days`, the days the time loop covered (`null` when none ran) |

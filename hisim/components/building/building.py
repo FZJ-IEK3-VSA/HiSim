@@ -1156,6 +1156,17 @@ class Building(cp.Component):
         )
         return self.buildingconfig.get_string_dict() + lines
 
+    def expanded_building_source(self) -> Tuple[BuildingInformation, BuildingConfig]:
+        """Return this building's derived envelope information and configuration.
+
+        Allows ``hisim.energy_system.building_record`` to read built buildings through the
+        ``Component`` interface without importing ``hisim.components.building``.
+
+        Returns:
+            The ``(my_building_information, buildingconfig)`` pair of this Building.
+        """
+        return self.my_building_information, self.buildingconfig
+
     def get_cost_opex(
         self,
         all_outputs: List,

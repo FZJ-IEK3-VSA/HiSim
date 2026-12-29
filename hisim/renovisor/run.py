@@ -39,6 +39,7 @@ import yaml
 
 from hisim.calculation_progress import Phase, ProgressWriter
 from hisim.calculation_scope import CalculationScope
+from hisim.energy_system.building_record import BuildingRecordFormat
 from hisim.energy_system.executor import build_energy_system, write_records
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import apply
@@ -82,6 +83,7 @@ class Outputs:
         "realized.audit.yaml",
         "component_connections.json",
         "realized.simulation.yaml",
+        BuildingRecordFormat.FILENAME,
     )
 
     #: Written after the simulation.
@@ -181,7 +183,7 @@ class EnergySystemSimulationRunner:
         Args:
             energy_system_path: The file the translator wrote.
             parameters: The parameters, their result directory already set.
-            record_directory: Where the three records go; the output directory, so that a
+            record_directory: Where the five records go; the output directory, so that a
                 caller finds them beside the file that produced them.
 
         Raises:

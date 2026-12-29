@@ -14,8 +14,9 @@ from __future__ import annotations
 import os
 import dataclasses as dc
 import typing
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional, Protocol, Tuple
 import json
 import pandas as pd
 
@@ -29,6 +30,127 @@ from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 
 # Package
+
+
+class ExpandedBuildingElementValues(Protocol):
+    """Per-element U-value, origin and transmission adjustment factor exposed by a Building."""
+
+    @property
+    def u_value_in_watt_per_m2_per_kelvin(self) -> float:
+        """Return the element's U-value, in W/(m²·K)."""
+        ...
+
+    @property
+    def u_value_origin(self) -> str:
+        """Return where the element's U-value originated."""
+        ...
+
+    @property
+    def adjustment_factor(self) -> float:
+        """Return the element's dimensionless transmission adjustment factor."""
+        ...
+
+
+class ExpandedBuildingInformation(Protocol):
+    """Read-only envelope and glazing data exposed by a Building for ``building.expanded.yaml``."""
+
+    @property
+    def floor_area_in_m2(self) -> float:
+        """Return the floor area, in m²."""
+        ...
+
+    @property
+    def facade_area_in_m2(self) -> float:
+        """Return the exterior wall area, in m²."""
+        ...
+
+    @property
+    def roof_area_in_m2(self) -> float:
+        """Return the roof area, in m²."""
+        ...
+
+    @property
+    def window_area_in_m2(self) -> float:
+        """Return the total window area, in m²."""
+        ...
+
+    @property
+    def door_area_in_m2(self) -> float:
+        """Return the door area, in m²."""
+        ...
+
+    @property
+    def scaled_conditioned_floor_area_in_m2(self) -> float:
+        """Return the conditioned floor area, in m²."""
+        ...
+
+    @property
+    def building_heat_capacity_class(self) -> Optional[str]:
+        """Return the TABULA thermal-mass class name, or ``None``."""
+        ...
+
+    @property
+    def number_of_apartments(self) -> float:
+        """Return the number of dwelling units."""
+        ...
+
+    @property
+    def windows_directions(self) -> Sequence[str]:
+        """Return the cardinal/horizontal window orientations matching ``scaled_window_areas_in_m2``."""
+        ...
+
+    @property
+    def scaled_window_areas_in_m2(self) -> Sequence[float]:
+        """Return the per-orientation window areas, in m²."""
+        ...
+
+    @property
+    def total_solar_energy_transmittance_for_perpedicular_radiation(self) -> float:
+        """Return the glazing g-value for perpendicular solar radiation."""
+        ...
+
+    @property
+    def reduction_factor_for_frame_area_fraction_of_window(self) -> float:
+        """Return the dimensionless window frame area reduction factor."""
+        ...
+
+    @property
+    def reduction_factor_for_non_perpedicular_radiation(self) -> float:
+        """Return the dimensionless reduction factor for non-perpendicular solar radiation."""
+        ...
+
+    @property
+    def reduction_factor_for_external_vertical_shading(self) -> float:
+        """Return the dimensionless reduction factor for external vertical shading."""
+        ...
+
+    @property
+    def thermal_bridging_surcharge_in_watt_per_m2_per_kelvin(self) -> float:
+        """Return the thermal-bridging surcharge, in W/(m²·K)."""
+        ...
+
+    def element_values(self) -> Mapping[str, ExpandedBuildingElementValues]:
+        """Return per-element thermal values keyed by envelope element name."""
+        ...
+
+
+class ExpandedBuildingConfig(Protocol):
+    """Read-only configuration fields of a Building read for ``building.expanded.yaml``."""
+
+    @property
+    def building_code(self) -> Optional[str]:
+        """Return the TABULA building code, or ``None``."""
+        ...
+
+    @property
+    def building_heat_capacity_class(self) -> Optional[str]:
+        """Return the configured TABULA thermal-mass class, or ``None``."""
+        ...
+
+    @property
+    def number_of_apartments(self) -> Optional[float]:
+        """Return the configured number of dwelling units, or ``None``."""
+        ...
 
 
 @dataclass
@@ -633,6 +755,18 @@ class Component:
 
         Returns:
             The measured flows for one carrier, or None if this component is not a meter.
+        """
+        return None
+
+    def expanded_building_source(self) -> Optional[Tuple[ExpandedBuildingInformation, ExpandedBuildingConfig]]:
+        """Return the expanded building information and configuration of a Building, or None.
+
+        Non-building components return ``None``. ``Building`` overrides this hook so
+        ``hisim.energy_system.building_record`` can inspect built buildings through
+        ``Component`` without importing ``hisim.components.building``.
+
+        Returns:
+            A ``(building_information, building_config)`` pair for a Building, or ``None``.
         """
         return None
 

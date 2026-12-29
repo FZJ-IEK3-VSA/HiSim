@@ -33,23 +33,18 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import yaml
 
-from hisim import log
-from hisim import simulator as sim
+from hisim import log, simulator as sim
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.audit import build_audit, write_audit
 from hisim.energy_system.bindings import ClassBindings
-from hisim.energy_system.building_record import BUILDING_RECORD_FILENAME, building_record_text
+from hisim.energy_system.building_record import BuildingRecordFormat, building_record_text
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.comments import AnnotatedEmitter, write_record
 from hisim.energy_system.configure import ConfiguredSystem, configure_energy_system
-from hisim.energy_system.errors import (
-    EnergySystemCatalogueError,
-    EnergySystemErrorId,
-    EnergySystemFormatError,
-)
+from hisim.energy_system.errors import EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemFormatError
 from hisim.energy_system.groups import ExpansionRecord, expand_groups
 from hisim.energy_system.loader import parse_energy_system
 from hisim.energy_system.model import EnergySystemFile
@@ -575,15 +570,16 @@ def write_records(built: BuiltEnergySystem, result_directory: str) -> Tuple[str,
     record = realize(built)
     if built.rerun:
         verify_rerun(built, record)
+    building_text = building_record_text(built)
     os.makedirs(result_directory, exist_ok=True)
     record_path = write_record(
         record, build_audit(built), os.path.join(result_directory, AnnotatedEmitter.RECORD_FILENAME)
     )
     audit_path, wire_path = write_audit(built, result_directory)
     parameters_path = write_parameters(built.simulator.get_simulation_parameters(), result_directory)
-    building_path = os.path.join(result_directory, BUILDING_RECORD_FILENAME)
+    building_path = os.path.join(result_directory, BuildingRecordFormat.FILENAME)
     with open(building_path, "w", encoding="utf-8") as file:
-        file.write(building_record_text(built))
+        file.write(building_text)
     log.information(
         f"Wrote the realized record of '{built.model.name}' to '{record_path}', its audit to "
         f"'{audit_path}', its wire log to '{wire_path}', its parameters to '{parameters_path}' "

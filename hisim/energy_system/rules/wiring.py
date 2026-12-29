@@ -562,10 +562,16 @@ class MandatoryInputFed(WiringRule):
             component: The component with the open input.
             input_name: The name of the open input.
         """
-        classes = sorted(
-            source_class
-            for source_class, connections in component.default_connections.items()
-            if any(connection.target_input_name == input_name for connection in connections)
+        classes = (
+            component.default_source_classes_for(input_name)
+            if hasattr(component, "default_source_classes_for")
+            else tuple(
+                sorted(
+                    source_class
+                    for source_class, connections in getattr(component, "default_connections", {}).items()
+                    if any(connection.target_input_name == input_name for connection in connections)
+                )
+            )
         )
         return f" (a component of the class {' or '.join(classes)} feeds it by default)" if classes else ""
 

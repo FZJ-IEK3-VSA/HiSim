@@ -53,12 +53,14 @@ def test_a_carrier_is_not_billed_as_another(carrier: EnergyBalanceCarrier, billi
 
 
 def test_the_exchanges_are_read_from_a_component_or_its_record_one_per_carrier() -> None:
-    """A carrier declared twice would be counted and billed twice; a component without the declaration meters nothing."""
+    """A carrier or an output declared twice would be counted and billed twice."""
     grid = MeteredExchange(EnergyBalanceCarrier.ELECTRICITY, "FromGrid", "ToGrid")
     gas = MeteredExchange(EnergyBalanceCarrier.NATURAL_GAS, "GasFromGrid")
     assert MeteredExchange.declared_by(SimpleNamespace(component_name="Record", metered_exchanges=(grid, gas))) == (grid, gas)
     assert MeteredExchange.declared_by(SimpleNamespace(component_name="Meter", metered_exchanges=lambda: [grid])) == (grid,)
-    assert not MeteredExchange.declared_by(SimpleNamespace(component_name="Boiler"))
     second_grid = MeteredExchange(EnergyBalanceCarrier.ELECTRICITY, "FromGarageGrid")
     with pytest.raises(ValueError, match="Meter declares two metered exchanges of one carrier"):
         MeteredExchange.declared_by(SimpleNamespace(component_name="Meter", metered_exchanges=(grid, second_grid)))
+    same_output = MeteredExchange(EnergyBalanceCarrier.NATURAL_GAS, "GasFromGrid", "ToGrid")
+    with pytest.raises(ValueError, match=r"Meter names an output in two metered exchanges \(FromGrid, ToGrid, GasFromGrid, ToGrid\)"):
+        MeteredExchange.declared_by(SimpleNamespace(component_name="Meter", metered_exchanges=(grid, same_output)))

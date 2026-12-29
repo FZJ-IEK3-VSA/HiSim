@@ -207,7 +207,8 @@ class MeterEnergy:
 
     Attributes:
         meter: The meter's component name.
-        carrier: The carrier the meter counts.
+        carrier: The carrier the meter counts, by its physics: natural gas also for a house that buys LPG. As what it is
+            bought and billed, the ``billing`` rows of the same file say.
         import_output: The output that publishes the import.
         export_output: The output that publishes the export, or None for a carrier the meter counts only bought.
         import_of_simulated_period_in_kwh: The published import over the simulated period, in kWh.

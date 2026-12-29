@@ -480,6 +480,7 @@ class CarBatteryBuildingDay:
             inputs=[],
             outputs=[*self.source_outputs.values(), self.command],
             port_sets=tuple,
+            metered_exchanges=tuple,
         )
         components: List[Any] = [synthetic_source, *self.components]
         return EnergyBalanceReport(table, self.all_outputs, components, SyntheticDayProfiles.SECONDS_PER_TIMESTEP)

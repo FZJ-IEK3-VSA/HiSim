@@ -71,6 +71,59 @@ class TestYearLayout:
         with pytest.raises(ValueError, match=r"file\.csv' has '30' in its column 'minute' in line 8864, where 0 is due, for the row of 05 January 04:00"):
             self.LAYOUT._replace(minute_column="minute").check_dates(table, 2019, "file.csv")
 
+    @pytest.mark.parametrize(
+        "raw_value, expected",
+        [
+            (0, 0),
+            (10, 10),
+            (30, 30),
+            (59, 59),
+            (np.int64(15), 15),
+            ("0", 0),
+            ("09", 9),
+            (" 30 ", 30),
+            ("59", 59),
+            (True, None),
+            (False, None),
+            (np.bool_(True), None),
+            (-1, None),
+            (60, None),
+            (30.0, None),
+            (10.5, None),
+            (float("nan"), None),
+            (None, None),
+            ("30.0", None),
+            ("1e1", None),
+            ("-1", None),
+            ("60", None),
+            ("True", None),
+            ("abc", None),
+            ("", None),
+        ],
+    )
+    def test_parse_minute_cell_accepts_only_integer_minutes_in_range(self, raw_value: Any, expected: Optional[int]) -> None:
+        """Catches booleans, integral floats, out-of-range numbers or text parsed as valid sampling minutes."""
+        assert YearLayout.parse_minute_cell(raw_value) == expected
+
+    def test_constant_minute_of_reads_one_constant_minute_and_refuses_bad_rows_with_their_line(self) -> None:
+        """Catches missing, empty, mixed, boolean, float or undeclared constant minute columns."""
+        layout = self.LAYOUT._replace(constant_minute_column="Minute")
+        assert layout.constant_minute_of(pd.DataFrame({"Minute": [10, 10, 10]}), "file.dat") == 10
+        assert layout.constant_minute_of(pd.DataFrame({"Minute": ["30", " 30 ", "30"]}), "file.dat") == 30
+
+        with pytest.raises(ValueError, match="declares no constant minute column"):
+            self.LAYOUT.constant_minute_of(pd.DataFrame({"Minute": [30]}), "file.dat")
+        with pytest.raises(ValueError, match="has no column 'Minute'"):
+            layout.constant_minute_of(pd.DataFrame({"Other": [30]}), "file.dat")
+        with pytest.raises(ValueError, match="has no rows in its column 'Minute'"):
+            layout.constant_minute_of(pd.DataFrame({"Minute": []}), "file.dat")
+        with pytest.raises(ValueError, match="'10' in its column 'Minute' in line 6, different from 30 in line 4"):
+            layout.constant_minute_of(pd.DataFrame({"Minute": ["30", "30", "10"]}), "file.dat")
+        with pytest.raises(ValueError, match="'True' in its column 'Minute' in line 4, which is not an integer minute in 0..59"):
+            layout.constant_minute_of(pd.DataFrame({"Minute": [True, True]}), "file.dat")
+        with pytest.raises(ValueError, match="'oops' in its column 'Minute' in line 5, which is not an integer minute in 0..59"):
+            layout.constant_minute_of(pd.DataFrame({"Minute": ["30", "oops", "30"]}), "file.dat")
+
 
 def _hours_of(*years: int) -> pd.DataFrame:
     """Return an hourly table of whole years, one after the other, with their dates and a value per row."""

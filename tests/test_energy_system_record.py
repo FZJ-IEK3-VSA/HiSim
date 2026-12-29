@@ -286,6 +286,8 @@ components:
       - hds_controller
       - input: WaterTemperatureInput
         from: boiler.WaterOutputTemperatureSh
+      - input: WaterMassFlowInput
+        from: boiler.WaterOutputMassFlowSh
 groups:
   heating:
     enabled: true
@@ -293,10 +295,14 @@ groups:
       boiler:
         class: hisim.components.generic_boiler.GenericBoiler
         preset: condensing_gas
+        config:
+          pumps_space_heating_loop: false
         inputs:
           - boiler_controller
           - input: WaterInputTemperatureSh
             from: hds.WaterTemperatureOutput
+          - input: WaterInputMassFlowSh
+            from: hds.WaterMassFlowHDS
       boiler_controller:
         class: hisim.components.generic_boiler.GenericBoilerController
         preset: modulating
@@ -713,6 +719,8 @@ def test_a_disabled_group_records_exactly_what_deleting_it_by_hand_would(tmp_pat
 
     off_build = Fixtures.build(switched_off, tmp_path / "off")
     deleted_build = Fixtures.build(deleted, tmp_path / "gone")
+    off_build.simulator.prepare_calculation()
+    deleted_build.simulator.prepare_calculation()
     off_record = Fixtures.without_sources(
         AnnotatedEmitter.render(realize(off_build), build_audit(off_build))
     )

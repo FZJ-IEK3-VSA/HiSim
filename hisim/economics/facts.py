@@ -99,7 +99,7 @@ class StageStart:
         return self.booked_price_levels.get(subject, 1.0)
 
 
-@dataclass
+@dataclass(frozen=True)
 class BillingDeterminants:
     """Billing basis for flat, time-of-use, dynamic and capacity tariffs.
 

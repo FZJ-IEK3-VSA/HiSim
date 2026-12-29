@@ -11,6 +11,7 @@ It imports only the standard library and pandas, because it belongs to the impor
 
 import calendar
 from dataclasses import dataclass
+from numbers import Integral
 from typing import NamedTuple, Optional, Tuple
 
 import pandas as pd
@@ -48,6 +49,83 @@ class YearLayout(NamedTuple):
     first_hour: int = 0
     #: How many days the file may hold when its rows are laid onto the calendar year by position.
     days_by_position: Tuple[int, ...] = (365,)
+    #: The name of the minute column when every row of the file shares one constant sampling minute in 0..59, or ``None``.
+    constant_minute_column: Optional[str] = None
+
+    @staticmethod
+    def parse_minute_cell(raw_value: object) -> Optional[int]:
+        """Return the integer minute in 0..59 a single cell states, or ``None`` if the cell is not one.
+
+        Booleans, floating-point values (including integral floats such as ``30.0`` or ``"1e1"``), negative numbers,
+        numbers above 59, blank cells and non-numeric text all return ``None``.
+
+        Args:
+            raw_value: one cell from a weather file's minute column.
+
+        Returns:
+            Optional[int]: the parsed minute in 0..59, or ``None``.
+        """
+        if isinstance(raw_value, bool):
+            return None
+        if isinstance(raw_value, Integral):
+            minute = int(raw_value)
+            return minute if 0 <= minute < 60 else None
+        if isinstance(raw_value, str):
+            token = raw_value.strip()
+            if token.isascii() and token.isdigit():
+                minute = int(token)
+                return minute if minute < 60 else None
+        return None
+
+    def constant_minute_of(self, rows: pd.DataFrame, filepath: str) -> int:
+        """Return the one constant integer sampling minute in 0..59 shared by every row of the file.
+
+        Example: an hourly NSRDB file carries ``30`` in every row of its ``Minute`` column, and the PVGIS Seville
+        file carries ``10``.
+
+        Args:
+            rows: all rows of the file, indexed by their row in the file, counted from 0.
+            filepath: the file, for the error.
+
+        Returns:
+            int: the file's constant sampling minute, in 0..59.
+
+        Raises:
+            ValueError: if this layout names no constant minute column, the column is missing or empty, or any row
+                holds anything other than the one constant integer in 0..59 (including booleans, floats, blank cells
+                or text). The message names the offending raw cell and its line in the file.
+        """
+        if self.constant_minute_column is None:
+            raise ValueError(f"The layout of {filepath!r} declares no constant minute column.")
+        column = self.constant_minute_column
+        if column not in rows.columns:
+            raise ValueError(
+                f"The weather file {filepath!r} has no column {column!r}, so the sampling minute of its rows cannot be read."
+            )
+        if rows.empty:
+            raise ValueError(f"The weather file {filepath!r} has no rows in its column {column!r}.")
+        first_raw = rows[column].iloc[0]
+        first_line = self.line_of(int(rows.index[0]))
+        first_minute = self.parse_minute_cell(first_raw)
+        if first_minute is None:
+            raise ValueError(
+                f"The weather file {filepath!r} has {str(first_raw)!r} in its column {column!r} in line {first_line}, "
+                "which is not an integer minute in 0..59."
+            )
+        for row_index, raw_value in zip(rows.index[1:], rows[column].iloc[1:], strict=True):
+            parsed = self.parse_minute_cell(raw_value)
+            line = self.line_of(int(row_index))
+            if parsed is None:
+                raise ValueError(
+                    f"The weather file {filepath!r} has {str(raw_value)!r} in its column {column!r} in line {line}, "
+                    "which is not an integer minute in 0..59."
+                )
+            if parsed != first_minute:
+                raise ValueError(
+                    f"The weather file {filepath!r} has {str(raw_value)!r} in its column {column!r} in line {line}, "
+                    f"different from {first_minute} in line {first_line}; every row must share one constant minute in 0..59."
+                )
+        return first_minute
 
     def years_of(self, years: pd.Series, filepath: str) -> pd.Series:
         """Return the year column as numbers, after checking that every cell holds a year.

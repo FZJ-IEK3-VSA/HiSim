@@ -173,9 +173,10 @@ report-only diagnostic outputs on `Building` (no live hydronic component reads t
 runs the PI room-thermostat valve (`hisim/subcomponents/pi_thermostat.py`: 2 K centred band, `T_i = 1 h` updated once
 per step with anti-windup, bracketed secant step on `[0, 1]`, `1e-4` hold rule) for heating in the heating season and
 symmetrically against `EffectiveSetCoolingTemperatureInCelsius` when `cooling_enabled=True` outside the heating season;
-`HeatDistribution` delivers EN 442 heat at the valve-throttled flow into the building's air node. Migrating direct
-electric heating (`ElectricHeating` and `IdealizedElectricHeaterController`) off `Building`'s theoretical demand outputs
-before closing `hisim-building-band-exception-b896` is tracked in follow-up bead `hisim-direct-electric-thermostat-4g9e`.
+`HeatDistribution` delivers EN 442 heat at the valve-throttled flow into the building's air node. Direct electric
+heating (`ElectricHeating` / `ElectricHeatingController`) and `IdealizedElectricHeaterController` have been migrated off
+`Building`'s theoretical demand outputs onto `RoomThermostat`, `HeatingCurveController` and `PiThermostatValve` (bead
+`hisim-direct-electric-thermostat-4g9e`, closed), unblocking `hisim-building-band-exception-b896`.
 
 **D9 — the low-temperature radiator's cost row is added and the translator's substitution (written as floor heating)
 dropped, after the sizing** (owner, 2026-11-03, bead hisim-renovisor-translator-epc.1, P2). With emitter sizing the

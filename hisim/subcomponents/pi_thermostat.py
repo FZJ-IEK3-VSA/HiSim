@@ -17,8 +17,9 @@ section 4.7 and Appendix A.9-A.11:
   held so outputs repeat exactly, and a valve that close to an end position it aims at goes there.
 """
 
+import math
 from dataclasses import dataclass
-from typing import ClassVar, NamedTuple, Optional, Tuple
+from typing import Any, ClassVar, NamedTuple, Optional, Tuple
 
 from hisim.subcomponents.base import Subcomponent
 
@@ -64,7 +65,17 @@ class PiValveStepResult(NamedTuple):
     memory: PiValveSecantMemory
 
 
-class PiValveDecision(NamedTuple):
+class _PiValveDecisionFields(NamedTuple):
+    """Tuple layout of :class:`PiValveDecision`."""
+
+    state: int
+    opening: float
+    integral_heating: float
+    integral_cooling: float
+    secant: PiValveSecantMemory
+
+
+class PiValveDecision(_PiValveDecisionFields):
     """What :class:`PiThermostatValve` decides in one pass, which is all a controller with the valve has to remember.
 
     A controller keeps it in its state, or uses it as its state, and hands it back in the next pass and the next step
@@ -72,23 +83,44 @@ class PiValveDecision(NamedTuple):
     repeating a pass does not add them up; the opening and the search for it go on from the last unforced pass.
     """
 
-    #: Valve direction: ``1`` heating, ``-1`` cooling, ``0`` closed. It is 0 exactly when the opening is 0.
-    state: int
-    #: Valve opening in ``[0, 1]``.
-    opening: float
-    #: Heating integral bias committed for the next step.
-    integral_heating: float
-    #: Cooling integral bias committed for the next step.
-    integral_cooling: float
-    #: Updated within-step secant memory.
-    secant: PiValveSecantMemory
+    def __new__(
+        cls,
+        state: int,
+        opening: float,
+        integral_heating: float,
+        integral_cooling: float,
+        secant: PiValveSecantMemory,
+    ) -> "PiValveDecision":
+        """Construct a decision after enforcing direction, opening and integral bounds."""
+        if isinstance(state, bool) or state not in (-1, 0, 1):
+            raise ValueError(f"PiValveDecision.state must be -1, 0 or 1, got {state!r}.")
+        if not 0.0 <= opening <= 1.0:
+            raise ValueError(f"PiValveDecision.opening must be in [0, 1], got {opening!r}.")
+        if (state == 0) != (opening == 0.0):
+            raise ValueError(
+                f"PiValveDecision.state must be 0 exactly when opening is 0, got state={state!r}, opening={opening!r}."
+            )
+        low_bound, high_bound = PiThermostatValve.INTEGRAL_BOUNDS
+        if not low_bound <= integral_heating <= high_bound:
+            raise ValueError(
+                f"PiValveDecision.integral_heating must be in [{low_bound}, {high_bound}], got {integral_heating!r}."
+            )
+        if not low_bound <= integral_cooling <= high_bound:
+            raise ValueError(
+                f"PiValveDecision.integral_cooling must be in [{low_bound}, {high_bound}], got {integral_cooling!r}."
+            )
+        return super().__new__(cls, state, opening, integral_heating, integral_cooling, secant)
+
+    def _replace(self, **kwargs: Any) -> "PiValveDecision":  # type: ignore[override]  # pylint: disable=arguments-differ
+        """Return a new decision with selected fields replaced, re-enforcing invariants."""
+        return type(self)(**{**self._asdict(), **kwargs})
 
     @classmethod
     def shut(cls, *, integral_heating: float = 0.0) -> "PiValveDecision":
         """Return a closed valve with no search under way, the state before the first step and while the valve is not used.
 
         Args:
-            integral_heating: The heating integral to keep for the next step the valve is used in.
+            integral_heating: The heating integral to keep for the next step the valve is used in, in ``[-1, 1]``.
 
         Returns:
             The closed valve.
@@ -373,7 +405,12 @@ class PiThermostatValve(Subcomponent):
 
         Returns:
             Integral bias clamped to :attr:`INTEGRAL_BOUNDS`.
+
+        Raises:
+            ValueError: If ``largest_opening`` is not a finite number in ``[0, 1]``.
         """
+        if not 0.0 <= largest_opening <= 1.0:
+            raise ValueError(f"largest_opening must be in [0, 1], got {largest_opening!r}.")
         saturated = (opening >= largest_opening and error_in_kelvin > 0.0) or (opening <= 0.0 and error_in_kelvin < 0.0)
         if saturated:
             return integral
@@ -423,6 +460,13 @@ class PiThermostatValve(Subcomponent):
             active_integral = at_step_start.integral_cooling
         else:
             return PiValveDecision.shut()
+
+        if not -math.inf < error < math.inf:
+            raise ValueError(
+                "PiThermostatValve.decide_step requires finite room and set-point temperatures, "
+                f"got room={room_temperature_in_celsius!r}, heat_set={set_heating_temperature_in_celsius!r}, "
+                f"cool_set={set_cooling_temperature_in_celsius!r}."
+            )
 
         raw_target = self.raw_target_opening(error_in_kelvin=error, integral=active_integral)
         target = min(1.0, max(0.0, raw_target))

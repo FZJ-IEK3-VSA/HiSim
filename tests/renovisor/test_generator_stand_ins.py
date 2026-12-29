@@ -4,19 +4,18 @@ import copy
 import json
 import re
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Dict
 
 import pytest
 
 import hisim
-from hisim.components.gas_meter import GasMeterConfig
-from hisim.economics.adapter import MeterOutputContracts
+from hisim.components.gas_meter import GasMeter, GasMeterConfig
 from hisim.economics.carriers import EnergyCarrier
 from hisim.loadtypes import GasSupply, LoadTypes
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics_assets import GeneratorAssets
 from hisim.renovisor.vocabulary import HeatGenerator
+from hisim.simulationparameters import SimulationParameters
 from tests.renovisor.test_emitters import realized, translate
 
 pytestmark = pytest.mark.base
@@ -101,8 +100,13 @@ def test_a_grant_for_leaving_gas_pays_for_leaving_lpg() -> None:
 
 @pytest.mark.parametrize("supply, carrier", [(GasSupply.LPG_TANK, EnergyCarrier.LPG), (GasSupply.NETWORK, EnergyCarrier.NATURAL_GAS)])
 def test_the_meter_bills_what_the_supply_names(supply: GasSupply, carrier: EnergyCarrier) -> None:
-    """The cost engine reads the carrier off the meter's configuration."""
+    """Behind an LPG tank the gas meter is billed at the price of LPG, on the network at that of natural gas."""
     config = GasMeterConfig.preset_standard("GasMeter")
     config.gas_loadtype = LoadTypes.GAS
     config.gas_supply = supply
-    assert MeterOutputContracts.BY_CLASS_NAME["GasMeter"].carrier_of(SimpleNamespace(config=config)) is carrier
+    meter = GasMeter(
+        my_simulation_parameters=SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900),
+        config=config,
+    )
+    (exchange,) = meter.metered_exchanges()
+    assert exchange.pricing_carrier is carrier

@@ -5,16 +5,15 @@ from __future__ import annotations
 import dataclasses
 import enum
 import numbers
-from typing import Any, Dict, List, Optional, Sequence, Tuple
-
-import pandas as pd
+from typing import Any, List, Optional, Tuple
 
 import hisim.component as cp
 import hisim.loadtypes as lt
 from hisim import log
 from hisim.contracts.cost_errors import CostDataError
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.economics_input import ComponentEconomicsRecord
+from hisim.contracts.energy_ports import MeteredExchange
 from hisim.units import Quantity
 
 
@@ -86,29 +85,13 @@ class ComponentWrapper:
                 frozen.append((name, float(value.value)))
         return tuple(frozen)
 
-    @staticmethod
-    def _freeze_output_constants(component_class: type) -> Tuple[Tuple[str, str], ...]:
-        """Freeze public string class constants of a component class as ``(name, value)`` pairs."""
-        constants: Dict[str, str] = {}
-        for cls in reversed(component_class.__mro__):
-            for name, value in vars(cls).items():
-                if not name.startswith("_") and isinstance(value, str):
-                    constants[name] = value
-        return tuple(constants.items())
-
-    def economics_record(
-        self,
-        all_outputs: Sequence[Any],
-        results: pd.DataFrame,
-    ) -> ComponentEconomicsRecord:
+    def economics_record(self) -> ComponentEconomicsRecord:
         """Freeze this wrapped component's economics declarations and scalars into :class:`ComponentEconomicsRecord`."""
         component = self.my_component
         component_class = type(component)
-        relevance: CostRelevance = getattr(component_class, "cost_relevance", CostRelevance.UNDECLARED)
+        relevance = CostRelevance.declared_by(component_class)
         declared_cost_facts: Optional[ComponentCostFacts] = None
         declared_cost_facts_error: Optional[str] = None
-        declared_energy_flow_facts: Optional[EnergyFlowFacts] = None
-        declared_energy_flow_facts_error: Optional[str] = None
         if relevance not in (CostRelevance.UNDECLARED, CostRelevance.FREE_OF_COST):
             cost_getter = getattr(component, "get_cost_facts", None)
             if cost_getter is not None:
@@ -118,14 +101,12 @@ class ComponentWrapper:
                     declared_cost_facts = None
                 except CostDataError as err:
                     declared_cost_facts_error = str(err)
-            flow_getter = getattr(component, "get_energy_flow_facts", None)
-            if flow_getter is not None:
-                try:
-                    declared_energy_flow_facts = flow_getter(list(all_outputs), results)
-                except NotImplementedError:
-                    declared_energy_flow_facts = None
-                except CostDataError as err:
-                    declared_energy_flow_facts_error = str(err)
+        metered_exchanges: Tuple[MeteredExchange, ...] = ()
+        metered_exchanges_error: Optional[str] = None
+        try:
+            metered_exchanges = MeteredExchange.declared_by(component)
+        except ValueError as err:
+            metered_exchanges_error = str(err)
         contract = getattr(component, "contract", None)
         capacity_charge = getattr(contract, "capacity_charge", None)
         carrier = getattr(contract, "carrier", None)
@@ -139,10 +120,9 @@ class ComponentWrapper:
             kpi_source=component.kpi_source(),
             declared_cost_facts=declared_cost_facts,
             declared_cost_facts_error=declared_cost_facts_error,
-            declared_energy_flow_facts=declared_energy_flow_facts,
-            declared_energy_flow_facts_error=declared_energy_flow_facts_error,
+            metered_exchanges=metered_exchanges,
+            metered_exchanges_error=metered_exchanges_error,
             config_scalars=self._freeze_config_scalars(getattr(component, "config", None)),
-            output_constants=self._freeze_output_constants(component_class),
             capacity_billing_interval=billing_interval,
             weather_years=component.get_weather_years(),
         )

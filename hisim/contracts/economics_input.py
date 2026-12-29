@@ -1,8 +1,8 @@
 """Frozen economics-input contract crossing the simulator -> economics seam (hisim-seam-economics-input-5d07).
 
 The simulator freezes one :class:`EconomicsInput` at the end of a simulation run from each component's
-economics-relevant metadata, declared cost facts, declared energy-flow facts, resolved scalar config fields,
-output-column class constants, and tariff capacity-billing interval (:class:`ComponentEconomicsRecord`), together
+economics-relevant metadata, declared cost facts, declared metered exchanges, resolved
+scalar config fields, and tariff capacity-billing interval (:class:`ComponentEconomicsRecord`), together
 with the frozen output declarations (:class:`~hisim.contracts.run_record.ComponentOutputRecord`), the run's
 per-timestep results frame, the energy balance's :class:`~hisim.contracts.port_energies.PortEnergies`, and the
 frozen :class:`~hisim.contracts.run_record.RunParameters`.
@@ -20,7 +20,8 @@ from typing import Any, Optional, Tuple
 import pandas as pd
 
 from hisim.contracts.carriers import EnergyCarrier
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.energy_ports import MeteredExchange
 from hisim.contracts.kpi_structure import KpiSource
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.run_record import ComponentOutputRecord, RunParameters
@@ -41,10 +42,10 @@ class ComponentEconomicsRecord:
         kpi_source: The structured :class:`~hisim.contracts.kpi_structure.KpiSource` address of the component.
         declared_cost_facts: Facts returned by the component's own ``get_cost_facts()`` hook, or ``None``.
         declared_cost_facts_error: Error text if ``get_cost_facts()`` raised :class:`CostDataError`.
-        declared_energy_flow_facts: Flows returned by ``get_energy_flow_facts()``, or ``None``.
-        declared_energy_flow_facts_error: Error text if ``get_energy_flow_facts()`` raised :class:`CostDataError`.
+        metered_exchanges: What the component meters at the system boundary, as its ``metered_exchanges()`` declares it;
+            empty for a component that meters nothing. A component that is no meter by its kind may declare one too.
+        metered_exchanges_error: Error text if the declaration was refused, for example because it names a carrier twice.
         config_scalars: Resolved plain scalar and enum configuration fields as ``(name, value)`` pairs.
-        output_constants: Public string class constants of the component class as ``(constant_name, column_name)`` pairs.
         capacity_billing_interval: Optional ``(carrier, billing_interval_in_minutes)`` read from a tariff provider's
             contract.
         weather_years: What the component's ``get_weather_years()`` returned: the calendar years of its weather data in
@@ -58,10 +59,9 @@ class ComponentEconomicsRecord:
     kpi_source: KpiSource
     declared_cost_facts: Optional[ComponentCostFacts] = None
     declared_cost_facts_error: Optional[str] = None
-    declared_energy_flow_facts: Optional[EnergyFlowFacts] = None
-    declared_energy_flow_facts_error: Optional[str] = None
+    metered_exchanges: Tuple[MeteredExchange, ...] = ()
+    metered_exchanges_error: Optional[str] = None
     config_scalars: Tuple[Tuple[str, Any], ...] = ()
-    output_constants: Tuple[Tuple[str, str], ...] = ()
     capacity_billing_interval: Optional[Tuple[EnergyCarrier, int]] = None
     weather_years: Optional[Tuple[int, ...]] = None
 
@@ -73,13 +73,6 @@ class ComponentEconomicsRecord:
         configuration is left out; reading one raises an ``AttributeError``.
         """
         return SimpleNamespace(**dict(self.config_scalars))
-
-    def output_constant(self, constant_name: str) -> Optional[str]:
-        """Return the frozen output-column constant declared by this component's class, or ``None``."""
-        for name, value in self.output_constants:
-            if name == constant_name:
-                return value
-        return None
 
 
 @dataclass(frozen=True)

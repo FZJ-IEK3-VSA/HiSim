@@ -1,9 +1,9 @@
-"""Compatibility adapter: reads cost facts and meter flows from components by class name.
+"""Compatibility adapter: reads cost facts from components by class name.
 
 Facts come from a component's own `get_cost_facts()` where it has one, and otherwise from the
-class-name tables here, so `hisim.economics` imports no component module. `bridge.py` is the only
-caller; an entry becomes dead once its component implements the hook. Energy stays in kWh for every
-carrier; fuels quoted per ton or liter are converted on the price side (`database.get_energy_price`).
+class-name table here, so `hisim.economics` imports no component module. `bridge.py` is the only
+caller; an entry becomes dead once its component implements the hook. The table describes meters
+only as hardware; what they measured is billed from their `metered_exchanges()` in `bridge.py`.
 """
 
 from __future__ import annotations
@@ -14,27 +14,10 @@ from typing import Any, Callable, ClassVar, Dict, Optional, Sequence
 
 from hisim import loadtypes as lt, log
 from hisim.contracts.cost_errors import CostDataError
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.economics_input import ComponentEconomicsRecord
 from hisim.contracts.kpi_structure import KpiTagEnumClass
-from hisim.economics.carriers import EnergyCarrier
 from hisim.loadtypes import ComponentType, Units
-
-
-@dataclass
-class MeterSpec:
-    """How to read a meter's carrier flows from the postprocessing results.
-
-    Names the carrier the meter measures and its output columns for bought energy, sold energy and power, so
-    `bridge.py` extracts billing determinants for every meter class the same way. Energy columns are per-timestep Wh
-    (summed and scaled to kWh by `bridge._sum_output_column`); the power column is in W and gives the 15-minute billing
-    peaks.
-    """
-
-    carrier: EnergyCarrier
-    bought_field: str  # output field name holding bought energy per timestep (Wh)
-    sold_field: Optional[str] = None
-    power_field: Optional[str] = None  # instantaneous power series (W) for peak computation
 
 
 def _quantity_value(value: Any) -> float:
@@ -219,6 +202,8 @@ class FactsExtractors:
             size_unit=Units.SQUARE_METER,
             kpi_tag=KpiTagEnumClass.SOLAR_THERMAL,
         ),
+        # The class states its own facts; this entry prices the electricity meter a RenoVisor house already has, of which
+        # there is no component.
         "ElectricityMeter": lambda config: ComponentCostFacts(
             asset_class=ComponentType.ELECTRICITY_METER,
             size=1.0,
@@ -253,169 +238,6 @@ class FactsExtractors:
             kpi_tag=KpiTagEnumClass.TRANSFORMER,
         ),
     }
-
-
-def _gas_meter_carrier(config: Any) -> EnergyCarrier:
-    """Return the pricing carrier a `GasMeter` bills against: natural gas, hydrogen if it meters hydrogen, LPG if the house has a tank.
-
-    `EnergyCarrier` is the pricing vocabulary, separate from the simulation's `LoadTypes`; a gas meter without an
-    explicit load type is a natural-gas meter.
-    """
-    if getattr(config, "gas_loadtype", None) == lt.LoadTypes.GREEN_HYDROGEN:
-        return EnergyCarrier.HYDROGEN
-    if getattr(config, "gas_supply", lt.GasSupply.NETWORK) == lt.GasSupply.LPG_TANK:
-        return EnergyCarrier.LPG
-    return EnergyCarrier.NATURAL_GAS
-
-
-def _fuel_meter_carrier(config: Any, component_name: str) -> EnergyCarrier:
-    """Return the pricing carrier a `FuelMeter` bills against, from its configured fuel load type.
-
-    Maps the solid and liquid fuels and district heating, which HiSim also routes through the fuel meter. There is no
-    fallback carrier: a meter whose fuel cannot be mapped is a configuration error. It raises rather than returning a
-    reason because `get_meter_spec` reaches it too.
-
-    Args:
-        config: The meter's config; only `fuel_loadtype` is read.
-        component_name: The meter's instance name, used in the error message.
-
-    Returns:
-        The pricing carrier for one of the mapped load types.
-
-    Raises:
-        CostDataError: If `fuel_loadtype` is missing or has no carrier mapping; `bridge.py` reports it as an unresolved
-            subject (a component the engine cannot price, which aborts the evaluation).
-    """
-    fuel = getattr(config, "fuel_loadtype", None)
-    mapping = {
-        lt.LoadTypes.OIL: EnergyCarrier.HEATING_OIL,
-        lt.LoadTypes.PELLETS: EnergyCarrier.PELLETS,
-        lt.LoadTypes.WOOD_CHIPS: EnergyCarrier.WOOD_CHIPS,
-        lt.LoadTypes.DISTRICTHEATING: EnergyCarrier.DISTRICT_HEATING,
-    }
-    if fuel in mapping:
-        return mapping[fuel]
-    known = ", ".join(sorted(load_type.value for load_type in mapping))
-    raise CostDataError(
-        f"Fuel meter {component_name}: fuel_loadtype "
-        f"{getattr(fuel, 'value', fuel)!r} has no energy carrier mapping (known: {known}), so the "
-        "metered fuel cannot be billed."
-    )
-
-
-@dataclass(frozen=True)
-class MeterOutputContract:
-    """Which of a meter class's own constants name the columns the billing engine reads.
-
-    Stores the constant names (e.g. `ElectricityFromGrid`), not the column strings; the strings are read off the class
-    at resolution time, so the class stays the single source of the column it writes and a renamed output fails loudly.
-    `carrier_of` takes the whole component because the gas and fuel meters derive their carrier from configuration and
-    name the instance in their error message.
-    """
-
-    carrier_of: Callable[[Any], EnergyCarrier]
-    bought_constant: str
-    sold_constant: Optional[str] = None
-    power_constant: Optional[str] = None
-
-
-class MeterOutputContracts:
-    """Meter class name -> `MeterOutputContract`: the four meter classes the engine can bill from.
-
-    Keyed by class name like `FactsExtractors`, and pinned by the same contract test, which resolves every key and
-    column constant against the real classes.
-    """
-
-    BY_CLASS_NAME: ClassVar[Dict[str, MeterOutputContract]] = {
-        "ElectricityMeter": MeterOutputContract(
-            carrier_of=lambda _component: EnergyCarrier.ELECTRICITY,
-            bought_constant="ElectricityFromGrid",
-            sold_constant="ElectricityToGrid",
-            # The only carrier with a capacity-charge tariff, so the only one needing peaks (§8.4).
-            power_constant="ElectricityFromGridInWatt",
-        ),
-        "GasMeter": MeterOutputContract(
-            carrier_of=lambda component: _gas_meter_carrier(_config_of(component)),
-            bought_constant="GasFromGrid",
-        ),
-        "FuelMeter": MeterOutputContract(
-            carrier_of=lambda component: _fuel_meter_carrier(
-                _config_of(component), getattr(component, "component_name", class_name_of(component))
-            ),
-            bought_constant="HeatConsumption",
-        ),
-        # District-heating style heat delivery.
-        "HeatingMeter": MeterOutputContract(
-            carrier_of=lambda _component: EnergyCarrier.DISTRICT_HEATING,
-            bought_constant="HeatConsumption",
-        ),
-    }
-
-
-def _declared_output_name(component: Any, constant_name: str, table_name: str) -> str:
-    """Return the output column name a component class publishes under the given class constant.
-
-    The meter contracts name their columns by class constant and resolve them through this function, so a contract can
-    only ask for a column the class declares.
-
-    Args:
-        component: The component instance; only its class is read.
-        constant_name: Name of the class constant holding the output field name.
-        table_name: The adapter table that named the constant, for the error message.
-
-    Returns:
-        The output field name as the class states it.
-
-    Raises:
-        CostDataError: If the class has no such constant (a renamed or deleted output); `bridge.py` reports it as an
-            unresolved subject.
-    """
-    if isinstance(component, ComponentEconomicsRecord):
-        class_name = component.class_name
-        field_name = component.output_constant(constant_name)
-    else:
-        component_class = type(component)
-        class_name = component_class.__name__
-        field_name = getattr(component_class, constant_name, None)
-    if not isinstance(field_name, str):
-        raise CostDataError(
-            f"Component class {class_name} declares no output-name constant "
-            f"{constant_name!r}, so the cost engine cannot tell which results column that row of "
-            f"adapter.{table_name} refers to. The constant was renamed or removed; update "
-            f"adapter.{table_name} to match."
-        )
-    return field_name
-
-
-def get_meter_spec(component: Any) -> Optional[MeterSpec]:
-    """Return the meter descriptor of a known meter class, or None for any other component.
-
-    Energy is billed only where a meter recorded a flow across the system boundary, so a component's internal
-    consumption can never be billed twice. `bridge.py` calls this for every component it bills and reads the named
-    columns into `BillingDeterminants`.
-
-    Raises:
-        CostDataError: For a fuel meter whose `fuel_loadtype` maps to no pricing carrier, or a meter class missing one
-            of the named output constants; `bridge.py` reports both as unresolved subjects.
-    """
-    contract = MeterOutputContracts.BY_CLASS_NAME.get(class_name_of(component))
-    if contract is None:
-        return None
-    table = "MeterOutputContracts"
-    return MeterSpec(
-        carrier=contract.carrier_of(component),
-        bought_field=_declared_output_name(component, contract.bought_constant, table),
-        sold_field=(
-            _declared_output_name(component, contract.sold_constant, table)
-            if contract.sold_constant
-            else None
-        ),
-        power_field=(
-            _declared_output_name(component, contract.power_constant, table)
-            if contract.power_constant
-            else None
-        ),
-    )
 
 
 @dataclass
@@ -490,7 +312,7 @@ def extract_cost_facts(component: Any) -> FactsExtraction:  # pylint: disable=to
         if relevance == CostRelevance.FREE_OF_COST:
             return FactsExtraction()
     else:
-        relevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
+        relevance = CostRelevance.declared_by(type(component))
         getter = getattr(component, "get_cost_facts", None)
         if getter is not None:
             facts: Optional[ComponentCostFacts]
@@ -571,38 +393,6 @@ def get_cost_facts(component: Any) -> Optional[ComponentCostFacts]:
     return extract_cost_facts(component).facts
 
 
-def get_energy_flow_facts(
-    component: Any, all_outputs: Any, postprocessing_results: Any
-) -> Optional[EnergyFlowFacts]:
-    """Return the component's own energy flow declaration, or None if it has none.
-
-    `bridge.py` asks this first and falls back to `get_meter_spec` for components without the hook. `EnergyFlowFacts`
-    carries carrier and kWh but no capacity peaks, so peaks keep coming from the `MeterSpec` where one exists.
-
-    Args:
-        component: The component to ask, or its frozen record, which holds the answer already; one without the hook, or
-            with the base implementation, yields None.
-        all_outputs: The run's output declarations, passed through to the hook.
-        postprocessing_results: The results frame, passed through to the hook.
-
-    Returns:
-        The declared flows, or None. A hook raising `NotImplementedError` counts as not implemented; any other
-            exception propagates, so a failing meter is never billed as zero.
-    """
-    if isinstance(component, ComponentEconomicsRecord):
-        if component.declared_energy_flow_facts_error is not None:
-            raise CostDataError(component.declared_energy_flow_facts_error)
-        return component.declared_energy_flow_facts
-    getter = getattr(component, "get_energy_flow_facts", None)
-    if getter is None:
-        return None
-    try:
-        flows: Optional[EnergyFlowFacts] = getter(all_outputs, postprocessing_results)
-    except NotImplementedError:
-        return None
-    return flows
-
-
 def effective_cost_relevance(component: Any) -> CostRelevance:
     """Return the component class's declared cost role.
 
@@ -611,16 +401,17 @@ def effective_cost_relevance(component: Any) -> CostRelevance:
     and is still asked for cost facts.
 
     Args:
-        component: The component to classify; only its class's `cost_relevance` attribute is read, so this never
-            raises.
+        component: The component to classify; only its class's `cost_relevance` attribute is read.
 
     Returns:
         The declared `CostRelevance`, or `CostRelevance.UNDECLARED`.
+
+    Raises:
+        CostDataError: If what the class declares is no cost role.
     """
     if isinstance(component, ComponentEconomicsRecord):
         return component.cost_relevance
-    declared: CostRelevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
-    return declared
+    return CostRelevance.declared_by(type(component))
 
 
 def effective_weather_year(components: Sequence[Any]) -> Optional[int]:

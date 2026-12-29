@@ -1,10 +1,10 @@
 """Economics-internal billing, quoted-purchase, and brownfield asset register models.
 
 Component-facing cost-fact contracts (:class:`~hisim.contracts.cost_facts.CostRelevance`,
-:class:`~hisim.contracts.cost_facts.ComponentCostFacts`, :class:`~hisim.contracts.cost_facts.EnergyFlowFacts`, and
-their helper functions) live in :mod:`hisim.contracts.cost_facts`. This module keeps the economics-internal input
-records: :class:`QuotedPurchase`, :class:`StageStart`, :class:`BillingDeterminants`, :class:`InstallationYearOrigin`,
-:class:`ExistingAsset`, and :class:`ExistingAssetRegister`.
+:class:`~hisim.contracts.cost_facts.ComponentCostFacts` and their helper functions) live in
+:mod:`hisim.contracts.cost_facts`. This module keeps the economics-internal input records: :class:`QuotedPurchase`,
+:class:`StageStart`, :class:`BillingDeterminants`, :class:`InstallationYearOrigin`, :class:`ExistingAsset`, and
+:class:`ExistingAssetRegister`.
 """
 
 from __future__ import annotations
@@ -16,7 +16,8 @@ from types import MappingProxyType
 from typing import Dict, List, Mapping, Optional
 
 from hisim.contracts.carriers import EnergyCarrier
-from hisim.contracts.cost_facts import EnergyFlowFacts, coerce_uncertain
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.cost_facts import coerce_uncertain
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
@@ -84,21 +85,22 @@ class StageStart:
         return self.booked_price_levels.get(subject, 1.0)
 
 
-@dataclass
+@dataclass(frozen=True)
 class BillingDeterminants:
     """Billing basis for flat, time-of-use, dynamic and capacity tariffs.
 
     Besides annual kWh it holds what only the simulation can supply: energy per time-of-use band, the integral of load ×
     spot price, peaks per billing period and per year, and the unweighted mean spot price. The mean spot price lets the
     bill separate the volume effect from the flexibility value, which escalate differently. `EvaluationInputs` carries
-    only determinants, so all billing goes through `tariffs.apply_tariff`; `from_energy_flow` converts a plain
-    `EnergyFlowFacts`.
+    only determinants, so all billing goes through `tariffs.apply_tariff`. For a flat contract the energies alone are enough.
     """
 
     carrier: EnergyCarrier
     #: Always kilowatt-hours, for every carrier, including pellets, wood chips and oil; their prices are
     #: converted from EUR/t or EUR/l to EUR/kWh when the price is resolved.
     energy_bought_in_kwh: float
+    #: What left the house through the meter. It earns only what the feed-in terms of the carrier's contract pay, which
+    #: by default only electricity has: hydrogen an electrolyzer passes out is counted here and brings no revenue.
     energy_sold_in_kwh: float = 0.0
     energy_bought_per_band_in_kwh: Dict[str, float] = field(default_factory=dict)  # ToU tariffs
     cost_integrated_in_euro: Optional[float] = None  # integral of load*price for DYNAMIC supply
@@ -109,19 +111,17 @@ class BillingDeterminants:
     # separate the volume effect from the flexibility value (§8.5):
     mean_spot_price_in_euro_per_kwh: Optional[float] = None
 
-    @classmethod
-    def from_energy_flow(cls, flow: EnergyFlowFacts) -> "BillingDeterminants":
-        """Wrap plain annual flows for a flat contract, leaving the shape-dependent fields empty.
+    def __post_init__(self) -> None:
+        """Refuse a NaN or infinite energy, which would spread into every figure of the costs.
 
-        The resulting bill equals a plain price lookup.
+        Raises:
+            CostDataError: If the energy bought or sold is NaN or infinite.
         """
-        return cls(
-            carrier=flow.carrier,
-            energy_bought_in_kwh=flow.energy_bought_in_kwh,
-            energy_sold_in_kwh=flow.energy_sold_in_kwh,
-            cost_integrated_in_euro=flow.simulated_cost_in_euro,
-            revenue_integrated_in_euro=flow.simulated_revenue_in_euro,
-        )
+        if not math.isfinite(self.energy_bought_in_kwh) or not math.isfinite(self.energy_sold_in_kwh):
+            raise CostDataError(
+                f"The energy billed as {self.carrier.value} must be finite, not {self.energy_bought_in_kwh} kWh bought and "
+                f"{self.energy_sold_in_kwh} kWh sold."
+            )
 
 
 class InstallationYearOrigin(str, enum.Enum):

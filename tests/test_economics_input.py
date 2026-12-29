@@ -31,12 +31,14 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.component import Component, ComponentOutput, DataSourceComponent, SingleTimeStepValues
 from hisim.component_wrapper import ComponentWrapper
+from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
 from hisim.components.random_numbers import RandomNumbers, RandomNumbersConfig
 from hisim.components.sumbuilder import SumBuilderConfig, SumBuilderForTwoInputs
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.contracts.cost_errors import CostDataError, LifecycleCostEngineError
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.economics_input import EconomicsInput
+from hisim.contracts.energy_ports import MeteredExchange
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.port_energies import LoopTag, PortEnergies
 from hisim.contracts.run_record import RunParameters
@@ -44,6 +46,7 @@ from hisim.contracts.setup_kind import SetupKind
 from hisim.contracts.tariffs import CapacityCharge
 from hisim.economics import bridge, serialization
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
+from hisim.postprocessing.energy_balance.ports import DeclaredPorts
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import FigureFormat, SimulationParameters
 from hisim.simulator import Simulator
@@ -322,7 +325,6 @@ def test_the_frozen_record_bills_the_peak_over_the_interval_of_the_contract() ->
     The meter draws 4, 8, 4 and 4 kW in four quarter hours. A contract with a 60-minute interval bills their mean, 5 kW; the
     default of 15 minutes would bill 8 kW.
     """
-    from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
     from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
 
     params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
@@ -340,7 +342,7 @@ def test_the_frozen_record_bills_the_peak_over_the_interval_of_the_contract() ->
     frozen = EconomicsInput(
         results=frame,
         outputs=tuple(output.to_record() for output in outputs),
-        components=tuple(wrapper.economics_record(outputs, frame) for wrapper in wrappers),
+        components=tuple(wrapper.economics_record() for wrapper in wrappers),
         run_parameters=RunParameters.from_simulation_parameters(params),
         port_energies=PortEnergies(),
     )
@@ -439,3 +441,90 @@ def test_a_run_without_the_chart_of_the_costs_ends_and_says_why(
         simulator.run_all_timesteps()
     assert [reason in call.args[0] for call in logged.call_args_list if "econ_waterfall" in call.args[0]] == [True]
     assert not list((tmp_path / "run_out").rglob("overview_09*")) and (tmp_path / "run_out" / "finished.flag").is_file()
+
+
+class _TwiceMetered(ElectricityMeter):
+    """An electricity meter that declares its grid exchange twice, which would be counted and billed twice."""
+
+    cost_relevance = CostRelevance.METER
+
+    def metered_exchanges(self) -> tuple[MeteredExchange, ...]:
+        """The one exchange of the meter, two times."""
+        return super().metered_exchanges() * 2
+
+
+def test_a_carrier_declared_twice_ends_as_an_unresolved_subject_of_the_frozen_run() -> None:
+    """The record keeps the refusal, so the cost engine names the meter as for any other fault; the energy balance refuses it too."""
+    params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
+    meter = _TwiceMetered(my_simulation_parameters=params, config=ElectricityMeterConfig.preset_standard("ElectricityMeter"))
+    frame = pd.DataFrame({column: [1000.0] * 4 for column in range(len(meter.outputs))})
+    record = ComponentWrapper(meter, is_cachable=False, connect_automatically=False).economics_record()
+    frozen_input = EconomicsInput(
+        results=frame,
+        outputs=tuple(output.to_record() for output in meter.outputs),
+        components=(record,),
+        run_parameters=RunParameters.from_simulation_parameters(params),
+        port_energies=PortEnergies(),
+    )
+
+    inputs = bridge.build_evaluation_inputs(frozen_input)
+
+    assert record.metered_exchanges == () and inputs.billing == [] and inputs.cost_facts == []
+    ((subject, reason),) = [(unresolved.subject, unresolved.reason) for unresolved in inputs.unresolved_subjects]
+    assert subject == "ElectricityMeter" and "ElectricityMeter declares two metered exchanges of one carrier" in reason
+    for refused_by_the_balance in (meter.run_record, lambda: DeclaredPorts.read_meters(frame, meter.outputs, [meter], 900)):
+        with pytest.raises(ValueError, match="ElectricityMeter declares two metered exchanges of one carrier"):
+            refused_by_the_balance()
+
+
+def test_component_wrapper_freezes_metered_exchanges_and_bills_identically() -> None:
+    """`ComponentWrapper.economics_record` freezes `metered_exchanges()` so frozen billing matches live billing."""
+    from hisim.components.gas_meter import GasMeter, GasMeterConfig
+    from hisim.contracts.carriers import EnergyCarrier
+
+    params = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
+    elec_meter = ElectricityMeter(
+        my_simulation_parameters=params,
+        config=ElectricityMeterConfig.preset_standard("ElectricityMeter"),
+    )
+    gas_config = GasMeterConfig.preset_standard("GasMeter")
+    gas_config.gas_loadtype = lt.LoadTypes.GAS
+    gas_config.gas_supply = lt.GasSupply.LPG_TANK
+    gas_meter = GasMeter(my_simulation_parameters=params, config=gas_config)
+
+    wrappers = [
+        ComponentWrapper(elec_meter, is_cachable=False, connect_automatically=False),
+        ComponentWrapper(gas_meter, is_cachable=False, connect_automatically=False),
+    ]
+    outputs = [
+        elec_meter.electricity_from_grid_in_watt_channel,
+        elec_meter.electricity_to_grid_in_watt_channel,
+        gas_meter.gas_from_grid_channel,
+        gas_meter.gas_to_grid_channel,
+    ]
+    frame = pd.DataFrame(
+        {
+            0: [4000.0, 8000.0, 4000.0, 4000.0],  # 5 kWh bought, 8 kW peak
+            1: [2000.0, 0.0, 2000.0, 0.0],  # 1 kWh sold
+            2: [1500.0, 1500.0, 0.0, 0.0],  # 3 kWh LPG bought
+            3: [0.0, 0.0, 0.0, 0.0],  # 0 kWh LPG sold
+        }
+    )
+    frozen_records = tuple(wrapper.economics_record() for wrapper in wrappers)
+    frozen_input = EconomicsInput(
+        results=frame,
+        outputs=tuple(output.to_record() for output in outputs),
+        components=frozen_records,
+        run_parameters=RunParameters.from_simulation_parameters(params),
+        port_energies=PortEnergies(),
+    )
+    _assert_no_live_objects(frozen_input)
+
+    frozen_eval = bridge.build_evaluation_inputs(frozen_input)
+    live_eval = bridge.build_evaluation_inputs(wrappers, outputs, frame, params, port_energies=PortEnergies())
+
+    assert serialization.inputs_to_json(frozen_eval) == serialization.inputs_to_json(live_eval)
+    assert [(b.carrier, b.energy_bought_in_kwh, b.energy_sold_in_kwh, b.annual_peak_in_kw) for b in frozen_eval.billing] == [
+        (EnergyCarrier.ELECTRICITY, pytest.approx(5.0), pytest.approx(1.0), pytest.approx(8.0)),
+        (EnergyCarrier.LPG, pytest.approx(3.0), pytest.approx(0.0), pytest.approx(0.0)),
+    ]

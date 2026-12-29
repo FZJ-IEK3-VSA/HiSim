@@ -24,6 +24,7 @@ from hisim.components import (
     weather,
 )
 from hisim.config import ComponentID, SizingContext, concrete
+from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
@@ -456,6 +457,31 @@ def test_the_meter_passes_out_what_a_producer_gives_beyond_the_consumption() -> 
         gas_meter.GasMeter.GasToGridInWattHour,
     )
     assert exchange.export_node() == "hydrogen export"
+
+
+@pytest.mark.base
+def test_hydrogen_out_of_an_lpg_tank_is_refused() -> None:
+    """A tank of liquefied petroleum gas holds no hydrogen, whose kilowatt hours would be billed as another gas."""
+    config = gas_meter.GasMeterConfig.preset_standard("GasMeter")
+    config.gas_loadtype = lt.LoadTypes.GREEN_HYDROGEN
+    config.gas_supply = lt.GasSupply.LPG_TANK
+    reason = "GasMeter GasMeter cannot count Green Hydrogen as its gas_supply says: A meter of hydrogen cannot be billed as LPG, only as HYDROGEN"
+    with pytest.raises(ValueError, match=reason):
+        gas_meter.GasMeter(my_simulation_parameters=SimulationParameters.one_day_only(2021, 900), config=config)
+
+
+@pytest.mark.base
+def test_a_gas_supply_given_as_text_is_read_as_the_supply_it_names() -> None:
+    """A Python setup may state the text. Read as the network, the gas of a tank would be billed as natural gas."""
+    parameters = SimulationParameters.one_day_only(2021, 900)
+    config = gas_meter.GasMeterConfig.preset_standard("GasMeter")
+    config.gas_loadtype = lt.LoadTypes.GAS
+    config.gas_supply = lt.GasSupply.LPG_TANK.value  # type: ignore[assignment]
+    (exchange,) = gas_meter.GasMeter(my_simulation_parameters=parameters, config=config).metered_exchanges()
+    assert exchange.pricing_carrier is EnergyCarrier.LPG
+    config.gas_supply = "tank"  # type: ignore[assignment]
+    with pytest.raises(ValueError, match="GasMeter GasMeter cannot count Gas as its gas_supply says: 'tank' is not a valid GasSupply"):
+        gas_meter.GasMeter(my_simulation_parameters=parameters, config=config)
 
 
 @pytest.mark.base

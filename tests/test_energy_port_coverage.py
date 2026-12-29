@@ -42,7 +42,6 @@ from hisim import loadtypes as lt
 from hisim.component import Component, ComponentKinds, L1ControllerComponent, L2ControllerComponent, MeterComponent
 from hisim.components.example_template import ComponentName
 from hisim.components.generic_car import Car
-from hisim.components.heating_meter import HeatingMeter
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleHotWaterStorage, SimpleWaterStorage
 from hisim.components.sumbuilder import SumBuilderForThreeInputs
 from hisim.components.weather.weather import Weather
@@ -247,13 +246,10 @@ def test_a_class_that_publishes_electricity_declares_an_electricity_port(channel
 
 
 def test_a_billed_meter_declares_what_it_meters(channels: Dict[Type[Component], ClassChannels]) -> None:
-    """Catches a class the cost engine bills as a meter that declares no metered exchange.
-
-    The heating meter is the one that does: no setup uses it, and it counts heat the house makes itself.
-    """
+    """Catches a class the cost engine bills as a meter that declares no metered exchange."""
     billed = {component_class for component_class in channels if component_class.cost_relevance is CostRelevance.METER}
     assert billed, "the sweep builds the electricity, gas and fuel meters"
-    silent = [component_class.__name__ for component_class in billed - {HeatingMeter} if not channels[component_class].metered_carriers]
+    silent = [component_class.__name__ for component_class in billed if not channels[component_class].metered_carriers]
     assert not silent, f"billed meters without a metered exchange: {silent}"
 
 

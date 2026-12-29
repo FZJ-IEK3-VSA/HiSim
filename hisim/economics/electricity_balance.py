@@ -349,7 +349,7 @@ def build_energy_balance_flows(
             "The household energy balance needs at least "
             f"{EnergyBalanceLayout.MINIMUM_DEVICES} devices with electricity flows in "
             "`LifecycleCostResult.annual_port_energies`, with at least one source and one sink, "
-            "which this result does not carry (a run serialized before port energies were recorded, "
+            "which this result does not carry (inputs built without a port record, "
             "a meter-only record, or a record with nothing on one side of the electricity balance). "
             "Check `has_energy_balance` first."
         )

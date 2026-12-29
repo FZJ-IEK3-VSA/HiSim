@@ -24,12 +24,15 @@ import sys
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import ClassVar, Dict, Iterable, List, Optional, Tuple
 
 
 @dataclass(frozen=True)
 class GateSelection:
     """Boolean gates computed from the paths a pull request modifies."""
+
+    #: Runtime template read by ``ComponentRecord.skeleton``; edits to it must run tests and quality checks.
+    COMPONENT_RECORD_TEMPLATE: ClassVar[str] = "roadmap/templates/component_record_template.md"
 
     run_tests: bool
     run_goldens: bool
@@ -276,9 +279,19 @@ def _is_non_renovisor(path: str) -> bool:
 def _is_non_test(path: str) -> bool:
     """Return whether changing ``path`` cannot affect any pytest test."""
     normalized = path.replace("\\", "/").removeprefix("./")
+    if normalized == GateSelection.COMPONENT_RECORD_TEMPLATE:
+        return False
     if normalized.startswith("docs/") and not normalized.endswith(".py"):
         return True
     return _matches_any(normalized, METADATA_ONLY_PATTERNS)
+
+
+def _is_non_quality(path: str) -> bool:
+    """Return whether changing ``path`` cannot affect static quality checks."""
+    normalized = path.replace("\\", "/").removeprefix("./")
+    if normalized == GateSelection.COMPONENT_RECORD_TEMPLATE:
+        return False
+    return _matches_any(normalized, NON_QUALITY_PATTERNS)
 
 
 def classify_paths(paths: Iterable[str]) -> GateSelection:
@@ -297,7 +310,7 @@ def classify_paths(paths: Iterable[str]) -> GateSelection:
             for path in path_list
         ),
         run_worked_examples=any(_matches_any(path, WORKED_EXAMPLE_PATTERNS) for path in path_list),
-        run_quality=any(not _matches_any(path, NON_QUALITY_PATTERNS) for path in path_list),
+        run_quality=any(not _is_non_quality(path) for path in path_list),
     )
 
 

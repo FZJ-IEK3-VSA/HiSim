@@ -22,10 +22,12 @@ record, the record never names a path in another repository.
 - **A standing record, kept current.** Three parts are held to the code by CI and one is not:
   - the tables of sections 2 to 4 are generated from the class (`hisim component-record write <dotted class path>`)
     and CI fails when a committed table differs from what the command writes. The command builds the component from
-    every preset and with every single setting changed, and the interface block lists the values the class refuses
-    that way. If a port needs several settings at once, name them on a line of its own in section 2, outside the
-    block, and run the command again: ``Also built with: `{group_id: 2, fluid_primary_side: brine}` ``. The same
-    line gives a class without presets the values it needs to be built;
+    every preset and with each discrete setting changed one at a time (yes/no, enumeration, whole number 1 to 9,
+    district placement), and the interface block lists the values the class refuses that way. If a port needs several
+    settings at once, name them on a line of its own in section 2, outside the block, and run the command again:
+    ``Also built with: `{group_id: 2, fluid_primary_side: brine, specific_heat_capacity_of_primary_fluid: 3800.0,
+    electrical_input_power_brine_pump_in_watt: 100.0}` `` (all on one line). The same line (or `--also-built-with`
+    when creating the record) gives a class without presets the values it needs to be built;
   - every acceptance criterion of section 6 is tied to its tests by a slug, checked in both directions (below);
   - the status line is checked against the criteria;
   - section 5, the behaviour in prose, is not checked. It is the readable account. Where it and the code or its
@@ -158,7 +160,7 @@ standard or assumption with its reason; the refusal and its condition.>
 
 <!-- generated: state (hisim component-record write) -->
 
-<"Stateless.", or the fields of the component's state record with their types, or that no record is declared.>
+<"Stateless.", or the fields of the component's state record with their types and units, or that no record is declared.>
 
 <!-- end generated -->
 

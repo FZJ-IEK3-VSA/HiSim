@@ -2,7 +2,7 @@
 
 Oct 19, 2026 · @Katharina
 
-HiSim will evaluate thermal comfort with the ASHRAE 55 adaptive model in summer and fixed 20–25 °C limits in winter, using operative temperature and counting only hours when residents are at home. This tab summarises the current state, the new approach and the reasoning; the requirements are in the tab Requirement spec.
+This proposal evaluates thermal comfort in HiSim with the ASHRAE 55 adaptive model in summer and fixed 20–25 °C limits in winter, using operative temperature and counting only hours when residents are at home. This document summarises the current state, the proposed approach and the reasoning; the requirements are in [requirement_spec_new_thermal_comfort_model.md](requirement_spec_new_thermal_comfort_model.md).
 
 ## Current state
 
@@ -18,11 +18,13 @@ HiSim evaluates comfort with fixed limits on indoor air temperature, over all ho
 
 Heating and cooling are controlled on indoor air temperature (ISO 13790 C.4.2), with default setpoints of 20 °C heating and 25 °C cooling.
 
-Limitations: the summer limit ignores the climate and recent weather; air temperature ignores cold or warm walls; empty hours count as discomfort.
+In addition to these building KPIs, HiSim on `main` already includes an EN 16798-1 operative-temperature comfort chart (`hisim/postprocessing/overview_charts/en16798_comfort.py`), which evaluates operative temperature (`0.3 · T_air + 0.7 · T_s`) across all simulated hours using EN 16798-1 fixed heating-season limits and adaptive or fixed summer limits.
 
-## New approach
+Limitations of the building KPIs: the summer limit ignores the climate and recent weather; air temperature ignores cold or warm walls; empty hours count as discomfort.
 
-Agreed on Oct 22, 2026. Comfort limits follow recent outdoor weather in summer and stay fixed in winter; control of heating and cooling is unchanged.
+## Proposed approach
+
+Status: proposal awaiting an explicit owner decision before implementation (including whether to adopt ASHRAE 55-2023 for building KPIs or align with HiSim's existing EN 16798-1 evaluation). Under this proposal, comfort limits follow recent outdoor weather in summer and stay fixed in winter; control of heating and cooling is unchanged.
 
 | Element | Choice |
 | --- | --- |
@@ -33,7 +35,7 @@ Agreed on Oct 22, 2026. Comfort limits follow recent outdoor weather in summer a
 | Winter (T\_pma < 10 °C) | Fixed band 20–25 °C |
 | Temperature evaluated | Operative: T\_op = 0.3 · T\_air + 0.7 · T\_s (ISO 13790, eq. C.12) |
 | Hours counted | Only hours with at least one resident at home (NumberOfResidents > 0) |
-| KPIs | Degree-hours below the band, degree-hours above the band, min and max operative temperature |
+| KPIs | Degree-hours below the band (K·h), degree-hours above the band (K·h), min and max operative temperature (°C), and occupied hours (h) |
 | Control | Unchanged: heating and cooling still target indoor air temperature |
 
 Example band values: at T\_pma = 10 °C the summer band is 17.4–24.4 °C; at T\_pma = 20 °C it is 20.5–27.5 °C.
@@ -48,7 +50,7 @@ Example band values: at T\_pma = 10 °C the summer band is 17.4–24.4 °C; at T
 
 **Comfort band.** ASHRAE 55 defines 80 % acceptability as T\_neutral ± 3.5 K and 90 % as ± 2.5 K. We use 80 %, the usual choice for typical buildings.
 
-**Winter limits.** The adaptive model is only valid for T\_pma between 10 and 33.5 °C. Below 10 °C, which covers much of the German heating season, fixed limits of 20–25 °C apply. 20 °C is the usual lower limit for heated homes (EN 16798-1, Category II).
+**Winter limits and 10 °C switch point.** The adaptive model is only valid for T\_pma between 10 and 33.5 °C. Below 10 °C, which covers much of the German heating season, fixed limits of 20–25 °C apply. 20 °C is the usual lower limit for heated homes (EN 16798-1, Category II). Switching directly to the unmodified ASHRAE 55 band (17.4–24.4 °C) at T\_pma = 10 °C introduces a step discontinuity of −2.6 K on the lower limit and −0.6 K on the upper limit as outdoor temperatures rise (a room at 19 °C counts as underheated at 9.9 °C and comfortable at 10.0 °C). Keeping the piecewise switch preserves the published ASHRAE 55 equation above 10 °C, while a continuous alternative (such as clamping the lower bound at max(20 °C, T\_neutral − 3.5 K)) is flagged in the open points of [requirement_spec_new_thermal_comfort_model.md](requirement_spec_new_thermal_comfort_model.md) for owner confirmation before implementation.
 
 **Operative temperature.** Comfort standards define limits on operative temperature, which combines air and radiant (wall) temperature. In the 5R1C model ISO 13790 approximates it as 0.3 · T\_air + 0.7 · T\_s, where T\_s already mixes air and mean radiant temperature. In unrenovated buildings with cold walls, T\_op is below T\_air in winter; since control stays on air temperature, this shows up as underheating and is reported as a real comfort deficit.
 

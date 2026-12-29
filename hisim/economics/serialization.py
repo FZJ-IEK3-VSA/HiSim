@@ -15,9 +15,8 @@ import csv
 import json
 import math
 import os
-from contextlib import contextmanager
 from dataclasses import fields, replace
-from typing import Annotated, Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Type
+from typing import Annotated, Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Type
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, PlainSerializer, PlainValidator, StrictInt
 
@@ -36,9 +35,10 @@ from hisim.economics.heat_flows import HeatFlowRules
 from hisim.economics.parameters import EconomicParameters, ParameterCodecs
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import AnywayBasisKinds, AnywayCredit, EvaluationMatrix, LifecycleCostResult, ResultCodecs
+from hisim.economics.stored_validation import entry_from_csv_row, read_json_checked, refusing_damage, verify_discounted_rows
 from hisim.economics.subsidies import ApplicantProfile, SubsidyBuildingContext, SubsidyContext
 from hisim.economics.tariffs import contract_from_json, contract_to_json
-from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
+from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline
 
 
 class SerializationFileNames:
@@ -309,28 +309,6 @@ def read_inputs(result_directory: str) -> EvaluationInputs:
 # input audit instead (`input_audit.read_input_audit`).
 
 
-@contextmanager
-def _refusing_damage(source: str) -> Iterator[None]:
-    """Turn what a missing key or a value of the wrong type raises while `source` is read into one refusal.
-
-    Example: a perspective without its heat subjects ends with ``"lifecycle_costs.json, perspective 'gross' is damaged
-    (KeyError: 'heat_subjects'). Run the economic evaluation again."``.
-
-    Args:
-        source: The file and the place in it, for the message.
-
-    Raises:
-        CostDataError: For every `KeyError`, `AttributeError`, `TypeError` and `ValueError` of the block; a
-            `CostDataError` passes as it is.
-    """
-    try:
-        yield
-    except CostDataError:
-        raise
-    except (AttributeError, KeyError, TypeError, ValueError) as error:
-        raise CostDataError(f"{source} is damaged ({type(error).__name__}: {error}). Run the economic evaluation again.") from error
-
-
 def _no_cash_flows(finding: str) -> CostDataError:
     """Return the refusal of a stored evaluation without the cash flows its figures are calculated from.
 
@@ -343,10 +321,9 @@ def _no_cash_flows(finding: str) -> CostDataError:
 class StoredFigures:
     """Compares the figures written in ``lifecycle_costs.json`` with the ones calculated from the stored timeline."""
 
-    #: The largest relative difference that counts as rounding. The same Python calculates the same figure bit for bit,
-    #: but the power function behind the discount factor may differ in the last digit on another operating system.
+    #: Largest relative difference accepted as cross-platform pow/summation rounding (matches HiSim's 1e-9 KPI gate).
     RELATIVE_TOLERANCE: ClassVar[float] = 1e-9
-    #: The same for figures near zero, such as costs and credits that cancel, in the figure's own unit (EUR, kg).
+    #: Absolute floor for near-zero cancelling costs/credits, in the figure's own unit (EUR, kg).
     ABSOLUTE_TOLERANCE: ClassVar[float] = 1e-6
 
     @staticmethod
@@ -369,17 +346,28 @@ class StoredFigures:
             path: The dotted path of the value, for the text.
         """
         if isinstance(stored, dict) and isinstance(calculated, dict) and stored.keys() == calculated.keys():
-            pairs = [(stored[key], calculated[key], f"{path}.{key}") for key in calculated]
-        elif isinstance(stored, list) and isinstance(calculated, list) and len(stored) == len(calculated):
-            pairs = [(old, new, f"{path}[{index}]") for index, (old, new) in enumerate(zip(stored, calculated, strict=True))]
-        elif cls._is_number(stored) and cls._is_number(calculated):
-            if math.isclose(stored, calculated, rel_tol=cls.RELATIVE_TOLERANCE, abs_tol=cls.ABSOLUTE_TOLERANCE):
-                return None
-            return f"{path}: stored {stored!r}, calculated {calculated!r}"
-        else:
-            return None if type(stored) is type(calculated) and stored == calculated else f"{path}: stored {stored!r}, calculated {calculated!r}"
-        differences = (cls.first_difference(old, new, inner_path) for old, new, inner_path in pairs)
-        return next((difference for difference in differences if difference is not None), None)
+            return next(
+                (diff for key, new in calculated.items() if (diff := cls.first_difference(stored[key], new, f"{path}.{key}")) is not None),
+                None,
+            )
+        if isinstance(stored, list) and isinstance(calculated, list) and len(stored) == len(calculated):
+            return next(
+                (
+                    diff
+                    for index, (old, new) in enumerate(zip(stored, calculated, strict=True))
+                    if (diff := cls.first_difference(old, new, f"{path}[{index}]")) is not None
+                ),
+                None,
+            )
+        if cls._is_number(stored) and cls._is_number(calculated):
+            try:
+                if math.isclose(stored, calculated, rel_tol=cls.RELATIVE_TOLERANCE, abs_tol=cls.ABSOLUTE_TOLERANCE):
+                    return None
+            except OverflowError:
+                pass
+        elif type(stored) is type(calculated) and stored == calculated:
+            return None
+        return f"{path}: stored {stored!r}, calculated {calculated!r}"
 
     @classmethod
     def require_agreement(cls, raw: Mapping[str, Any], result: LifecycleCostResult) -> None:
@@ -405,6 +393,35 @@ class StoredFigures:
                 )
 
 
+def _read_timeline_rows(result_directory: str) -> Tuple[Dict[str, CashFlowTimeline], Dict[str, List[Tuple[int, UncertainValue]]]]:
+    """Read ``cash_flow_timeline.csv`` into per-perspective timelines and stored discounted bands."""
+    path = os.path.join(result_directory, ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME)
+    if not os.path.isfile(path):
+        raise _no_cash_flows(f"No {ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} in {result_directory!r}")
+    entries: Dict[str, List[CashFlowEntry]] = {}
+    discounted: Dict[str, List[Tuple[int, UncertainValue]]] = {}
+    line_num = 1
+    try:
+        with open(path, newline="", encoding="utf-8") as file:
+            reader = csv.DictReader(file, delimiter=";")
+            missing = [name for name in CashFlowTimelineColumns.ALL if name not in (reader.fieldnames or ())]
+            if missing:
+                raise CostDataError(f"{path} has no column {', '.join(missing)}. Run the economic evaluation again.")
+            for row in reader:
+                line_num = reader.line_num
+                entry, disc = entry_from_csv_row(row)
+                perspective = row["perspective"]
+                entries.setdefault(perspective, []).append(entry)
+                discounted.setdefault(perspective, []).append((line_num, disc))
+    except CostDataError:
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, UnicodeDecodeError, csv.Error, OSError) as error:
+        raise CostDataError(
+            f"{path}, line {line_num} is damaged ({type(error).__name__}: {error}). Run the economic evaluation again."
+        ) from error
+    return {p: CashFlowTimeline(entries=rows) for p, rows in entries.items()}, discounted
+
+
 def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimeline]:
     """Read ``cash_flow_timeline.csv`` back into one timeline per perspective.
 
@@ -412,48 +429,7 @@ def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimelin
         CostDataError: If ``cash_flow_timeline.csv`` is missing from `result_directory`, lacks a column, or has a row that
             is no cash flow, for example one with a heat-cost share of 2.
     """
-    path = os.path.join(result_directory, ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME)
-    if not os.path.isfile(path):
-        raise _no_cash_flows(f"No {ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} in {result_directory!r}")
-    entries: Dict[str, List[CashFlowEntry]] = {}
-    with open(path, newline="", encoding="utf-8") as file:
-        reader = csv.DictReader(file, delimiter=";")
-        missing = [name for name in CashFlowTimelineColumns.ALL if name not in (reader.fieldnames or ())]
-        if missing:
-            raise CostDataError(f"{path} has no column {', '.join(missing)}. Run the economic evaluation again.")
-        for row in reader:
-            with _refusing_damage(f"{path}, line {reader.line_num}"):
-                entries.setdefault(row["perspective"], []).append(_entry_from_row(row))
-    return {perspective: CashFlowTimeline(entries=of_perspective) for perspective, of_perspective in entries.items()}
-
-
-def _entry_from_row(row: Mapping[Optional[str], Any]) -> CashFlowEntry:
-    """Return the cash flow of one row of ``cash_flow_timeline.csv``.
-
-    Args:
-        row: The cells by column name, as `csv.DictReader` gives them: None as a value for a missing cell, None as a key
-            for the cells beyond the last column.
-
-    Raises:
-        ValueError: If a cell is missing or left over, or its text is no value of its column.
-    """
-    if None in row or None in row.values():
-        raise ValueError("the row has another number of cells than the header")
-    return CashFlowEntry(
-        year=int(row["year"]),
-        amount_in_euro=UncertainValue(
-            best_estimate=float(row["nominal_best_estimate"]),
-            minimum=float(row["nominal_min"]),
-            maximum=float(row["nominal_max"]),
-        ),
-        category=CostCategory(row["category"]),
-        subject=row["subject"],
-        subject_kind=SubjectKind(row["subject_kind"]),
-        payer=Actor(row["payer"]),
-        subsidy_scheme_id=row["subsidy_scheme_id"] or None,
-        provenance_ids=tuple(int(part) for part in row["provenance_ids"].split()),
-        heat_cost_share=float(row["heat_cost_share"]) if row["heat_cost_share"] else None,
-    )
+    return _read_timeline_rows(result_directory)[0]
 
 
 def anyway_credits_from_json(raw: Mapping[str, Any], perspective_id: str = "") -> Dict[str, AnywayCredit]:
@@ -513,8 +489,14 @@ def result_from_json(
     if timeline is None:
         raise _no_cash_flows(f"{ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} has no cash flows of the perspective {perspective_id!r}")
     where = f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME}, perspective {perspective_id!r}"
-    with _refusing_damage(where):
-        result = _result_of(validated(ResultCodecs.PERSPECTIVE, raw, where), anyway_credits_from_json(raw), timeline, ledger)
+    with refusing_damage(where):
+        parsed = validated(ResultCodecs.PERSPECTIVE, raw, where)
+        result = _result_of(
+            parsed,
+            anyway_credits_from_json(raw, perspective_id=perspective_id if isinstance(perspective_id, str) else ""),
+            timeline,
+            ledger,
+        )
         StoredFigures.require_agreement(raw, result)
     return result
 
@@ -555,7 +537,7 @@ def matrix_from_json(
     """
     require_schema_version(raw, expected=EvaluationMatrix.SCHEMA_VERSION, source=ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
     timelines, ledgers = timelines or {}, ledgers or {}
-    unknown = sorted(set(timelines) - set(raw))
+    unknown = sorted(set(timelines) - (set(raw) - {EvaluationMatrix.SCHEMA_VERSION_KEY}))
     if unknown:
         raise CostDataError(
             f"{ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} has cash flows of {', '.join(map(repr, unknown))}, a perspective that "
@@ -570,7 +552,13 @@ def matrix_from_json(
         timeline = timelines.get(perspective)
         if timeline is None and item.get("npv_by_payer") == {}:
             timeline = CashFlowTimeline()
-        matrix.results[perspective] = result_from_json(item, timeline, ledgers.get(perspective))
+        result = result_from_json(item, timeline, ledgers.get(perspective))
+        if result.perspective_id != perspective:
+            raise CostDataError(
+                f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME}, perspective {perspective!r} is damaged "
+                f"(perspective field is {result.perspective_id!r}, expected {perspective!r}). Run the economic evaluation again."
+            )
+        matrix.results[perspective] = result
     return matrix
 
 
@@ -585,13 +573,13 @@ def read_stored_parameters(result_directory: str) -> Optional[EconomicParameters
     path = os.path.join(result_directory, ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
     if not os.path.isfile(path):
         return None
-    raw = _read_json(path)
+    raw = read_json_checked(path)
     require_schema_version(raw, expected=EvaluationMatrix.SCHEMA_VERSION, source=path)
     for key, item in raw.items():
         if key == EvaluationMatrix.SCHEMA_VERSION_KEY:
             continue
         where = f"{path}, perspective {key!r}"
-        with _refusing_damage(where):
+        with refusing_damage(where):
             return ParameterCodecs.STORED_PARAMETERS.from_json(item["parameters"], f"{where}, parameters")
     return None
 
@@ -610,13 +598,23 @@ def read_results(result_directory: str) -> Optional[EvaluationMatrix]:
     path = os.path.join(result_directory, ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
     if not os.path.isfile(path):
         return None
-    raw = _read_json(path)
+    raw = read_json_checked(path)
     require_schema_version(raw, expected=EvaluationMatrix.SCHEMA_VERSION, source=path)
-    timelines = read_cash_flow_timelines(result_directory)
+    timelines, discounted_rows = _read_timeline_rows(result_directory)
     ledgers: Dict[str, ProvenanceLedger] = {}
     ledger_path = os.path.join(result_directory, SerializationFileNames.PROVENANCE_FILE_NAME)
     if os.path.isfile(ledger_path):
-        stored_ledgers = _read_json(ledger_path)
-        with _refusing_damage(ledger_path):
-            ledgers = {perspective: ProvenanceLedger.from_json(item) for perspective, item in stored_ledgers.items()}
-    return matrix_from_json(raw, timelines, ledgers)
+        with refusing_damage(ledger_path):
+            ledgers = {perspective: ProvenanceLedger.from_json(item) for perspective, item in read_json_checked(ledger_path).items()}
+    matrix = matrix_from_json(raw, timelines, ledgers)
+    csv_path = os.path.join(result_directory, ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME)
+    for perspective, result in matrix.results.items():
+        verify_discounted_rows(
+            result.timeline.entries,
+            discounted_rows.get(perspective, ()),
+            result.parameters.interest_rate,
+            csv_path,
+            ExportFileNames.LIFECYCLE_COSTS_FILE_NAME,
+            StoredFigures.first_difference,
+        )
+    return matrix

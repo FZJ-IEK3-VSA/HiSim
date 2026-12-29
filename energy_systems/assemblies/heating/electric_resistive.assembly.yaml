@@ -40,6 +40,7 @@ components:
       - {$port: room_thermostat}                            # EffectiveSetHeatingTemperatureInCelsius
       - {$port: heating_curve}                              # HeatingSeason
       - {$port: dhw_temperature}                            # WaterTemperatureInputFromWarmWaterStorage
+      - Heater                                              # MaximumSpaceHeatingPowerShare, what the hot water leaves for the rooms
   Heater:
     class: hisim.components.generic_electric_heating.ElectricHeating
     preset: resistive
@@ -85,6 +86,7 @@ tests:
       # the controller's hot-water target, its aim plus its hysteresis (75 °C by default)
     - {output: Controller.SpaceHeatingPowerShare, unit: FRACTION, min: 0, max: 1}
       # continuous PI room-thermostat space-heating power share
+    - {output: Heater.MaximumSpaceHeatingPowerShare, unit: FRACTION, min: 0, max: 1}         # what a hot-water charge leaves
   monotone:
     - {parameter: power_in_watt, kpi: Energy consumption for space heating, member: Heater, direction: increasing}
       # a larger appliance covers at least as much of the space-heating demand. The total is not monotone on the one

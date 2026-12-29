@@ -9,7 +9,7 @@ kinds and the cost declarations prove that the moved checks kept their messages.
 """
 
 from pathlib import Path
-from typing import Any, List, Sequence
+from typing import Any, List, Sequence, Tuple
 
 import pytest
 
@@ -19,6 +19,8 @@ from hisim.component_system import AddedSystem, BuiltSystem
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.generic_pv_system import PVSystem
 from hisim.config import ComponentID, DisplayConfig
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.energy_ports import MeteredExchange
 from hisim.contracts.setup_kind import SetupKind
 from hisim.dynamic_component import DynamicComponent
 from hisim.evaluation_order import evaluation_order_of
@@ -32,6 +34,7 @@ from hisim.setup_rules.components import (
     KindInEvaluationOrder,
     LoadTypeAgrees,
     MandatoryInputConnected,
+    MeteredExchangesReadable,
     NoL2Cycle,
     NoPhysicsCycle,
     NotEmpty,
@@ -49,6 +52,7 @@ from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests import functions_for_testing as fft
+from tests.fake_component_source import NamedComponentSource
 from tests.test_component_kinds import ControllerProbe, DataSourceProbe, DeviceProbe, KindProbe, KindProbeConfig, probe_simulator, wired_probes
 from tests.test_economics_declaration_gate import PricedWithoutFacts, UndeclaredDevice
 
@@ -84,6 +88,13 @@ class Rig:
     """Hand-built subjects of probes for the rules of the family."""
 
     PARAMETERS = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+
+    @staticmethod
+    def declaring(role: Any, exchanges: Tuple[MeteredExchange, ...]) -> Any:
+        """A component named after its cost role, of a class of its own that declares the role and the exchanges."""
+        device = type("DeclaringDevice", (NamedComponentSource,), {"cost_relevance": role, "metered_exchanges": lambda self: exchanges})()
+        device.component_name = str(getattr(role, "value", role))
+        return device
 
     @classmethod
     def device(cls, name: str) -> DeviceProbe:
@@ -200,6 +211,34 @@ class TestCostDeclarations:
 
         assert [fault.code for fault in raised.value.faults] == ["CB-08"] and [skip.code for skip in raised.value.skipped] == ["CB-09"]
         assert issubclass(UndeclaredCostRelevanceError, ValueError) and issubclass(UnpriceableComponentError, ValueError)
+
+    def test_metered_exchanges_readable_finds_what_the_bill_would_refuse_after_the_run(self) -> None:
+        """Catches a cost role that contradicts the exchanges, or is none, found only when the hours of simulation are over."""
+        grid = MeteredExchange(lt.EnergyBalanceCarrier.ELECTRICITY, "FromGrid", "ToGrid")
+        components = [Rig.declaring(CostRelevance.METER, ()), Rig.declaring(CostRelevance.FREE_OF_COST, (grid,)), Rig.declaring("Meter", (grid,))]
+
+        faults = MeteredExchangesReadable().check(Rig.added(components, PostProcessingOptions.LIFECYCLE_COST_REPORT))
+
+        assert [fault.component for fault in faults] == ["METER", "FREE_OF_COST", "Meter"]
+        assert "declares cost_relevance METER but no metered_exchanges()" in faults[0].message
+        assert "FREE_OF_COST, yet it meters electricity" in faults[1].message
+        assert "declares cost_relevance 'Meter', which is none of UNDECLARED, PRICED, FREE_OF_COST, METER" in faults[2].message
+        assert not MeteredExchangesReadable().check(Rig.added(components, PostProcessingOptions.COMPUTE_KPIS))
+        assert not CostRelevanceDeclared().check(Rig.added(components, PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS))
+
+    def test_metered_exchanges_readable_finds_a_carrier_declared_twice_in_every_run(self) -> None:
+        """Catches an exchange the energy balance refuses after the run, which every run makes, with costs or without."""
+        grid = MeteredExchange(lt.EnergyBalanceCarrier.ELECTRICITY, "FromGrid", "ToGrid")
+        for option in (PostProcessingOptions.COMPUTE_KPIS, PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS):
+            faults = MeteredExchangesReadable().check(Rig.added([Rig.declaring(CostRelevance.METER, (grid, grid))], option))
+            assert [(fault.code, fault.component) for fault in faults] == [("CB-15", "METER")]
+            assert "METER declares two metered exchanges of one carrier" in faults[0].message
+
+    def test_metered_exchanges_readable_accepts_a_meter_and_what_meters_nothing(self) -> None:
+        """Catches the rule refusing a meter with its exchange, also with its role as text, or a device without one."""
+        grid = MeteredExchange(lt.EnergyBalanceCarrier.ELECTRICITY, "FromGrid", "ToGrid")
+        components = [Rig.declaring(CostRelevance.METER, (grid,)), Rig.declaring("METER", (grid,)), Rig.declaring(CostRelevance.FREE_OF_COST, ())]
+        assert not MeteredExchangesReadable().check(Rig.added(components, PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS))
 
     def test_requested(self) -> None:
         """Catches a report or heatmap run that the rules let through to fail after the simulation."""

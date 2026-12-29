@@ -9,18 +9,18 @@ into as much electricity; the meter publishes 0.6 kWh imported and 0.6 kWh expor
 
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, List, Tuple
 from unittest import mock
 
 import numpy as np
 import pytest
 
 from hisim import component as cp, loadtypes as lt
-from hisim.contracts.energy_ports import FluidLoop, LoopFluid, LoopQuantity
+from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, LoopQuantity
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.postprocessing.energy_balance import ports as balance_ports
 from hisim.simulationparameters import SimulationParameters
-from tests.test_energy_balance import house, report
+from tests.test_energy_balance import Column, Meter, house, report, wired_input
 
 pytestmark = pytest.mark.base
 
@@ -263,3 +263,26 @@ class TestTheEnergyThatWentIntoHeating:
         """A damaged file would otherwise share out a bill by it."""
         with pytest.raises(ValueError, match="AirConditioner.Power is .* a finite number"):
             replace(self.port(CONSUMPTION, 5.0), energy_of_simulated_period_in_kwh=energy_in_kwh)
+
+
+def test_two_meters_of_one_carrier_each_count_their_own_devices() -> None:
+    """A house and its wallbox may each have a meter: every meter agrees with the devices it reads, and with no other."""
+    columns: List[Column] = [
+        ("Fridge", "ElectricityIn", lt.Units.WATT, EnergyPort(CONSUMPTION, ELECTRICITY), [400.0, 800.0]),
+        ("Wallbox", "ElectricityIn", lt.Units.WATT, EnergyPort(CONSUMPTION, ELECTRICITY), [4000.0, 0.0]),
+        ("Meter", "FromGridInWatt", lt.Units.WATT, None, [400.0, 800.0]),
+        ("Meter", "ToGridInWatt", lt.Units.WATT, None, [0.0, 0.0]),
+        ("CarMeter", "FromGridInWatt", lt.Units.WATT, None, [4000.0, 0.0]),
+        ("CarMeter", "ToGridInWatt", lt.Units.WATT, None, [0.0, 0.0]),
+    ]
+    balance_report = report(
+        columns,
+        inputs={"Meter": [wired_input("In", "Fridge", "ElectricityIn")], "CarMeter": [wired_input("In", "Wallbox", "ElectricityIn")]},
+        classes={"Meter": Meter, "CarMeter": Meter},
+    )
+    meters = balance_report.port_energies().meters
+    # 1200 W and 4000 W over a quarter of an hour.
+    assert [(meter.meter, meter.import_of_simulated_period_in_kwh, meter.agrees) for meter in meters] == [
+        ("Meter", pytest.approx(0.3), True),
+        ("CarMeter", pytest.approx(1.0), True),
+    ]

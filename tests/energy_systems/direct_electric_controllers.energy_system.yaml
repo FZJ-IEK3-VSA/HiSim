@@ -1,11 +1,11 @@
 # yaml-language-server: $schema=../../hisim/energy_system_v3.schema.json
-# Hand-written test fixture of tests/test_explicit_state_controllers.py: the two direct-electric PI room-thermostat
-# controllers and the window controller, which no flat recorded energy system names (ElectricHeatingController lives inside
-# the heating/electric_resistive assembly; IdealizedElectricHeaterController is used by building test rigs).
+# Hand-written test fixture: direct electric heating without hot water and the window controller, whose controllers no flat
+# recorded energy system names (ElectricHeatingController lives inside the heating/electric_resistive assembly). Used by
+# tests/test_explicit_state_controllers.py and tests/test_electric_heaters_time_resolution.py.
 schema_version: 6
 name: direct_electric_controllers
 setup_kind: demo
-description: Direct electric heating and idealized electric heater PI controllers and the window controller on a German single-family house.
+description: Direct electric heating on the room thermostat and the window controller in a German single-family house.
 components:
   Weather:
     class: hisim.components.weather.Weather
@@ -46,18 +46,12 @@ components:
       - Building
       - RoomThermostat
       - HeatingCurveController
+      - ElectricHeating
   ElectricHeating:
     class: hisim.components.generic_electric_heating.ElectricHeating
     preset: resistive
     inputs:
       - ElectricHeatingController
-  IdealizedElectricHeaterController:
-    class: hisim.components.idealized_electric_heater.IdealizedElectricHeaterController
-    preset: standard
-    inputs:
-      - Building
-      - RoomThermostat
-      - HeatingCurveController
   ElectricityMeter:
     class: hisim.components.electricity_meter.ElectricityMeter
     preset: standard

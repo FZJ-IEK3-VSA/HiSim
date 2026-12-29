@@ -1094,7 +1094,7 @@
     },
     "tag": "Hydrogen Boiler",
     "unit": "l",
-    "value": 17642.2
+    "value": 17642.5
   },
   "BUI1.Hydrogen Boiler.Total thermal energy delivered (CondensingHydrogenBoiler)": {
     "building": "BUI1",

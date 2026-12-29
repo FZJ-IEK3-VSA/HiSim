@@ -735,7 +735,7 @@ def test_a_stated_power_above_zero_and_an_unsized_one_pass(power: object) -> Non
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("power", [0.0, -5.0, float("nan"), float("inf"), True, "8 kW"])
+@pytest.mark.parametrize("power", [0.0, -5.0, float("nan"), float("inf"), 10**400, True, "8 kW"])
 def test_a_power_that_is_no_number_above_zero_is_refused_by_name(power: object) -> None:
     """Catches a power of 1 W read from ``True``, and a text or NaN that fails later without the name of the field."""
     with pytest.raises(ValueError, match="SomeConfig.power_in_watt must be a finite power above 0 W"):

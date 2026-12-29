@@ -17,6 +17,7 @@ import json
 import os
 import typing
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Type, Union
 
 import pandas as pd
@@ -500,9 +501,9 @@ class Component:
     # components must return facts from `get_cost_facts()` or have an adapter table entry,
     # FREE_OF_COST components must return None, METER components must declare
     # `metered_exchanges()`, from which they are billed. Every subclass must override this in its own class body:
-    # UNDECLARED is only the loadable default, and a component that still carries it aborts any
-    # lifecycle-cost run it appears in — at simulation start via
-    # the setup rules CB-08 and CB-09 (hisim/setup_rules/components.py), and again in the postprocessing bridge under D7.
+    # UNDECLARED is only the loadable default. A component that still carries it, or does not do what its
+    # role demands, aborts any lifecycle-cost run it appears in — at simulation start via
+    # the setup rules CB-08, CB-09 and CB-15 (hisim/setup_rules/components.py), and again in the postprocessing bridge under D7.
     cost_relevance: ClassVar[CostRelevance] = CostRelevance.UNDECLARED
 
     #: Why this component declares no energy port although it is neither a controller nor a meter, or None.
@@ -515,6 +516,10 @@ class Component:
 
     #: The kind of the component as a plain value, which each kind base class sets; a class without a kind has none.
     COMPONENT_KIND: ClassVar[ComponentKind]
+
+    #: Per fluid-loop name, the output field names that report a storage's counterfactual end temperature without that
+    #: loop; empty on components without such outputs. Setup rule ``FL-09`` refuses a reader wired to an idle loop's output.
+    WITHOUT_CIRCUIT_OUTPUTS_BY_LOOP: ClassVar[Mapping[str, Tuple[str, ...]]] = MappingProxyType({})
 
     def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
         """What this component publishes as the exchange of a carrier at the system boundary; empty for most.

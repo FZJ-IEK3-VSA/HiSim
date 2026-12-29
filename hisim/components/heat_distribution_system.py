@@ -17,14 +17,14 @@ from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.explicit_state_controller import ExplicitStateController
-from hisim.fluid_loops import LoopConnections
-from hisim.hydronics import UnitConversion, Water
+from hisim.fluid_loops import LoopConnections, NoHeatGeneratorConnectedError
+from hisim.hydronics import NegativeMassFlowError, UnitConversion, Water, circuit_power_w
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
 from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.emitters import EmitterDesign
-from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
+from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveDecision
 from hisim.subcomponents.pumps import ConstantFlowPump
 
 
@@ -196,8 +196,9 @@ class HeatDistributionConfig(ConfigBase):
     #: Whether the circuit may cool, copied from the heat distribution controller's ``cooling_enabled``. Sizable: left
     #: ``AUTO`` it is the controller's own choice. The system refuses a cooling command (``State`` -1) when it is false.
     cooling_enabled: Sizable[bool] = sized_field(rule=Size.HEAT_DISTRIBUTION_COOLING_ENABLED)
-    #: Whether the system pumps its distribution loop: True, the default, for a system that pumps its design flow,
-    #: behind a buffer or a generator without a pump; False for one that passes on the flow its heat generator pumps.
+    #: Whether the system pumps its distribution loop (D16 of ``roadmap/fluid_loops_spec.md``, owner 2026-10-27): True,
+    #: the default, for a system that pumps its design flow, behind a buffer or a generator without a pump; False for
+    #: one that passes on the flow its heat generator pumps.
     pumps_the_distribution_loop: bool = True
 
     @preset
@@ -257,13 +258,14 @@ class HeatDistribution(cp.PhysicsComponent):
     while its controller cools (``HeatDrawnForCoolingInWatt``, ``CONSUMPTION`` of ``COOLING``): the two directions of
     its signed ``ThermalPowerDelivered``, which the building computes with and which carries no port, since a port
     books one direction only. The water in the circuit's pipes is a store of its own
-    (:class:`hisim.components.pipe_water_node.PipeWaterNode`): the system publishes the pipe water's step mean as the
-    return and books what the water stores (``ThermalEnergyIncreaseInPipeWater``, ``STORED_CHANGE``), so the heat the
-    buffer or generator books is the heat delivered plus the heat stored, at every step length. Standing pipe water warmer
-    than the room cools towards it and gives the rooms its heat. When the pump starts while the supply is colder than the
-    standing pipe water, the circuit gives the pipe water's heat back to the buffer until its water has passed through. The
-    loop therefore says ``may_cool=True``, as a buffer's loops do. It takes no heat from the rooms: a circuit that may not
-    cool exchanges nothing with a warmer room.
+    (:class:`hisim.components.pipe_water_node.PipeWaterNode`): the system publishes the pipe water's mean temperature
+    while water flows (or over the step while standing) as the return and books what the water stores
+    (``ThermalEnergyIncreaseInPipeWater``, ``STORED_CHANGE``), so the heat the buffer or generator books is the heat
+    delivered plus the heat stored, at every step length. Standing pipe water warmer than the room cools towards it and
+    gives the rooms its heat. When the pump starts while the supply is colder than the standing pipe water, the circuit
+    gives the pipe water's heat back to the buffer or generator until its water has passed through. The loop therefore
+    says ``may_cool=True``, as a buffer's loops do. It takes no heat from the rooms: a circuit that may not cool
+    exchanges nothing with a warmer room.
 
     The circuit cools only where its configuration allows it (``cooling_enabled``, copied from its controller's
     configuration and off in every preset): a cooling command (``State`` -1) received while cooling is not enabled
@@ -281,10 +283,11 @@ class HeatDistribution(cp.PhysicsComponent):
     buffer or generator never reaches the emitters. They see at most their design supply plus
     :attr:`SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN` (``T_eff``), whatever the inlet ``T_in`` is. The emitter circuit runs
     its flow ``m_emitter`` at ``T_eff`` and returns ``T_ret``; the circuit draws only
-    ``m_drawn = m_emitter (T_eff - T_ret) / (T_in - T_ret)`` from the hot end and recirculates the rest. Both ends
-    therefore book the same heat, ``m_drawn c (T_in - T_ret) = m_emitter c (T_eff - T_ret)``. The system publishes
-    ``m_drawn`` on its fluid loop and ``T_eff`` beside its inlet ``T_in``. ``T_ret`` enters the pipe water, whose step
-    mean is the loop's return.
+    ``m_drawn = m_emitter (T_eff - T_ret) / (T_in - T_ret)`` from the hot end and recirculates the rest, so the
+    emitters' instantaneous exchange equals ``m_drawn c (T_in - T_ret) = m_emitter c (T_eff - T_ret)``. The system
+    publishes ``m_drawn`` (scaled by the running fraction) on its fluid loop and ``T_eff`` beside its inlet ``T_in``.
+    ``T_ret`` enters the pipe water, whose running mean ``T_mean`` is published as the loop's return, so the hot end
+    books ``m_published c (T_in - T_mean) = Q_emitters + stored / dt``.
 
     Where the circuit has no pump of its own it cannot
     recirculate its return, so it does not mix: its emitters see the inlet, and it passes on the flow its generator
@@ -546,8 +549,8 @@ class HeatDistribution(cp.PhysicsComponent):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "The water temperature the circuit sends back, in °C: the step mean of the water in its pipes, into "
-                "which the emitters' return flows."
+                "The water temperature the circuit sends back, in °C: the mean of the water in its pipes while water "
+                "flows (or over the step while standing), into which the emitters' return flows."
             ),
             fluid_loop=self.distribution_loop.temperature_out,
         )
@@ -561,11 +564,8 @@ class HeatDistribution(cp.PhysicsComponent):
             ),
         )
         self.water_temperature_difference_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureDifference,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.KELVIN,
-            output_description=f"here a description for {self.WaterTemperatureDifference} will follow.",
+            self.component_name, self.WaterTemperatureDifference, lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN,
+            output_description="Difference between inlet and circuit return temperature (WaterTemperatureInlet - WaterTemperatureOutput), in K.",
         )
         self.thermal_power_delivered_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -615,9 +615,9 @@ class HeatDistribution(cp.PhysicsComponent):
             output_description=(
                 "The mass flow drawn from the buffer or generator, in kg/s. Where the circuit has its own pump: its "
                 "design flow while the inlet is at or below the emitters' maximal supply, less while it mixes a "
-                "hotter inlet with its own return (times the part-load ratio behind a buffer), 0 while the valve "
-                "stops the pump. Where it has none: the flow its heat generator pumps, read at WaterMassFlowInput "
-                "and passed on."
+                "hotter inlet with its own return (times the controller's part-load ratio, which is 1 unless the "
+                "controller reads a buffer), 0 while the valve stops the pump. Where it has none: the flow its heat "
+                "generator pumps, read at WaterMassFlowInput and passed on."
             ),
             fluid_loop=self.distribution_loop.flow_out,
         )
@@ -698,19 +698,28 @@ class HeatDistribution(cp.PhysicsComponent):
         return connections
 
     def i_prepare_simulation(self) -> None:
-        """Refuse a circuit without a heat generator or buffer, or with one connected by half, before the first step.
+        """Refuse a circuit whose supply is not connected with both its temperature and its flow to one source.
 
         An input that is not connected reads 0: a circuit without a supply temperature would run on water of 0 °C, and
         one without the flow could not close its water loop. For example, a boiler's supply temperature connected to
-        ``WaterTemperatureInput`` with ``WaterMassFlowInput`` left open is refused.
+        ``WaterTemperatureInput`` with ``WaterMassFlowInput`` left open is refused, and so are supply temperature and
+        flow wired to two different components.
+
+        Called before the simulator resolves ``source_output`` (``Simulator.prepare_calculation`` precedes
+        ``connect_all_components``), so this check reads the declared source name (``src_object_name``); the fluid-loop
+        build rules (``FL-02`` to ``FL-06``) check the resolved outputs afterwards.
 
         Raises:
             LoopConnectedByHalfError: If only one of the two inputs is connected.
-            NoHeatGeneratorConnectedError: If neither is.
+            NoHeatGeneratorConnectedError: If neither is connected, or if they name different source components.
         """
-        connections = LoopConnections(self.port_sets())
-        connections.refuse_a_loop_connected_by_half()
-        connections.refuse_a_missing_heat_generator()
+        LoopConnections(self.port_sets()).refuse_half_or_missing_heat_generator()
+        temp_in, flow_in = self.water_temperature_input_channel, self.water_mass_flow_rate_hp_in_kg_per_second_channel
+        if temp_in.src_object_name != flow_in.src_object_name:
+            raise NoHeatGeneratorConnectedError(
+                f"The heat distribution system '{self.component_name}' reads its supply from two different sources: {self.WaterTemperatureInput} "
+                f"from '{temp_in.src_object_name}' and {self.WaterMassFlowInput} from '{flow_in.src_object_name}'; connect both to the same source."
+            )
 
     def i_save_state(self) -> None:
         """Save the current state."""
@@ -758,10 +767,9 @@ class HeatDistribution(cp.PhysicsComponent):
                 "distribution system has no pump of its own, so it cannot mix its return into a hot supply, and in "
                 f"timestep {timestep} its emitters would see {self.state.water_input_temperature_in_celsius:.2f} °C, "
                 f"above their maximal supply of {self.maximal_emitter_supply_temperature_in_celsius:.2f} °C (design "
-                f"supply plus {self.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN:.1f} K). Give the circuit its own pump: put a "
-                "buffer in front of it or let it pump its design flow "
-                "(pumps_the_distribution_loop: true); or keep the generator's supply at or below the emitters' maximal "
-                "supply."
+                f"supply plus {self.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN:.1f} K). Give the circuit its own pump "
+                "(pumps_the_distribution_loop: true, optionally behind a buffer); or keep the generator's supply at or "
+                "below the emitters' maximal supply."
             )
 
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
@@ -775,15 +783,18 @@ class HeatDistribution(cp.PhysicsComponent):
         buffer booked heat into a circuit that delivered none to the building.
 
         The circuit publishes this step's heat and temperatures. The drawn flow runs through the pipe water
-        (:meth:`hisim.components.pipe_water_node.PipeWaterNode.advance`): the circuit returns the water's step mean and
-        publishes what the water stores, and both ends book ``m_drawn c (T_in - T_ret)`` from the same values. Only a
-        circuit with its own pump mixes; one without passes its generator's flow on at the inlet temperature
-        (:meth:`refuse_an_unmixable_hot_inlet`). The heat follows
+        (:meth:`hisim.components.pipe_water_node.PipeWaterNode.advance_part_of_a_step`): the circuit returns the water's
+        mean while water flows (or over the step while standing) and publishes what the water stores, and both ends book
+        ``m_published c (T_in - T_mean)`` from the same values. Only a
+        circuit with its own pump mixes; one without passes its generator's flow on at the inlet temperature for whole
+        steps (:meth:`refuse_an_unmixable_hot_inlet`). The emitters' heat follows
         the emitters' law at the flow the valve lets through, its effective supply and the room's start-of-step
-        temperature (:meth:`exchange_with_the_building`), so the return stays between the effective supply and the
-        room. A supply on the wrong side of the room, for example 16 °C while heating a room at 20 °C, returns
-        unchanged and delivers no heat. Behind a buffer the
-        circuit runs the requested ratio, the fraction of the step its controller commands (``RequestedPartLoadRatio``):
+        temperature (:meth:`exchange_with_the_building`), so the emitters' return stays between the effective supply and
+        the room before entering the pipe water; a supply on the wrong side of the room, for example 16 °C while heating
+        a room at 20 °C, exchanges nothing and enters the pipe water at the effective supply, whose running mean is
+        published as the loop's return. A circuit with its own pump
+        runs the requested ratio, the fraction of the step its controller commands (``RequestedPartLoadRatio``, which
+        the controller sets to 1 unless it reads a buffer, so recorded bufferless houses run whole steps):
         it publishes that fraction of the drawn flow and reports the actual ratio, the fraction it ran
         (``ActualPartLoadRatio``). While the buffer is held at its floor and the circuit's draw still changes between
         passes, mostly because the valve moves, it runs the fraction that draws the heat the controller allows instead
@@ -825,12 +836,13 @@ class HeatDistribution(cp.PhysicsComponent):
             if self.pump is not None
             else stsv.get_input_value(self.water_mass_flow_rate_hp_in_kg_per_second_channel)
         )
+        if not full_mass_flow_in_kg_per_second >= 0.0:
+            raise NegativeMassFlowError(f"{self.component_name}: mass flow in step {timestep} must be >= 0 kg/s, got {full_mass_flow_in_kg_per_second!r}.")
         valve_is_closed = state_controller == 0 or valve_opening <= 0.0
-        pump_stands = self.pump is not None and valve_is_closed
         emitter_mass_flow_in_kg_per_second = 0.0 if valve_is_closed else full_mass_flow_in_kg_per_second * valve_opening
 
         # the emitters' return, which enters the pipe water below
-        if pump_stands or full_mass_flow_in_kg_per_second == 0.0:
+        if valve_is_closed or full_mass_flow_in_kg_per_second == 0.0:
             water_temperature_output_in_celsius = effective_supply_temperature_in_celsius
             thermal_power_delivered_in_watt = 0.0
         elif state_controller in (1, -1) and valve_opening > 0.0:
@@ -849,9 +861,6 @@ class HeatDistribution(cp.PhysicsComponent):
                 else effective_supply_temperature_in_celsius
                 - thermal_power_delivered_in_watt / (full_mass_flow_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K)
             )
-        elif valve_is_closed:
-            thermal_power_delivered_in_watt = 0.0
-            water_temperature_output_in_celsius = effective_supply_temperature_in_celsius
         else:
             raise ValueError("unknown hds controller mode")
 
@@ -883,26 +892,31 @@ class HeatDistribution(cp.PhysicsComponent):
         pipe_t0_c = self.previous_state.pipe_water_temperature_in_celsius
         actual_ratio = 1.0 if mass_flow_drawn_in_kg_per_second > 0 else 0.0
         if self.pump is not None and mass_flow_drawn_in_kg_per_second > 0:
-            # the requested ratio, 1 unless the controller reads a buffer; or with the buffer at its floor and a changed draw the
-            # one that draws what the controller allows; until the outputs are set below they hold the previous pass
-            actual_ratio = self.part_load_command.requested_ratio(stsv)
-            draw_budget_in_watt = self.part_load_command.draw_budget_in_watt(
-                stsv=stsv, force_convergence=force_convergence,
-                previous_draw_in_watt=self.draw_of_the_previous_pass_in_watt(stsv),
-                previous_actual_ratio=stsv.get_output_value(self.part_load_command.actual_ratio_channel),
-                inlet_temperature_in_celsius=water_temperature_input_in_celsius,
-                previous_inlet_temperature_in_celsius=stsv.get_output_value(self.water_temperature_inlet_channel),
-            )
-            if draw_budget_in_watt is not None:
-                actual_ratio = self.pipe_water_node.running_fraction_for_draw(
-                    draw_w=draw_budget_in_watt,
-                    requested_fraction=actual_ratio,
-                    t0_c=pipe_t0_c,
-                    t_in_c=water_temperature_input_in_celsius,
-                    mass_flow_kg_per_s=mass_flow_drawn_in_kg_per_second,
-                    heat_delivered_w=thermal_power_delivered_in_watt,
-                    dt_s=self.my_simulation_parameters.seconds_per_timestep,
+            # only a circuit with its own pump runs a fraction of the step (one without passes its generator's flow on
+            # whole); the controller requests 1 unless it reads a buffer, or with the buffer at its floor and a changed
+            # heating draw the one that draws what the controller allows; until the outputs are set below they hold the
+            # previous pass
+            requested_ratio = self.part_load_command.requested_ratio(stsv)
+            actual_ratio = requested_ratio
+            if thermal_power_delivered_in_watt >= 0.0:
+                previous_draw_in_watt = circuit_power_w(
+                    mass_flow_kg_per_s=stsv.get_output_value(self.water_mass_flow_channel),
+                    t_supply_c=stsv.get_output_value(self.water_temperature_inlet_channel),
+                    t_return_c=stsv.get_output_value(self.water_temperature_outlet_channel),
                 )
+                draw_budget_in_watt = self.part_load_command.draw_budget_in_watt(
+                    requested_ratio=requested_ratio, force_convergence=force_convergence,
+                    previous_draw_in_watt=previous_draw_in_watt,
+                    previous_actual_ratio=stsv.get_output_value(self.part_load_command.actual_ratio_channel),
+                    inlet_temperature_in_celsius=water_temperature_input_in_celsius,
+                    previous_inlet_temperature_in_celsius=stsv.get_output_value(self.water_temperature_inlet_channel),
+                )
+                if draw_budget_in_watt is not None:
+                    actual_ratio = self.pipe_water_node.running_fraction_for_draw(
+                        draw_w=draw_budget_in_watt, requested_fraction=requested_ratio, t0_c=pipe_t0_c,
+                        t_in_c=water_temperature_input_in_celsius, mass_flow_kg_per_s=mass_flow_drawn_in_kg_per_second,
+                        heat_delivered_w=thermal_power_delivered_in_watt, dt_s=self.my_simulation_parameters.seconds_per_timestep,
+                    )
         self.part_load_command.publish_actual_ratio(stsv, actual_ratio)
 
         pipe_step = self.pipe_water_node.advance_part_of_a_step(
@@ -940,20 +954,6 @@ class HeatDistribution(cp.PhysicsComponent):
         self.state.emitter_capacity_at_full_flow_in_watt = emitter_capacity_at_full_flow_in_watt
         self.state.mass_flow_drawn_in_kg_per_second = mass_flow_drawn_in_kg_per_second
         self.state.pipe_water_temperature_in_celsius = pipe_step.t_end_c
-
-    def draw_of_the_previous_pass_in_watt(self, stsv: cp.SingleTimeStepValues) -> float:
-        """Return the heat the circuit drew from its hot end in the previous pass, ``m c (T_in - T_ret)``, in W.
-
-        Args:
-            stsv: The step's values, which still hold what the circuit published in the previous pass.
-
-        Returns:
-            The mean draw over the step, in W.
-        """
-        fall_in_kelvin = stsv.get_output_value(self.water_temperature_inlet_channel) - stsv.get_output_value(
-            self.water_temperature_outlet_channel
-        )
-        return stsv.get_output_value(self.water_mass_flow_channel) * Water.SPECIFIC_HEAT_J_PER_KG_K * fall_in_kelvin
 
     def refuse_a_design_flow_that_moves_no_water(self) -> None:
         """Refuse a circuit that pumps its own design flow when that flow is not above 0 kg/s.
@@ -1538,28 +1538,7 @@ class HeatDistributionControllerConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
-class HeatDistributionControllerState(NamedTuple):
-    """The whole memory of the heat-distribution controller.
-
-    It holds the published state and opening, the two integrals and the search for the opening within
-    the step. The integrals of a pass count from the state the step started with, so repeating a pass does not add them up;
-    the opening and the search go on from the last unforced pass. A forced pass publishes the state of the last unforced pass
-    again, and the next step starts from it.
-    """
-
-    #: The published ``State``: 1 heating, -1 cooling, 0 closed.
-    state: int
-    #: The published ``ValveOpening`` in ``[0, 1]``.
-    opening: float = 0.0
-    #: Dimensionless heating integral bias committed for the next step.
-    integral_heating: float = 0.0
-    #: Dimensionless cooling integral bias committed for the next step.
-    integral_cooling: float = 0.0
-    #: Within-step bracketed secant solver memory.
-    secant: PiValveSecantMemory = PiValveSecantMemory()
-
-
-class HeatDistributionController(ExplicitStateController[HeatDistributionControllerState], cp.L1ControllerComponent):
+class HeatDistributionController(ExplicitStateController[PiValveDecision], cp.L1ControllerComponent):
     """L1 PI room-thermostat controller of the heat distribution circuit: commands a continuous valve opening.
 
     Reads the room thermostat's effective band, the building's indoor air temperature and the heating curve's season,
@@ -1576,7 +1555,8 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
     whole step.
 
     The room answers the valve within the step, so each pass reads the room temperature of this step and moves the opening
-    towards the one that agrees with it. Everything it remembers is in :class:`HeatDistributionControllerState`.
+    towards the one that agrees with it. Everything it remembers is the valve it decided,
+    :class:`hisim.subcomponents.pi_thermostat.PiValveDecision`, whose state and opening it publishes.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -1728,13 +1708,13 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
             )
         ]
 
-    def initial_state(self) -> HeatDistributionControllerState:
+    def initial_state(self) -> PiValveDecision:
         """Return the state before the first step: a closed valve, publishing 0.
 
         Returns:
             The initial state.
         """
-        return HeatDistributionControllerState(state=0)
+        return PiValveDecision.shut()
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
@@ -1744,8 +1724,8 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         return ["Heat Distribution Controller"]
 
     def decide(
-        self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState
-    ) -> HeatDistributionControllerState:
+        self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: PiValveDecision
+    ) -> PiValveDecision:
         """Compute the valve opening and direction for this pass from room temperature, thermostat band and season.
 
         The integrals are read from the start of the step, the opening and the search for it from the last unforced pass.
@@ -1758,30 +1738,19 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         Returns:
             The valve's state, opening and memory after this pass.
         """
-        previous_pass = self.state_of_last_free_pass
-        decision = self.pi_valve.decide_step(
+        cooling_enabled = self.hsd_controller_config.cooling_enabled
+        return self.pi_valve.decide_step(
             room_temperature_in_celsius=stsv.get_input_value(self.room_temperature_channel),
             set_heating_temperature_in_celsius=stsv.get_input_value(self.effective_set_heating_temperature_channel),
-            set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
+            set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel) if cooling_enabled else None,
             is_heating_season=stsv.get_input_value(self.heating_season_channel) > 0.5,
-            cooling_enabled=self.hsd_controller_config.cooling_enabled,
-            integral_heating=state.integral_heating,
-            integral_cooling=state.integral_cooling,
-            previous_state=previous_pass.state,
-            previous_opening=previous_pass.opening,
-            previous_secant=previous_pass.secant,
+            at_step_start=state,
+            last_pass=self.state_of_last_free_pass,
             timestep=timestep,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
-        return HeatDistributionControllerState(
-            state=decision.state,
-            opening=decision.opening,
-            integral_heating=decision.integral_heating,
-            integral_cooling=decision.integral_cooling,
-            secant=decision.secant,
-        )
 
-    def publish(self, *, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState) -> None:
+    def publish(self, *, stsv: cp.SingleTimeStepValues, state: PiValveDecision) -> None:
         """Write ``State``, ``ValveOpening`` and the requested ratio for ``state`` (:meth:`publish_fraction`).
 
         A forced pass publishes the state of the last unforced pass through this method too: the opening is held, and the

@@ -504,48 +504,46 @@ class TestTheEndToEndDocument:
     def test_both_evaluations_publish_a_cost_per_kwh_of_heat(self, priced_document, runs) -> None:
         """The levelized cost of heat is the heat costs' share of the published rows over the delivered heat.
 
-        Both job directories record the rooms' heat plus the hot water, and the package's
-        insulation leaves the house needing less of it. The numerator is summed here from the
-        document's own `by_subject` rows: the heating devices in full, and the electricity with the
-        heat pump's part of what the ports of the job took. The reference is the baseline alone; the plan's two stages both start
-        in year 0, so its heat is the package's for the whole horizon.
+        Both job directories record the rooms' heat plus the hot water, and the package's insulation leaves the house
+        needing less of it. The numerator is summed here from the document's own `by_subject` rows: the heating devices in
+        full, the gas in full, and the electricity with the part that did not go to the residents by the KPIs of the
+        simulated house, which are read from its result columns and not from its energy ports. The heat pump counts in full
+        although it defrosts with heat of the buffer, which cools no room. The plan's two stages both start in year 0, so
+        its heat is the package's for the whole horizon.
         """
         _directory, baseline, package = runs
+        devices = {
+            "reference": ("heating-Boiler", "heating-Buffer", "dhw-DHWStorage", "HeatDistributionSystem"),
+            "plan": ("heating-HeatPump", "heating-Buffer", "dhw-DHWStorage", "HeatDistributionSystem#exchange_stage1"),
+        }
         annual_heat = {}
         for variant, job in (("reference", baseline), ("plan", package)):
-            (inputs_file,) = job.rglob("economic_inputs.json")
-            inputs = json.loads(inputs_file.read_text(encoding="utf-8"))
+            inputs = json.loads((job / "results" / "economic_inputs.json").read_text(encoding="utf-8"))
             by_kind = inputs["useful_heat_of_simulated_period_by_kind_in_kwh"]
             assert set(by_kind) == {"SPACE_HEATING_HEAT", "DOMESTIC_HOT_WATER_HEAT"}, variant
             measured = inputs["useful_heat_of_simulated_period_in_kwh"]
             assert measured == pytest.approx(sum(by_kind.values()), rel=1e-12), variant
             annual_heat[variant] = measured / inputs["simulated_period_fraction"]
         assert 0 < annual_heat["plan"] < annual_heat["reference"]
+
+        drawn_from_the_buffer = [
+            port for port in inputs["port_energies"]["ports"]
+            if (port["subject"], port["role"], port["carrier"], port["peer"]) == ("heating-HeatPump", "CONSUMPTION", "COOLING", "heating-Buffer")
+        ]
+        assert sum(port["energy_of_simulated_period_in_kwh"] for port in drawn_from_the_buffer) > 1.0, "the heat pump has to defrost in this week"
+        (kpis,) = json.loads((package / "results" / "all_kpis.json").read_text(encoding="utf-8")).values()
+        of_the_residents = kpis["Residents"]["Residents' total electricity consumption (Household)"]["value"]
+        heating_share = 1.0 - of_the_residents / kpis["General"]["Total electricity consumption"]["value"]
+        assert heating_share == pytest.approx(0.808, abs=0.005)
+        bills = {"reference": ("NATURAL_GAS", 1.0), "plan": ("ELECTRICITY", heating_share)}
+        annuity = 1.0 / sum(1.03**-year for year in range(1, 21))  # Twenty years at the 3 % of `PRICED_PARAMETERS`.
         for variant, heat in annual_heat.items():
-            totals = priced_document[variant]["totals"]
-            heat_cost = totals["levelized_cost_of_heat_in_euro_per_kwh"]
-            assert heat_cost is not None and heat_cost["best"] > 0, variant
-            npv_in_euro = {row["subject"]: row["npv_in_euro"]["best"] for row in priced_document[variant]["by_subject"]}
-            annuity = totals["equivalent_annual_cost_in_euro"]["best"] / totals["npv_in_euro"]["best"]
-            if variant == "reference":
-                heat_costs = sum(npv_in_euro[name] for name in ("heating-Boiler", "heating-Buffer", "dhw-DHWStorage", "HeatDistributionSystem", "NATURAL_GAS"))
-            else:
-                (inputs_file,) = package.rglob("economic_inputs.json")
-                ports = json.loads(inputs_file.read_text(encoding="utf-8"))["port_energies"]["ports"]
-                taken = [port for port in ports if port["role"] == "CONSUMPTION" and port["carrier"] == "ELECTRICITY"]
-                for_heat = sum(port["heat_energy_of_simulated_period_in_kwh"] for port in taken if port["subject"] == "heating-HeatPump")
-                heat_out, cold_out = (
-                    sum(port["energy_of_simulated_period_in_kwh"] for port in ports if port["subject"] == "heating-HeatPump" and (port["role"], port["carrier"]) in kinds)
-                    for kinds in (
-                        (("PRODUCTION", "SPACE_HEATING_HEAT"), ("PRODUCTION", "DOMESTIC_HOT_WATER_HEAT")), (("CONSUMPTION", "COOLING"),),
-                    )
-                )
-                heat_costs = (
-                    npv_in_euro["heating-HeatPump"] * heat_out / (heat_out + cold_out)
-                    + sum(npv_in_euro[name] for name in ("heating-Buffer", "dhw-DHWStorage", "HeatDistributionSystem#exchange_stage1"))
-                    + npv_in_euro["ELECTRICITY"] * for_heat / sum(port["energy_of_simulated_period_in_kwh"] for port in taken)
-                )
-            assert heat_cost["best"] == pytest.approx(heat_costs * annuity / heat, rel=1e-9), variant
+            npv_in_euro = {row["subject"]: row["npv_in_euro"] for row in priced_document[variant]["by_subject"]}
+            carrier, share = bills[variant]
+            for slot in ("min", "best", "max"):
+                heat_costs = sum(npv_in_euro[name][slot] for name in devices[variant]) + share * npv_in_euro[carrier][slot]
+                published = priced_document[variant]["totals"]["levelized_cost_of_heat_in_euro_per_kwh"][slot]
+                assert published == pytest.approx(heat_costs * annuity / heat, rel=1e-6), (variant, slot)
 
     def test_the_gas_and_heat_pump_slices_match_pinned_delivered_heat_and_lcoh(self, priced_document, runs) -> None:
         """Independent LCOH oracle: gas reference and heat-pump package heat and published cost.

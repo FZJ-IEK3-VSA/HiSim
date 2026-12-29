@@ -365,19 +365,37 @@ class LoopConnections:
                 )
 
     def refuse_a_missing_heat_generator(self) -> None:
-        """Refuse a component of which no loop that receives heat is connected.
+        """Refuse a component of which no loop that receives heat has both inputs connected.
 
         The loops the component supplies itself do not count. For example, a buffer with only its heat distribution
         system connected is refused; one with a stove on its secondary connection and nothing on its primary one is not.
+        A receiving loop with only one of its two inputs connected does not count as connected.
 
         Raises:
-            NoHeatGeneratorConnectedError: If no receiving loop is connected, naming the inputs of each.
+            ValueError: If ``port_sets`` declares no receiving fluid loop at all.
+            NoHeatGeneratorConnectedError: If no receiving loop has both inputs connected, naming the inputs of each.
         """
-        receiving = [self.inputs_of(port_set) for port_set in self.port_sets if not port_set.loop.supplies]
-        if any(channel.src_object_name is not None for inputs in receiving for channel in inputs):
+        receiving_sets = [port_set for port_set in self.port_sets if not port_set.loop.supplies]
+        if not receiving_sets:
+            raise ValueError("LoopConnections.refuse_a_missing_heat_generator requires at least one receiving fluid loop.")
+        receiving = [self.inputs_of(port_set) for port_set in receiving_sets]
+        if any(inputs and all(channel.src_object_name is not None for channel in inputs) for inputs in receiving):
             return
         choices = ", or ".join(" and ".join(channel.field_name for channel in inputs) for inputs in receiving)
         raise NoHeatGeneratorConnectedError(
-            f"{self.port_sets[0].component_name} is connected to no heat generator. Connect {choices} to the supply temperature "
+            f"{receiving_sets[0].component_name} is connected to no heat generator. Connect {choices} to the supply temperature "
             "and the mass flow of the same heat generator or buffer."
         )
+
+    def refuse_half_or_missing_heat_generator(self) -> None:
+        """Refuse any loop connected by half, and refuse a component with no receiving loop connected.
+
+        Runs :meth:`refuse_a_loop_connected_by_half` before :meth:`refuse_a_missing_heat_generator` on the same
+        grouped port sets so half-wired loops always raise :class:`LoopConnectedByHalfError` first.
+
+        Raises:
+            LoopConnectedByHalfError: If only one of a loop's two inputs is connected.
+            NoHeatGeneratorConnectedError: If no receiving loop is connected.
+        """
+        self.refuse_a_loop_connected_by_half()
+        self.refuse_a_missing_heat_generator()

@@ -62,7 +62,6 @@ from hisim.energy_system.executor import BuiltEnergySystem, EnergySystemExecutor
 from hisim.energy_system.groups import ExpansionRecord
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile
-from hisim.fluid_loops import LoopConnectedByHalfError
 from hisim.simulationparameters import SimulationParameters
 from tests.component_sweep import BuiltComponent, ComponentSweep
 from tests.hot_water_cylinder_rig import build_layered_cylinder, build_mixed_cylinder, output_value, set_inputs, wire_inputs
@@ -544,13 +543,6 @@ def test_t13_build_time_refusals_and_preset_sizing() -> None:
     # Non-positive volume refused.
     with pytest.raises(hydronics.NonPositiveHeatCapacityError):
         build_layered_cylinder(volume_in_liter=0.0)
-
-    # Half-wired secondary coil refused in i_prepare_simulation.
-    half_wired = build_layered_cylinder()
-    half_wired.water_temperature_secondary_heat_generator_input_channel.src_object_name = "SolarThermalSystem"
-    half_wired.water_temperature_secondary_heat_generator_input_channel.src_field_name = "WaterTemperatureOutput"
-    with pytest.raises(LoopConnectedByHalfError):
-        half_wired.i_prepare_simulation()
 
     # Temperature check (i_doublecheck) covers both coldest and hottest layers (§4.6).
     checked = build_layered_cylinder(number_of_layers=4)

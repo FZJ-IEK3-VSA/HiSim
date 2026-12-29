@@ -324,7 +324,7 @@ order, allocated by the family's PR and never changed afterwards:
 |---|---|---|
 | `document`, `bindings`, `sizing`, `wiring`, `assemblies` | `EF-` | the codes the checks carry today (§6.1 to §6.4); a moved warning that has none gets the next free code of its block: `EF-34` unconsumed source, `EF-35` unmetered output of a need, `EF-4K` unconsumed fact |
 | `energy_ports` | `EP-` | `EP-01` loop-pairing … `EP-05` input-port-pairs, `EP-06` room-heat-needs-receiver (the rows of §6.5 in order) |
-| `fluid_loops` | `FL-` | `FL-01` loop-tagged-whole … `FL-08` one-pump-owner |
+| `fluid_loops` | `FL-` | `FL-01` loop-tagged-whole … `FL-09` without-circuit-loop-connected |
 | `components` | `CB-` | `CB-01` one-kind-base … in the order of §6.5 |
 | `results` | `AR-` | `AR-01` finite … in the order of §6.6 |
 | `meters` | `MT-` | `MT-01` meter-balance, `MT-02` metered-port-has-a-meter |
@@ -796,7 +796,7 @@ waivers of §4.2 are written against them.
 | Rule | What | Lives today | When | Class | Note |
 |---|---|---|---|---|---|
 | a heat distribution system needs a building | mandatory inputs only a `Building` feeds: `ResidenceTemperatureIndoorAir` of the system, `TemperatureIndoorAir` of its controller | `cmp/heat_distribution_system.py:HeatDistribution.__init__`, `HeatDistributionController.__init__` | build (EF-31) | B | right for any heated building |
-| room-temperature controllers need a building | mandatory indoor temperature: `AirConditionerController`, `SimpleAirConditioner`, `L1CHPController`, `IdealizedElectricHeaterController` | `cmp/air_conditioner.py`, `simple_air_conditioner.py`, `generic_chp/controller.py`, `idealized_electric_heater.py` | build (EF-31) | B | same |
+| room-temperature controllers need a building | mandatory indoor temperature: `AirConditionerController`, `SimpleAirConditioner`, `L1CHPController`, `ElectricHeatingController`, `IdealizedElectricHeaterController` | `cmp/air_conditioner.py`, `simple_air_conditioner.py`, `generic_chp/controller.py`, `generic_electric_heating.py`, `idealized_electric_heater.py` | build (EF-31) | B | same |
 | heating-season input | boiler, district heating, electric heating, heat-pump space heating and HDS controllers read `HeatingSeason` from the heating curve, which decides it from the weather's three-day past mean at the configured heating limit (default 15 °C) | `cmp/generic_boiler.py`, `generic_district_heating.py`, `generic_electric_heating.py`, `more_advanced_heat_pump/controller_space_heating.py`, `heating_curve.py:HeatingCurveController.is_heating_season`, `weather/calculation.py:calculate_previous_three_days_average_outside_temperature` | build | B | a process-heat boiler has no season; a commercial building has one |
 | a building without residents warns | `HeatingByResidents` and `HeatingByDevices` optional; 0 W when unconnected | `cmp/building/building.py:Building.warn_about_unconnected_internal_heat_gains` | first step | R | D11 adds residents to the one setup that lacks them |
 | TABULA windows, scaling, apartments | a row with no reference window area is refused; floor area and base area exclusive; apartments ≥ 0 (else floor area / 92.1 m²) | `cmp/building/information.py` | build | R | TABULA is residential |

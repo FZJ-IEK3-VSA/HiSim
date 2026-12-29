@@ -17,7 +17,7 @@ from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, Sta
 from hisim.economics.calculators.context_resolution import RegisterStatement
 from hisim.economics.facts import ExistingAsset, InstallationYearOrigin
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.serialization import asset_from_json, asset_to_json
+from hisim.economics.serialization import InputCodecs
 from hisim.economics.subsidies import SubsidyContext
 from hisim.loadtypes import ComponentType, Units
 
@@ -181,9 +181,7 @@ class TestTheRegistersInstallationYear:
             self._boiler(pointer="home_inventory.already_performed_measures.heating_system.installation_year")
 
     def test_it_round_trips_through_economic_inputs(self):
-        """The register entry stores the pointer; an older entry without the key reads as None."""
-        stored = asset_to_json(self._boiler())
+        """The register entry stores the pointer."""
+        stored = InputCodecs.EXISTING_ASSET.as_json(self._boiler())
         assert stored["installation_year_request_pointer"] == Pointers.YEAR
-        assert asset_from_json(json.loads(json.dumps(stored))).installation_year_request_pointer == Pointers.YEAR
-        del stored["installation_year_request_pointer"]
-        assert asset_from_json(stored).installation_year_request_pointer is None
+        assert InputCodecs.EXISTING_ASSET.from_json(json.loads(json.dumps(stored))).installation_year_request_pointer == Pointers.YEAR

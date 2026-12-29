@@ -296,7 +296,7 @@ class EmitterPanel:
             ax.legend(loc="lower right", fontsize=8.0)
         ax.set_xlim(low, high)
         ax.set_ylim(bottom, top)
-        ax.set_xlabel("Water leaving the emitters [°C]\n(lines: the same difference between inlet and return)")
+        ax.set_xlabel("Circuit return water (pipe mean) [°C]\n(lines: the same difference between emitter supply and circuit return)")
         ax.set_ylabel("Water entering the emitters [°C]")
 
 

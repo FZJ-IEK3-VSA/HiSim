@@ -3,7 +3,7 @@
 In space heating the machine's secondary pump runs the nominal flow ``m`` and the compressor aims at ``P = max(m c
 (T_set - T_ret), P_min)``, up to its capacity at the outlet that power gives; the backup rod, unless its controller
 releases it (tests/test_heat_pump_backup_rod_release.py), adds only the lift beyond the compressor's maximal outlet.
-The set point is the space-heating controller's target, wired by default in every arrangement. The tests check the law at
+The set point is the space-heating controller's target, wired by default. The tests check the law at
 its edges on single steps, the capacity looked up per outlet, the wiring, the sized fields (compressor control, minimum
 output, nominal flow), the start-up ramp and the refusals.
 """
@@ -64,7 +64,7 @@ class OutletControlCase:
     def heat_pump(
         cls, *, compressor_control: CompressorControl = CompressorControl.INVERTER, seconds_per_timestep: int = 60
     ) -> MoreAdvancedHeatPumpHPLib:
-        """Return the machine with a parallel buffer, started up, as an inverter or an on/off machine.
+        """Return the machine, started up, as an inverter or an on/off machine.
 
         An on/off machine's minimum output is its rated 10 kW, as its sizing law gives it.
 
@@ -529,7 +529,7 @@ class TestTheSetPointWiring:
         assert heat_pump.set_temperature_without_raise_hp_space_heating.is_mandatory
         assert heat_pump.supply_temperature_set_without_raise_in_celsius_channel.is_mandatory
 
-    def test_every_arrangement_reads_the_configured_space_heating_limit_from_the_heat_pump(self) -> None:
+    def test_the_configured_space_heating_limit_comes_from_the_heat_pump(self) -> None:
         """Catches a space-heating controller without the heat pump's configured supply limit."""
         heat_pump = SingleStep.heat_pump()
         limit_input = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.MaximalSpaceHeatingSupplyTemperatureInCelsius

@@ -13,7 +13,7 @@ from dataclasses_json import dataclass_json
 from hisim import component as cp, dynamic_component, loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
-from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility
+from hisim.config.channels import ConfiguredCarrier, DispatchRule, DynamicConnectionChannel, PortTypeCompatibility
 from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, MeteredExchange
@@ -194,10 +194,13 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         if self.gas_loadtype not in [lt.LoadTypes.GAS, lt.LoadTypes.GREEN_HYDROGEN]:
             raise ValueError(f"GasMeter {self.component_name} has invalid gas loadtype: {self.gas_loadtype}. "
                              f"Either use {lt.LoadTypes.GAS} or {lt.LoadTypes.GREEN_HYDROGEN} or add new gas_type")
-        if self.config.gas_supply == lt.GasSupply.LPG_TANK and self.gas_loadtype != lt.LoadTypes.GAS:
-            raise ValueError(
-                f"GasMeter {self.component_name} counts {self.gas_loadtype.value}, which cannot come from an LPG tank (gas_supply LPG_TANK)."
-            )
+        try:
+            #: Where the gas comes from, as the member also where the configuration states its text.
+            self.gas_supply = lt.GasSupply(self.config.gas_supply)
+            # The exchange itself refuses a gas that is not bought this way, such as hydrogen out of an LPG tank.
+            self.metered_exchanges()
+        except ValueError as err:
+            raise ValueError(f"GasMeter {self.component_name} cannot count {self.gas_loadtype.value} as its gas_supply says: {err}") from err
 
         self.production_inputs: List[ComponentInput] = []
         self.consumption_uncontrolled_inputs: List[ComponentInput] = []
@@ -280,8 +283,8 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
 
         self.add_dynamic_default_connections(self.get_default_connections_from_generic_gas_heater())
 
-    def carrier_problem(self, load_type: lt.LoadTypes) -> str:
-        """Say why a feed of this load type is refused: this meter is configured for another gas; empty when it fits.
+    def configured_carrier(self, channel: DynamicConnectionChannel) -> Optional[ConfiguredCarrier]:
+        """Return the gas this meter prices on a wildcard-load-type channel; ``None`` for a concrete channel.
 
         The channels this meter declares wildcard the load type, because a class cannot know which gas the instance in a
         given household was configured for. The instance does know: the cost engine prices and books emissions for
@@ -289,12 +292,9 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         natural gas and reported without a word. A source port typed as the wildcard stays accepted: the meter's
         configuration then decides the carrier.
         """
-        if PortTypeCompatibility.load_types_agree(load_type, self.gas_loadtype):
-            return ""
-        return (
-            f"carries '{load_type.name}', but this meter is configured to measure and price '{self.gas_loadtype.name}' "
-            "(gas_loadtype); configure the meter for the carrier it meters, or feed it the matching source."
-        )
+        if channel.load_type not in PortTypeCompatibility.WILDCARD_LOAD_TYPES:
+            return None
+        return ConfiguredCarrier(load_type=self.gas_loadtype, config_field="gas_loadtype")
 
     def get_default_connections_from_generic_gas_heater(
         self,
@@ -328,8 +328,8 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
     def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
         """The gas this meter publishes as bought and as passed out, in Wh: natural gas, hydrogen or LPG.
 
-        The energy balance draws the meter between the gas's supply node, its export node ("hydrogen export") and the
-        burners and producers whose ports it reads, and checks per step that ``GasFromGrid`` minus
+        The energy balance draws the meter between the gas's supply node, its export node ("natural gas export" or
+        "hydrogen export") and the burners and producers whose ports it reads, and checks per step that ``GasFromGrid`` minus
         ``GasToGridInWattHour`` equals what they burn minus what they produce. A natural-gas meter supplied from an
         LPG tank (``GasSupply.LPG_TANK``) counts ``NATURAL_GAS`` too, as the boiler's port states it, and is billed at
         the price and the emission factor of LPG. Gas passed out appears in the bill as energy sold; it brings no
@@ -343,7 +343,7 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
                 EnergyPort.carrier_of_fuel(self.gas_loadtype),
                 self.GasFromGrid,
                 self.GasToGridInWattHour,
-                billing_carrier=EnergyCarrier.LPG if self.config.gas_supply == lt.GasSupply.LPG_TANK else None,
+                billing_carrier=EnergyCarrier.LPG if self.gas_supply == lt.GasSupply.LPG_TANK else None,
             ),
         )
 
@@ -354,7 +354,13 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         returns it too; it is summed once, converted, with the mass flows. Called at the first step, once the inputs
         are connected. For example, a meter fed by a boiler's ``EnergyDemandSh`` in Wh and a CHP's ``GasDemandReal``
         in kg/s, tagged ``MASS_FLOW`` beside the consumption tag, sums the first as it is and converts the second.
-        Every input has the unit of its channel: a feed in another unit is refused when it is wired.
+        A feed in a concrete differing unit is refused when it is wired, and this method additionally verifies that
+        every input and its connected source output carry the channel's exact concrete unit (refusing ``Units.ANY`` or
+        a unit changed after wiring).
+
+        Raises:
+            ValueError: If an input or its connected source output does not have the exact unit of its channel: a
+                ``Units.ANY`` feed or a mass flow without the ``MASS_FLOW`` tag would otherwise be summed as watt-hours.
         """
         self.consumption_mass_flow_inputs = self.get_channel_inputs(self.CONSUMPTION_MASS_FLOW_CHANNEL)
         self.production_mass_flow_inputs = self.get_channel_inputs(self.PRODUCTION_MASS_FLOW_CHANNEL)
@@ -372,6 +378,27 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
             for component_input in self.get_channel_inputs(self.CONSUMPTION_UNCONTROLLED_CHANNEL)
             if id(component_input) not in mass_flows
         ]
+        for channel_key, inputs in (
+            (self.PRODUCTION_CHANNEL, self.production_inputs),
+            (self.CONSUMPTION_UNCONTROLLED_CHANNEL, self.consumption_uncontrolled_inputs),
+            (self.CONSUMPTION_MASS_FLOW_CHANNEL, self.consumption_mass_flow_inputs),
+            (self.PRODUCTION_MASS_FLOW_CHANNEL, self.production_mass_flow_inputs),
+        ):
+            unit = self.get_channel(channel_key).unit
+            for component_input in inputs:
+                actual_unit = (
+                    component_input.source_output.unit
+                    if component_input.source_output is not None and component_input.source_output.unit != unit
+                    else component_input.unit
+                )
+                if actual_unit != unit:
+                    raise ValueError(
+                        f"The gas meter '{self.component_name}' reads {component_input.src_object_name}."
+                        f"{component_input.src_field_name} in {actual_unit.value} on its channel "
+                        f"'{channel_key}', which is in {unit.value}. Feed a mass flow in kg/s with the consumption "
+                        f"or the production tag and {lt.InandOutputType.MASS_FLOW.name}, and an energy per step in Wh "
+                        "with the consumption or the production tag alone."
+                    )
 
     def write_to_report(self) -> List[str]:
         """Writes relevant information to report."""

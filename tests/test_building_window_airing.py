@@ -430,7 +430,7 @@ def test_a_building_with_opening_windows_disabled_refuses_a_wired_window_control
 def test_building_config_refuses_non_bool_opening_flag_and_moved_closing_temperature_key() -> None:
     """A non-bool enable_opening_windows or a stale window_closing_temperature_in_celsius key in from_dict is refused."""
     with pytest.raises(ValueError, match="enable_opening_windows.*must be a bool"):
-        dataclasses.replace(AiredBuilding.config(), enable_opening_windows="false")  # type: ignore[arg-type]
+        dataclasses.replace(AiredBuilding.config(), enable_opening_windows="false")  # type: ignore[arg-type]  # non-bool string tests runtime validation
     with pytest.raises(UndefinedParameterError):
         BuildingConfig.from_dict(
             {

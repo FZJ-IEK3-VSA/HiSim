@@ -363,7 +363,11 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
             * (fully_open - outside_temperature_in_celsius)
             / (shut - fully_open)
         )
-        return 0.0 if share < 0.0 else share
+        if share < 0.0:
+            return 0.0
+        if share > 1.0:
+            return 1.0
+        return share
 
     def initial_state(self) -> WindowControllerState:
         """Return shut windows in a house that has not been heated yet."""

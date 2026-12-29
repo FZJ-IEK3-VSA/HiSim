@@ -227,6 +227,17 @@ def test_the_open_share_on_hand_numbers(
     assert share == pytest.approx(expected_share, rel=1e-14)
 
 
+def test_the_open_share_clamps_float64_rounding_overshoot_to_one() -> None:
+    """When fully_open lies one ULP below closing, IEEE-754 rounding in the share ratio is clamped to 1.0."""
+    share = WindowController.window_open_share_of_step(
+        air_temperature_with_shut_windows_in_celsius=41.63546145095441,
+        air_temperature_with_open_windows_in_celsius=15.455951949557578,
+        window_closing_temperature_in_celsius=15.45595194955758,
+        outside_temperature_in_celsius=-2.805448257003661,
+    )
+    assert share == 1.0
+
+
 @pytest.mark.parametrize(
     ("shut_in_celsius", "fully_open_in_celsius", "outside_in_celsius"),
     [(math.nan, 20.0, 14.0), (26.0, math.nan, 14.0), (math.inf, 20.0, 14.0)],

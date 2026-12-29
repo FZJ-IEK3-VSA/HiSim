@@ -9,22 +9,25 @@ positive, revenue and support negative; display figures that show support as pos
 
 from __future__ import annotations
 
+import copy
 import enum
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from functools import cached_property
-from typing import TYPE_CHECKING, Annotated, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Type
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Type
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field, StrictInt
 
-from hisim.contracts.port_energies import PortEnergies
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.port_energies import AnnualPortEnergies
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
-from hisim.economics.calculators.aggregation import build_breakdowns, derive_heat_cost, levelized_cost_of_heat
-from hisim.economics.calculators.heat_cost import HeatCostBasis, HeatCostCodecs, HeatCostNpvResult
-from hisim.economics.codec import DataclassCodec, FiniteFloat, PerSlotSpec, StrictInt, UncertainField, contract_field, enum_field, file_model, validated
+from hisim.economics.calculators.aggregation import build_breakdowns
+from hisim.economics.calculators.heat_cost import HeatCosts
+from hisim.economics.codec import DataclassCodec, FiniteFloat, PerSlotSpec, SchemaVersions, UncertainField, contract_field, enum_field, file_model, validated
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters, ParameterCodecs
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
@@ -126,21 +129,6 @@ class ModernizationLevySummary:
         verdict = self.binding_mechanism_by_slot.best_estimate
         return verdict is not None and LevyBindingMechanism.names_a_cap(verdict)
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.MODERNIZATION_LEVY.as_json(self)
-
-    @staticmethod
-    def from_json(raw: Optional[dict]) -> Optional["ModernizationLevySummary"]:
-        """Inverse of `to_json`; `None` stays `None` (a run without a levy).
-
-        Raises:
-            ValueError: If a verdict is filed under an unknown slot name, which no reader would ever see.
-        """
-        if not raw:
-            return None
-        return ResultCodecs.MODERNIZATION_LEVY.from_json(raw)
-
 
 class RateOrigin(str, enum.Enum):
     """The step of the escalation fallback chain that produced a rate.
@@ -166,19 +154,6 @@ class ResolvedRate:
     rate: float
     origin: RateOrigin
     source_ids: List[str] = field(default_factory=list)
-
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.RESOLVED_RATE.as_json(self)
-
-    @staticmethod
-    def from_json(raw: dict) -> "ResolvedRate":
-        """Inverse of `to_json`.
-
-        Raises:
-            ValueError: If `origin` is not a step of the escalation fallback chain.
-        """
-        return ResultCodecs.RESOLVED_RATE.from_json(raw)
 
 
 @dataclass(frozen=True)
@@ -242,50 +217,22 @@ class TariffAssumption:
             source_ids=list(contract.source_ids),
         )
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.TARIFF_ASSUMPTION.as_json(self)
-
-    @staticmethod
-    def from_json(raw: dict) -> "TariffAssumption":
-        """Inverse of `to_json`.
-
-        Raises:
-            ValueError: If `feed_in_kind` is not a `FeedInKind`, or the kind and the rate disagree.
-        """
-        return ResultCodecs.TARIFF_ASSUMPTION.from_json(raw)
-
 
 @dataclass(frozen=True)
 class EconomicAssumptions:
     """The economic assumptions the evaluation resolved inside the engine, for the report's assumptions section.
 
-    Holds the escalation rates as resolved through their fallback chains, the tariff terms per carrier, and the annual
-    heat demand the heat-cost figure divides by. These are resolved against the cost database and `EvaluationInputs`,
-    which presentation may not read. Values already on `EconomicParameters` (interest rate, horizon, price basis year)
-    are not copied.
+    Holds the escalation rates as resolved through their fallback chains and the tariff terms per carrier. These are
+    resolved against the cost database and `EvaluationInputs`, which presentation may not read. Values already on
+    `EconomicParameters` (interest rate, horizon, price basis year) or on the result itself (the annual heat demand) are
+    not copied.
 
     Escalation rates are keyed `general`, `investment`, `feed-in`, `energy:<carrier value>` or `investment:<asset class
-    name>`; tariffs are keyed by carrier value. `annual_heat_demand_in_kwh` is, for one evaluation, the declared demand
-    or the measured useful heat, annualized; for a staged plan it is the equivalent annual heat (the annuity factor
-    times the discounted sum of each year's heat from the stage active then,
-    `PlanSideFigures.equivalent_annual_heat`).
+    name>`; tariffs are keyed by carrier value.
     """
 
     escalation_rates: Dict[str, ResolvedRate] = field(default_factory=dict)
     tariffs: Dict[str, TariffAssumption] = field(default_factory=dict)
-    annual_heat_demand_in_kwh: Optional[float] = None
-
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.ECONOMIC_ASSUMPTIONS.as_json(self)
-
-    @staticmethod
-    def from_json(raw: Optional[dict]) -> Optional["EconomicAssumptions"]:
-        """Inverse of `to_json`; `None` stays `None` (a result without the field)."""
-        if not raw:
-            return None
-        return ResultCodecs.ECONOMIC_ASSUMPTIONS.from_json(raw)
 
 
 @dataclass(frozen=True)
@@ -303,10 +250,6 @@ class ReferenceAreas:
         """Return the area per-area figures use: living area when known, else heated floor area."""
         return self.living_area_in_m2 or self.heated_floor_area_in_m2
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return ResultCodecs.REFERENCE_AREAS.as_json(self)
-
 
 class AnywayBasisKinds:
     """Names for the basis of an anyway credit, one per way a credit arises.
@@ -315,14 +258,15 @@ class AnywayBasisKinds:
     = credit`. For a like-for-like replacement the basis is the escalated cost of replacing the old asset with its own
     kind. For a coupled measure (`energy_related_cost_share < 1`) it is the non-energy share of the new measure's gross
     cost, such as the scaffolding and render a facade job needs even without insulation. The kind travels with the
-    basis so captions can word it from a stored file. `UNRECORDED` is what a credit without a stated basis says.
+    basis so captions can word it from a stored file. `UNRECORDED` is what a credit without a named kind
+    says, whether or not its basis is recorded.
     """
 
     #: The escalated like-for-like replacement cost of the asset being replaced.
     LIKE_FOR_LIKE = "like-for-like cost"
     #: The non-energy share of the new measure's own gross cost (a coupled measure).
     NON_ENERGY_SHARE = "non-energy share of the measure's gross cost"
-    #: A stored result that carries a basis but no name for it.
+    #: A credit without a named kind: its basis is not recorded, or it is recorded and nothing says what it is.
     UNRECORDED = "basis"
 
     #: All valid basis-kind values.
@@ -336,7 +280,8 @@ class AnywayCredit:
     An anyway credit is the avoided cost of work the building needed regardless: ``share x basis = credit``. One
     record holds share, basis and basis kind together, so a basis or kind cannot stand without the share it belongs
     to; :attr:`credit_in_euro` computes ``share * basis_in_euro`` when a basis is recorded. ``basis_in_euro`` may be
-    absent, and ``basis_kind`` is ``AnywayBasisKinds.UNRECORDED`` then; naming a kind without recording its basis is refused.
+    absent, and ``basis_kind`` is ``AnywayBasisKinds.UNRECORDED`` then, as it is for a basis nobody named; naming a kind
+    without recording its basis is refused.
     """
 
     share: float
@@ -399,12 +344,11 @@ class AnywayCredit:
 class HeatCostNaming:
     """The display names of the levelized cost of heat (LCOH).
 
-    The figure divides the net present value of the heat costs alone — the heat generators', storages' and emitters'
-    own cash flows, the fuels, and the heating devices' proportional share of the net electricity bill (after PV
-    self-consumption) and standing charge (`calculators.heat_cost.HeatCostAttribution`) — annualized, by the annual
-    delivered heat. Appliance electricity, PV, a battery, feed-in revenue and the envelope are not in it. Every place
-    a reader sees it uses these names: the KPI in `lifecycle_kpis.json`, the report KPI and perspectives tables, the
-    plausibility row and the derivation caption.
+    The figure divides the net present value of the heat costs alone (`COUNTED`; `calculators.heat_cost` has the rule),
+    annualized, by the annual heat. Every place a reader sees it uses these names: the KPI in `lifecycle_kpis.json`, the
+    report KPI and perspectives tables, the plausibility row and its hint, the derivation caption and the glossary.
+    The field `LifecycleCostResult.levelized_cost_of_heat_in_euro_per_kwh` keeps its name because it is the
+    serialization key of stored results.
     """
 
     #: The published KPI name and the caption's lead-in.
@@ -413,10 +357,11 @@ class HeatCostNaming:
     COLUMN = "LCOH"
     #: Lower-case form for the plausibility panel, whose check names are sentences-in-lower-case.
     CHECK_LABEL = "levelized cost of heat"
-    #: What the numerator counts, the sentence every derivation caption states.
+    #: What the numerator counts, the sentence every derivation caption and the glossary of the report state.
     COUNTED = (
-        "Heat costs are the heat generators', storages' and emitters' own cash flows, the fuels, and the heating "
-        "devices' proportional share of the net electricity bill (after PV self-consumption) and standing charge; "
+        "Heat costs are the heat generators', storages' and emitters' own cash flows and, of the net bill of every "
+        "energy bought (electricity after PV self-consumption), the heating devices' proportional share, standing charge included; "
+        "a device that also cools or produces electricity counts with the share of heat in its useful output; "
         "appliance electricity, PV, a battery, feed-in revenue and the envelope are not"
     )
 
@@ -428,9 +373,9 @@ class LifecycleCostResult:
     A perspective is one accounting frame, such as the tenant's view with subsidies. Every euro figure is a
     LOW/BEST_ESTIMATE/HIGH band. The result stores the full `timeline` and its context: what a timeline does not say,
     such as the parameters, the CO2 masses, the subsidy decisions, the provenance `ledger` and the energy volumes.
-    Every KPI (`DERIVED_AGGREGATE_KEYS`) is a cached property, calculated from the two at its first read, so a KPI
-    always matches the cash flows behind it. The timeline and the context must therefore not change once the result
-    exists; `dataclasses.replace` gives a new result with KPIs of its own. `sunk_cost_written_off_in_euro` is reported
+    Every KPI (`DERIVED_AGGREGATE_KEYS`) is derived from the two at its first read, so a KPI always matches the cash
+    flows behind it. The dataclass fields and `timeline` are frozen (callers must treat the nested context objects as
+    read-only once the result exists); `dataclasses.replace` gives a new result with KPIs of its own. `sunk_cost_written_off_in_euro` is reported
     but excluded from NPV, since a sunk cost must not distort a forward-looking comparison. `timeline` holds the full
     allocated timeline so the zero-sum check stays possible; the perspective's figures use `scoped_timeline()`, filtered
     to `scope_payer`.
@@ -456,7 +401,6 @@ class LifecycleCostResult:
         "levelized_cost_of_heat_in_euro_per_kwh",
         "heat_cost_npv_in_euro",
         "heat_cost_subjects",
-        "heat_subjects",
         "component_breakdowns",
     )
 
@@ -482,10 +426,17 @@ class LifecycleCostResult:
     # timeline (all payers, for the zero-sum invariant and payer pivots); consumers that
     # present "this perspective's flows" must filter by this payer — see `scoped_timeline()`.
     scope_payer: Actor = Actor.SYSTEM
-    #: Per-subject asset class and KPI tag metadata used when deriving `component_breakdowns`.
+    #: Asset class and KPI tag per component, for `component_breakdowns`. A component without an entry has neither
+    #: asset class nor KPI tag and is left out of the cost overview's device list; a component with one is named by
+    #: its KPI tag (when unique) or its subject name.
     subject_metadata: Dict[str, SubjectMetadata] = field(default_factory=dict)
-    #: Delivered heat and port-derived heat-cost attribution used to derive LCOH and `heat_cost_npv_in_euro`.
-    heat_cost_basis: HeatCostBasis = field(default_factory=HeatCostBasis.unknown)
+    #: The annual heat the levelized cost of heat divides by, in kWh: the declared demand or the measured useful heat, per
+    #: year; for a staged plan the equivalent annual heat of its horizon (`PlanSideFigures.equivalent_annual_heat`). None
+    #: or zero suppresses the figure. Which cash flows it counts stands on the entries of `timeline`.
+    annual_heat_demand_in_kwh: Optional[float] = None
+    #: The components whose own cash flows are heat costs, wholly or in part, in some stage. `staged_document` withholds
+    #: the levelized cost of heat when the price of one of them is unknown. Empty when the heat shares are unknown.
+    heat_subjects: FrozenSet[str] = frozenset()
     #: Annualized energy volumes per carrier (key = `EnergyCarrier.value`, the timeline subject
     #: name), so effective prices are derivable from the result alone.
     annual_energy_quantities_by_carrier: Dict[str, AnnualEnergyQuantities] = field(default_factory=dict)
@@ -494,14 +445,13 @@ class LifecycleCostResult:
     #: Share of a year the simulation covered; the divisor behind the quantities above.
     simulated_period_fraction: float = 1.0
     #: The year the simulation this result prices was run for — the report header's "Simulation
-    #: year" and the fallback price basis of the degenerate-band note. Carried here so
-    #: presentation needs no `EvaluationInputs`.
+    #: year". Carried here so presentation needs no `EvaluationInputs`.
     simulation_year: Optional[int] = None
-    #: **Annualized** port energies of the run: every declared port, fluid-loop tag and metered
+    #: Port energies of the run per year: every declared port, fluid-loop tag and metered
     #: exchange scaled from the simulated period to kWh per year using the same divisor as
     #: `annual_energy_quantities_by_carrier`. None for inputs built without a port record; the household electricity balance skips itself
-    #: when absent or when fewer than two device electricity flows are present.
-    annual_port_energies: Optional[PortEnergies] = None
+    #: when absent or when fewer than two devices took or gave electricity.
+    annual_port_energies: Optional[AnnualPortEnergies] = None
     #: Per-carrier flexibility value of the year-1 bill *before* the clamp the projection
     #: applies (key = `EnergyCarrier.value`). Diagnostics, not a published figure: a negative
     #: entry means the load was timed worse than a flat profile and is what the plausibility
@@ -517,7 +467,7 @@ class LifecycleCostResult:
     #: What the allocation read: the levy basis per measure, the living area and the cold rent. The staged evaluator
     #: takes from it the part its stage pays for. None without an allocation; not serialized.
     allocation_context: Optional["AllocationContext"] = None
-    #: The escalation rates, tariffs and heat demand this evaluation resolved. None for a result
+    #: The escalation rates and tariffs this evaluation resolved. None for a result
     #: built without them; the assumptions section then renders the parameter
     #: half only and says which half is missing rather than inventing it.
     assumptions: Optional[EconomicAssumptions] = None
@@ -533,6 +483,42 @@ class LifecycleCostResult:
     #: Per-subject provenance ids backing `replacement_flows`, read in-process by `StagedEvaluator` so staged
     #: `REPLACEMENT_RESERVE` entries cite only replacements that survive into the staged plan. Not serialized.
     replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Fix the cash flows, and refuse a reserved perspective id or a result with broken heat-cost context.
+
+        Raises:
+            ValueError: If `perspective_id` is `SchemaVersions.KEY`.
+            CostDataError: If `annual_heat_demand_in_kwh` is not a finite non-negative number, if only some cash flows
+                state their `heat_cost_share`, or if none does although there are `heat_subjects`.
+        """
+        if self.perspective_id == SchemaVersions.KEY:
+            raise ValueError(
+                f"No perspective can have the id {self.perspective_id!r}: lifecycle_costs.json states its schema version under this key."
+            )
+        heat = self.annual_heat_demand_in_kwh
+        if heat is not None:
+            try:
+                heat_float = float(heat) if not isinstance(heat, bool) and isinstance(heat, (int, float)) else math.nan
+            except OverflowError:
+                heat_float = math.nan
+            if not 0.0 <= heat_float < math.inf:
+                raise CostDataError(
+                    f"The annual heat demand of the perspective {self.perspective_id!r} is {heat!r} kWh; it has to be a finite number of at least 0."
+                )
+        entries = self.timeline.entries
+        if entries:
+            first_has_share = entries[0].heat_cost_share is not None
+            if any((entry.heat_cost_share is not None) != first_has_share for entry in entries[1:]):
+                raise CostDataError(
+                    f"Only some cash flows of the perspective {self.perspective_id!r} state which share of them is a heat cost."
+                )
+            if self.heat_subjects and not first_has_share:
+                raise CostDataError(
+                    f"No cash flow of the perspective {self.perspective_id!r} states which share of it is a heat cost, although "
+                    f"{', '.join(sorted(self.heat_subjects))} makes heat. `HeatCostBasis.marked` gives the timeline its shares."
+                )
+        object.__setattr__(self, "timeline", self.timeline.fixed())
 
     @cached_property
     def _scoped(self) -> CashFlowTimeline:
@@ -566,37 +552,43 @@ class LifecycleCostResult:
         """
         return self.equivalent_annual_cost_in_euro.scale(1.0 / self.MONTHS_PER_YEAR)
 
+    def __deepcopy__(self, memo: Dict[int, Any]) -> "LifecycleCostResult":
+        """Deep-copy the stored fields and drop cached KPIs so read-only cached views remain copyable."""
+        return type(self)(**{item.name: copy.deepcopy(getattr(self, item.name), memo) for item in fields(self)})
+
     @cached_property
-    def npv_by_category(self) -> Dict[CostCategory, UncertainValue]:
+    def npv_by_category(self) -> Mapping[CostCategory, UncertainValue]:
         """Return the discounted NPV of the scoped timeline pivoted by `CostCategory`, in EUR."""
-        return dict(self._scoped.npv_by(self.parameters.interest_rate, lambda entry: entry.category))
+        return MappingProxyType(dict(self._scoped.npv_by(self.parameters.interest_rate, lambda entry: entry.category)))
 
     @cached_property
-    def npv_by_component(self) -> Dict[str, UncertainValue]:
+    def npv_by_component(self) -> Mapping[str, UncertainValue]:
         """Return the discounted NPV of the scoped timeline pivoted by subject, in EUR."""
-        return dict(self._scoped.npv_by(self.parameters.interest_rate, lambda entry: entry.subject))
+        return MappingProxyType(dict(self._scoped.npv_by(self.parameters.interest_rate, lambda entry: entry.subject)))
 
     @cached_property
-    def npv_by_payer(self) -> Dict[Actor, UncertainValue]:
+    def npv_by_payer(self) -> Mapping[Actor, UncertainValue]:
         """Return the discounted NPV of the full timeline pivoted by `Actor`, in EUR."""
-        return dict(self.timeline.npv_by(self.parameters.interest_rate, lambda entry: entry.payer))
+        return MappingProxyType(dict(self.timeline.npv_by(self.parameters.interest_rate, lambda entry: entry.payer)))
 
     @cached_property
-    def component_breakdowns(self) -> Dict[str, ComponentCostBreakdown]:
+    def component_breakdowns(self) -> Mapping[str, ComponentCostBreakdown]:
         """Return per-subject cost breakdowns pivoted from the scoped timeline."""
-        return build_breakdowns(
-            self._scoped,
-            self.subject_metadata,
-            self.lifecycle_co2_result,
-            self.parameters.interest_rate,
-            self.parameters.annuity_factor(),
-            self.parameters.observation_period_in_years,
+        return MappingProxyType(
+            build_breakdowns(
+                self._scoped,
+                self.subject_metadata,
+                self.lifecycle_co2_result,
+                self.parameters.interest_rate,
+                self.parameters.annuity_factor(),
+                self.parameters.observation_period_in_years,
+            )
         )
 
     @cached_property
-    def annual_cost_series_nominal_in_euro(self) -> List[UncertainValue]:
+    def annual_cost_series_nominal_in_euro(self) -> Tuple[UncertainValue, ...]:
         """Return the undiscounted nominal cash flow per year 0..T of the scoped timeline, in EUR."""
-        return self._scoped.nominal_annual_series(self.parameters.observation_period_in_years)
+        return tuple(self._scoped.nominal_annual_series(self.parameters.observation_period_in_years))
 
     @cached_property
     def monthly_cost_year1_in_euro(self) -> Optional[UncertainValue]:
@@ -605,33 +597,30 @@ class LifecycleCostResult:
         return series[1].scale(1.0 / self.MONTHS_PER_YEAR) if len(series) > 1 else None
 
     @cached_property
-    def _heat_cost(self) -> Optional[HeatCostNpvResult]:
-        """Return the heat-cost NPV and counted subjects for the scoped timeline, or None when unknown."""
-        return derive_heat_cost(self._scoped, self.heat_cost_basis, self.parameters.interest_rate)
-
-    @cached_property
     def heat_cost_npv_in_euro(self) -> Optional[UncertainValue]:
-        """Return the discounted NPV of heat costs alone in EUR, or None when port attribution is unknown."""
-        return None if self._heat_cost is None else self._heat_cost.heat_cost_npv_in_euro
+        """Return the discounted NPV of the heat costs alone, in EUR, the numerator of the levelized cost of heat.
+
+        Each cash flow counts with its `heat_cost_share` (`calculators.heat_cost.HeatCosts`). None when the cash flows
+        state none, because the run has no port record to tell the heat costs by or nothing in the house makes heat.
+        Either all of them state one or none does. A house that makes heat and has no cash flow at all has heat costs of 0.
+        """
+        entries = self.timeline.entries
+        shares_are_known = entries[0].heat_cost_share is not None if entries else bool(self.heat_subjects)
+        if not shares_are_known:
+            return None
+        return HeatCosts.npv(self._scoped, self.parameters.interest_rate)
 
     @cached_property
     def heat_cost_subjects(self) -> Tuple[str, ...]:
-        """Return the distinct timeline subjects that entered `heat_cost_npv_in_euro` with positive weight."""
-        return () if self._heat_cost is None else self._heat_cost.counted_subjects
-
-    @cached_property
-    def heat_subjects(self) -> FrozenSet[str]:
-        """Return every component subject recognized as a heat subject from the evaluation's energy ports."""
-        return self.heat_cost_basis.heat_subjects
+        """Return the components and carriers the levelized cost of heat counts, in timeline order."""
+        return HeatCosts.subjects(self._scoped)
 
     @cached_property
     def levelized_cost_of_heat_in_euro_per_kwh(self) -> Optional[UncertainValue]:
-        """Return the levelized cost of heat in EUR/kWh, or None when heat cost or demand is absent."""
-        return levelized_cost_of_heat(
-            self.heat_cost_npv_in_euro,
-            self.heat_cost_basis.annual_heat_demand_in_kwh,
-            self.parameters.annuity_factor(),
-        )
+        """Return the levelized cost of heat in EUR/kWh, or None when the heat costs or the annual heat are absent."""
+        if self.heat_cost_npv_in_euro is None or not self.annual_heat_demand_in_kwh:
+            return None
+        return self.heat_cost_npv_in_euro.scale(self.parameters.annuity_factor() / self.annual_heat_demand_in_kwh)
 
     # ------------------------------------------------------------------ provenance (§3.10)
 
@@ -639,10 +628,11 @@ class LifecycleCostResult:
         """Explain where a result value comes from: its timeline entries and their parameters.
 
         Accepted paths: ``total_npv_in_euro``, ``equivalent_annual_cost_in_euro``, ``npv_by_category[CATEGORY]``,
-        ``npv_by_component[subject]``, ``npv_by_payer[actor]`` (and ``monthly_cost_year1_in_euro`` and
-        ``levelized_cost_of_heat_in_euro_per_kwh``, which have the NPV's entries). The report goes from the value to the
-        contributing entries, to the `ParameterProvenance` records they were built from, to the resolved sources with
-        citation, URL and retrieval date. The records of the interest rate and the horizon, which discount every entry,
+        ``npv_by_component[subject]``, ``npv_by_payer[actor]``, ``monthly_cost_year1_in_euro``, which has the NPV's
+        entries, and ``heat_cost_npv_in_euro`` and ``levelized_cost_of_heat_in_euro_per_kwh``, which have only the heat
+        costs, each with the share of its amount that counts (`ProvenanceReportEntry.counted_share`). The report goes
+        from the value to the contributing entries, to the `ParameterProvenance` records they were built from, to the
+        resolved sources with citation, URL and retrieval date. The records of the interest rate and the horizon, which discount every entry,
         are listed as its `discounting_parameters`; the levelized cost of heat also lists the heat it divides by as its
         `divisor_parameters` (`delivered_heat_provenance_ids`). It backs `python -m
         hisim.economics explain` and works on archived results, since ledger and result are stored together. A value
@@ -668,6 +658,7 @@ class LifecycleCostResult:
             discounting_parameters=EngineDefaults.discounting_records(self.ledger) if self.ledger is not None else [],
         )
         source_ids: List[str] = []
+        of_heat = value_path in ("heat_cost_npv_in_euro", "levelized_cost_of_heat_in_euro_per_kwh")
         if value_path == "levelized_cost_of_heat_in_euro_per_kwh" and self.ledger is not None:
             report.divisor_parameters = [self.ledger.get(record_id) for record_id in self.delivered_heat_provenance_ids]
             source_ids.extend(source_id for record in report.divisor_parameters for source_id in record.source_ids)
@@ -680,6 +671,7 @@ class LifecycleCostResult:
                     subject=entry.subject,
                     amount=entry.amount_in_euro,
                     parameters=parameters,
+                    counted_share=(entry.heat_cost_share or 0.0) if of_heat else 1.0,
                 )
             )
             for parameter in parameters:
@@ -726,15 +718,8 @@ class LifecycleCostResult:
                 actor = Actor(key)
                 return [entry for entry in self.timeline.entries if entry.payer == actor]
             raise KeyError(f"Unknown result container {container!r} in {value_path!r}.")
-        if value_path == "levelized_cost_of_heat_in_euro_per_kwh":
-            if self.heat_cost_npv_in_euro is not None:
-                counted = set(self.heat_cost_subjects)
-                return [
-                    entry
-                    for entry in scoped.entries
-                    if entry.subject in counted and entry.category is not CostCategory.FEED_IN_REVENUE
-                ]
-            return list(scoped.entries)
+        if value_path in ("heat_cost_npv_in_euro", "levelized_cost_of_heat_in_euro_per_kwh"):
+            return HeatCosts.entries(scoped)
         if value_path in ("total_npv_in_euro", "equivalent_annual_cost_in_euro", "monthly_cost_year1_in_euro"):
             return list(scoped.entries)
         raise KeyError(f"Unknown result value path {value_path!r}.")
@@ -778,17 +763,28 @@ class EvaluationMatrix:
     """
 
     #: The version of the layout of ``lifecycle_costs.json``; `serialization.read_results` refuses every other one.
-    SCHEMA_VERSION: ClassVar[int] = 1
-    #: The key that carries it. It stands at the top of the file beside the perspective ids and is not one of them.
-    SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
+    SCHEMA_VERSION: ClassVar[int] = SchemaVersions.CURRENT
+    #: The key that carries it. It stands at the top of the file beside the perspective ids; `Perspective` refuses it as an id.
+    SCHEMA_VERSION_KEY: ClassVar[str] = SchemaVersions.KEY
 
     results: Dict[str, LifecycleCostResult] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Refuse a perspective keyed under `SCHEMA_VERSION_KEY`."""
+        if self.SCHEMA_VERSION_KEY in self.results:
+            raise ValueError(
+                f"No perspective can have the id {self.SCHEMA_VERSION_KEY!r}: lifecycle_costs.json states its schema version under this key."
+            )
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json: the schema version, then one entry per perspective id.
 
         The perspectives keep the bundle order, so report tables and charts are stable across runs.
         """
+        if self.SCHEMA_VERSION_KEY in self.results:
+            raise ValueError(
+                f"No perspective can have the id {self.SCHEMA_VERSION_KEY!r}: lifecycle_costs.json states its schema version under this key."
+            )
         return {
             self.SCHEMA_VERSION_KEY: self.SCHEMA_VERSION,
             **{perspective: result.to_json() for perspective, result in self.results.items()},
@@ -838,17 +834,6 @@ class VariantComparison:
             )
         return neutral
 
-    def to_json(self) -> dict:
-        """Serialize the comparison."""
-        if self.discounted_payback_years is None:
-            raise ValueError(
-                f"The comparison of perspective {self.perspective_id!r} has no discounted payback "
-                "years to serialize."
-            )
-        if self.warm_rent_change_per_month_in_euro is not None:
-            self.require_warm_rent_neutral_per_slot()
-        return ResultCodecs.VARIANT_COMPARISON.as_json(self)
-
     @property
     def discounted_payback_envelope(self) -> "PaybackEnvelope":
         """Return the payback years of the three worlds as one range ordered by value."""
@@ -872,8 +857,8 @@ def _subject_alignment_key(result: LifecycleCostResult, subject: str) -> str:
 
 
 def _cumulative_savings_curve(
-    reference_series: List[UncertainValue],
-    variant_series: List[UncertainValue],
+    reference_series: Sequence[UncertainValue],
+    variant_series: Sequence[UncertainValue],
     slot: Slot,
     interest: float,
     horizon: int,
@@ -1064,30 +1049,32 @@ def compare(
 
 
 class ResultCodecs:
-    """How the assumption records and a variant comparison stand in the result files, and the model that writes one perspective."""
+    """How the assumption records stand in ``lifecycle_costs.json``, and the model that writes and reads one perspective.
+
+    HiSim writes the file itself, with every key, so a missing one is refused at every depth: the default of its field would
+    be a figure nobody calculated.
+    """
 
     MODERNIZATION_LEVY: ClassVar[DataclassCodec[ModernizationLevySummary]] = DataclassCodec(
-        ModernizationLevySummary, per_slot_fields={"binding_mechanism_by_slot": PerSlotSpec(omit_none=True, missing_as_none=True)}
+        ModernizationLevySummary,
+        requires_every_key=True,
+        per_slot_fields={"binding_mechanism_by_slot": PerSlotSpec(omit_none=True, missing_as_none=True)},
     )
-    RESOLVED_RATE: ClassVar[DataclassCodec[ResolvedRate]] = DataclassCodec(ResolvedRate)
-    TARIFF_ASSUMPTION: ClassVar[DataclassCodec[TariffAssumption]] = DataclassCodec(TariffAssumption)
+    RESOLVED_RATE: ClassVar[DataclassCodec[ResolvedRate]] = DataclassCodec(ResolvedRate, requires_every_key=True)
+    TARIFF_ASSUMPTION: ClassVar[DataclassCodec[TariffAssumption]] = DataclassCodec(TariffAssumption, requires_every_key=True)
     ECONOMIC_ASSUMPTIONS: ClassVar[DataclassCodec[EconomicAssumptions]] = DataclassCodec(
-        EconomicAssumptions, nested={ResolvedRate: RESOLVED_RATE.as_field(), TariffAssumption: TARIFF_ASSUMPTION.as_field()}
+        EconomicAssumptions,
+        requires_every_key=True,
+        nested={ResolvedRate: RESOLVED_RATE.as_field(), TariffAssumption: TARIFF_ASSUMPTION.as_field()},
     )
-    REFERENCE_AREAS: ClassVar[DataclassCodec[ReferenceAreas]] = DataclassCodec(ReferenceAreas)
-    VARIANT_COMPARISON: ClassVar[DataclassCodec[VariantComparison]] = DataclassCodec(
-        VariantComparison,
-        per_slot_fields={"warm_rent_neutral_per_slot": PerSlotSpec(none_as_empty=True)},
-        json_names={"reference_id": "reference", "variant_id": "variant", "perspective_id": "perspective"},
-    )
+    REFERENCE_AREAS: ClassVar[DataclassCodec[ReferenceAreas]] = DataclassCodec(ReferenceAreas, requires_every_key=True)
 
     #: One perspective of ``lifecycle_costs.json``, written from a `LifecycleCostResult` and its anyway credits and read back by
-    #: `serialization.result_from_json`. A key is neither missing nor unknown there.
+    #: `serialization.result_from_json`.
     PERSPECTIVE: ClassVar[Type[BaseModel]] = file_model(
         "PerspectiveCodec",
-        refuses_unknown_keys=True,
         perspective_id=(str, Field(alias="perspective")),
-        parameters=(ParameterCodecs.ECONOMIC_PARAMETERS.as_field(), ...),
+        parameters=(ParameterCodecs.STORED_PARAMETERS.as_field(), ...),
         total_npv_in_euro=(UncertainField, ...),
         equivalent_annual_cost_in_euro=(UncertainField, ...),
         monthly_equivalent_cost_in_euro=(UncertainField, ...),
@@ -1099,8 +1086,10 @@ class ResultCodecs:
         levelized_cost_of_heat_in_euro_per_kwh=(Optional[UncertainField], ...),
         heat_cost_npv_in_euro=(Optional[UncertainField], ...),
         heat_cost_subjects=(List[str], ...),
-        heat_subjects=(Annotated[List[str], BeforeValidator(sorted)], ...),
-        heat_cost_basis=(HeatCostCodecs.BASIS.as_field(), ...),
+        # A set has no order, so the file would differ from run to run.
+        heat_subjects=(Annotated[List[str], BeforeValidator(lambda value: sorted(value) if isinstance(value, frozenset) else value)], ...),
+        annual_heat_demand_in_kwh=(Optional[FiniteFloat], ...),
+        subject_metadata=(Dict[str, ResultRecordCodecs.SUBJECT_METADATA.as_field()], ...),
         sunk_cost_written_off_in_euro=(UncertainField, ...),
         # The ledger ids behind the two figures above that no cash-flow entry carries.
         sunk_cost_provenance_ids_by_subject=(Dict[str, List[StrictInt]], ...),
@@ -1113,7 +1102,7 @@ class ResultCodecs:
         reference_areas=(REFERENCE_AREAS.as_field(), ...),
         simulated_period_fraction=(FiniteFloat, ...),
         # The annualized port energies the household electricity balance reads.
-        annual_port_energies=(Optional[contract_field(PortEnergies)], ...),
+        annual_port_energies=(Optional[contract_field(AnnualPortEnergies)], ...),
         # The anyway credits as three objects by subject (`AnywayCredit.to_json_fields`).
         anyway_share_by_subject=(Dict[str, FiniteFloat], ...),
         anyway_basis_by_subject=(Dict[str, FiniteFloat], ...),

@@ -1,12 +1,13 @@
 """The area the two basement insulation measures cover (``hisim/renovisor/layers.py``)."""
 
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Type
 
 import pytest
 
 from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.energy_system.executor import build_energy_system, write_records
+from hisim.loadtypes import InstallationLocation
 from hisim.renovisor.apply import AddedLayer, MeasureRegistry, apply
 from hisim.renovisor.layers import BasementInsulationArea, ElementAreas, EnvelopeLayers, SimulatedEnvelope
 from hisim.renovisor.request import House, Material, Request
@@ -136,6 +137,21 @@ def test_the_outer_walls_are_the_ones_of_the_simulated_building() -> None:
     areas = ElementAreas.resolve(building, house)
 
     assert areas.outer_walls_in_m is not None and areas.outer_walls_in_m() == SimulatedEnvelope(building).exposed_edge_length_in_m(house.building.number_of_storeys)
+
+
+@pytest.mark.parametrize(
+    ("wrong", "error", "message"),
+    [
+        ({"technical_room_location": InstallationLocation.OUTDOORS}, ValueError, "technical_room_location 'outdoors'"),
+        ({"description": "a house"}, ValueError, "exactly one of building_code .* not both"),
+        ({"facade_aera_in_m2": 140.0}, TypeError, "facade_aera_in_m2"),
+    ],
+    ids=["refused_value", "code_and_description", "misspelt_key"],
+)
+def test_the_envelope_takes_no_value_the_building_refuses(wrong: Dict[str, Any], error: Type[Exception], message: str) -> None:
+    """Fails if a value the Building would refuse, or a key it does not have, sizes the walls and the cooling all the same."""
+    with pytest.raises(error, match=message):
+        SimulatedEnvelope(_building(**wrong), -3.0).building_config()
 
 
 def _record_of(building: Dict[str, Any]) -> Dict[str, Any]:

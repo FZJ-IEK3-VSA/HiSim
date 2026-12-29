@@ -1,24 +1,19 @@
 # Component record: Battery
 
 Status: draft. Component key: `battery` (the prefix of its criteria slugs).
-Class: `hisim.components.advanced_battery_bslib.Battery`. Kind: physics.
-Tests: `tests/test_advanced_battery_bslib.py`, `tests/test_battery_installation_location.py`, `tests/test_battery_sizing.py`, `tests/test_battery_round_trip_band.py`. Epic: `hisim-repo-cleanup-o6a`.
+Class: `hisim.components.advanced_battery_bslib.Battery`. Kind: <data source | L2 controller | L1 controller | physics | meter>.
+Tests: `tests/test_<module>.py`<, others>. Epic: <hisim-...>.
 
 ## 1. Purpose
 
-`Battery` models an AC-coupled home battery storage system backed by `bslib` (`ACBatMod`). In each
-timestep it reads the commanded AC power setpoint (`LoadingPowerInput`, from `BatteryController`),
-computes the realized AC and DC power, standby draw, inverter/cell losses, stored-energy change and
-updated state of charge from the saved start-of-step `BatteryState`, and publishes the electrical
-ports (`ChargingPower`, `DischargingPower`, `StoredEnergyIncreaseInWattHour`) together with the
-released heat (`HeatToHeatedZoneInWatt` when installed in the heated zone, `HeatLossInWatt`
-elsewhere).
+<Two or three sentences: which device or decision this is, what it reads and what it publishes, where a system
+uses it. Then, in a few lines, the order of one step: what is read, decided, computed and published.>
 
 ## 2. Interface
 
 <!-- generated: interface (hisim component-record write) -->
 
-Read from the component as built from each preset, from each configuration this record names under 'Also built with', and from each of them with one setting changed: a yes/no field turned over, an enumeration field set to another member, a whole number set to 1 to 9, the component placed in a district. A port that needs anything else is not listed.
+Read from the component as built from each preset, from each configuration this record names under 'Also built with', and from each of them with one setting changed: a yes/no field turned over, an enumeration field set to another member, a whole number set to 1 to 9, the component placed in a district. Step-length-dependent flags are checked at 60 s and 900 s. A port that needs anything else is not listed.
 
 ### Inputs
 
@@ -75,10 +70,9 @@ standard or assumption with its reason; the refusal and its condition.>
 
 State record: `BatteryState`
 
-| Field | Type |
-| --- | --- |
-| `state_of_charge` | `float` |
-| `recharging_is_blocked` | `bool` |
+| Field | Type | Unit |
+| --- | --- | --- |
+| `state_of_charge` | `float` | none |
 
 What the component keeps beside this record is not listed.
 

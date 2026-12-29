@@ -17,10 +17,12 @@ from typing import Any, ClassVar, Dict, List, Mapping, Sequence, Set, Tuple, Typ
 
 from hisim import component as cp, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
+from hisim.components.air_conditioner import AirConditioner
 from hisim.components.controller_l1_electrolyzer_h2 import ElectrolyzerController
 from hisim.components.generic_electrolyzer_h2 import Electrolyzer
 from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.config import concrete
 from hisim.dynamic_component import DynamicComponent
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.classes import validate_classes
@@ -106,6 +108,15 @@ class InputSampler:
             and rng.random() < cls.SHARE_OF_ZEROS
         ):
             sampled = 0.0
+        elif isinstance(component, AirConditioner) and channel.field_name == AirConditioner.ModulatingPowerSignal:
+            # Stay at 0 or within the compressor's valid modulation band for cooling or heating.
+            mode = rng.choice((-1, 0, 1)) if component.config.heating_points else rng.choice((-1, 0))
+            if mode == 0:
+                sampled = 0.0
+            elif mode < 0:
+                sampled = rng.uniform(-1.0, -concrete(component.config.minimum_cooling_power_share))
+            else:
+                sampled = rng.uniform(concrete(component.config.minimum_heating_power_share), 1.0)
         elif isinstance(component, Electrolyzer) and channel.field_name == Electrolyzer.LoadInput:
             # Stay above the polarization curve's lower interpolation bound (~45 kW) when active.
             sampled = rng.uniform(210.0, 950.0)
@@ -278,10 +289,14 @@ class IsolatedComponent:
 
 
 class TwinComponentCatalog:
-    """Discovers every unique component class reachable from ``energy_systems/*.energy_system.yaml``."""
+    """Discovers every unique component class of the recorded energy systems and of :attr:`TEST_SYSTEMS`."""
 
     #: Directory holding all recorded energy systems (flat and composed).
     ENERGY_SYSTEMS_DIR: ClassVar[Path] = Path(__file__).resolve().parents[1] / "energy_systems"
+    #: The tests' own systems whose components no recorded energy system names: the idealized heater and its controller.
+    TEST_SYSTEMS: ClassVar[Tuple[Path, ...]] = (
+        Path(__file__).resolve().parent / "energy_systems" / "idealized_electric_heater.energy_system.yaml",
+    )
     #: Simulation start date covering winter heating, PV daylight and synthetic car driving at 10:00.
     START_DATE: ClassVar[datetime.datetime] = datetime.datetime(2021, 1, 1)
     #: Cars present in the twins that use computed LPG households with car driving.
@@ -291,10 +306,15 @@ class TwinComponentCatalog:
     )
 
     @classmethod
-    def discover(cls) -> Tuple[TwinComponentSpec, ...]:
-        """Return one :class:`TwinComponentSpec` per unique component class in ``energy_systems/*.energy_system.yaml``.
+    def paths(cls) -> Dict[str, Path]:
+        """Return the energy systems the components are taken from, by file name."""
+        return {path.name: path for path in (*sorted(cls.ENERGY_SYSTEMS_DIR.glob("*.energy_system.yaml")), *cls.TEST_SYSTEMS)}
 
-        Uses a greedy set cover over the recorded twins so the smallest number of twins supplies real configurations
+    @classmethod
+    def discover(cls) -> Tuple[TwinComponentSpec, ...]:
+        """Return one :class:`TwinComponentSpec` per unique component class of the systems in :meth:`paths`.
+
+        Uses a greedy set cover over the systems so the smallest number of twins supplies real configurations
         for every reachable component class.
 
         Returns:
@@ -302,7 +322,7 @@ class TwinComponentCatalog:
         """
         file_classes: Dict[str, Dict[Type[cp.Component], str]] = {}
         all_classes: Set[Type[cp.Component]] = set()
-        for path in sorted(cls.ENERGY_SYSTEMS_DIR.glob("*.energy_system.yaml")):
+        for path in cls.paths().values():
             model = EnergySystemReader.read(path)
             expanded_imports, imports = expand_imports(model)
             expanded, _ = expand_groups(expanded_imports)
@@ -393,7 +413,7 @@ class TwinRigFactory:
         if cache_key in self._built:
             return self._built[cache_key]
 
-        source = TwinComponentCatalog.ENERGY_SYSTEMS_DIR / twin_filename
+        source = TwinComponentCatalog.paths()[twin_filename]
         target = self.work_dir / f"{seconds_per_timestep}_{twin_filename}"
         text = source.read_text(encoding="utf-8")
         has_car_driving = "CarDriving" in text

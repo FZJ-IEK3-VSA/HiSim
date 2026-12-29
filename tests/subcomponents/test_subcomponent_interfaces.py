@@ -1,23 +1,19 @@
-"""Interface compliance tests for the tagged subcomponents (bead hisim-repo-cleanup-o6a.33).
+"""The subcomponents of the boiler, the heat pump's rating, the solar collector and the emitters refuse bad settings.
 
-Verifies ``system_docs/component_design_principles.md`` section C (Interface) across the boiler burner
-subcomponents (:class:`CombustionEfficiencyCurve`, :class:`BurnerModulation`, :class:`BurnerTimes`), the
-heat-pump seasonal COP subcomponents (:class:`StandardizedSeasonalCop`, :class:`ScopCalibration`), the solar
-collector curve (:class:`FlatPlateCollectorCurve`), and the shared emitter design (:class:`EmitterDesign`):
-keyword-only plain-value arguments with units, ``__post_init__`` validation, immutable frozen dataclasses,
-and classmethod factories.
+A subcomponent checks its settings when it is built, so a wrong one fails with the component and not in the first step,
+and it takes every value by name, so two numbers of the same kind cannot be swapped unnoticed. The checks of
+:class:`ScopCalibration` are tested in ``tests/test_heat_pump_scop_calibration.py`` and those of :class:`EmitterDesign`
+in ``tests/subcomponents/test_emitter_design.py``, beside what the two calculate.
 """
 
-import dataclasses
-import inspect
 import math
-from types import MappingProxyType
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Tuple
 
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.generic_boiler.burner import BurnerModulation, BurnerTimes, CombustionEfficiencyCurve
+from hisim.components.generic_boiler.burner import BurnerModulation, BurnerState, BurnerTimes, CombustionEfficiencyCurve
+from hisim.components.more_advanced_heat_pump.carnot_cop import HeatSourceType
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop
 from hisim.components.solar_collector_node import FlatPlateCollectorCurve
 from hisim.subcomponents.emitters import EmitterDesign
@@ -25,287 +21,236 @@ from hisim.subcomponents.emitters import EmitterDesign
 pytestmark = pytest.mark.base
 
 
-def _non_self_parameters(func: Callable[..., Any]) -> Dict[str, inspect.Parameter]:
-    """Return every parameter of a method except ``self`` or ``cls``."""
-    return {
-        name: param
-        for name, param in inspect.signature(func).parameters.items()
-        if name not in ("self", "cls")
-    }
+class Examples:
+    """One valid instance of each subcomponent the tests ask."""
+
+    @staticmethod
+    def curve() -> CombustionEfficiencyCurve:
+        """Return the curve of a current condensing gas boiler."""
+        return CombustionEfficiencyCurve(
+            efficiency_at_full_load=0.877, efficiency_at_part_load=0.978, condensing_gain_per_kelvin=0.0030
+        )
+
+    @classmethod
+    def burner(cls) -> BurnerModulation:
+        """Return a 2-20 kW burner on that curve."""
+        return BurnerModulation(minimal_power_in_watt=2000.0, maximal_power_in_watt=20000.0, efficiency_curve=cls.curve())
+
+    @staticmethod
+    def pellet_times() -> BurnerTimes:
+        """Return a pellet burner's times: 1800 s of minimum firing time and 900 s of minimum pause."""
+        return BurnerTimes.of_fuel(energy_carrier=lt.LoadTypes.PELLETS)
+
+    @staticmethod
+    def emitter() -> EmitterDesign:
+        """Return floor heating at 35/28 °C."""
+        return EmitterDesign(
+            maximal_supply_temperature_in_celsius=35.0, maximal_return_temperature_in_celsius=28.0, exponent=1.1
+        )
 
 
-class TestCombustionEfficiencyCurveInterface:
-    """``CombustionEfficiencyCurve`` validates its fields on build and requires keyword-only arguments."""
+class TestCombustionEfficiencyCurve:
+    """The curve is possible everywhere, not only at its two test points."""
 
     @pytest.mark.parametrize(
-        ("full_load", "part_load", "gain"),
+        ("full_load", "part_load", "gain", "message"),
         [
-            (0.0, 0.9, 0.0),
-            (-0.5, 0.9, 0.0),
-            (math.nan, 0.9, 0.0),
-            (math.inf, 0.9, 0.0),
-            (0.9, 0.0, 0.0),
-            (0.9, -0.1, 0.0),
-            (0.9, math.nan, 0.0),
-            (0.9, 0.95, -0.001),
-            (0.9, 0.95, math.nan),
-            (0.9, 0.95, math.inf),
+            (0.0, 0.9, 0.0, "must stay above 0"),
+            (-0.5, 0.9, 0.0, "must stay above 0"),
+            (math.nan, 0.9, 0.0, "must stay above 0"),
+            (math.inf, 0.9, 0.0, "must stay above 0"),
+            (0.9, 0.0, 0.0, "must stay above 0"),
+            (0.9, math.nan, 0.0, "must stay above 0"),
+            (0.9, 0.95, -0.001, "condensing_gain_per_kelvin must be finite and at least 0"),
+            (0.9, 0.95, math.nan, "condensing_gain_per_kelvin must be finite and at least 0"),
+            (0.9, 0.95, math.inf, "condensing_gain_per_kelvin must be finite and at least 0"),
+            # each value is plausible alone, but the curve gives -1.1 at 30 % load on a 60 °C return
+            (0.9, 0.4, 0.05, r"efficiency is -1\.\d+ at a load ratio of 0.3 on a 60.0 °C return"),
+            # and here 1.5 at full load on a 30 °C return
+            (0.9, 0.95, 0.02, r"efficiency is 1\.\d+ at a load ratio of 1.0 on a 30.0 °C return"),
+            # an efficiency in percent
+            (90.0, 95.0, 0.0, "at most 1.2"),
         ],
     )
-    def test_post_init_refuses_invalid_curve_parameters(self, full_load: float, part_load: float, gain: float) -> None:
-        """Catches unphysical or non-finite curve efficiencies or negative condensing gain passing construction."""
-        with pytest.raises(ValueError):
+    def test_a_curve_with_an_impossible_efficiency_is_refused(
+        self, full_load: float, part_load: float, gain: float, message: str
+    ) -> None:
+        """Catches a curve that burns a negative amount of fuel, or makes more heat than any fuel holds."""
+        with pytest.raises(ValueError, match=message):
             CombustionEfficiencyCurve(
-                efficiency_at_full_load=full_load,
-                efficiency_at_part_load=part_load,
-                condensing_gain_per_kelvin=gain,
+                efficiency_at_full_load=full_load, efficiency_at_part_load=part_load, condensing_gain_per_kelvin=gain
             )
 
-    def test_efficiency_at_and_scaled_are_keyword_only(self) -> None:
-        """Catches positional arguments returning to CombustionEfficiencyCurve.efficiency_at or scaled."""
-        for method in (CombustionEfficiencyCurve.efficiency_at, CombustionEfficiencyCurve.scaled):
-            params = _non_self_parameters(method)
-            assert params and all(param.kind is inspect.Parameter.KEYWORD_ONLY for param in params.values())
+    def test_the_corners_are_the_two_test_points_and_the_two_beside_them(self) -> None:
+        """Catches a corner left out of the check: 0.978 less 30 K of gain is 0.888, 0.877 plus 30 K of it is 0.967."""
+        assert Examples.curve().corner_efficiencies() == pytest.approx(
+            {(0.3, 30.0): 0.978, (0.3, 60.0): 0.888, (1.0, 30.0): 0.967, (1.0, 60.0): 0.877}, rel=1e-12
+        )
 
     @pytest.mark.parametrize("factor", [0.0, -1.0, math.nan, math.inf])
-    def test_scaled_refuses_non_positive_or_non_finite_factor(self, factor: float) -> None:
-        """Catches CombustionEfficiencyCurve.scaled accepting a zero, negative or non-finite scaling factor."""
-        curve = CombustionEfficiencyCurve(efficiency_at_full_load=0.9, efficiency_at_part_load=0.95)
-        with pytest.raises(ValueError, match="above 0"):
-            curve.scaled(factor=factor)
+    def test_a_curve_is_not_scaled_by_an_impossible_factor(self, factor: float) -> None:
+        """Catches an error that blames the scaled curve's efficiency for a wrong factor."""
+        with pytest.raises(ValueError, match="scaled needs a finite factor above 0"):
+            Examples.curve().scaled(factor=factor)
 
 
-class TestBurnerModulationInterface:
-    """``BurnerModulation`` validates its power band on build and requires keyword-only method arguments."""
+class TestBurnerModulation:
+    """The burner's power band is ``0 <= minimal <= maximal`` with a maximal power above 0."""
 
     @pytest.mark.parametrize(
-        ("minimal_w", "maximal_w"),
+        ("minimal_power_in_watt", "maximal_power_in_watt", "message"),
         [
-            (-1.0, 10000.0),
-            (math.nan, 10000.0),
-            (math.inf, 10000.0),
-            (0.0, 0.0),
-            (0.0, -5000.0),
-            (0.0, math.nan),
-            (0.0, math.inf),
-            (12000.0, 10000.0),
+            (-1.0, 10000.0, "minimal_power_in_watt must lie from 0 W"),
+            (math.nan, 10000.0, "minimal_power_in_watt must lie from 0 W"),
+            (math.inf, 10000.0, "minimal_power_in_watt must lie from 0 W"),
+            (12000.0, 10000.0, "minimal_power_in_watt must lie from 0 W"),
+            (0.0, 0.0, "finite power above 0 W"),
+            (0.0, -5000.0, "finite power above 0 W"),
+            (0.0, math.nan, "finite power above 0 W"),
+            (0.0, math.inf, "finite power above 0 W"),
         ],
     )
-    def test_post_init_refuses_invalid_power_band(self, minimal_w: float, maximal_w: float) -> None:
-        """Catches a negative minimal power, non-positive maximal power, or inverted power band passing construction."""
-        curve = CombustionEfficiencyCurve(efficiency_at_full_load=0.9, efficiency_at_part_load=0.95)
-        with pytest.raises(ValueError):
+    def test_an_impossible_power_band_is_refused(
+        self, minimal_power_in_watt: float, maximal_power_in_watt: float, message: str
+    ) -> None:
+        """Catches a burner without power, with a negative one, or with a band turned upside down."""
+        with pytest.raises(ValueError, match=message):
             BurnerModulation(
-                minimal_power_in_watt=minimal_w,
-                maximal_power_in_watt=maximal_w,
-                efficiency_curve=curve,
+                minimal_power_in_watt=minimal_power_in_watt,
+                maximal_power_in_watt=maximal_power_in_watt,
+                efficiency_curve=Examples.curve(),
             )
 
     @pytest.mark.parametrize("ratio", [0.0, -1.1, math.nan, math.inf])
-    def test_on_reported_basis_refuses_invalid_basis_ratio(self, ratio: float) -> None:
-        """Catches BurnerModulation.on_reported_basis accepting a non-positive or non-finite basis conversion ratio."""
-        curve = CombustionEfficiencyCurve(efficiency_at_full_load=0.9, efficiency_at_part_load=0.95)
-        with pytest.raises(ValueError, match="above 0"):
+    def test_an_impossible_basis_ratio_is_refused(self, ratio: float) -> None:
+        """Catches an error that blames the power or the curve for a wrong ratio of the two calorific bases."""
+        with pytest.raises(ValueError, match="needs a finite reported_over_curve_basis above 0"):
             BurnerModulation.on_reported_basis(
                 minimal_power_in_watt=2000.0,
                 maximal_power_in_watt=20000.0,
-                curve_on_curve_basis=curve,
+                curve_on_curve_basis=Examples.curve(),
                 reported_over_curve_basis=ratio,
             )
 
-    def test_modulation_methods_are_keyword_only(self) -> None:
-        """Catches positional arguments returning to BurnerModulation methods."""
-        for method in (
-            BurnerModulation.commanded_power_in_watt,
-            BurnerModulation.efficiency_at,
-            BurnerModulation.heat_power_in_watt,
-            BurnerModulation.part_load_power_in_watt,
-            BurnerModulation.run_time_fraction_in_step,
-            BurnerModulation.fuel_power_for_heat_in_watt,
-            BurnerModulation.fired_on_distribution_flow_to_setpoint,
-        ):
-            params = _non_self_parameters(method)
-            assert params and all(param.kind is inspect.Parameter.KEYWORD_ONLY for param in params.values())
 
+class TestBurnerTimes:
+    """The minimum times are finite, and a burner keeps them from plain values."""
 
-class TestBurnerTimesInterface:
-    """``BurnerTimes`` validates its minimum times on build and takes plain keyword-only values with units."""
+    @pytest.mark.parametrize("name", ["minimum_firing_time_in_seconds", "minimum_pause_in_seconds"])
+    @pytest.mark.parametrize("time_in_seconds", [-1.0, math.nan, math.inf, True])
+    def test_an_impossible_minimum_time_is_refused(self, name: str, time_in_seconds: float) -> None:
+        """Catches a burner that would never go out, or never light again, or a switch taken for 1 s."""
+        times = {"minimum_firing_time_in_seconds": 0.0, "minimum_pause_in_seconds": 0.0, name: time_in_seconds}
+        with pytest.raises(ValueError, match=f"{name} must be finite and at least 0 s"):
+            BurnerTimes(**times, pause_holds_back_hot_water=True)
 
-    @pytest.mark.parametrize(
-        ("firing_s", "pause_s"),
-        [(-1.0, 0.0), (math.nan, 0.0), (math.inf, 0.0), (0.0, -1.0), (0.0, math.nan), (0.0, math.inf)],
-    )
-    def test_post_init_refuses_negative_or_non_finite_times(self, firing_s: float, pause_s: float) -> None:
-        """Catches negative or non-finite minimum firing or pause times passing construction."""
-        with pytest.raises(ValueError):
-            BurnerTimes(minimum_firing_time_in_seconds=firing_s, minimum_pause_in_seconds=pause_s)
-
-    def test_step_helpers_and_burner_is_lit_are_keyword_only_with_plain_values(self) -> None:
-        """Catches positional arguments or a BurnerState object returning to BurnerTimes methods."""
-        for method in (
-            BurnerTimes.whole_steps,
-            BurnerTimes.whole_steps_in_seconds,
-            BurnerTimes.times_shorter_than_a_step,
-            BurnerTimes.burner_is_lit,
-        ):
-            params = _non_self_parameters(method)
-            assert params and all(param.kind is inspect.Parameter.KEYWORD_ONLY for param in params.values())
-        assert list(_non_self_parameters(BurnerTimes.burner_is_lit)) == [
-            "asked_to_burn",
-            "was_lit",
-            "time_in_state_in_seconds",
-            "seconds_per_timestep",
-        ]
-
-    def test_burner_is_lit_enforces_minimum_firing_and_pause_from_plain_values(self) -> None:
-        """Catches BurnerTimes.burner_is_lit breaking minimum firing or pause enforcement after taking plain values."""
-        times = BurnerTimes.of_fuel(lt.LoadTypes.PELLETS)
-        # Lit for 900 s (< 1800 s min firing time): stays lit even when asked to stop
-        assert times.burner_is_lit(
-            asked_to_burn=False, was_lit=True, time_in_state_in_seconds=900.0, seconds_per_timestep=900.0
-        )
-        # Lit for 1800 s: stops when asked
-        assert not times.burner_is_lit(
-            asked_to_burn=False, was_lit=True, time_in_state_in_seconds=1800.0, seconds_per_timestep=900.0
-        )
-        # Out for 0 s (< 900 s min pause): stays out even when asked to burn
-        assert not times.burner_is_lit(
-            asked_to_burn=True, was_lit=False, time_in_state_in_seconds=0.0, seconds_per_timestep=900.0
-        )
-        # Out for 900 s: lights when asked
-        assert times.burner_is_lit(
-            asked_to_burn=True, was_lit=False, time_in_state_in_seconds=900.0, seconds_per_timestep=900.0
-        )
-
-
-class TestSeasonalCopAndScopCalibrationInterface:
-    """``StandardizedSeasonalCop`` and ``ScopCalibration`` enforce immutability, validation, and keyword-only units."""
-
-    def test_scop_calibration_is_frozen_dataclass_with_immutable_mapping(self) -> None:
-        """Catches ScopCalibration reverting to a mutable class or exposing a mutable factors dict."""
-        assert dataclasses.is_dataclass(ScopCalibration)
-        calibration = ScopCalibration.from_factors(factors={ScopApplication.W35: 1.05, ScopApplication.W55: 0.95})
-        assert isinstance(calibration.factors, MappingProxyType)
-        with pytest.raises(TypeError):
-            calibration.factors[ScopApplication.W35] = 2.0  # type: ignore[index]  # verifying read-only proxy
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            calibration.factors = MappingProxyType({})  # type: ignore[misc]  # verifying frozen dataclass
-
-    def test_scop_calibration_uncalibrated_factory_returns_unit_factor(self) -> None:
-        """Catches ScopCalibration.uncalibrated returning non-empty factors or a factor different from 1."""
-        calibration = ScopCalibration.uncalibrated()
-        assert isinstance(calibration.factors, MappingProxyType)
-        assert not calibration.factors
-        assert calibration.factor(outlet_temperature_in_celsius=35.0) == 1.0
-
-    @pytest.mark.parametrize("bad_factor", [0.0, -0.5, math.nan, math.inf])
-    def test_scop_calibration_post_init_refuses_invalid_factors(self, bad_factor: float) -> None:
-        """Catches ScopCalibration accepting a non-positive or non-finite calibration factor."""
-        with pytest.raises(ValueError, match="W55"):
-            ScopCalibration.from_factors(factors={ScopApplication.W55: bad_factor})
-
-    def test_scop_calibration_post_init_refuses_non_application_key(self) -> None:
-        """Catches ScopCalibration accepting a string or arbitrary key instead of ScopApplication."""
-        with pytest.raises(ValueError, match="ScopApplication"):
-            ScopCalibration.from_factors(factors={"W55": 1.0})  # type: ignore[dict-item]  # verifying runtime guard
-
-    def test_seasonal_cop_and_calibration_methods_are_keyword_only_with_units(self) -> None:
-        """Catches positional or unit-less arguments returning to StandardizedSeasonalCop or ScopCalibration."""
-        for method in (
-            StandardizedSeasonalCop.flow_temperature_in_celsius,
-            StandardizedSeasonalCop.part_load_ratio,
-            StandardizedSeasonalCop.mean_outlet_temperature_in_celsius,
-            StandardizedSeasonalCop.cycling_cop,
-            StandardizedSeasonalCop.of,
-            ScopCalibration.from_factors,
-            ScopCalibration.of,
-            ScopCalibration.factor,
-            ScopCalibration.apply,
-        ):
-            params = _non_self_parameters(method)
-            assert params and all(param.kind is inspect.Parameter.KEYWORD_ONLY for param in params.values())
-
-
-class TestFlatPlateCollectorCurveInterface:
-    """``FlatPlateCollectorCurve`` validates its optical and heat-loss parameters on keyword-only build."""
+    @pytest.mark.parametrize("seconds_per_timestep", [0.0, -900.0, math.nan, math.inf])
+    def test_an_impossible_step_length_is_refused_when_the_boiler_asks_for_its_warnings(self, seconds_per_timestep: float) -> None:
+        """Catches a NaN step that passes as one without a short minimum time: no warning, and no error either."""
+        with pytest.raises(ValueError, match="step length must be finite and above 0 s"):
+            Examples.pellet_times().times_shorter_than_a_step(seconds_per_timestep=seconds_per_timestep)
 
     @pytest.mark.parametrize(
-        ("eta_0", "a_1", "a_2"),
+        ("asked_to_burn", "was_lit", "time_in_state_in_seconds", "expected"),
         [
-            (0.0, 3.2, 0.015),
-            (-0.1, 3.2, 0.015),
-            (1.01, 3.2, 0.015),
-            (math.nan, 3.2, 0.015),
-            (0.78, 0.0, 0.015),
-            (0.78, -1.0, 0.015),
-            (0.78, math.nan, 0.015),
-            (0.78, math.inf, 0.015),
-            (0.78, 3.2, -0.001),
-            (0.78, 3.2, math.nan),
-            (0.78, 3.2, math.inf),
+            (False, True, 900.0, True),  # lit for less than 1800 s: burns on although asked to stop
+            (False, True, 1800.0, False),  # lit long enough: stops when asked
+            (True, False, 0.0, False),  # out for less than 900 s: stays out although asked to burn
+            (True, False, 900.0, True),  # out long enough: lights when asked
         ],
     )
-    def test_post_init_refuses_invalid_collector_curve_parameters(
-        self, eta_0: float, a_1: float, a_2: float
+    def test_a_burner_keeps_its_minimum_firing_time_and_pause(
+        self, asked_to_burn: bool, was_lit: bool, time_in_state_in_seconds: float, expected: bool
     ) -> None:
-        """Catches unphysical or non-finite optical efficiency or heat-loss coefficients passing construction."""
-        with pytest.raises(ValueError):
-            FlatPlateCollectorCurve(
-                eta_0=eta_0,
-                a_1_in_watt_per_m2_per_kelvin=a_1,
-                a_2_in_watt_per_m2_per_kelvin_squared=a_2,
-            )
-
-    def test_constructor_and_methods_are_keyword_only(self) -> None:
-        """Catches positional construction or positional method calls returning to FlatPlateCollectorCurve."""
-        for callable_obj in (
-            FlatPlateCollectorCurve,
-            FlatPlateCollectorCurve.heat_in_watt_per_m2,
-            FlatPlateCollectorCurve.lift_at_mass_flow_in_kelvin,
-            FlatPlateCollectorCurve.stagnation_temperature_in_celsius,
-        ):
-            params = _non_self_parameters(callable_obj)
-            assert params and all(param.kind is inspect.Parameter.KEYWORD_ONLY for param in params.values())
+        """Catches a held burner that follows its controller, or one held longer than its minimum time."""
+        is_lit = Examples.pellet_times().burner_is_lit(
+            committed=BurnerState(is_lit=was_lit, seconds_in_state=time_in_state_in_seconds),
+            asked_to_burn=asked_to_burn,
+            asked_for_hot_water=False,
+            seconds_per_timestep=900.0,
+        )
+        assert is_lit is expected
 
 
-class TestEmitterDesignInterface:
-    """``EmitterDesign`` validates its fields on build and exposes classmethod factories and keyword-only methods."""
+class TestFlatPlateCollectorCurve:
+    """The collector's optical efficiency lies in (0, 1] and its losses are finite."""
 
     @pytest.mark.parametrize(
-        ("supply_c", "return_c", "exponent"),
+        ("eta_0", "a_1", "a_2", "message"),
         [
-            (math.nan, 28.0, 1.1),
-            (35.0, math.nan, 1.1),
-            (math.inf, 28.0, 1.1),
-            (35.0, 35.0, 1.1),
-            (28.0, 35.0, 1.1),
-            (35.0, 28.0, 0.0),
-            (35.0, 28.0, -1.1),
-            (35.0, 28.0, math.nan),
-            (35.0, 28.0, math.inf),
+            (0.0, 3.2, 0.015, "eta_0 must be above 0 and at most 1"),
+            (-0.1, 3.2, 0.015, "eta_0 must be above 0 and at most 1"),
+            (1.01, 3.2, 0.015, "eta_0 must be above 0 and at most 1"),
+            (math.nan, 3.2, 0.015, "eta_0 must be above 0 and at most 1"),
+            (0.78, 0.0, 0.015, "a_1_in_watt_per_m2_per_kelvin must be finite and above 0"),
+            (0.78, -1.0, 0.015, "a_1_in_watt_per_m2_per_kelvin must be finite and above 0"),
+            (0.78, math.nan, 0.015, "a_1_in_watt_per_m2_per_kelvin must be finite and above 0"),
+            (0.78, math.inf, 0.015, "a_1_in_watt_per_m2_per_kelvin must be finite and above 0"),
+            (0.78, 3.2, -0.001, "a_2_in_watt_per_m2_per_kelvin_squared must be finite and at least 0"),
+            (0.78, 3.2, math.nan, "a_2_in_watt_per_m2_per_kelvin_squared must be finite and at least 0"),
+            (0.78, 3.2, math.inf, "a_2_in_watt_per_m2_per_kelvin_squared must be finite and at least 0"),
         ],
     )
-    def test_post_init_refuses_invalid_design_point(self, supply_c: float, return_c: float, exponent: float) -> None:
-        """Catches non-finite temperatures, return >= supply, or non-positive exponent passing construction."""
-        with pytest.raises(ValueError):
-            EmitterDesign(
-                maximal_supply_temperature_in_celsius=supply_c,
-                maximal_return_temperature_in_celsius=return_c,
-                exponent=exponent,
+    def test_an_impossible_collector_is_refused(self, eta_0: float, a_1: float, a_2: float, message: str) -> None:
+        """Catches a collector that gives more heat than sun, or gains heat from colder air."""
+        with pytest.raises(ValueError, match=message):
+            FlatPlateCollectorCurve(
+                eta_0=eta_0, a_1_in_watt_per_m2_per_kelvin=a_1, a_2_in_watt_per_m2_per_kelvin_squared=a_2
             )
 
-    def test_at_and_for_type_and_class_are_classmethods(self) -> None:
-        """Catches EmitterDesign.at or for_type_and_class reverting to @staticmethod instead of @classmethod."""
-        assert isinstance(EmitterDesign.__dict__["at"], classmethod)
-        assert isinstance(EmitterDesign.__dict__["for_type_and_class"], classmethod)
-        assert getattr(EmitterDesign.at, "__self__", None) is EmitterDesign
-        assert getattr(EmitterDesign.for_type_and_class, "__self__", None) is EmitterDesign
+    def test_the_best_collector_the_range_allows_is_built(self) -> None:
+        """Catches a check that refuses the ends of the range: all 500 W/m² less 3.2 W/(m² K) over 10 K are 468 W/m²."""
+        curve = FlatPlateCollectorCurve(
+            eta_0=1.0, a_1_in_watt_per_m2_per_kelvin=3.2, a_2_in_watt_per_m2_per_kelvin_squared=0.0
+        )
+        assert curve.heat_in_watt_per_m2(
+            inlet_temperature_in_celsius=30.0,
+            inlet_to_mean_temperature_difference_in_kelvin=0.0,
+            ambient_temperature_in_celsius=20.0,
+            irradiance_in_watt_per_m2=500.0,
+        ) == pytest.approx(468.0, rel=1e-12)
 
-    def test_methods_and_at_temperatures_are_keyword_only(self) -> None:
-        """Catches positional temperature arguments returning to EmitterDesign.at or log_mean_excess_in_kelvin."""
-        at_params = _non_self_parameters(EmitterDesign.at)
-        assert at_params["maximal_supply_temperature_in_celsius"].kind is inspect.Parameter.KEYWORD_ONLY
-        assert at_params["maximal_return_temperature_in_celsius"].kind is inspect.Parameter.KEYWORD_ONLY
-        for method in (EmitterDesign.log_mean_excess_in_kelvin, EmitterDesign.rating_for_room_in_watt):
-            params = _non_self_parameters(method)
-            assert params and all(param.kind is inspect.Parameter.KEYWORD_ONLY for param in params.values())
+
+@pytest.mark.parametrize(
+    ("call", "arguments"),
+    [
+        (CombustionEfficiencyCurve, (0.877, 0.978, 0.0030)),
+        (Examples.curve().efficiency_at, (0.5, 40.0)),
+        (Examples.curve().scaled, (0.9,)),
+        (BurnerModulation, (2000.0, 20000.0, Examples.curve())),
+        (Examples.burner().commanded_power_in_watt, (0.5,)),
+        (Examples.burner().efficiency_at, (10000.0, 40.0)),
+        (Examples.burner().heat_power_in_watt, (10000.0, 40.0)),
+        (BurnerTimes, (1800.0, 900.0, True)),
+        (BurnerTimes.of_fuel, (lt.LoadTypes.PELLETS,)),
+        (BurnerTimes.resolved, (lt.LoadTypes.PELLETS,)),
+        (BurnerTimes.whole_steps, (1800.0, 900.0)),
+        (BurnerTimes.whole_steps_in_seconds, (1800.0, 900.0)),
+        (Examples.pellet_times().times_shorter_than_a_step, (900.0,)),
+        (Examples.pellet_times().limits_at_step_length, (900.0,)),
+        (Examples.pellet_times().burner_is_lit, (BurnerState(is_lit=False, seconds_in_state=900.0), True, False, 900.0)),
+        (StandardizedSeasonalCop.flow_temperature_in_celsius, (ScopApplication.W35, 2.0)),
+        (StandardizedSeasonalCop.part_load_ratio, (2.0,)),
+        (StandardizedSeasonalCop.mean_outlet_temperature_in_celsius, (ScopApplication.W35,)),
+        (StandardizedSeasonalCop.cycling_cop, (4.0, 0.5, 0.9)),
+        (ScopCalibration, (1.1, 0.9)),
+        (ScopCalibration.uncalibrated().factor, (35.0,)),
+        (ScopCalibration.uncalibrated().cop_while_the_tank_warms, (HeatSourceType.AIR, 2.0, 40.0, 50.0, 5.0, 60.0)),
+        (FlatPlateCollectorCurve, (0.78, 3.2, 0.015)),
+        (EmitterDesign, (35.0, 28.0, 1.1)),
+        (EmitterDesign.exponent_of, (lt.HeatDistributionSystemType.RADIATOR,)),
+        (EmitterDesign.at, (lt.HeatDistributionSystemType.RADIATOR, 55.0, 45.0)),
+        (EmitterDesign.for_type_and_class, (lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL)),
+        (Examples.emitter().log_mean_excess_in_kelvin, (20.0,)),
+        (Examples.emitter().rating_for_room_in_watt, (7000.0, 20.0, 22.0)),
+    ],
+    ids=lambda value: getattr(value, "__qualname__", ""),
+)
+def test_values_are_taken_by_name_only(call: Callable[..., Any], arguments: Tuple[Any, ...]) -> None:
+    """Catches a call that takes its values by position, where 1800 s of fire and 900 s of pause can be swapped unnoticed.
+
+    Every tuple holds all the values the call needs, in the order they are declared, so the call would succeed if it
+    took them by position.
+    """
+    with pytest.raises(TypeError, match="positional argument"):
+        call(*arguments)

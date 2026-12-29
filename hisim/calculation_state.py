@@ -99,6 +99,18 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("library:hplib.hplib.HeatPump.df", "hplib's parameter table on the heat pump instance", "the bundled CSV, read per instance", StateKind.PURE),
     # -- leaves -----------------------------------------------------------------------------------
     SurveyEntry("hisim.config.sizing:AutoSize._instance", "the singleton AUTO sentinel", "nothing, the sentinel has no state", StateKind.PURE),
+    SurveyEntry(
+        "hisim.component_record:ComponentProbes._base_sizing_facts",
+        "the neutral sizing facts computed from SizingContext annotations",
+        "nothing, derived from static class annotations",
+        StateKind.PURE,
+    ),
+    SurveyEntry(
+        "hisim.component_record:ComponentProbes._many_facts_of",
+        "the sizing fact names a configuration class reads from many providers",
+        "the configuration class",
+        StateKind.PURE,
+    ),
     SurveyEntry("hisim.economics.report_plots:matplotlib.use()", "the headless Agg backend", "the import-time call", StateKind.PURE),
     SurveyEntry("hisim.contracts.energy_ports:EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE", "one shared energy-port value object", "nothing", StateKind.PURE),
     SurveyEntry("hisim.hisim_commit:HiSimCommit._git_at", "the checkout's commit per repository root", "the root path", StateKind.PURE),
@@ -214,7 +226,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry(
         "hisim.components.weather.calculation:_declared_years",
         "the years declared in a weather file",
-        "path, mtime_ns, size, year column and skipped lines",
+        "path, mtime_ns, size and the YearLayout of the data source",
         StateKind.PURE,
     ),
     # -- economics --------------------------------------------------------------------------------

@@ -202,7 +202,7 @@ class _CheckHints:
             "(controller signal or price series inverted?)"
         ),
         CheckIds.CHECK_USEFUL_HEAT_WITHOUT_HOT_WATER: (
-            "no hot-water source the cost engine recognizes, so the system cost per unit of heat "
+            f"no hot-water source the cost engine recognizes, so the {HeatCostNaming.CHECK_LABEL} "
             "divides by the rooms' heat only and reads too high by the hot water's share (hisim-4wlu)"
         ),
     }
@@ -323,11 +323,17 @@ def _reference_result(matrix: EvaluationMatrix) -> LifecycleCostResult:
 def _degenerate_note(matrix: EvaluationMatrix) -> str:
     """Return the note shown when `all_bands_degenerate` holds, explaining why there are no whiskers.
 
-    It names the price basis year and the two remedies (choose a banded year, or add bands to that year's data). Shared
-    by the markdown and HTML headers.
+    It names the price basis year (when recorded) and the remedies (choose a banded year, or add bands to that
+    year's data). Shared by the markdown and HTML headers.
     """
     reference = _reference_result(matrix)
     basis = reference.parameters.price_basis_year
+    if basis is None:
+        return (
+            "All cost inputs resolved to exact values, so every min/best_estimate/max band is degenerate and "
+            "no uncertainty whiskers appear. No price basis year was recorded on this result. Banded data "
+            "ships for 2026 and 2035 — set EconomicParameters.price_basis_year accordingly."
+        )
     return (
         f"All cost inputs resolved to exact values, so every min/best_estimate/max band is degenerate and "
         f"no uncertainty whiskers appear. Price basis year {basis} uses the 1:1-migrated legacy "

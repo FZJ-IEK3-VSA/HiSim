@@ -142,14 +142,14 @@ class TestCoolingUnit:
         parameters = default_assembly_resolver().resolve("cooling/air_conditioner", "test").model.parameters
         unit = CoolingUnit.for_load(0.0, AirConditionerType.SPLIT)
         assert parameters["cooling_points"].default == [*unit.cooling_points]
-        assert (parameters["minimum_power_share"].default, unit.minimum_power_share) == ("AUTO", 0.36)
+        assert (parameters["minimum_power_share"].default, unit.minimum_power_share) == ("AUTO", pytest.approx(0.36))
 
     @pytest.mark.parametrize(
         "kind, size_in_watt, expected_in_watt",
-        [("split", 3500, 913.5), ("multi_split", 5000, 1250), ("vrf", 7100, 1625.9), ("vrf", 20000, 4580), ("split", 500, 180)],
+        [("split", 3500, 913.5), ("split", 4250, 1085.875), ("multi_split", 5000, 1250), ("vrf", 7100, 1625.9), ("vrf", 20000, 4580), ("split", 500, 180)],
     )
     def test_the_smallest_power_is_the_usual_one_of_the_size(self, kind: str, size_in_watt: float, expected_in_watt: float) -> None:
-        """Every kind counts as one outdoor unit; above 7.1 kW the share stays 0.229, below 2.5 kW 0.36."""
+        """Every kind counts as one outdoor unit; between two sizes the share lies between theirs, above 7.1 kW the share stays 0.229, below 2.5 kW 0.36."""
         unit = CoolingUnit.stated({"type_of_system": kind, "cooling_rating_points": [Units.point(35, 3.0, size_in_watt)]})
         assert unit.minimum_power_share * size_in_watt == pytest.approx(expected_in_watt)
 
@@ -428,16 +428,23 @@ class TestTheTranslatedHouse:
         system = translate(Units.planned(plan, Units.house(old_unit)))
 
         parameters = system.model.imports["cooling"].parameters
-        assert (parameters["cooling_points"], parameters["minimum_power_share"]) == ([Units.point(35.0, 4.099, 2000.0)], 0.36)
+        assert (parameters["cooling_points"], parameters["minimum_power_share"]) == ([Units.point(35.0, 4.099, 2000.0)], pytest.approx(0.36))
         status, note = Units.option_line(system, "cooling_rating_points")
         assert status is ReportStatus.DEFAULTED and "heating points do not say how much a unit cools" in str(note)
         assert not system.report.to_json()["energy_effect_not_simulated"]
         assert Units.purchases(system)["air_conditioners"].size == 2.0
 
     def test_the_type_of_a_planned_unit_counts(self) -> None:
-        """A multi-split unit in place of a split unit is reported as approximated, because it is simulated as one unit."""
+        """A multi-split unit in place of a split unit is reported as approximated, because it is simulated as one unit.
+
+        The note also says where its smallest power comes from.
+        """
         system = translate(Units.planned({"type_of_system": "multi_split"}, Units.house({"type_of_system": "split"})))
-        assert Units.option_line(system, "type_of_system") == (ReportStatus.APPROXIMATED, AirConditioning.SEVERAL_ROOMS_NOTE)
+        assert Units.option_line(system, "type_of_system") == (
+            ReportStatus.APPROXIMATED,
+            "simulated as one unit that cools the whole house; the price is that of the stated type. The request states no smallest power, so it "
+            "is the one of a single outdoor unit of the whole size, typical of 32 split units of 8 makers, none of them a multi-split or VRF system",
+        )
 
     def test_the_assumed_size_is_reported(self) -> None:
         """A plan without points for a house without a unit gets the size the house needs, and the report states it."""

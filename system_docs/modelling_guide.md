@@ -45,8 +45,8 @@ controller (#941).
   move while the step iterates, so the coupling itself needs no iteration between store and generator; the fractions
   of a store's circuit ends read each other's fractions of the pass before and settle together within a few passes.
   The layered buffer, `StratifiedHotWaterStorage` (`roadmap/stratified_buffer_spec.md`), has one mode at every step
-  length: it moves its water in sub-steps of at most 60 s, returns to each circuit the mean over them of the layer the
-  circuit leaves from, and publishes the mean of all layers to the controllers. Both buffers refuse whole steps above
+  length: it moves its water in sub-steps of at most 60 s, returns to each circuit the mean over them of the temperature
+  at the height the circuit leaves from, and publishes the mean of all layers to the controllers. Both buffers refuse whole steps above
   600 s: a run with longer steps and a part-load threshold at or above its step is refused when the buffer is built.
   Today the hot-water cylinder of stage C (#909) still returns the step
   mean of its temperature to its generators (`StepMeanWaterTemperatureToHeatGeneratorInCelsius`), while the
@@ -66,7 +66,7 @@ controller (#941).
   wiring and refuses one that does not close or has no or two pump owners (`hisim/fluid_loops.py`). The check
   derives the circuit's heat once for its members and books it by the supplier's sign. The check in `hisim/postprocessing/energy_balance/check.py` runs in every simulation and fails
   the run when a balance does not close: the run's residual above `max(1e-6 kWh, 0.1 %)` of the component's
-  throughput, a step's above the same share of the step's throughput, a transfer booked by only one of two declared components,
+  throughput, a step's above `max(1e-6 kWh, 0.1 %)` of the step's throughput, a transfer booked by only one of two declared components,
   or a port that is not finite (owner decision 6 of epic hisim-energy-sankeys-9uoo). A new or changed energy-moving component
   declares its ports and gets a test that runs it and reads the balance report, as
   `tests/test_energy_balance_generators.py` does for the generators. Today the generators, the electricity devices,
@@ -85,7 +85,8 @@ controller (#941).
   (`0.992` kg/l in the occupancy connector's KPI) is a duplicate to remove (`coding_style.md` §1, DRY). A fuel's
   lower heating value is `PhysicsConfig`'s: an energy port on a fuel's mass flow in kg/s is converted by it
   (`hisim/contracts/energy_ports.py`, "Ports on mass-flow channels"), so a component hands its fuel over as kg/s and publishes
-  no copy of the flow in W.
+  no copy of the flow in W. A car's diesel is handed to no other component and is known in litres: the car books it on an
+  output in W, with diesel's heating value per litre, `PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER`.
 
 ## 2. Sign conventions
 
@@ -162,8 +163,9 @@ The rule, generalised from RenoVisor's "fail loudly, except for what is written 
 - **A known simplification is written down, then accepted.** A model limit the code accepts on purpose -- a
   configured minimum run time shorter than one step, a feature not modelled -- is stated in the component's
   docstring and logged once with `log.warning` when it takes effect; a missing feature also has a bead.
-  Example: the boiler warns that a minimum time of its burner shorter than one step has no effect at that resolution
-  (`GenericBoiler`, `hisim/components/generic_boiler/boiler.py`). RenoVisor's version of the rule is
+  Example: the boiler warns that a minimum time of its burner shorter than one step does not hold the burner from step
+  to step, though above the part-load threshold it still sets the estimated number of starts of a step
+  (`BurnerTimes`, `hisim/components/generic_boiler/burner.py`). RenoVisor's version of the rule is
   `hisim/renovisor/not_implemented_yet.yaml`, kept honest by `tests/renovisor/test_capabilities.py`.
 - **No silent clamp of an input or a result to make the numbers plausible**: a temperature forced into a range, a
   negative power set to 0, a fallback value when a lookup fails. A value outside its plausible range means that the

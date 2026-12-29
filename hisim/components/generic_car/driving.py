@@ -70,15 +70,6 @@ class CarDrivingSeries:
         driven_distance_in_meter.setflags(write=False)
         return cls(location_code=location_code, driven_distance_in_meter=driven_distance_in_meter)
 
-    def to_frame(self) -> pd.DataFrame:
-        """Return the location and distance series as the producer's frame, to write into a CSV cache entry."""
-        return pd.DataFrame(
-            {
-                CarProfileInputs.LOCATION_COLUMN: self.location_code,
-                CarProfileInputs.DISTANCE_COLUMN: self.driven_distance_in_meter,
-            }
-        )
-
 
 class CarDrivingStep:
     """The functions of the step ``CAR_DRIVING_SERIES``, which :class:`CarDrivingConfig` declares."""
@@ -215,10 +206,13 @@ class CarDrivingStep:
         """Write one car driving series to ``path`` as CSV for the shared disk cache.
 
         Args:
-            path: the temporary file path provided by the shared disk cache.
+            path: the temporary file the disk cache then moves into place.
             series: the computed series.
         """
-        series.to_frame().to_csv(path, index=False)
+        frame = pd.DataFrame(
+            {CarProfileInputs.LOCATION_COLUMN: series.location_code, CarProfileInputs.DISTANCE_COLUMN: series.driven_distance_in_meter}, copy=False
+        )
+        frame.to_csv(path, index=False)
 
 
 @dataclass_json

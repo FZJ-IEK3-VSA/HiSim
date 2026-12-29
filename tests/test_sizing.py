@@ -36,6 +36,7 @@ from hisim.config import (
     SizingLawFormatter,
     Sum,
     law,
+    require_positive_power_or_unsized,
     sized_field,
     sizing,
 )
@@ -408,24 +409,37 @@ def test_the_batch_one_facts_are_in_the_shared_vocabulary():
 
 @pytest.mark.base
 def test_building_sizing_context_snapshots_the_derived_building_facts():
-    """BuildingConfig.sizing_context runs the TABULA lookup once and fills the building-scope facts."""
+    """BuildingConfig.sizing_context carries every fact the building contributes, and none that others do."""
     from hisim.components.building import BuildingConfig
+    from hisim.loadtypes import InstallationLocation
 
-    # SizingContext stays fact-agnostic and never imports hisim.components.
-    assert not hasattr(SizingContext, "for_building")
     # The design temperature the lookup runs against is the weather's (D-21). There is no weather
     # here, so the test states it on the building; ``sizing_context`` snapshots the facts the
-    # building itself derives and no longer passes that one on.
+    # building itself derives and does not pass that one on.
     default_building = BuildingConfig.preset_german_single_family_home("Building")
     default_building.heating_reference_temperature_in_celsius = -7.0
     ctx = default_building.sizing_context()
+    contributed = {fact for contribution in BuildingConfig.SIZING_CONTRIBUTIONS for fact in contribution.facts}
+    assert {each.name for each in dataclasses.fields(ctx) if getattr(ctx, each.name) is not None} == contributed
     assert ctx.one("heating_load_in_watt") is not None and ctx.one("heating_load_in_watt") > 0
     assert ctx.heating_reference_temperature_in_celsius is None
     assert ctx.number_of_apartments == 1
     assert ctx.conditioned_floor_area_in_m2 == pytest.approx(121.2)
+    assert ctx.one("roof_area_in_m2") > 0
+    assert isinstance(ctx.technical_room_location, InstallationLocation)
     enriched = ctx.with_facts(water_mass_flow_rate_in_kg_per_second=0.27)
     assert enriched.water_mass_flow_rate_in_kg_per_second == 0.27
     assert ctx.water_mass_flow_rate_in_kg_per_second is None
+
+
+@pytest.mark.base
+def test_building_sizing_context_names_the_design_temperature_it_lacks():
+    """Without a weather a preset's design temperature is AUTO, and the refusal has to say which field to state."""
+    from hisim.components.building import BuildingConfig
+
+    building_config = BuildingConfig.preset_german_single_family_home("Building")
+    with pytest.raises(ConfigSizingError, match="heating_reference_temperature_in_celsius"):
+        building_config.sizing_context()
 
 
 @pytest.mark.base
@@ -744,3 +758,18 @@ def test_resolve_populates_readable_sentence_in_sizing_record() -> None:
     assert entries["power_in_watt"].sentence == "1.1 * building heating load (W)"
     assert entries["floor_value_in_watt"].law == "0.0"
     assert entries["floor_value_in_watt"].sentence == "constant 0"
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("power", [8000.0, 1, AUTO, None, "", 1.1 * Size.HEATING_LOAD_IN_WATT])
+def test_a_stated_power_above_zero_and_an_unsized_one_pass(power: object) -> None:
+    """Catches a refusal of a value the sizing still has to fill in."""
+    require_positive_power_or_unsized(power, "SomeConfig.power_in_watt")
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("power", [0.0, -5.0, float("nan"), float("inf"), True, "8 kW"])
+def test_a_power_that_is_no_number_above_zero_is_refused_by_name(power: object) -> None:
+    """Catches a power of 1 W read from ``True``, and a text or NaN that fails later without the name of the field."""
+    with pytest.raises(ValueError, match="SomeConfig.power_in_watt must be a finite power above 0 W"):
+        require_positive_power_or_unsized(power, "SomeConfig.power_in_watt")

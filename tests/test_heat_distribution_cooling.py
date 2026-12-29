@@ -35,7 +35,7 @@ def test_en442_cooling_delivery_is_size_limited_and_smooth_to_zero() -> None:
     law = EmitterLaw(
         emitter_design_load_in_watt=8500.0,
         emitter_design=EmitterDesign.at(
-            lt.HeatDistributionSystemType.FLOORHEATING,
+            heat_distribution_system_type=lt.HeatDistributionSystemType.FLOORHEATING,
             maximal_supply_temperature_in_celsius=35.0,
             maximal_return_temperature_in_celsius=28.0,
         ),
@@ -110,14 +110,19 @@ def test_cooling_pi_controller_ramps_smoothly_and_is_iteration_safe() -> None:
     assert all(b >= a for a, b in zip(openings[:-1], openings[1:], strict=True))
 
 
-def _run_july_week(tmp_path: Path, *, cooling_enabled: bool) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Run July 1-8 2021 at 60 s on household_heatpump_building_sizer and return (index, q_del, m_hds, state, t_air)."""
+def _run_july_week(
+    tmp_path: Path, *, cooling_enabled: bool
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Run July 1-8 2021 at 60 s on household_heatpump_building_sizer and return (index, q_del, m_hds, state, t_air, pipe_du_wh)."""
     root = Path(__file__).resolve().parents[1]
     rel = "energy_systems/household_heatpump_building_sizer.composed.energy_system.yaml"
     doc = yaml.safe_load((root / rel).read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"))
     if cooling_enabled:
         doc["components"]["HeatDistributionController"].setdefault("config", {})["cooling_enabled"] = True
         doc["components"]["Building"].setdefault("config", {})["enable_opening_windows"] = False
+        doc["components"].pop("WindowController", None)
+        building_inputs = doc["components"]["Building"].get("inputs") or []
+        doc["components"]["Building"]["inputs"] = [item for item in building_inputs if item != "WindowController"]
     work = tmp_path / f"july_cooling_{cooling_enabled}"
     work.mkdir(parents=True, exist_ok=True)
     es_path = work / Path(rel).name
@@ -150,6 +155,7 @@ def _run_july_week(tmp_path: Path, *, cooling_enabled: bool) -> Tuple[np.ndarray
         df[[c for c in df.columns if "HeatDistributionSystem - WaterMassFlowHDS" in c][0]].to_numpy(dtype=float),
         df[[c for c in df.columns if "HeatDistributionController - State" in c][0]].to_numpy(dtype=float),
         df[[c for c in df.columns if "Building - TemperatureIndoorAir [" in c][0]].to_numpy(dtype=float),
+        df[[c for c in df.columns if "HeatDistributionSystem - ThermalEnergyIncreaseInPipeWater" in c][0]].to_numpy(dtype=float),
     )
 
 
@@ -157,15 +163,17 @@ def _run_july_week(tmp_path: Path, *, cooling_enabled: bool) -> Tuple[np.ndarray
 def test_july_week_at_60s_stops_pump_by_default_and_cools_steadily_when_enabled(tmp_path: Path) -> None:
     """Default cooling_enabled=False moves no water and takes no heat from the rooms all July; cooling_enabled=True cools steadily.
 
-    Without cooling the only heat is that of the pipe water, which starts the run at 21 °C, in nights with a colder room.
+    Without cooling the only heat is that of the pipe water, which starts the run at 21 °C, in nights with a colder room:
+    every watt delivered equals minus the pipe water's stored change (about 72.55 Wh over the week).
     """
-    _, q_off, m_off, s_off, _ = _run_july_week(tmp_path, cooling_enabled=False)
+    _, q_off, m_off, s_off, _, du_off = _run_july_week(tmp_path, cooling_enabled=False)
     assert np.all(q_off >= 0.0)
-    assert q_off.sum() / 60.0 < 250.0  # Wh: 0.89 MJ/K of pipe water cooling by 1 K
+    assert np.allclose(q_off / 60.0, -du_off, rtol=0.0, atol=1e-9)
+    assert q_off.sum() / 60.0 == pytest.approx(72.55, abs=0.5)
     assert np.all(m_off == 0.0)
     assert np.all(s_off == 0.0)
 
-    timestamps, q_on, _, s_on, t_air_on = _run_july_week(tmp_path, cooling_enabled=True)
+    timestamps, q_on, _, s_on, t_air_on, _ = _run_july_week(tmp_path, cooling_enabled=True)
     cooling_state = s_on == -1
     state_flips_per_day = float(np.sum(cooling_state[1:] != cooling_state[:-1])) / 7.0
     assert state_flips_per_day <= 10.0

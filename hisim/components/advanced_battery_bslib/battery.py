@@ -13,6 +13,7 @@ from hisim.components.advanced_battery_bslib.parameters import BslibChargingPara
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Min, Self, Sizable, Size, SizingLaw, Sum, concrete, preset, sized_field
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, StatisticTag
+from hisim.contracts.kpi_names import BatteryKpiNames
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, StatisticRole, Units
 from hisim.simulationparameters import SimulationParameters
@@ -196,18 +197,6 @@ class Battery(PhysicsComponent):
     #: the start as a loss: it subtracts the change of the stored energy from the charged minus the discharged energy.
     INITIAL_STATE_OF_CHARGE: ClassVar[float] = 0.5
 
-    #: The name of the KPI of the AC energy the battery charged with, without its standby draw, in kWh.
-    CHARGING_ENERGY_KPI: ClassVar[str] = "Battery charging energy"
-
-    #: The name of the KPI of the AC energy the battery discharged over the run, in kWh.
-    DISCHARGING_ENERGY_KPI: ClassVar[str] = "Battery discharging energy"
-
-    #: The name of the KPI of the energy the battery lost between charging, discharging and storage change, in kWh.
-    LOSSES_KPI: ClassVar[str] = "Battery losses"
-
-    #: The name of the KPI of the energy the battery drew while it idled, in kWh.
-    STANDBY_ENERGY_KPI: ClassVar[str] = "Battery standby energy"
-
     # Inputs
     LoadingPowerInput = "LoadingPowerInput"  # W
 
@@ -376,8 +365,8 @@ class Battery(PhysicsComponent):
             unit=Units.WATT,
             output_description=(
                 "The largest AC power the battery can take in this step, from its state at the step's start, in W; "
-                "zero or positive. Zero while it is full, while it waits to fall below its recharge threshold, and "
-                "while what it could take is not above its minimum charging power."
+                "zero or positive. Zero while it is full and while what it could take is not above its minimum "
+                "charging power."
             ),
         )
         self.minimum_charging_power_channel: ComponentOutput = self.add_output(
@@ -483,11 +472,8 @@ class Battery(PhysicsComponent):
         self.previous_state = self.state.clone()
 
     def i_restore_state(self) -> None:
-        """Restores the state, including bslib's internal recharge-hysteresis flag."""
+        """Restores the state."""
         self.state = self.previous_state.clone()
-        BslibChargingParameters.set_recharging_is_blocked(
-            self.ac_coupled_battery_object, self.state.recharging_is_blocked
-        )
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Doublechecks."""
@@ -508,7 +494,6 @@ class Battery(PhysicsComponent):
             self.maximum_charging_power_in_watt(
                 self.charging_parameters,
                 state_of_charge=self.state.state_of_charge,
-                recharging_is_blocked=self.state.recharging_is_blocked,
                 seconds_per_timestep=time_increment_in_seconds,
             ),
         )
@@ -523,11 +508,6 @@ class Battery(PhysicsComponent):
             - self.largest_discharging_power_in_watt(
                 self.discharging_parameters, state_of_charge=state_of_charge, seconds_per_timestep=time_increment_in_seconds
             ),
-        )
-
-        # Sync bslib's internal recharge-hysteresis flag from BatteryState so simulate depends only on (state, inputs).
-        BslibChargingParameters.set_recharging_is_blocked(
-            self.ac_coupled_battery_object, self.state.recharging_is_blocked
         )
 
         # Simulate on timestep.
@@ -598,10 +578,7 @@ class Battery(PhysicsComponent):
         stsv.set_output_value(self.discharging_power_channel, min(ac_battery_power_used_for_charging_or_discharging_in_watt, 0.0))
 
         # write values to state
-        self.state = BatteryState(
-            state_of_charge=state_of_charge,
-            recharging_is_blocked=BslibChargingParameters.recharging_is_blocked(self.ac_coupled_battery_object),
-        )
+        self.state = BatteryState(state_of_charge=state_of_charge)
 
     @classmethod
     def losses_in_watt(
@@ -722,14 +699,14 @@ class Battery(PhysicsComponent):
 
     @staticmethod
     def maximum_charging_power_in_watt(
-        parameters: BslibChargingParameters, *, state_of_charge: float, recharging_is_blocked: bool, seconds_per_timestep: int
+        parameters: BslibChargingParameters, *, state_of_charge: float, seconds_per_timestep: int
     ) -> float:
         """Return the largest AC power a bslib battery takes in one step, from its state at the step's start, in W.
 
-        The battery charges only while its state of charge lies below 1, or below the recharge threshold while the
-        recharge hysteresis blocks it. It then takes at most its rated charging power and at most the power that
-        fills its remaining capacity within the step. For example, 11,100 Wh at a state of charge of 0.999 leave
-        11.1 Wh, which fill within a 60 s step at 666 W; at 0.5 the rated 11,100 W bound it.
+        The battery charges only while its state of charge lies below 1. It then takes at most its rated charging
+        power and at most the power that fills its remaining capacity within the step. For example, 11,100 Wh at a
+        state of charge of 0.999 leave 11.1 Wh, which fill within a 60 s step at 666 W; at 0.5 the rated 11,100 W
+        bound it.
 
         bslib charges nothing with a power at or below its minimum charging power
         (:attr:`BslibChargingParameters.minimum_charging_power_in_watt`). So when the bound is not above that minimum,
@@ -739,9 +716,8 @@ class Battery(PhysicsComponent):
         minimum is also not taken when the bound is larger.
 
         Args:
-            parameters: The battery's capacity, rated and minimum charging powers and recharge threshold.
+            parameters: The battery's capacity and its rated and minimum charging powers.
             state_of_charge: The state of charge at the step's start, dimensionless between 0 and 1.
-            recharging_is_blocked: Whether the recharge hysteresis blocks charging at the step's start.
             seconds_per_timestep: The step length, in s.
 
         Returns:
@@ -752,8 +728,7 @@ class Battery(PhysicsComponent):
         """
         if seconds_per_timestep <= 0:
             raise ValueError(f"The step length must be positive, got {seconds_per_timestep} s.")
-        charging_limit_state_of_charge = parameters.recharge_threshold_state_of_charge if recharging_is_blocked else 1.0
-        if state_of_charge >= charging_limit_state_of_charge:
+        if state_of_charge >= 1.0:
             return 0.0
         remaining_capacity_in_watt_hour = parameters.capacity_in_watt_hour * (1.0 - state_of_charge)
         filling_power_in_watt = remaining_capacity_in_watt_hour * Battery.SECONDS_PER_HOUR / seconds_per_timestep
@@ -831,46 +806,7 @@ class Battery(PhysicsComponent):
             kpi_tag=KpiTagEnumClass.BATTERY,
         )
 
-    def _required_output_series(
-        self,
-        all_outputs: List,
-        postprocessing_results: pd.DataFrame,
-        *,
-        field_name: str,
-        unit: Units,
-    ) -> pd.Series:
-        """Return the summed result series for one required output of this battery, refusing if absent.
-
-        Args:
-            all_outputs: Every output of the run, in column order.
-            postprocessing_results: The per-step values of every output of the run, each in its declared unit.
-            field_name: The output's field name on this battery.
-            unit: The expected unit of that output.
-
-        Returns:
-            The per-step values of that output in ``unit``.
-
-        Raises:
-            ValueError: If ``all_outputs`` holds no matching output in ``unit`` for this battery.
-        """
-        indices = [
-            index
-            for index, output in enumerate(all_outputs)
-            if output.component_name == self.component_name
-            and output.field_name == field_name
-            and output.unit == unit
-        ]
-        if not indices:
-            raise ValueError(
-                f"The outputs passed to get_component_kpi_entries of battery {self.component_name} hold no "
-                f"{field_name} output in {unit.value}."
-            )
-        series: pd.Series = postprocessing_results.iloc[:, indices[0]].copy()
-        for index in indices[1:]:
-            series = series + postprocessing_results.iloc[:, index]
-        return series
-
-    def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame,) -> List[KpiEntry]:
+    def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame) -> List[KpiEntry]:
         """Return this battery's charging energy, discharging energy, losses and standby energy over the run, in kWh.
 
         Charging energy excludes the idle standby draw and losses subtract the stored-energy increase. The building's
@@ -889,21 +825,22 @@ class Battery(PhysicsComponent):
 
         Raises:
             ValueError: If ``all_outputs`` lacks ``AcBatteryPowerUsed`` in W, ``StandbyPowerInWatt`` in W, or
-                ``StoredEnergyIncreaseInWattHour`` in Wh for this battery.
+                ``StoredEnergyIncreaseInWattHour`` in Wh for this battery, or if the standby is no part of the power the
+                battery takes.
         """
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
-        ac_power_in_watt = self._required_output_series(
-            all_outputs, postprocessing_results, field_name=self.AcBatteryPowerUsed, unit=Units.WATT
+        ac_power_in_watt, standby_power_in_watt, stored_energy_increase_in_watt_hour = (
+            KpiHelperClass.output_series(
+                all_outputs=all_outputs, results=postprocessing_results, component_name=self.component_name, field_name=field_name, unit=unit
+            )
+            for field_name, unit in (
+                (self.AcBatteryPowerUsed, Units.WATT),
+                (self.StandbyPowerInWatt, Units.WATT),
+                (self.StoredEnergyIncreaseInWattHour, Units.WATT_HOUR),
+            )
         )
-        standby_power_in_watt = self._required_output_series(
-            all_outputs, postprocessing_results, field_name=self.StandbyPowerInWatt, unit=Units.WATT
-        )
-        stored_energy_increase_in_watt_hour = self._required_output_series(
-            all_outputs, postprocessing_results, field_name=self.StoredEnergyIncreaseInWattHour, unit=Units.WATT_HOUR
-        )
-
         charging_power_in_watt, discharging_power_in_watt = KpiHelperClass.battery_charging_and_discharging_power_in_watt(
-            ac_power_in_watt.to_frame(), standby_power_in_watt.clip(lower=0.0)
+            ac_power_in_watt.to_frame(), standby_power_in_watt
         )
         charging_energy_in_kwh, discharging_energy_in_kwh, losses_in_kwh = KpiHelperClass.battery_energies_in_kilowatt_hour(
             charging_power_in_watt=charging_power_in_watt,
@@ -916,55 +853,27 @@ class Battery(PhysicsComponent):
             time_resolution_in_seconds=seconds_per_timestep,
         )
         return [
-            KpiEntry(
-                name=self.CHARGING_ENERGY_KPI,
-                unit="kWh",
-                value=charging_energy_in_kwh,
-                tag=KpiTagEnumClass.BATTERY,
-                description=self.component_name,
-            ),
-            KpiEntry(
-                name=self.DISCHARGING_ENERGY_KPI,
-                unit="kWh",
-                value=discharging_energy_in_kwh,
-                tag=KpiTagEnumClass.BATTERY,
-                description=self.component_name,
-            ),
-            KpiEntry(
-                name=self.LOSSES_KPI,
-                unit="kWh",
-                value=losses_in_kwh,
-                tag=KpiTagEnumClass.BATTERY,
-                description=self.component_name,
-            ),
-            KpiEntry(
-                name=self.STANDBY_ENERGY_KPI,
-                unit="kWh",
-                value=round(standby_energy_in_kwh, 1),
-                tag=KpiTagEnumClass.BATTERY,
-                description=self.component_name,
-            ),
+            KpiEntry(name=name, unit="kWh", value=value, tag=KpiTagEnumClass.BATTERY, description=self.component_name)
+            for name, value in (
+                (BatteryKpiNames.CHARGING_ENERGY, charging_energy_in_kwh),
+                (BatteryKpiNames.DISCHARGING_ENERGY, discharging_energy_in_kwh),
+                (BatteryKpiNames.LOSSES, losses_in_kwh),
+                (BatteryKpiNames.STANDBY_ENERGY, round(standby_energy_in_kwh, 1)),
+            )
         ]
 
 
 @dataclass(frozen=True)
 class BatteryState:
-    """The battery's state from one step to the next: its state of charge and its recharge hysteresis.
+    """The battery's state from one step to the next: its state of charge.
 
-    ``i_simulate`` starts from the saved state (synchronizing bslib's internal ``_threshold`` flag from
-    ``recharging_is_blocked``) and writes the state the step ends with; ``i_save_state`` makes the converged pass's
-    state the next step's start, and ``i_restore_state`` restores both this record and bslib's ``_threshold``.
+    ``i_simulate`` starts from the saved state and writes the state the step ends with; ``i_save_state`` makes the
+    converged pass's state the next step's start.
     """
 
     #: State of charge of the battery, dimensionless between 0 and 1. No default: the battery states its start value
     #: once, as :attr:`Battery.INITIAL_STATE_OF_CHARGE`.
     state_of_charge: float
-    #: Mirror of bslib's internal recharge-hysteresis flag (``ACBatMod._threshold``). bslib sets it only when a step
-    #: ends strictly above a state of charge of 1 and clears it once the state of charge reaches or falls below the
-    #: recharge threshold; none of bslib 0.7's AC systems (``SG1``, ``S2``) ever pass 1, so it stays ``False`` for
-    #: them, while saving and restoring it here prevents a future system with a positive stationary charging deviation
-    #: from leaking the flag across passes (see :meth:`BslibChargingParameters.recharging_is_blocked`).
-    recharging_is_blocked: bool = False
 
     def clone(self) -> "BatteryState":
         """Return a copy of the battery state."""

@@ -1,338 +1,300 @@
-"""Tests for the ``$derived`` assembly placeholder (``instance_index`` and ``instance_key``)."""
+"""Tests for the ``$`` placeholders of an assembly: where one may stand, and what ``$derived`` becomes per instance."""
 
 from __future__ import annotations
 
-import textwrap
+import copy
 from pathlib import Path
+from typing import Any, ClassVar, Dict, FrozenSet, Iterator, Optional, Tuple
 
-import jsonschema
 import pytest
-import yaml
 
-from hisim.energy_system.assemblies.model import AssemblyFile, MemberTemplate
+from hisim.config.base import AddressStep
+from hisim.energy_system.assemblies.addresses import member_units
+from hisim.energy_system.assemblies.parameters import select
 from hisim.energy_system.assemblies.reader import AssemblyReader
 from hisim.energy_system.assemblies.resolver import ResolvedAssembly
-from hisim.energy_system.assemblies.schema import AssemblySchemaBuilder
-from hisim.energy_system.errors import EnergySystemFormatError
-from hisim.energy_system.imports_model import DerivedPlaceholder, DerivedReference
-from hisim.energy_system.model import ComponentEntry
+from hisim.energy_system.classes import validate_classes
+from hisim.energy_system.document import RawDocument
+from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
+from hisim.energy_system.imports_model import DerivedPlaceholder, ValuePlaceholder
+from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.rules.assemblies import LibraryChecker
 from hisim.energy_system.source_lines import LineIndex
-from tests.assemblies.helpers import EMPTY_CONTRACT, Library, Mocks, expand_text, read_system, site
+from tests.assemblies.helpers import EMPTY_CONTRACT, Library, Mocks, Real, expand_text, site
 
-#: Minimal assembly template for ``$derived`` reader checks.
-MINIMAL = f"""\
+KeyPath = Tuple[Any, ...]
+
+
+class Files:
+    """One file of each kind that writes every block of its format, for putting a placeholder at each place in turn."""
+
+    ASSEMBLY: ClassVar[str] = f"""\
 schema_version: 6
 kind: assembly
-name: test/derived_minimal
+name: test/places
+description: text
+parameters:
+  points: {{type: records, default: [{{a: 1}}], description: text}}
+  power: {{type: float, unit: WATT, default: 1, values: [1, 2], range: {{min: 0, max: 5}}, description: text}}
+  mode: {{type: enum, values: [x], default: x, description: text}}
+constraints: [{{all_or_none_of: [power, mode]}}]
 components:
-  Device: {{class: {Mocks.CLASSES}.MockWeather, preset: standard}}
-{EMPTY_CONTRACT}"""
+  Boiler:
+    class: {Mocks.CLASSES}.MockBoiler
+    preset: condensing
+    display: text
+    config: {{a: 1, b: {{c: 2}}, d: [3]}}
+    inputs: [Tank, {{$port: weather}}, {{input: x, from: Tank.y}}, {{from: Tank, tags: [t], weight: 1}}]
+    sizing_sources: {{fact: Tank.fact}}
+  Tank: {{class: {Mocks.CLASSES}.MockTank, constructor: {{build: {{a: 1, b: [2]}}}}}}
+variants:
+  kind:
+    selected_by: mode
+    options:
+      first: {{when: [x], components: {{Heater: {{class: {Mocks.CLASSES}.MockHeater, config: {{a: 1}}}}}}}}
+interface:
+  needs: {{weather: {{into: [Boiler], partner: MockWeather, wires: {{x: y}}, active_when: {{mode: [x]}}}}}}
+  provides: {{heat: {{output: Boiler.Heat, controllable: {{target_input: x}}}}}}
+tests:
+  day: "2021-01-01"
+  partners: [Weather]
+  bounds: [{{output: Boiler.Heat, unit: WATT, min: 0}}]
+  monotone: [{{parameter: power, kpi: k, direction: increasing, applies_when: {{mode: [x]}}}}]
+  expect: [{{kpi: k, min: 0}}]
+"""
 
+    ENERGY_SYSTEM: ClassVar[str] = f"""\
+schema_version: 6
+name: places
+setup_kind: demo
+description: text
+components:
+  Weather: {{class: {Mocks.CLASSES}.MockWeather, preset: standard, config: {{a: 1, b: {{c: [2]}}}}, order: 1}}
+  Tank:
+    class: {Mocks.CLASSES}.MockTank
+    constructor: {{build: {{a: 1}}}}
+    inputs: [Weather, {{$port: heat}}]
+    sizing_sources: {{fact: Weather.fact}}
+    ports: {{heat: {{partner: MockBoiler, optional: true}}}}
+    optional-bind: {{heat: boiler}}
+imports:
+  boiler: {{assembly: test/places, parameters: {{power: 1, points: [{{a: 1}}]}}, quote: {{total: 1}}, bind: {{weather: Weather}}}}
+  arrays: {{assembly: pv/array, instances: {{east: {{tilt: 1, installation_year: 2020, quote: {{total: 1}}}}}}}}
+groups:
+  extra: {{enabled: true, components: {{A: {{class: x.A, config: {{a: 1}}, constructor: {{build: {{a: 1}}}}}}}}}}
+variants:
+  choice: {{selected: one, options: {{one: {{components: {{B: {{class: x.B, config: {{a: 1}}}}}}}}}}}}
+"""
 
-# ---------------------------------------------------------------------------- pure unit tests
-
-
-@pytest.mark.assemblies
-def test_derived_placeholder_vocabulary_is_closed_and_exact() -> None:
-    """Catches accidental renaming or additions to the closed ``DerivedPlaceholder`` vocabulary."""
-    assert [member.value for member in DerivedPlaceholder] == ["instance_index", "instance_key"]
-
-
-@pytest.mark.assemblies
-def test_derived_reference_name_of_recognizes_only_exact_single_key_string_mappings() -> None:
-    """Catches ``DerivedReference.name_of`` accepting malformed mappings, non-strings, or ``$param``."""
-    assert DerivedReference.name_of({"$derived": "instance_index"}) == "instance_index"
-    assert DerivedReference.name_of({"$derived": "instance_key"}) == "instance_key"
-    assert DerivedReference.name_of({"$derived": "unknown"}) == "unknown"
-    assert DerivedReference.name_of({"$derived": 1}) is None
-    assert DerivedReference.name_of({"$derived": "instance_index", "extra": 1}) is None
-    assert DerivedReference.name_of({"$param": "instance_index"}) is None
-    assert DerivedReference.name_of("instance_index") is None
-
-
-@pytest.mark.assemblies
-def test_derived_reference_walk_finds_nested_and_malformed_placeholders_in_order() -> None:
-    """Catches ``DerivedReference.walk`` missing nested placeholders, confusing ``$param``, or dropping malformed ones."""
-    tree = {
-        "weight": {"$derived": "instance_index"},
-        "param": {"$param": "power"},
-        "nested": {"label": {"$derived": "instance_key"}, "bad": {"$derived": 42}},
-        "items": [{"$derived": "instance_index"}, ({"$derived": "instance_key"},)],
-    }
-    assert DerivedReference.walk(tree) == (
-        ("instance_index", ("weight",)),
-        ("instance_key", ("nested", "label")),
-        (None, ("nested", "bad")),
-        ("instance_index", ("items", "0")),
-        ("instance_key", ("items", "1", "0")),
+    #: The places of the assembly file at which the expansion replaces a placeholder of either kind.
+    VALUES: ClassVar[FrozenSet[KeyPath]] = frozenset(
+        {
+            ("components", "Boiler", "config", "a"),
+            ("components", "Boiler", "config", "b"),
+            ("components", "Boiler", "config", "b", "c"),
+            ("components", "Boiler", "config", "d"),
+            ("components", "Boiler", "config", "d", 0),
+            ("components", "Tank", "constructor", "build", "a"),
+            ("components", "Tank", "constructor", "build", "b"),
+            ("components", "Tank", "constructor", "build", "b", 0),
+            ("variants", "kind", "options", "first", "components", "Heater", "config", "a"),
+        }
     )
 
+    #: The place that takes a parameter alone.
+    PRESET: ClassVar[KeyPath] = ("components", "Boiler", "preset")
 
-@pytest.mark.assemblies
-def test_derived_reference_values_for_handles_single_named_and_invalid_indices() -> None:
-    """Catches wrong fallback for single-instance ``instance_key`` or acceptance of 0/negative/bool ``instance_index``."""
-    assert DerivedReference.values_for("car", None, 1) == {
-        DerivedPlaceholder.INSTANCE_INDEX: 1,
-        DerivedPlaceholder.INSTANCE_KEY: "car",
-    }
-    assert DerivedReference.values_for("car", "car_b", 2) == {
-        DerivedPlaceholder.INSTANCE_INDEX: 2,
-        DerivedPlaceholder.INSTANCE_KEY: "car_b",
-    }
-    for invalid in (0, -1, True, False):
-        with pytest.raises(ValueError, match="1-based integer"):
-            DerivedReference.values_for("car", None, invalid)
+    @classmethod
+    def places(cls, value: Any, path: KeyPath = ()) -> Iterator[KeyPath]:
+        """Yield the key path of every value of a document except its two header keys, which are read before the rest."""
+        items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+        for key, item in items:
+            if path or key not in ("schema_version", "kind"):
+                yield path + (key,)
+                yield from cls.places(item, path + (key,))
 
+    @classmethod
+    def with_value(cls, document: Dict[str, Any], path: KeyPath, value: Any) -> Dict[str, Any]:
+        """Return a copy of a document with another value at one place."""
+        changed = copy.deepcopy(document)
+        block: Any = changed
+        for key in path[:-1]:
+            block = block[key]
+        block[path[-1]] = value
+        return changed
 
-@pytest.mark.assemblies
-def test_derived_reference_substitute_replaces_nested_structures_without_mutating_input() -> None:
-    """Catches mutation of the input tree, missed list/tuple/dict nesting, or silent fallback on unknown keys."""
-    values = DerivedReference.values_for("ev", "garage", 3)
-    original = {
-        "index": {"$derived": "instance_index"},
-        "nested": {"key": {"$derived": "instance_key"}, "keep": {"$param": "p"}},
-        "list": [{"$derived": "instance_index"}, "plain"],
-        "tuple": ({"$derived": "instance_key"},),
-    }
-    result = DerivedReference.substitute(original, values)
-    assert result == {
-        "index": 3,
-        "nested": {"key": "garage", "keep": {"$param": "p"}},
-        "list": [3, "plain"],
-        "tuple": ("garage",),
-    }
-    assert original["index"] == {"$derived": "instance_index"}
-    with pytest.raises(ValueError, match="unknown \\$derived placeholder 'bogus'"):
-        DerivedReference.substitute({"$derived": "bogus"}, values)
-    with pytest.raises(KeyError):
-        DerivedReference.substitute({"$derived": "instance_index"}, {})
-
-
-# ---------------------------------------------------------------------------- reader & library checks
+    @classmethod
+    def refusal(cls, text: str, path: KeyPath, value: Any) -> Optional[EnergySystemFormatError]:
+        """Return how the reader refuses a file with a value put at one place, or ``None`` when it reads it."""
+        document = cls.with_value(RawDocument.parse_text(text, "file"), path, value)
+        try:
+            (AssemblyReader if text == cls.ASSEMBLY else EnergySystemReader).build(document, "file")
+        except EnergySystemFormatError as error:
+            return error
+        return None
 
 
 @pytest.mark.assemblies
 @pytest.mark.parametrize(
-    "snippet",
+    ("text", "placeholder", "accepted", "error_id"),
     [
-        "preset: standard, config: {source_weight: {$derived: instance_index}, label: {$derived: instance_key}}",
-        "preset: standard, config: {nested: {idx: {$derived: instance_index}, items: [{$derived: instance_key}]}}",
-        "constructor: {build: {index: {$derived: instance_index}, key: {$derived: instance_key}}}",
+        (Files.ASSEMBLY, {"$derived": "instance_index"}, Files.VALUES, EnergySystemErrorId.ASSEMBLY_SHAPE),
+        (Files.ASSEMBLY, {"$param": "power"}, Files.VALUES | {Files.PRESET}, EnergySystemErrorId.ASSEMBLY_SHAPE),
+        (Files.ASSEMBLY, {"$fact": "area"}, frozenset(), EnergySystemErrorId.NOT_IN_V1),
+        (Files.ENERGY_SYSTEM, {"$derived": "instance_index"}, frozenset(), EnergySystemErrorId.ASSEMBLY_SHAPE),
+        (Files.ENERGY_SYSTEM, {"$param": "power"}, frozenset(), EnergySystemErrorId.ASSEMBLY_SHAPE),
+        (Files.ENERGY_SYSTEM, {"$fact": "area"}, frozenset(), EnergySystemErrorId.NOT_IN_V1),
     ],
-    ids=["top-level-config", "nested-config", "constructor-args"],
+    ids=["assembly-derived", "assembly-param", "assembly-fact", "system-derived", "system-param", "system-fact"],
 )
-def test_reader_and_schema_accept_valid_derived_placeholders(snippet: str) -> None:
-    """Catches ``AssemblyReader`` or the assembly JSON schema rejecting valid ``$derived`` placeholders."""
-    text = MINIMAL.replace("preset: standard}", snippet + "}")
-    model, _lines = AssemblyReader.read_text(text, "test/derived_minimal.assembly.yaml")
-    jsonschema.validate(yaml.safe_load(text), AssemblySchemaBuilder().build())
-    assert "Device" in model.components
-
-
-@pytest.mark.assemblies
-@pytest.mark.parametrize(
-    ("written", "expected"),
-    [
-        ("{$derived: unknown_name}", ("EF-70", "'unknown_name' is not a derived placeholder", "instance_index, instance_key")),
-        ("{$derived: instance_idx}", ("EF-70", "Did you mean: instance_index", "instance_index, instance_key")),
-        ("{$derived: '$derived'}", ("EF-70", "'$derived' is not a derived placeholder")),
-        ("{$derived: 123}", ("EF-70", "a derived reference is written {$derived: <name>}, alone.")),
-        ("{$derived: instance_index, extra: 1}", ("EF-70", "a derived reference is written {$derived: <name>}, alone.")),
-    ],
-    ids=["unknown", "typo-hint", "literal-key", "non-string", "extra-key"],
-)
-def test_reader_refuses_unknown_and_malformed_derived_placeholders_with_ef70(
-    written: str, expected: tuple[str, ...]
+def test_a_placeholder_is_read_where_it_is_replaced_and_refused_at_every_other_place(
+    text: str, placeholder: Dict[str, str], accepted: FrozenSet[KeyPath], error_id: EnergySystemErrorId
 ) -> None:
-    """Catches unknown or malformed ``$derived`` placeholders slipping past the reader or failing with the wrong code."""
-    text = MINIMAL.replace("preset: standard}", f"preset: standard, config: {{a: {written}}}}}")
-    with pytest.raises(EnergySystemFormatError) as refusal:
-        AssemblyReader.read_text(text, "test/derived_minimal.assembly.yaml")
-    message = str(refusal.value)
-    for fragment in expected:
-        assert fragment in message, f"{fragment!r} missing from {message!r}"
+    """Catches a place at which a placeholder is neither replaced nor refused and would reach a configuration as it is."""
+    places = list(Files.places(RawDocument.parse_text(text, "file")))
+    assert accepted <= set(places)
+    for path in places:
+        refusal = Files.refusal(text, path, placeholder)
+        outcome = None if refusal is None else (refusal.error_id, refusal.location)
+        expected = None if path in accepted else (error_id, ".".join(["file", *map(str, path)]))
+        assert outcome == expected, path
 
 
 @pytest.mark.assemblies
 @pytest.mark.parametrize(
-    "text",
-    [
-        site(Mocks.WEATHER, imports="pv: {assembly: pv/array, parameters: {tilt_in_degree: {$derived: instance_index}}}"),
-        site(Mocks.WEATHER, imports="pv: {assembly: pv/array, instances: {east: {tilt_in_degree: {$derived: instance_key}}}}"),
-        site(
-            Mocks.WEATHER.replace(
-                "}", ", ports: {extra: {partner: MockOccupancy, optional: {$derived: instance_index}}}}"
-            )
-        ),
-    ],
-    ids=["import-parameters", "instance-parameters", "site-port"],
+    ("placeholder", "expected"),
+    [({"$derived": name.value}, {"instance_index": 2, "instance_key": "AUTO"}[name.value]) for name in DerivedPlaceholder]
+    + [({"$param": "power"}, 1), ({"$param": "mode"}, "x")],
+    ids=str,
 )
-def test_energy_system_file_refuses_derived_placeholders_with_ef70(text: str) -> None:
-    """Catches ``$derived`` being accepted outside assembly member templates in an energy-system file."""
-    with pytest.raises(EnergySystemFormatError, match="EF-70"):
-        read_system(text)
+def test_an_accepted_placeholder_becomes_its_value_at_every_place(placeholder: Dict[str, str], expected: Any) -> None:
+    """Catches a place that is read and not replaced, a derived name without a value, or the key ``AUTO`` taken for "not stated"."""
+    document = RawDocument.parse_text(Files.ASSEMBLY, "file")
+    for path in sorted(Files.VALUES | ({Files.PRESET} if placeholder == {"$param": "mode"} else set()), key=str):
+        model = AssemblyReader.build(Files.with_value(document, path, placeholder), "file")
+        assembly = ResolvedAssembly("test/places", Path("file"), "", model, LineIndex.empty("file"))
+        step = AddressStep("import_key", "AUTO")
+        units, refused = member_units(assembly, select(model, "file", {}, "import"), step, assembly.lines.location(), instance_index=2)
+        assert not refused
+        block: Any = {unit.entry.name: unit.entry for unit in units}[path[path.index("components") + 1]].model_dump()
+        *keys, last = path[path.index("components") + 2:]
+        block = block | {"constructor": {"build": (block["constructor"] or {}).get("arguments")}}
+        for key in keys:
+            block = block[key]
+        assert block[last] == expected, path
 
 
 @pytest.mark.assemblies
-def test_library_checker_accepts_valid_derived_and_refuses_invalid_programmatic_derived() -> None:
-    """Catches ``LibraryChecker`` flagging valid ``$derived`` (e.g. unit checks) or missing invalid programmatic ones."""
-    valid_text = textwrap.dedent(
-        f"""\
-        schema_version: 6
-        kind: assembly
-        name: test/derived_valid
-        components:
-          Device:
-            class: {Mocks.CLASSES}.MockBoiler
-            preset: condensing
-            config:
-              installation_year: {{$derived: instance_index}}
-        tests: {{bounds: [], monotone: []}}
-        """
+@pytest.mark.parametrize(
+    "value",
+    [{"$derived": "instance_idx"}, {"$derived": 1}, {"$derived": "instance_index", "extra": 1}, {"$param": 1}, {"$param": "power", "extra": 1}],
+    ids=["unknown-name", "number", "second-key", "param-number", "param-second-key"],
+)
+def test_an_unknown_or_malformed_placeholder_is_refused_where_it_stands(value: Dict[str, Any]) -> None:
+    """Catches a name outside the list, a name that is no text or a second key being kept as a value."""
+    path = ("components", "Boiler", "config", "a")
+    refusal = Files.refusal(Files.ASSEMBLY, path, value)
+    assert refusal is not None
+    assert (refusal.error_id, refusal.location) == (EnergySystemErrorId.ASSEMBLY_SHAPE, ".".join(("file",) + path))
+
+
+@pytest.mark.assemblies
+def test_every_placeholder_of_a_tree_is_found_with_its_path_and_the_tree_is_replaced_in_a_copy() -> None:
+    """Catches a placeholder missed in a list, a tuple or beside a malformed one, one kind read as the other, or a changed input."""
+    tree = {"a": {"$derived": "index"}, "b": [1, ({"$param": "index"},)], "c": {"d": "index"}}
+    assert list(ValuePlaceholder.walk(tree)) == [
+        ValuePlaceholder("$derived", "index", ("a",)),
+        ValuePlaceholder("$param", "index", ("b", "1", "0")),
+    ]
+    assert list(ValuePlaceholder.parameters(tree)) == [("index", ("b", "1", "0"))]
+    before = copy.deepcopy(tree)
+    values: Dict[str, Dict[str, Any]] = {"$derived": {"index": 2}, "$param": {"index": "p"}}
+    assert ValuePlaceholder.substitute(tree, values) == {"a": 2, "b": [1, ("p",)], "c": {"d": "index"}}
+    assert tree == before
+    malformed = {"e": {"$param": "index"}, "$derived": 1, "$param": "index"}
+    assert list(ValuePlaceholder.walk(malformed)) == [ValuePlaceholder("$derived", None), ValuePlaceholder("$param", "index", ("e",))]
+    for unknown in (malformed, {"$param": "other"}, {"$fact": "index"}):
+        with pytest.raises(ValueError, match="No value is known"):
+            ValuePlaceholder.substitute(unknown, {"$param": {"index": 1, "None": 1}, "$derived": {"index": 1, "None": 1}})
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize(
+    ("member", "refused_place"),
+    [
+        (f"{{class: {Mocks.CLASSES}.MockBoiler, config: {{installation_year: {{$derived: instance_index}}}}}}", None),
+        (f"{{class: {Mocks.CLASSES}.MockOccupancy, config: {{residents: {{$derived: instance_index}}}}}}", "config.residents"),
+        (f"{{class: {Mocks.CLASSES}.MockBoiler, config: {{efficiency: {{$derived: instance_index}}}}}}", "config.efficiency"),
+        (f"{{class: {Mocks.CLASSES}.MockBoiler, config: {{power_in_watt: {{$derived: instance_index}}}}}}", "config.power_in_watt"),
+        (f"{{class: {Mocks.CLASSES}.MockBoiler, config: {{installation_year: {{a: {{$derived: instance_index}}}}}}}}", "config.installation_year.a"),
+        ("{class: hisim.components.csvloader.CSVLoader, constructor: {for_csv_file: {column: {$derived: instance_index}}}}", None),
+        ("{class: hisim.components.csvloader.CSVLoader, constructor: {for_csv_file: {multiplier: {$derived: instance_index}}}}", "constructor.multiplier"),
+    ],
+    ids=["whole-number", "whole-number-with-unit", "share", "power", "inside-a-field", "whole-number-argument", "decimal-argument"],
+)
+def test_the_library_check_lets_the_instance_index_feed_only_a_whole_number_without_a_unit(
+    tmp_path: Path, member: str, refused_place: Optional[str]
+) -> None:
+    """Catches the position of an instance being taken for a power or a share, or refused where a plain whole number stands."""
+    library = Library(tmp_path)
+    library.add("test/unit", f"schema_version: 6\nkind: assembly\nname: test/unit\ncomponents:\n  Member: {member}\n{EMPTY_CONTRACT}")
+    found = LibraryChecker(library.resolver().resolve("test/unit", "test")).check()
+    assert len(found) == (0 if refused_place is None else 1)
+    assert all(EnergySystemErrorId.PARAMETER_UNIT_MISMATCH.value in problem and f"'{refused_place}'" in problem for problem in found)
+
+
+@pytest.mark.assemblies
+def test_each_electric_car_of_an_import_carries_its_position_as_the_weight_of_its_components() -> None:
+    """Catches two cars of one import sharing a weight, a count from 0 or by name, or a first car whose default is written out."""
+    driving = "Driving: {class: hisim.components.generic_car.CarDriving, config: {occupancy_name: Household, household_position: 1, car_name: any}}"
+    imports = (
+        "car: {assembly: mobility/electric_car, instances: {zeta: {}, alpha: {}}, bind: {driving: Driving}}\n"
+        "van: {assembly: mobility/electric_car, bind: {driving: Driving}}\n"
+        "grid: {assembly: supply/electricity_grid}"
     )
-    model, lines = AssemblyReader.read_text(valid_text, "test/derived_valid.assembly.yaml")
-    valid_resolved = ResolvedAssembly("test/derived_valid", Path("test/derived_valid.assembly.yaml"), "0" * 64, model, lines)
-    assert not LibraryChecker(valid_resolved).check()
-
-    bad_entry = ComponentEntry(
-        name="Device",
-        class_path=f"{Mocks.CLASSES}.MockBoiler",
-        preset="condensing",
-        config={"a": {"$derived": "bogus"}, "b": {"$derived": 99}},
-    )
-    bad_model = AssemblyFile(
-        name="test/derived_bad",
-        components={"Device": MemberTemplate(entry=bad_entry, source_path=("components", "Device"))},
-        tests=model.tests,
-    )
-    bad_resolved = ResolvedAssembly(
-        "test/derived_bad",
-        Path("test/derived_bad.assembly.yaml"),
-        "0" * 64,
-        bad_model,
-        LineIndex.empty("test/derived_bad.assembly.yaml"),
-    )
-    problems = " | ".join(LibraryChecker(bad_resolved).check())
-    assert "'bogus', which is not a derived placeholder" in problems
-    assert "malformed $derived placeholder" in problems
+    flat, _record = expand_text(site(Real.OCCUPANCY, driving, imports=imports))
+    written = {
+        import_and_instance: [
+            flat.components[f"{import_and_instance}-{member}"].config.get("source_weight")
+            for member in ("Car", "CarBattery", "L1EVChargeControl")
+        ]
+        for import_and_instance in ("car-zeta", "car-alpha", "van")
+    }
+    assert written == {"car-zeta": [None] * 3, "car-alpha": [2] * 3, "van": [None] * 3}
 
 
-# ---------------------------------------------------------------------------- expansion tests
-
-
-def _derived_ev_library(tmp_path: Path) -> Library:
-    """Temporary library with an assembly using ``$derived`` in top-level, nested, and constructor fields."""
+@pytest.mark.assemblies
+def test_the_instance_key_reaches_a_nested_config_value_and_a_constructor_argument(tmp_path: Path) -> None:
+    """Catches a key not replaced below a field or in an argument, a value written beside it lost, or an import without its own key."""
     library = Library(tmp_path)
     library.add(
-        "test/derived_ev",
-        """\
-        schema_version: 6
-        kind: assembly
-        name: test/derived_ev
-        description: Multi-instance assembly exercising $derived in config, nested structures, and constructors.
-        parameters:
-          label_prefix:
-            {type: string, default: "ev", description: Prefix beside derived values.}
-        components:
-          Battery:
-            class: hisim.components.advanced_ev_battery_bslib.CarBattery
-            preset: standard
-            config:
-              source_weight: {$derived: instance_index}
-              name: {$derived: instance_key}
-              nested:
-                index: {$derived: instance_index}
-                key: {$derived: instance_key}
-                prefix: {$param: label_prefix}
-              tags:
-                - {$derived: instance_index}
-                - {$derived: instance_key}
-                - {$param: label_prefix}
-          Loader:
-            class: hisim.components.csvloader.CSVLoader
-            constructor:
-              for_csv_file:
-                csv_filename: wind.csv
-                column: {$derived: instance_index}
-                loadtype: ELECTRICITY
-                unit: WATT
-                column_name: {$derived: instance_key}
-                sep: ","
-        tests: {bounds: [], monotone: []}
-        """,
+        "test/keys",
+        f"""\
+schema_version: 6
+kind: assembly
+name: test/keys
+components:
+  Charger:
+    class: hisim.components.controller_l1_generic_ev_charge.L1Controller
+    config:
+      charging_station_set: {{Name: {{$derived: instance_key}}, Guid: {{StrVal: 78dae308-24c4-45cc-8bdf-b001d61f45c2}}}}
+      lower_threshold_charging_power_in_watt: 1100.0
+      battery_set_soc: 0.4
+  Profile:
+    class: hisim.components.csvloader.CSVLoader
+    constructor:
+      for_csv_file: {{csv_filename: wind.csv, column: {{$derived: instance_index}}, loadtype: ELECTRICITY, unit: WATT, column_name: {{$derived: instance_key}}}}
+{EMPTY_CONTRACT}""",
     )
-    return library
-
-
-@pytest.mark.assemblies
-def test_single_instance_import_derives_index_one_and_import_key(tmp_path: Path) -> None:
-    """Catches single-instance expansion without ``instances:`` failing to derive index 1 and the import key."""
-    library = _derived_ev_library(tmp_path)
-    flat, _record = expand_text(
-        site(Mocks.WEATHER, imports="car: {assembly: test/derived_ev}"),
-        library.resolver(),
-    )
-    battery_config = flat.components["car-Battery"].config
-    assert battery_config["source_weight"] == 1
-    assert battery_config["name"] == "car"
-    assert battery_config["nested"] == {"index": 1, "key": "car", "prefix": "ev"}
-    assert battery_config["tags"] == [1, "car", "ev"]
-    loader_ctor = flat.components["car-Loader"].constructor
-    assert loader_ctor is not None
-    assert loader_ctor.arguments["column"] == 1
-    assert loader_ctor.arguments["column_name"] == "car"
-
-
-@pytest.mark.assemblies
-def test_multi_instance_import_derives_one_based_declaration_order_and_instance_keys(tmp_path: Path) -> None:
-    """Catches wrong numbering (0-based or sorted instead of declaration order) or wrong ``instance_key`` across instances."""
-    library = _derived_ev_library(tmp_path)
-    imports_text = textwrap.dedent(
-        """\
-        car:
-          assembly: test/derived_ev
-          instances:
-            car_zeta: {label_prefix: "first"}
-            car_alpha: {label_prefix: "second"}
-            car_mid: {}
-        """
-    )
-    flat, _record = expand_text(site(Mocks.WEATHER, imports=imports_text), library.resolver())
-
-    expected = [
-        ("car_zeta", 1, "first"),
-        ("car_alpha", 2, "second"),
-        ("car_mid", 3, "ev"),
-    ]
-    for instance_key, expected_index, expected_prefix in expected:
-        battery_config = flat.components[f"car-{instance_key}-Battery"].config
-        assert battery_config["source_weight"] == expected_index
-        assert battery_config["name"] == instance_key
-        assert battery_config["nested"] == {
-            "index": expected_index,
-            "key": instance_key,
-            "prefix": expected_prefix,
+    imports = "many: {assembly: test/keys, instances: {b: {}, a: {}}}\none: {assembly: test/keys}"
+    flat, _record = expand_text(site(Mocks.WEATHER, imports=imports), library.resolver())
+    validate_classes(flat)
+    for name, index, key in (("many-b", 1, "b"), ("many-a", 2, "a"), ("one", 1, "one")):
+        constructor = flat.components[f"{name}-Profile"].constructor
+        assert constructor is not None
+        assert (constructor.arguments["column"], constructor.arguments["column_name"]) == (index, key)
+        assert flat.components[f"{name}-Charger"].config == {
+            "charging_station_set": {"Name": key, "Guid": {"StrVal": "78dae308-24c4-45cc-8bdf-b001d61f45c2"}},
+            "lower_threshold_charging_power_in_watt": 1100.0,
+            "battery_set_soc": 0.4,
         }
-        assert battery_config["tags"] == [expected_index, instance_key, expected_prefix]
-        loader_ctor = flat.components[f"car-{instance_key}-Loader"].constructor
-        assert loader_ctor is not None
-        assert loader_ctor.arguments["column"] == expected_index
-        assert loader_ctor.arguments["column_name"] == instance_key
-
-
-@pytest.mark.assemblies
-def test_separate_imports_reset_instance_index_independently(tmp_path: Path) -> None:
-    """Catches ``instance_index`` leaking across separate imports instead of counting per import."""
-    library = _derived_ev_library(tmp_path)
-    imports_text = textwrap.dedent(
-        """\
-        car_one: {assembly: test/derived_ev}
-        car_two: {assembly: test/derived_ev}
-        """
-    )
-    flat, _record = expand_text(site(Mocks.WEATHER, imports=imports_text), library.resolver())
-    assert flat.components["car_one-Battery"].config["source_weight"] == 1
-    assert flat.components["car_one-Battery"].config["name"] == "car_one"
-    assert flat.components["car_two-Battery"].config["source_weight"] == 1
-    assert flat.components["car_two-Battery"].config["name"] == "car_two"

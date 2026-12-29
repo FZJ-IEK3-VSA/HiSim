@@ -11,11 +11,9 @@ at all.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from types import MappingProxyType
-from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import ClassVar, Dict, List, Optional, Sequence, Set, Tuple
 
 from hisim import log
-from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiSource
 from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.provenance import StatedProvenance
@@ -23,18 +21,17 @@ from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.economics import heat_flows
 from hisim.economics.actors import AllocationContext, ModernizationLevyOutcome, TenancyFact, get_ruleset
 from hisim.economics.calculators.aggregation import DeliveredHeatRecords, annual_energy_quantities, annual_port_energies
-from hisim.economics.calculators.annualization import annualize_optional
+from hisim.economics.calculators.annualization import annual_energy_sold, annualize_optional
 from hisim.economics.calculators.context_resolution import installation_verdict
-from hisim.economics.calculators.escalation import EscalationRecords, resolve_carrier_escalation_rate, resolve_feed_in_escalation_rate, resolve_investment_escalation_rate
+from hisim.economics.calculators.escalation import resolve_carrier_escalation_rate, resolve_feed_in_escalation_rate, resolve_investment_escalation_rate
 from hisim.economics.calculators.heat_cost import HeatCostBasis
-from hisim.economics.calculators.subsidy_application import DwellingPresolveInput, SubsidyRunContext, presolve_dwelling_subsidies, stage_purchases_of
+from hisim.economics.calculators.subsidy_application import SubsidyRun, stage_purchases_of
 from hisim.economics.calculators.timeline_calculators import TimelineBuildResult, TimelineEvaluationContext, TimelinePipeline
-from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.codec import SchemaVersions
 from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
 from hisim.economics.engine_defaults import EngineDefaults
-from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, QuotedPurchase
+from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, QuotedPurchase, StageStart, SubjectCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective
 from hisim.economics.provenance import ProvenanceLedger, ResolvedSource
@@ -49,22 +46,8 @@ from hisim.economics.results import (
     ResolvedRate,
     TariffAssumption,
 )
-from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext, SubsidyPackageContext
+from hisim.economics.subsidies import EarlierGrants, SubsidyCatalog, SubsidyContext, SubsidyPackageContext
 from hisim.loadtypes import ComponentType
-
-
-@dataclass
-class SubjectCostFacts:
-    """A component's cost facts together with its timeline subject name.
-
-    The subject is the key every cash flow, pivot and export row of this component is filed under: the HiSim component
-    name assigned by `bridge.py`, or a free name for subjects that are not simulation components, such as envelope
-    measures. Keeping the name here leaves `ComponentCostFacts` without an identity, so the same facts can come from a
-    component, a system setup or `economic_inputs.json`.
-    """
-
-    subject: str
-    facts: ComponentCostFacts
 
 
 @dataclass
@@ -85,10 +68,10 @@ def effective_price_basis_year(parameters: EconomicParameters, database: CostDat
     """Return the price basis year used for every database lookup.
 
     The price basis year is the year whose prices the cost database is read at. A stated
-    `EconomicParameters.price_basis_year` wins, then a stated `plan_start_year`, moved up to the first year the
-    country has device prices for if it lies before that; without either it is
-    `EconomicParameters.DEFAULT_PRICE_BASIS_YEAR`. The simulated year plays no part. The bridge, the audit, the
-    re-pricing CLI and the staged evaluator all call this, so they derive the same year from the same file.
+    `EconomicParameters.price_basis_year` wins; otherwise the anchor is a stated `plan_start_year` or
+    `EconomicParameters.DEFAULT_PRICE_BASIS_YEAR`, moved up to the first year the country has device prices for
+    if the anchor lies before that. The simulated year plays no part. The bridge, the audit, the re-pricing CLI
+    and the staged evaluator all call this, so they derive the same year from the same file.
 
     Args:
         parameters: The assumptions; their `price_basis_year` wins when set.
@@ -101,10 +84,9 @@ def effective_price_basis_year(parameters: EconomicParameters, database: CostDat
     """
     if parameters.price_basis_year is not None:
         return parameters.price_basis_year
-    if plan_start_year is None:
-        return EconomicParameters.DEFAULT_PRICE_BASIS_YEAR
+    anchor = plan_start_year if plan_start_year is not None else EconomicParameters.DEFAULT_PRICE_BASIS_YEAR
     earliest = database.earliest_device_year(parameters.country)
-    return plan_start_year if earliest is None else max(plan_start_year, earliest)
+    return anchor if earliest is None else max(anchor, earliest)
 
 
 @dataclass
@@ -141,7 +123,7 @@ class EvaluationInputs:
     tariff_contracts: Dict[EnergyCarrier, TariffContract] = field(default_factory=dict)
     # Tariff ids whose price signal a controller consumed during the run (§4.6 boundary):
     consumed_tariff_ids: List[str] = field(default_factory=list)
-    # For the system cost per unit of heat: a figure the setup declared for a whole year, and the
+    # For the levelized cost of heat: a figure the setup declared for a whole year, and the
     # useful heat the simulation delivered over its own period (the heat the rooms received plus
     # the hot water drawn at the taps, read from the energy balance's ports by `heat_flows`).
     # `annual_heat_demand()` picks one.
@@ -163,16 +145,20 @@ class EvaluationInputs:
     #: Component name -> KPI source of every component the run simulated; tells a subject that is
     #: a HiSim component from one that is not (envelope measure, carrier, synthetic subject).
     #: ``{}`` means no simulated components (inputs built in code), so every subject is a
-    #: non-component. ``None`` means unknown: the ``economic_inputs.json`` states no such
-    #: key, and a reader that needs the sources (``StagedDocument``) refuses it.
+    #: non-component. ``None`` means unknown: the ``economic_inputs.json`` states the key as
+    #: null, and a reader that needs the sources (``StagedDocument``) refuses it.
     component_sources: Optional[Dict[str, KpiSource]] = field(default_factory=dict)
     #: The energy of every declared port of the run, the fluid loops the components tag and every meter's exchange,
-    #: as the run's energy balance computed them. None for inputs built in code without a run. Drives delivered heat, heat-cost attribution, and the annualized
+    #: as the run's energy balance computed them. None for inputs built in code without a run, and for a file that
+    #: states the key as null. Drives delivered heat, heat-cost attribution, and the annualized
     #: port record carried onto `LifecycleCostResult` for the household electricity balance.
     port_energies: Optional[PortEnergies] = None
-    #: Effective year of the weather data the run simulated with: ``SimulationParameters.weather_year`` when set,
-    #: else the weather file's single declared calendar year, else ``None`` (a yearless source such as DWD TRY or EPW,
-    #: or a multi-year file without an explicit selection).
+    #: The calendar year of the weather data the run was simulated with, for example 2019 in a run of the calendar
+    #: year 2026 over a weather file of 2019 (``adapter.effective_weather_year``). None means that the year is not
+    #: known: the run has no weather or weather without one calendar year. Nothing is calculated from it. It only tells
+    #: whether stages can be compared: stages of the same year can, and so can stages that all have an unknown year,
+    #: since nothing says that they differ; a known year beside another or an unknown one is refused. A staged document
+    #: publishes an unknown year as ``null``, never as the simulated calendar year.
     weather_year: Optional[int] = None
 
     def annual_heat_demand(self) -> Optional[float]:
@@ -307,8 +293,8 @@ class EconomicEvaluator:
             cost_database: Device, energy price and default-rate data.
             parameters: The economic assumptions.
             subsidy_catalog: The subsidy schemes, or None for no subsidies.
-            plan_year_zero: The calendar year of the timeline's year 0, at which register assets are aged and whose
-                money the timeline is in (`YearZeroPriceLevel`). Only the staged evaluator sets it; None ages and
+            plan_year_zero: The calendar year of the timeline's year 0, at which register assets are aged that
+                state no age of their own, and whose money the timeline is in (`YearZeroPriceLevel`). Only the staged evaluator sets it; None ages and
                 prices at the price basis year.
             book_anyway_credit: Whether the anyway credit of a replaced asset (the avoided cost of a replacement
                 that was due anyway) is booked as an `ANYWAY_COST_CREDIT` flow. The staged evaluator turns it off
@@ -350,8 +336,8 @@ class EconomicEvaluator:
         """Return the calendar year of the timeline's year 0.
 
         That is the staged plan's year 0 if the evaluator was given one, else the price basis year. Register assets are
-        aged at this year and the timeline is in its money; `year 0 - price basis year` is the shift
-        `YearZeroPriceLevel` applies.
+        aged at this year unless their entry states the age (`ExistingAsset.stated_age_in_years`), and the timeline is in
+        its money; `year 0 - price basis year` is the shift `YearZeroPriceLevel` applies.
         """
         return price_basis_year if self._plan_year_zero is None else self._plan_year_zero
 
@@ -453,14 +439,13 @@ class EconomicEvaluator:
         perspective: Perspective,
         ledger: ProvenanceLedger,
         quoted_purchases: Sequence[QuotedPurchase] = (),
-        booked_price_levels: Mapping[str, float] = MappingProxyType({}),
-        replacement_year: int = 0,
-        already_awarded_schemes: Optional[Mapping[str, str]] = None,
+        stage_start: StageStart = StageStart(),
+        earlier_grants: EarlierGrants = EarlierGrants(),
     ) -> TimelineBuildResult:
         """Build the canonical timeline for one perspective, plus its non-cash outputs.
 
-        Settles what every calculator reads (the price basis year, the shift into year-0 money, the grants a dwelling
-        gets only once) and hands it to `TimelinePipeline`, which holds the calculators, their order and its reasons.
+        Settles what every calculator reads (the price basis year, the calendar year of year 0, what the subsidies are
+        decided on) and hands it to `TimelinePipeline`, which holds the calculators, their order and its reasons.
 
         Args:
             inputs: The variant's extract; never modified.
@@ -471,14 +456,11 @@ class EconomicEvaluator:
             quoted_purchases: Purchases with no cost facts, priced by a stated amount (`facts.QuotedPurchase`): one
                 year-0 INVESTMENT entry each, included in the levy basis and before financing. Empty except for a
                 staged plan.
-            booked_price_levels: Subject -> the price level, relative to year 0, at which the caller books its year-0
-                purchase (a later stage's purchase is booked in the stage's year). Subsidies and the levy basis are
-                valued at that level. Missing or 1.0 means year-0 money. Empty except for a staged plan.
-            replacement_year: Plan year in which this stage's replacements take place, relative to year 0; 0 outside a
-                later stage of a staged plan. Used to age replaced assets (including renewals in between) to the year
-                they actually leave the house.
-            already_awarded_schemes: Id of each once-per-dwelling grant an earlier stage received -> the purchase that
-                received it; those grants are not awarded again. None outside a staged plan.
+            stage_start: The year a staged plan starts this stage in, and the price levels it books the stage's year-0
+                purchases at. Subsidies and the cost a rent increase is computed from are valued at those levels, the
+                replacement it deducts as `resolve_replaced_asset` says. The default is year 0.
+            earlier_grants: The grants earlier stages of a staged plan received or left open; what the dwelling gets only
+                once is not awarded again.
 
         Returns:
             A `TimelineBuildResult`: the timeline in nominal, undiscounted euro bands, plus the subsidy decisions, the
@@ -486,73 +468,54 @@ class EconomicEvaluator:
         """
         params = self.parameters
         price_basis_year = self.price_basis_year()
-        ageing_reference_year = self._year_zero(price_basis_year)
         # The horizon, the rates and the thresholds this run assumes, each recorded once.
         EngineDefaults.record_evaluation_defaults(ledger, params)
-        rates = EscalationRecords(ledger, params, self.database)
-        subsidy_context = self._with_package(inputs, perspective.installation_context)
-        purchases = stage_purchases_of(inputs.cost_facts, perspective.installation_context, inputs.existing_assets)
-        # Year 0 in the money of its own calendar year: every amount below is computed at the
-        # price basis year, the side figures are shifted as they are summed, and the entries are
-        # shifted once, after the energy bills. Zero years shifts nothing.
-        level = YearZeroPriceLevel(
-            years=ageing_reference_year - price_basis_year,
-            parameters=params,
-            database=self.database,
-            price_basis_year=price_basis_year,
-            ledger=ledger,
+        return TimelinePipeline.run(
+            TimelineEvaluationContext(
+                database=self.database,
+                parameters=params,
+                perspective=perspective,
+                price_basis_year=price_basis_year,
+                ageing_reference_year=self._year_zero(price_basis_year),
+                cost_facts=inputs.cost_facts,
+                existing_assets=inputs.existing_assets,
+                billing=inputs.billing,
+                tariff_contracts=inputs.tariff_contracts,
+                simulated_period_fraction=inputs.simulated_period_fraction,
+                quoted_purchases=quoted_purchases,
+                stage_start=stage_start,
+                book_anyway_credit=self.book_anyway_credit,
+                subsidy_run=self._subsidy_run(inputs, perspective, earlier_grants, price_basis_year),
+            ),
+            ledger,
         )
-        context = TimelineEvaluationContext(
-            database=self.database,
-            parameters=params,
-            subsidy_catalog=self.subsidy_catalog,
-            perspective=perspective,
-            ledger=ledger,
-            rates=rates,
-            level=level,
-            price_basis_year=price_basis_year,
-            ageing_reference_year=ageing_reference_year,
-            existing_assets=inputs.existing_assets,
-            billing=inputs.billing,
-            tariff_contracts=inputs.tariff_contracts,
+
+    def _subsidy_run(
+        self, inputs: EvaluationInputs, perspective: Perspective, earlier_grants: EarlierGrants, price_basis_year: int
+    ) -> Optional[SubsidyRun]:
+        """Return what the subsidies of all purchases share, or None without a catalog or where none is booked.
+
+        Args:
+            inputs: The variant's extract; not modified.
+            perspective: Decides whether and which subsidies count.
+            earlier_grants: The grants earlier stages of a plan received or left open.
+            price_basis_year: The year the validity of a scheme is tested against.
+        """
+        if self.subsidy_catalog is None or not perspective.books_subsidies:
+            return None
+        installation_context = perspective.installation_context
+        return SubsidyRun(
+            catalog=self.subsidy_catalog,
+            context=self._with_package(inputs, installation_context),
+            mode=perspective.subsidy_mode,
+            energy_sold_in_kwh_per_year=annual_energy_sold(inputs.billing, inputs.simulated_period_fraction),
             simulated_period_fraction=inputs.simulated_period_fraction,
-            subsidy_context=subsidy_context,
-            stage_purchases=purchases,
-            quoted_purchases=quoted_purchases,
-            booked_price_levels=booked_price_levels,
-            replacement_year=replacement_year,
-            book_anyway_credit=self.book_anyway_credit,
+            parameters=self.parameters,
+            price_basis_year=price_basis_year,
+            stage_purchases=stage_purchases_of(inputs.cost_facts, installation_context, inputs.existing_assets),
+            financing=perspective.financing,
+            earlier_grants=earlier_grants,
         )
-        if context.books_subsidies:
-            # Pre-solve once-per-dwelling schemes across all measures on a scratch ledger so each
-            # subject still books its subsidies in its original ledger and timeline position.
-            dwelling_decisions = presolve_dwelling_subsidies(
-                DwellingPresolveInput(
-                    cost_facts=inputs.cost_facts,
-                    installation_context=context.installation_context,
-                    existing_assets=inputs.existing_assets,
-                    database=self.database,
-                    ageing_reference_year=ageing_reference_year,
-                    booked_price_levels=booked_price_levels,
-                    level=level,
-                    run=SubsidyRunContext(
-                        subsidy_catalog=self.subsidy_catalog,
-                        subsidy_context=subsidy_context,
-                        subsidy_mode=perspective.subsidy_mode,
-                        billing=inputs.billing,
-                        simulated_period_fraction=inputs.simulated_period_fraction,
-                        ledger=ledger,
-                        parameters=params,
-                        price_basis_year=price_basis_year,
-                        financed_share=context.financed_share,
-                        financing=perspective.financing,
-                        stage_purchases=purchases,
-                        already_awarded=already_awarded_schemes,
-                    ),
-                )
-            )
-            context = replace(context, dwelling_decisions=dwelling_decisions)
-        return TimelinePipeline.run(inputs.cost_facts, context)
 
     # ------------------------------------------------------------------ evaluation (§3.7)
 
@@ -596,9 +559,8 @@ class EconomicEvaluator:
         perspective: Perspective,
         ledger: Optional[ProvenanceLedger] = None,
         quoted_purchases: Sequence[QuotedPurchase] = (),
-        booked_price_levels: Mapping[str, float] = MappingProxyType({}),
-        replacement_year: int = 0,
-        already_awarded_schemes: Optional[Mapping[str, str]] = None,
+        stage_start: StageStart = StageStart(),
+        earlier_grants: EarlierGrants = EarlierGrants(),
     ) -> LifecycleCostResult:
         """Evaluate one perspective: build the timeline, allocate payers, discount and aggregate into a result.
 
@@ -613,9 +575,8 @@ class EconomicEvaluator:
             perspective: The installation context, actor scope, subsidy mode, financing and accounting to evaluate.
             ledger: Provenance ledger to record into; a fresh one when None. Stored on the result for `explain()`.
             quoted_purchases: Purchases priced by a stated amount; see `build_timeline`.
-            booked_price_levels: Subject -> the price level its year-0 purchase is booked at; see `build_timeline`.
-            replacement_year: Plan year in which this stage's replacements take place; see `build_timeline`.
-            already_awarded_schemes: The once-per-dwelling grants earlier stages received; see `build_timeline`.
+            stage_start: The year a staged plan starts this stage in and its price levels; see `build_timeline`.
+            earlier_grants: The grants earlier stages received or left open; see `build_timeline`.
 
         Returns:
             The `LifecycleCostResult`; every money field is a LOW/BEST_ESTIMATE/HIGH band and `parameters`
@@ -626,9 +587,7 @@ class EconomicEvaluator:
         # `is None`, not `or`: `ProvenanceLedger` defines `__len__`, so a caller-supplied but
         # still-empty ledger is falsy and must not be replaced by a fresh one.
         ledger = ledger if ledger is not None else ProvenanceLedger()
-        build = self.build_timeline(
-            inputs, perspective, ledger, quoted_purchases, booked_price_levels, replacement_year, already_awarded_schemes
-        )
+        build = self.build_timeline(inputs, perspective, ledger, quoted_purchases, stage_start, earlier_grants)
         timeline = build.timeline
         co2_result = build.co2_result
 
@@ -668,26 +627,23 @@ class EconomicEvaluator:
         )
 
         facts_by_subject = {subject_facts.subject: subject_facts.facts for subject_facts in inputs.cost_facts}
-        heat_basis = HeatCostBasis.for_single_stage(
-            inputs.annual_heat_demand(),
-            inputs.port_energies,
-            params.observation_period_in_years,
-        )
+        heat = HeatCostBasis.for_single_stage(inputs.port_energies)
 
         return LifecycleCostResult(
             perspective_id=perspective.id,
             parameters=params,
-            timeline=timeline,
+            timeline=heat.marked(timeline),
             lifecycle_co2_result=co2_result,
-            subsidy_decisions=build.decisions,
+            subsidy_decisions=list(build.decisions),
             sunk_cost_written_off_in_euro=build.sunk_cost,
-            sunk_cost_provenance_ids_by_subject=build.sunk_cost_provenance_ids_by_subject,
+            sunk_cost_provenance_ids_by_subject={subject: list(ids) for subject, ids in build.sunk_cost_provenance_ids_by_subject.items()},
             delivered_heat_provenance_ids=[ledger.record(heat_record)] if heat_record is not None else [],
             ledger=ledger,
             source_resolver=self._source_resolver(),
             scope_payer=perspective.actor_scope.to_actor(),
             subject_metadata=SubjectMetadata.from_facts_map(facts_by_subject),
-            heat_cost_basis=heat_basis,
+            annual_heat_demand_in_kwh=inputs.annual_heat_demand(),
+            heat_subjects=heat.heat_subjects,
             # Physical context of the evaluation, so the derived views and the plausibility
             # report never read `EvaluationInputs`:
             annual_energy_quantities_by_carrier=annual_energy_quantities(
@@ -706,20 +662,19 @@ class EconomicEvaluator:
             simulation_year=inputs.simulation_year,
             # Diagnostics rather than result: the pre-clamp §8.5 flexibility value, which the
             # plausibility panel warns about when it is negative.
-            raw_flexibility_value_by_carrier=build.raw_flexibility_value_by_carrier,
+            raw_flexibility_value_by_carrier=dict(build.raw_flexibility_value_by_carrier),
             # The Sowieso share, basis, kind and amount behind each anyway credit, so the report
             # can state the multiplication rather than leaving a reader to guess at the basis.
-            anyway_credits=build.anyway_credits,
+            anyway_credits=dict(build.anyway_credits),
             modernization_levy=levy_summary,
             allocation_context=allocation_context,
             # The assumption set the report's assumptions section publishes — escalation rates as
-            # the fallback chains resolved them, the tariff terms actually billed, and the heat
-            # demand every per-kWh heat figure divides by.
+            # the fallback chains resolved them and the tariff terms actually billed.
             assumptions=self._resolve_assumptions(inputs, build),
             # The dated replacement schedule behind the timeline, which the staged evaluator
             # re-dates per stage and the OPERATING_ONLY reserve is levelized from.
-            replacement_flows=build.replacement_flows,
-            replacement_flow_provenance_ids=build.replacement_flow_provenance_ids,
+            replacement_flows=list(build.replacement_flows),
+            replacement_flow_provenance_ids=dict(build.replacement_flow_provenance_ids),
         )
 
     def _resolve_assumptions(
@@ -727,13 +682,13 @@ class EconomicEvaluator:
     ) -> EconomicAssumptions:
         """Return the economic assumptions behind this run, with value and source, for the report.
 
-        Escalation rates come from a fallback chain, tariff terms from the contract the energy calculator billed under,
-        and the heat demand from `EvaluationInputs`, which presentation may not read, so they are resolved here. Only
+        Escalation rates come from a fallback chain and tariff terms from the contract the energy calculator billed under.
+        Presentation may read neither, so they are resolved here. Only
         rates that applied are recorded: one per billed carrier, one per asset class among the subjects, and the three
         general rates.
 
         Args:
-            inputs: The variant's extract: billed carriers, cost subjects, heat demand.
+            inputs: The variant's extract: billed carriers and cost subjects.
             build: The finished timeline build, read for the contracts the energy calculator used.
 
         Returns:
@@ -770,7 +725,6 @@ class EconomicEvaluator:
         return EconomicAssumptions(
             escalation_rates=rates,
             tariffs=tariffs,
-            annual_heat_demand_in_kwh=inputs.annual_heat_demand(),
         )
 
     def _source_resolver(self) -> Dict[str, ResolvedSource]:

@@ -38,7 +38,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, cast
 
 from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, ComposedTwin, rename_address
 from hisim.loadtypes import LpgSourceKind
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.postprocessingoptions import PostProcessingOptions, RemovedPostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 
 try:  # importable both as ``scripts.runner`` (tests) and ``runner`` (CLI from scripts/)
@@ -229,9 +229,11 @@ def _validate_factory(factory: str) -> None:
 
 
 def _validate_option_names(option_names: list[str]) -> None:
-    """Raise ``ValueError`` if any name is not a real ``PostProcessingOptions`` member."""
+    """Raise ``ValueError`` if any name is not a real ``PostProcessingOptions`` member; a removed one gets the advice what to use instead."""
     valid = PostProcessingOptions.__members__
     for name in option_names:
+        if name in RemovedPostProcessingOptions.ADVICE:
+            raise ValueError(f"The post-processing option {name!r} was removed: {RemovedPostProcessingOptions.ADVICE[name]}.")
         if name not in valid:
             raise ValueError(
                 f"Unknown PostProcessingOptions member {name!r}; valid members: {sorted(valid)}."

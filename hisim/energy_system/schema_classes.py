@@ -30,7 +30,7 @@ import sys
 import types
 import typing
 from types import NoneType
-from typing import Any, ClassVar, Dict, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from hisim.config.introspection import describe_config
 from hisim.config.laws import SizingLaw
@@ -229,6 +229,27 @@ class JsonTypes:
     #: configuration class's own deserializer.
     ANY: ClassVar[Dict[str, Any]] = {}
 
+    #: The limits a field's metadata may declare, each a JSON Schema keyword: numeric bounds, and ``enum``, the names of
+    #: the members of its enumeration it accepts.
+    LIMIT_KEYWORDS: ClassVar[Tuple[str, ...]] = ("minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum", "enum")
+
+    @classmethod
+    def limited(cls, schema: Mapping[str, Any], metadata: Mapping[str, Any]) -> Dict[str, Any]:
+        """Return a field's schema with the limits its metadata declares.
+
+        JSON Schema applies a numeric bound to numbers only, so it may stand beside any type the field admits; an
+        ``enum`` takes the place of the one with every member. For example, ``{"type": "number"}`` and
+        ``{"exclusiveMinimum": 0.0}`` give ``{"type": "number", "exclusiveMinimum": 0.0}``.
+
+        Args:
+            schema: The schema of the field's type.
+            metadata: The field's metadata; keys other than :attr:`LIMIT_KEYWORDS` are left out.
+
+        Returns:
+            The schema with the limits.
+        """
+        return {**schema, **{key: metadata[key] for key in cls.LIMIT_KEYWORDS if key in metadata}}
+
     @classmethod
     def of(cls, annotation: Any, *, sizable: bool) -> Dict[str, Any]:
         """Builds the schema for one configuration field.
@@ -423,8 +444,8 @@ class JsonTypes:
         Only ``init=True`` fields are included: non-init fields are computed after construction
         and rejected by a plain dataclass constructor. Required fields are the ones with no
         default, matching what ``from_dict`` refuses when they are missing. Property names go
-        through :meth:`wire_key`, and a field metadata ``minimum`` is carried over as the
-        schema's ``minimum``, the same bound the top-level configuration uses.
+        through :meth:`wire_key`, and the limits a field's metadata declares are carried over
+        (:meth:`limited`), as for the top-level configuration.
 
         Args:
             dataclass_class: The nested dataclass.
@@ -448,9 +469,7 @@ class JsonTypes:
             schema = cls._schema(
                 hints.get(field.name, field.type), sizable=False, nesting=nesting + (dataclass_class,)
             )
-            if "minimum" in field.metadata:
-                schema = {**schema, "minimum": field.metadata["minimum"]}
-            properties[key] = schema
+            properties[key] = cls.limited(schema, field.metadata)
             if (
                 field.default is dataclasses.MISSING
                 and field.default_factory is dataclasses.MISSING

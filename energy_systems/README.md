@@ -150,7 +150,8 @@ The record of a run keeps the spelling of the file it ran.
 ### Stating a size instead of letting the system size it
 
 A preset that leaves a sizable field `AUTO` sizes the device from the system around it: the heat
-pump `MoreAdvancedHeatPumpHPLib` from the building's heating load, the battery `Battery` from the
+pump `MoreAdvancedHeatPumpHPLib` from the building's heating load, with a margin for defrosting on an air/water machine
+(7 % at -7 °C outside and 52 °C water), the battery `Battery` from the
 household's yearly electricity consumption and the photovoltaic peak power: its capacity is
 `max(min(2.0 * mean daily household consumption, 1.5 kWh/kWp * PV peak power), 10 kWh)` rounded to
 0.5 kWh (the floor wins over the PV cap), and its inverter power follows that rounded capacity at
@@ -216,12 +217,14 @@ A house with more than one array — an east and a west roof, or a garage beside
   array, summing their peak power (`Sum(Many(...))`); a
   `sizing_sources: {pv_peak_power_in_watt: [PVSouth.pv_peak_power_in_watt]}` line sizes it to the
   arrays it names instead;
-- each array is a cost subject of its own, priced at its own power, and the lifecycle cost engine
-  carries each array's generation on its annualized energy ports (`component_breakdowns` and
-  `annual_port_energies` in `lifecycle_costs.json`);
+- each array is a cost subject of its own, priced at its own power (`component_breakdowns` in
+  `lifecycle_costs.json`), and its generation per year stands on its energy ports (`annual_port_energies`
+  in the same file);
 - the General KPIs (`PV production`, self-consumption, grid injection) are the building's totals
-  over all arrays; an array's own generation is in its result columns `ElectricityOutput` (power, W)
-  and `ElectricityEnergyOutput` (energy per step, Wh).
+  over all arrays; each array also reports its own `PV production` under the tag "Rooftop PV", with the array as
+  its `source`, and its generation per step is in its result columns `ElectricityOutput` (power, W) and
+  `ElectricityEnergyOutput` (energy per step, Wh). The batteries' charging energy, discharging energy and losses
+  come in the same two forms, both under the tag "Battery".
 
 A composed file imports `pv/array` once with one instance per array (`instances: {south: {...},
 west: {...}}`). `tests/energy_systems/two_pv_arrays.energy_system.yaml` (south 4 kWp, west 2 kWp)
@@ -420,7 +423,7 @@ runs it; nothing is written per assembly in Python:
 ```yaml
 tests:
   day: "2021-03-15"    # optional: the day every run simulates; 2021-01-01 without it
-  partners: [HeatPump] # optional: partners of test_partners.yaml that join besides those the ports need
+  partners: [HeatPump] # optional: partners of test_partners.yaml, each once, that join besides those the ports need
   bounds:     # an output in its unit, or a KPI of a member (without a member: the derived KPI of that name)
     - {output: PVSystem.ElectricityOutput, unit: WATT, min: 0, max: 20000}
     - {kpi: PV production, member: PVSystem, min: 0}
@@ -441,7 +444,7 @@ constraint unstated holds the others at their companion values — and runs each
 sample once in isolation: the assembly as one import beside a test partner for every active port whose
 binding changes what the assembly computes (optional ports included; a providing port gets none, except
 a consumer for a fuel it provides), and beside the provider of every sizing fact its members read from
-the site without a fact port (the engine's bare-fact rule, as in the importing system, D29), one day at 900 s (`day`, written as
+the site without a fact port (the engine's bare-fact rule, as in the importing system, D29), one day at 900 s (`day`, a day of 2021 written as
 YYYY-MM-DD, or 1 January 2021), the energy balance and `i_doublecheck` on. One
 test per check kind reads that run: the run raised nothing (a failure names the innermost raising
 `file.py:line`), the balance closed, every result column is finite, the member contract holds (every
@@ -456,7 +459,8 @@ conjunctive `{parameter: [values]}`, like a port's `required_when`; `none` and `
 parameter) sweeps only from the bases that meet it; from any other base its test is skipped, naming the
 unmet condition: the heat pumps sweep the W35 SCOP with `applies_when: {scop_en14825_w55: [none]}`. An `increasing` or
 `decreasing` entry whose KPI stays the same from every deterministic sample fails, as it tests nothing: name a day or
-partners with which the parameter moves the KPI. A failure is named by assembly,
+partners with which the parameter moves the KPI. An entry whose points a member refuses from every deterministic sample fails
+too. A failure is named by assembly,
 sample, check and subject:
 `pv/array sample s003 bounds PVSystem.ElectricityOutput [WATT] in [-100, 33000]: …`. A run's directory (under pytest's `tmp_path`) holds its `isolation.energy_system.yaml` and
 parameters while its sample's checks run, and is deleted with the run once they are done.
@@ -482,11 +486,15 @@ circuit end, carrier provider or consumer, fact provider, observed component and
 
 **Not in v1** (owner, 2026-10-06, D26): nesting (inner `imports`, `from:` re-exports, `internal:`
 ports), `order:` paths and `order:` on an instance or an assembly member, presets inside
-assemblies, `$switch`/`$fact` (`$param` and `$derived` are the value placeholders; `$derived` supports `instance_index` and `instance_key`),
+assemblies, `$switch`/`$fact` (the value placeholders are `$param` and `$derived`, see below),
 `at_most_one_of`/`requires`, fact exports and the scoped-provider rule, `priorities`, `actuates` and
 `feed:`/`required:` on selectors. Each is refused by name (`EF-73`): assemblies are flat, which the
 first real assemblies need, and a cut feature returns as its own change when a real assembly needs
-it. The spec is `roadmap/declarative_energy_systems/assemblies_spec.md` (§13.1). The tests run on the
+it. A member's `config` and `constructor` may hold `{$param: <parameter>}` and `{$derived: <name>}`: `instance_index` is
+the position of the instance in its import, counted from 1 in the order the file writes the instances, and
+`instance_key` its key. The position tells the instances of one import apart, not those of two: every import counts from 1.
+It feeds only a whole field or argument that takes a whole number and declares no unit (`EF-78`). Anywhere else they are refused (`EF-70`); only a `preset` may be a `$param` too.
+The spec is `roadmap/declarative_energy_systems/assemblies_spec.md` (§13.1). The tests run on the
 real library; the mock library, `tests/assemblies/mock_assemblies/library/`, keeps only the shapes the
 real one cannot show (§9.3).
 
@@ -503,7 +511,8 @@ cylinder's solar coil),
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
-wallbox) and `cooling/air_conditioner` (a split unit that only cools, and its controller).
+wallbox; the battery stands outdoors, and `location: HEATED_ZONE` puts it into an integral garage, where its charging
+losses heat the building) and `cooling/air_conditioner` (a split unit that only cools, and its controller).
 
 **The composed houses.** Thirteen houses of this directory are composed of these assemblies and have golden references.
 `household_heatpump_building_sizer.composed.energy_system.yaml` is a site plus six imports: the heat pump with hot
@@ -517,7 +526,7 @@ generator charges the cylinder's primary coil, the collector its solar coil.
 `household_heatpump_car_building_sizer.composed.energy_system.yaml` is the heat-pump house with an electric car: the
 site names the car's driving in a `CarDriving` entry, and the energy manager charges the car on the surplus before the
 home battery. Two imported cars beside the imported `control/ems_self_consumption` are refused (`EF-7V`), with a home
-battery and without one: the second car would get weight 6, the battery's. An import has no place for a weight. A house
+battery and without one: the second car would get weight 6, the battery's. An import cannot state the weight of a device's feed to the manager. A house
 whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
 feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
 `air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that one air conditioner heats
@@ -526,7 +535,9 @@ beside a heating assembly, and a house may import several: the building's `obser
 room air or takes from it by the tags
 `HEATING_OF_ROOM_AIR` and `COOLING_OF_ROOM_AIR`, and adds it up.
 A house whose occupants open the windows sets `enable_opening_windows: true` on the building, declares a `WindowController`
-and names it in the building's `inputs`; without one the file is refused (`EF-31`). Beside an air conditioner
+and names it in the building's `inputs`; without one the file is refused (`EF-31`). The closing temperature
+`window_closing_temperature_in_celsius` (default 22 °C) belongs to `WindowController.config`, having moved there from
+`Building.config`. Beside an air conditioner
 they air on the days of the heating season and leave the cooling to the unit on the others. A house
 that is cooled by its heat distribution system or by a reversible heat pump states `heating_device_also_cools: true` for that.
 

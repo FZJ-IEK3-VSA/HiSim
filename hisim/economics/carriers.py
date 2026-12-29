@@ -1,4 +1,4 @@
-"""Energy carriers priced at the system boundary, and the vocabularies of measured flows.
+"""Energy carriers priced at the system boundary, and the subjects their bills and revenues are booked under.
 
 Simulation I/O uses ``loadtypes.LoadTypes`` for what flows anywhere inside the system; an `EnergyCarrier` names what is
 bought or sold across the system boundary and therefore has a price entry, an emission factor and a tariff. Billing

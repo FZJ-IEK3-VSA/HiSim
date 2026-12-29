@@ -299,8 +299,12 @@ change the formal result at all.
   Cite as "EN ISO 13790:2008 (withdrawn), simple hourly method".
 - The thermostat is the Building's two-step demand procedure (ISO 13790, clause C.4) on the zone
   air temperature, which is what ASHRAE 140 requires (7.2.1.13 [verify]); the setpoints are
-  `BuildingConfig` fields; the ideal heater delivers the power its L1 controller sets, and that
-  controller copies the Building's demand, so the delivered power is the demand.
+  `BuildingConfig` fields. *Update (bead `hisim-direct-electric-thermostat-4g9e`):* `IdealizedElectricHeaterController`
+  now runs `PiThermostatValve` against `Building.TemperatureIndoorAir`, `RoomThermostat` effective heating/cooling set
+  points, and `HeatingCurveController.HeatingSeason` with a sized `maximum_thermal_power_in_watt` (`6 * heating_load_in_watt`)
+  instead of copying `Building.TheoreticalThermalBuildingDemand`, so verification cases that require exact ISO 13790
+  clause C.4 two-step demand or `both_set_points_every_step` read the building's report-only demand outputs or wire a
+  matching controller.
 - The thermal-mass update divides C_m by the simulation time step, not by 3600 s
   (`hisim/components/building/building.py`, equation (C.4)), so the scheme is time-step aware and
   consistent at 900 s and 60 s (a free decay of the mass node at 3600, 900 and 60 s matched the
@@ -422,7 +426,7 @@ register (§8.3).
 | FR1 | Test cases are defined declaratively in YAML files, one file per case, validated against a schema. A case may declare `derives_from: <case>` and override fields; the loader resolves the inheritance and writes the resolved case to the output. |
 | FR2 | The building can be created from an explicit description without a TABULA code: zone geometry (floor area, volume, internal surface area), opaque elements (area, U-value, κ), windows (orientation, area, U, g_n, frame fraction, F_w), infiltration in ACH, thermal-bridge allowance. Implemented as a second parameter source beside TABULA, not as overrides of a TABULA row (decided 2026-11-02: `building_code` optional, built as the field `description` of `BuildingConfig`, `hisim/components/building/description.py`, with C_m, A_m and A_tot from κ in `hisim/components/building/thermal_mass.py`). |
 | FR3 | The 5R1C parameters (H_tr_op, H_tr_w, H_tr_em, H_tr_ms, H_tr_is, H_ve, C_m, A_m, A_tot, scaled ACH, F_w per window) are derived by the rules of §3.2 and written to `parameters/<case>.json`. |
-| FR4 | Ideal heating and cooling with setpoints (`BuildingConfig`), unlimited capacity, the 640/940 setback through `NightSetbackController` and `BuildingTemperatureModifierInKelvin`, control on the air temperature; the ideal heater and its L1 controller are used unchanged, wired Building → controller → heater → Building: the controller sets the heater's power to the Building's demand and the heater's output is the delivered thermal power. No power limit and no control-variable option in phase 1 (decided 2026-11-02). |
+| FR4 | Ideal heating and cooling with setpoints (`BuildingConfig`), unlimited capacity, the 640/940 setback through `NightSetbackController` and `BuildingTemperatureModifierInKelvin`, control on the air temperature; *Update (bead `hisim-direct-electric-thermostat-4g9e`):* `IdealizedElectricHeaterController` now reads `Building.TemperatureIndoorAir`, `RoomThermostat` effective heating/cooling set points, and `HeatingCurveController.HeatingSeason`, runs `PiThermostatValve` (heating in the heating season, cooling outside it), and scales its output by sized `maximum_thermal_power_in_watt` (`6 * heating_load_in_watt`) instead of copying `Building.TheoreticalThermalBuildingDemand`. No control-variable option in phase 1 (decided 2026-11-02). |
 | FR5 | Free-floating mode (no heating/cooling). |
 | FR6 | Weather input from the file specified in the case. EPW is read natively (reader labelling the records in the station's fixed UTC offset from the file's LOCATION line). *Amendment (2026-11-03, step 2a):* `interpolate` pads the year in the zone the series' own index carries instead of a hard-coded one; the zone is derived from the series, not passed as a parameter, so the two cannot disagree, and the German sources keep the same padding instants. The ISO climate path of §7.4 is deferred with that suite. Sub-hourly values by a fixed, documented interpolation (default: linear, as in the weather component). No implicit default weather. |
 | FR7 | Constant internal gains in W through the existing `CSVLoader` (no new component); constant infiltration in ACH with the density scaling of §3.2.6. The node split is the model's (§3.2.7) and is documented. |

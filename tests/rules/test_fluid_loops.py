@@ -399,7 +399,9 @@ class TestOnePumpOwner:
 class TestWithoutCircuitLoopConnected:
     """``FL-09``: a reader of a storage's counterfactual end-temperature output reads a loop that is connected."""
 
-    def test_reading_an_idle_loop_s_without_circuit_output_is_a_fault_and_a_connected_loop_is_none(self) -> None:
+    def test_reading_an_idle_loop_s_without_circuit_output_is_a_fault_and_a_connected_loop_is_none(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Catches a controller reading the idle primary loop's counterfactual output when only secondary is wired."""
         from types import MappingProxyType  # pylint: disable=import-outside-toplevel
 
@@ -419,7 +421,11 @@ class TestWithoutCircuitLoopConnected:
         buffer.add_output("Buffer", "SecTempOut", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, output_description="sec temp", fluid_loop=secondary.temperature_out)
         buffer.add_output("Buffer", "WithoutPrimary", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, output_description="without primary")
         buffer.add_output("Buffer", "WithoutSecondary", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, output_description="without secondary")
-        buffer.WITHOUT_CIRCUIT_OUTPUTS_BY_LOOP = MappingProxyType({"generator": ("WithoutPrimary",), "secondary_generator": ("WithoutSecondary",)})
+        monkeypatch.setattr(
+            buffer,
+            "WITHOUT_CIRCUIT_OUTPUTS_BY_LOOP",
+            MappingProxyType({"generator": ("WithoutPrimary",), "secondary_generator": ("WithoutSecondary",)}),
+        )
 
         Member.wire(buffer, "SecFlowIn", boiler, "FlowOut")
         Member.wire(buffer, "SecTempIn", boiler, "TemperatureOut")

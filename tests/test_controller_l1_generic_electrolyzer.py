@@ -51,16 +51,16 @@ class Step(NamedTuple):
     load_in_kilowatt: float
     off_count: float
     standby_count: float
-    curtailed_load_in_kilowatt: float
+    curtailed_energy_in_kilowatt_hour: float
 
 
 class Rig:
     """A controller with a source of its offered load."""
 
-    def __init__(self) -> None:
-        """Build the controller of :class:`Machine`, with steps of 60 s."""
+    def __init__(self, seconds_per_timestep: int = 60) -> None:
+        """Build the controller of :class:`Machine`."""
         self.controller = ElectrolyzerController(
-            my_simulation_parameters=SimulationParameters.one_day_only(2021, 60), config=Machine.config()
+            my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep), config=Machine.config()
         )
         self.offer = cp.ComponentOutput(
             "Source", "Offer", lt.LoadTypes.ELECTRICITY, lt.Units.WATT, component_id=ComponentID("Source")
@@ -91,7 +91,7 @@ class Rig:
 
     def start_from(self, state: State) -> None:
         """Make a state the one at the start of the step."""
-        self.controller.state = state
+        self.controller.state_of_last_free_pass = state
         self.controller.i_save_state()
 
 
@@ -216,7 +216,7 @@ def test_the_controller_follows_an_offer_through_all_its_phases() -> None:
     """
     rig = Rig()
     rows: List[Tuple[float, int, float, int, int, float]] = [
-        # offer, mode, load, times switched off, times switched to standby, offered load not distributed so far
+        # offer, mode, load, times switched off, times switched to standby, offered load not distributed so far, in kW times steps
         (15.0, -1, 0.0, 0, 0, 15.0),  # off
         (50.0, -1, 0.0, 0, 0, 65.0),  # cold start
         (50.0, -1, 0.0, 0, 0, 115.0),
@@ -235,27 +235,38 @@ def test_the_controller_follows_an_offer_through_all_its_phases() -> None:
         (5.0, -1, 0.0, 1, 1, 430.0),  # off
         (50.0, -1, 0.0, 1, 1, 480.0),  # cold start
     ]
-    for number, (offer, *outputs) in enumerate(rows):
-        assert rig.run_step(offer) == pytest.approx(tuple(outputs)), number
+    for number, (offer, *outputs, curtailed_in_kilowatt_steps) in enumerate(rows):
+        assert rig.run_step(offer) == pytest.approx((*outputs, curtailed_in_kilowatt_steps / 60.0)), number
 
 
 @pytest.mark.parametrize(
     ("before", "after", "expected"),
     [
-        (State(Phase.COLD_START, 120.0), (Phase.COLD_START, 60.0), Step(-1, 0.0, 3, 2, 167.5)),
-        (State(Phase.ON), (Phase.ON, 0.0), Step(1, 110.0, 3, 2, 57.5)),
+        (State(Phase.COLD_START, 120.0), (Phase.COLD_START, 60.0), Step(-1, 0.0, 3, 2, 42.5 + 125.0 / 60.0)),
+        (State(Phase.ON), (Phase.ON, 0.0), Step(1, 110.0, 3, 2, 42.5 + 15.0 / 60.0)),
     ],
     ids=["cold start", "on"],
 )
 def test_the_passes_before_the_last_leave_nothing_behind(before: State, after: Tuple[Phase, float], expected: Step) -> None:
     """Catches a pass that counts down the timer, counts a switch or adds a load of a decision the step did not keep."""
     rig = Rig()
-    rig.start_from(before._replace(off_count=3, standby_count=2, curtailed_load_in_kilowatt=42.5))
+    rig.start_from(before._replace(off_count=3, standby_count=2, curtailed_energy_in_kilowatt_hour=42.5))
     for rejected_offer in (0.0, 15.0, 50.0):
         rig.run_pass(rejected_offer)
 
     assert rig.run_pass(125.0) == pytest.approx(expected)
-    assert rig.controller.state[:2] == after
+    assert rig.controller.state_of_last_free_pass[:2] == after
+
+
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900, 3600])
+def test_the_curtailed_energy_does_not_depend_on_the_step_length(seconds_per_timestep: int) -> None:
+    """Catches a sum of powers over the steps: an hour at 40 kW above the maximum load curtails 40 kWh at every step length."""
+    rig = Rig(seconds_per_timestep)
+    rig.start_from(State(Phase.ON))
+    steps = [rig.run_step(150.0) for _ in range(3600 // seconds_per_timestep)]
+
+    assert steps[-1].curtailed_energy_in_kilowatt_hour == pytest.approx(40.0, rel=1e-9)
+    assert rig.controller.curtailed_load.unit == lt.Units.KWH
 
 
 def test_a_snapshot_carries_a_start_up_to_another_controller() -> None:
@@ -264,13 +275,13 @@ def test_a_snapshot_carries_a_start_up_to_another_controller() -> None:
     starting.run_step(50.0)
 
     StateSnapshot.restore(idle.controller, StateSnapshot.take(starting.controller))
-    assert idle.controller.state == State(Phase.COLD_START, 120.0, curtailed_load_in_kilowatt=50.0)
-    assert idle.controller.state.phase is Phase.COLD_START
+    assert idle.controller.state_of_last_free_pass == starting.controller.state_of_last_free_pass
+    assert idle.controller.state_of_last_free_pass.phase is Phase.COLD_START
 
 
 def test_the_report_names_the_counters() -> None:
     """Catches a counter reported as another one, or one that is not the last."""
-    rig = Rig()
+    rig = Rig(seconds_per_timestep=3600)
     rig.start_from(State(Phase.ON, off_count=3, standby_count=1))
     rig.run_step(15.0)
 

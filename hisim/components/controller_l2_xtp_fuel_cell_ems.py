@@ -13,6 +13,7 @@ from hisim import loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -92,12 +93,15 @@ class XtpCommand(NamedTuple):
 class XTPControllerState(NamedTuple):
     """Complete immutable state of :class:`XTPController` across timesteps.
 
-    Held as one ``NamedTuple`` memento so ``i_save_state`` and ``i_restore_state`` are single
-    reference assignments with no per-pass frozen-dataclass allocation overhead.
+    The published command is not part of it: it follows from the machine state and the demand
+    (:meth:`XTPController.command_for_state`), so the two always agree. A ``NamedTuple`` is cheap to build in every
+    pass.
     """
 
     #: Current operating state of the explicit state machine (phase or timed standby variant).
     machine_state: XtpMachineState
+    #: The size of the electrical demand the step was decided on, in kW.
+    demand_in_kilowatt: float = 0.0
 
 
 @dataclass_json
@@ -171,11 +175,14 @@ class XTPControllerConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
-class XTPController(L2ControllerComponent):
+class XTPController(ExplicitStateController[XTPControllerState], L2ControllerComponent):
     """Serves an electrical demand from a fuel cell and holds the cell in standby from a battery.
 
     In each step :meth:`classify_demand` says whether the demand reaches the standby output, :meth:`next_state` what
     the cell then does, and :meth:`command_for_state` what the cell and the battery are asked for.
+
+    The memory is the immutable :class:`XTPControllerState`; :class:`~hisim.explicit_state_controller.ExplicitStateController`
+    saves and restores it and holds the decision in forced passes.
 
     In :attr:`XtpOperationMode.STANDBY_AND_OFF_LOAD` the cell is held in standby from the battery for
     ``standby_operation_time_in_seconds`` before it is switched off. The time is rounded up to whole steps: 7200 s are
@@ -189,7 +196,6 @@ class XTPController(L2ControllerComponent):
 
     # Inputs
     DemandLoad = "DemandLoad"
-    StateOfCharge = "StateOfCharge"
 
     # Outputs
     PowerFromThird = "PowerFromThird"
@@ -201,11 +207,7 @@ class XTPController(L2ControllerComponent):
         config: XTPControllerConfig,
         my_display_config: DisplayConfig | None = None,
     ) -> None:
-        """Initialize the XtP L2 controller with its channels and initial ``STANDBY`` state.
-
-        Starts in timerless :attr:`XtpOperatingPhase.STANDBY` (zero elapsed timed-standby duration) so
-        that ``STANDBY_AND_OFF_LOAD`` holds standby for the full ``standby_operation_time_in_seconds``
-        before switching off if step 0 starts below ``standby_load``.
+        """Initialize the XtP L2 controller with its channels.
 
         Args:
             my_simulation_parameters: Simulation timing parameters, providing ``seconds_per_timestep``.
@@ -242,14 +244,6 @@ class XTPController(L2ControllerComponent):
             True,
         )
 
-        self.soc: ComponentInput = self.add_input(
-            self.component_name,
-            XTPController.StateOfCharge,
-            lt.LoadTypes.ANY,
-            lt.Units.PERCENT,
-            False,
-        )
-
         self.load_from_battery: ComponentOutput = self.add_output(
             self.component_name,
             XTPController.PowerFromThird,
@@ -266,8 +260,14 @@ class XTPController(L2ControllerComponent):
             output_description="distributes demand to the system",
         )
 
-        self.state: XTPControllerState = XTPControllerState(machine_state=XtpOperatingPhase.STANDBY)
-        self.previous_state: XTPControllerState = self.state
+    def initial_state(self) -> XTPControllerState:
+        """Return the state before the first step: standby.
+
+        Starts in timerless :attr:`XtpOperatingPhase.STANDBY` (zero elapsed timed-standby duration) so
+        that ``STANDBY_AND_OFF_LOAD`` holds standby for the full ``standby_operation_time_in_seconds``
+        before switching off if step 0 starts below ``standby_load``.
+        """
+        return XTPControllerState(machine_state=XtpOperatingPhase.STANDBY)
 
     @staticmethod
     def classify_demand(
@@ -371,42 +371,39 @@ class XTPController(L2ControllerComponent):
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
 
-    def i_save_state(self) -> None:
-        """Commit the current controller state as the starting state of the next timestep."""
-        self.previous_state = self.state
+    def decide(self, *, timestep: int, stsv: SingleTimeStepValues, state: XTPControllerState) -> XTPControllerState:
+        """Evaluate the electrical demand and return the next machine state.
 
-    def i_restore_state(self) -> None:
-        """Restore the controller state to the last committed timestep state."""
-        self.state = self.previous_state
+        Args:
+            timestep: The step; not used.
+            stsv: The values of the pass, with the demand in W.
+            state: The state at the start of the step.
 
-    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Evaluate the electrical demand, advance the explicit state machine, and publish outputs."""
-        if force_convergence:
-            return
-
+        Returns:
+            The state of this pass.
+        """
         demand_in_kilowatt = abs(stsv.get_input_value(self.demand_input) / self.WATTS_PER_KILOWATT)
         demand_regime = self.classify_demand(
             demand_in_kilowatt=demand_in_kilowatt,
             standby_load_in_kilowatt=self.standby_load,
         )
         next_machine_state = self.next_state(
-            previous_state=self.state.machine_state,
+            previous_state=state.machine_state,
             operation_mode=self.operation_mode,
             demand_regime=demand_regime,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
             max_standby_time_in_seconds=self.standby_operation_time_in_seconds,
         )
+        return XTPControllerState(machine_state=next_machine_state, demand_in_kilowatt=demand_in_kilowatt)
+
+    def publish(self, *, stsv: SingleTimeStepValues, state: XTPControllerState) -> None:
+        """Write the fuel-cell demand in kW and the battery power in W that follow from the state."""
         command = self.command_for_state(
-            machine_state=next_machine_state,
-            demand_in_kilowatt=demand_in_kilowatt,
+            machine_state=state.machine_state,
+            demand_in_kilowatt=state.demand_in_kilowatt,
             standby_load_in_kilowatt=self.standby_load,
         )
-        self.state = XTPControllerState(machine_state=next_machine_state)
-
-        stsv.set_output_value(
-            self.load_from_battery,
-            command.power_from_battery_in_kilowatt * self.WATTS_PER_KILOWATT,
-        )
+        stsv.set_output_value(self.load_from_battery, command.power_from_battery_in_kilowatt * self.WATTS_PER_KILOWATT)
         stsv.set_output_value(self.demand_to_system, command.demand_to_system_in_kilowatt)
 
     def write_to_report(self) -> list[str]:

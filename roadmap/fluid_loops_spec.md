@@ -109,7 +109,7 @@ checkable: the named fluid loop.
   result table, as one column operation per check and port set, where `FiniteResultsCheck` runs
   (`postprocessing_main.py:307`), before anything reads the table. The table holds one column per output and one row
   per step; an input is read through the output wired to it.
-- **Forced step**: a step whose controllers were frozen after ten passes (`force_convergence`, `simulator.py:488-489`)
+- **Forced step**: a step whose controllers were frozen from the 13th pass on (`force_convergence`, `simulator.py:488-489`)
   so that the physics can settle; the physics still iterates to the convergence criterion (`|Δ| ≤ 1e-4` on every
   output, `SingleTimeStepValues.is_close_enough_to_previous`, `component.py:224-230`) or the run aborts at the pass
   limit. A forced step is intended behaviour, not a failure.

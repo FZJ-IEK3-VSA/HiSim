@@ -1,23 +1,69 @@
 # yaml-language-server: $schema=../../hisim/energy_system_v3.schema.json
-# Hand-written test fixture of tests/test_explicit_state_controllers.py: the controller of the fuel cell, which no recorded
-# energy system names. The random demand takes it through every phase within a day.
+# Hand-written test fixture of tests/test_explicit_state_controllers.py: the controllers that no recorded energy system
+# names. The PtX controller splits a wind profile; the same profile, scaled down, is the demand the XtP controller passes
+# on to the L1 controller of a fuel cell. The fuel cell's minimum output lies above its standby load, so the 15 January at
+# 900 s takes it through every phase. Beside them the example controller switches at random fill levels. No device is
+# needed, because none of the controllers reads one.
 schema_version: 6
 name: hydrogen_controllers
 setup_kind: demo
-description: A fuel cell controller that follows a random electrical demand in kW.
+description: The PtX controller on a wind profile, a fuel cell controller behind the XtP controller, and the example controller.
 components:
-  Demand:
-    class: hisim.components.random_numbers.RandomNumbers
+  Wind:
+    class: hisim.components.csvloader.CSVLoader
     config:
-      minimum: 0.0
-      maximum: 130.0
-      seed: 1
+      csv_filename: wind_generated_power_1_min.csv
+      column: 1
+      loadtype: ELECTRICITY
+      unit: KILOWATT
+      column_name: generated_power
+      time_column: 0
+  PtXController:
+    class: hisim.components.controller_l2_ptx_energy_management_system.PTXController
+    config:
+      nom_load: 987.0
+      min_load: 205.462
+      max_load: 1028.225
+      standby_load: 41.225
+      operation_mode: StandbyandOffLoad
+    inputs:
+      - input: RESLoad
+        from: Wind.CSVProfile
+  Demand:
+    class: hisim.components.csvloader.CSVLoader
+    config:
+      csv_filename: wind_generated_power_1_min.csv
+      column: 1
+      loadtype: ELECTRICITY
+      unit: WATT
+      column_name: demand
+      multiplier: 50.0
+      time_column: 0
+  XtPController:
+    class: hisim.components.controller_l2_xtp_fuel_cell_ems.XTPController
+    preset: standard
+    config:
+      operation_mode: StandbyandOffLoad
+    inputs:
+      - input: DemandLoad
+        from: Demand.CSVProfile
   FuelCellController:
     class: hisim.components.controller_l1_fuel_cell.FuelCellController
     preset: pem
     config:
       min_output: 40.0
-      warm_start_time: 1200.0
     inputs:
       - input: DemandProfile
-        from: Demand.RandomNumbers
+        from: XtPController.DemandToSystem
+  FillLevel:
+    class: hisim.components.random_numbers.RandomNumbers
+    config:
+      minimum: 0.0
+      maximum: 1.1
+      seed: 1
+  ExampleController:
+    class: hisim.components.controller_l1_example_controller.SimpleController
+    preset: standard
+    inputs:
+      - input: FillLevelPercent
+        from: FillLevel.RandomNumbers

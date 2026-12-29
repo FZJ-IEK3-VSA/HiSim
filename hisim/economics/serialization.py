@@ -1049,7 +1049,9 @@ def _result_of(raw: Dict[str, Any], timeline: CashFlowTimeline, ledger: Optional
         timeline=timeline,
         lifecycle_co2_result=parse_lifecycle_co2(raw["lifecycle_co2"]),
         subsidy_decisions=[_decision_from_json(dict(require_mapping(item, f"subsidy_decisions[{i}]"))) for i, item in enumerate(decisions_raw)],
-        sunk_cost_written_off_in_euro=UncertainValue.from_json(raw["sunk_cost_written_off_in_euro"]),
+        sunk_cost_written_off_in_euro=UncertainValue.from_json(
+            raw["sunk_cost_written_off_in_euro"], context="sunk_cost_written_off_in_euro"
+        ),
         sunk_cost_provenance_ids_by_subject={
             subject: require_int_list(ids, f"{sunk_ids_key}.{subject}")
             for subject, ids in require_mapping(raw.get(sunk_ids_key, {}), sunk_ids_key).items()

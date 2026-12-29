@@ -29,14 +29,14 @@ def refusing_damage(source: str) -> Iterator[None]:
         source: The file and the place in it, for the message.
 
     Raises:
-        CostDataError: For every structural, numeric, decoding or CSV parse error in the block; `CostDataError` passes
+        CostDataError: For every structural, numeric, decoding, CSV or I/O error in the block; `CostDataError` passes
             unchanged.
     """
     try:
         yield
     except CostDataError:
         raise
-    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, UnicodeDecodeError, csv.Error) as error:
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, UnicodeDecodeError, csv.Error, OSError) as error:
         raise CostDataError(
             f"{source} is damaged ({type(error).__name__}: {error}). Run the economic evaluation again."
         ) from error
@@ -57,10 +57,16 @@ def require_mapping(value: Any, key: str) -> Mapping[str, Any]:
 
 
 def require_number(value: Any, key: str) -> float:
-    """Require a finite JSON number (never a boolean) for `key`."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    """Require a finite JSON number (never a boolean or float-overflowing int) for `key`."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{key} must be a finite number, got {value!r}")
-    return float(value)
+    try:
+        numeric = float(value)
+    except OverflowError as error:
+        raise ValueError(f"{key} must be a finite number, got {value!r}") from error
+    if not math.isfinite(numeric):
+        raise ValueError(f"{key} must be a finite number, got {value!r}")
+    return numeric
 
 
 def require_number_map(value: Any, key: str) -> Dict[str, float]:
@@ -162,8 +168,13 @@ def verify_discounted_rows(
     """Verify every stored CSV discounted band agrees with its nominal entry at `interest_rate`."""
     for entry, (line_num, stored_disc) in zip(entries, stored_rows, strict=True):
         expected_disc = entry.amount_in_euro.scale(discount_factor(interest_rate, entry.year))
-        diff = first_difference(stored_disc.to_json(), expected_disc.to_json(), "discounted")
-        if diff is not None:
-            raise CostDataError(
-                f"{csv_path}, line {line_num} does not match {json_name} ({diff}). Run the economic evaluation again."
-            )
+        for col, stored_val, expected_val in (
+            ("discounted_min", stored_disc.minimum, expected_disc.minimum),
+            ("discounted_best_estimate", stored_disc.best_estimate, expected_disc.best_estimate),
+            ("discounted_max", stored_disc.maximum, expected_disc.maximum),
+        ):
+            diff = first_difference(stored_val, expected_val, col)
+            if diff is not None:
+                raise CostDataError(
+                    f"{csv_path}, line {line_num} does not match {json_name} ({diff}). Run the economic evaluation again."
+                )

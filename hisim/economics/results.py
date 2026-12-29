@@ -625,10 +625,15 @@ class LifecycleCostResult:
                 f"No perspective can have the id {self.perspective_id!r}: lifecycle_costs.json states its schema version under this key."
             )
         heat = self.annual_heat_demand_in_kwh
-        if heat is not None and (isinstance(heat, bool) or not isinstance(heat, (int, float)) or not 0.0 <= heat < math.inf):
-            raise CostDataError(
-                f"The annual heat demand of the perspective {self.perspective_id!r} is {heat!r} kWh; it has to be a finite number of at least 0."
-            )
+        if heat is not None:
+            try:
+                heat_float = float(heat) if not isinstance(heat, bool) and isinstance(heat, (int, float)) else math.nan
+            except OverflowError:
+                heat_float = math.nan
+            if not 0.0 <= heat_float < math.inf:
+                raise CostDataError(
+                    f"The annual heat demand of the perspective {self.perspective_id!r} is {heat!r} kWh; it has to be a finite number of at least 0."
+                )
         entries = self.timeline.entries
         if entries:
             first_has_share = entries[0].heat_cost_share is not None

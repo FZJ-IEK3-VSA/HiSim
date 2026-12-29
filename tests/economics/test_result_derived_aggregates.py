@@ -6,6 +6,7 @@ version, without its ``cash_flow_timeline.csv``, or with KPIs its cash flows do 
 
 from __future__ import annotations
 
+import copy
 import csv
 import dataclasses
 import json
@@ -190,13 +191,19 @@ class TestDerivedAggregatesAndOneConstructionPath:
 
         # Cached KPI containers cannot be mutated to corrupt subsequent reads or to_json().
         with pytest.raises(TypeError):
-            result.npv_by_component["HeatPump"] = UncertainValue.exact(0.0)  # type: ignore[index]
+            result.npv_by_component["HeatPump"] = UncertainValue.exact(0.0)  # type: ignore[index]  # intentional MappingProxyType check
         with pytest.raises(TypeError):
-            result.npv_by_category[CostCategory.INVESTMENT] = UncertainValue.exact(0.0)  # type: ignore[index]
+            result.npv_by_category[CostCategory.INVESTMENT] = UncertainValue.exact(0.0)  # type: ignore[index]  # intentional MappingProxyType check
         with pytest.raises(TypeError):
-            result.component_breakdowns["HeatPump"] = result.component_breakdowns["HeatPump"]  # type: ignore[index]
-        assert isinstance(result.annual_cost_series_nominal_in_euro, tuple)
+            result.component_breakdowns["HeatPump"] = result.component_breakdowns["HeatPump"]  # type: ignore[index]  # intentional MappingProxyType check
+        assert result.npv_by_payer and isinstance(result.annual_cost_series_nominal_in_euro, tuple)
         assert len(result.annual_cost_series_nominal_in_euro) == result.parameters.observation_period_in_years + 1
+
+        # Deep-copying works even after MappingProxyType caches are populated, and copies context independently.
+        cloned = copy.deepcopy(result)
+        assert cloned.total_npv_in_euro == original_npv and cloned.npv_by_component == result.npv_by_component
+        cloned.subject_metadata.clear()
+        assert result.subject_metadata
 
         # Non-SYSTEM scoped timelines stay fixed after filtering.
         tenant_result = dataclasses.replace(result, scope_payer=Actor.TENANT)
@@ -565,7 +572,7 @@ class TestSchemaVersionAndIntegrityRefusals:
         """Its result would stand in the file in place of the version, and nobody could read the file."""
         valid = Perspective(id="greenfield_gross", installation_context=InstallationContext.GREENFIELD)
         with pytest.raises(dataclasses.FrozenInstanceError):
-            valid.id = EvaluationMatrix.SCHEMA_VERSION_KEY  # type: ignore[misc]
+            valid.id = EvaluationMatrix.SCHEMA_VERSION_KEY  # type: ignore[misc]  # intentional frozen dataclass check
         with pytest.raises(ValueError, match="'schema_version'"):
             Perspective(id=EvaluationMatrix.SCHEMA_VERSION_KEY, installation_context=InstallationContext.GREENFIELD)
         with pytest.raises(ValueError, match="'schema_version'"):
@@ -876,8 +883,15 @@ class TestPureAggregationHelpers:
         with pytest.raises(ValueError, match="k must be an object"):
             require_mapping([], "k")
         assert require_number(3, "n") == 3.0
-        with pytest.raises(ValueError, match="n must be a finite number"):
-            require_number(True, "n")
+        for bad in (True, 10**400):
+            with pytest.raises(ValueError, match="n must be a finite number"):
+                require_number(bad, "n")
+        with pytest.raises(CostDataError, match="annual heat demand"):
+            dataclasses.replace(_sample_result(), annual_heat_demand_in_kwh=10**400)
+        raw_bad_sunk = _sample_result().to_json()
+        raw_bad_sunk["sunk_cost_written_off_in_euro"] = "bad"
+        with pytest.raises(CostDataError, match="sunk_cost_written_off_in_euro"):
+            result_from_json(raw_bad_sunk, _sample_result().timeline)
         assert require_number_map({"a": 2}, "m") == {"a": 2.0}
         assert require_int_list([1, 2], "ids") == [1, 2]
         with pytest.raises(ValueError, match="ids must be a list of integers"):
@@ -886,6 +900,10 @@ class TestPureAggregationHelpers:
         bad_json.write_text("{", encoding="utf-8")
         with pytest.raises(CostDataError, match="bad.json is damaged"):
             read_json_checked(str(bad_json))
+        unreadable_dir = tmp_path / "as_dir.json"
+        unreadable_dir.mkdir()
+        with pytest.raises(CostDataError, match="as_dir.json is damaged"):
+            read_json_checked(str(unreadable_dir))
         with pytest.raises(CostDataError, match="src is damaged"):
             with refusing_damage("src"):
                 raise OverflowError("too big")
@@ -901,5 +919,8 @@ class TestPureAggregationHelpers:
         entry, disc = entry_from_csv_row(row)
         assert entry.year == 1 and disc == UncertainValue.exact(100.0)
         verify_discounted_rows([entry], [(2, disc)], 0.0, "t.csv", "j.json", StoredFigures.first_difference)
-        with pytest.raises(CostDataError, match="line 2 does not match"):
+        # 1e-13 slot rounding around an exact band must not fail as a dict-vs-float mismatch.
+        near_exact = UncertainValue(best_estimate=100.0, minimum=100.0 - 1e-13, maximum=100.0 + 1e-13)
+        verify_discounted_rows([entry], [(2, near_exact)], 0.0, "t.csv", "j.json", StoredFigures.first_difference)
+        with pytest.raises(CostDataError, match="line 2 does not match.*discounted_min"):
             verify_discounted_rows([entry], [(2, UncertainValue.exact(99.0))], 0.0, "t.csv", "j.json", StoredFigures.first_difference)

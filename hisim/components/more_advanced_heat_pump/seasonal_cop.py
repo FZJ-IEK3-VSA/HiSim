@@ -6,18 +6,38 @@ COP that make that rating give exactly the SCOPs a datasheet states, so a heat p
 performs like it. Every bin whose demand lies below the machine's minimum output carries EN 14825's cycling
 degradation coefficient: for an on/off unit nearly the whole season, for an inverter only the bins below its minimum.
 So the factors no longer absorb a machine's cycling losses. For example,
-``ScopCalibration.of(heatpump, scop_w35=4.6, scop_w55=3.4, part_load=PartLoadRating.of_config(config))`` returns the
-calibration the component applies to every heating compressor result.
+``ScopCalibration.of(heatpump=heatpump, scop_w35=4.6, scop_w55=3.4, part_load=PartLoadRating.of_config(config))``
+returns the calibration the component applies to every heating compressor result.
 """
 
 import math
+from dataclasses import dataclass
 from enum import Enum, unique
-from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
+from typing import Callable, ClassVar, Dict, Optional, Protocol, Tuple
 
 from hisim import hydronics
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, CompressorResult, HeatSourceType
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, PartLoadRating
+from hisim.config import ConfigurationRefusedError
 from hisim.subcomponents.base import Subcomponent
+
+
+class HeatingCompressor(Protocol):
+    """What the EN 14825 rating asks of a compressor model: its device group and its heating operating points.
+
+    The rating needs the operating point at every outdoor bin, and the calibration repeats the rating some hundred
+    times, so both take the model itself and not its values. They know nothing else of it, so any model with these two
+    members can be rated, for example :class:`CarnotCopHeatPump`.
+    """
+
+    @property
+    def group_id(self) -> int:
+        """Return the device group (1 for air/water, 2 for brine/water)."""
+
+    def heating(
+        self, *, source_temperature_in_celsius: float, outlet_temperature_in_celsius: float
+    ) -> CompressorResult:
+        """Return the heating operating point at one source and one water outlet temperature."""
 
 
 @unique
@@ -64,7 +84,7 @@ class StandardizedSeasonalCop(Subcomponent):
     Example::
 
         part_load = PartLoadRating(CompressorControl.INVERTER, 2500.0)
-        StandardizedSeasonalCop.of(heatpump, ScopApplication.W55, part_load=part_load)
+        StandardizedSeasonalCop.of(heatpump=heatpump, application=ScopApplication.W55, part_load=part_load)
     """
 
     #: Outdoor bin temperature in °C and its hours in the EN 14825 average heating season.
@@ -105,29 +125,32 @@ class StandardizedSeasonalCop(Subcomponent):
     }
 
     @classmethod
-    def flow_temperature(cls, application: ScopApplication, outdoor_temperature: float) -> float:
-        """Return the application's outlet temperature at one outdoor temperature, °C."""
+    def flow_temperature_in_celsius(
+        cls, *, application: ScopApplication, outdoor_temperature_in_celsius: float
+    ) -> float:
+        """Return the application's outlet temperature at one outdoor temperature, in °C."""
         (t_1, f_1), (t_2, f_2) = cls.FLOW_LINES[application]
-        return f_1 + (f_2 - f_1) * (outdoor_temperature - t_1) / (t_2 - t_1)
+        return f_1 + (f_2 - f_1) * (outdoor_temperature_in_celsius - t_1) / (t_2 - t_1)
 
     @classmethod
-    def part_load(cls, outdoor_temperature: float) -> float:
-        """Return the building's demand at one outdoor temperature as a share of the design load."""
-        return (outdoor_temperature - cls.HEATING_LIMIT_TEMPERATURE) / (
+    def part_load_ratio(cls, *, outdoor_temperature_in_celsius: float) -> float:
+        """Return the building's demand at one outdoor temperature as a share of the design load, dimensionless."""
+        return (outdoor_temperature_in_celsius - cls.HEATING_LIMIT_TEMPERATURE) / (
             cls.DESIGN_TEMPERATURE - cls.HEATING_LIMIT_TEMPERATURE
         )
 
     @classmethod
-    def mean_outlet_temperature(cls, application: ScopApplication) -> float:
-        """Return the application's outlet temperature averaged over the season, weighted by heat, °C.
+    def mean_outlet_temperature_in_celsius(cls, *, application: ScopApplication) -> float:
+        """Return the application's outlet temperature averaged over the season, weighted by heat, in °C.
 
         28.9 °C for W35 and 40.7 °C for W55: where the rating actually spends its heat, which is
         why :class:`ScopCalibration` anchors each rating's factor there.
         """
-        weights = [(hours * cls.part_load(outdoor), outdoor) for outdoor, hours in cls.BINS]
-        return sum(weight * cls.flow_temperature(application, outdoor) for weight, outdoor in weights) / sum(
-            weight for weight, _outdoor in weights
-        )
+        weights = [(hours * cls.part_load_ratio(outdoor_temperature_in_celsius=outdoor), outdoor) for outdoor, hours in cls.BINS]
+        return sum(
+            weight * cls.flow_temperature_in_celsius(application=application, outdoor_temperature_in_celsius=outdoor)
+            for weight, outdoor in weights
+        ) / sum(weight for weight, _outdoor in weights)
 
     @classmethod
     def cycling_cop(cls, *, full_load_cop: float, capacity_ratio: float, cycling_degradation_coefficient: float) -> float:
@@ -165,18 +188,17 @@ class StandardizedSeasonalCop(Subcomponent):
     @classmethod
     def of(
         cls,
-        heatpump: Any,
+        *,
+        heatpump: HeatingCompressor,
         application: ScopApplication,
         calibration: Optional["ScopCalibration"] = None,
-        *,
         part_load: PartLoadRating,
     ) -> float:
         """Return the seasonal COP of one heat pump for one application.
 
         Args:
-            heatpump: A machine of device group 1 (air/water) or 2 (brine/water) that answers
-                ``heating(source_temperature_in_celsius=..., outlet_temperature_in_celsius=...)`` with a
-                :class:`CompressorResult`, in HiSim a :class:`CarnotCopHeatPump`; it is only read.
+            heatpump: The compressor model (:class:`HeatingCompressor`), of device group 1 (air/water) or 2
+                (brine/water); it is only read.
             application: The rating's application, which picks the outlet-temperature line.
             calibration: Applied to every call when given, so the calibrated machine is rated.
             part_load: The machine's compressor control and minimum thermal output, in W; a heat
@@ -202,7 +224,7 @@ class StandardizedSeasonalCop(Subcomponent):
                 outlet_temperature_in_celsius=flow,
             )
             if calibration is not None:
-                result = calibration.apply(result)
+                result = calibration.apply(result=result)
             return result.thermal_power_in_watt, result.cop
 
         design_load, _cop = run(cls.SIZING_OUTDOOR_TEMPERATURE, cls.SIZING_FLOW_TEMPERATURE)
@@ -210,8 +232,11 @@ class StandardizedSeasonalCop(Subcomponent):
         heat = 0.0
         electricity = 0.0
         for outdoor, hours in cls.BINS:
-            demand = design_load * cls.part_load(outdoor)
-            output, cop = run(outdoor, cls.flow_temperature(application, outdoor))
+            demand = design_load * cls.part_load_ratio(outdoor_temperature_in_celsius=outdoor)
+            output, cop = run(
+                outdoor,
+                cls.flow_temperature_in_celsius(application=application, outdoor_temperature_in_celsius=outdoor),
+            )
             by_heat_pump = min(demand, output) if cop > cls.BACKUP_HEATER_COP else 0.0
             minimum_output = output
             if (
@@ -234,6 +259,7 @@ class StandardizedSeasonalCop(Subcomponent):
         return heat / electricity
 
 
+@dataclass(frozen=True, kw_only=True)
 class ScopCalibration(Subcomponent):
     """Scales a heat pump's COP to the SCOP its datasheet states (hisim-component-physics-4g9.15).
 
@@ -251,7 +277,8 @@ class ScopCalibration(Subcomponent):
       spends its heat; anchoring at the nominal 35 / 55 °C instead is ill-conditioned and drives
       the 55 °C factor to 0.2–0.5 for wide pairs (decision with Noah, 2026-09-23; the check against
       measured units is hisim-x2mu).
-    * One stated: its factor everywhere.
+    * One stated: its factor at both anchors, so everywhere.
+    * None stated: 1 at both anchors, which changes nothing (:meth:`uncalibrated`).
     * The compressor has no heating rod of its own (:class:`CarnotCopHeatPump`), so every heating
       call is the compressor's and is scaled.
     * Cooling is out of scope: the Carnot-efficiency EER is not calibrated.
@@ -268,9 +295,14 @@ class ScopCalibration(Subcomponent):
 
     Example::
 
-        calibration = ScopCalibration.of(heatpump, scop_w35=4.6, scop_w55=3.4, part_load=part_load)
-        calibration.apply(heatpump.heating(source_temperature_in_celsius=2.0, outlet_temperature_in_celsius=35.0))
+        calibration = ScopCalibration.of(heatpump=heatpump, scop_w35=4.6, scop_w55=3.4, part_load=part_load)
+        calibration.apply(
+            result=heatpump.heating(source_temperature_in_celsius=2.0, outlet_temperature_in_celsius=35.0)
+        )
     """
+
+    #: The largest standardised SCOP a machine may be stated with, dimensionless.
+    MAXIMUM_STANDARDIZED_SCOP: ClassVar[float] = 10.0
 
     #: How close the calibrated rating must come to the stated SCOP.
     TOLERANCE: ClassVar[float] = 1e-5
@@ -290,22 +322,41 @@ class ScopCalibration(Subcomponent):
     #: The outlet temperatures the W35 and the W55 factor hold at, °C (28.9 and 40.7): the
     #: heat-weighted mean outlets of the two rating lines, computed once.
     ANCHORS: ClassVar[Tuple[float, float]] = (
-        StandardizedSeasonalCop.mean_outlet_temperature(ScopApplication.W35),
-        StandardizedSeasonalCop.mean_outlet_temperature(ScopApplication.W55),
+        StandardizedSeasonalCop.mean_outlet_temperature_in_celsius(application=ScopApplication.W35),
+        StandardizedSeasonalCop.mean_outlet_temperature_in_celsius(application=ScopApplication.W55),
     )
 
-    def __init__(self, factors: Dict[ScopApplication, float]) -> None:
-        """Hold the factor per stated application; an empty map calibrates nothing."""
-        self.factors = dict(factors)
+    #: The factor on the COP at the W35 anchor's outlet temperature and below, dimensionless.
+    factor_at_w35_anchor: float
+    #: The factor on the COP at the W55 anchor's outlet temperature and above, dimensionless.
+    factor_at_w55_anchor: float
+
+    def __post_init__(self) -> None:
+        """Refuse a factor no COP can be multiplied by.
+
+        Raises:
+            ValueError: If a factor is not finite or not above 0.
+        """
+        for name, factor in (
+            ("factor_at_w35_anchor", self.factor_at_w35_anchor),
+            ("factor_at_w55_anchor", self.factor_at_w55_anchor),
+        ):
+            if not 0.0 < factor < math.inf:
+                raise ValueError(f"ScopCalibration.{name} must be finite and above 0, got {factor!r}.")
+
+    @classmethod
+    def uncalibrated(cls) -> "ScopCalibration":
+        """Return the calibration of a machine without a stated SCOP: a factor of 1 at every outlet temperature."""
+        return cls(factor_at_w35_anchor=1.0, factor_at_w55_anchor=1.0)
 
     @classmethod
     def of(
         cls,
-        heatpump: Any,
+        *,
+        heatpump: HeatingCompressor,
         scop_w35: Optional[float],
         scop_w55: Optional[float],
         machine: str = "the Carnot-efficiency COP",
-        *,
         part_load: PartLoadRating,
     ) -> "ScopCalibration":
         """Return the factors that bring the machine, rated by the bin method, to the stated SCOPs.
@@ -322,17 +373,22 @@ class ScopCalibration(Subcomponent):
         of milliseconds.
 
         Args:
-            heatpump: A :class:`CarnotCopHeatPump` of device group 1 or 2, only read.
+            heatpump: The compressor model (:class:`HeatingCompressor`), of device group 1 or 2, only read.
             scop_w35: The stated W35 rating, or ``None``.
             scop_w55: The stated W55 rating, or ``None``.
             machine: How a refusal names the machine, e.g. "the air/water Carnot-efficiency COP".
             part_load: The machine's compressor control and minimum thermal output, in W, applied to
                 every rating of the solve (:meth:`PartLoadRating.of_config`).
 
+        Returns:
+            The calibration; :meth:`uncalibrated` when neither rating is stated.
+
         Raises:
-            ValueError: When no factors between :attr:`MINIMUM_FACTOR` and :attr:`MAXIMUM_FACTOR`
-                reach the stated SCOPs; the message names the rating that cannot be met and the
-                limit the fit reaches.
+            ConfigurationRefusedError: When the W55 rating exceeds the W35 one: each may be valid, their combination
+                is not.
+            ValueError: When a stated SCOP is not above 1 and at most :attr:`MAXIMUM_STANDARDIZED_SCOP`, or when no
+                factors between :attr:`MINIMUM_FACTOR` and :attr:`MAXIMUM_FACTOR` reach the stated SCOPs; the message
+                names the rating that cannot be met and the limit the fit reaches.
         """
         stated = {
             application: float(value)
@@ -340,7 +396,18 @@ class ScopCalibration(Subcomponent):
             if value is not None
         }
         if not stated:
-            return cls({})
+            return cls.uncalibrated()
+        for application, value in stated.items():
+            if not 1.0 < value <= cls.MAXIMUM_STANDARDIZED_SCOP:
+                raise ValueError(
+                    f"the stated {application.value} SCOP is {value}; a standardised SCOP is above 1 and at most "
+                    f"{cls.MAXIMUM_STANDARDIZED_SCOP}."
+                )
+        if scop_w35 is not None and scop_w55 is not None and scop_w55 > scop_w35:
+            raise ConfigurationRefusedError(
+                f"the W55 SCOP {scop_w55} is above the W35 SCOP {scop_w35}; a unit rated for 55 °C water cannot "
+                "outperform its 35 °C rating."
+            )
         ratings = " and ".join(f"{application.value} {value}" for application, value in stated.items())
         refused = f"the stated SCOP{'s' if len(stated) > 1 else ''} {ratings} cannot be met: "
         lowest, highest = cls.MINIMUM_FACTOR, cls.MAXIMUM_FACTOR
@@ -349,35 +416,64 @@ class ScopCalibration(Subcomponent):
 
             def single(factor: float) -> float:
                 """Return the rating of this application with one factor."""
-                return StandardizedSeasonalCop.of(heatpump, application, cls({application: factor}), part_load=part_load)
+                return StandardizedSeasonalCop.of(
+                    heatpump=heatpump,
+                    application=application,
+                    calibration=cls(factor_at_w35_anchor=factor, factor_at_w55_anchor=factor),
+                    part_load=part_load,
+                )
 
             at_lowest, at_highest = single(lowest), single(highest)
             if target <= at_lowest:
-                raise ValueError(refused + cls.unreachable(machine, application, at_lowest, False, False, None))
+                raise ValueError(
+                    refused
+                    + cls.unreachable(
+                        machine=machine, application=application, limit=at_lowest, above=False, factor_above=False, anchor=None
+                    )
+                )
             if target >= at_highest:
-                raise ValueError(refused + cls.unreachable(machine, application, at_highest, True, True, None))
-            return cls({application: cls.solve(single, target, cls.TOLERANCE / 10)})
+                raise ValueError(
+                    refused
+                    + cls.unreachable(
+                        machine=machine, application=application, limit=at_highest, above=True, factor_above=True, anchor=None
+                    )
+                )
+            factor = cls.solve(rating=single, target=target, tolerance=cls.TOLERANCE / 10)
+            return cls(factor_at_w35_anchor=factor, factor_at_w55_anchor=factor)
 
         w35, w55 = stated[ScopApplication.W35], stated[ScopApplication.W55]
 
         def rated(application: ScopApplication, factor_w35: float, factor_w55: float) -> float:
-            calibration = cls({ScopApplication.W35: factor_w35, ScopApplication.W55: factor_w55})
-            return StandardizedSeasonalCop.of(heatpump, application, calibration, part_load=part_load)
+            calibration = cls(factor_at_w35_anchor=factor_w35, factor_at_w55_anchor=factor_w55)
+            return StandardizedSeasonalCop.of(
+                heatpump=heatpump, application=application, calibration=calibration, part_load=part_load
+            )
 
         def w35_factor(factor_w55: float) -> float:
             # Solved finer than the outer solve's tolerance, so its rest does not stall that solve.
-            return cls.solve(lambda factor: rated(ScopApplication.W35, factor, factor_w55), w35, cls.TOLERANCE / 1000)
+            return cls.solve(
+                rating=lambda factor: rated(ScopApplication.W35, factor, factor_w55), target=w35, tolerance=cls.TOLERANCE / 1000
+            )
 
         def w55_rating(factor_w55: float) -> float:
             return rated(ScopApplication.W55, w35_factor(factor_w55), factor_w55)
 
         highest_w35 = rated(ScopApplication.W35, highest, highest)
         if w35 >= highest_w35:
-            raise ValueError(refused + cls.unreachable(machine, ScopApplication.W35, highest_w35, True, True, None))
+            raise ValueError(
+                refused
+                + cls.unreachable(
+                    machine=machine, application=ScopApplication.W35, limit=highest_w35, above=True, factor_above=True, anchor=None
+                )
+            )
         # The W55 factors at which some W35 factor in range still rates W35 exactly: from where the
         # highest W35 factor just reaches it to where the lowest one just does.
-        first = cls.solve(lambda factor: rated(ScopApplication.W35, highest, factor), w35, cls.TOLERANCE / 1000)
-        last = cls.solve(lambda factor: rated(ScopApplication.W35, lowest, factor), w35, cls.TOLERANCE / 1000)
+        first = cls.solve(
+            rating=lambda factor: rated(ScopApplication.W35, highest, factor), target=w35, tolerance=cls.TOLERANCE / 1000
+        )
+        last = cls.solve(
+            rating=lambda factor: rated(ScopApplication.W35, lowest, factor), target=w35, tolerance=cls.TOLERANCE / 1000
+        )
         condition = f"with W35 at {w35}, "
         lowest_w55 = w55_rating(first)
         if w55 <= lowest_w55:
@@ -387,7 +483,14 @@ class ScopCalibration(Subcomponent):
             raise ValueError(
                 refused
                 + condition
-                + cls.unreachable(machine, ScopApplication.W55, lowest_w55, False, beyond, anchor)
+                + cls.unreachable(
+                    machine=machine,
+                    application=ScopApplication.W55,
+                    limit=lowest_w55,
+                    above=False,
+                    factor_above=beyond,
+                    anchor=anchor,
+                )
             )
         highest_w55 = w55_rating(last)
         if w55 >= highest_w55:
@@ -396,14 +499,22 @@ class ScopCalibration(Subcomponent):
             raise ValueError(
                 refused
                 + condition
-                + cls.unreachable(machine, ScopApplication.W55, highest_w55, True, beyond, anchor)
+                + cls.unreachable(
+                    machine=machine,
+                    application=ScopApplication.W55,
+                    limit=highest_w55,
+                    above=True,
+                    factor_above=beyond,
+                    anchor=anchor,
+                )
             )
-        factor_w55 = cls.solve(w55_rating, w55, cls.TOLERANCE / 10)
-        return cls({ScopApplication.W35: w35_factor(factor_w55), ScopApplication.W55: factor_w55})
+        factor_w55 = cls.solve(rating=w55_rating, target=w55, tolerance=cls.TOLERANCE / 10)
+        return cls(factor_at_w35_anchor=w35_factor(factor_w55), factor_at_w55_anchor=factor_w55)
 
     @classmethod
     def unreachable(
         cls,
+        *,
         machine: str,
         application: ScopApplication,
         limit: float,
@@ -437,7 +548,7 @@ class ScopCalibration(Subcomponent):
         return sentence + "."
 
     @classmethod
-    def solve(cls, rating: Callable[[float], float], target: float, tolerance: float) -> float:
+    def solve(cls, *, rating: Callable[[float], float], target: float, tolerance: float) -> float:
         """Return the factor at which a non-decreasing rating meets a target, to a tolerance.
 
         The Illinois method (regula falsi that halves the stale end's miss when the same end moves
@@ -480,27 +591,22 @@ class ScopCalibration(Subcomponent):
             f"{cls.MAXIMUM_ITERATIONS} rounds (bracket {math.exp(low):.6g} to {math.exp(high):.6g})."
         )
 
-    def factor(self, outlet_temperature: float) -> float:
-        """Return the factor for one outlet temperature, °C: linear between the anchors, held outside."""
-        if not self.factors:
-            return 1.0
-        if len(self.factors) == 1:
-            return next(iter(self.factors.values()))
+    def factor(self, *, outlet_temperature_in_celsius: float) -> float:
+        """Return the factor for one outlet temperature in °C: linear between the anchors, held outside."""
         low_temperature, high_temperature = self.ANCHORS
-        low_factor = self.factors[ScopApplication.W35]
-        high_factor = self.factors[ScopApplication.W55]
-        if outlet_temperature <= low_temperature:
+        low_factor, high_factor = self.factor_at_w35_anchor, self.factor_at_w55_anchor
+        if outlet_temperature_in_celsius <= low_temperature:
             return low_factor
-        if outlet_temperature >= high_temperature:
+        if outlet_temperature_in_celsius >= high_temperature:
             return high_factor
-        return low_factor + (high_factor - low_factor) * (outlet_temperature - low_temperature) / (
+        return low_factor + (high_factor - low_factor) * (outlet_temperature_in_celsius - low_temperature) / (
             high_temperature - low_temperature
         )
 
     def cop_while_the_tank_warms(
         self,
-        source_type: HeatSourceType,
         *,
+        source_type: HeatSourceType,
         source_temperature_in_celsius: float,
         start_temperature_in_celsius: float,
         end_temperature_in_celsius: float,
@@ -533,27 +639,31 @@ class ScopCalibration(Subcomponent):
             outlet_in_celsius = hydronics.throttled_supply_temperature_c(
                 unthrottled_supply_c=tank_in_celsius + lift_in_kelvin, return_c=tank_in_celsius, supply_limit_c=supply_limit_in_celsius
             )
-            cop = CarnotEfficiencyCop.cop(source_type, source_temperature_in_celsius, outlet_in_celsius) * self.factor(outlet_in_celsius)
+            cop = CarnotEfficiencyCop.cop(source_type, source_temperature_in_celsius, outlet_in_celsius) * self.factor(
+                outlet_temperature_in_celsius=outlet_in_celsius
+            )
             electricity_per_heat += 1.0 / cop
         return self.POINTS_ALONG_THE_TANK_S_RISE / electricity_per_heat
 
-    def apply(self, result: CompressorResult) -> CompressorResult:
+    def apply(self, *, result: CompressorResult) -> CompressorResult:
         """Return a compressor's operating point with the calibration applied.
 
         In heating (``result.cop > 0``) the COP is multiplied by the factor at the operating point's outlet and
         the electrical power divided by it; the thermal power stays. For example, a W55 factor of 0.8 turns a COP
-        of 3.0 at 6 kW into 2.4, and 2.0 kW of electricity into 2.5 kW. Without factors, and in cooling, the
+        of 3.0 at 6 kW into 2.4, and 2.0 kW of electricity into 2.5 kW. At a factor of 1, and in cooling, the
         operating point is returned unchanged.
 
         Args:
-            result: A :class:`CarnotCopHeatPump` operating point.
+            result: The compressor's operating point at one source and one outlet temperature.
 
         Returns:
             The calibrated operating point.
         """
-        if not self.factors or result.cop <= 0.0:
+        if result.cop <= 0.0:
             return result
-        factor = self.factor(result.outlet_temperature_in_celsius)
+        factor = self.factor(outlet_temperature_in_celsius=result.outlet_temperature_in_celsius)
+        if factor == 1.0:
+            return result
         return CompressorResult(
             outlet_temperature_in_celsius=result.outlet_temperature_in_celsius,
             mass_flow_in_kg_per_second=result.mass_flow_in_kg_per_second,

@@ -422,7 +422,9 @@ class EmitterDesignPoint:
 
     def design(self, emitter_type: HeatDistributionSystemType) -> EmitterDesign:
         """Return the design point of emitters of a type under this class, ``EmitterDesign.for_type_and_class``."""
-        return EmitterDesign.for_type_and_class(emitter_type, self.design_supply_class)
+        return EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=emitter_type, design_supply_class=self.design_supply_class
+        )
 
     def describe(self, emitter_type: HeatDistributionSystemType) -> str:
         """Return the design point and its source as the mapping report states it.
@@ -485,7 +487,9 @@ class DesignDay:
 
     def emitter_design(self) -> EmitterDesign:
         """Return the emitters' design point, their type's under their class (``EmitterDesign.for_type_and_class``)."""
-        return EmitterDesign.for_type_and_class(self.emitter_type, self.design_supply_class)
+        return EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=self.emitter_type, design_supply_class=self.design_supply_class
+        )
 
     def supply_temperature_in_celsius(self) -> float:
         """Return the supply the heating curve sets on the design day for these emitters, T_dd, in °C.
@@ -656,9 +660,9 @@ class RealizedDesignDay:
             emitter_design_load_in_watt=float(curve_config["emitter_design_load_in_watt"]),
             room_set_temperature_in_celsius=float(curve_config["set_heating_temperature_for_building_in_celsius"]),
             emitter_design=EmitterDesign.at(
-                emitter_type,
-                float(curve_config["emitter_design_supply_temperature_in_celsius"]),
-                float(curve_config["emitter_design_return_temperature_in_celsius"]),
+                heat_distribution_system_type=emitter_type,
+                maximal_supply_temperature_in_celsius=float(curve_config["emitter_design_supply_temperature_in_celsius"]),
+                maximal_return_temperature_in_celsius=float(curve_config["emitter_design_return_temperature_in_celsius"]),
             ),
         )
 

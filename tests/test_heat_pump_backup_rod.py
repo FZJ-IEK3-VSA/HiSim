@@ -807,12 +807,12 @@ class TestTheRodsSize:
             ratings.append(
                 (
                     StandardizedSeasonalCop.of(
-                        heat_pump.heatpump,
-                        ScopApplication.W55,
-                        heat_pump.scop_calibration,
+                        heatpump=heat_pump.heatpump,
+                        application=ScopApplication.W55,
+                        calibration=heat_pump.scop_calibration,
                         part_load=PartLoadRating.of_config(config),
                     ),
-                    dict(heat_pump.scop_calibration.factors),
+                    heat_pump.scop_calibration,
                 )
             )
         assert ratings[0] == ratings[1]

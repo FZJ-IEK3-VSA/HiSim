@@ -165,7 +165,7 @@ def loop_report(
         np.array([values for *_, values in columns], dtype=float).T.reshape(steps, len(columns)),
         index=pd.date_range("2021-01-01", periods=steps, freq=f"{seconds_per_timestep}s"),
     )
-    source = None if design_supply_temperature_in_celsius is None else "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    source = None if design_supply_temperature_in_celsius is None else "FLOORHEATING design point 35.0/28.0 °C"
     boiler_loop = FluidLoop("space_heating", carrier=SH, fluid=LoopFluid.WATER, supplies=True, may_cool=False, pumps=True)
     tank_loop = FluidLoop(
         "generator",
@@ -1724,7 +1724,7 @@ def test_the_report_pins_its_schema_and_every_loop_statistic_key(tmp_path: Path)
     assert entry["supply_p99_flow_weighted_in_celsius"] == pytest.approx(40.0 + (0.99 - 0.4) / 0.6 * 10.0)
     assert entry["supply_mean_time_average_in_celsius"] == pytest.approx(35.0)
     assert entry["design_supply_limit_in_celsius"] == 35.0
-    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    assert entry["design_limit_source"] == "FLOORHEATING design point 35.0/28.0 °C"
     assert entry["hours_above_design_supply"] == pytest.approx(0.5)
 
 
@@ -1759,7 +1759,7 @@ class LoopRecords:
     #: The key the balance keeps a loop's values under: its columns and its fluid's specific heat, in J/(kg K).
     KEY: ClassVar[Tuple[LoopColumns, float]] = (COLUMNS, LoopFluid.WATER.specific_heat_j_per_kg_k)
     #: The receiving end's design supply limit, in °C, and its source.
-    LIMIT: ClassVar[Tuple[float, str]] = (35.0, "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)")
+    LIMIT: ClassVar[Tuple[float, str]] = (35.0, "FLOORHEATING design point 35.0/28.0 °C")
 
     @classmethod
     def boiler_end(cls) -> cp.FluidLoopPortSet:
@@ -1859,5 +1859,5 @@ def test_the_design_limit_reaches_the_report_when_the_receiving_end_books_no_por
     entry = balance_report.report()["statistics"]["loops"]["loop Boiler.Flow"]
     assert (entry["supplier"], entry["receiver"]) == ("Boiler", "Tank")
     assert entry["design_supply_limit_in_celsius"] == 35.0
-    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    assert entry["design_limit_source"] == "FLOORHEATING design point 35.0/28.0 °C"
     assert entry["hours_above_design_supply"] == pytest.approx(0.25)

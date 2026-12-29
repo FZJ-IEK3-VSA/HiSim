@@ -3,7 +3,7 @@
 import math
 from dataclasses import dataclass
 from enum import Enum, unique
-from typing import ClassVar, List, NamedTuple, Optional
+from typing import ClassVar, Dict, List, NamedTuple, Optional, Tuple
 
 from hisim import hydronics, loadtypes as lt
 from hisim.physics_constants import PhysicsConfig
@@ -102,7 +102,7 @@ class EfficiencyTestPoints:
     follows_size_law: bool = False
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class CombustionEfficiencyCurve(Subcomponent):
     """A boiler's combustion efficiency over its load and its return temperature, on one calorific basis.
 
@@ -137,6 +137,10 @@ class CombustionEfficiencyCurve(Subcomponent):
     SEASONAL_WEIGHT_OF_PART_LOAD: ClassVar[float] = 0.85
     #: The weight of the full-load point in the same sum, dimensionless.
     SEASONAL_WEIGHT_OF_FULL_LOAD: ClassVar[float] = 0.15
+    #: The highest efficiency a curve may reach on any calorific basis, dimensionless. A boiler gives at most the
+    #: fuel's GCV as heat, so on the NCV its efficiency ends at the fuel's GCV over its NCV; hydrogen has the largest
+    #: of HiSim's fuels, 1.182.
+    HIGHEST_POSSIBLE_EFFICIENCY: ClassVar[float] = 1.2
 
     #: ``eta_100``: the efficiency at full load and the full-load test return, dimensionless.
     efficiency_at_full_load: float
@@ -146,7 +150,32 @@ class CombustionEfficiencyCurve(Subcomponent):
     #: does not condense.
     condensing_gain_per_kelvin: float = 0.0
 
-    def efficiency_at(self, load_ratio: float, return_temperature_in_celsius: float) -> float:
+    def __post_init__(self) -> None:
+        """Refuse a curve that gives an impossible efficiency anywhere, or a negative condensing gain.
+
+        Two plausible test points are not enough: with 0.9 at full load, 0.4 at 30 % load and a gain of 0.05 per K the
+        curve gives -1.1 at 30 % load on a 60 °C return. So the efficiency is checked at every corner of the curve
+        (:meth:`corner_efficiencies`), between which it is linear.
+
+        Raises:
+            ValueError: If the condensing gain is negative or not finite, or if the curve's efficiency anywhere is not
+                above 0 and at most :attr:`HIGHEST_POSSIBLE_EFFICIENCY`; so also if a test point is not finite.
+        """
+        if not 0.0 <= self.condensing_gain_per_kelvin < math.inf:
+            raise ValueError(
+                f"CombustionEfficiencyCurve.condensing_gain_per_kelvin must be finite and at least 0 per K, "
+                f"got {self.condensing_gain_per_kelvin!r}."
+            )
+        for (load_ratio, return_in_celsius), efficiency in self.corner_efficiencies().items():
+            if not 0.0 < efficiency <= self.HIGHEST_POSSIBLE_EFFICIENCY:
+                raise ValueError(
+                    f"CombustionEfficiencyCurve must stay above 0 and at most {self.HIGHEST_POSSIBLE_EFFICIENCY}, but "
+                    f"its efficiency is {efficiency!r} at a load ratio of {load_ratio} on a {return_in_celsius} °C "
+                    f"return, with {self.efficiency_at_full_load!r} at full load, {self.efficiency_at_part_load!r} at "
+                    f"30 % load and a condensing gain of {self.condensing_gain_per_kelvin!r} per K."
+                )
+
+    def efficiency_at(self, *, load_ratio: float, return_temperature_in_celsius: float) -> float:
         """Return the combustion efficiency at a load ratio and a return temperature, dimensionless.
 
         Args:
@@ -191,35 +220,43 @@ class CombustionEfficiencyCurve(Subcomponent):
             + self.SEASONAL_WEIGHT_OF_FULL_LOAD * self.efficiency_at_full_load
         )
 
-    def highest_efficiency(self) -> float:
-        """Return the highest efficiency anywhere on the curve, dimensionless.
+    def corner_efficiencies(self) -> Dict[Tuple[float, float], float]:
+        """Return the efficiency at each corner of the curve: full or 30 % load, on a 30 °C or a 60 °C return.
 
-        The curve is linear in both limited arguments, so its highest value lies on a corner of the domain: full or
-        30 % load, at the 30 °C or the 60 °C return.
+        The curve is linear in both limited arguments, so its lowest and its highest efficiency each lie on a corner.
 
         Returns:
-            The highest efficiency.
+            The efficiency, dimensionless, by load ratio, dimensionless, and return temperature, in °C.
         """
-        part_load_ratio = self.PART_LOAD_TEST_RATIO
-        corners = [
-            (load_ratio, return_in_celsius)
-            for load_ratio in (part_load_ratio, 1.0)
+        return {
+            (load_ratio, return_in_celsius): self.efficiency_at(
+                load_ratio=load_ratio, return_temperature_in_celsius=return_in_celsius
+            )
+            for load_ratio in (self.PART_LOAD_TEST_RATIO, 1.0)
             for return_in_celsius in (
                 self.RETURN_TEMPERATURE_AT_PART_LOAD_TEST_IN_CELSIUS,
                 self.RETURN_TEMPERATURE_AT_FULL_LOAD_TEST_IN_CELSIUS,
             )
-        ]
-        return max(self.efficiency_at(load_ratio, return_in_celsius) for load_ratio, return_in_celsius in corners)
+        }
 
-    def scaled(self, factor: float) -> "CombustionEfficiencyCurve":
+    def highest_efficiency(self) -> float:
+        """Return the highest efficiency anywhere on the curve, dimensionless (:meth:`corner_efficiencies`)."""
+        return max(self.corner_efficiencies().values())
+
+    def scaled(self, *, factor: float) -> "CombustionEfficiencyCurve":
         """Return the curve multiplied by a factor everywhere: both test points and the condensing gain.
 
         Args:
-            factor: The dimensionless factor, above 0.
+            factor: The dimensionless factor, finite and above 0.
 
         Returns:
             The scaled curve, whose efficiency at every load and return is ``factor`` times this one's.
+
+        Raises:
+            ValueError: If ``factor`` is not finite or not above 0, or if the scaled curve gives an impossible efficiency.
         """
+        if not 0.0 < factor < math.inf:
+            raise ValueError(f"CombustionEfficiencyCurve.scaled needs a finite factor above 0, got {factor!r}.")
         return CombustionEfficiencyCurve(
             efficiency_at_full_load=self.efficiency_at_full_load * factor,
             efficiency_at_part_load=self.efficiency_at_part_load * factor,
@@ -227,7 +264,7 @@ class CombustionEfficiencyCurve(Subcomponent):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BurnerModulation(Subcomponent):
     """A boiler burner's power band and its combustion efficiency across it, on the basis its fuel is reported on.
 
@@ -244,6 +281,21 @@ class BurnerModulation(Subcomponent):
     maximal_power_in_watt: float
     #: The combustion efficiency over load and return temperature, on the same calorific basis as the two powers.
     efficiency_curve: CombustionEfficiencyCurve
+
+    def __post_init__(self) -> None:
+        """Refuse a power band that is not ``0 <= minimal <= maximal`` with a finite maximal power above 0.
+
+        Raises:
+            ValueError: If the maximal power is not finite or not above 0 W
+                (:meth:`BoilerEfficiencySources.require_finite_positive_power`), or if the minimal power is not a
+                number from 0 W to the maximal power.
+        """
+        BoilerEfficiencySources.require_finite_positive_power(self.maximal_power_in_watt)
+        if not 0.0 <= self.minimal_power_in_watt <= self.maximal_power_in_watt:
+            raise ValueError(
+                f"BurnerModulation.minimal_power_in_watt must lie from 0 W to the maximal power of "
+                f"{self.maximal_power_in_watt!r} W, got {self.minimal_power_in_watt!r}."
+            )
 
     @classmethod
     def on_reported_basis(
@@ -269,18 +321,27 @@ class BurnerModulation(Subcomponent):
             minimal_power_in_watt: The configured minimal burner power, in W, on the curve basis.
             maximal_power_in_watt: The configured maximal burner power, in W, on the curve basis.
             curve_on_curve_basis: The boiler's curve on its curve basis (:meth:`BoilerEfficiencySources.curve`).
-            reported_over_curve_basis: ``k``, dimensionless, above 0.
+            reported_over_curve_basis: ``k``, dimensionless, finite and above 0.
 
         Returns:
             The burner whose powers and fuel are on the reported basis.
+
+        Raises:
+            ValueError: If ``reported_over_curve_basis`` is not finite or not above 0, if the power band is not valid
+                (:class:`BurnerModulation`), or if the scaled curve gives an impossible efficiency.
         """
+        if not 0.0 < reported_over_curve_basis < math.inf:
+            raise ValueError(
+                f"BurnerModulation.on_reported_basis needs a finite reported_over_curve_basis above 0, "
+                f"got {reported_over_curve_basis!r}."
+            )
         return cls(
             minimal_power_in_watt=minimal_power_in_watt * reported_over_curve_basis,
             maximal_power_in_watt=maximal_power_in_watt * reported_over_curve_basis,
-            efficiency_curve=curve_on_curve_basis.scaled(1.0 / reported_over_curve_basis),
+            efficiency_curve=curve_on_curve_basis.scaled(factor=1.0 / reported_over_curve_basis),
         )
 
-    def commanded_power_in_watt(self, control_signal: float) -> float:
+    def commanded_power_in_watt(self, *, control_signal: float) -> float:
         """Return the burner power a control signal commands, in W: its share of the maximum, at least the minimum.
 
         A burner cannot modulate below its minimal power, so a signal that asks for less burns at the minimum. For
@@ -382,7 +443,7 @@ class BurnerModulation(Subcomponent):
             return 0.0
         return min(available_fraction, part_load_ratio * commanded_power_in_watt / power_in_watt)
 
-    def efficiency_at(self, burner_power_in_watt: float, return_temperature_in_celsius: float) -> float:
+    def efficiency_at(self, *, burner_power_in_watt: float, return_temperature_in_celsius: float) -> float:
         """Return the combustion efficiency at a burner power and a return temperature, dimensionless.
 
         It is :meth:`CombustionEfficiencyCurve.efficiency_at` at the load ratio ``burner power / maximal power``.
@@ -395,12 +456,16 @@ class BurnerModulation(Subcomponent):
             The share of the fuel power that becomes heat.
         """
         return self.efficiency_curve.efficiency_at(
-            burner_power_in_watt / self.maximal_power_in_watt, return_temperature_in_celsius
+            load_ratio=burner_power_in_watt / self.maximal_power_in_watt,
+            return_temperature_in_celsius=return_temperature_in_celsius,
         )
 
-    def heat_power_in_watt(self, burner_power_in_watt: float, return_temperature_in_celsius: float) -> float:
+    def heat_power_in_watt(self, *, burner_power_in_watt: float, return_temperature_in_celsius: float) -> float:
         """Return the heat the burner turns a burner power into, in W: the power times its combustion efficiency."""
-        return burner_power_in_watt * self.efficiency_at(burner_power_in_watt, return_temperature_in_celsius)
+        return burner_power_in_watt * self.efficiency_at(
+            burner_power_in_watt=burner_power_in_watt,
+            return_temperature_in_celsius=return_temperature_in_celsius,
+        )
 
     def fuel_power_for_heat_in_watt(
         self,
@@ -427,13 +492,25 @@ class BurnerModulation(Subcomponent):
         if heat_power_in_watt <= 0.0:
             return 0.0
         if not is_modulating:
-            return heat_power_in_watt / self.efficiency_at(self.maximal_power_in_watt, return_temperature_in_celsius)
-        min_heat = self.heat_power_in_watt(self.minimal_power_in_watt, return_temperature_in_celsius)
+            return heat_power_in_watt / self.efficiency_at(
+                burner_power_in_watt=self.maximal_power_in_watt,
+                return_temperature_in_celsius=return_temperature_in_celsius,
+            )
+        min_heat = self.heat_power_in_watt(
+            burner_power_in_watt=self.minimal_power_in_watt,
+            return_temperature_in_celsius=return_temperature_in_celsius,
+        )
         if heat_power_in_watt <= min_heat:
-            return heat_power_in_watt / self.efficiency_at(self.minimal_power_in_watt, return_temperature_in_celsius)
+            return heat_power_in_watt / self.efficiency_at(
+                burner_power_in_watt=self.minimal_power_in_watt,
+                return_temperature_in_celsius=return_temperature_in_celsius,
+            )
         fuel_power = self.maximal_power_in_watt
         for _ in range(7):
-            needed_power = heat_power_in_watt / self.efficiency_at(fuel_power, return_temperature_in_celsius)
+            needed_power = heat_power_in_watt / self.efficiency_at(
+                burner_power_in_watt=fuel_power,
+                return_temperature_in_celsius=return_temperature_in_celsius,
+            )
             fuel_power = min(self.maximal_power_in_watt, max(self.minimal_power_in_watt, needed_power))
         return fuel_power
 
@@ -466,7 +543,10 @@ class BurnerModulation(Subcomponent):
         """
         if mass_flow_in_kg_per_second == 0.0:
             return BoilerFiring(fuel_power_in_watt=0.0, stream=hydronics.FluidStream.idle(t_return_c=return_temperature_in_celsius))
-        max_heat = self.heat_power_in_watt(self.maximal_power_in_watt, return_temperature_in_celsius)
+        max_heat = self.heat_power_in_watt(
+            burner_power_in_watt=self.maximal_power_in_watt,
+            return_temperature_in_celsius=return_temperature_in_celsius,
+        )
         unthrottled_supply = return_temperature_in_celsius + max_heat / (
             hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * mass_flow_in_kg_per_second
         )
@@ -548,7 +628,7 @@ class BurnerState(NamedTuple):
         return BurnerState(is_lit=is_lit, seconds_in_state=seconds_per_timestep)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BurnerTimes(Subcomponent):
     """A burner's minimum firing time and minimum pause: the device's protection against short cycling.
 
@@ -584,22 +664,24 @@ class BurnerTimes(Subcomponent):
     minimum_pause_in_seconds: float
 
     def __post_init__(self) -> None:
-        """Refuse negative or non-finite minimum firing or pause times when the subcomponent is built."""
-        if not math.isfinite(self.minimum_firing_time_in_seconds) or self.minimum_firing_time_in_seconds < 0.0:
-            raise ValueError(
-                f"BurnerTimes.minimum_firing_time_in_seconds must be finite and at least 0 s, got {self.minimum_firing_time_in_seconds!r}."
-            )
-        if not math.isfinite(self.minimum_pause_in_seconds) or self.minimum_pause_in_seconds < 0.0:
-            raise ValueError(
-                f"BurnerTimes.minimum_pause_in_seconds must be finite and at least 0 s, got {self.minimum_pause_in_seconds!r}."
-            )
+        """Refuse a minimum time that is negative or not finite.
+
+        Raises:
+            ValueError: If the minimum firing time or the minimum pause is not finite or below 0 s.
+        """
+        for name, time_in_seconds in (
+            ("minimum_firing_time_in_seconds", self.minimum_firing_time_in_seconds),
+            ("minimum_pause_in_seconds", self.minimum_pause_in_seconds),
+        ):
+            if not 0.0 <= time_in_seconds < math.inf:
+                raise ValueError(f"BurnerTimes.{name} must be finite and at least 0 s, got {time_in_seconds!r}.")
 
     @classmethod
-    def of_fuel(cls, energy_carrier: lt.LoadTypes) -> "BurnerTimes":
+    def of_fuel(cls, *, energy_carrier: lt.LoadTypes) -> "BurnerTimes":
         """Return the minimum times of a burner of this fuel: pellets and wood chips have them, every other fuel none.
 
-        For example, ``BurnerTimes.of_fuel(lt.LoadTypes.PELLETS)`` gives 1800 s and 900 s, ``lt.LoadTypes.GAS``
-        0 s and 0 s.
+        For example, ``BurnerTimes.of_fuel(energy_carrier=lt.LoadTypes.PELLETS)`` gives 1800 s and 900 s,
+        ``lt.LoadTypes.GAS`` 0 s and 0 s.
 
         Args:
             energy_carrier: The fuel the boiler burns.
@@ -622,13 +704,13 @@ class BurnerTimes(Subcomponent):
     @classmethod
     def resolved(
         cls,
-        energy_carrier: lt.LoadTypes,
         *,
+        energy_carrier: lt.LoadTypes,
         minimum_firing_time_in_seconds: Optional[float] = None,
         minimum_pause_in_seconds: Optional[float] = None,
     ) -> "BurnerTimes":
         """Return burner minimum times for ``energy_carrier``, applying any explicit non-None overrides."""
-        defaults = cls.of_fuel(energy_carrier)
+        defaults = cls.of_fuel(energy_carrier=energy_carrier)
         return cls(
             minimum_firing_time_in_seconds=(
                 defaults.minimum_firing_time_in_seconds
@@ -643,23 +725,39 @@ class BurnerTimes(Subcomponent):
         )
 
     @staticmethod
-    def whole_steps(seconds: float, seconds_per_timestep: float) -> int:
-        """Return how many whole timesteps a time in seconds holds at a step length, rounded down."""
-        return math.floor(seconds / seconds_per_timestep)
+    def whole_steps(*, duration_in_seconds: float, seconds_per_timestep: float) -> int:
+        """Return how many whole timesteps a duration in seconds holds at a step length, rounded down.
+
+        The burner asks this in every pass of a step, so nothing is checked here: the durations are checked when the
+        times are built, and the step length by :class:`~hisim.simulationparameters.SimulationParameters`, which
+        accepts only a finite one above 0 s, and by :meth:`times_shorter_than_a_step`, which a boiler calls once.
+
+        Args:
+            duration_in_seconds: The duration, in s, finite and at least 0.
+            seconds_per_timestep: The step length, in s, finite and above 0.
+
+        Returns:
+            The number of whole steps.
+        """
+        return math.floor(duration_in_seconds / seconds_per_timestep)
 
     @classmethod
-    def whole_steps_in_seconds(cls, seconds: float, seconds_per_timestep: float) -> float:
-        """Return a time in seconds rounded down to whole timesteps, in s."""
-        return cls.whole_steps(seconds, seconds_per_timestep) * seconds_per_timestep
+    def whole_steps_in_seconds(cls, *, duration_in_seconds: float, seconds_per_timestep: float) -> float:
+        """Return a duration in seconds rounded down to whole timesteps, in s."""
+        return (
+            cls.whole_steps(duration_in_seconds=duration_in_seconds, seconds_per_timestep=seconds_per_timestep)
+            * seconds_per_timestep
+        )
 
-    def times_shorter_than_a_step(self, seconds_per_timestep: float) -> List[str]:
+    def times_shorter_than_a_step(self, *, seconds_per_timestep: float) -> List[str]:
         """Return the names of the minimum times that are above 0 but shorter than one step, so hold no step.
 
         The burner counts its minimum times in whole steps, rounded down, so a pellet burner's 30 minutes of minimum
         firing time and 15 minutes of minimum pause hold nothing at hourly steps: the burner then lights and goes out
         as asked. Above the part-load threshold they still set how many starts a step is counted with
-        (:class:`hisim.part_load.PartLoadRunTimeEstimator`). For example, ``BurnerTimes.of_fuel(lt.LoadTypes.PELLETS).times_shorter_than_a_step(3600.0)`` is
-        ``["minimum firing time", "minimum pause"]``, and at 900 s it is empty. The boiler logs one warning per name,
+        (:class:`hisim.part_load.PartLoadRunTimeEstimator`). For example,
+        ``BurnerTimes.of_fuel(energy_carrier=lt.LoadTypes.PELLETS).times_shorter_than_a_step(seconds_per_timestep=3600.0)``
+        is ``["minimum firing time", "minimum pause"]``, and at 900 s it is empty. The boiler logs one warning per name,
         the way the controller warns about its own minimum times (:meth:`GenericBoilerController.whole_timesteps`).
 
         Args:
@@ -667,7 +765,12 @@ class BurnerTimes(Subcomponent):
 
         Returns:
             The names of these times, possibly none.
+
+        Raises:
+            ValueError: If ``seconds_per_timestep`` is not finite or not above 0 s.
         """
+        if not 0.0 < seconds_per_timestep < math.inf:
+            raise ValueError(f"A burner's step length must be finite and above 0 s, got {seconds_per_timestep!r}.")
         return [
             name
             for name, seconds in (
@@ -677,7 +780,14 @@ class BurnerTimes(Subcomponent):
             if 0 < seconds < seconds_per_timestep
         ]
 
-    def burner_is_lit(self, *, asked_to_burn: bool, committed: BurnerState, seconds_per_timestep: float) -> bool:
+    def burner_is_lit(
+        self,
+        *,
+        asked_to_burn: bool,
+        was_lit: bool,
+        time_in_state_in_seconds: float,
+        seconds_per_timestep: float,
+    ) -> bool:
         """Return whether the burner burns in this step: as asked, unless a minimum time holds it lit or out.
 
         A burner lit for less than its minimum firing time burns on although it is not asked to; a burner out for less
@@ -687,18 +797,19 @@ class BurnerTimes(Subcomponent):
 
         Args:
             asked_to_burn: Whether the controller's command would burn fuel in this step.
-            committed: The burner's state at the end of the previous step.
-            seconds_per_timestep: The step length, in s.
+            was_lit: Whether the burner was lit at the end of the previous step.
+            time_in_state_in_seconds: How long the burner had been in that state at the end of the previous step, in s.
+            seconds_per_timestep: The step length, in s, finite and above 0; not checked here (:meth:`whole_steps`).
 
         Returns:
             Whether the burner burns in this step.
         """
-        if committed.is_lit and committed.seconds_in_state < self.whole_steps_in_seconds(
-            self.minimum_firing_time_in_seconds, seconds_per_timestep
+        if was_lit and time_in_state_in_seconds < self.whole_steps_in_seconds(
+            duration_in_seconds=self.minimum_firing_time_in_seconds, seconds_per_timestep=seconds_per_timestep
         ):
             return True
-        if not committed.is_lit and committed.seconds_in_state < self.whole_steps_in_seconds(
-            self.minimum_pause_in_seconds, seconds_per_timestep
+        if not was_lit and time_in_state_in_seconds < self.whole_steps_in_seconds(
+            duration_in_seconds=self.minimum_pause_in_seconds, seconds_per_timestep=seconds_per_timestep
         ):
             return False
         return asked_to_burn
@@ -946,10 +1057,10 @@ class BoilerEfficiencySources:
 
     @staticmethod
     def require_finite_positive_power(maximal_power_in_watt: float) -> None:
-        """Refuse a boiler power the efficiency's size law cannot use: not finite, or not above 0 W.
+        """Refuse a boiler power that is not finite or not above 0 W.
 
-        The curve is built once per run, while the component is constructed, so this check runs at build time and
-        never in a simulated step.
+        The efficiency's size law and the burner (:class:`BurnerModulation`) both ask it. Both are built once per run,
+        with the component, so the check never runs in a simulated step.
 
         Args:
             maximal_power_in_watt: The boiler's maximal burner power, in W.
@@ -1172,4 +1283,4 @@ class BoilerEfficiencySources:
                 f"{hint}."
             )
         target_on_curve_basis = (seasonal_efficiency + cls.TEMPERATURE_CONTROL_CORRECTION) * gross_to_curve_basis
-        return unscaled.scaled(target_on_curve_basis / unscaled.active_mode_seasonal_efficiency())
+        return unscaled.scaled(factor=target_on_curve_basis / unscaled.active_mode_seasonal_efficiency())

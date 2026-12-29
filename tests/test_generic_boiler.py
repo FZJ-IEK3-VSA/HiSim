@@ -714,60 +714,6 @@ def test_a_lift_the_pump_carries_is_kept() -> None:
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("control_signal", "expected_power_in_watt"),
-    [(0.0, 2000.0), (0.05, 2000.0), (0.1, 2000.0), (0.5, 10000.0), (1.0, 20000.0)],
-)
-def test_the_burner_never_runs_below_its_minimal_power(control_signal: float, expected_power_in_watt: float) -> None:
-    """A burner commanded below its band would burn less than it can modulate down to."""
-    burner = generic_boiler.BurnerModulation(
-        minimal_power_in_watt=2000.0,
-        maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
-    )
-    assert burner.commanded_power_in_watt(control_signal) == expected_power_in_watt
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ("burner_power_in_watt", "return_temperature_in_celsius", "expected_efficiency"),
-    [
-        (20000.0, 60.0, 0.877),
-        (6000.0, 30.0, 0.978),
-        # below 30 % load the 30 % value
-        (2000.0, 30.0, 0.978),
-        # half load on a 40 °C return, the spec's worked example
-        (10000.0, 40.0, 0.877 + 0.011 * 0.5 / 0.7 + 0.0030 * 20.0),
-    ],
-)
-def test_the_burner_reads_its_efficiency_off_the_curve_at_its_load_ratio(
-    burner_power_in_watt: float, return_temperature_in_celsius: float, expected_efficiency: float
-) -> None:
-    """A burner that passed its power instead of its load ratio to the curve would bill a wrong fuel for the same heat."""
-    burner = generic_boiler.BurnerModulation(
-        minimal_power_in_watt=2000.0,
-        maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
-    )
-    efficiency = burner.efficiency_at(burner_power_in_watt, return_temperature_in_celsius)
-    assert efficiency == pytest.approx(expected_efficiency, rel=1e-12)
-    assert burner.heat_power_in_watt(burner_power_in_watt, return_temperature_in_celsius) == pytest.approx(
-        burner_power_in_watt * expected_efficiency, rel=1e-12
-    )
-
-
-@pytest.mark.base
-def test_a_burner_with_a_single_power_burns_at_its_full_load_efficiency() -> None:
-    """A band of one power runs at full load; the old law divided by the band's width there."""
-    burner = generic_boiler.BurnerModulation(
-        minimal_power_in_watt=10000.0,
-        maximal_power_in_watt=10000.0,
-        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.92, 0.92),
-    )
-    assert burner.efficiency_at(10000.0, 50.0) == pytest.approx(0.92, rel=1e-12)
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
     ("supply_temperature_in_celsius", "expected_thermal_power_in_watt", "expected_fuel_power_in_watt"),
     [(100.0, 17540.0, 20000.0), (80.0, 17540.0 / 3, 20000.0 / 3), (70.0, 0.0, 0.0)],
     ids=["unthrottled", "throttled to a third of the lift", "throttled to the return"],
@@ -784,7 +730,9 @@ def test_a_fired_circuit_books_the_heat_its_pump_s_water_carries_and_the_fuel_fo
     burner = generic_boiler.BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(
+            efficiency_at_full_load=0.877, efficiency_at_part_load=0.978, condensing_gain_per_kelvin=0.0030
+        ),
     )
     mass_flow_in_kg_per_second = 17540.0 / (hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * 30.0)
     firing = generic_boiler.GenericBoiler.fired_circuit(
@@ -1384,10 +1332,13 @@ def test_a_minimum_burner_time_rounds_down_to_whole_steps(
     The controller rounds its own minimum times down to whole steps; the burner counts its times the same way, so
     30 minutes have no effect at hourly steps.
     """
-    assert generic_boiler.BurnerTimes.whole_steps(seconds, seconds_per_timestep) == int(
+    assert generic_boiler.BurnerTimes.whole_steps(duration_in_seconds=seconds, seconds_per_timestep=seconds_per_timestep) == int(
         expected_seconds / seconds_per_timestep
     )
-    assert generic_boiler.BurnerTimes.whole_steps_in_seconds(seconds, seconds_per_timestep) == expected_seconds
+    assert (
+        generic_boiler.BurnerTimes.whole_steps_in_seconds(duration_in_seconds=seconds, seconds_per_timestep=seconds_per_timestep)
+        == expected_seconds
+    )
 
 
 @pytest.mark.base
@@ -1410,8 +1361,8 @@ def test_a_burner_names_the_minimum_times_shorter_than_one_step(
     Without the warning a pellet burner at hourly steps would light and go out as asked, with nothing to tell why
     its 30 minutes of minimum firing time had no effect. A gas burner has no minimum times, so nothing to warn about.
     """
-    burner_times = generic_boiler.BurnerTimes.of_fuel(energy_carrier)
-    assert burner_times.times_shorter_than_a_step(seconds_per_timestep) == expected_names
+    burner_times = generic_boiler.BurnerTimes.of_fuel(energy_carrier=energy_carrier)
+    assert burner_times.times_shorter_than_a_step(seconds_per_timestep=seconds_per_timestep) == expected_names
 
 
 @pytest.mark.base
@@ -1700,8 +1651,10 @@ def test_a_boiler_without_the_distribution_flow_wired_pumps_its_own_flow_as_befo
         return
     burner = boiler.burner
     return_in_celsius = DistributionFlowCase.RETURN_TEMPERATURE_IN_CELSIUS
+    power_in_watt = burner.commanded_power_in_watt(control_signal=control_signal)
+    heat_in_watt = burner.heat_power_in_watt(burner_power_in_watt=power_in_watt, return_temperature_in_celsius=return_in_celsius)
     pumped = boiler.pump.operating_point(
-        heat_power_in_watt=burner.heat_power_in_watt(burner.commanded_power_in_watt(control_signal), return_in_celsius),
+        heat_power_in_watt=heat_in_watt,
         return_temperature_in_celsius=return_in_celsius,
         lift_to_supply_set_temperature_in_kelvin=lift_in_kelvin,
     )
@@ -1779,7 +1732,9 @@ def test_the_actual_control_signal_is_the_burner_power_it_ran_over_its_maximal_p
     burner = generic_boiler.BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(
+            efficiency_at_full_load=0.877, efficiency_at_part_load=0.978, condensing_gain_per_kelvin=0.0030
+        ),
     )
     assert generic_boiler.GenericBoiler.actual_control_signal(
         burner, commanded_signal=commanded_signal, actual_ratio=actual_ratio

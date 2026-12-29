@@ -117,13 +117,21 @@ def test_the_burner_on_the_reported_basis_makes_the_same_heat_from_k_times_the_f
     assert burner.efficiency_curve.efficiency_at_full_load == pytest.approx(0.8447, abs=1e-4)
     for control_signal in (0.0, 0.3, 0.5, 1.0):
         for return_temperature_in_celsius in (30.0, 45.0, 60.0):
-            power_in_watt = burner.commanded_power_in_watt(control_signal)
-            power_on_net_basis_in_watt = on_net_basis.commanded_power_in_watt(control_signal)
+            power_in_watt = burner.commanded_power_in_watt(control_signal=control_signal)
+            power_on_net_basis_in_watt = on_net_basis.commanded_power_in_watt(control_signal=control_signal)
             assert power_in_watt == pytest.approx(power_on_net_basis_in_watt * GrossOverNet.GAS, rel=1e-12)
-            assert burner.heat_power_in_watt(power_in_watt, return_temperature_in_celsius) == pytest.approx(
-                on_net_basis.heat_power_in_watt(power_on_net_basis_in_watt, return_temperature_in_celsius), rel=1e-12
+            assert burner.heat_power_in_watt(
+                burner_power_in_watt=power_in_watt, return_temperature_in_celsius=return_temperature_in_celsius
+            ) == pytest.approx(
+                on_net_basis.heat_power_in_watt(
+                    burner_power_in_watt=power_on_net_basis_in_watt,
+                    return_temperature_in_celsius=return_temperature_in_celsius,
+                ),
+                rel=1e-12,
             )
-    assert burner.heat_power_in_watt(burner.maximal_power_in_watt, 60.0) == pytest.approx(18740.0, rel=1e-12)
+    assert burner.heat_power_in_watt(
+        burner_power_in_watt=burner.maximal_power_in_watt, return_temperature_in_celsius=60.0
+    ) == pytest.approx(18740.0, rel=1e-12)
 
 
 @pytest.mark.parametrize(
@@ -170,15 +178,17 @@ class SameHouse:
     @classmethod
     def reported_fuel_in_watt_per_watt_of_heat(cls, boiler: generic_boiler.GenericBoiler) -> float:
         """The fuel power the boiler reports per watt of heat at the half-load signal and the 40 °C return."""
-        power_in_watt = boiler.burner.commanded_power_in_watt(cls.CONTROL_SIGNAL)
-        return power_in_watt / boiler.burner.heat_power_in_watt(power_in_watt, cls.RETURN_TEMPERATURE_IN_CELSIUS)
+        power_in_watt = boiler.burner.commanded_power_in_watt(control_signal=cls.CONTROL_SIGNAL)
+        return power_in_watt / boiler.burner.heat_power_in_watt(
+            burner_power_in_watt=power_in_watt, return_temperature_in_celsius=cls.RETURN_TEMPERATURE_IN_CELSIUS
+        )
 
     @classmethod
     def burnt_volume_in_m3_per_joule_of_heat(cls, boiler: generic_boiler.GenericBoiler) -> float:
         """The fuel volume the boiler burns per joule of heat, from its curve basis: the physics, not the report."""
         config_power_in_watt = cls.CONTROL_SIGNAL * cls.MAXIMAL_POWER_IN_WATT
         heat_in_watt = config_power_in_watt * boiler.efficiency_curve.efficiency_at(
-            cls.CONTROL_SIGNAL, cls.RETURN_TEMPERATURE_IN_CELSIUS
+            load_ratio=cls.CONTROL_SIGNAL, return_temperature_in_celsius=cls.RETURN_TEMPERATURE_IN_CELSIUS
         )
         properties = PhysicsConfig.get_properties_for_energy_carrier(boiler.energy_carrier)
         is_gross = BoilerEfficiencySources.curve_basis(boiler.energy_carrier, boiler.config.boiler_type) == lt.CalorificBasis.GROSS

@@ -132,7 +132,9 @@ def test_a_burner_cycles_at_its_minimal_power_when_the_part_load_ratio_lies_belo
     burner = generic_boiler.BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(
+            efficiency_at_full_load=0.877, efficiency_at_part_load=0.978, condensing_gain_per_kelvin=0.0030
+        ),
     )
     assert burner.part_load_power_in_watt(commanded_power_in_watt=20000.0, part_load_ratio=0.25) == 5000.0
     assert burner.part_load_power_in_watt(commanded_power_in_watt=20000.0, part_load_ratio=0.05) == 2000.0
@@ -259,9 +261,13 @@ def test_every_boiler_preset_burns_the_same_fuel_at_60_900_and_3600_s_within_1_p
         _, _, full_heat, _ = BurnerSequence.fuel_burnt_per_step(
             preset, 3600, [full_command], is_modulating=True
         )
-        commanded_power = boiler_60.burner.commanded_power_in_watt(0.5)
+        commanded_power = boiler_60.burner.commanded_power_in_watt(control_signal=0.5)
         assert all(power == pytest.approx(commanded_power, rel=1e-12) for power in fuel_60)
-        ratio = fuel_60[0] * boiler_60.burner.efficiency_at(commanded_power, 35.0) / full_heat[0]
+        ratio = (
+            fuel_60[0]
+            * boiler_60.burner.efficiency_at(burner_power_in_watt=commanded_power, return_temperature_in_celsius=35.0)
+            / full_heat[0]
+        )
         reference_fuel = fuel_60[0]
     else:
         commands_60 = [BurnerSequence.ASK_TO_BURN] * 60 + [BurnerSequence.ASK_TO_STOP] * 60

@@ -163,12 +163,14 @@ class TestTheKeymarkA12Points:
             outlet_temperature_in_celsius=52.0,
         )
         design_load_in_watt = sizing.thermal_power_in_watt / StandardizedSeasonalCop.DESIGN_SIZING_PART_LOAD
-        flow = StandardizedSeasonalCop.flow_temperature(application, 12.0)
+        flow = StandardizedSeasonalCop.flow_temperature_in_celsius(
+            application=application, outdoor_temperature_in_celsius=12.0
+        )
         at_a12 = heatpump.heating(
             source_temperature_in_celsius=12.0 if heatpump.group_id == 1 else 0.0,
             outlet_temperature_in_celsius=flow,
         )
-        demand_in_watt = design_load_in_watt * StandardizedSeasonalCop.part_load(12.0)
+        demand_in_watt = design_load_in_watt * StandardizedSeasonalCop.part_load_ratio(outdoor_temperature_in_celsius=12.0)
         minimum_output_in_watt = (
             float(part_load.minimum_thermal_output_power_in_watt)
             if part_load.compressor_control is CompressorControl.INVERTER
@@ -186,8 +188,12 @@ class TestTheKeymarkA12Points:
         with_cycling = PartLoadRating(control, 2500.0 if control is CompressorControl.INVERTER else None)
         source = 12.0 if group_id == 1 else 0.0
         law_cop = CarnotEfficiencyCop.cop(HeatSourceType.AIR if group_id == 1 else HeatSourceType.BRINE, source, outlet)
-        before = law_cop * ScopCalibration.of(heatpump, w35, w55, part_load=without_cycling).factor(outlet)
-        after_full_load_cop = law_cop * ScopCalibration.of(heatpump, w35, w55, part_load=with_cycling).factor(outlet)
+        before = law_cop * ScopCalibration.of(
+            heatpump=heatpump, scop_w35=w35, scop_w55=w55, part_load=without_cycling
+        ).factor(outlet_temperature_in_celsius=outlet)
+        after_full_load_cop = law_cop * ScopCalibration.of(
+            heatpump=heatpump, scop_w35=w35, scop_w55=w55, part_load=with_cycling
+        ).factor(outlet_temperature_in_celsius=outlet)
         capacity_ratio = cls.capacity_ratio(heatpump, application, with_cycling)
         after = StandardizedSeasonalCop.cycling_cop(
             full_load_cop=after_full_load_cop,
@@ -228,6 +234,13 @@ class TestTheKeymarkA12Points:
         assert CarnotEfficiencyCop.TEMPERATURE_OFFSET_IN_KELVIN[HeatSourceType.BRINE] == 4.50
         w35, w55 = self.STATED_SCOPS[2]
         heatpump = generic(2)
-        without_cycling = ScopCalibration.of(heatpump, w35, w55, part_load=PartLoadRating(CompressorControl.INVERTER, 2500.0))
-        with_cycling = ScopCalibration.of(heatpump, w35, w55, part_load=PartLoadRating(CompressorControl.ON_OFF))
-        assert with_cycling.factors[ScopApplication.W55] > without_cycling.factors[ScopApplication.W55]
+        without_cycling = ScopCalibration.of(
+            heatpump=heatpump,
+            scop_w35=w35,
+            scop_w55=w55,
+            part_load=PartLoadRating(CompressorControl.INVERTER, 2500.0),
+        )
+        with_cycling = ScopCalibration.of(
+            heatpump=heatpump, scop_w35=w35, scop_w55=w55, part_load=PartLoadRating(CompressorControl.ON_OFF)
+        )
+        assert with_cycling.factor_at_w55_anchor > without_cycling.factor_at_w55_anchor

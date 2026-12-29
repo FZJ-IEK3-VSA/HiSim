@@ -893,7 +893,7 @@ class GenericBoiler(PhysicsComponent):
             minimal_lift_at_maximal_heat_in_kelvin=self.config.minimal_lift_at_maximal_power_in_kelvin,
         )
         self.burner_times = BurnerTimes.resolved(
-            self.energy_carrier,
+            energy_carrier=self.energy_carrier,
             minimum_firing_time_in_seconds=self.config.minimum_firing_time_in_seconds,
             minimum_pause_in_seconds=self.config.minimum_pause_in_seconds,
         )
@@ -911,7 +911,7 @@ class GenericBoiler(PhysicsComponent):
             minimum_running_time_in_seconds=self.burner_times.minimum_firing_time_in_seconds,
             minimum_idle_time_in_seconds=self.burner_times.minimum_pause_in_seconds,
         )
-        for name in self.burner_times.times_shorter_than_a_step(seconds_per_timestep):
+        for name in self.burner_times.times_shorter_than_a_step(seconds_per_timestep=seconds_per_timestep):
             log.warning(
                 f"{self.component_name}: the burner's {name} is shorter than one timestep of {seconds_per_timestep} s, "
                 "so the burner does not keep it from step to step (it counts its minimum times in whole timesteps, "
@@ -925,9 +925,7 @@ class GenericBoiler(PhysicsComponent):
         self.heating_value_of_fuel_in_joule_per_m3 = GenericBoilerConfig.heating_value_in_joule_per_m3(
             self.energy_carrier
         )
-        heating_value_in_kwh_per_liter, density_in_kg_per_m3 = GenericBoilerConfig.fuel_constants(
-            self.energy_carrier
-        )
+        heating_value_in_kwh_per_liter, density_in_kg_per_m3 = GenericBoilerConfig.fuel_constants(self.energy_carrier)
         # ``fuel_constants`` returns None only for district heating, and the line above already
         # refused that carrier the way it always did, so both values are numbers here.
         assert heating_value_in_kwh_per_liter is not None and density_in_kg_per_m3 is not None
@@ -1002,9 +1000,7 @@ class GenericBoiler(PhysicsComponent):
             )
         is_modulating_signal = stsv.get_input_value(self.is_modulating_channel)
         if is_modulating_signal not in (0.0, 1.0):
-            raise ValueError(
-                f"Expected the boiler's IsModulating input to be 0 or 1, not {is_modulating_signal}"
-            )
+            raise ValueError(f"Expected the boiler's IsModulating input to be 0 or 1, not {is_modulating_signal}")
         is_modulating = is_modulating_signal == 1.0
         if is_modulating and self.energy_carrier in (lt.LoadTypes.PELLETS, lt.LoadTypes.WOOD_CHIPS):
             raise ValueError(
@@ -1060,7 +1056,8 @@ class GenericBoiler(PhysicsComponent):
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
         burner_is_lit = self.burner_times.burner_is_lit(
             asked_to_burn=asked_to_burn,
-            committed=self.committed_burner_state,
+            was_lit=self.committed_burner_state.is_lit,
+            time_in_state_in_seconds=self.committed_burner_state.seconds_in_state,
             seconds_per_timestep=seconds_per_timestep,
         )
         # From the requested to the actual ratios: a fired circuit runs its requested ratio, a circuit not fired runs 0,
@@ -1126,7 +1123,7 @@ class GenericBoiler(PhysicsComponent):
         """
         if commanded_signal is None or actual_ratio <= 0.0:
             return 0.0
-        return burner.commanded_power_in_watt(commanded_signal) / burner.maximal_power_in_watt
+        return burner.commanded_power_in_watt(control_signal=commanded_signal) / burner.maximal_power_in_watt
 
     def space_heating_remainder_firing(
         self, stsv: SingleTimeStepValues, *, is_modulating: bool, available_fraction: float = 1.0
@@ -1288,7 +1285,7 @@ class GenericBoiler(PhysicsComponent):
                 run_time_fraction=requested_ratio * full_load.fuel_power_in_watt / burning_power_in_watt if burning_power_in_watt > 0.0 else 0.0,
             )
         firing = self.whole_step_firing(stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin)
-        commanded_power_in_watt = self.burner.commanded_power_in_watt(control_signal)
+        commanded_power_in_watt = self.burner.commanded_power_in_watt(control_signal=control_signal)
         # The step keeps its heat and step-mean flow, but a modulating burner burns at the part-load power's
         # efficiency: fuel is the whole-step fuel's share at the commanded power's efficiency moved to the part-load
         # power's efficiency. An on/off burner runs at its commanded power for the ratio's fraction of the step, so
@@ -1312,8 +1309,10 @@ class GenericBoiler(PhysicsComponent):
             )
             if part_load_power_in_watt > 0.0:
                 fuel_efficiency_factor = self.burner.efficiency_at(
-                    commanded_power_in_watt, return_temperature_in_celsius
-                ) / self.burner.efficiency_at(part_load_power_in_watt, return_temperature_in_celsius)
+                    burner_power_in_watt=commanded_power_in_watt, return_temperature_in_celsius=return_temperature_in_celsius
+                ) / self.burner.efficiency_at(
+                    burner_power_in_watt=part_load_power_in_watt, return_temperature_in_celsius=return_temperature_in_celsius
+                )
         part_loaded = BoilerFiring(
             fuel_power_in_watt=requested_ratio * firing.fuel_power_in_watt * fuel_efficiency_factor,
             stream=firing.stream.at_part_load(part_load_ratio=requested_ratio, t_return_c=return_temperature_in_celsius),
@@ -1350,7 +1349,7 @@ class GenericBoiler(PhysicsComponent):
         Returns:
             The circuit's firing over the whole step.
         """
-        commanded_power_in_watt = self.burner.commanded_power_in_watt(control_signal)
+        commanded_power_in_watt = self.burner.commanded_power_in_watt(control_signal=control_signal)
         return_temperature_in_celsius = stsv.get_input_value(fired.return_temperature)
         if fired is self.space_heating_circuit and not self.space_heating_loop.pumps:
             return self.fired_on_distribution_flow(
@@ -1361,7 +1360,9 @@ class GenericBoiler(PhysicsComponent):
                 maximal_supply_temperature_in_celsius=self.maximal_flow_temperature_in_celsius,
             )
         pumped = self.pump.operating_point(
-            heat_power_in_watt=self.burner.heat_power_in_watt(commanded_power_in_watt, return_temperature_in_celsius),
+            heat_power_in_watt=self.burner.heat_power_in_watt(
+                burner_power_in_watt=commanded_power_in_watt, return_temperature_in_celsius=return_temperature_in_celsius
+            ),
             return_temperature_in_celsius=return_temperature_in_celsius,
             lift_to_supply_set_temperature_in_kelvin=lift_in_kelvin,
         )
@@ -1435,10 +1436,11 @@ class GenericBoiler(PhysicsComponent):
                     mass_flow_kg_per_s=mass_flow_in_kg_per_second, t_supply_c=return_temperature_in_celsius, power_w=0.0
                 ),
             )
-        commanded_power_in_watt = burner.commanded_power_in_watt(control_signal)
-        rise_in_kelvin = burner.heat_power_in_watt(commanded_power_in_watt, return_temperature_in_celsius) / (
-            hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * mass_flow_in_kg_per_second
+        commanded_power_in_watt = burner.commanded_power_in_watt(control_signal=control_signal)
+        heat_power_in_watt = burner.heat_power_in_watt(
+            burner_power_in_watt=commanded_power_in_watt, return_temperature_in_celsius=return_temperature_in_celsius
         )
+        rise_in_kelvin = heat_power_in_watt / (hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * mass_flow_in_kg_per_second)
         unthrottled_supply_in_celsius = return_temperature_in_celsius + rise_in_kelvin
         supply_temperature_in_celsius = hydronics.throttled_supply_temperature_c(
             unthrottled_supply_c=unthrottled_supply_in_celsius,
@@ -1453,7 +1455,7 @@ class GenericBoiler(PhysicsComponent):
         fuel_power_in_watt = commanded_power_in_watt
         if supply_temperature_in_celsius < unthrottled_supply_in_celsius:
             fuel_power_in_watt = stream.power_w / burner.efficiency_at(
-                commanded_power_in_watt, return_temperature_in_celsius
+                burner_power_in_watt=commanded_power_in_watt, return_temperature_in_celsius=return_temperature_in_celsius
             )
         return BoilerFiring(fuel_power_in_watt=fuel_power_in_watt, stream=stream)
 
@@ -1489,8 +1491,10 @@ class GenericBoiler(PhysicsComponent):
         Returns:
             The fuel power, the heat, the mass flow and the supply temperature of the circuit.
         """
-        commanded_power_in_watt = burner.commanded_power_in_watt(control_signal)
-        efficiency = burner.efficiency_at(commanded_power_in_watt, return_temperature_in_celsius)
+        commanded_power_in_watt = burner.commanded_power_in_watt(control_signal=control_signal)
+        efficiency = burner.efficiency_at(
+            burner_power_in_watt=commanded_power_in_watt, return_temperature_in_celsius=return_temperature_in_celsius
+        )
         stream = hydronics.FluidStream.carrying(
             mass_flow_kg_per_s=pumped.mass_flow_in_kg_per_second,
             t_supply_c=supply_temperature_in_celsius,
@@ -1513,12 +1517,8 @@ class GenericBoiler(PhysicsComponent):
         stsv.set_output_value(self.total_fuel_input_power_channel, firing.fuel_power_in_watt)
         stsv.set_output_value(self.combustion_heat_loss_channel, firing.fuel_power_in_watt - firing.stream.power_w)
         stsv.set_output_value(circuit.thermal_power, firing.stream.power_w)
-        stsv.set_output_value(
-            circuit.thermal_energy, firing.stream.power_w * seconds_per_timestep / joules_per_watt_hour
-        )
-        stsv.set_output_value(
-            circuit.fuel_energy, firing.fuel_power_in_watt * seconds_per_timestep / joules_per_watt_hour
-        )
+        stsv.set_output_value(circuit.thermal_energy, firing.stream.power_w * seconds_per_timestep / joules_per_watt_hour)
+        stsv.set_output_value(circuit.fuel_energy, firing.fuel_power_in_watt * seconds_per_timestep / joules_per_watt_hour)
         stsv.set_output_value(circuit.supply_temperature, firing.stream.t_supply_c)
         stsv.set_output_value(circuit.mass_flow, firing.stream.mass_flow_kg_per_s)
 
@@ -1621,9 +1621,7 @@ class GenericBoiler(PhysicsComponent):
         self.fuel_consumption_in_liter = round(
             unrounded_total_consumption_in_kwh / self.heating_value_of_fuel_in_kwh_per_liter, 1
         )
-        self.fuel_consumption_in_kg = round(
-            self.fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3, 1
-        )
+        self.fuel_consumption_in_kg = round(self.fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3, 1)
 
         return [
             KpiEntry(
@@ -2170,7 +2168,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
                 f"{seconds_per_timestep} s, so it has no effect at this resolution (the controller counts "
                 "minimum times in whole timesteps, rounded down)."
             )
-        return BurnerTimes.whole_steps(seconds, seconds_per_timestep)
+        return BurnerTimes.whole_steps(duration_in_seconds=seconds, seconds_per_timestep=seconds_per_timestep)
 
     def get_default_connections_from_simple_hot_water_storage(self, storage_classname: str = "SimpleHotWaterStorage") -> List[ComponentConnection]:
         """Get space-heating buffer default connections (start, end and end-without-boiler temperatures)."""

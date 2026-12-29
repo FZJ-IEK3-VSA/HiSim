@@ -1,7 +1,7 @@
 """Unit tests for the simulation-extraction side of seam 1 (roadmap/cost-spec-v2.md §2.1, W1.5).
 
-Everything here runs against hand-built component stubs and an in-memory results frame — the
-same objects the postprocessing bridge sees, without any simulator machinery. The concern is
+Everything here runs against real meters or hand-built component stubs and an in-memory results
+frame — the same objects the postprocessing bridge sees, without a simulation. The concern is
 purely "are the right physical quantities extracted", never "are they priced correctly".
 
 **Surface.** `bridge.build_evaluation_inputs` and `adapter.py`: the layer that reads a finished
@@ -14,7 +14,7 @@ hand for the outputs they declare, so a meter that renames an output or changes 
 The priced devices are fakes such as `FakeHeatPump`, which implement exactly the attributes the
 bridge reads. Expected values are worked out by hand from the inputs (4000 W over 900 s -> 1 kWh; a
 1..48 kW ramp -> monthly maxima 4, 8, ... 48 kW), never read from a golden file. The cost database is
-read only where a test needs a price, a feed-in rate or a missing device entry.
+read only where a test prices a contract or shows that an unresolved subject stops the evaluation.
 
 **Error class.** A failure here means "wrong physical quantities in" (cost-spec-v2 §2.1) —
 energy summed over the wrong column, a unit conversion lost, a peak window mis-derived, a subject
@@ -25,8 +25,9 @@ problem. `TestFaithfulness` additionally pins the W1.1/D7 policy that `economic_
 downstream of it and hard-failing rather than dropping subjects.
 
 `TestUnresolvedSubjects` covers the ways a component could vanish from the costs without a word: an
-extractor that returns nothing for a component it knows, a meter that declares no exchange, one whose
-output the run does not have, and one that calls itself free of cost although it counts bought energy.
+extractor that returns nothing for a component it knows, a meter that declares no exchange or one carrier
+twice, one whose output the run does not have, and one that calls itself free of cost although it counts
+bought energy.
 Each becomes an `UnresolvedSubject` that names the component and stops the evaluation.
 
 So does a component that declares no `cost_relevance`, which is why every stub in this file has one.
@@ -34,8 +35,10 @@ So does a component that declares no `cost_relevance`, which is why every stub i
 that a component declared to cost nothing still costs nothing.
 """
 
+import dataclasses
 import datetime
 import json
+import re
 from typing import Any, Dict, Sequence, Tuple
 
 import pandas as pd
@@ -47,12 +50,11 @@ from hisim.components.electricity_meter import ElectricityMeter, ElectricityMete
 from hisim.components.fuel_meter import FuelMeter, FuelMeterConfig
 from hisim.components.gas_meter import GasMeter, GasMeterConfig
 from hisim.components.heating_meter import HeatingMeter, HeatingMeterConfig
-from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.energy_ports import MeteredExchange
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import adapter
-from hisim.economics.bridge import _metered_energy_in_kwh, _peaks_from_power_series, build_evaluation_inputs
+from hisim.economics.bridge import _peaks_from_power_series, build_evaluation_inputs
 from hisim.economics.calculators.energy import default_contract
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
@@ -75,24 +77,15 @@ class _Output:
     """Stand-in for hisim.component.ComponentOutput (only these three fields are read).
 
     The bridge locates a meter's series by finding the position of `(component_name, field_name)`
-    in the list of all outputs and taking the results frame column at that index, so a fake needs
-    nothing more than those two strings. Using a stub instead of the real class keeps the tests
-    independent of whatever else `ComponentOutput` grows.
-
-    `unit` is the unit the column is converted from, watt-hours unless the test says otherwise.
+    in the list of all outputs and taking the results frame column at that index, and converts it
+    from `unit`, watt-hours unless the test says otherwise. Using a stub instead of the real class
+    keeps the tests independent of whatever else `ComponentOutput` grows.
     """
 
-    def __init__(
-        self,
-        component_name: str,
-        field_name: str,
-        unit: Any = lt.Units.WATT_HOUR,
-        load_type: Any = None,
-    ) -> None:
+    def __init__(self, component_name: str, field_name: str, unit: Any = lt.Units.WATT_HOUR) -> None:
         self.component_name = component_name
         self.field_name = field_name
         self.unit = unit
-        self.load_type = load_type
 
 
 class _Wrapper:
@@ -110,17 +103,14 @@ class _Wrapper:
 class _Config:
     """A component config: an attribute bag, exactly what the adapter expects.
 
-    The compatibility adapter (§10.0 rule 4) reads named attributes off a component's config —
-    `fuel_loadtype`, a heating value, a capacity — without knowing the config's class, so an
-    ad-hoc namespace is a faithful stand-in. Components that have adopted `get_cost_facts()`
+    The compatibility adapter (§10.0 rule 4) reads named attributes off a component's config — an
+    energy carrier, a thermal power — without knowing the config's class, so an ad-hoc namespace is
+    a faithful stand-in. Components that have adopted `get_cost_facts()`
     ignore this entirely and read their own dataclass instead.
     """
 
     def __init__(self, **attributes) -> None:
-        """Takes any keyword as an attribute; `fuel_loadtype` is declared because tests set it."""
-        # `getattr(config, "fuel_loadtype", None)` is what the adapter does, so declaring the
-        # attribute as None changes nothing for it and gives the tests something to assign to.
-        self.fuel_loadtype: Any = attributes.pop("fuel_loadtype", None)
+        """Takes any keyword as an attribute."""
         self.__dict__.update(attributes)
 
 
@@ -195,9 +185,9 @@ class RealMeters:
     """The meters of HiSim as a setup builds them, and the results frame of a run they stand in."""
 
     @staticmethod
-    def parameters(seconds_per_timestep: int = 900) -> SimulationParameters:
-        """One day of 2024 at the given step."""
-        return SimulationParameters.one_day_only(year=2024, seconds_per_timestep=seconds_per_timestep)
+    def parameters() -> SimulationParameters:
+        """One day of 2024 in quarter hours."""
+        return SimulationParameters.one_day_only(year=2024, seconds_per_timestep=900)
 
     @classmethod
     def electricity(cls) -> ElectricityMeter:
@@ -214,7 +204,7 @@ class RealMeters:
         return FuelMeter(my_simulation_parameters=cls.parameters(), config=config)
 
     @classmethod
-    def gas(cls, gas: lt.LoadTypes, supply: lt.GasSupply = lt.GasSupply.NETWORK) -> GasMeter:
+    def gas(cls, gas: lt.LoadTypes, supply: lt.GasSupply) -> GasMeter:
         """The gas meter, which counts both directions in Wh."""
         config = GasMeterConfig.preset_standard("GasMeter")
         config.gas_loadtype = gas
@@ -523,17 +513,30 @@ class TestMeterExtraction:
         self, unit: lt.Units, seconds_per_timestep: int, carrier: lt.EnergyBalanceCarrier, value: float, energy_in_kwh: float
     ) -> None:
         """Every unit the energy balance reads is billed as well, and the column is found by its position."""
-        outputs = [_Output("Meter", "Other"), _Output("Meter", "Import", unit=unit)]
+        device = FakeMeteringDevice((MeteredExchange(carrier, "Import"),))
+        outputs = [_Output("Device", "Other"), _Output("Device", "Import", unit=unit)]
         frame = _results_frame([("other", [9.0, 9.0]), ("import", [value, 0.0])])
-        energy = _metered_energy_in_kwh("Meter", "Import", carrier, outputs, frame, seconds_per_timestep)
-        assert energy.tolist() == pytest.approx([energy_in_kwh, 0.0])
+        inputs = _build_inputs([_Wrapper(device)], outputs, frame, _SimulationParameters(seconds_per_timestep=seconds_per_timestep))
+        assert inputs.unresolved_subjects == []
+        assert inputs.billing[0].energy_bought_in_kwh == pytest.approx(energy_in_kwh)
 
-    @pytest.mark.parametrize("output, reason", [("InCelsius", "InCelsius of the meter Meter cannot be billed"), ("Missing", "output Missing")])
-    def test_a_column_that_gives_no_energy_is_refused(self, output: str, reason: str) -> None:
-        """A temperature is no energy, and an output the run lacks gives none: neither is billed as 0 kWh."""
-        outputs = [_Output("Meter", "InCelsius", unit=lt.Units.CELSIUS)]
-        with pytest.raises(CostDataError, match=reason):
-            _metered_energy_in_kwh("Meter", output, lt.EnergyBalanceCarrier.ELECTRICITY, outputs, _results_frame([("a", [1.0, 2.0])]), 900)
+    @pytest.mark.parametrize(
+        ("carrier", "output", "reason"),
+        [
+            (lt.EnergyBalanceCarrier.ELECTRICITY, "InCelsius", "What the meter Device counts of electricity cannot be billed: "),
+            (lt.EnergyBalanceCarrier.ELECTRICITY, "Missing", "output Missing, which it does not have"),
+            (lt.EnergyBalanceCarrier.NATURAL_GAS, "MassFlow", "natural_gas in kg/s.*gross calorific value"),
+            (lt.EnergyBalanceCarrier.HYDROGEN, "MassFlow", "hydrogen in kg/s.*gross calorific value"),
+        ],
+    )
+    def test_a_column_that_gives_no_energy_to_bill_is_refused(self, carrier: lt.EnergyBalanceCarrier, output: str, reason: str) -> None:
+        """Neither a temperature nor an output the run lacks is billed as 0 kWh, nor a gas by the lower of its two heating values."""
+        device = FakeMeteringDevice((MeteredExchange(carrier, output),))
+        outputs = [_Output("Device", "InCelsius", unit=lt.Units.CELSIUS), _Output("Device", "MassFlow", unit=lt.Units.KG_PER_SEC)]
+        inputs = _build_inputs([_Wrapper(device)], outputs, _results_frame([("a", [1.0, 2.0]), ("b", [0.1, 0.1])]), _SimulationParameters())
+        assert inputs.billing == [] and inputs.cost_facts == []
+        (unresolved,) = inputs.unresolved_subjects
+        assert unresolved.subject == "Device" and re.search(reason, unresolved.reason)
 
     @pytest.mark.parametrize(
         ("seconds_per_timestep", "bought_in_kwh", "sold_in_kwh", "peak_in_kw"),
@@ -553,6 +556,8 @@ class TestMeterExtraction:
         assert determinants.energy_bought_in_kwh == pytest.approx(bought_in_kwh)
         assert determinants.energy_sold_in_kwh == pytest.approx(sold_in_kwh)
         assert determinants.annual_peak_in_kw == pytest.approx(peak_in_kw)
+        with pytest.raises(dataclasses.FrozenInstanceError):  # its energy was checked to be a number and stays the one checked
+            determinants.energy_bought_in_kwh = float("nan")
         # The meter hardware itself is a priced device as well.
         assert [subject_facts.subject for subject_facts in inputs.cost_facts] == ["ElectricityMeter"]
         assert inputs.cost_facts[0].facts.asset_class is ComponentType.ELECTRICITY_METER
@@ -585,7 +590,7 @@ class TestMeterExtraction:
         ],
     )
     def test_the_gas_meter_bills_what_the_house_buys(self, gas: lt.LoadTypes, supply: lt.GasSupply, carrier: EnergyCarrier) -> None:
-        """3 kWh taken and 0.5 kWh passed out are billed under the carrier the supply names."""
+        """3 kWh taken and 0.5 kWh passed out are billed as the gas counted, and natural gas out of a tank as LPG."""
         meter = RealMeters.gas(gas, supply)
         frame = RealMeters.frame(meter, {meter.GasFromGrid: [1000.0, 2000.0, 0.0], meter.GasToGridInWattHour: [0.0, 0.0, 500.0]})
         (determinants,) = _build_inputs([_Wrapper(meter)], meter.outputs, frame, _SimulationParameters()).billing
@@ -603,7 +608,10 @@ class TestMeterExtraction:
         assert with_export == without_export > 0.0
 
     def test_a_bill_shows_the_energy_the_balance_shows(self) -> None:
-        """The balance and the bill read one column by one conversion, so the two totals are the same number."""
+        """The balance and the bill read one column by one conversion, so the two totals are the same number.
+
+        1234.5 W + 77.7 W + 0.1 W are 1312.3 W, over a quarter of an hour each 328.075 Wh; 999 W fed in are 249.75 Wh.
+        """
         meter = RealMeters.electricity()
         frame = RealMeters.frame(
             meter, {meter.ElectricityFromGridInWatt: [1234.5, 77.7, 0.1], meter.ElectricityToGridInWatt: [0.3, 987.6, 11.1]}
@@ -611,8 +619,8 @@ class TestMeterExtraction:
         (determinants,) = _build_inputs([_Wrapper(meter)], meter.outputs, frame, _SimulationParameters()).billing
         (reading,), faults = DeclaredPorts.read_meters(frame, meter.outputs, [meter], 900)
         assert not faults
-        assert determinants.energy_bought_in_kwh == pytest.approx(float(reading.import_kilowatt_hours.sum()), rel=1e-12)
-        assert determinants.energy_sold_in_kwh == pytest.approx(float(reading.export_kilowatt_hours.sum()), rel=1e-12)
+        assert determinants.energy_bought_in_kwh == float(reading.import_kilowatt_hours.sum()) == pytest.approx(0.328075, rel=1e-12)
+        assert determinants.energy_sold_in_kwh == float(reading.export_kilowatt_hours.sum()) == pytest.approx(0.24975, rel=1e-12)
 
     def test_a_priced_component_is_billed_from_each_exchange_it_declares(self) -> None:
         """Two exchanges give two bills beside the device's own cost, and only the electricity has a peak.
@@ -729,10 +737,11 @@ class TestUnresolvedSubjects:
         [
             (FakeMeter(()), "METER but no metered_exchanges"),
             (FakeFreeOfCostMeter((MeteredExchange(lt.EnergyBalanceCarrier.HEATING_OIL, "Oil"),)), "FREE_OF_COST, yet it meters heating_oil"),
+            (FakeMeter((MeteredExchange(lt.EnergyBalanceCarrier.HEATING_OIL, "Oil"),) * 2), "two metered exchanges of one carrier"),
         ],
     )
-    def test_a_cost_role_that_contradicts_the_exchanges_blocks(self, device: FakeMeteringDevice, reason: str) -> None:
-        """A meter that declares nothing to bill, and a bought fuel counted by a component that says it costs nothing."""
+    def test_exchanges_that_contradict_the_cost_role_or_each_other_block(self, device: FakeMeteringDevice, reason: str) -> None:
+        """A meter that declares nothing to bill or a carrier twice, and a bought fuel counted by a component that says it costs nothing."""
         inputs = _build_inputs([_Wrapper(device)], [_Output("Device", "Oil")], _results_frame([("oil", [500.0] * 4)]), _SimulationParameters())
         assert inputs.billing == []
         message = _fail_evaluation(inputs)

@@ -477,10 +477,11 @@ def test_a_run_without_a_file_skips_its_checks_with_the_reason(tmp_path: Path) -
     "name, content, reason",
     [
         ("lifecycle_costs.json", "{}", "schema_version is None, this HiSim reads 1"),
+        ("lifecycle_costs.json", '{"schema_version": 1, ', "lifecycle_costs.json is damaged"),
         ("cash_flow_timeline.csv", None, "No cash_flow_timeline.csv"),
         ("economic_inputs.json", None, "the run wrote no economic_inputs.json"),
     ],
-    ids=["older version", "no cash flows", "no inputs"],
+    ids=["older version", "malformed json", "no cash flows", "no inputs"],
 )
 def test_costs_that_cannot_be_read_are_skipped_with_the_reason(tmp_path: Path, name: str, content: Optional[str], reason: str) -> None:
     """Catches an audit that stops at a run of an older HiSim, and a reason that names three files where one is missing."""

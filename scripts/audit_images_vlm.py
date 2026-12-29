@@ -371,7 +371,7 @@ class GroundTruth:
         and devices are there as well. Costs that cannot be read are left out, and the reason stands in their place.
         """
         results = {} if self.run.costs is None else self.run.costs.results
-        if self.run.costs is None or not results:
+        if not results:
             return {"perspectives": {}, "why_no_costs": self.run.why_no_costs or "the run evaluated no perspective"}
         stem = PurePosixPath(image).stem
         overview = cost_overview_of(self.run.costs) if stem == COST_CHART_STEM else None

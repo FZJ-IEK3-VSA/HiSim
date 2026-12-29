@@ -46,9 +46,10 @@ from hisim.economics.results import RateOrigin
 class ParameterKeys:
     """Every key name the staged parameter block uses, on input and on output.
 
-    One class serves the reader and the writer, so a rename changes what `--parameters` accepts and what
-    `economics_result.json` publishes together. The mapping onto the engine record's field names lives in
-    `StagedParameters.from_mapping`.
+    `ParameterKeys` is the shared vocabulary for the document writer and the problem tables; the Pydantic input models
+    declare matching field identifiers and `test_staged_parameters.py` holds the two lists to each other. The mapping
+    onto `EconomicParameters` and `FinancingPlan` fields lives in `ParameterKeys.ENGINE_FIELDS` and
+    `ParameterKeys.LOAN_FIELDS`.
 
     Example::
 
@@ -184,13 +185,15 @@ class ParameterKeys:
 
     #: Former key names of the top-level block, with the sentence that says what became of each.
     #: They are refused as ``parameters.unknown_key`` with that sentence as the message.
-    RENAMED: ClassVar[Mapping[str, str]] = {
-        "simulation_year": (
-            "'simulation_year' was renamed `weather_year` in schema version 5 (renovisorissues #57): "
-            "it is the year of the stages' weather, accepted and ignored on input. The calendar "
-            "years of the rows are dated by `plan_start_year`."
-        ),
-    }
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            "simulation_year": (
+                "'simulation_year' was renamed `weather_year` in schema version 5 (renovisorissues #57): "
+                "it is the year of the stages' weather, accepted and ignored on input. The calendar "
+                "years of the rows are dated by `plan_start_year`."
+            ),
+        }
+    )
 
     #: Every key one :attr:`INVESTMENT_OVERRIDES` entry has, all of them required.
     ACCEPTED_OVERRIDE: ClassVar[Tuple[str, ...]] = (OVERRIDE_STAGE, OVERRIDE_MEASURE_ID, OVERRIDE_AMOUNT, OVERRIDE_SOURCE)
@@ -198,7 +201,8 @@ class ParameterKeys:
     #: Every key the :attr:`ESCALATION` block accepts.
     ACCEPTED_ESCALATION: ClassVar[Tuple[str, ...]] = (ESCALATION_GENERAL, ESCALATION_INVESTMENT, ESCALATION_FEED_IN, ESCALATION_ENERGY)
 
-    #: Every key one carrier of the :attr:`ENERGY_PRICES` block accepts.
+    #: Every key one carrier of the :attr:`ENERGY_PRICES` block accepts; the standing charge is
+    #: meaningless for ``ELECTRICITY_FEED_IN`` and is refused there.
     ACCEPTED_ENERGY_PRICE: ClassVar[Tuple[str, ...]] = (PRICE_WORKING, PRICE_STANDING)
 
     #: Every key the :attr:`FINANCING` block accepts; the three loan fields are meaningless for a
@@ -207,18 +211,49 @@ class ParameterKeys:
 
     #: Where a key stands in the block -> the field of ``EconomicParameters`` it sets, for the assumptions the cost
     #: ledger records with their origin. The country and the price basis year are the stages' and not among them.
-    ENGINE_FIELDS: ClassVar[Mapping[Tuple[str, ...], str]] = {
-        (HORIZON_YEARS,): "observation_period_in_years",
-        (INTEREST_RATE,): "interest_rate",
-        (ESCALATION, ESCALATION_GENERAL): "general_price_escalation_rate",
-        (ESCALATION, ESCALATION_INVESTMENT): "investment_price_escalation_rate",
-        (ESCALATION, ESCALATION_FEED_IN): "feed_in_escalation_rate",
-        (ESCALATION, ESCALATION_ENERGY): "energy_price_escalation_rates",
-        (ENERGY_PRICES,): "energy_prices",
-    }
+    ENGINE_FIELDS: ClassVar[Mapping[Tuple[str, ...], str]] = MappingProxyType(
+        {
+            (HORIZON_YEARS,): "observation_period_in_years",
+            (INTEREST_RATE,): "interest_rate",
+            (ESCALATION, ESCALATION_GENERAL): "general_price_escalation_rate",
+            (ESCALATION, ESCALATION_INVESTMENT): "investment_price_escalation_rate",
+            (ESCALATION, ESCALATION_FEED_IN): "feed_in_escalation_rate",
+            (ESCALATION, ESCALATION_ENERGY): "energy_price_escalation_rates",
+            (ENERGY_PRICES,): "energy_prices",
+        }
+    )
+
+    #: Where a key stands in ``financing`` -> the field of ``FinancingPlan`` it sets, for a loan.
+    LOAN_FIELDS: ClassVar[Mapping[Tuple[str, ...], str]] = MappingProxyType(
+        {
+            (FINANCING, FINANCING_SHARE): "financed_share",
+            (FINANCING, FINANCING_INTEREST_RATE): "nominal_interest_rate",
+            (FINANCING, FINANCING_TERM): "term_in_years",
+        }
+    )
 
     #: The dotted path the top-level block is reported under in ``problems.json``.
     ROOT_PATH: ClassVar[str] = "parameters"
+
+    @staticmethod
+    def at(source: Any, path: Tuple[str, ...]) -> Any:
+        """Return the value at `path` inside nested mappings or input models, or None when absent.
+
+        Example: ``ParameterKeys.at({"escalation": {"general": 0.02}}, ("escalation", "general")) == 0.02``.
+
+        Args:
+            source: A raw parameter mapping or a validated input model.
+            path: Key names from the top-level block down to the field.
+        """
+        value: Any = source
+        for key in path:
+            if isinstance(value, Mapping):
+                value = value.get(key)
+            elif isinstance(value, BaseModel):
+                value = getattr(value, key, None)
+            else:
+                return None
+        return value
 
 
 class StatedPriceBounds:
@@ -500,10 +535,20 @@ class ParameterFault(ValueError):
         self.accepted = accepted
 
 
+def _require_json_number(value: object) -> object:
+    """Refuse non-JSON numeric types such as `Decimal` or `Fraction` that Pydantic's strict `float` coerces."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value
+    raise ParameterFault(f"{PlainMessages.shown(value)} is not a number.")
+
+
+_Number = Annotated[float, BeforeValidator(_require_json_number)]
+
+
 class _InputBlock(BaseModel):
     """Base of the input models: no unknown key, no boolean or text read as a number, no NaN and no infinity."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", strict=True, allow_inf_nan=False)
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True, allow_inf_nan=False, revalidate_instances="always")
 
 
 class Band(_InputBlock):
@@ -512,7 +557,8 @@ class Band(_InputBlock):
     The three slots are finite and ordered `min <= best <= max`. The engine's `UncertainValue` checks both again for
     every band it builds, but it accepts slots that rounding noise has put out of order, which a stated band does not
     have. `model_copy` and `model_construct` check nothing, as in every Pydantic model; `to_uncertain_value` refuses
-    what they let through.
+    non-finite values and real ordering violations (while `UncertainValue` still snaps rounding noise within its
+    tolerance).
 
     Example::
 
@@ -520,9 +566,9 @@ class Band(_InputBlock):
         Band.model_validate({"min": 0.28, "best": 0.31, "max": 0.35}).to_uncertain_value()
     """
 
-    min: float
-    best: float
-    max: float
+    min: _Number
+    best: _Number
+    max: _Number
 
     @model_validator(mode="wrap")
     @classmethod
@@ -533,9 +579,12 @@ class Band(_InputBlock):
         """
         is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
         if isinstance(value, dict) and set(value) != set(ParameterKeys.BAND_KEYS):
-            raise ParameterFault(f"{value!r} is not a band: a band states exactly min, best and max.", accepted=ParameterKeys.BAND_KEYS)
+            raise ParameterFault(
+                f"{PlainMessages.shown(value)} is not a band: a band states exactly min, best and max.",
+                accepted=ParameterKeys.BAND_KEYS,
+            )
         if not (is_number or isinstance(value, (dict, cls))):
-            raise ParameterFault(f"{value!r} is not a number or a {{min, best, max}} band.")
+            raise ParameterFault(f"{PlainMessages.shown(value)} is not a number or a {{min, best, max}} band.")
         try:
             band = handler(dict.fromkeys(ParameterKeys.BAND_KEYS, value) if is_number else value)
         except ValidationError as exc:
@@ -543,7 +592,7 @@ class Band(_InputBlock):
             slots = [PlainMessages.of(faults[0])] if is_number else [f"{fault['loc'][0]}: {PlainMessages.of(fault)}" for fault in faults]
             raise ParameterFault(" ".join(slots)) from exc
         if not band.min <= band.best <= band.max:
-            raise ParameterFault(f"{value!r} is not ordered min <= best <= max.")
+            raise ParameterFault(f"{PlainMessages.shown(value)} is not ordered min <= best <= max.")
         return band
 
     def check_bounds(self, *, above: Optional[float] = None, at_least: Optional[float] = None, at_most: Optional[float] = None) -> "Band":
@@ -623,18 +672,19 @@ _T = TypeVar("_T")
 #: A key that may be left out, but not stated as null.
 _Stated = Annotated[Optional[_T], BeforeValidator(_refuse_null)]
 #: A yearly rate of change: at -100 % or below nothing is left to change, and at 100 % or above a percentage was written as a number.
-_Rate = Annotated[float, Field(gt=-1.0, lt=EconomicParameters.RATE_BELOW)]
+_Rate = Annotated[_Number, Field(gt=EconomicParameters.INTEREST_RATE_ABOVE, lt=EconomicParameters.RATE_BELOW)]
 
 
 class _FinancingInput(_InputBlock):
     """The `financing` block: a cash purchase, or one annuity loan per buying stage.
 
-    The loan fields have the names of the `FinancingPlan` fields they set. The bounds are the plan's own, checked here
-    as well so that the problem names the key; the plan alone would raise a bare `ValueError`.
+    The share and term bounds are `FinancingPlan`'s own, checked here as well so that the problem names the key (the
+    plan alone would raise a bare `ValueError`); `nominal_interest_rate` also checks the staged yearly-rate bound
+    `EconomicParameters.INTEREST_RATE_ABOVE`, which `FinancingPlan` itself does not enforce.
     """
 
     kind: Annotated[FinancingKindName, Field(strict=False)]
-    financed_share: _Stated[float] = Field(default=None, ge=FinancingPlan.SMALLEST_FINANCED_SHARE, le=FinancingPlan.LARGEST_FINANCED_SHARE)
+    financed_share: _Stated[_Number] = Field(default=None, ge=FinancingPlan.SMALLEST_FINANCED_SHARE, le=FinancingPlan.LARGEST_FINANCED_SHARE)
     nominal_interest_rate: _Stated[_Rate] = None
     term_in_years: _Stated[int] = Field(default=None, ge=FinancingPlan.SHORTEST_TERM_IN_YEARS)
 
@@ -653,7 +703,8 @@ class _FinancingInput(_InputBlock):
         """Return the loan, with the engine's defaults for what the block leaves out, or None for a cash purchase."""
         if self.kind is FinancingKindName.CASH:
             return None
-        return FinancingPlan(**self.model_dump(exclude={"kind"}, exclude_none=True))
+        stated = {field_name: getattr(self, key) for (_, key), field_name in ParameterKeys.LOAN_FIELDS.items() if getattr(self, key) is not None}
+        return FinancingPlan(**stated)
 
 
 class _CarrierPriceInput(_InputBlock):
@@ -701,7 +752,11 @@ class _CarrierPriceInput(_InputBlock):
 
 
 class _FeedInPriceInput(_CarrierPriceInput):
-    """The stated price of `ELECTRICITY_FEED_IN`: only a working price, the feed-in rate."""
+    """The stated price of `ELECTRICITY_FEED_IN`: only a working price, the feed-in rate.
+
+    Inherits `standing_charge_in_euro_per_year` so stating one is refused as `.invalid` with guidance pointing to
+    `ELECTRICITY`, rather than as `.unknown_key` (matching the existing `problems.json` contract).
+    """
 
     PRICE_KEYS: ClassVar[Tuple[str, ...]] = (ParameterKeys.PRICE_WORKING,)
 
@@ -782,7 +837,7 @@ class _QuoteInput(_InputBlock):
 
     stage: int = Field(ge=0)
     measure_id: str
-    amount_in_euro: float = Field(gt=0.0)
+    amount_in_euro: _Number = Field(gt=0.0)
     source: str
 
     @field_validator("source")
@@ -810,7 +865,9 @@ class _QuoteInput(_InputBlock):
             ValidationError: With every fault of every entry, and one for each second quote of a measure in a stage.
         """
         if not isinstance(value, list):
-            raise ParameterFault(f"{value!r} is not a list of quotes; each quote is an object with {', '.join(ParameterKeys.ACCEPTED_OVERRIDE)}.")
+            raise ParameterFault(
+                f"{PlainMessages.shown(value)} is not a list of quotes; each quote is an object with {', '.join(ParameterKeys.ACCEPTED_OVERRIDE)}."
+            )
         faults: List[Any] = []
         quotes: List[StatedQuote] = []
         first_position: Dict[Tuple[int, str], int] = {}
@@ -847,8 +904,10 @@ class _ParametersInput(_InputBlock):
     """
 
     horizon_years: _Stated[int] = Field(default=None, ge=EconomicParameters.SHORTEST_OBSERVATION_PERIOD_IN_YEARS)
-    interest_rate: _Stated[float] = Field(default=None, gt=EconomicParameters.INTEREST_RATE_ABOVE, lt=EconomicParameters.RATE_BELOW)
+    interest_rate: _Stated[_Number] = Field(default=None, gt=EconomicParameters.INTEREST_RATE_ABOVE, lt=EconomicParameters.RATE_BELOW)
     country: str
+    # `plan_start_year` precedes `price_basis_year` so `_resolve_price_basis_year` sees it in `info.data`
+    # during one-pass validation even when another field fails (a `mode="after"` model validator would be skipped).
     plan_start_year: Optional[int] = Field(default=None, ge=PlanYearBounds.MINIMUM, le=PlanYearBounds.MAXIMUM)
     price_basis_year: Optional[int] = Field(default=None, validate_default=True)
     weather_year: object = None
@@ -868,7 +927,7 @@ class _ParametersInput(_InputBlock):
         if not (len(country) == 2 and country.isalpha() and country.isupper()):
             raise ParameterFault(f"{country!r} is not an upper-case ISO-3166 alpha-2 country code.")
         stages: Mapping[str, Any] = info.context or {}
-        stages_country = stages[ParameterKeys.COUNTRY]
+        stages_country = stages.get(ParameterKeys.COUNTRY)
         if stages_country is not None and country != stages_country:
             raise ParameterFault(
                 f"the parameters name {country!r} but the stages were priced for {stages_country!r}; one plan is one country's price data, "
@@ -887,7 +946,7 @@ class _ParametersInput(_InputBlock):
         the plan is refused rather than priced at the simulation year, which says nothing about price levels.
         """
         stages: Mapping[str, Any] = info.context or {}
-        stages_year: Optional[int] = stages[ParameterKeys.PRICE_BASIS_YEAR]
+        stages_year: Optional[int] = stages.get(ParameterKeys.PRICE_BASIS_YEAR)
         if year is None:
             if stages_year is None and info.data.get("plan_start_year") is None:
                 raise ParameterFault(
@@ -919,22 +978,28 @@ class _ProblemRows:
     #: Every carrier a block keyed by carrier accepts.
     CARRIERS: ClassVar[Tuple[str, ...]] = tuple(carrier.value for carrier in EnergyCarrier)
 
-    #: Where a block stands -> the keys it accepts.
-    ACCEPTED_KEYS: ClassVar[Mapping[Tuple[Union[int, str], ...], Tuple[str, ...]]] = {
-        (): ParameterKeys.ACCEPTED,
-        (ParameterKeys.FINANCING,): ParameterKeys.ACCEPTED_FINANCING,
-        (ParameterKeys.ESCALATION,): ParameterKeys.ACCEPTED_ESCALATION,
-        (ParameterKeys.ESCALATION, ParameterKeys.ESCALATION_ENERGY): CARRIERS,
-        (ParameterKeys.ENERGY_PRICES,): CARRIERS,
-        (ParameterKeys.ENERGY_PRICES, ANY): ParameterKeys.ACCEPTED_ENERGY_PRICE,
-        (ParameterKeys.INVESTMENT_OVERRIDES, ANY): ParameterKeys.ACCEPTED_OVERRIDE,
-    }
+    #: Where a block stands -> the keys it accepts. ``(ENERGY_PRICES, ANY)`` keeps ``ACCEPTED_ENERGY_PRICE`` for every
+    #: carrier (including ``ELECTRICITY_FEED_IN``, just as ``ACCEPTED_FINANCING`` stays intact for cash) to preserve
+    #: the existing ``problems.json`` contract.
+    ACCEPTED_KEYS: ClassVar[Mapping[Tuple[Union[int, str], ...], Tuple[str, ...]]] = MappingProxyType(
+        {
+            (): ParameterKeys.ACCEPTED,
+            (ParameterKeys.FINANCING,): ParameterKeys.ACCEPTED_FINANCING,
+            (ParameterKeys.ESCALATION,): ParameterKeys.ACCEPTED_ESCALATION,
+            (ParameterKeys.ESCALATION, ParameterKeys.ESCALATION_ENERGY): CARRIERS,
+            (ParameterKeys.ENERGY_PRICES,): CARRIERS,
+            (ParameterKeys.ENERGY_PRICES, ANY): ParameterKeys.ACCEPTED_ENERGY_PRICE,
+            (ParameterKeys.INVESTMENT_OVERRIDES, ANY): ParameterKeys.ACCEPTED_OVERRIDE,
+        }
+    )
 
     #: Where a value of a fixed vocabulary stands -> its spellings.
-    ACCEPTED_VALUES: ClassVar[Mapping[Tuple[str, ...], Tuple[str, ...]]] = {
-        (ParameterKeys.SUBSIDY_MODE,): tuple(mode.value for mode in SubsidyModeName),
-        (ParameterKeys.FINANCING, ParameterKeys.FINANCING_KIND): tuple(kind.value for kind in FinancingKindName),
-    }
+    ACCEPTED_VALUES: ClassVar[Mapping[Tuple[str, ...], Tuple[str, ...]]] = MappingProxyType(
+        {
+            (ParameterKeys.SUBSIDY_MODE,): tuple(mode.value for mode in SubsidyModeName),
+            (ParameterKeys.FINANCING, ParameterKeys.FINANCING_KIND): tuple(kind.value for kind in FinancingKindName),
+        }
+    )
 
     #: What is said of a country neither the file nor the stages state.
     NO_COUNTRY: ClassVar[str] = (
@@ -943,13 +1008,24 @@ class _ProblemRows:
     )
 
     @classmethod
+    def _order_key(cls, err: Mapping[str, Any]) -> Tuple[int, int, int, Tuple[str, ...], str]:
+        """Sort key placing known top-level keys in document order and unknown keys deterministically after them."""
+        loc = err["loc"]
+        top = loc[0]
+        rank = ParameterKeys.ACCEPTED.index(top) if top in ParameterKeys.ACCEPTED else len(ParameterKeys.ACCEPTED)
+        entry = loc[1] if len(loc) > 1 and top == ParameterKeys.INVESTMENT_OVERRIDES and isinstance(loc[1], int) else -1
+        is_unknown = 1 if err["type"] in ("extra_forbidden", "invalid_key") else 0
+        parent = tuple(PlainMessages.shown(step) for step in loc[:-1]) if is_unknown else ()
+        unknown_key = PlainMessages.shown(loc[-1]) if is_unknown else ""
+        return (rank, entry, is_unknown, parent, unknown_key)
+
+    @classmethod
     def of(cls, exc: ValidationError) -> Tuple[ParameterProblem, ...]:
-        """Return one row per error, in the order the document writes its top-level keys, unknown keys last.
+        """Return one row per error, in the order the document writes its top-level keys, unknown keys sorted last.
 
         So the rows follow the document whatever order the file states its keys in.
         """
-        order = ParameterKeys.ACCEPTED
-        return tuple(cls.row(err) for err in sorted(exc.errors(), key=lambda err: order.index(err["loc"][0]) if err["loc"][0] in order else len(order)))
+        return tuple(cls.row(err) for err in sorted(exc.errors(), key=cls._order_key))
 
     @classmethod
     def row(cls, err: Mapping[str, Any]) -> ParameterProblem:
@@ -962,8 +1038,9 @@ class _ProblemRows:
             accepted = cls.accepted_keys(code_loc)
             message = ParameterKeys.RENAMED.get(loc[0], message) if not code_loc else message
         elif kind == "value_error":
-            fault: ParameterFault = err["ctx"]["error"]
-            code, accepted = fault.code, fault.accepted
+            fault = err["ctx"]["error"]
+            if isinstance(fault, ParameterFault):
+                code, accepted = fault.code, fault.accepted
         elif kind == "missing":
             code, accepted = ParameterProblemCodes.MISSING, cls.ACCEPTED_VALUES.get(loc)
             message = cls.NO_COUNTRY if loc == (ParameterKeys.COUNTRY,) else message
@@ -978,7 +1055,7 @@ class _ProblemRows:
         """Return the keys the block at this place accepts, e.g. `("energy_prices", "PELLETS")` -> the two price terms.
 
         Raises:
-            KeyError: When `ACCEPTED_KEYS` does not name the block.
+            KeyError: When neither `block` nor its wildcard parent `(*block[:-1], ANY)` is in `ACCEPTED_KEYS`.
         """
         return cls.ACCEPTED_KEYS[block if block in cls.ACCEPTED_KEYS else (*block[:-1], cls.ANY)]
 
@@ -995,7 +1072,10 @@ class _ProblemRows:
             if depth == 1 and loc[0] == ParameterKeys.INVESTMENT_OVERRIDES:
                 path += f"[{step}]" if names_entry else ""
             elif step != "":
-                path += f".{step}"
+                try:
+                    path += f".{step}"
+                except ValueError:
+                    path += f".{PlainMessages.shown(step)}"
         return path
 
 
@@ -1004,13 +1084,15 @@ class StagedParameters:
     """A parsed `--parameters` file of `python -m hisim.economics staged`.
 
     It holds the engine parameter record to price with, the perspective the caller named, the financing and subsidy
-    overrides, and every fault found. `parameters` is None exactly when `problems` is non-empty; the CLI then writes
-    `problems.json` and exits 2. Three accepted keys are ignored when read: `weather_year` (a fact of the stages),
-    `subsidy_catalog` (the catalogue actually used comes from the shipped directory or `--subsidy-catalog`) and
-    `origins`. They are accepted so a document's own `parameters` block is a legal input file.
+    overrides, and every fault found. `from_mapping` returns `parameters=None` exactly when `problems` is non-empty,
+    and the CLI then writes `problems.json` and exits 2; direct construction with neither `parameters` nor `problems`
+    remains allowed for unit-test stubs that supply only `investment_overrides`. Three accepted keys are ignored when
+    read: `weather_year` (a fact of the stages), `subsidy_catalog` (the catalogue actually used comes from the shipped
+    directory or `--subsidy-catalog`) and `origins`. They are accepted so a document's own `parameters` block is a
+    legal input file.
 
-    A refused file carries only its `problems` and its `perspective_id`, which the command still compares with
-    `--perspective`; the other fields then keep their defaults, whatever the file states.
+    A refused file from `from_mapping` carries only its `problems` and its `perspective_id`, which the command still
+    compares with `--perspective`; the other fields then keep their defaults, whatever the file states.
 
     Example::
 
@@ -1047,6 +1129,13 @@ class StagedParameters:
     investment_overrides: Tuple[StatedQuote, ...] = ()
     problems: Tuple[ParameterProblem, ...] = ()
 
+    def __post_init__(self) -> None:
+        """Refuse contradictory states: accepted parameters with problems, or a loan with `financing_given=False`."""
+        if self.parameters is not None and self.problems:
+            raise ValueError("StagedParameters cannot carry both accepted parameters and problems.")
+        if self.financing is not None and not self.financing_given:
+            raise ValueError("StagedParameters cannot carry a financing plan when financing_given is False.")
+
     @classmethod
     def from_mapping(
         cls,
@@ -1069,7 +1158,7 @@ class StagedParameters:
 
         Args:
             raw: The parsed `--parameters` document; anything other than a JSON object is one problem, not an
-                exception.
+                exception. Nested blocks and bands must be plain `dict`s, as parsed from JSON.
             stored: The parameters the stages were priced under (from the first stage with a stored evaluation), or
                 None.
             stored_country: The one country the stages were priced for, resolved by the caller over every stage source;
@@ -1112,19 +1201,18 @@ class StagedParameters:
 
     @staticmethod
     def _engine_overrides(validated: _ParametersInput) -> Dict[str, Any]:
-        """Return the `EconomicParameters` fields the block sets, with the country and the price basis year of the stages.
+        """Return the `EconomicParameters` fields the block sets, with the country and resolved price basis year.
 
-        Both are written out although they usually equal the stored record's: without a stored record the parameters
-        are built from these overrides alone, and the field defaults would price every house in Germany ("DE") and
-        derive a price basis year again further on (None).
+        `country` is always written out, and `price_basis_year` whenever resolved (leaving it None only when
+        `plan_start_year` supplies it for the evaluator): without a stored record the parameters are built from these
+        overrides alone, and the field defaults would price every house in Germany ("DE") or re-derive a price basis
+        year further on.
         """
         overrides: Dict[str, Any] = {"country": validated.country}
         if validated.price_basis_year is not None:
             overrides["price_basis_year"] = validated.price_basis_year
         for path, field_name in ParameterKeys.ENGINE_FIELDS.items():
-            value: Any = validated
-            for key in path:
-                value = dict(value)[key] if value is not None else None
+            value = ParameterKeys.at(validated, path)
             if value is not None:
                 overrides[field_name] = dict(value) if isinstance(value, Mapping) else value
         return overrides

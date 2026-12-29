@@ -475,7 +475,7 @@ def test_the_test_building_reading_no_heat_beside_the_electric_heater_fails_both
     """The wiring before hisim-fob3 fails loudly: the building beside the heater, reading only weather and residents.
 
     The real ``Building`` partner with its ``heating`` port taken out is the partner every heating assembly stood
-    beside before: the heater followed the building's demand all day and the room air fell to about 9 °C.
+    beside before: the heater heated all day and the room air fell to about 9 °C.
     """
     resolver = AssemblyResolver([Real.LIBRARY])
     real = TestPartnerRegistry.from_directories(resolver.directories)

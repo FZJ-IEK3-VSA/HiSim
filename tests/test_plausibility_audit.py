@@ -454,6 +454,18 @@ def test_each_fault_is_found_by_its_check_and_by_no_other(fault: Fault, tmp_path
 
 
 @pytest.mark.base
+def test_standing_pipe_water_heat_with_zero_flow_does_not_trip_emitter_difference(tmp_path: Path) -> None:
+    """Catches the emitter-difference check flagging a shut pump with hot buffer inlet and standing pipe-water heat."""
+    house = CleanHouse.build()
+    heats = np.arange(CleanHouse.STEPS) % 24 < 12
+    house.results["HeatDistributionSystem - WaterMassFlowHDS [WarmWater - kg/s]"] = np.where(heats, 0.27, 0.0)
+    house.set_column("HeatDistributionSystem", "HeatDeliveredInWatt", np.where(heats, CleanHouse.HEAT_IN_WATT, 150.0))
+    house.set_column("HeatDistributionSystem", "WaterTemperatureDifference", np.where(heats, 7.0, 15.0))
+    log = audit(house, tmp_path / "house")
+    assert not log.findings
+
+
+@pytest.mark.base
 def test_there_is_a_fault_for_every_check() -> None:
     """Catches a new check without a test that shows it fail."""
     assert {fault.check for fault in Faults.all()} == set(Checks.all())

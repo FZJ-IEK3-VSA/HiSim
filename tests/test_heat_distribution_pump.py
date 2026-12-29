@@ -18,9 +18,11 @@ from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort, LoopQuantity
 from hisim.hydronics import Water
 from hisim.loadtypes import HeatDistributionSystemType
+from hisim.setup_rules.results import HeatingOnlyLoopNeverCools
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.emitters import EmitterDesign
 from tests.part_load_rigs import AllInputsRig
+from tests.rules.test_results import LoopConservationRig
 
 
 @dataclass(frozen=True)
@@ -256,17 +258,19 @@ def test_the_shut_valve_check_is_inline_not_a_trivial_wrapper() -> None:
 
 @pytest.mark.base
 def test_behind_a_buffer_the_circuit_runs_the_commanded_fraction_of_its_flow_and_heat() -> None:
-    """At a ratio of 0.4 the circuit pumps 0.4 of its design flow, its emitters give 0.4 of a whole step's heat, and it reports 0.4.
+    """At a ratio of 0.4 the circuit pumps 0.4 of its design flow, runs 360 s and stands 540 s, and reports 0.4.
 
-    For the rest of the step, 540 s, the water stands in the pipes and gives the room heat as well, about 0.3 of the emitters'.
-    The heat the buffer books, the flow times ``c`` times the drop, is the delivered heat and what the pipe water stores.
+    Worked out from 21 °C pipe water at 35 °C supply into a 20 °C room: running 360 s gives mean return 22.3811 °C and
+    end 23.5674 °C; standing 540 s cools to 22.5898 °C, raising the step's delivered heat to 4125.93 W while closing
+    the heat balance with the buffer.
     """
-    whole = HdsRig().step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
-    part = HdsRig().step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0, part_load_ratio=0.4)
+    part_rig = HdsRig()
+    part = part_rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0, part_load_ratio=0.4)
     design_flow_in_kg_per_second = HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert part.outputs[HeatDistribution.WaterMassFlowHDS] == pytest.approx(0.4 * design_flow_in_kg_per_second)
-    emitters_in_watt = 0.4 * whole.outputs[HeatDistribution.ThermalPowerDelivered]
-    assert emitters_in_watt < part.outputs[HeatDistribution.ThermalPowerDelivered] < 1.4 * emitters_in_watt
+    assert part.outputs[HeatDistribution.WaterTemperatureOutput] == pytest.approx(22.3811, abs=1e-4)
+    assert part_rig.hds.state.pipe_water_temperature_in_celsius == pytest.approx(22.5898, abs=1e-4)
+    assert part.outputs[HeatDistribution.ThermalPowerDelivered] == pytest.approx(4125.93, rel=1e-4)
     drop_in_kelvin = 35.0 - part.outputs[HeatDistribution.WaterTemperatureOutput]
     booked_in_watt = part.outputs[HeatDistribution.WaterMassFlowHDS] * Water.SPECIFIC_HEAT_J_PER_KG_K * drop_in_kelvin
     stored_in_watt = part.outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater] * 3600.0 / 900.0
@@ -344,10 +348,25 @@ def test_the_two_directions_carry_the_ports_and_the_signed_heat_carries_none() -
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("cooling_enabled", [False, True])
-def test_the_distribution_loop_lets_heat_go_back_whether_or_not_the_circuit_may_cool(cooling_enabled: bool) -> None:
-    """Catches a loop that refuses the heat its own pipe water gives back to a colder buffer when the pump starts."""
-    assert HdsRig(cooling_enabled=cooling_enabled).hds.distribution_loop.may_cool
+def test_the_distribution_loop_lets_pipe_water_heat_go_back_to_a_buffer_without_cooling_the_rooms() -> None:
+    """Catches a heating-only loop that refuses pipe-water backflow into a colder buffer or lets it into a boiler."""
+    rig = HdsRig(cooling_enabled=False)
+    step = rig.step(valve_state=1, supply_in_celsius=18.5, room_in_celsius=20.0).outputs
+    flow = step[HeatDistribution.WaterMassFlowHDS]
+    ret = step[HeatDistribution.WaterTemperatureOutput]
+    assert flow > 0.0 and ret > 18.5
+    assert step[HeatDistribution.HeatDrawnForCoolingInWatt] == 0.0
+    hds_may_cool = rig.hds.distribution_loop.may_cool
+    buffer_subject = LoopConservationRig.subject(
+        hds_flows=[flow], boiler_flows=[flow], hds_returns=[ret], boiler_supplies=[18.5],
+        boiler_may_cool=True, hds_may_cool=hds_may_cool,
+    )
+    assert not HeatingOnlyLoopNeverCools().check(buffer_subject)
+    boiler_subject = LoopConservationRig.subject(
+        hds_flows=[flow], boiler_flows=[flow], hds_returns=[ret], boiler_supplies=[18.5],
+        boiler_may_cool=False, hds_may_cool=hds_may_cool,
+    )
+    assert len(HeatingOnlyLoopNeverCools().check(boiler_subject)) == 1
 
 
 @pytest.mark.base

@@ -1,247 +1,197 @@
-"""Lifecycle Economics 20-yr NPV Waterfall Bridge & Cost-Driver Bubble overview chart (Chart 09).
+"""What the lifecycle costs of the house consist of (Chart 09).
 
-Renders a two-panel publication figure from ``lifecycle_costs.json`` and
-``component_costs.json``:
-- Panel A: Lifecycle NPV waterfall bridge from Year-0 CAPEX through replacements,
-  maintenance/fixed costs, energy charges, feed-in revenue, subsidies, and residual value.
-- Panel B: Component Year-0 CAPEX versus net ongoing lifecycle cost bubble chart
-  (bubble area proportional to total component NPV) using clean human display names.
+Up to two panels stand side by side:
+
+- how the investment, the running costs and the income add up to the net present value the cost engine states,
+- what each device and building part costs at the investment and afterwards.
+
+The groups of costs, their names, colours and order, the signs and the perspective are those of the cost reports. A
+house without a device that costs or brings in something gets the chart without the second panel.
 """
 
 from __future__ import annotations
 
-from typing import Any, Final, List, Mapping, Optional, Tuple
+import textwrap
+from dataclasses import dataclass
+from typing import ClassVar, Final, List, Sequence, Tuple, Union
 
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 
-from hisim.postprocessing.overview_charts.common import OverviewChartContext, OverviewChartResult, create_figure, humanize_component_name, overview_style, save_figure
+from hisim.contracts.cost_overview import CostOverview, CostPart, DeviceCosts
+from hisim.contracts.uncertainty import UncertainValue
+from hisim.postprocessing.overview_charts.common import OverviewChartContext, OverviewChartResult, create_figure, overview_style, save_figure
 
 CHART_ID: Final[str] = "econ_waterfall"
 CHART_STEM: Final[str] = "overview_09_economics_waterfall_bubbles"
 
-_PERSPECTIVE_ORDER: Final[Tuple[str, ...]] = ("greenfield_gross", "greenfield_net", "operating")
-_BUBBLE_PALETTE: Final[Tuple[str, ...]] = (
-    "#f9a825",
-    "#e65100",
-    "#8d6e63",
-    "#00897b",
-    "#5c6bc0",
-    "#78909c",
-    "#2e7d32",
-    "#ab47bc",
-    "#0288d1",
-    "#c2185b",
-)
+
+@dataclass(frozen=True)
+class WaterfallPanel:
+    """How the kinds of costs add up to the net present value.
+
+    Attributes:
+        parts: The costs by kind; an income is negative. The cost engine makes sure that they sum to the total.
+        total_in_euro: The net present value, with its lowest and highest value.
+    """
+
+    TOTAL_COLOR: ClassVar[str] = "#455a64"
+    BAR_WIDTH: ClassVar[float] = 0.62
+    #: The number of characters in a line below a bar.
+    LETTERS_PER_LINE: ClassVar[int] = 13
+
+    parts: Tuple[CostPart, ...]
+    total_in_euro: UncertainValue
+
+    @property
+    def title(self) -> str:
+        """Return the total and its range, for example ``"The costs add up to 84.2 k€ (71.0 to 98.3 k€)"``."""
+        total = f"The costs add up to {self.total_in_euro.best_estimate / 1000.0:z.1f} k€"
+        if self.total_in_euro.is_exact():
+            return total
+        return f"{total} ({self.total_in_euro.minimum / 1000.0:z.1f} to {self.total_in_euro.maximum / 1000.0:z.1f} k€)"
+
+    def draw(self, ax: Axes) -> None:
+        """Draw one bar for each part, each from the sum of those before it, and the total from 0.
+
+        A bar has an edge in its colour, so that a few euros are still a line. The total stands on its bar, beside the line of
+        its range: above that line it would seem to be the highest value.
+        """
+        heights_in_keuro = np.array([part.npv_in_euro for part in self.parts]) / 1000.0
+        sums_in_keuro = np.cumsum(heights_in_keuro)
+        starts_in_keuro = sums_in_keuro - heights_in_keuro
+        total, lowest, highest = (value / 1000.0 for value in (self.total_in_euro.best_estimate, self.total_in_euro.minimum, self.total_in_euro.maximum))
+        last = len(self.parts)
+        colors = [part.color for part in self.parts]
+        ax.bar(range(last), heights_in_keuro, bottom=starts_in_keuro, width=self.BAR_WIDTH, color=colors, edgecolor=colors, linewidth=1.0)
+        ax.bar([last], [total], width=self.BAR_WIDTH, color=self.TOTAL_COLOR)
+        for position, level in enumerate(sums_in_keuro):
+            ax.plot([position + self.BAR_WIDTH / 2.0, position + 1.0 - self.BAR_WIDTH / 2.0], [level, level], color="#757575", ls="--", lw=0.8)
+        if not self.total_in_euro.is_exact():
+            ax.errorbar([last], [total], yerr=[[total - lowest], [highest - total]], fmt="none", ecolor="#0b0b0b", capsize=4.0, lw=1.2)
+        for position, (height, top) in enumerate(zip(heights_in_keuro, np.maximum(starts_in_keuro, sums_in_keuro), strict=True)):
+            ax.annotate(f"{height:+z.1f}", (position, top), xytext=(0.0, 3.0), textcoords="offset points", ha="center", va="bottom", fontweight="bold")
+        ax.annotate(f"{total:z.1f}", (last, max(total, 0.0)), xytext=(4.0, 3.0), textcoords="offset points", va="bottom", fontweight="bold")
+        ax.axhline(0.0, color="#424242", lw=0.8)
+        ax.set_xticks(range(last + 1), labels=[textwrap.fill(name, self.LETTERS_PER_LINE) for name in (*(part.name for part in self.parts), "Total")], fontsize=8.0)
+        ax.use_sticky_edges = False
+        ax.margins(y=0.1)
+        ax.set_ylabel("Net present value [k€]\n(up: costs, down: income)")
+        ax.grid(True, axis="y")
 
 
-def _select_perspective(data: Mapping[str, Any]) -> Tuple[str, Optional[Mapping[str, Any]]]:
-    """Select the primary lifecycle perspective dictionary from a JSON root mapping."""
-    for key in _PERSPECTIVE_ORDER:
-        candidate = data.get(key)
-        if isinstance(candidate, Mapping) and candidate:
-            return key, candidate
-    for key, candidate in data.items():
-        if isinstance(candidate, Mapping) and "npv_by_category" in candidate:
-            return str(key), candidate
-    return "", None
+@dataclass(frozen=True)
+class DevicePanel:
+    """What each device and building part costs at the investment and afterwards.
+
+    Attributes:
+        investment_name: How the cost reports call the costs on the horizontal axis.
+        devices: The costs by device, at least one: :func:`draw_costs` leaves the panel out otherwise.
+    """
+
+    COLOR: ClassVar[str] = "#607d8b"
+    #: The area of the largest bubble, in square points.
+    LARGEST_AREA_IN_SQUARE_POINTS: ClassVar[float] = 1400.0
+    #: The height of the figure that each device needs, so that the names beside the axes do not cover each other.
+    HEIGHT_PER_NAME_IN_INCHES: ClassVar[float] = 0.16
+
+    investment_name: str
+    devices: Tuple[DeviceCosts, ...]
+
+    @property
+    def title(self) -> str:
+        """Return the sum of the devices, for example ``"Devices and building parts: 91.5 k€ together, without energy and feed-in"``."""
+        return f"Devices and building parts: {sum(device.npv_in_euro for device in self.devices) / 1000.0:z.1f} k€ together, without energy and feed-in"
+
+    @staticmethod
+    def spread(values: Sequence[float], gap: float, highest: float) -> List[float]:
+        """Move values apart, so that labels at them do not cover each other.
+
+        Args:
+            values: Where the labels would stand, in any order.
+            gap: The smallest distance between two labels.
+            highest: The highest place for a label.
+
+        Returns:
+            The new places in the order of ``values``: 1.0, 1.1 and 5.0 with a gap of 0.5 become 1.0, 1.5 and 5.0.
+        """
+        order = np.argsort(values, kind="stable")
+        places = np.array(values, dtype=float)[order]
+        for index in range(1, len(places)):
+            places[index] = max(places[index], places[index - 1] + gap)
+        limit = highest
+        for index in reversed(range(len(places))):
+            places[index] = min(places[index], limit)
+            limit = places[index] - gap
+        spread = np.empty_like(places)
+        spread[order] = places
+        return [float(place) for place in spread]
+
+    def draw(self, ax: Axes) -> None:
+        """Draw a bubble for each device and its name in a column beside the axes."""
+        investments = np.array([device.investment_npv_in_euro for device in self.devices]) / 1000.0
+        further = np.array([device.further_npv_in_euro for device in self.devices]) / 1000.0
+        totals = np.array([device.npv_in_euro for device in self.devices]) / 1000.0
+        areas = self.LARGEST_AREA_IN_SQUARE_POINTS * np.abs(totals) / max(np.abs(totals).max(), 1e-9)
+        for costs_something, face, label in ((True, self.COLOR, "Costs"), (False, "none", "Brings in more than it costs")):
+            chosen = (totals >= 0.0) == costs_something
+            if chosen.any():
+                ax.scatter(investments[chosen], further[chosen], s=areas[chosen], facecolors=face, edgecolors=self.COLOR, alpha=0.6, label=label)
+        ax.scatter(investments, further, s=6.0, color="#263238")
+        width = max(np.ptp([0.0, *investments]), 1.0)
+        height = max(np.ptp([0.0, *further]), 1.0)
+        bottom, top = min(0.0, *further) - 0.2 * height, max(0.0, *further) + 0.2 * height
+        places = self.spread(further.tolist(), gap=min(0.06, 0.95 / len(self.devices)) * (top - bottom), highest=top - 0.03 * (top - bottom))
+        for device, investment, rest, total, place in zip(self.devices, investments, further, totals, places, strict=True):
+            ax.annotate(
+                f"{device.name}: {total:z.1f} k€", (investment, rest), xytext=(1.03, place), textcoords=ax.get_yaxis_transform(), va="center",
+                fontsize=8.5, arrowprops={"arrowstyle": "-", "color": "#90a4ae", "lw": 0.7, "shrinkB": 0.0, "relpos": (0.0, 0.5)},
+            )
+        ax.axhline(0.0, color="#424242", lw=0.8)
+        ax.axvline(0.0, color="#424242", lw=0.8)
+        ax.set_xlim(min(0.0, *investments) - 0.15 * width, max(0.0, *investments) + 0.15 * width)
+        ax.set_ylim(bottom, top)
+        ax.set_xlabel(f"{self.investment_name}, net present value [k€]")
+        ax.set_ylabel("Further costs less income, net present value [k€]\n(without energy and feed-in)")
+        ax.grid(True)
+        if (totals < 0.0).any():
+            legend = ax.legend(loc="best", fontsize=8.0, title="Area: net present value")
+            for handle in legend.legend_handles:
+                handle.set_sizes([60.0])  # type: ignore[union-attr]
 
 
-def _place_bubble_labels(points: List[Tuple[float, float, str, float]], x_span: float, y_span: float) -> List[Tuple[float, float]]:
-    """Compute non-overlapping annotation target offsets in data coordinates for bubble labels."""
-    candidates_norm: Tuple[Tuple[float, float], ...] = (
-        (0.06, 0.10),
-        (-0.14, 0.11),
-        (0.06, -0.11),
-        (-0.14, -0.11),
-        (0.10, 0.03),
-        (-0.18, 0.03),
-        (0.02, 0.16),
-        (0.02, -0.16),
+def draw_costs(costs: CostOverview) -> Figure:
+    """Draw the costs by kind and, if a device costs or brings in something, by device.
+
+    Args:
+        costs: The costs in one perspective.
+
+    Returns:
+        The figure.
+    """
+    panels: List[Union[WaterfallPanel, DevicePanel]] = [WaterfallPanel(parts=costs.parts, total_in_euro=costs.npv_in_euro)]
+    if costs.devices:
+        panels.append(DevicePanel(investment_name=costs.investment_name, devices=costs.devices))
+    fig = create_figure((0.6 + 9.0 * len(panels), max(5.8, 1.2 + DevicePanel.HEIGHT_PER_NAME_IN_INCHES * len(costs.devices))))
+    fig.suptitle(
+        f"Lifecycle costs over {costs.observation_period_in_years} years, price basis {costs.price_basis_year}, perspective {costs.perspective}",
+        fontweight="bold",
     )
-    placed: List[Tuple[float, float]] = []
-    offsets: List[Tuple[float, float]] = []
-    for idx, (x0, y0, _name, _tot) in enumerate(points):
-        best_pos = (x0 + candidates_norm[idx % len(candidates_norm)][0] * x_span, y0 + candidates_norm[idx % len(candidates_norm)][1] * y_span)
-        best_score = -1.0
-        for cx, cy in candidates_norm:
-            tx = x0 + cx * x_span
-            ty = y0 + cy * y_span
-            min_dist = float("inf")
-            for px, py in placed:
-                dist = float(np.hypot((tx - px) / max(x_span, 1e-6), (ty - py) / max(y_span, 1e-6)))
-                min_dist = min(min_dist, dist)
-            for ox, oy, _, _ in points:
-                dist = float(np.hypot((tx - ox) / max(x_span, 1e-6), (ty - oy) / max(y_span, 1e-6)))
-                min_dist = min(min_dist, dist)
-            if min_dist > best_score:
-                best_score = min_dist
-                best_pos = (tx, ty)
-        placed.append(best_pos)
-        offsets.append(best_pos)
-    return offsets
+    for ax, panel in zip(fig.subplots(1, len(panels), squeeze=False)[0], panels, strict=True):
+        panel.draw(ax)
+        ax.set_title(panel.title)
+        ax.set_axisbelow(True)
+    return fig
 
 
 def render_econ_waterfall(context: OverviewChartContext) -> OverviewChartResult:
-    """Render the lifecycle NPV waterfall bridge and component cost-driver bubble chart."""
-    if not context.lifecycle_costs:
-        return OverviewChartResult(
-            chart_id=CHART_ID,
-            stem=CHART_STEM,
-            skipped_reason="No lifecycle_costs.json data available in context.",
-        )
-
-    perspective_key, gg = _select_perspective(context.lifecycle_costs)
-    if gg is None or not isinstance(gg.get("npv_by_category"), Mapping):
-        return OverviewChartResult(
-            chart_id=CHART_ID,
-            stem=CHART_STEM,
-            skipped_reason="Lifecycle cost payload lacks npv_by_category data.",
-        )
-
-    cats: Mapping[str, Any] = gg["npv_by_category"]
-    params = gg.get("parameters") if isinstance(gg.get("parameters"), Mapping) else {}
-    horizon_years = int(params.get("horizon_in_years", params.get("observation_period_in_years", 20))) if isinstance(params, Mapping) else 20
-
-    items: List[Tuple[str, float]] = [
-        ("Year-0\nCAPEX", float(cats.get("INVESTMENT", 0.0))),
-        ("Replace-\nments", float(cats.get("REPLACEMENT", 0.0))),
-        ("Maint. &\nFixed Op", float(cats.get("MAINTENANCE", 0.0)) + float(cats.get("FIXED_OPERATION", 0.0))),
-        ("Energy &\nCO₂", float(cats.get("ENERGY_WORKING", 0.0)) + float(cats.get("CO2_LEVY", 0.0))),
-    ]
-    subsidies_eur = float(cats.get("SUBSIDY", 0.0)) + float(cats.get("SUBSIDIES", 0.0))
-    if abs(subsidies_eur) > 1.0:
-        items.append(("Subsidies", subsidies_eur))
-    items.extend(
-        [
-            ("Feed-in\nRevenue", float(cats.get("FEED_IN_REVENUE", 0.0))),
-            ("Residual\nValue", float(cats.get("RESIDUAL_VALUE", 0.0))),
-        ]
-    )
-
-    vals_in_keuro = [val / 1000.0 for _, val in items]
-    total_in_keuro = float(gg.get("total_npv_in_euro", sum(val for _, val in items))) / 1000.0
-    if all(abs(v) < 1e-6 for v in vals_in_keuro) and abs(total_in_keuro) < 1e-6:
-        return OverviewChartResult(
-            chart_id=CHART_ID,
-            stem=CHART_STEM,
-            skipped_reason="Lifecycle cost categories are all zero (free-of-cost system).",
-        )
-
-    # Extract component bubbles if component_costs.json is available
-    comp_points: List[Tuple[float, float, str, float]] = []
-    if context.component_costs and isinstance(context.component_costs.get(perspective_key), Mapping):
-        comp_map: Mapping[str, Any] = context.component_costs[perspective_key]
-        for raw_key, entry in comp_map.items():
-            if not isinstance(entry, Mapping):
-                continue
-            subject_kind = str(entry.get("subject_kind", "COMPONENT")).upper()
-            if subject_kind != "COMPONENT":
-                continue
-            nc = entry.get("npv_by_category")
-            if not isinstance(nc, Mapping):
-                continue
-            capex_k = float(nc.get("INVESTMENT", 0.0)) / 1000.0
-            ongoing_k = (
-                float(nc.get("MAINTENANCE", 0.0))
-                + float(nc.get("FIXED_OPERATION", 0.0))
-                + float(nc.get("REPLACEMENT", 0.0))
-                + float(nc.get("RESIDUAL_VALUE", 0.0))
-            ) / 1000.0
-            tot_k = float(entry.get("total_npv_in_euro", (capex_k + ongoing_k) * 1000.0)) / 1000.0
-            if abs(capex_k) < 1e-4 and abs(ongoing_k) < 1e-4 and abs(tot_k) < 1e-4:
-                continue
-            comp_points.append((capex_k, ongoing_k, humanize_component_name(str(raw_key), entry), tot_k))
-
-    has_bubbles = len(comp_points) > 0
-    n_panels = 2 if has_bubbles else 1
-    persp_title = perspective_key.replace("_", " ").title()
-
+    """Write what the lifecycle costs consist of, or say why the chart is left out."""
+    if context.costs is None:
+        return OverviewChartResult(chart_id=CHART_ID, stem=CHART_STEM, skipped_reason="The run did not ask for the lifecycle costs.")
+    if not context.costs.parts:
+        return OverviewChartResult(chart_id=CHART_ID, stem=CHART_STEM, skipped_reason="Every kind of cost is 0 €.")
     with overview_style():
-        fig = create_figure((8.2 * n_panels, 6.2), constrained_layout=True)
-        axes_raw = fig.subplots(1, n_panels)
-        axes_list: List[Axes] = [axes_raw] if n_panels == 1 else list(axes_raw)
-        fig.suptitle(
-            f"Lifecycle Economics Bridge & Cost-Driver Bubbles ({persp_title}, {horizon_years} yr)",
-            fontsize=13.0,
-            fontweight="bold",
-        )
-
-        # Panel A: Waterfall Bridge
-        ax1 = axes_list[0]
-        labels = [name for name, _ in items] + [f"Total\n{horizon_years}-yr NPV"]
-        running = 0.0
-        bottoms: List[float] = []
-        heights: List[float] = []
-        colors: List[str] = []
-        for val_k in vals_in_keuro:
-            if val_k >= 0.0:
-                bottoms.append(running)
-                heights.append(val_k)
-                colors.append("#d84315" if val_k > 15.0 else "#fb8c00")
-            else:
-                bottoms.append(running + val_k)
-                heights.append(-val_k)
-                colors.append("#2e7d32")
-            running += val_k
-        bottoms.append(min(0.0, total_in_keuro))
-        heights.append(abs(total_in_keuro))
-        colors.append("#1565c0")
-
-        xs = np.arange(len(labels), dtype=float)
-        ax1.bar(xs, heights, bottom=bottoms, width=0.58, color=colors, edgecolor="#263238", lw=0.7)
-        cum = np.cumsum([0.0] + vals_in_keuro)
-        for i in range(len(vals_in_keuro)):
-            ax1.plot([i + 0.29, i + 0.71], [cum[i + 1], cum[i + 1]], color="#757575", ls="--", lw=0.8)
-
-        y_lo = min(0.0, float(np.min(bottoms))) - 2.0
-        y_hi = max(float(np.max(cum)), total_in_keuro, 5.0)
-        pad_label = max(0.8, (y_hi - y_lo) * 0.025)
-        for i, (b_val, h_val, val_k) in enumerate(zip(bottoms, heights, vals_in_keuro + [total_in_keuro], strict=False)):
-            txt = f"{val_k:+.1f}k" if i < len(vals_in_keuro) else f"€{val_k:.1f}k"
-            ax1.text(float(i), b_val + h_val + pad_label, txt, ha="center", va="bottom", fontsize=9.0, fontweight="bold")
-        ax1.axhline(0.0, color="#424242", lw=0.8)
-        ax1.set_xticks(xs)
-        ax1.set_xticklabels(labels, fontsize=8.8)
-        ax1.set_ylim(y_lo, y_hi + max(6.0, (y_hi - y_lo) * 0.16))
-        ax1.set_ylabel("Present Value [k€]")
-        ax1.set_title(f"A. {horizon_years}-Year NPV Waterfall Bridge (Costs vs Credits)")
-        ax1.grid(True, axis="y")
-
-        # Panel B: Component CAPEX vs Ongoing Cost Bubbles
-        if has_bubbles:
-            ax2 = axes_list[1]
-            xs_b = [p[0] for p in comp_points]
-            ys_b = [p[1] for p in comp_points]
-            sizes_b = [max(abs(p[3]) * 55.0, 80.0) for p in comp_points]
-            cols_b = [_BUBBLE_PALETTE[i % len(_BUBBLE_PALETTE)] for i in range(len(comp_points))]
-            ax2.scatter(xs_b, ys_b, s=sizes_b, c=cols_b, alpha=0.72, edgecolors="#263238", lw=1.0)
-
-            x_min_b = min(0.0, *xs_b) - max(1.0, (max(xs_b) - min(xs_b)) * 0.15)
-            x_max_b = max(xs_b) + max(2.5, (max(xs_b) - min(xs_b)) * 0.25)
-            y_min_b = min(0.0, *ys_b) - max(1.5, (max(ys_b) - min(ys_b)) * 0.20)
-            y_max_b = max(ys_b) + max(2.5, (max(ys_b) - min(ys_b)) * 0.25)
-            label_positions = _place_bubble_labels(comp_points, x_max_b - x_min_b, y_max_b - y_min_b)
-
-            for (x0, y0, nice_name, tot_k), (tx, ty) in zip(comp_points, label_positions, strict=False):
-                tx_clamped = float(np.clip(tx, x_min_b + 0.4, x_max_b - 0.8))
-                ty_clamped = float(np.clip(ty, y_min_b + 0.4, y_max_b - 0.6))
-                ax2.annotate(
-                    f"{nice_name}\n(NPV €{tot_k:.1f}k)",
-                    xy=(x0, y0),
-                    xytext=(tx_clamped, ty_clamped),
-                    fontsize=8.0,
-                    fontweight="bold" if abs(tot_k) >= 15.0 else "normal",
-                    arrowprops={"arrowstyle": "-", "color": "#616161", "lw": 0.7},
-                )
-            ax2.axhline(0.0, color="#9e9e9e", lw=0.8)
-            ax2.set_xlim(x_min_b, x_max_b)
-            ax2.set_ylim(y_min_b, y_max_b)
-            ax2.set_xlabel("Year-0 CAPEX [k€]")
-            ax2.set_ylabel("Net Lifecycle Ongoing Cost (Maint + Repl + Fixed − Residual) [k€]")
-            ax2.set_title("B. Component CAPEX vs Ongoing Cost (Bubble Area = Total NPV)")
-            ax2.grid(True)
-
+        fig = draw_costs(context.costs)
         paths = save_figure(fig, context.output_dir, CHART_STEM, formats=context.formats, dpi=context.dpi)
-
     return OverviewChartResult(chart_id=CHART_ID, stem=CHART_STEM, paths=paths)

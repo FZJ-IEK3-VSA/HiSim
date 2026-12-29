@@ -25,34 +25,27 @@ def test_pipe_water_heat_capacity_matches_16mm_pipe_geometry() -> None:
     """
     heat_capacity = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
     assert heat_capacity / (Water.DENSITY_KG_PER_M3 * Water.SPECIFIC_HEAT_J_PER_KG_K) == pytest.approx(0.21444, rel=1e-4)
-    assert heat_capacity == pytest.approx(889_214.0, rel=1e-4)
+    assert heat_capacity == pytest.approx(889_207.0, rel=1e-6)
 
 
 @pytest.mark.base
 @pytest.mark.parametrize("dt_s", [60.0, 900.0, 3600.0, 86400.0])
 def test_pipe_water_node_closes_energy_balance_and_stays_bounded_at_every_timestep(dt_s: float) -> None:
     """Generator inflow minus emitter delivery equals pipe-water stored change identically, with no overshoot at 3600 s."""
-    c_pipe = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
+    node = PipeWaterNode.for_floor_area(121.2)
     t0_c = 21.0
     t_in_c = 35.0
     m_kg_s = 0.27
     q_del_w = 7900.0
     t_inf_c = t_in_c - q_del_w / (m_kg_s * Water.SPECIFIC_HEAT_J_PER_KG_K)
 
-    step = PipeWaterNode.step(
-        t0_c=t0_c,
-        t_in_c=t_in_c,
-        mass_flow_kg_per_s=m_kg_s,
-        heat_delivered_w=q_del_w,
-        dt_s=dt_s,
-        heat_capacity_j_per_k=c_pipe,
-    )
+    step = node.step(t0_c=t0_c, t_in_c=t_in_c, mass_flow_kg_per_s=m_kg_s, heat_delivered_w=q_del_w, dt_s=dt_s)
 
     assert step.heat_in_j - q_del_w * dt_s == pytest.approx(step.stored_change_j, rel=1e-12, abs=1e-9)
     assert min(t0_c, t_inf_c) <= step.t_mean_c <= max(t0_c, t_inf_c)
     assert min(t0_c, t_inf_c) <= step.t_end_c <= max(t0_c, t_inf_c)
     # the exact solution, written out: the water closes in on its equilibrium by exp(-m c dt / C)
-    remaining_share = math.exp(-m_kg_s * Water.SPECIFIC_HEAT_J_PER_KG_K * dt_s / c_pipe)
+    remaining_share = math.exp(-m_kg_s * Water.SPECIFIC_HEAT_J_PER_KG_K * dt_s / node.heat_capacity_j_per_k)
     assert step.t_end_c == pytest.approx(t_inf_c + (t0_c - t_inf_c) * remaining_share, rel=1e-9)
 
 
@@ -62,17 +55,9 @@ def test_pipe_water_node_cooling_closes_with_negative_delivered_heat() -> None:
 
     It cools towards 16 °C + 2000 W / (0.27 kg/s * 4180 J/(kg K)) = 17.77 °C and does not fall below it.
     """
-    c_pipe = PipeWaterNode.heat_capacity_in_joule_per_kelvin(121.2)
     dt_s = 900.0
     q_del_w = -2000.0
-    step = PipeWaterNode.step(
-        t0_c=20.0,
-        t_in_c=16.0,
-        mass_flow_kg_per_s=0.27,
-        heat_delivered_w=q_del_w,
-        dt_s=dt_s,
-        heat_capacity_j_per_k=c_pipe,
-    )
+    step = PipeWaterNode.for_floor_area(121.2).step(t0_c=20.0, t_in_c=16.0, mass_flow_kg_per_s=0.27, heat_delivered_w=q_del_w, dt_s=dt_s)
     assert step.heat_in_j - q_del_w * dt_s == pytest.approx(step.stored_change_j, rel=1e-12, abs=1e-9)
     assert 17.77 < step.t_end_c < step.t_mean_c < 20.0
 
@@ -80,11 +65,10 @@ def test_pipe_water_node_cooling_closes_with_negative_delivered_heat() -> None:
 @pytest.mark.base
 def test_the_flowing_step_refuses_a_mass_flow_that_is_not_above_zero() -> None:
     """Catches a division by a flow of zero: standing water has its own step."""
+    node = PipeWaterNode.for_floor_area(121.2)
     for mass_flow_kg_per_s in (-0.1, 0.0, math.nan):
         with pytest.raises(NegativeMassFlowError):
-            PipeWaterNode.step(
-                t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=mass_flow_kg_per_s, heat_delivered_w=0.0, dt_s=900.0, heat_capacity_j_per_k=8.9e5
-            )
+            node.step(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=mass_flow_kg_per_s, heat_delivered_w=0.0, dt_s=900.0)
 
 
 @pytest.mark.base
@@ -113,9 +97,7 @@ def test_advance_takes_the_flowing_or_the_standing_step_with_the_node_s_own_cons
     """With a flow the emitters' heat counts and the room does not; without one the room counts, and a stated heat is refused."""
     node = PipeWaterNode.for_floor_area(121.2)
     flowing = node.advance(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, room_temperature_c=20.0, dt_s=900.0)
-    assert flowing == PipeWaterNode.step(
-        t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, dt_s=900.0, heat_capacity_j_per_k=node.heat_capacity_j_per_k
-    )
+    assert flowing == node.step(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, dt_s=900.0)
     standing = node.advance(t0_c=34.0, t_in_c=35.0, mass_flow_kg_per_s=0.0, heat_delivered_w=0.0, room_temperature_c=20.0, dt_s=900.0)
     assert standing.t_end_c == pytest.approx(28.210, abs=1e-3) and standing.heat_in_j == 0.0
     with pytest.raises(ValueError, match="heat_delivered_w must be 0 W"):
@@ -177,27 +159,29 @@ def _run_bufferless_week(
 
 @pytest.mark.extendedbase2
 @pytest.mark.parametrize(
-    ("rel_yaml", "radiators"),
+    ("rel_yaml", "radiators", "lowest_room_temperature_at_60_s_in_celsius"),
     [
-        ("energy_systems/gas_boiler_household.energy_system.yaml", False),
-        ("energy_systems/gas_boiler_household.energy_system.yaml", True),
-        ("energy_systems/household_district_heating_building_sizer.composed.energy_system.yaml", False),
+        ("energy_systems/gas_boiler_household.energy_system.yaml", False, 19.4),
+        ("energy_systems/gas_boiler_household.energy_system.yaml", True, 19.3),
+        ("energy_systems/household_district_heating_building_sizer.composed.energy_system.yaml", False, 19.8),
     ],
     ids=["gas-floor", "gas-radiators", "district-heating"],
 )
 def test_bufferless_twins_close_per_step_at_60_900_3600s_and_agree_within_1_percent(
-    tmp_path: Path, rel_yaml: str, radiators: bool
+    tmp_path: Path, rel_yaml: str, radiators: bool, lowest_room_temperature_at_60_s_in_celsius: float
 ) -> None:
     """Bufferless gas-boiler and district-heating twins close per step at 60/900/3600 s and stay within 1 % of 60 s.
 
-    The rooms stay near their 20 °C. While the burner keeps its minimum pause the house gets no heat, so a cold morning
-    takes the gas-boiler twin below 19.5 °C for two or three minutes, to 19.35 °C with radiators.
+    The rooms stay near their 20 °C. At 60 s the gas burner keeps its 10-minute pause, in which the house gets no heat:
+    the rooms cool to 19.45 °C with floor heating and to 19.35 °C with radiators. District heating has no burner, and at
+    900 s and 3600 s the pause is shorter than a step, so there the rooms stay above 19.8 °C.
     """
     deliv_60, billed_60, err_60, t_min_60 = _run_bufferless_week(tmp_path, rel_yaml, 60, radiators=radiators)
     deliv_900, billed_900, err_900, t_min_900 = _run_bufferless_week(tmp_path, rel_yaml, 900, radiators=radiators)
     deliv_3600, billed_3600, err_3600, t_min_3600 = _run_bufferless_week(tmp_path, rel_yaml, 3600, radiators=radiators)
     assert max(err_60, err_900, err_3600) < 1e-6
-    assert min(t_min_60, t_min_900, t_min_3600) > 19.25
+    assert t_min_60 > lowest_room_temperature_at_60_s_in_celsius
+    assert min(t_min_900, t_min_3600) > 19.8
     assert deliv_900 == pytest.approx(deliv_60, rel=0.01)
     assert deliv_3600 == pytest.approx(deliv_60, rel=0.01)
     assert billed_60 > deliv_60 * 0.9

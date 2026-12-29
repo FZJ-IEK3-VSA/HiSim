@@ -26,7 +26,7 @@ from hisim.setup_rules.components import ConnectionRules
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
 
 if TYPE_CHECKING:
-    from hisim.component import FluidLoopPortSet
+    from hisim.contracts.energy_ports import FluidLoopEnd
     from hisim.fluid_loops import FluidLoopWalk
 
 
@@ -67,7 +67,7 @@ class FluidLoopRule(SetupRule[BuiltSystem]):
         return FluidLoopWalk(system.components)
 
     @staticmethod
-    def partly_connected(walk: FluidLoopWalk, port_set: FluidLoopPortSet) -> Optional[Dict[LoopQuantity, bool]]:
+    def partly_connected(walk: FluidLoopWalk, port_set: FluidLoopEnd) -> Optional[Dict[LoopQuantity, bool]]:
         """Return which channels of a port set are connected, when some are and some are not; ``None`` otherwise.
 
         A port set whose flow is read by two port sets is ``None`` as well: it breaks ``FL-03``, and the rules of a
@@ -90,7 +90,7 @@ class FluidLoopRule(SetupRule[BuiltSystem]):
         return connected
 
     @staticmethod
-    def open_channels(walk: FluidLoopWalk, port_set: FluidLoopPortSet, connected: Dict[LoopQuantity, bool]) -> str:
+    def open_channels(walk: FluidLoopWalk, port_set: FluidLoopEnd, connected: Dict[LoopQuantity, bool]) -> str:
         """Return the channels of a port set that are connected to no other member, as a message names them.
 
         Example: ``"Boiler.FlowIn (flow_in), Boiler.TemperatureIn (temperature_in)"`` for a boiler whose flow and
@@ -186,7 +186,7 @@ class FarEndTagged(FluidLoopRule):
                             port=flow_out,
                         )
                     )
-            source = walk.flow_source(port_set)
+            source = walk.source_of(port_set, LoopQuantity.FLOW_IN)
             if source is None:
                 continue
             source_tag = walk.output_tags.get(source)
@@ -448,19 +448,7 @@ class OnePumpOwner(FluidLoopRule):
         walk = self.walk_of(subject)
         faults: List[Fault] = []
         for members in walk.closed_loops():
-            pumping = [member for member in members if member.loop.pumps]
-            if len(pumping) == 1:
-                continue
-            named = (
-                ", " + " and ".join(f"{member.label} ({walk.channel_name(member, LoopQuantity.FLOW_OUT)})" for member in pumping)
-                if pumping
-                else f" (flows {', '.join(walk.channel_name(member, LoopQuantity.FLOW_OUT) for member in members)})"
-            )
-            faults.append(
-                self.fault(
-                    f"the loop {walk.members_label(members)} has {len(pumping)} pumping port sets{named}; exactly one member "
-                    "of a loop pumps (pumps=True)",
-                    component=members[0].component_name,
-                )
-            )
+            pump_owner_fault = walk.pump_owner_fault(members)
+            if pump_owner_fault is not None:
+                faults.append(self.fault(pump_owner_fault, component=members[0].component_name))
         return faults

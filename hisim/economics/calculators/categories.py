@@ -34,9 +34,9 @@ def nominal_support_from_entries(entries: Iterable[CashFlowEntry]) -> UncertainV
     """Return the nominal support carried by the SUBSIDY entries of a timeline, as a positive band.
 
     The unit is nominal euros received, undiscounted and summed across years: what §559 BGB deducts, so the
-    modernization-levy basis uses this figure. SUBSIDY entries are negative and revenue-mirrored (their optimistic slot
-    is the band maximum); the result is mirrored back, so `minimum` reads "least support". Deriving it from the entries
-    makes it complete whichever calculator emitted them.
+    modernization-levy basis uses this figure. SUBSIDY entries are negative and revenue-mirrored: the most support is
+    their band minimum. The result is mirrored back, so its `minimum` reads "least support". Deriving it from the
+    entries makes it complete whichever calculator emitted them.
     """
     signed = UncertainValue.sum(
         entry.amount_in_euro for entry in entries if entry.category == CostCategory.SUBSIDY

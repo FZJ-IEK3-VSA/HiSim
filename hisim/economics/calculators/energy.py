@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.tariffs import FeedIn, FeedInKind, SupplyKind, TariffContract, TariffSupply
@@ -273,18 +273,17 @@ def default_contract(
         feed_in_source_fields: Tuple[str, ...] = (
             ("feed_in_kind",) if skip_feed_in_rate else ("working_price_in_euro_per_kwh", "feed_in_kind")
         )
-        contract.feed_in = FeedIn(
+        feed_in = FeedIn(
             kind=feed_in_entry.feed_in_kind,
             rate_in_euro_per_kwh=(
                 UncertainValue.exact(0.0) if skip_feed_in_rate else feed_in_entry.working_price_in_euro_per_kwh
             ),
             duration_in_years=StatedPrices.FEED_IN_DURATION_IN_YEARS,
         )
-        contract.source_ids = tuple(contract.source_ids) + tuple(
-            source_id
-            for source_id in feed_in_entry.cited_source_ids(feed_in_source_fields)
-            if source_id not in contract.source_ids
+        feed_in_source_ids = tuple(
+            source_id for source_id in feed_in_entry.cited_source_ids(feed_in_source_fields) if source_id not in contract.source_ids
         )
+        contract = replace(contract, feed_in=feed_in, source_ids=contract.source_ids + feed_in_source_ids)
     return contract
 
 
@@ -518,8 +517,8 @@ def _feed_in_provenance_ids(
 
 
 def build_energy_flows(
-    billing: List[BillingDeterminants],
-    tariff_contracts: Dict[EnergyCarrier, TariffContract],
+    billing: Sequence[BillingDeterminants],
+    tariff_contracts: Mapping[EnergyCarrier, TariffContract],
     simulated_period_fraction: float,
     ledger: ProvenanceLedger,
     database: CostDatabase,

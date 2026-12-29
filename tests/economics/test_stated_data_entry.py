@@ -20,7 +20,7 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.serialization import facts_from_json, facts_to_json
+from hisim.economics.serialization import InputCodecs
 from hisim.economics.staged import InvestmentOrigin, Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType, Units
@@ -132,7 +132,7 @@ class TestTheEngine:
 
     def test_the_facts_survive_the_inputs_file(self) -> None:
         """`economic_inputs.json` and the economics stage record carry the statement with its row."""
-        assert facts_from_json(json.loads(json.dumps(facts_to_json(self._facts())))) == self._facts()
+        assert InputCodecs.COST_FACTS.from_json(json.loads(json.dumps(InputCodecs.COST_FACTS.as_json(self._facts())))) == self._facts()
 
     @pytest.mark.parametrize(
         "statement, expected",

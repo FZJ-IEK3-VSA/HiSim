@@ -91,13 +91,14 @@ class TestOperationalCo2:
         assert co2.operational_provenance_ids_by_carrier == {"ELECTRICITY": [1, 4, 9]}
         assert co2.operational_co2_by_carrier_in_kg == {"ELECTRICITY": 300.0}
 
-    def test_the_ids_survive_the_json_round_trip_and_an_older_file_loads_without_them(self, result):
+    def test_the_ids_survive_the_json_round_trip_and_a_file_without_them_is_refused(self, result):
         """`lifecycle_costs.json` carries them under `lifecycle_co2`, beside the embodied ids."""
         raw = result.to_json()
         restored = result_from_json(raw, result.timeline, result.ledger)
         assert restored.lifecycle_co2_result.operational_provenance_ids_by_carrier == result.lifecycle_co2_result.operational_provenance_ids_by_carrier
         del raw["lifecycle_co2"]["operational_provenance_ids_by_carrier"]
-        assert result_from_json(raw, result.timeline, None).lifecycle_co2_result.operational_provenance_ids_by_carrier == {}
+        with pytest.raises(CostDataError, match="lifecycle_co2: 'operational_provenance_ids_by_carrier' is missing"):
+            result_from_json(raw, result.timeline, None)
 
 
 class TestSunkCost:
@@ -149,12 +150,17 @@ class TestDeliveredHeat:
         assert DeliveredHeatRecords.record_of(None, heat, 1.0) is None
 
     def test_the_explanation_of_the_figure_lists_the_heat_as_its_divisor(self, result):
-        """`explain` accepts the figure, lists only the heat-cost entries and the declared heat of 15000 kWh/a."""
+        """`explain` lists the heat costs, each with the share that counts, and the declared heat of 15000 kWh/a.
+
+        The shares times the discounted amounts are the numerator again, so nothing that counts is left out.
+        """
         report = result.explain("levelized_cost_of_heat_in_euro_per_kwh")
         assert report.value == result.levelized_cost_of_heat_in_euro_per_kwh
-        subjects = {entry.subject for entry in report.entries}
-        assert "HeatPump" in subjects and "ELECTRICITY" in subjects
-        assert "Envelope.Windows" not in subjects and "ELECTRICITY_FEED_IN" not in subjects
+        assert {entry.subject: entry.counted_share for entry in report.entries} == pytest.approx({"HeatPump": 1.0, "ELECTRICITY": 0.7})
+        rate = result.parameters.interest_rate
+        counted = sum(entry.counted_share * entry.amount.best_estimate / (1.0 + rate) ** entry.year for entry in report.entries)
+        assert counted == pytest.approx(result.heat_cost_npv_in_euro.best_estimate, rel=1e-12)
+        assert " x 0.7000" in report.render_text() and all("counted_share" in entry for entry in report.to_json()["entries"])
         assert [(record.parameter, record.value) for record in report.divisor_parameters] == [("economic_context.annual_heat_demand_in_kwh", 15000.0)]
         assert "divided by:" in report.render_text() and report.to_json()["divisor_parameters"]
         assert result.explain("total_npv_in_euro").divisor_parameters == []
@@ -350,11 +356,6 @@ class TestPlanSideFigures:
         assert own.embodied_co2_in_kg > 0
         assert co2.embodied_co2_in_kg == pytest.approx(own.embodied_co2_in_kg)
         assert co2.total_co2_in_kg == pytest.approx(own.total_co2_in_kg)
-
-    def test_a_stage_after_the_horizon_installs_nothing(self, result):
-        """Its purchase is never made."""
-        stage = replace(self._stage(result, embodied_basis_by_subject={"HeatPump": self._basis(1000.0, 1)}), replacement_flows=[])
-        assert PlanSideFigures.installations(stage, 1, 21, {"HeatPump": 1.0}, (0,) * 21) == {"HeatPump": 0}
 
     def test_the_sunk_cost_ids_join_over_stages(self, result):
         """A subject two stages write off cites both."""

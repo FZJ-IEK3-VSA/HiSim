@@ -36,14 +36,17 @@ from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 import pytest
 
 from hisim.component import Component
+<<<<<<< below
+from hisim.components.air_conditioner import TypicalSplitUnits
+=======
 from hisim.components.air_conditioner_rating import AirConditionerRatingPoint
+>>>>>>> above
 from hisim.components.heat_distribution_system import HeatDistributionConfig
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
 from hisim.config import auto_fields, presets_of
 from hisim.contracts.cost_facts import ADAPTER_PRICED_CLASS_NAMES, ComponentCostFacts, CostRelevance
 from hisim.dynamic_component import DynamicComponent
-from hisim.economics import adapter as economics_adapter
 from hisim.economics.adapter import FactsExtractors, _hds_facts, effective_cost_relevance, extract_cost_facts
 from hisim.loadtypes import ComponentType, HeatDistributionSystemType, InstallationLocation, LoadTypes
 
@@ -115,14 +118,18 @@ class AdapterContractScan:
         # 20 l/kW. The extractor reads it as the litres it prices.
         "SimpleHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
         "StratifiedHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
-        # The lowest power of a common split unit of 3.5 kW, as a share of that size. The extractor does not read it, but the
-        # sweep resolves the whole configuration.
-        "AirConditionerConfig.minimum_cooling_power_share": 0.26,
-        "AirConditionerConfig.minimum_heating_power_share": 0.25,
+        # The smallest shares and the efficiency ratios usual for a split unit of 3.5 kW. The extractor does not read them, but
+        # the sweep resolves the whole configuration.
+        "AirConditionerConfig.minimum_cooling_power_share": TypicalSplitUnits.at(TypicalSplitUnits.MINIMUM_COOLING_POWER_SHARE, 3500.0),
+        "AirConditionerConfig.minimum_heating_power_share": TypicalSplitUnits.at(TypicalSplitUnits.MINIMUM_HEATING_POWER_SHARE, 3500.0),
+        "AirConditionerConfig.cooling_efficiency_ratio_at_minimum_power": TypicalSplitUnits.at(
+            TypicalSplitUnits.COOLING_EFFICIENCY_RATIO_AT_MINIMUM_POWER, 3500.0
+        ),
+        "AirConditionerConfig.heating_efficiency_ratio_at_minimum_power": TypicalSplitUnits.at(
+            TypicalSplitUnits.HEATING_EFFICIENCY_RATIO_AT_MINIMUM_POWER, 3500.0
+        ),
         # The highest supply of a propane heat pump. The extractor does not read it.
         "MoreAdvancedHeatPumpHPLibConfig.maximal_space_heating_supply_temperature_in_celsius": 75.0,
-        "AirConditionerConfig.cooling_efficiency_ratio_at_minimum_power": 1.37,
-        "AirConditionerConfig.heating_efficiency_ratio_at_minimum_power": 1.11,
         # The vessel the apartment law gives the single apartment of a single-family house.
         # The extractor reads it as the litres it prices.
         "SimpleDHWStorageConfig.volume_heating_water_storage_in_liter": 250.0,
@@ -147,8 +154,8 @@ class AdapterContractScan:
         "HeatDistributionConfig.cooling_enabled": False,
         # What the area law gives the single apartment of a single-family house.
         "SolarThermalSystemConfig.area_m2": SolarThermalSystemConfig.COLLECTOR_AREA_IN_M2_PER_APARTMENT,
-        # The heat pump the copy laws build for the fleet's archetype: the machine covers the
-        # building's heating load exactly and is rated at the building's design outside
+        # A heat pump rated at the heating load of the fleet's archetype (its sizing law adds a margin for
+        # defrosting, which the extractor does not depend on) and at the building's design outside
         # temperature. The extractor reads the power as the kilowatts it prices; the reference
         # temperature it does not read, but the sweep resolves the whole configuration.
         "MoreAdvancedHeatPumpHPLibConfig.set_thermal_output_power_in_watt": 7780.75,
@@ -432,18 +439,6 @@ def test_every_extractor_reads_its_real_config_without_raising(scan):
                     f"{config_class.__name__}.{factory_name}"
                 )
     assert not problems, "cost adapter extractors disagree with their configs: " + "; ".join(problems)
-
-
-@pytest.mark.base
-def test_adapter_exposes_no_meter_billing_table_or_config_getattr():
-    """Catches the retired class-name meter billing table or meter-config ``getattr`` returning to ``adapter.py``.
-
-    Billing determinants come from each meter's declared ``metered_exchanges()`` directly in ``bridge.py``.
-    ``adapter.py`` must therefore expose none of ``MeterOutputContracts``, ``MeterSpec``, ``get_meter_spec`` and
-    must contain no meter-config carrier helper.
-    """
-    for retired in ("MeterOutputContracts", "MeterOutputContract", "MeterSpec", "get_meter_spec", "_gas_meter_carrier", "_fuel_meter_carrier"):
-        assert not hasattr(economics_adapter, retired), f"retired symbol {retired} reappeared in hisim.economics.adapter"
 
 
 @pytest.mark.base

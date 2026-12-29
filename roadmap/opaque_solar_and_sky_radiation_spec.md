@@ -155,7 +155,7 @@ vertical and 0.8 for horizontal surfaces in every German row, and the windows ap
 irradiance today. 11.4.6 states its F_r for unshaded surfaces; applying 0.5 to a wall whose F_sh of 0.6 says it has
 obstacles is our choice, like the 0.854 of D5: obstacles would lower the sky term of the walls, and neither standard
 gives a value for it. A surface of an explicit building states its own shading factor. Consequence: one more column of
-the row is read, `F_sh_hor` (`TabulaBuildingDerivation.get_constants` read `F_sh_vert` only before); no new
+the row is read, `F_sh_hor` (`TabulaBuildingDerivation.derive_constants` read `F_sh_vert` only before); no new
 configuration field. Observation, not changed here: the TABULA windows apply `F_sh_vert` to a horizontal window too
 (`TabulaBuildingDerivation._solar_windows`), where `F_sh_hor` is the row's value; 48 German rows have such a window.
 
@@ -167,7 +167,7 @@ ignored (except sunspaces). The floor never counts (ground or cellar). In the Ge
 wall sub-area of 24 rows (b 0.5 or 0) and no roof sub-area; in the whole catalogue 13 roof sub-areas have b = 0 (nine
 Austrian, four Irish rows) and are excluded too. Consequence: the transmission keeps its own rule, the
 U-value-times-area-weighted mean of the row's `b_Transmission_*` over its positive-area sub-elements for the whole
-element (`TabulaBuildingDerivation.EnvelopeElement`), so a wall sub-area with b < 1 can count in the transmission and
+element (`TabulaBuildingDerivation.derive_heat_transfer`), so a wall sub-area with b < 1 can count in the transmission and
 not here; the two uses of the row differ there on purpose. The transmission uses the fixed 0.5 for a configured floor
 U-value and 1 for a configured wall or roof U-value; the roof's share stays D12's.
 
@@ -372,12 +372,19 @@ inner nodes receive a negative input. The heated zone's balance (`Building.heat_
 
 ```
 Φ_int + Φ_windows + Φ_opaque + Φ_HC = ventilation + transmission(w) + transmission(em)
-                                     + gains lost through windows + Φ_sky + stored
+                                     + gains lost through windows + sky radiation loss + stored
 ```
 
 so the sky term is a `LOSS` port of its own and the absorbed radiation a second `CONSUMPTION` port on the solar
-carrier; the "gains lost through windows" term uses the net Φ_sol. The theoretical heating and cooling demand
+carrier. The theoretical heating and cooling demand
 (C.4, `calc_theoretical_thermal_building_demand_for_building`) takes the same Φ_sol.
+
+*Amendment (2026-12-28):* with s = H_tr,w / (9.1 · A_t), the "gains lost through windows" are
+s · (0.5 · Φ_int + Φ_windows + Φ_opaque) and the sky radiation loss is (1 − s) · Φ_sky. Before, they were
+s · (0.5 · Φ_int + Φ_sol) and Φ_sky, with the same sum; the first was negative on most nights (−0.4 W in the default house
+with 275 W of internal gains), because it contained −s · Φ_sky. A `LOSS` port states heat that leaves the heated zone.
+The split gives s · Φ_sky to no node, so the zone never supplies it and loses only the rest: 190.8 W of the 192.3 W the
+default house radiates. The building's report states both numbers.
 
 ### 4.6 Configuration, outputs, switch-off
 
@@ -393,10 +400,10 @@ carrier; the "gains lost through windows" term uses the net Φ_sol. The theoreti
   (`null` exactly at tilt 0), `external_shading_reduction_factor` (0 to 1), `sky_view_reduction_factor` (0 to 1) and `solar_absorptance` (0 to 1, or `null`
   for the building's α, D13), validated like the windows of that spec.
 - Outputs of `Building`: `SolarGainThroughOpaqueElementsInWatt` (energy port `CONSUMPTION`, `SOLAR`, environment
-  `SOLAR`, like the window gain) and `SkyRadiationLossInWatt` (energy port `LOSS`, `ROOM_HEAT`; positive, a loss of
-  room heat, constant over the run). `SolarGainThroughWindows` keeps its name, its meaning and its KPI. The two new
+  `SOLAR`, like the window gain) and `SkyRadiationLossInWatt` (energy port `LOSS`, `ROOM_HEAT`; the part (1 − s) · Φ_sky
+  that is a loss of room heat, see the amendment of §4.5; never negative, constant over the run). `SolarGainThroughWindows` keeps its name, its meaning and its KPI. The two new
   outputs get a KPI each beside it, the absorbed radiation and the sky loss of the year in kWh, which the comparison
-  of §6 reads, and `TotalThermalPowerToResidence` adds the net Φ_sol, what enters the network (decided by the author of the spec, 2026-12-15).
+  of §6 reads, and `TotalThermalPowerToResidence` adds the net Φ_sol with the whole Φ_sky, what enters the gain split (decided by the author of the spec, 2026-12-15).
 - α = 0 makes the second column zero and Δθ_er = 0 the sky term zero; Φ_sol = Φ_windows + 0.0 − 0.0 is bit-identical
   to today's gain, so a run with both reproduces today's results exactly.
 

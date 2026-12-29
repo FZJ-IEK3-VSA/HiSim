@@ -300,7 +300,7 @@ and priced at 12 kW.
 - **Emitter**: the radiators or the floor heating that hand the circuit's heat to the room. Three types
   (`HeatDistributionSystemType`): radiator, low-temperature radiator, floor heating.
 - **Design point**: the supply and return temperature of an emitter type on the design day at a 20 °C room, and its
-  exponent n (`EmitterDesign.for_type`, `hisim/components/heating_curve.py`): floor heating 35/28 °C, n = 1.1;
+  exponent n (`EmitterDesign.for_type`, `hisim/subcomponents/emitters.py`): floor heating 35/28 °C, n = 1.1;
   low-temperature radiator 55/45 °C, n = 1.2; radiator 70/55 °C, n = 1.3. *Amended 2026-12-10 (D11):* the type's and
   the generator's design-supply class's, the table under D11 (`EmitterDesign.for_type_and_class`, §4.8.2); the
   exponent stays the type's.
@@ -314,7 +314,7 @@ and priced at 12 kW.
 - **Emitter design load, Q_n** (W): the emitter's rating at its design point. A sized field of
   `HeatDistributionControllerConfig`, by default the building's heating load. *Amended 2026-11-07:* by default
   1.1 × the building's heating load (a new emitter, D3); a kept emitter has the Q_n the translator writes (D2).
-- **Emitter sizing margin** (dimensionless), 1.1, `EmitterDesign.EMITTER_SIZING_MARGIN` (`hisim/components/heating_curve.py`):
+- **Emitter sizing margin** (dimensionless), 1.1, `EmitterDesign.EMITTER_SIZING_MARGIN` (`hisim/subcomponents/emitters.py`):
   the installer's margin, on the size of a new emitter (D3, amended 2026-11-07) and on the heating curve (D5).
 - **New emitter**: one sized to its house by the sized field's rule (the field `AUTO`): the translator's with the emitter
   measure, the sizer twins', every setup's that writes no Q_n. **Kept emitter**: one with a written Q_n, the base-case
@@ -380,7 +380,7 @@ carries the emitters' heat in the house's own room (below).
 *Amendment (owner, 2026-11-07, D3 amended):* the rule of `emitter_design_load_in_watt` is
 `EmitterDesign.EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT` (a law scaled by a constant, `hisim/config/laws.py`),
 so an emitter left `AUTO` is sized at Q_n = 1.1 · L, as an installer sizes a new emitter. The constant
-`EMITTER_SIZING_MARGIN = 1.1` lives on `EmitterDesign` (`hisim/components/heating_curve.py`), the subcomponent both the
+`EMITTER_SIZING_MARGIN = 1.1` lives on `EmitterDesign` (`hisim/subcomponents/emitters.py`), the subcomponent both the
 heat-distribution controller (the design flow) and the heating curve already read; the sizing rule and the curve's scale
 (§4.3) read the same name, and the `#:` comment of the constant cites D3 and D5 with the amendment of 2026-11-07. Which
 emitters the 1.1 sizes: every emitter whose field stays `AUTO` — the translator's with the emitter measure (§4.6), the
@@ -419,7 +419,7 @@ reducing to the previous rule at 20 °C:
 
 Together, new emitters of every type give 1.1 · L on the design day at 20, 21, 22 and 24 °C (`TestEmitterSizing` in
 `tests/test_heat_distribution_system.py`, at the controller's unrounded flow). The conversion Q_n ↔ Q_n,set is one
-function, `EmitterDesign.rating_for_room_in_watt` (`hisim/components/heating_curve.py`, beside
+function, `EmitterDesign.rating_for_room_in_watt` (`hisim/subcomponents/emitters.py`, beside
 `EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS` = 20 °C and `EmitterDesign.log_mean_excess_in_kelvin`), which the
 rating law, the curve and the controller's flow call; it lives on `EmitterDesign` rather than on the law's subcomponent
 because the curve's module cannot import the heat-distribution module. Between equal rooms it returns its input
@@ -582,8 +582,9 @@ has stayed below the unraised switch-on point for the heat pump's minimum runnin
 *Amendment (owner, 2026-12-24), flag (a):* the heat pump's reachable supply is its setting
 `maximal_space_heating_supply_temperature_in_celsius`, 75 °C by default at every outside temperature, read from the
 realized record. A house with a T_dd between 60 and 75 °C is not flagged, and its rod runs only while the space-heating
-controller releases it for a shortfall of capacity. A default by
-refrigerant or unit is bead hisim-heat-pump-limit-by-refrigerant-h7qx.
+controller releases it for a shortfall of capacity. An existing heat pump with a stated installation year takes the
+limit of that year's typical refrigerant: 55 °C before 2019 (R410A), 60 °C from 2019 to 2022 (R32), 75 °C from 2023 on
+(R290; bead hisim-heat-pump-limit-by-refrigerant-h7qx), and is flagged above it.
 
 *Amendment (owner, 2026-11-07), flag (a):* with the new emitters sized at 1.1 L (D3 amended) T_dd is the type's design
 supply: a heat pump on new 55/45 °C radiators has T_dd = 55.0 °C < 56.72 °C and is not flagged, and on new floor heating
@@ -825,7 +826,7 @@ which replaces `for_type`; the exponent stays the type's. The controller resolve
 it onward as two facts beside the four it declares today: `emitter_design_supply_temperature_in_celsius` and
 `emitter_design_return_temperature_in_celsius` (two new `SizingContext` fields and `Size` terms). `HeatingCurveControllerConfig`
 and `HeatDistributionConfig` read them as sized fields and build their `EmitterDesign` from the type's exponent and the
-two temperatures (`EmitterDesign.at(type, supply, return)`), so neither the curve nor the physics learns why the
+two temperatures (`EmitterDesign.at`, which takes the type, the supply and the return by name), so neither the curve nor the physics learns why the
 design point is what it is, and a later override (Q2 of §9) changes the controller alone. The curve's
 `preset_direct_room_heating`, which pins the type for a house without a controller, pins the type's `CONVENTIONAL`
 design point.

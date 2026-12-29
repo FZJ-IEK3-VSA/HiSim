@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-from typing import Any, Dict, Mapping, Tuple
+from typing import Any, ClassVar, Dict, Mapping, Tuple
 
 import numpy as np
 import pytest
@@ -13,11 +13,22 @@ import yaml
 
 from hisim.calculation_scope import CalculationScope
 from hisim.components.heat_distribution_system import HeatDistribution
-from hisim.components.heat_distribution_system.pipe_water_node import PipeWaterNode
+from hisim.components.heat_distribution_system.pipe_water_node import PipeWaterNode, PipeWaterStep
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 from hisim.hydronics import UnitConversion, Water
 from tests.test_heat_distribution_mixing import NonPumpingRig
 from tests.test_heat_distribution_pump import HdsRig
+
+
+class BufferlessHouses:
+    """The two houses without a buffer whose runs are tested here."""
+
+    #: Their energy-system files, and the names of their test cases.
+    FILES: ClassVar[Tuple[str, ...]] = (
+        "energy_systems/household_district_heating_building_sizer.composed.energy_system.yaml",
+        "energy_systems/gas_boiler_household.energy_system.yaml",
+    )
+    IDS: ClassVar[Tuple[str, ...]] = ("district-heating", "gas-boiler")
 
 
 @pytest.mark.base
@@ -30,7 +41,7 @@ def test_standing_conductance_and_time_constant_of_a_reference_house() -> None:
     """
     node = PipeWaterNode.for_floor_area(121.2)
     assert node.standing_conductance_w_per_k == pytest.approx(527.3, rel=1e-4)
-    assert node.heat_capacity_j_per_k == pytest.approx(889_214.0, rel=1e-4)
+    assert node.heat_capacity_j_per_k == pytest.approx(889_207.0, rel=1e-6)
     small = PipeWaterNode.for_floor_area(80.0)
     assert small.heat_capacity_j_per_k / small.standing_conductance_w_per_k == pytest.approx(1686.2, rel=1e-4)
 
@@ -42,13 +53,7 @@ def test_standing_step_decays_monotonically_and_closes_energy_balance(dt_s: floa
     node = PipeWaterNode.for_floor_area(121.2)
     t0_c = 34.0
     t_room_c = 20.0
-    step = PipeWaterNode.standing_step(
-        t0_c=t0_c,
-        room_temperature_c=t_room_c,
-        dt_s=dt_s,
-        heat_capacity_j_per_k=node.heat_capacity_j_per_k,
-        standing_conductance_w_per_k=node.standing_conductance_w_per_k,
-    )
+    step = node.standing_step(t0_c=t0_c, room_temperature_c=t_room_c, dt_s=dt_s)
     assert step.heat_in_j == 0.0
     assert t_room_c < step.t_end_c < step.t_mean_c < t0_c
     assert step.heat_delivered_w > 0.0
@@ -70,13 +75,7 @@ def test_standing_decay_is_step_length_invariant_between_60s_900s_and_3600s() ->
         t = 35.0
         total_j = 0.0
         for _ in range(n_steps):
-            res = PipeWaterNode.standing_step(
-                t0_c=t,
-                room_temperature_c=t_room_c,
-                dt_s=dt_s,
-                heat_capacity_j_per_k=node.heat_capacity_j_per_k,
-                standing_conductance_w_per_k=node.standing_conductance_w_per_k,
-            )
+            res = node.standing_step(t0_c=t, room_temperature_c=t_room_c, dt_s=dt_s)
             t = res.t_end_c
             total_j += res.heat_delivered_w * dt_s
         return t, total_j
@@ -96,29 +95,25 @@ def test_standing_decay_is_step_length_invariant_between_60s_900s_and_3600s() ->
 def test_standing_step_respects_allow_cooling() -> None:
     """Heating-only circuits never absorb heat from a warmer room; cooling-enabled circuits warm cold pipe water."""
     node = PipeWaterNode.for_floor_area(121.2)
-    heating_only = PipeWaterNode.standing_step(
-        t0_c=19.0,
-        room_temperature_c=24.0,
-        dt_s=900.0,
-        heat_capacity_j_per_k=node.heat_capacity_j_per_k,
-        standing_conductance_w_per_k=node.standing_conductance_w_per_k,
-        allow_cooling=False,
-    )
+    heating_only = node.standing_step(t0_c=19.0, room_temperature_c=24.0, dt_s=900.0, allow_cooling=False)
     assert heating_only.t_end_c == 19.0
     assert heating_only.heat_delivered_w == 0.0
     assert heating_only.stored_change_j == 0.0
 
-    cooling_enabled = PipeWaterNode.standing_step(
-        t0_c=17.0,
-        room_temperature_c=24.0,
-        dt_s=900.0,
-        heat_capacity_j_per_k=node.heat_capacity_j_per_k,
-        standing_conductance_w_per_k=node.standing_conductance_w_per_k,
-        allow_cooling=True,
-    )
+    cooling_enabled = node.standing_step(t0_c=17.0, room_temperature_c=24.0, dt_s=900.0, allow_cooling=True)
     assert 17.0 < cooling_enabled.t_mean_c < cooling_enabled.t_end_c < 24.0
     assert cooling_enabled.heat_delivered_w < 0.0
     assert cooling_enabled.stored_change_j + cooling_enabled.heat_delivered_w * 900.0 == pytest.approx(0.0, abs=1e-9)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(("conductance_w_per_k", "room_temperature_c"), [(0.0, 20.0), (527.3, 26.5)], ids=["no-conductance", "room-as-warm"])
+@pytest.mark.parametrize("allow_cooling", [True, False])
+def test_standing_water_without_an_exchange_keeps_its_temperature(conductance_w_per_k: float, room_temperature_c: float, allow_cooling: bool) -> None:
+    """Catches standing water that changes although nothing carries its heat away: 26.5 °C stay 26.5 °C and no heat is booked."""
+    node = PipeWaterNode(heat_capacity_j_per_k=889_207.0, standing_conductance_w_per_k=conductance_w_per_k)
+    step = node.standing_step(t0_c=26.5, room_temperature_c=room_temperature_c, dt_s=900.0, allow_cooling=allow_cooling)
+    assert step == PipeWaterStep(t_mean_c=26.5, t_end_c=26.5, stored_change_j=0.0, heat_in_j=0.0, heat_delivered_w=0.0)
 
 
 @pytest.mark.base
@@ -180,13 +175,14 @@ def test_cold_standing_pipe_water_takes_heat_from_the_room_only_where_cooling_is
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
-def test_the_first_step_after_a_long_standstill_warms_the_pipe_water(seconds_per_timestep: int) -> None:
+def test_the_first_step_after_a_long_standstill_warms_the_pipe_water() -> None:
     """Catches a pump start whose heat for the cold pipe water is missing in what the buffer or generator books.
 
-    After a day the pipe water has the room's 20 °C. The first step brings heat for the rooms and for the pipe water; the pipe
-    water's share falls from step to step.
+    After a day at 60 s steps the pipe water has the room's 20 °C. The first step brings heat for the rooms and for the
+    pipe water; the pipe water's share falls from step to step (900 s progression is pinned in
+    ``test_heat_distribution_mixing``).
     """
+    seconds_per_timestep = 60
     rig = HdsRig(seconds_per_timestep=seconds_per_timestep)
     for _ in range(86400 // seconds_per_timestep):
         rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0)
@@ -284,14 +280,7 @@ def run_twin_over_window(
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    "rel_yaml",
-    [
-        "energy_systems/household_district_heating_building_sizer.composed.energy_system.yaml",
-        "energy_systems/gas_boiler_household.energy_system.yaml",
-    ],
-    ids=["district-heating", "gas-boiler"],
-)
+@pytest.mark.parametrize("rel_yaml", BufferlessHouses.FILES, ids=BufferlessHouses.IDS)
 def test_shoulder_season_standing_convection_closes_balance_and_agrees_across_60s_900s_and_3600s(
     tmp_path: Path, rel_yaml: str
 ) -> None:
@@ -313,3 +302,16 @@ def test_shoulder_season_standing_convection_closes_balance_and_agrees_across_60
         # the valve does not flip between the passes of a step
         assert res["forced_steps"] == 0
         assert res["delivered_kwh"] == pytest.approx(res_60["delivered_kwh"], rel=0.01)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("rel_yaml", BufferlessHouses.FILES, ids=BufferlessHouses.IDS)
+def test_the_start_of_the_heating_season_settles_with_one_forced_step(tmp_path: Path, rel_yaml: str) -> None:
+    """Catches a valve that flips when the heating season opens on 18 September, after a week without heating.
+
+    In that step the valve and the generator at its power limit need 21 or 22 passes to agree; no other step is forced.
+    """
+    res = run_twin_over_window(tmp_path, rel_yaml, 900, "2021-09-10T00:00:00", "2021-09-20T00:00:00")
+    assert res["verdict"] == "closes" and res["failing_steps"] == 0 and res["loop_faults"] == 0
+    assert res["standing_kwh"] > 0.0 and res["cooling_max_w"] == 0.0
+    assert res["forced_steps"] <= 1 and res["max_passes"] <= 25

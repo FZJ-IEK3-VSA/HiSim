@@ -18,6 +18,7 @@ from hisim.component_system import BuiltSystem
 from hisim.contracts.energy_ports import FluidLoop, FluidLoopError, LoopFluid, LoopQuantity
 from hisim.contracts.setup_kind import SetupKind
 from hisim.fluid_loops import FluidLoopWalk
+from hisim.setup_rules import fluid_loops as fluid_loops_rules
 from hisim.setup_rules.energy_ports import EnergyPortRule
 from hisim.setup_rules.fluid_loops import (
     FarEndTagged,
@@ -30,6 +31,7 @@ from hisim.setup_rules.fluid_loops import (
     OnePumpOwner,
     TemperatureFollowsFlow,
     WiredWhole,
+    WithoutCircuitLoopConnected,
 )
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
@@ -132,6 +134,7 @@ class TestTheFamily:
         """Catches a rule reading a walk that misses a member or the wire between two."""
         walk = FluidLoopRule.walk_of(Rig.pair())
 
+        assert fluid_loops_rules.LoopQuantity is LoopQuantity
         assert [port_set.label for port_set in walk.port_sets] == ["Boiler.space_heating", "Tank.generator"]
         assert walk.sources[("Tank", "FlowIn")] == ("Boiler", "FlowOut")
 
@@ -236,7 +239,7 @@ class TestPortSetGrouping:
 
 
 class TestTheWalk:
-    """The walk's discovery of closed loops, which the loop rules judge and ``find_loops`` names."""
+    """The walk's discovery of closed loops, which the loop rules judge and ``loops`` names."""
 
     def test_the_complete_port_sets_are_wired_whole_and_read_once(self) -> None:
         """Catches a set read twice or wired by half taken as a member of a loop."""
@@ -254,10 +257,11 @@ class TestTheWalk:
         ]
         assert not FluidLoopRule.walk_of(Rig.split()).closed_loops()
 
-    def test_find_loops_leaves_out_a_loop_it_cannot_name(self) -> None:
-        """Catches the discovery inventing an id for a loop without a pump owner, which ``FL-08`` refuses."""
-        assert not FluidLoopWalk.find_loops(Rig.pair(generator_pumps=False).components)
-        assert [loop.loop_id for loop in FluidLoopWalk.find_loops(Rig.pair().components)] == ["Boiler.space_heating"]
+    def test_naming_the_loops_refuses_a_loop_it_cannot_name(self) -> None:
+        """Catches a loop without a pump owner left out without a word, so that no check after the run reads it."""
+        with pytest.raises(FluidLoopError, match=r"the loop \(Boiler.space_heating, Tank.generator\) has 0 pumping port sets"):
+            FluidLoopWalk(Rig.pair(generator_pumps=False).components).loops()
+        assert [loop.loop_id for loop in FluidLoopWalk(Rig.pair().components).loops()] == ["Boiler.space_heating"]
 
 
 class TestLoopTaggedWhole:
@@ -392,3 +396,49 @@ class TestOnePumpOwner:
     def test_one_pump_owner_is_no_fault(self) -> None:
         """Catches a refusal of the ordinary loop, the generator pumping and the tank passing the flow back."""
         assert not OnePumpOwner().check(Rig.pair())
+
+
+class TestWithoutCircuitLoopConnected:
+    """``FL-09``: a reader of a storage's counterfactual end-temperature output reads a loop that is connected."""
+
+    def test_reading_an_idle_loop_s_without_circuit_output_is_a_fault_and_a_connected_loop_is_none(self) -> None:
+        """Catches a controller reading the idle primary loop's counterfactual output when only secondary is wired."""
+        from types import MappingProxyType  # pylint: disable=import-outside-toplevel
+
+        boiler = Member.of("Boiler", loop_name="space_heating", supplies=True, pumps=True)
+        buffer = Member.of("Buffer", loop_name="generator", supplies=False, pumps=False)
+        secondary = FluidLoop(
+            "secondary_generator",
+            carrier=lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+            fluid=LoopFluid.WATER,
+            supplies=False,
+            may_cool=False,
+            pumps=False,
+        )
+        buffer.add_input("Buffer", "SecFlowIn", lt.LoadTypes.WARM_WATER, lt.Units.KG_PER_SEC, False, fluid_loop=secondary.flow_in)
+        buffer.add_input("Buffer", "SecTempIn", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, False, fluid_loop=secondary.temperature_in)
+        buffer.add_output("Buffer", "SecFlowOut", lt.LoadTypes.WARM_WATER, lt.Units.KG_PER_SEC, output_description="sec flow", fluid_loop=secondary.flow_out)
+        buffer.add_output("Buffer", "SecTempOut", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, output_description="sec temp", fluid_loop=secondary.temperature_out)
+        buffer.add_output("Buffer", "WithoutPrimary", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, output_description="without primary")
+        buffer.add_output("Buffer", "WithoutSecondary", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, output_description="without secondary")
+        buffer.WITHOUT_CIRCUIT_OUTPUTS_BY_LOOP = MappingProxyType({"generator": ("WithoutPrimary",), "secondary_generator": ("WithoutSecondary",)})
+
+        Member.wire(buffer, "SecFlowIn", boiler, "FlowOut")
+        Member.wire(buffer, "SecTempIn", boiler, "TemperatureOut")
+        Member.wire(boiler, "FlowIn", buffer, "SecFlowOut")
+        Member.wire(boiler, "TemperatureIn", buffer, "SecTempOut")
+
+        controller = Member.component("Controller")
+        controller.add_input("Controller", "WithoutGen", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, False)
+        Member.wire(controller, "WithoutGen", buffer, "WithoutPrimary")
+
+        faults = WithoutCircuitLoopConnected().check(Rig.system([boiler, buffer, controller]))
+        assert len(faults) == 1
+        fault = faults[0]
+        assert (fault.code, fault.component, fault.port) == ("FL-09", "Controller", "WithoutGen")
+        assert "Buffer.generator" in fault.message and "WithoutSecondary" in fault.message
+
+        controller_ok = Member.component("Controller")
+        controller_ok.add_input("Controller", "WithoutGen", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, False)
+        Member.wire(controller_ok, "WithoutGen", buffer, "WithoutSecondary")
+        assert not WithoutCircuitLoopConnected().check(Rig.system([boiler, buffer, controller_ok]))

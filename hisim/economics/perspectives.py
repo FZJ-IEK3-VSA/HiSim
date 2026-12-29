@@ -13,8 +13,9 @@ import enum
 import json
 import os
 from dataclasses import dataclass, field
-from typing import ClassVar, List, Optional, Tuple
+from typing import ClassVar, Iterable, List, Optional, Tuple
 
+from hisim.economics.codec import SchemaVersions
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.timeline import Actor
 
@@ -132,7 +133,7 @@ class ActorScope(str, enum.Enum):
         }[self]
 
 
-@dataclass
+@dataclass(frozen=True)
 class Perspective:
     """One perspective: an id plus the five dimensions.
 
@@ -141,10 +142,16 @@ class Perspective:
     bundle is `perspectives_default.json`; a RenoVisor request may define more.
     """
 
+    #: The perspectives that stand for a run where only one is shown, the preferred one first (see `headline_perspective_id`).
+    HEADLINE_IDS: ClassVar[Tuple[str, ...]] = ("brownfield_net", "greenfield_net")
+
     #: Default location of the shipped default perspective bundle.
     DEFAULT_BUNDLE_PATH: ClassVar[str] = os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cost_database", "perspectives_default.json"
     )
+
+    #: The key of the schema version in ``lifecycle_costs.json``, which stands beside the perspective ids and so is none.
+    SCHEMA_VERSION_KEY: ClassVar[str] = SchemaVersions.KEY
 
     id: str
     installation_context: InstallationContext
@@ -152,6 +159,34 @@ class Perspective:
     subsidy_mode: SubsidyMode = field(default_factory=SubsidyMode.full)
     financing: Optional[FinancingPlan] = None  # None = cash purchase
     accounting: Accounting = Accounting.FINANCIAL
+
+    def __post_init__(self) -> None:
+        """Refuse the one id under which no result can be stored.
+
+        Raises:
+            ValueError: If `id` is `SCHEMA_VERSION_KEY`.
+        """
+        if self.id == self.SCHEMA_VERSION_KEY:
+            raise ValueError(f"No perspective can have the id {self.id!r}: lifecycle_costs.json states its schema version under this key.")
+
+    @property
+    def includes_investments(self) -> bool:
+        """Whether purchases, replacements, residual values and subsidies are booked; the operating view leaves them out."""
+        return self.installation_context != InstallationContext.OPERATING_ONLY
+
+    @property
+    def is_macroeconomic(self) -> bool:
+        """Whether the costs are those of society: no subsidies, and the damage of the CO2 instead of its price."""
+        return self.accounting == Accounting.MACROECONOMIC
+
+    @property
+    def books_subsidies(self) -> bool:
+        """Whether a new purchase can get a subsidy.
+
+        It cannot in the operating view, in mode NONE, and in macroeconomic accounting: a subsidy is a transfer and no
+        cost to society.
+        """
+        return self.includes_investments and not self.is_macroeconomic and self.subsidy_mode.kind != SubsidyModeKind.NONE
 
     @classmethod
     def from_json(cls, raw: dict) -> "Perspective":
@@ -169,7 +204,7 @@ class Perspective:
 
         Raises:
             KeyError: If `id` or `context` is missing.
-            ValueError: If a dimension value is not a member of its enum.
+            ValueError: If a dimension value is not a member of its enum, or `id` is `SCHEMA_VERSION_KEY`.
         """
         subsidy_raw = raw.get("subsidies", "FULL")
         if isinstance(subsidy_raw, dict):
@@ -234,3 +269,26 @@ def select_applicable(perspectives: List[Perspective], has_register: bool) -> Li
             continue
         selected.append(perspective)
     return selected
+
+
+def headline_perspective_id(perspective_ids: Iterable[str]) -> str:
+    """Return the perspective that stands for a run where only one is shown.
+
+    It is the total of the house with subsidies, before any division between landlord and tenant: ``brownfield_net`` for a
+    house with existing devices, ``greenfield_net`` for one without. The shipped bundle evaluates one of the two for every
+    house (see `select_applicable`). The cost report shows every perspective and sorts them by whose story they tell instead
+    (`story_perspectives`).
+
+    Args:
+        perspective_ids: The ids of the evaluated perspectives, at least one.
+
+    Returns:
+        The id; the first one if a bundle of its own has neither.
+
+    Raises:
+        ValueError: If there is no id.
+    """
+    evaluated = list(perspective_ids)
+    if not evaluated:
+        raise ValueError("No perspective was evaluated, so none can stand for the run.")
+    return next((perspective_id for perspective_id in Perspective.HEADLINE_IDS if perspective_id in evaluated), evaluated[0])

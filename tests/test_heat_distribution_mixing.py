@@ -8,6 +8,7 @@ step that carries a hotter inlet into its emitters is refused.
 """
 
 import json
+import math
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, NamedTuple, Sequence, Tuple
 
@@ -25,7 +26,7 @@ from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
 from hisim.config import ComponentID
 from hisim.energy_system.executor import run_energy_system
-from hisim.hydronics import Water
+from hisim.hydronics import NegativeMassFlowError, Water
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.simulationparameters import SimulationParameters
 from scripts.golden_kpis import load_golden
@@ -141,6 +142,8 @@ def test_a_step_with_mixing_caps_the_supply_publishes_the_drawn_flow_and_closes_
     outputs = step.outputs
     drawn_in_kg_per_second = outputs[HeatDistribution.WaterMassFlowHDS]
     delivered_in_watt = outputs[HeatDistribution.ThermalPowerDelivered]
+    # Hand-derived EN 442-2 value for floor heating rated Q_n = 7900.2 W at 35/28 °C in 20 °C (n = 1.1, K = 557.5048 W/K^1.1):
+    # at 40 °C supply, 20 °C room and 0.27 kg/s, Q = K * ΔT_lm**1.1 = m c (40 - T_ret) gives T_ret = 30.4782 °C and 10746.35 W.
     expected = HeatDistribution.exchange_with_the_building(
         emitter_law=rig.hds.emitter_law,
         supply_temperature_in_celsius=cap_in_celsius,
@@ -152,7 +155,8 @@ def test_a_step_with_mixing_caps_the_supply_publishes_the_drawn_flow_and_closes_
 
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 50.0
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == cap_in_celsius
-    assert delivered_in_watt == pytest.approx(expected.thermal_power_delivered_in_watt)
+    assert delivered_in_watt == pytest.approx(10746.3527, rel=1e-6)
+    assert return_temperature_in_celsius == pytest.approx(30.478156, rel=1e-6)
     assert drawn_in_kg_per_second < HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert drawn_in_kg_per_second == pytest.approx(
         HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - return_temperature_in_celsius) / (50.0 - return_temperature_in_celsius)
@@ -170,16 +174,18 @@ def test_a_step_with_mixing_caps_the_supply_publishes_the_drawn_flow_and_closes_
 
 @pytest.mark.base
 def test_a_shut_valve_behind_a_hot_inlet_returns_the_pipe_water() -> None:
-    """Catches a shut valve that publishes the hot inlet as the emitters' return, above their capped supply.
+    """Catches a shut valve that publishes the hot inlet as the emitters' return, or leaks 50 °C inlet heat.
 
-    With the valve shut no water moves; the return is the water standing in the pipes, 21 °C at first, on its way to the
-    room's 20 °C.
+    With the valve shut no water moves; the 21 °C pipe water cools towards the 20 °C room over 900 s (mean 20.7749 °C,
+    giving 408.64 W and losing 102.16 Wh), independent of the 50 °C inlet.
     """
     rig = HdsRig()
     outputs = rig.step(valve_state=0, supply_in_celsius=50.0, room_in_celsius=20.0).outputs
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 50.0
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == rig.hds.maximal_emitter_supply_temperature_in_celsius
-    assert 20.0 < outputs[HeatDistribution.WaterTemperatureOutput] < 21.0
+    assert outputs[HeatDistribution.WaterTemperatureOutput] == pytest.approx(20.7749, abs=1e-4)
+    assert outputs[HeatDistribution.ThermalPowerDelivered] == pytest.approx(408.64, rel=1e-4)
+    assert outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater] == pytest.approx(-102.16, rel=1e-4)
     assert outputs[HeatDistribution.WaterMassFlowHDS] == 0.0
 
 
@@ -188,17 +194,12 @@ def test_a_step_below_the_limit_is_bit_identical_to_the_unmixed_law() -> None:
     """Catches a cap, a mixing division or a changed exchange applied when the inlet needs no mixing."""
     rig = HdsRig()
     step = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
-    expected = HeatDistribution.exchange_with_the_building(
-        emitter_law=rig.hds.emitter_law,
-        supply_temperature_in_celsius=35.0,
-        room_temperature_in_celsius=20.0,
-        mass_flow_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
-        is_heating=True,
-    )
+    # 35 °C supply into a 20 °C room at 0.27 kg/s is the rig's exact 35/28 °C design point: 28 °C return, 7900.2 W delivered.
     outputs = step.outputs
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == 35.0
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 35.0
-    assert outputs[HeatDistribution.ThermalPowerDelivered] == expected.thermal_power_delivered_in_watt
+    assert outputs[HeatDistribution.WaterTemperatureOutput] == pytest.approx(23.8274, abs=1e-4)
+    assert outputs[HeatDistribution.ThermalPowerDelivered] == pytest.approx(HdsRig.EMITTER_DESIGN_LOAD_IN_WATT, rel=1e-9)
     assert outputs[HeatDistribution.WaterMassFlowHDS] == HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert outputs[HeatDistribution.ActualPartLoadRatio] == 1.0
 
@@ -231,7 +232,8 @@ def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_
     shut = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert shut[HeatDistribution.WaterMassFlowHDS] == 0.0
     shut_delivered_wh = shut[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
-    assert shut_delivered_wh > 0.0
+    # the pipe water of 21 °C cools towards the room's 20 °C by exp(-900 s / 1686.2 s), to 20.5864 °C, and gives 102.16 Wh
+    assert shut_delivered_wh == pytest.approx(102.16, rel=1e-4)
     assert shut[HeatDistribution.ThermalEnergyIncreaseInPipeWater] == pytest.approx(-shut_delivered_wh, rel=1e-12, abs=1e-9)
     running = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert running[HeatDistribution.WaterMassFlowHDS] == HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
@@ -247,14 +249,15 @@ def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_
     delivered_wh = running[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
     stored_wh = running[HeatDistribution.ThermalEnergyIncreaseInPipeWater]
     assert loop_wh == pytest.approx(delivered_wh + stored_wh, rel=1e-12, abs=1e-9)
-    # the start-of-step temperature a controller decides on: 21 °C at first, then the step before's plus its stored heat
-    heat_capacity_in_joule_per_kelvin = 889_214.0  # 1066.56 m of 16 mm pipe under the rig's 121.2 m²
-    start_in_celsius = 21.0 - shut_delivered_wh * 3600.0 / heat_capacity_in_joule_per_kelvin
-    assert running[HeatDistribution.WaterTemperatureAtStartOfStepInCelsius] == pytest.approx(start_in_celsius, rel=1e-5)
+    # the start-of-step temperature a controller decides on: the end of the shut step, then the end of the running one
+    assert running[HeatDistribution.WaterTemperatureAtStartOfStepInCelsius] == pytest.approx(20.5864, abs=1e-4)
+    # flowing water closes in on 35 °C - Q / (m c) by exp(-m c 900 s / C), with the 889.21 kJ/K of 1066.56 m of 16 mm pipe
     following = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
-    warming_in_kelvin = stored_wh * 3600.0 / heat_capacity_in_joule_per_kelvin
-    assert warming_in_kelvin > 1.0
-    assert following[HeatDistribution.WaterTemperatureAtStartOfStepInCelsius] == pytest.approx(start_in_celsius + warming_in_kelvin, rel=1e-5)
+    heat_capacity_flow_in_watt_per_kelvin = HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * Water.SPECIFIC_HEAT_J_PER_KG_K
+    equilibrium_in_celsius = 35.0 - HdsRig.EMITTER_DESIGN_LOAD_IN_WATT / heat_capacity_flow_in_watt_per_kelvin
+    end_in_celsius = equilibrium_in_celsius + (20.5864 - equilibrium_in_celsius) * math.exp(-heat_capacity_flow_in_watt_per_kelvin * 900.0 / 889_207.0)
+    assert following[HeatDistribution.WaterTemperatureAtStartOfStepInCelsius] == pytest.approx(end_in_celsius, abs=1e-3)
+    assert stored_wh > following[HeatDistribution.ThermalEnergyIncreaseInPipeWater] > 0.0
 
 
 @pytest.mark.base
@@ -346,6 +349,27 @@ def test_a_circuit_without_its_own_pump_refuses_a_hot_inlet() -> None:
     rig = NonPumpingRig()
     with pytest.raises(ValueError, match=r"no pump of its own.*50\.00 °C.*40\.00 °C.*own pump"):
         rig.step(supply_in_celsius=50.0, flow_in_kg_per_second=0.27, timestep=7)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("bad_flow", [-0.1, math.nan])
+@pytest.mark.parametrize("valve_state", [0, 1], ids=["valve-shut", "valve-open"])
+def test_a_circuit_without_its_own_pump_refuses_negative_or_non_finite_generator_flow(
+    bad_flow: float, valve_state: int
+) -> None:
+    """Catches a negative or NaN generator mass flow being zeroed by actual_ratio=0 instead of raising."""
+    rig = NonPumpingRig()
+    values = {
+        HeatDistribution.State: valve_state,
+        HeatDistribution.ValveOpening: float(valve_state),
+        HeatDistribution.WaterTemperatureInput: 35.0,
+        HeatDistribution.ResidenceTemperatureIndoorAir: 20.0,
+        HeatDistribution.RequestedPartLoadRatio: 1.0,
+        HeatDistribution.WaterMassFlowInput: bad_flow,
+    }
+    rig.hds.i_restore_state()
+    with pytest.raises(NegativeMassFlowError):
+        AllInputsRig.step(rig.hds, rig.stsv, rig.fakes, values, timestep=0)
 
 
 @pytest.mark.base
@@ -610,9 +634,8 @@ def test_the_floor_heating_keeps_its_comfort_within_the_registered_exception_ove
     """Catches a 900 s golden whose underheating hours exceed the 60 s golden beyond the registered 12 % bound.
 
     The 60 s golden has 14.15 h of heating-season underheating and the 900 s golden 15.75 h (+11.31 %); the wider
-    tolerance is the registered relaxation for bead hisim-component-physics-4g9.141. Fork pull requests skip
-    golden-year and only re-check the committed goldens here, an accepted coverage loss (hisim-ci-speed-60sv.11)
-    that leaves them the live week tier in golden-check.yml.
+    tolerance is the registered relaxation for bead hisim-component-physics-4g9.141. Fork pull requests run no
+    goldens and only re-check the committed ones here.
     """
     underheating_at_60_s = FloorHeatingGoldens.kpi(
         "full_year_60s",

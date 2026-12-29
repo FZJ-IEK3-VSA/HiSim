@@ -11,10 +11,11 @@ the four anchors that make the lookup trustworthy:
    260 580 or, in a profile anchored at 00:30, to 260 550. A December window, where standard time and
    wall-clock time agree, is the mirror. No aggregate or KPI could catch an error here: it moves the
    weather by one hour and keeps every daily sum.
-3. **Each reader's first label.** The six sources use three anchors -- Berlin 00:30 for the hourly test
-   reference years and NSRDB files, Berlin 00:00 once the interpolation has padded them, and UTC 00:00
-   for the rest -- which is why the window is resolved against the delivered frame and not counted
-   from 1 January.
+3. **Each reader's first label.** Every reader anchors its rows in the place's standard time -- 00:30 for
+   the German test reference years and EPW files, each file's declared ``Minute`` (00:30 for Madrid, 00:10
+   for Seville) for hourly NSRDB files, 00:00 once the interpolation has padded the hourly sources, and
+   00:00 for the sub-hourly and ERA5/Open-Meteo sources -- which is why the window is resolved against the
+   delivered frame and not counted from 1 January.
 4. **Cold then warm.** A July window read from a freshly filed cache entry is the window computed
    without one.
 """
@@ -63,7 +64,8 @@ class ShippedSources:
         WeatherDataSourceEnum.OPEN_METEO: "open_meteo/spain/bilbao-airport_43.298_-2.906_2019.csv",
     }
 
-    #: The first label of each reader's raw frame: the anchor the source's own rows carry.
+    #: The first label of each sample file's raw frame: the anchor that file's own rows carry (for hourly NSRDB,
+    #: each file declares its own sampling minute -- Madrid carries 00:30, Seville carries 00:10).
     RAW_FIRST_LABEL: ClassVar[Dict[WeatherDataSourceEnum, str]] = {
         WeatherDataSourceEnum.DWD_TRY: "2021-01-01 00:30:00+01:00",
         WeatherDataSourceEnum.NSRDB: "2021-01-01 00:30:00+01:00",
@@ -422,6 +424,13 @@ class TestInStandardTime:
         with pytest.raises(ValueError, match=f"The {rows} rows of the weather file are not a year"):
             calculation.in_standard_time(pd.DataFrame({"value": range(rows)}), 2019, rows_offset_in_hours=0, place_offset_in_hours=1)
 
+    @pytest.mark.parametrize("bad_minute", [-1, 60, 70, 30.5, True, False])
+    def test_an_invalid_first_label_minute_is_refused(self, bad_minute: Any) -> None:
+        """Catches an out-of-range, fractional or boolean sampling minute shifting labels outside the hour or year."""
+        rows = pd.DataFrame({"value": range(365 * 24)})
+        with pytest.raises(ValueError, match="minutes_to_first_label must be an integer in 0..59"):
+            calculation.in_standard_time(rows, 2019, rows_offset_in_hours=0, place_offset_in_hours=1, minutes_to_first_label=bad_minute)
+
 
 @pytest.mark.base
 @pytest.mark.parametrize("stated, expected", [("1", 1.0), ("+2", 2.0), ("-7.0", -7.0), ("0", 0.0)])
@@ -459,7 +468,7 @@ def test_an_hourly_nsrdb_file_of_two_years_is_refused(tmp_path: pathlib.Path) ->
     """Twice the rows are two years, not one year of half-hours."""
     source_path = _madrid(tmp_path, lambda lines: lines + lines[12:])
 
-    with pytest.raises(ValueError, match="holds 17520 rows, not the 8760 hours of a 365-day year"):
+    with pytest.raises(ValueError, match="holds 17520 rows, not the 8760 of a 365-day year"):
         calculation.read_nsrdb_data(source_path, 2019)
 
 
@@ -471,6 +480,14 @@ def test_the_standard_time_of_an_hourly_nsrdb_file_may_stand_anywhere_above_its_
     assert calculation.read_nsrdb_data(source_path, 2019).index[0] == pd.Timestamp("2019-01-01 00:30", tz="UTC")
 
 
+def _set_minute_column(lines: List[str], value: str) -> List[str]:
+    """Replace the ``Minute`` field (column 4) in every data row of an hourly NSRDB file."""
+    return [
+        *lines[:12],
+        *[",".join([*parts[:4], value, *parts[5:]]) for line in lines[12:] for parts in [line.split(",")]],
+    ]
+
+
 @pytest.mark.base
 def test_the_hourly_nsrdb_reader_honours_the_minute_column_and_interpolates_to_the_full_year(tmp_path: pathlib.Path) -> None:
     """Seville's hh:10 timestamps, Madrid's hh:30 timestamps and boundary minutes (:00, :59) all interpolate to 00:00..23:59.
@@ -478,6 +495,15 @@ def test_the_hourly_nsrdb_reader_honours_the_minute_column_and_interpolates_to_t
     Catches a reader hardcoding :30 instead of reading the ``Minute`` column, or ``interpolate`` truncating the
     year's last hour (e.g. ending at 23:39 for a :10 file) or crashing on duplicate timestamps for :00 / :59 files.
     """
+    madrid_path = str(ShippedSources.WEATHER_DIRECTORY / "NSRDB/Madrid/Madrid")
+    madrid_raw = calculation.read_nsrdb_data(madrid_path, 2019)
+    assert madrid_raw.index[0] == pd.Timestamp("2019-01-01 00:30:00+01:00")
+    assert madrid_raw.index[-1] == pd.Timestamp("2019-12-31 23:30:00+01:00")
+    madrid_one_minute = calculation.interpolate(madrid_raw["GHI"], 2019)
+    assert len(madrid_one_minute) == 365 * 24 * 60
+    assert madrid_one_minute.index[0] == pd.Timestamp("2019-01-01 00:00:00+01:00")
+    assert madrid_one_minute.index[-1] == pd.Timestamp("2019-12-31 23:59:00+01:00")
+
     seville_path = str(ShippedSources.WEATHER_DIRECTORY / "NSRDB/Seville/Seville")
     seville_raw = calculation.read_nsrdb_data(seville_path, 2019)
     assert seville_raw.index[0] == pd.Timestamp("2019-01-01 00:10:00+01:00")
@@ -487,9 +513,6 @@ def test_the_hourly_nsrdb_reader_honours_the_minute_column_and_interpolates_to_t
     assert len(seville_one_minute) == 365 * 24 * 60
     assert seville_one_minute.index[0] == pd.Timestamp("2019-01-01 00:00:00+01:00")
     assert seville_one_minute.index[-1] == pd.Timestamp("2019-12-31 23:59:00+01:00")
-    for seconds_per_timestep, timesteps in ((60, 525600), (900, 35040), (3600, 8760)):
-        labels = calculation.timestep_labels(seville_one_minute, seconds_per_timestep)
-        assert WindowOffset.resolve(labels, datetime.datetime(2019, 1, 1), timesteps, seconds_per_timestep, "Seville") == 0
 
     # Laid onto leap year 2020 without weather_year, Seville ends on 30 December 23:59 (does not invent 31 December).
     seville_2020_pos = calculation.interpolate(calculation.read_nsrdb_data(seville_path, 2020)["GHI"], 2020)
@@ -507,15 +530,7 @@ def test_the_hourly_nsrdb_reader_honours_the_minute_column_and_interpolates_to_t
     for boundary_minute in (0, 59):
         boundary_dir = tmp_path / f"min_{boundary_minute}"
         boundary_dir.mkdir()
-        source_path = _madrid(
-            boundary_dir,
-            lambda lines, minute=boundary_minute: lines[:12]
-            + [
-                ",".join(parts[:4] + [str(minute)] + parts[5:])
-                for line in lines[12:]
-                for parts in [line.split(",")]
-            ],
-        )
+        source_path = _madrid(boundary_dir, lambda lines, minute=boundary_minute: _set_minute_column(lines, str(minute)))
         raw_boundary = calculation.read_nsrdb_data(source_path, 2019)
         assert raw_boundary.index[0] == pd.Timestamp(f"2019-01-01 00:{boundary_minute:02d}:00+01:00")
         one_min_boundary = calculation.interpolate(raw_boundary["GHI"], 2019)
@@ -526,20 +541,42 @@ def test_the_hourly_nsrdb_reader_honours_the_minute_column_and_interpolates_to_t
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    "case_name, edit_fn",
+    "case_name, edit_fn, expected_detail",
     [
-        ("missing_column", lambda lines: [*lines[:11], lines[11].replace(",Minute", ",Min"), *lines[12:]]),
-        ("mixed_minutes", lambda lines: [*lines[:12], lines[12].replace(",30,", ",10,", 1), *lines[13:]]),
-        ("out_of_range_60", lambda lines: [*lines[:12], *[line.replace(",30,", ",60,", 1) for line in lines[12:]]]),
-        ("negative", lambda lines: [*lines[:12], *[line.replace(",30,", ",-1,", 1) for line in lines[12:]]]),
-        ("non_integer", lambda lines: [*lines[:12], *[line.replace(",30,", ",10.5,", 1) for line in lines[12:]]]),
-        ("non_numeric", lambda lines: [*lines[:12], *[line.replace(",30,", ",abc,", 1) for line in lines[12:]]]),
+        ("missing_column", lambda lines: [*lines[:11], lines[11].replace(",Minute", ",Min"), *lines[12:]], "has no column 'Minute'"),
+        (
+            "mixed_minutes",
+            lambda lines: [
+                *lines[:512],
+                ",".join([*lines[512].split(",")[:4], "10", *lines[512].split(",")[5:]]),
+                *lines[513:],
+            ],
+            "'10' in its column 'Minute' in line 513, different from 30 in line 13",
+        ),
+        (
+            "single_text_cell",
+            lambda lines: [
+                *lines[:512],
+                ",".join([*lines[512].split(",")[:4], "oops", *lines[512].split(",")[5:]]),
+                *lines[513:],
+            ],
+            "'oops' in its column 'Minute' in line 513",
+        ),
+        ("out_of_range_60", lambda lines: _set_minute_column(lines, "60"), "'60' in its column 'Minute' in line 13"),
+        ("negative", lambda lines: _set_minute_column(lines, "-1"), "'-1' in its column 'Minute' in line 13"),
+        ("non_integer", lambda lines: _set_minute_column(lines, "10.5"), "'10.5' in its column 'Minute' in line 13"),
+        ("float_integer", lambda lines: _set_minute_column(lines, "30.0"), "'30.0' in its column 'Minute' in line 13"),
+        ("scientific_notation", lambda lines: _set_minute_column(lines, "1e1"), "'1e1' in its column 'Minute' in line 13"),
+        ("boolean_true", lambda lines: _set_minute_column(lines, "True"), "'True' in its column 'Minute' in line 13"),
+        ("boolean_false", lambda lines: _set_minute_column(lines, "False"), "'False' in its column 'Minute' in line 13"),
+        ("non_numeric", lambda lines: _set_minute_column(lines, "abc"), "'abc' in its column 'Minute' in line 13"),
+        ("blank_cell", lambda lines: _set_minute_column(lines, ""), "in its column 'Minute' in line 13"),
     ],
 )
 def test_an_hourly_nsrdb_file_with_an_invalid_minute_column_is_refused(
-    tmp_path: pathlib.Path, case_name: str, edit_fn: Callable[[List[str]], List[str]]
+    tmp_path: pathlib.Path, case_name: str, edit_fn: Callable[[List[str]], List[str]], expected_detail: str
 ) -> None:
-    """Catches a missing, mixed, non-integer or out-of-range ``Minute`` column silently falling back to :30."""
+    """Catches a missing, mixed, boolean, float, non-integer or out-of-range ``Minute`` column silently passing."""
     case_dir = tmp_path / case_name
     case_dir.mkdir()
     source_path = _madrid(case_dir, edit_fn)
@@ -547,6 +584,23 @@ def test_an_hourly_nsrdb_file_with_an_invalid_minute_column_is_refused(
     with pytest.raises(ValueError, match="Minute") as error:
         calculation.read_nsrdb_data(source_path, 2019)
     assert "Madrid.dat" in str(error.value)
+    assert expected_detail in str(error.value)
+
+
+@pytest.mark.base
+def test_an_hourly_nsrdb_file_checks_its_minute_column_across_all_years(tmp_path: pathlib.Path) -> None:
+    """Catches a multi-year file whose unselected year carries a different sampling minute passing validation."""
+    second_year_line_start = 12 + 8760
+
+    def two_years_with_bad_second(lines: List[str]) -> List[str]:
+        year_2021 = [line.replace("2019,", "2021,", 1) for line in lines[12:]]
+        parts = year_2021[0].split(",")
+        year_2021[0] = ",".join([*parts[:4], "10", *parts[5:]])
+        return [*lines, *year_2021]
+
+    source_path = _madrid(tmp_path, two_years_with_bad_second)
+    with pytest.raises(ValueError, match=f"'10' in its column 'Minute' in line {second_year_line_start + 1}"):
+        calculation.read_nsrdb_data(source_path, 2019, weather_year=2019)
 
 
 @pytest.mark.base

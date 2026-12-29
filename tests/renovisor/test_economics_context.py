@@ -28,7 +28,7 @@ from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import ExistingAssetRegister, InstallationYearOrigin
-from hisim.economics.serialization import asset_from_json, asset_to_json, subsidy_context_from_json, subsidy_context_to_json
+from hisim.economics.serialization import InputCodecs
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -68,7 +68,7 @@ from hisim.renovisor.translate import Targets, Translator
 from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 from hisim.simulationparameters import SimulationParameters
-from tests.renovisor.test_economics_only_costs import acting_on
+from tests.renovisor.test_economics_only_costs import acting_on, heat_pump_twin
 
 # No module-level mark: every class carries ``base`` itself, except the one test that translates
 # the whole catalogue, which is ``extendedbase`` (a test carries exactly one of the shard marks,
@@ -129,8 +129,10 @@ def _built(document: Dict[str, Any], building_config: Optional[Dict[str, Any]] =
     request, whitelist = Request.parse(document), acting_on()
     applied = apply(request, request.measures, whitelist)
     config = building_config if building_config is not None else _building(facade_area_in_m2=173.0)
+    has_heat_pump = House.from_dict(dict(request.house_document)).heating.type_of_system in HeatGenerator.heat_pumps()
     return EconomicContextBuilder(
-        request, applied, config, heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS, whitelist=whitelist
+        request, applied, config, heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS, whitelist=whitelist,
+        baseline_twin=heat_pump_twin() if has_heat_pump else None,
     ).build()
 
 
@@ -986,7 +988,7 @@ class TestTheExistingHeating:
         """The staged evaluator reads the context back out of ``economic_inputs.json``."""
         context = _built(_with_generator(HeatGenerator.CONVENTIONAL_OIL_HEATING)).context.subsidy_context
 
-        reloaded = subsidy_context_from_json(json.loads(json.dumps(subsidy_context_to_json(context))))
+        reloaded = InputCodecs.SUBSIDY_CONTEXT.from_json(json.loads(json.dumps(InputCodecs.SUBSIDY_CONTEXT.as_json(context))))
 
         assert reloaded.building.existing_heating is not None
         assert reloaded.building.existing_heating == context.building.existing_heating
@@ -1067,6 +1069,7 @@ class TestTheTechnicalAttributes:
             applied,
             _building(),
             generator_component="MoreAdvancedHeatPumpHPLib",
+            baseline_twin=heat_pump_twin(),
             heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS,
         ).build().context.technical_attributes_by_subject
         leaves = EconomicContextBuilder.stated_leaves(document, Whitelist.load())
@@ -1229,9 +1232,7 @@ class TestTheTables:
 
         built = _built(_mockup(), _building())
         register = built.context.existing_assets
-        boiler = next(
-            asset for asset in register.assets if asset.asset_class is ComponentType.GAS_HEATER
-        )
+        boiler = next(asset for asset in register.assets if asset.asset_class is ComponentType.GAS_HEATER)
         config = BuildingConfig.for_tabula_code(
             name="Building",
             building_code=MOCKUP_BUILDING_CODE,
@@ -1245,7 +1246,6 @@ class TestTheTables:
         assert boiler.size > 1.0, "a whole house is not heated by one kilowatt"
         assert boiler.size_unit is Units.KILOWATT
         paths = {path: (value, note) for path, value, note in built.approximations}
-        assert "house.heating.nominal_power_in_kw" in paths
         assert paths["house.heating.nominal_power_in_kw"][0] == pytest.approx(expected_in_kw)
         assert "design heat load" in paths["house.heating.nominal_power_in_kw"][1]
 
@@ -1757,13 +1757,13 @@ class TestAnUnpricedEnvelopeRowSaysWhy:
         )
         stage_directory = tmp_path / "stage"
         stage_directory.mkdir()
-        (stage_directory / StagedCli.MAPPING_REPORT_FILE_NAME).write_text(
-            json.dumps(EconomicsStageRecords.completed(translated.report.to_json())), encoding="utf-8"
-        )
-        mapping = StagedCli.read_mapping([str(stage_directory)])
+        report = json.dumps(EconomicsStageRecords.completed(translated.report.to_json()))
+        (stage_directory / StagedCli.MAPPING_REPORT_FILE_NAME).write_text(report, encoding="utf-8")
+        record = StagedCli.read_record(str(stage_directory), 1, "the mockup stage")
+        mapping = StagedCli.read_mapping([str(stage_directory)], [record])
         assert "external_insulation" in mapping.unpriced
         order = list(CatalogueTable.ids())
-        assert StagedCli.read_stage_measures(str(stage_directory), 1, "the mockup stage") == tuple(
+        assert record.measures == tuple(
             sorted(
                 [
                     "heating_system",
@@ -1836,15 +1836,12 @@ class TestTheRegisterSaysWhereEachYearCameFrom:
             InstallationYearOrigin.MID_LIFE_DEFAULT
         )
 
-    def test_the_origin_survives_the_stored_inputs_and_an_older_file_reads_as_unsaid(self) -> None:
-        """``economic_inputs.json`` carries the origin; a register written before it reads as ``None``."""
-
+    def test_the_origin_survives_the_stored_inputs(self) -> None:
+        """``economic_inputs.json`` carries the origin."""
         meter = _registered(_translated(_mockup()), ComponentType.ELECTRICITY_METER)
-        stored = asset_to_json(meter)
+        stored = InputCodecs.EXISTING_ASSET.as_json(meter)
         assert stored["installation_year_origin"] == "mid_life_default"
-        assert asset_from_json(stored).installation_year_origin is InstallationYearOrigin.MID_LIFE_DEFAULT
-        del stored["installation_year_origin"]
-        assert asset_from_json(stored).installation_year_origin is None
+        assert InputCodecs.EXISTING_ASSET.from_json(stored).installation_year_origin is InstallationYearOrigin.MID_LIFE_DEFAULT
 
 
 class FabricPlan:

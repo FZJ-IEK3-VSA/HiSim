@@ -396,6 +396,37 @@ def test_an_old_file_that_states_an_identity_fact_is_refused_by_name(component: 
 
 
 @pytest.mark.base
+@pytest.mark.parametrize(
+    ("component", "preset", "config_class", "value"),
+    [
+        ("hisim.components.simple_water_storage.SimpleHotWaterStorage", "buffer", "SimpleHotWaterStorageConfig", "PARALLEL_TO_HEAT_SOURCE"),
+        ("hisim.components.stratified_hot_water_storage.StratifiedHotWaterStorage", "buffer", "StratifiedHotWaterStorageConfig", "PARALLEL_TO_HEAT_SOURCE"),
+        ("hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib", "air_water", "MoreAdvancedHeatPumpHPLibConfig", "PARALLEL"),
+        ("hisim.components.heat_distribution_system.HeatDistribution", "building_derived", "HeatDistributionConfig", "PARALLEL"),
+    ],
+    ids=["buffer", "layered_buffer", "heat_pump", "heat_distribution"],
+)
+def test_a_file_stating_position_hot_water_storage_in_system_is_refused_by_name(
+    component: str, preset: str, config_class: str, value: str
+) -> None:
+    """Catches an old file whose removed storage-position setting is silently ignored instead of refused by name."""
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(
+            Systems.of(
+                f"""  unit:
+    class: {component}
+    preset: {preset}
+    config:
+      position_hot_water_storage_in_system: {value}
+"""
+            )
+        )
+
+    assert raised.value.error_id is EnergySystemErrorId.UNKNOWN_CONFIG_FIELD
+    assert f"'unit' sets 'position_hot_water_storage_in_system', which is no field of {config_class}" in str(raised.value)
+
+
+@pytest.mark.base
 def test_an_old_household_entry_is_refused_naming_the_new_class_and_mode() -> None:
     """Catches a stored file, every one of which has a household, refused without a word on what its class is called now."""
     old = """  household:

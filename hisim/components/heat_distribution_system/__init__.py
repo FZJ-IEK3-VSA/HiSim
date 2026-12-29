@@ -20,7 +20,6 @@ from hisim.components.heat_distribution_system.heat_distribution_system import (
     HeatDistributionController,
     HeatDistributionControllerConfig,
     HeatDistributionControllerInformation,
-    HeatDistributionControllerState,
     HeatDistributionSystemState,
 )
 
@@ -30,6 +29,5 @@ __all__ = [
     "HeatDistributionController",
     "HeatDistributionControllerConfig",
     "HeatDistributionControllerInformation",
-    "HeatDistributionControllerState",
     "HeatDistributionSystemState",
 ]

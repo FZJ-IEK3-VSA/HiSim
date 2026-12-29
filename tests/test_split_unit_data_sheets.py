@@ -8,6 +8,8 @@ from typing import ClassVar, Dict, List, Optional, Sequence, Tuple
 
 import pytest
 
+from hisim import utils
+from hisim.components.air_conditioner import AirConditionerConfig
 from hisim.components.air_conditioner.rating import TypicalSplitUnits, TypicalValue
 
 pytestmark = pytest.mark.base
@@ -87,6 +89,19 @@ def test_every_size_class_has_one_unit_of_each_maker_with_its_source() -> None:
         assert float(row[DataSheets.COOLING]) == pytest.approx(float(row["size_class_in_watt"]), rel=0.1), row["indoor_unit"]
         assert row["link"].startswith("https://") and row["source"] and row["indoor_unit"]
         assert date.fromisoformat(row["read_on"])
+
+
+def test_a_catalogue_unit_states_what_its_data_sheet_states() -> None:
+    """Catches a product of the smart-devices catalogue whose smallest powers differ from its own row here, or are left out there."""
+    catalogue = {entry["Model"]: entry for entry in utils.load_smart_appliance(AirConditionerConfig.CATALOGUE_NAME)}
+    in_both = [(row, catalogue[model]) for row in DataSheets.rows() if (model := f"{row['indoor_unit']} / {row['outdoor_unit']}") in catalogue]
+    assert [row["indoor_unit"] for row, _ in in_both] == ["SRK71ZR-W"]
+    for row, entry in in_both:
+        assert float(row[DataSheets.COOLING]) in entry["Cooling capacity W"] and float(row[DataSheets.HEATING]) in entry["Heating capacity W"]
+        assert (entry["Minimum cooling capacity W"], entry["Minimum heating capacity W"]) == (
+            float(row[DataSheets.COOLING_MINIMUM]), float(row[DataSheets.HEATING_MINIMUM])
+        )
+        assert entry["Source of the minimum capacities"] == row["link"]
 
 
 @pytest.mark.parametrize(

@@ -77,13 +77,10 @@ The stages that need the component classes live in their own modules and are del
       assemblies of ``assemblies_spec.md`` §13.1, whose expansion of imports runs in front of the
       group expansion.
 
-Two further modules sit outside both groups. :mod:`hisim.energy_system.channels` holds the
-declaration of an aggregator's accepted flows and :mod:`hisim.energy_system.resolution` the
-record of one resolved feed; both import HiSim's load types and nothing else, and both are
-imported *by* component code — an aggregator declares its channels, a dynamic component creates
-the ports a resolved feed asks for — so they are deliberately free of everything else in this
-package. :mod:`hisim.energy_system.channel_matching` sits on top of the first and holds the rule
-that picks a channel for a feed.
+Two further modules sit outside both groups. :mod:`hisim.energy_system.channels` re-exports the
+channel declarations from :mod:`hisim.config.channels` alongside the file-level ``FeedRequest``
+and ``TagDecoder``, and :mod:`hisim.energy_system.channel_matching` applies the shared
+most-specific selection rule from :mod:`hisim.config.channels` to written feeds and validates them.
 
 **Layering rule.** The re-exported modules import :mod:`hisim.config`, the standard library
 and PyYAML, and nothing else of HiSim. Reading and modelling a file and loading it as read import

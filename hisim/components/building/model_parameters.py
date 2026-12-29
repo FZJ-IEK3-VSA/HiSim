@@ -6,16 +6,26 @@ for TABULA-only metadata) every quantity the rest of a scenario is sized against
 ventilation conductance, the ISO 13790 network constants, the window and opaque-surface geometries, the sky radiation
 loss and the maximum heating demand.
 
-This module imports neither ``pandas`` nor ``tabula_derivation``; callers derive a TABULA building's description and
+This module reads no TABULA row and does not import ``tabula_derivation``; callers derive a TABULA building's description and
 :class:`TabulaBuildingFacts` first (typically via :meth:`~hisim.components.building.config.BuildingConfig.model_parameters`).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, Dict, List, Mapping, Optional, Tuple, Union
+from typing import ClassVar, Dict, List, Optional, Tuple, Union
 
-from hisim.components.building.description import BuildingDescription, ElementDescription, ElementOrigin, SkyFacingSurfaceDescription
+from hisim.components.building.description import (
+    BuildingDescription,
+    ElementDescription,
+    ElementOrigin,
+    ElementOrigins,
+    Range,
+    Ranges,
+    SkyFacingSurfaceDescription,
+    require_a_number,
+    require_a_number_in_range,
+)
 from hisim.components.building.envelope import EnvelopeRadiationParameters, building_sky_radiation_loss_in_watt, solar_collecting_area_in_m2
 from hisim.components.building.solar_gains import OpaqueSurfaceGeometry, WindowGeometry
 from hisim.components.building.tabula_facts import TabulaBuildingFacts
@@ -45,6 +55,11 @@ class BuildingModelParameters:
     #: Indoor design temperature the maximum thermal building demand is sized against, in °C: the default initial
     #: indoor temperature, an estimate without a standard behind it.
     INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 22.0
+    #: The outside design temperatures a heating load can be computed for, in °C: above absolute zero and below the
+    #: indoor design temperature, else the building would need no heating or a negative one.
+    OUTSIDE_DESIGN_TEMPERATURES_IN_CELSIUS: ClassVar[Range] = Range(
+        -273.15, INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS, includes_minimum=False, includes_maximum=False
+    )
     #: Conversion factor between joule and watt-hour: 1 Wh = 3600 J.
     JOULE_PER_WATT_HOUR: float = 3.6e3
     #: The transmission adjustment factor b of window and door, dimensionless: both lose their heat to the outdoor air,
@@ -81,8 +96,8 @@ class BuildingModelParameters:
         description: BuildingDescription,
         *,
         heating_reference_temperature_in_celsius: float,
+        envelope_radiation_parameters: EnvelopeRadiationParameters,
         max_thermal_building_demand_in_watt: Optional[float] = None,
-        envelope_radiation_parameters: EnvelopeRadiationParameters = EnvelopeRadiationParameters(),
         tabula_facts: Optional[TabulaBuildingFacts] = None,
     ) -> None:
         """Compute every model parameter of the building from its description as one explicit ordered pipeline.
@@ -90,15 +105,33 @@ class BuildingModelParameters:
         Args:
             description: Every physical quantity of the building in final form.
             heating_reference_temperature_in_celsius: Outside design temperature for sizing the maximum heating load, in °C.
-            max_thermal_building_demand_in_watt: Optional pinned maximum thermal demand override, in W; ``None`` computes it.
             envelope_radiation_parameters: Radiation parameters (α, Δθ_er, R_se, h_r) for opaque solar gains and sky loss.
+                They have no default, because the description does not carry those its configuration states.
+            max_thermal_building_demand_in_watt: Optional pinned maximum thermal demand override, in W; ``None`` computes it.
             tabula_facts: Optional typed record of TABULA-only metadata; ``None`` for an explicit building.
 
         Raises:
-            ValueError: If the opaque conductance does not lie strictly between 0 and the conductance between thermal
+            TypeError: If the design temperature or the pinned demand is not a number.
+            ValueError: If the design temperature is not finite, or without a pinned demand not below the indoor design
+                temperature, the pinned demand is not positive and finite, the TABULA facts belong to another
+                description, the opaque conductance does not lie strictly between 0 and the conductance between thermal
                 mass and internal surface, no share of the gains is left for the internal surface, or an element's
                 inward share ``R_se * U`` exceeds 1.
         """
+        owner = type(self).__name__
+        temperature_field = "heating_reference_temperature_in_celsius"
+        if max_thermal_building_demand_in_watt is None:
+            require_a_number_in_range(
+                owner, temperature_field, heating_reference_temperature_in_celsius, self.OUTSIDE_DESIGN_TEMPERATURES_IN_CELSIUS
+            )
+        else:
+            require_a_number(owner, temperature_field, heating_reference_temperature_in_celsius)
+            require_a_number_in_range(owner, "max_thermal_building_demand_in_watt", max_thermal_building_demand_in_watt, Ranges.POSITIVE)
+        if tabula_facts is not None and tabula_facts.description != description:
+            raise ValueError(
+                f"The TABULA facts belong to another building description than the one given: they were derived for "
+                f"{tabula_facts.description.source!r}, and the description's source is {description.source!r}."
+            )
         #: The building description every model parameter below is computed from.
         self.description: BuildingDescription = description
         #: Outside design temperature the maximum thermal building demand is sized against, in °C.
@@ -112,7 +145,7 @@ class BuildingModelParameters:
             self._door_area_origin = tabula_facts.door_area_origin
             self._door_u_value_origin = tabula_facts.door_u_value_origin
             self._sky_facing_surfaces_origin = tabula_facts.sky_facing_surfaces_origin
-            self._element_origins: Mapping[str, ElementOrigin] = tabula_facts.element_origins
+            self._element_origins: ElementOrigins = tabula_facts.element_origins
         else:
             self._name_the_description_as_the_origin()
 
@@ -271,7 +304,33 @@ class BuildingModelParameters:
         lines.append(
             f"Sky Radiation Loss of Walls, Roof, Windows and Door (Phi_sky, ISO 13790 11.3) [W]: {self.sky_radiation_loss_in_watt:.2f}"
         )
+        lines.append(
+            f"  Of which Taken out of the Heated Zone (Output SkyRadiationLossInWatt) [W]: {self.sky_radiation_loss_of_heated_zone_in_watt:.2f}"
+        )
         return lines
+
+    @property
+    def share_of_gains_lost_through_windows(self) -> float:
+        """The share s = H_tr,w / (h_ms · A_t) of the sun and of half the internal gains that reaches no node, dimensionless.
+
+        ISO 13790's gain split (C.2, C.3) leaves it out: the gains on the window surfaces, which leave through the
+        windows. For example, 38 W/K of windows and door and 545 m² of internal surface give 38 / (9.1 · 545) = 0.8 %.
+        The model parameters refuse a building in which it and the thermal mass's share exceed 1, so it lies in [0, 1].
+        """
+        return (self.heat_conductance_window_in_watt_per_kelvin + self.heat_conductance_door_in_watt_per_kelvin) / (
+            self.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+            * self.total_internal_surface_area_in_m2
+        )
+
+    @property
+    def sky_radiation_loss_of_heated_zone_in_watt(self) -> float:
+        """The part (1 - s) Φ_sky of the envelope's radiation to the sky whose heat comes out of the heated zone, in W.
+
+        ISO 13790 subtracts Φ_sky (``sky_radiation_loss_in_watt``) from the solar gains, and the gain split hands the
+        share s of the difference to no node, so the zone never supplies s · Φ_sky. For example, 192.3 W and s = 0.76 %
+        give 190.8 W.
+        """
+        return (1.0 - self.share_of_gains_lost_through_windows) * self.sky_radiation_loss_in_watt
 
     @property
     def tabula_report_lines(self) -> List[str]:
@@ -290,20 +349,21 @@ class BuildingModelParameters:
         """
         description = self.description
         self._door_area_origin = self._door_u_value_origin = self._sky_facing_surfaces_origin = self.EXPLICIT_ORIGIN
-        self._element_origins = {
-            element_name: ElementOrigin(
-                u_value_origin=self.EXPLICIT_ORIGIN,
-                fixed_adjustment_factor=adjustment_factor,
-                adjustment_factor_from_tabula_row=False,
-            )
-            for element_name, adjustment_factor in (
-                ("floor", description.floor.adjustment_factor),
-                ("wall", description.wall.adjustment_factor),
-                ("roof", description.roof.adjustment_factor),
-                ("window", self.ADJUSTMENT_FACTOR_OF_WINDOW_AND_DOOR),
-                ("door", self.ADJUSTMENT_FACTOR_OF_WINDOW_AND_DOOR),
-            )
-        }
+        window_and_door = self._origin_in_the_description(self.ADJUSTMENT_FACTOR_OF_WINDOW_AND_DOOR)
+        self._element_origins = ElementOrigins(
+            floor=self._origin_in_the_description(description.floor.adjustment_factor),
+            wall=self._origin_in_the_description(description.wall.adjustment_factor),
+            roof=self._origin_in_the_description(description.roof.adjustment_factor),
+            window=window_and_door,
+            door=window_and_door,
+        )
+
+    @classmethod
+    def _origin_in_the_description(cls, adjustment_factor: float) -> ElementOrigin:
+        """Return the origin of an element whose U-value and adjustment factor the description states."""
+        return ElementOrigin(
+            u_value_origin=cls.EXPLICIT_ORIGIN, fixed_adjustment_factor=adjustment_factor, adjustment_factor_from_tabula_row=False
+        )
 
     def set_envelope_conductances(self) -> None:
         """Compute the area, U-value, adjustment factor and conductance of every envelope element, and their totals.
@@ -376,16 +436,16 @@ class BuildingModelParameters:
             element_name: self.ElementValues(
                 u_value_in_watt_per_m2_per_kelvin=u_value,
                 adjustment_factor=adjustment_factor,
-                fixed_adjustment_factor=self._element_origins[element_name].fixed_adjustment_factor,
-                adjustment_factor_from_tabula_row=self._element_origins[element_name].adjustment_factor_from_tabula_row,
-                u_value_origin=self._element_origins[element_name].u_value_origin,
+                fixed_adjustment_factor=origin.fixed_adjustment_factor,
+                adjustment_factor_from_tabula_row=origin.adjustment_factor_from_tabula_row,
+                u_value_origin=origin.u_value_origin,
             )
-            for element_name, u_value, adjustment_factor in (
-                ("floor", self.floor_u_value_in_watt_per_m2_per_kelvin, self.floor_adjustment_factor_from_tabula),
-                ("wall", self.facade_u_value_in_watt_per_m2_per_kelvin, self.facade_adjustment_factor_from_tabula),
-                ("roof", self.roof_u_value_in_watt_per_m2_per_kelvin, self.roof_adjustment_factor_from_tabula),
-                ("window", self.window_u_value_in_watt_per_m2_per_kelvin, self.window_adjustment_factor_from_tabula),
-                ("door", self.door_u_value_in_watt_per_m2_per_kelvin, self.door_adjustment_factor_from_tabula),
+            for element_name, origin, u_value, adjustment_factor in (
+                ("floor", self._element_origins.floor, self.floor_u_value_in_watt_per_m2_per_kelvin, self.floor_adjustment_factor_from_tabula),
+                ("wall", self._element_origins.wall, self.facade_u_value_in_watt_per_m2_per_kelvin, self.facade_adjustment_factor_from_tabula),
+                ("roof", self._element_origins.roof, self.roof_u_value_in_watt_per_m2_per_kelvin, self.roof_adjustment_factor_from_tabula),
+                ("window", self._element_origins.window, self.window_u_value_in_watt_per_m2_per_kelvin, self.window_adjustment_factor_from_tabula),
+                ("door", self._element_origins.door, self.door_u_value_in_watt_per_m2_per_kelvin, self.door_adjustment_factor_from_tabula),
             )
         }
 
@@ -404,19 +464,19 @@ class BuildingModelParameters:
                 wall, roof, window or door exceeds 1.
         """
         description = self.description
-        # Heat transfer coefficient between nodes "m" and "s" (12.2.2 E64 P79); labeled as h_ms in paper [2]
+        # Heat transfer coefficient between nodes "m" and "s" (12.2.2 E64 P79); labeled as h_ms in paper [2] (*** Check header)
         self.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin = (
             self.HEAT_TRANSFER_COEFF_THERMAL_MASS_AND_INTERNAL_SURFACE_IN_WATT_PER_M2_PER_KELVIN
         )
-        # Heat transfer coefficient between nodes "air" and "s" (7.2.2.2 E9 P35); labeled as h_is in paper [2]
+        # Heat transfer coefficient between nodes "air" and "s" (7.2.2.2 E9 P35); labeled as h_is in paper [2] (*** Check header)
         self.heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin = (
             self.HEAT_TRANSFER_COEFF_INDOOR_AIR_AND_INTERNAL_SURFACE_IN_WATT_PER_M2_PER_KELVIN
         )
-        # Room Capacitance [J/K] (ISO 13790 12.3.1.2; C_m)
+        # Room Capacitance [J/K] (TABULA: Internal heat capacity) Ref: ISO standard 12.3.1.2; labeled as C_m in the paper [1]
         self.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin = (
             description.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
         )
-        # Room Capacitance [Wh/m2K] (ISO 13790 12.3.1.2)
+        # Room Capacitance [Wh/m2K] (TABULA: Internal heat capacity) Ref: ISO standard 12.3.1.2
         self.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin = (
             self.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
             / (self.JOULE_PER_WATT_HOUR * self.scaled_conditioned_floor_area_in_m2)
@@ -439,17 +499,13 @@ class BuildingModelParameters:
         )
         self.refuse_gains_that_leave_nothing_for_the_internal_surface(
             mass_share_of_the_internal_surface=self.effective_mass_area_in_m2 / self.total_internal_surface_area_in_m2,
-            share_lost_through_windows=(
-                (self.heat_conductance_window_in_watt_per_kelvin + self.heat_conductance_door_in_watt_per_kelvin)
-                / (
-                    self.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
-                    * self.total_internal_surface_area_in_m2
-                )
-            ),
+            share_lost_through_windows=self.share_of_gains_lost_through_windows,
             source=description.source,
         )
         radiation = self._envelope_radiation_parameters
         self.refuse_an_inward_share_above_one(description, radiation)
+        #: Φ_sky, all the heat the envelope radiates to the sky, in W; what the zone loses of it is
+        #: :attr:`sky_radiation_loss_of_heated_zone_in_watt`.
         self.sky_radiation_loss_in_watt = building_sky_radiation_loss_in_watt(
             description.sky_facing_surfaces, description.solar_windows, description.window, description.door, radiation
         )

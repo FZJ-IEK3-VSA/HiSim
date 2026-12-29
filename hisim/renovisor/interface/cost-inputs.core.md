@@ -7,7 +7,7 @@ with every image (owner decision of 2026-12-05).
 
 ## Rules that bind
 
-- (§1.1, §3) `economics_result.json` (schema version 13 → 14) and `result.json` (schema
+- (§1.1, §3) `economics_result.json` (since schema version 14; now 15) and `result.json` (schema
   version 1, its first) each carry three top-level keys, `input_values`, `input_sources`
   and `value_inputs`, in one shape and inside the document; no existing key changes.
   `result.json` also carries `partial_reasons` on every KPI leaf.

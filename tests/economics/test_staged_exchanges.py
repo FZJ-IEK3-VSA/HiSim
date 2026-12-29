@@ -1,4 +1,4 @@
-"""A plan that puts another kind of device in the place of the old one shows the two devices as two rows.
+"""A plan that puts another device in the place of the old one shows the two devices as two rows.
 
 A composed energy system calls the gas boiler of today and the pellet boiler of a later stage "heating-Boiler". The plans here
 have such a boiler and nothing else, are written as stage directories and are priced with the `staged` command, as a backend
@@ -6,26 +6,29 @@ does it.
 """
 
 import json
+import math
+import re
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
 from hisim.config import AddressStep, ComponentID, DisplayConfig
 from hisim.contracts.kpi_structure import KpiSource
-from hisim.contracts.port_energies import LoopTag, PeerKind, PortEnergies, PortEnergy
+from hisim.contracts.port_energies import LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.economics.__main__ import main
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.results import EvaluationMatrix
 from hisim.economics.serialization import write_inputs
-from hisim.economics.staged import Stage
+from hisim.economics.staged import Stage, StagedEvaluationError
 from hisim.economics.staged_exchanges import ExchangedSubjects
 from hisim.economics.staged_parameters import ParameterKeys
 from hisim.economics.staged_record import (
     BatteryDevice,
+    DeviceKind,
     EconomicsStageRecord,
     HeatGeneratorDevice,
     PvArrayDevice,
@@ -33,9 +36,12 @@ from hisim.economics.staged_record import (
     StageDevice,
     StageDevices,
     StageRecordError,
+    StageRecordFields,
 )
 from hisim.economics.subsidies import BenefitKind, PayoutKind, ShareBenefit, SubsidyCatalog
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole
+from hisim.renovisor.economics import EconomicsStageRecords
+from hisim.renovisor.report import MappingReport
 from tests.economics.synthetic_stages import StageReports, SyntheticPlan, always_eligible_scheme, inventory_register, state_inputs, synthetic_catalog, write_database
 
 pytestmark = pytest.mark.base
@@ -208,6 +214,41 @@ class TestOtherSequences:
         assert {row["measure_id"] for subject, row in rows.items() if subject != BoilerPlans.PLACE} == {BoilerPlans.MEASURE}
 
 
+class DevicePlans:
+    """Builds plans whose stages have one device or none, with the record that says which device it is."""
+
+    HEAT_PUMP: ClassVar[str] = "heating-HeatPump"
+    BATTERY: ClassVar[str] = "battery-battery-Battery"
+    ARRAY: ClassVar[str] = "pv-azimuth_180_tilt_30-PVSystem"
+    #: 3 kW on a quarter of the south face.
+    FACE: ClassVar[PvArrayDevice] = PvArrayDevice({"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3000})
+
+    @staticmethod
+    def record(devices: Mapping[str, StageDevice]) -> EconomicsStageRecord:
+        """Return a stage's record that says nothing but which devices the stage has."""
+        return EconomicsStageRecord(
+            measures=(), subjects={}, unpriced_subjects=(), costless_subjects=(), subject_notes={},
+            replaces_subjects={}, energy_effect_not_simulated=(), catalogue=StageCatalogue((), (), {}), devices=devices,
+        )
+
+    @staticmethod
+    def names(subject: str, asset_class: ComponentType, sizes: Sequence[Optional[float]], devices: Sequence[Optional[StageDevice]]) -> List[Dict[str, str]]:
+        """Return the new names of every stage of a plan with one device.
+
+        Args:
+            subject: The device's place in the house.
+            asset_class: Its asset class.
+            sizes: Its size in every stage, None in a stage without it.
+            devices: What the record of every stage says about it, None where it says nothing.
+        """
+        stages = [
+            Stage(state_inputs([] if size is None else [(subject, asset_class, size, 1000.0)], 1000.0), 2 * index, f"stage {index}")
+            for index, size in enumerate(sizes)
+        ]
+        records = [DevicePlans.record({} if device is None else {subject: device}) for device in devices]
+        return list(ExchangedSubjects.names_by_stage(stages, records))
+
+
 class TestTheNames:
     """`ExchangedSubjects` on its own."""
 
@@ -215,7 +256,7 @@ class TestTheNames:
         """No stage has a new name, so every stage is the same object."""
         stages = [BoilerPlans.stage(BoilerPlans.OLD_GAS), BoilerPlans.stage(BoilerPlans.NEW_GAS)]
 
-        names = ExchangedSubjects.names_by_stage(stages)
+        names = ExchangedSubjects.names_by_stage(stages, [DevicePlans.record({}), DevicePlans.record({})])
 
         assert names == ({}, {})
         assert all(new is old for new, old in zip(ExchangedSubjects.in_stages(stages, names), stages, strict=True))
@@ -234,8 +275,13 @@ class TestTheNames:
                         BoilerPlans.PLACE, "FuelIn", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.PELLETS,
                         None, "FuelMeter", PeerKind.METER, 3.0,
                     ),
+                    PortEnergy(
+                        "Tank", "HeatIn", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+                        None, BoilerPlans.PLACE, PeerKind.COMPONENT, 2.5,
+                    ),
                 ),
                 loop_tags=(LoopTag(BoilerPlans.PLACE, "space_heating", EnergyBalanceCarrier.SPACE_HEATING_HEAT, True),),
+                meters=(MeterEnergy("FuelMeter", EnergyBalanceCarrier.PELLETS, "Fuel", None, 3.0, 0.0, agrees=True),),
             ),
         )
 
@@ -243,12 +289,36 @@ class TestTheNames:
 
         assert [item.subject for item in renamed.inputs.cost_facts] == [BoilerPlans.STAGE_1, "flue"]
         assert renamed.inputs.cost_facts[1].facts.share_is_beside_subject == BoilerPlans.STAGE_1
-        assert renamed.inputs.port_energies is not None
-        assert renamed.inputs.port_energies.ports[0].subject == BoilerPlans.STAGE_1
-        assert renamed.inputs.port_energies.loop_tags[0].subject == BoilerPlans.STAGE_1
+        assert inputs.port_energies is not None
+        fuel_in, heat_in = inputs.port_energies.ports
+        [loop] = inputs.port_energies.loop_tags
+        assert renamed.inputs.port_energies == PortEnergies(
+            ports=(replace(fuel_in, subject=BoilerPlans.STAGE_1), replace(heat_in, peer=BoilerPlans.STAGE_1)),
+            loop_tags=(replace(loop, subject=BoilerPlans.STAGE_1),),
+            meters=inputs.port_energies.meters,
+        )
         assert renamed.inputs.existing_assets is not None
         assert [entry.subject for entry in renamed.inputs.existing_assets.assets] == [None, BoilerPlans.STAGE_1]
         assert renamed.inputs.component_sources == {BoilerPlans.STAGE_1: BoilerPlans.source(ComponentType.PELLET_HEATER)}
+
+    def test_the_port_record_follows_the_new_name(self) -> None:
+        """The boiler's ports, the port of the tank it heats and its loop are renamed; a meter that has its name is not."""
+        boiler, tank = BoilerPlans.PLACE, "Tank"
+        ports = [
+            PortEnergy(boiler, "HeatOut", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT, None, tank, PeerKind.COMPONENT, 9.0),
+            PortEnergy(tank, "HeatIn", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT, None, boiler, PeerKind.COMPONENT, 9.0),
+            PortEnergy(tank, "Pump", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, None, boiler, PeerKind.METER, 1.0),
+        ]
+        tags = [LoopTag(name, "loop", EnergyBalanceCarrier.SPACE_HEATING_HEAT, supplies=name == boiler) for name in (boiler, tank)]
+        stage = BoilerPlans.stage(BoilerPlans.PELLET)
+        inputs = replace(stage.inputs, port_energies=PortEnergies(ports=tuple(ports), loop_tags=tuple(tags)))
+
+        [renamed] = ExchangedSubjects.in_stages([replace(stage, inputs=inputs)], [{boiler: BoilerPlans.STAGE_1}])
+
+        record = renamed.inputs.port_energies
+        assert record is not None
+        assert [(port.subject, port.peer) for port in record.ports] == [(BoilerPlans.STAGE_1, tank), (tank, BoilerPlans.STAGE_1), (tank, boiler)]
+        assert [tag.subject for tag in record.loop_tags] == [BoilerPlans.STAGE_1, tank]
 
     def test_every_list_of_a_stage_record_is_renamed(self) -> None:
         """A boiler without a price, or one that costs nothing, keeps that mark under its new name; the subject it replaces keeps its old one."""
@@ -269,141 +339,217 @@ class TestTheNames:
         )
 
 
-class TestStageDeviceRecords:
-    """Device identities in `EconomicsStageRecord` (schema version 3) round-trip and compare accurately."""
+class TestStageDevices:
+    """Which device a stage has: the values it takes, the way into the record and out of it, and when it is still the same one."""
 
     def test_heat_generator_continuation(self) -> None:
-        """Two heat generators continue each other only when their catalogue system type matches."""
-        ashp = HeatGeneratorDevice("air_source_heat_pump")
-        gshp = HeatGeneratorDevice("ground_source_heat_pump")
+        """Two heat generators continue each other only when their type matches."""
+        air_source = HeatGeneratorDevice("air_source_heat_pump")
 
-        assert ashp.continued_by(HeatGeneratorDevice("air_source_heat_pump"))
-        assert not ashp.continued_by(gshp)
-        assert not ashp.continued_by(BatteryDevice(5.0, 2500.0))
-        assert StageDevices.from_json(ashp.to_json(), "devices.hp") == ashp
-
-    def test_battery_continuation(self) -> None:
-        """Two batteries continue each other only when both rated capacity and power agree."""
-        low_power = BatteryDevice(5.0, 2500.0)
-        high_power = BatteryDevice(5.0, 5000.0)
-        larger = BatteryDevice(10.0, 2500.0)
-
-        assert low_power.continued_by(BatteryDevice(5.0, 2500.0))
-        assert not low_power.continued_by(high_power)
-        assert not low_power.continued_by(larger)
-        assert StageDevices.from_json(high_power.to_json(), "devices.bat") == high_power
+        assert air_source.continued_by(HeatGeneratorDevice("air_source_heat_pump"))
+        assert not air_source.continued_by(HeatGeneratorDevice("ground_source_heat_pump"))
+        assert not air_source.continued_by(BatteryDevice(capacity_in_kwh=5.0, power_in_watt=2500.0))
+        assert not BatteryDevice(capacity_in_kwh=5.0, power_in_watt=2500.0).continued_by(air_source)
 
     @pytest.mark.parametrize(
-        "before, now, expected",
+        "capacity_in_kwh, power_in_watt, is_continued",
         [
-            ({"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3000},
-             {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3000}, True),
-            ({"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3000},
-             {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 50, "power_in_watt": 5500}, True),
-            ({"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 50, "power_in_watt": 3000},
-             {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3000}, False),
-            ({"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 50, "power_in_watt": 3000},
-             {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3500}, False),
-            ({"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3000},
-             {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3500}, False),
-            ({"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3000, "condition": "good"},
-             {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 50, "power_in_watt": 5500, "condition": "medium"}, False),
-            ({"azimuth_in_degree": 180, "tilt_in_degree": 30, "power_in_watt": 3000, "installation_year": 2017},
-             {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3000, "installation_year": 2017}, True),
-            ({"power_in_watt": 2400}, {"power_in_watt": 5000}, False),
-            ({}, {}, True),
-            ({}, {"power_in_watt": 3000}, False),
+            pytest.param(5.0, 2500.0, True, id="the same battery"),
+            pytest.param(4.999999999999999, 2500.0000000000005, True, id="the same battery after rounding"),
+            pytest.param(10.0, 5000.0, True, id="more capacity, more power"),
+            pytest.param(10.0, 2500.0, True, id="more capacity, the same power"),
+            pytest.param(10.0, 2499.9999999999995, True, id="more capacity, the same power after rounding"),
+            pytest.param(10.0, 2000.0, False, id="more capacity, less power"),
+            pytest.param(5.0, 5000.0, False, id="the same capacity, more power"),
+            pytest.param(5.0, 2000.0, False, id="the same capacity, less power"),
+            pytest.param(4.0, 2500.0, False, id="less capacity, the same power"),
+            pytest.param(4.0, 5000.0, False, id="less capacity, more power"),
         ],
     )
-    def test_pv_array_continuation(self, before: Dict[str, Any], now: Dict[str, Any], expected: bool) -> None:
-        """Equal records keep, larger share with more power extends, and any other difference replaces the modules."""
-        first, second = PvArrayDevice(before), PvArrayDevice(now)
+    def test_battery_continuation(self, capacity_in_kwh: float, power_in_watt: float, is_continued: bool) -> None:
+        """After 5 kWh with 2,500 W, more capacity is added to the battery unless its power falls; anything else is another one."""
+        now = BatteryDevice(capacity_in_kwh=capacity_in_kwh, power_in_watt=power_in_watt)
 
-        assert first.continued_by(second) is expected
-        assert StageDevices.from_json(first.to_json(), "devices.pv") == first
+        assert BatteryDevice(capacity_in_kwh=5.0, power_in_watt=2500.0).continued_by(now) is is_continued
 
     @pytest.mark.parametrize(
-        "raw, expected_path",
+        "changed, is_continued",
         [
-            ("not-an-object", "economics_stage.devices.x"),
-            ({"kind": "unknown"}, "economics_stage.devices.x.kind"),
-            ({"kind": "heat_generator", "type_of_system": ""}, "economics_stage.devices.x.type_of_system"),
-            ({"kind": "battery", "capacity_in_kwh": 0, "power_in_watt": 2500}, "economics_stage.devices.x.capacity_in_kwh"),
-            ({"kind": "battery", "capacity_in_kwh": True, "power_in_watt": 2500}, "economics_stage.devices.x.capacity_in_kwh"),
-            ({"kind": "battery", "capacity_in_kwh": 5.0, "power_in_watt": -100}, "economics_stage.devices.x.power_in_watt"),
-            ({"kind": "pv_array", "face": []}, "economics_stage.devices.x.face"),
+            pytest.param({}, True, id="kept"),
+            pytest.param({"used_area_in_percent": 50, "power_in_watt": 5500}, True, id="extended"),
+            pytest.param({"used_area_in_percent": 50}, False, id="exchanged"),
         ],
     )
-    def test_malformed_device_record_is_refused_with_path(self, raw: Any, expected_path: str) -> None:
+    def test_pv_array_continuation(self, changed: Dict[str, Any], is_continued: bool) -> None:
+        """Modules that are kept or extended are the same array, exchanged ones are not (`SolarFaceRecords.change`)."""
+        assert DevicePlans.FACE.continued_by(PvArrayDevice({**DevicePlans.FACE.face, **changed})) is is_continued
+        assert not DevicePlans.FACE.continued_by(HeatGeneratorDevice("air_source_heat_pump"))
+
+    @pytest.mark.parametrize(
+        "device, document",
+        [
+            (HeatGeneratorDevice("oil_heating"), {"kind": "heat_generator", "type_of_system": "oil_heating"}),
+            (BatteryDevice(capacity_in_kwh=5, power_in_watt=2500), {"kind": "battery", "capacity_in_kwh": 5.0, "power_in_watt": 2500.0}),
+            (
+                PvArrayDevice({"power_in_watt": 3000, "condition": "good", "installation_year": 2017}),
+                {"kind": "pv_array", "face": {"condition": "good", "installation_year": 2017, "power_in_watt": 3000}},
+            ),
+            (PvArrayDevice({}), {"kind": "pv_array", "face": {}}),
+        ],
+        ids=["heat generator", "battery", "array", "array nobody described"],
+    )
+    def test_a_device_is_written_and_read_back(self, device: StageDevice, document: Dict[str, Any]) -> None:
+        """What a device writes is plain JSON, and reading it gives an equal device."""
+        assert device.to_json() == document
+        assert StageDevices.from_json(json.loads(json.dumps(document)), "devices.x") == device
+        assert StageDevices.map_from_json(StageDevices.map_to_json({"b": device, "a": device}), "devices") == {"a": device, "b": device}
+
+    def test_every_kind_can_be_read(self) -> None:
+        """A kind added to the list without a class that reads it would stop the reader with a KeyError."""
+        assert set(StageDevices.BY_KIND) == set(DeviceKind)
+
+    def test_an_array_keeps_its_own_read_only_copy_of_the_record(self) -> None:
+        """Neither the dict it was made from nor its own field can change which array it is, and it can stand in a set."""
+        record = {"power_in_watt": 3000}
+        array = PvArrayDevice(record)
+        record["power_in_watt"] = 5500
+
+        assert array.face == {"power_in_watt": 3000}
+        with pytest.raises(TypeError):
+            array.face["power_in_watt"] = 5500  # type: ignore[index]  # a mapping has no item assignment, which this shows at run time
+        assert {array, PvArrayDevice({"power_in_watt": 3000})} == {array}
+
+    @pytest.mark.parametrize(
+        "raw, refusal",
+        [
+            pytest.param("not-an-object", " is not an object", id="no object"),
+            pytest.param({"kind": "unknown"}, ".kind is 'unknown'", id="unknown kind"),
+            pytest.param({"kind": "heat_generator", "type_of_system": ""}, ".type_of_system is ''", id="empty type"),
+            pytest.param({"kind": "heat_generator"}, ".type_of_system is None", id="no type"),
+            pytest.param({"kind": "battery", "power_in_watt": 2500}, ".capacity_in_kwh is None", id="no capacity"),
+            pytest.param({"kind": "battery", "capacity_in_kwh": 0, "power_in_watt": 2500}, ".capacity_in_kwh is 0, not a positive", id="capacity 0"),
+            pytest.param({"kind": "battery", "capacity_in_kwh": True, "power_in_watt": 2500}, ".capacity_in_kwh is True", id="boolean capacity"),
+            pytest.param({"kind": "battery", "capacity_in_kwh": "5", "power_in_watt": 2500}, ".capacity_in_kwh is '5'", id="capacity as text"),
+            pytest.param({"kind": "battery", "capacity_in_kwh": math.nan, "power_in_watt": 2500}, ".capacity_in_kwh is nan", id="capacity NaN"),
+            pytest.param({"kind": "battery", "capacity_in_kwh": 5.0, "power_in_watt": math.inf}, ".power_in_watt is inf", id="infinite power"),
+            pytest.param({"kind": "battery", "capacity_in_kwh": 5.0, "power_in_watt": 10**400}, ".power_in_watt is 1000", id="power of 401 digits"),
+            pytest.param({"kind": "battery", "capacity_in_kwh": 5.0, "power_in_watt": -100}, ".power_in_watt is -100, not a positive", id="negative power"),
+            pytest.param({"kind": "pv_array", "face": []}, ".face is [], not an object", id="face as a list"),
+            pytest.param({"kind": "pv_array"}, ".face is None, not an object", id="no face"),
+            pytest.param({"kind": "pv_array", "face": {"used_area_in_percent": 25}}, ".face.power_in_watt is missing", id="face without power"),
+            pytest.param({"kind": "pv_array", "face": {"power_in_watt": "3000"}}, ".face.power_in_watt is '3000'", id="face power as text"),
+            pytest.param({"kind": "pv_array", "face": {"power_in_watt": 10**400}}, ".face.power_in_watt is 1000", id="face power of 401 digits"),
+            pytest.param({"kind": "pv_array", "face": {"power_in_watt": -5}}, ".face.power_in_watt is -5, not a positive", id="negative face power"),
+            pytest.param(
+                {"kind": "pv_array", "face": {"power_in_watt": 3000, "used_area_in_percent": -20}}, ".face.used_area_in_percent is -20", id="negative share",
+            ),
+            pytest.param({"kind": "pv_array", "face": {"power_in_watt": 3000, "azimuth_in_degree": "south"}}, ".face.azimuth_in_degree is 'south'", id="azimuth as text"),
+            pytest.param({"kind": "pv_array", "face": {"power_in_watt": 3000, "condition": None}}, ".face.condition is None", id="face with a null"),
+            pytest.param({"kind": "pv_array", "face": {"power_in_watt": 3000, "condition": ["good"]}}, ".face.condition is ['good']", id="face with a list"),
+            pytest.param({"kind": "pv_array", "face": {"power_in_watt": 3000, "condition": ""}}, ".face.condition is ''", id="face with an empty word"),
+        ],
+    )
+    def test_malformed_device_record_is_refused_with_path(self, raw: Any, refusal: str) -> None:
         """A malformed device entry fails fast naming the offending field path."""
-        with pytest.raises(StageRecordError, match=expected_path):
+        with pytest.raises(StageRecordError, match=re.escape(f"economics_stage.devices.x{refusal}")):
             StageDevices.from_json(raw, "economics_stage.devices.x")
 
+    def test_a_device_made_in_code_is_checked_like_one_that_is_read(self) -> None:
+        """No writer can put a device into a record that the reader would refuse."""
+        with pytest.raises(StageRecordError, match="type_of_system"):
+            HeatGeneratorDevice("")
+        with pytest.raises(StageRecordError, match="capacity_in_kwh"):
+            BatteryDevice(capacity_in_kwh=-5.0, power_in_watt=2500.0)
+        with pytest.raises(StageRecordError, match="power_in_watt"):
+            replace(BatteryDevice(capacity_in_kwh=5.0, power_in_watt=2500.0), power_in_watt=0.0)
+        with pytest.raises(StageRecordError, match="face.power_in_watt"):
+            PvArrayDevice({"power_in_watt": math.nan})
+
+    def test_the_numbers_of_a_record(self) -> None:
+        """A whole number becomes a float; zero is finite and not positive."""
+        assert StageRecordFields.positive_number(5, "x") == 5.0
+        assert StageRecordFields.finite_number(0, "x") == 0.0
+        with pytest.raises(StageRecordError, match="x is 0, not a positive number"):
+            StageRecordFields.positive_number(0, "x")
+        with pytest.raises(StageRecordError, match="x is nan, not a finite number"):
+            StageRecordFields.finite_number(math.nan, "x")
+
     def test_stage_record_without_devices_is_refused(self, tmp_path: Path) -> None:
-        """A schema-version-3 record missing `devices` is refused naming `economics_stage.devices`."""
+        """A record missing `devices` is refused naming `economics_stage.devices`, and so is a mapping report missing them."""
         StageReports.write(tmp_path)
         report = json.loads((tmp_path / "mapping_report.json").read_text(encoding="utf-8"))
+        without_devices = {key: value for key, value in report.items() if key != MappingReport.DEVICES_FIELD}
         del report[EconomicsStageRecord.KEY][EconomicsStageRecord.DEVICES_KEY]
 
         with pytest.raises(StageRecordError, match="economics_stage.devices"):
             EconomicsStageRecord.from_report(report)
+        with pytest.raises(KeyError, match="devices"):
+            EconomicsStageRecords.completed(without_devices)
 
 
 class TestSameClassExchangesAndReadditions:
     """Stage-against-stage detection of same-class device exchanges and removed-then-re-added devices."""
 
-    @staticmethod
-    def _record(devices: Dict[str, StageDevice]) -> EconomicsStageRecord:
-        return EconomicsStageRecord(
-            measures=(), subjects={}, unpriced_subjects=(), costless_subjects=(), subject_notes={},
-            replaces_subjects={}, energy_effect_not_simulated=(), catalogue=StageCatalogue((), (), {}), devices=devices,
-        )
-
     def test_same_class_different_device_is_exchanged(self) -> None:
-        """Air-source HP in stage 1 and ground-source HP in stage 2 (same name and class) get distinct subjects."""
-        hp = "heating-HeatPump"
-        s0 = Stage(state_inputs([(BoilerPlans.PLACE, ComponentType.GAS_HEATER, 15.0, 6000.0)], 1000.0), 0, "baseline")
-        s1 = Stage(state_inputs([(hp, ComponentType.HEAT_PUMP, 11.4, 16000.0)], 1000.0), 0, "stage 1")
-        s2 = Stage(state_inputs([(hp, ComponentType.HEAT_PUMP, 11.4, 16000.0)], 1000.0), 5, "stage 2")
-        records = [
-            self._record({BoilerPlans.PLACE: HeatGeneratorDevice("conventional_gas_heating")}),
-            self._record({hp: HeatGeneratorDevice("air_source_heat_pump")}),
-            self._record({hp: HeatGeneratorDevice("ground_source_heat_pump")}),
+        """An air-source heat pump, then a ground-source one of the same size, which then stays: the second one has a subject of its own."""
+        air, ground = HeatGeneratorDevice("air_source_heat_pump"), HeatGeneratorDevice("ground_source_heat_pump")
+        exchanged = {DevicePlans.HEAT_PUMP: "heating-HeatPump#exchange_stage2"}
+
+        assert DevicePlans.names(DevicePlans.HEAT_PUMP, ComponentType.HEAT_PUMP, [None, 11.4, 11.4, 11.4], [None, air, ground, ground]) == [
+            {}, {}, exchanged, exchanged,
         ]
 
-        assert ExchangedSubjects.names_by_stage([s0, s1, s2], records) == ({}, {}, {hp: f"{hp}#exchange_stage2"})
+    def test_a_battery_that_grows_keeps_its_subject(self) -> None:
+        """5 kWh, then 10 kWh with twice the power: the staged evaluation splits off what is added (`IncrementSubjects`)."""
+        small, large = BatteryDevice(capacity_in_kwh=5.0, power_in_watt=2500.0), BatteryDevice(capacity_in_kwh=10.0, power_in_watt=5000.0)
 
-    def test_removed_and_readded_device_gets_new_subject(self) -> None:
-        """A subject present in stage 0, absent in stage 1, and back in stage 2 is renamed and paid again (Option A)."""
-        pv = "pv-azimuth_180_tilt_30-PVSystem"
-        face = PvArrayDevice({"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25, "power_in_watt": 3000})
-        s0 = Stage(state_inputs([(pv, ComponentType.PV, 3.0, 3600.0)], 1000.0), 0, "baseline")
-        s1 = Stage(state_inputs([], 1000.0), 2, "stage 1")
-        s2 = Stage(state_inputs([(pv, ComponentType.PV, 3.0, 3600.0)], 1000.0), 4, "stage 2")
-        s3 = Stage(state_inputs([(pv, ComponentType.PV, 3.0, 3600.0)], 1000.0), 6, "stage 3")
-        records = [self._record({pv: face}), self._record({}), self._record({pv: face}), self._record({pv: face})]
+        assert DevicePlans.names(DevicePlans.BATTERY, ComponentType.BATTERY, [None, 5.0, 10.0], [None, small, large]) == [{}, {}, {}]
+        assert DevicePlans.names(DevicePlans.BATTERY, ComponentType.BATTERY, [None, 10.0, 5.0], [None, large, small]) == [
+            {}, {}, {DevicePlans.BATTERY: "battery-battery-Battery#exchange_stage2"},
+        ]
 
-        assert ExchangedSubjects.names_by_stage([s0, s1, s2, s3], records) == (
-            {}, {}, {pv: f"{pv}#exchange_stage2"}, {pv: f"{pv}#exchange_stage2"},
-        )
+    @pytest.mark.parametrize("size_while_away", [None, 0.0], ids=["not in the stage", "declared with 0 kWp"])
+    def test_removed_and_readded_device_gets_new_subject(self, size_while_away: Optional[float]) -> None:
+        """An array present in stage 0, not installed in stage 1 and back in stage 2 is renamed there, and keeps that name."""
+        renamed = {DevicePlans.ARRAY: "pv-azimuth_180_tilt_30-PVSystem#exchange_stage2"}
+        face = DevicePlans.FACE
 
-    def test_kept_existing_asset_is_not_bound_to_readded_subject(self) -> None:
-        """A building asset with no `replaced_by_asset_classes` is not renamed onto a re-added subject, so stage 2 pays for it."""
-        pv = "pv-azimuth_180_tilt_30-PVSystem"
-        building_asset = replace(inventory_register().assets[0], asset_class=ComponentType.PV, subject=pv, replaced_by_asset_classes=[])
-        s0 = Stage(state_inputs([(pv, ComponentType.PV, 3.0, 3600.0)], 1000.0, ExistingAssetRegister([building_asset])), 0, "baseline")
-        s1 = Stage(state_inputs([], 1000.0, ExistingAssetRegister([building_asset])), 2, "stage 1")
-        s2 = Stage(state_inputs([(pv, ComponentType.PV, 3.0, 3600.0)], 1000.0, ExistingAssetRegister([building_asset])), 4, "stage 2")
+        assert DevicePlans.names(DevicePlans.ARRAY, ComponentType.PV, [3.0, size_while_away, 3.0, 3.0], [face, None, face, face]) == [{}, {}, renamed, renamed]
 
-        names = ExchangedSubjects.names_by_stage([s0, s1, s2])
-        renamed = ExchangedSubjects.in_stages([s0, s1, s2], names)
+    @pytest.mark.parametrize("replaced_by", [[], [ComponentType.PV]], ids=["kept beside the plan", "replaced by the plan"])
+    def test_the_buildings_entry_does_not_answer_an_array_that_comes_back(self, replaced_by: List[ComponentType]) -> None:
+        """The building's old array went in stage 1, so its entry keeps its own name in stage 2 and the array of stage 2 is bought."""
+        pv = DevicePlans.ARRAY
+        entry = replace(inventory_register().assets[0], asset_class=ComponentType.PV, subject=pv, replaced_by_asset_classes=replaced_by)
+        register, part = ExistingAssetRegister([entry]), (pv, ComponentType.PV, 3.0, 3600.0)
+        stages = [Stage(state_inputs(parts, 1000.0, register), 2 * index, f"stage {index}") for index, parts in enumerate([[part], [], [part], [part]])]
+        records = [DevicePlans.record({pv: DevicePlans.FACE} if stage.inputs.cost_facts else {}) for stage in stages]
+        names = ExchangedSubjects.names_by_stage(stages, records)
 
-        assert names == ({}, {}, {pv: f"{pv}#exchange_stage2"})
-        assert renamed[2].inputs.existing_assets is not None
-        assert renamed[2].inputs.existing_assets.assets[0].subject == pv
+        registers = [stage.inputs.existing_assets for stage in ExchangedSubjects.in_stages(stages, names)]
 
-    def test_records_length_mismatch_raises(self) -> None:
-        """Passing fewer records than stages fails fast instead of silently truncating."""
-        stages = [BoilerPlans.stage(BoilerPlans.OLD_GAS), BoilerPlans.stage(BoilerPlans.NEW_GAS)]
-        with pytest.raises(ValueError, match="records has 1 entries, expected 2"):
-            ExchangedSubjects.names_by_stage(stages, [self._record({})])
+        assert names == ({}, {}, {pv: f"{pv}#exchange_stage2"}, {pv: f"{pv}#exchange_stage2"})
+        assert registers[2] == register
+        if not replaced_by:
+            assert registers[3] == register
+
+    @pytest.mark.parametrize(
+        "subject, asset_class, devices, stage",
+        [
+            pytest.param(DevicePlans.HEAT_PUMP, ComponentType.HEAT_PUMP, [HeatGeneratorDevice("air_source_heat_pump"), None], 1, id="only the first heat pump"),
+            pytest.param(DevicePlans.HEAT_PUMP, ComponentType.HEAT_PUMP, [None, HeatGeneratorDevice("air_source_heat_pump")], 1, id="only the second heat pump"),
+            pytest.param(DevicePlans.BATTERY, ComponentType.BATTERY, [None, None], 0, id="no battery is described"),
+            pytest.param(DevicePlans.ARRAY, ComponentType.PV, [DevicePlans.FACE, None], 1, id="an array is not described"),
+            pytest.param(DevicePlans.ARRAY, ComponentType.PV, [HeatGeneratorDevice("oil_heating")] * 2, 0, id="an array is described as a boiler"),
+        ],
+    )
+    def test_a_stage_that_does_not_say_which_device_it_has_is_refused(
+        self, subject: str, asset_class: ComponentType, devices: List[Optional[StageDevice]], stage: int
+    ) -> None:
+        """Taken for the same device it would cost nothing, taken for another one it would be paid twice; so the plan is refused."""
+        with pytest.raises(StagedEvaluationError, match=re.escape(f"stage #{stage} ('stage {stage}') has the part {subject!r}")):
+            DevicePlans.names(subject, asset_class, [5.0, 5.0], devices)
+
+    def test_a_part_no_record_describes_keeps_its_subject(self) -> None:
+        """A hot-water cylinder has no device record in any stage and is the same one while its asset class is."""
+        assert DevicePlans.names("dhw-DHWStorage", ComponentType.THERMAL_ENERGY_STORAGE, [200.0, 200.0], [None, None]) == [{}, {}]

@@ -36,10 +36,10 @@ from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, Unres
 from hisim.economics.exports import write_cash_flow_timeline, write_component_costs, write_lifecycle_costs_json, write_provenance_ledger
 from hisim.economics.input_audit import InputAuditReport, read_input_audit, write_input_audit
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import Perspective, load_default_bundle, select_applicable
+from hisim.economics.perspectives import Perspective, headline_perspective_id, load_default_bundle, select_applicable
 from hisim.economics.results import EvaluationMatrix
 from hisim.economics.scenarios import ScenarioCube, ScenarioSet, evaluate_cube, export_cube_csv, export_cube_json
-from hisim.economics.serialization import read_inputs, read_results, read_stored_parameters
+from hisim.economics.serialization import read_inputs, read_results, read_stored_parameters, write_inputs
 from hisim.economics.staged_cli import StagedCli
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.validation import validate_all
@@ -235,8 +235,9 @@ def _cmd_evaluate(args: argparse.Namespace) -> int:
     """Run `evaluate`: re-price a stored result directory, or evaluate a scenario cube over it.
 
     Without `--scenarios`, evaluates the applicable perspectives and overwrites the directory's `lifecycle_costs.json`,
-    `component_costs.*`, `cash_flow_timeline.csv`, `cost_provenance.json` and `cost_audit.csv`/`.json`, so a later
-    `report` needs no cost database; with `--audit-heatmap` also the ledger heatmap PNG. Prints the number of
+    `component_costs.*`, `cash_flow_timeline.csv`, `cost_provenance.json`, `cost_audit.csv`/`.json` and the country
+    and resolved price basis year in `economic_inputs.json`, so a later `report` needs no cost database and `staged`
+    sees consistent stage metadata; with `--audit-heatmap` also the ledger heatmap PNG. Prints the number of
     perspectives. With `--scenarios`, writes only `scenario_cube.csv`/`.json` and prints the number of cells. The
     audit-layer probe runs before any file is written.
 
@@ -256,6 +257,14 @@ def _cmd_evaluate(args: argparse.Namespace) -> int:
     write_provenance_ledger(matrix, args.results_dir)
     first = next(iter(matrix.results.values()), None)
     if first is not None:
+        # Refresh the extract's country and resolved price basis year so `economic_inputs.json`
+        # stays consistent with the newly written `lifecycle_costs.json` (e.g. for `staged`).
+        write_inputs(
+            context.inputs,
+            args.results_dir,
+            country=first.parameters.country,
+            price_basis_year=first.parameters.price_basis_year,
+        )
         # The audit belongs to the stored evaluation, so a later `report` can render section 1
         # without reopening the cost database. The probe above ensured this import succeeds.
         from hisim.economics.audit import build_input_audit, write_cost_audit
@@ -415,7 +424,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         if not shared:
             log.console("No shared perspective between the two result directories.", error=True)
             return 2
-        chosen = next((pid for pid in ("brownfield_net", "greenfield_net") if pid in shared), shared[0])
+        chosen = headline_perspective_id(shared)
         reference_result = reference_matrix.results[chosen]
         comparison = compare(
             reference_result, matrix.results[chosen], reference_id=args.compare, variant_id=args.results_dir

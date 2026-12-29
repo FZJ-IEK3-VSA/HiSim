@@ -15,7 +15,7 @@ the controller's other parts are imported from ``controller``.
 """
 
 from hisim.components.generic_electrolyzer_h2.controller import ElectrolyzerController, ElectrolyzerControllerConfig, ElectrolyzerControllerState
-from hisim.components.generic_electrolyzer_h2.electrolyzer import Electrolyzer, ElectrolyzerConfig, read_electrolyzer_variant
+from hisim.components.generic_electrolyzer_h2.electrolyzer import Electrolyzer, ElectrolyzerConfig, check_electrolyzer_load_band, read_electrolyzer_variant
 
 __all__ = [
     "Electrolyzer",
@@ -23,5 +23,6 @@ __all__ = [
     "ElectrolyzerController",
     "ElectrolyzerControllerConfig",
     "ElectrolyzerControllerState",
+    "check_electrolyzer_load_band",
     "read_electrolyzer_variant",
 ]

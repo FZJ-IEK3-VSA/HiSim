@@ -1,13 +1,11 @@
 """The preparation phase: runs the steps of a calculation's configurations and files their results in the store."""
 
-import functools
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from hisim import log
-from hisim.caching.keys import CacheKey
 from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.plan import PlannedStep, PreparationPlan
-from hisim.preparation.step import CountedResult, FailedRequest, PreparationStep, PreparedKind, UnsizedConfigView
+from hisim.preparation.step import FailedRequest, PreparationStep, PreparedKind, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore
 
 
@@ -42,9 +40,9 @@ class PreparationPhase:
 
     Per kind, in the plan's order (:class:`hisim.preparation.plan.PreparationPlan`), the phase collects the requests of
     every configuration not yet prepared, numbers them where the kind's step numbers its requests (the seeds of the LPG
-    households), computes their keys, drops duplicates and what the store already holds, and resolves the rest in one
-    call: through the shared disk cache (:class:`hisim.preparation.disk_cache.PreparedDiskCache`) when the step declares
-    disk caching, or directly via its producer for in-memory-only kinds. Configurations prepared by an earlier run of
+    households), computes their keys, drops duplicates and what the store already holds, and has the rest answered in one
+    call per step (:meth:`hisim.preparation.disk_cache.PreparedDiskCache.resolve`): read from the disk cache where the step
+    keeps its results there, or computed by the step's producer. Configurations prepared by an earlier run of
     the phase with the same store are left as they are, so a simulator can prepare what a Python setup did not. Where
     requests are numbered, such a configuration is refused if its position among all configurations now gives it other
     numbers.
@@ -76,7 +74,7 @@ class PreparationPhase:
         simulation_parameters: Any,
         store: PreparedSeriesStore,
     ) -> None:
-        """Prepare one kind: the requests, numbered where a step numbers them, the misses in one call per producer, the keys.
+        """Prepare one kind: the requests, numbered where a step numbers them, the misses in one call per step, the keys.
 
         A kind whose steps number their requests (``PreparationStep.number_requests``) collects the requests of every
         step of the kind, also when all were prepared earlier, because a request's number depends on its position among
@@ -112,19 +110,17 @@ class PreparationPhase:
                 refused.append((planned.configuration_name, f"{type(error).__name__}: {error}"))
                 first_refusal = first_refusal or error
         keys_of: List[Tuple[PlannedStep, Tuple[str, ...]]] = []
-        # Per producer, by identity (a producer may be any callable, hashable or not): the step and its missing requests.
-        steps_by_producer: Dict[int, PreparationStep] = {}
-        cache_keys_by_digest: Dict[str, CacheKey] = {}
-        missing: Dict[int, Dict[str, Tuple[str, Any]]] = {}
+        # Per step, by identity (its functions may be any callables, hashable or not): the step, and per missing key the
+        # first configuration that asked for it and the request.
+        missing: Dict[int, Tuple[PreparationStep, Dict[str, Tuple[str, Any]]]] = {}
         changed: List[Tuple[str, str]] = []
         for planned, requests in cls.numbered(requested):
             try:
-                request_cache_keys = tuple(planned.step.cache_key_of(request) for request in requests)
+                keys = tuple(planned.step.key_of(request) for request in requests)
             except Exception as error:  # pylint: disable=broad-except  # every refusal is listed, then raised together
                 refused.append((planned.configuration_name, f"{type(error).__name__}: {error}"))
                 first_refusal = first_refusal or error
                 continue
-            keys = tuple(cache_key.digest for cache_key in request_cache_keys)
             if store.is_prepared(planned.configuration_name, kind):
                 if tuple(prepared.key for prepared in store.prepared_results_for(planned.configuration_name, kind)) != keys:
                     changed.append(
@@ -136,26 +132,17 @@ class PreparationPhase:
                     )
                 continue
             keys_of.append((planned, keys))
-            for cache_key, request in zip(request_cache_keys, requests, strict=True):
-                key = cache_key.digest
+            for key, request in zip(keys, requests, strict=True):
                 if not store.holds(key):
-                    producer_id = id(planned.step.produce_missing)
-                    steps_by_producer[producer_id] = planned.step
-                    cache_keys_by_digest[key] = cache_key
-                    missing.setdefault(producer_id, {}).setdefault(key, (planned.configuration_name, request))
+                    _step, requests_by_key = missing.setdefault(id(planned.step), (planned.step, {}))
+                    requests_by_key.setdefault(key, (planned.configuration_name, request))
         if refused:
             raise PreparationError(kind, refused) from first_refusal
         if changed:
             raise PreparationError(kind, changed)
         failures: List[Tuple[str, FailedRequest]] = []
-        for producer_id, requests_by_key in missing.items():
-            step = steps_by_producer[producer_id]
-            if step.uses_disk_cache:
-                ordered_keys = [cache_keys_by_digest[digest] for digest in requests_by_key]
-                runner: Callable[..., Iterable[Any]] = functools.partial(PreparedDiskCache.resolve, step, keys=ordered_keys)
-            else:
-                runner = step.produce_missing
-            failures.extend(cls.produce(kind, runner, requests_by_key, simulation_parameters, store))
+        for step, requests_by_key in missing.values():
+            failures.extend(cls.produce(step, requests_by_key, simulation_parameters, store))
         if failures:
             first_error = next((failed.error for _, failed in failures if failed.error is not None), None)
             raise PreparationError(kind, [(name, failed.message) for name, failed in failures]) from first_error
@@ -197,21 +184,21 @@ class PreparationPhase:
 
     @staticmethod
     def produce(
-        kind: PreparedKind,
-        produce_missing: Callable[..., Iterable[Any]],
+        step: PreparationStep,
         requests_by_key: Dict[str, Tuple[str, Any]],
         simulation_parameters: Any,
         store: PreparedSeriesStore,
     ) -> List[Tuple[str, FailedRequest]]:
-        """Hand the misses of one producer over in one call, file what it answers and return what failed.
+        """Have the misses of one step answered, file the results and return what failed.
 
         A producer answers a request it cannot compute with a ``FailedRequest`` and goes on with the others, so only
-        that request's configuration is named. A producer that raises fails every request it was handed: each is listed
-        with its configuration and the exception, and the error is raised from that exception.
+        that request's configuration is named. An exception fails every request that was handed over: each is listed with
+        its configuration and the exception, and the error is raised from that exception. That holds for a producer that
+        raises or gives another number of answers than it got requests, and for a cache entry that cannot be read or
+        written.
 
         Args:
-            kind: the kind, for the error.
-            produce_missing: the producer.
+            step: the step.
             requests_by_key: per missing key, the first configuration that asked for it and the request.
             simulation_parameters: the run's ``SimulationParameters``.
             store: the calculation's store, which receives the results.
@@ -220,23 +207,19 @@ class PreparationPhase:
             One ``(configuration name, failed request)`` per request the producer answered with a ``FailedRequest``.
 
         Raises:
-            PreparationError: if the producer raised, chained to its exception.
-            ValueError: if the producer answered a different number of requests than it was handed.
+            PreparationError: if the requests could not be answered, chained to the exception.
         """
-        keys = list(requests_by_key)
-        log.information(f"Preparation phase: {kind.name}, {len(keys)} result(s) to produce.")
+        log.information(f"Preparation phase: {step.kind.name}, {len(requests_by_key)} result(s) to prepare.")
         try:
-            answers = list(produce_missing([requests_by_key[key][1] for key in keys], simulation_parameters))
+            answers = PreparedDiskCache.resolve(step, [request for _name, request in requests_by_key.values()], simulation_parameters)
         except Exception as error:
             raise PreparationError(
-                kind, [(requests_by_key[key][0], f"{type(error).__name__}: {error}") for key in keys]
+                step.kind, [(name, f"{type(error).__name__}: {error}") for name, _request in requests_by_key.values()]
             ) from error
-        if len(answers) != len(keys):
-            raise ValueError(f"The producer of {kind.name} answered {len(answers)} of {len(keys)} requests.")
         failures: List[Tuple[str, FailedRequest]] = []
-        for key, answer in zip(keys, answers, strict=True):
+        for (key, (name, _request)), answer in zip(requests_by_key.items(), answers, strict=True):
             if isinstance(answer, FailedRequest):
-                failures.append((requests_by_key[key][0], answer))
+                failures.append((name, answer))
             else:
-                store.file(key, answer.result if isinstance(answer, CountedResult) else answer)
+                store.file(key, answer)
         return failures

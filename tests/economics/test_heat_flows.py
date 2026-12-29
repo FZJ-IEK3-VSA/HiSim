@@ -2,8 +2,8 @@
 
 The levelized cost of heat divides by the heat the house received: the space heat entering the rooms' heating
 inputs plus the hot water drawn at the taps. These synthetic records make each case hand-checkable: one building,
-the taps, several buildings, heat moving between two heat subjects, and an emitter outside ``PARALLEL`` that is a
-heat subject through its loop tag alone.
+the taps, several buildings, heat moving between two heat subjects, and an emitter whose declared ports book no heat
+and that is a heat subject through its loop tag alone.
 """
 
 from typing import Optional
@@ -137,7 +137,7 @@ class TestDeliveredHeat:
         assert heat_flows.heat_subjects(record) == frozenset({"EmitterA", "EmitterB"})
         assert heat_flows.delivered_room_heat_in_kwh(record) == pytest.approx(2000.0, rel=1e-12)
 
-    def test_an_emitter_outside_parallel_is_a_heat_subject_through_its_loop_tag(self) -> None:
+    def test_an_emitter_with_no_booked_heat_port_is_a_heat_subject_through_its_loop_tag(self) -> None:
         """Catches a subject rule that reads only booked ports and misses a tagging emitter with no heat port."""
         record = PortEnergies(
             ports=(building_port("Building", 1500.0),),

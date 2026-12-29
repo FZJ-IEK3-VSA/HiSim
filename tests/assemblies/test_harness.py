@@ -475,7 +475,7 @@ def test_the_test_building_reading_no_heat_beside_the_electric_heater_fails_both
     """The wiring before hisim-fob3 fails loudly: the building beside the heater, reading only weather and residents.
 
     The real ``Building`` partner with its ``heating`` port taken out is the partner every heating assembly stood
-    beside before: the heater followed the building's demand all day and the room air fell to about 9 °C.
+    beside before: the heater heated all day and the room air fell to about 9 °C.
     """
     resolver = AssemblyResolver([Real.LIBRARY])
     real = TestPartnerRegistry.from_directories(resolver.directories)
@@ -820,7 +820,7 @@ def test_the_solar_collectors_weather_need_still_binds_the_registry_partner() ->
 
 
 def test_solar_thermal_orientation_parameters_expand_without_swapping_and_omit_defaults() -> None:
-    """Catches swapped azimuth/tilt wiring on heating/solar_thermal, which the winter test day never exercises."""
+    """Catches swapped azimuth/tilt wiring on heating/solar_thermal, which the contract never does, as its sweep changes only the area."""
     library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
     resolver = AssemblyResolver([library])
     registry = TestPartnerRegistry.from_directories(resolver.directories)

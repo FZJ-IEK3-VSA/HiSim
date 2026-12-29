@@ -1,7 +1,7 @@
 """Discounting and aggregation: from the finished timeline to the KPIs.
 
 It filters, discounts and pivots the allocated timeline and never creates cash flows: per-subject breakdowns, the
-heat-cost NPV and levelized cost of heat (`calculators/heat_cost.py`), annualized carrier and port energy context, and
+levelized cost of heat from its heat costs (`calculators/heat_cost.py`), annualized carrier and port energy context, and
 the delivered-heat provenance record. `LifecycleCostResult` exposes the KPIs as cached properties backed by the pure
 functions here and the discounting arithmetic on `CashFlowTimeline`.
 """
@@ -10,12 +10,11 @@ from __future__ import annotations
 
 from typing import ClassVar, Dict, List, Mapping, Optional
 
-from hisim.contracts.port_energies import MeterEnergy, PortEnergies, PortEnergy
+from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy, PortEnergies
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.categories import EngineCategoryRules, nominal_support_from_entries
-from hisim.economics.calculators.heat_cost import HeatCostAttribution, HeatCostBasis, HeatCostNpvResult
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.result_records import AnnualEnergyQuantities, ComponentCostBreakdown, LifecycleCo2Result, SubjectMetadata
 from hisim.economics.timeline import CashFlowTimeline, CostCategory, SubjectKind
@@ -24,8 +23,8 @@ from hisim.economics.timeline import CashFlowTimeline, CostCategory, SubjectKind
 class DeliveredHeatRecords:
     """The ledger record of the heat the levelized cost of heat divides by.
 
-    The figure is `NPV x annuity / annual heat`; its inputs are the cash-flow entries of the NPV, the discounting
-    parameters and this one record. The heat is what `EvaluationInputs.annual_heat_demand` picks: a demand the setup
+    The figure is `heat-cost NPV x annuity / annual heat`; its inputs are the cash-flow entries that are heat costs, the
+    discounting parameters and this one record. The heat is what `EvaluationInputs.annual_heat_demand` picks: a demand the setup
     declared in the economic context, recorded with the origin its builder states (else as the setup's statement), or
     the useful heat the simulation delivered (rooms plus hot water at the taps), annualized, a SIMULATION_OUTPUT.
 
@@ -121,60 +120,40 @@ def annual_energy_quantities(
 
 def annual_port_energies(
     port_energies: Optional[PortEnergies], simulated_period_fraction: float
-) -> Optional[PortEnergies]:
-    """Return the port record with every port and meter energy scaled to kWh per year, or None.
+) -> Optional[AnnualPortEnergies]:
+    """Return the run's port record scaled to one year, or None when the run has none.
 
-    The household electricity balance compares device ports and meter exchanges against the billed carrier
-    quantities, so both use the identical annualization divisor (`guard_zero` of `calculators/annualization.py`).
-    Per-step series stay out of the annualized record.
+    The household electricity balance compares the ports and meters with the billed carrier quantities, so both are
+    annualized by the same divisor (:func:`annual_energy_quantities`). For example, 400 kWh over a simulated half year
+    are 800 kWh per year.
 
     Args:
         port_energies: Declared ports, fluid-loop tags and meter exchanges over the simulated period, or None.
         simulated_period_fraction: Simulated share of a year, dimensionless.
 
     Returns:
-        A `PortEnergies` record in kWh per year, or None when `port_energies` is None.
+        The record in kWh per year, or None when `port_energies` is None.
     """
     if port_energies is None:
         return None
-    return PortEnergies(
+    return AnnualPortEnergies(
         ports=tuple(
-            PortEnergy(
+            AnnualPortEnergy(
                 subject=port.subject,
                 port=port.port,
                 role=port.role,
                 carrier=port.carrier,
-                environment=port.environment,
-                peer=port.peer,
-                peer_kind=port.peer_kind,
-                energy_of_simulated_period_in_kwh=annualize(
-                    port.energy_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
-                ),
-                energy_per_step_in_kwh=None,
-                heat_energy_of_simulated_period_in_kwh=(
-                    None
-                    if port.heat_energy_of_simulated_period_in_kwh is None
-                    else annualize(
-                        port.heat_energy_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
-                    )
-                ),
+                energy_in_kwh_per_year=annualize(port.energy_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True),
             )
             for port in port_energies.ports
         ),
         loop_tags=port_energies.loop_tags,
         meters=tuple(
-            MeterEnergy(
+            AnnualMeterEnergy(
                 meter=meter.meter,
                 carrier=meter.carrier,
-                import_output=meter.import_output,
-                export_output=meter.export_output,
-                import_of_simulated_period_in_kwh=annualize(
-                    meter.import_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
-                ),
-                export_of_simulated_period_in_kwh=annualize(
-                    meter.export_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True
-                ),
-                agrees=meter.agrees,
+                import_in_kwh_per_year=annualize(meter.import_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True),
+                export_in_kwh_per_year=annualize(meter.export_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True),
             )
             for meter in port_energies.meters
         ),
@@ -198,7 +177,8 @@ def build_breakdowns(
 
     Args:
         scoped: The timeline filtered to the perspective's payer scope.
-        subject_metadata: Per-subject asset class and KPI tag metadata; carriers and synthetic subjects are absent.
+        subject_metadata: Per-subject asset class and KPI tag metadata; carriers and synthetic subjects are absent. The
+            breakdown of a subject without an entry has neither.
         co2_result: Finished CO2 accounting, for each subject's lifecycle mass in kg.
         interest: Nominal discount rate as a fraction.
         annuity: The VDI 2067-1 annuity factor for this horizon and rate, in 1/a.
@@ -243,43 +223,3 @@ def build_breakdowns(
             lifecycle_co2_in_kg=co2_result.embodied_by_subject_in_kg.get(subject, 0.0) + operational_co2,
         )
     return breakdowns
-
-
-def derive_heat_cost(
-    scoped: CashFlowTimeline,
-    heat: HeatCostBasis,
-    interest: float,
-) -> Optional[HeatCostNpvResult]:
-    """Return the discounted heat-cost NPV and counted subjects for a scoped timeline, or None when attribution is unknown.
-
-    Args:
-        scoped: The perspective's scoped timeline.
-        heat: Port-derived heat-cost attribution basis.
-        interest: Nominal discount rate as a fraction.
-
-    Returns:
-        A `HeatCostNpvResult` when `heat.is_known`, else None.
-    """
-    if not heat.is_known:
-        return None
-    return HeatCostAttribution.heat_cost_npv(scoped, heat, interest)
-
-
-def levelized_cost_of_heat(
-    heat_cost_npv_in_euro: Optional[UncertainValue],
-    annual_heat_demand_in_kwh: Optional[float],
-    annuity: float,
-) -> Optional[UncertainValue]:
-    """Return the levelized cost of heat in EUR/kWh, or None when heat cost or annual heat demand is absent.
-
-    Args:
-        heat_cost_npv_in_euro: Discounted net present value of heat costs in EUR, or None.
-        annual_heat_demand_in_kwh: Annual useful heat delivered in kWh/a, or None/zero.
-        annuity: The VDI 2067-1 annuity factor in 1/a.
-
-    Returns:
-        `heat_cost_npv_in_euro * (annuity / annual_heat_demand_in_kwh)` in EUR/kWh, or None.
-    """
-    if heat_cost_npv_in_euro is None or not annual_heat_demand_in_kwh:
-        return None
-    return heat_cost_npv_in_euro.scale(annuity / annual_heat_demand_in_kwh)

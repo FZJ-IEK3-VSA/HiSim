@@ -15,6 +15,7 @@ from hisim.economics.reporting.charts import _payback_svg
 from hisim.economics.reporting.sections_charts import _levy_world_verdicts, _savings_curve
 from hisim.economics.results import VariantComparison
 from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidyDecision
+from hisim.economics.subsidies.assessment import SubsidyCodecs
 
 pytestmark = pytest.mark.base
 
@@ -316,7 +317,7 @@ class TestPerSlotReportingAndSerialization:
             "best_estimate": False,
             "high": True,
         }
-        restored = SubsidyDecision.from_json(raw)
+        restored = SubsidyCodecs.DECISION.from_json(raw)
         assert restored.applied[0].caps_binding_per_slot == caps
         assert restored.to_json()["applied"][0]["caps_binding_per_slot"] == {
             "low": False,
@@ -328,9 +329,9 @@ class TestPerSlotReportingAndSerialization:
             "caps_binding_per_slot": {"low": False, "high": True},
         }
         with pytest.raises(ValueError, match="best_estimate"):
-            SubsidyDecision.from_json({"measure_subject": "HeatPump", "applied": [truncated]})
-        legacy = {**raw["applied"][0], "caps_binding_per_slot": {}}
-        assert SubsidyDecision.from_json({"measure_subject": "HeatPump", "applied": [legacy]}).applied[0].caps_binding_per_slot is None
+            SubsidyCodecs.DECISION.from_json({**raw, "applied": [truncated]})
+        without_basis = {**raw["applied"][0], "caps_binding_per_slot": {}}
+        assert SubsidyCodecs.DECISION.from_json({**raw, "applied": [without_basis]}).applied[0].caps_binding_per_slot is None
 
     def test_default_curves_are_missing_rather_than_a_flat_curve(self):
         """An uncomputed comparison draws no chart and refuses to read a savings curve."""

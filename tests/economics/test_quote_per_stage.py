@@ -89,7 +89,7 @@ def test_a_subject_an_earlier_stage_paid_for_is_told_from_one_that_never_cost_an
         measures=(measure, "battery_system"),
         subjects={manager: "battery_system", measure: measure, "ventilation_concept": "ventilation_concept", "part": "battery_system"},
         unpriced_subjects=(), costless_subjects=(manager, measure, "ventilation_concept", "part"), subject_notes={}, replaces_subjects={},
-        energy_effect_not_simulated=(), catalogue=StageCatalogue(measure_ids=(), costless_measure_ids=(), main_subjects={}),
+        energy_effect_not_simulated=(), catalogue=StageCatalogue(measure_ids=(), costless_measure_ids=(), main_subjects={}), devices={},
     )
     earlier = {manager: measure, "ventilation_concept": "ventilation_concept", "Building": None}
 

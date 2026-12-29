@@ -2,20 +2,19 @@
 
 Facts come from a component's own `get_cost_facts()` where it has one, and otherwise from the
 class-name table here, so `hisim.economics` imports no component module. `bridge.py` is the only
-caller; an entry becomes dead once its component implements the hook. Metered energy flows are
-read from each meter's declared `metered_exchanges()` directly in `bridge.py`, not through a
-meter table here.
+caller; an entry becomes dead once its component implements the hook. The table describes meters
+only as hardware; what they measured is billed from their `metered_exchanges()` in `bridge.py`.
 """
 
 from __future__ import annotations
 
 import numbers
 from dataclasses import dataclass
-from typing import Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, ClassVar, Dict, Optional, Sequence
 
 from hisim import loadtypes as lt, log
 from hisim.contracts.cost_errors import CostDataError
-from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.economics_input import ComponentEconomicsRecord
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.loadtypes import ComponentType, Units
@@ -203,6 +202,8 @@ class FactsExtractors:
             size_unit=Units.SQUARE_METER,
             kpi_tag=KpiTagEnumClass.SOLAR_THERMAL,
         ),
+        # The class states its own facts; this entry prices the electricity meter a RenoVisor house already has, of which
+        # there is no component.
         "ElectricityMeter": lambda config: ComponentCostFacts(
             asset_class=ComponentType.ELECTRICITY_METER,
             size=1.0,
@@ -311,7 +312,7 @@ def extract_cost_facts(component: Any) -> FactsExtraction:  # pylint: disable=to
         if relevance == CostRelevance.FREE_OF_COST:
             return FactsExtraction()
     else:
-        relevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
+        relevance = CostRelevance.declared_by(type(component))
         getter = getattr(component, "get_cost_facts", None)
         if getter is not None:
             facts: Optional[ComponentCostFacts]
@@ -392,39 +393,6 @@ def get_cost_facts(component: Any) -> Optional[ComponentCostFacts]:
     return extract_cost_facts(component).facts
 
 
-def get_energy_flow_facts(
-    component: Any, all_outputs: Any, postprocessing_results: Any
-) -> Optional[EnergyFlowFacts]:
-    """Return the component's own energy flow declaration, or None if it has none.
-
-    `bridge.py` asks this first and bills from the component's declared `metered_exchanges()` otherwise.
-    `EnergyFlowFacts` carries carrier and kWh but no capacity peaks, so peaks still come from the electricity
-    exchange's import output when one is declared.
-
-    Args:
-        component: The component to ask, or its frozen record, which holds the answer already; one without the hook, or
-            with the base implementation, yields None.
-        all_outputs: The run's output declarations, passed through to the hook.
-        postprocessing_results: The results frame, passed through to the hook.
-
-    Returns:
-        The declared flows, or None. A hook raising `NotImplementedError` counts as not implemented; any other
-            exception propagates, so a failing meter is never billed as zero.
-    """
-    if isinstance(component, ComponentEconomicsRecord):
-        if component.declared_energy_flow_facts_error is not None:
-            raise CostDataError(component.declared_energy_flow_facts_error)
-        return component.declared_energy_flow_facts
-    getter = getattr(component, "get_energy_flow_facts", None)
-    if getter is None:
-        return None
-    try:
-        flows: Optional[EnergyFlowFacts] = getter(all_outputs, postprocessing_results)
-    except NotImplementedError:
-        return None
-    return flows
-
-
 def effective_cost_relevance(component: Any) -> CostRelevance:
     """Return the component class's declared cost role.
 
@@ -433,51 +401,39 @@ def effective_cost_relevance(component: Any) -> CostRelevance:
     and is still asked for cost facts.
 
     Args:
-        component: The component to classify; only its class's `cost_relevance` attribute is read, so this never
-            raises.
+        component: The component to classify; only its class's `cost_relevance` attribute is read.
 
     Returns:
         The declared `CostRelevance`, or `CostRelevance.UNDECLARED`.
+
+    Raises:
+        CostDataError: If what the class declares is no cost role.
     """
     if isinstance(component, ComponentEconomicsRecord):
         return component.cost_relevance
-    declared: CostRelevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
-    return declared
+    return CostRelevance.declared_by(type(component))
 
 
-def effective_weather_year(
-    explicit_weather_year: Optional[int],
-    components: Sequence[Any],
-) -> Optional[int]:
-    """Return the effective weather year of a simulation run, or ``None`` when none is uniquely known.
+def effective_weather_year(components: Sequence[Any]) -> Optional[int]:
+    """Return the calendar year of the weather a run was simulated with, or None when it is not known.
 
-    When the run sets an explicit ``weather_year`` on its simulation parameters, that year wins. Otherwise each
-    weather component's declared calendar years are collected (from a frozen :class:`ComponentEconomicsRecord` or a
-    live component's ``declared_weather_years()`` hook): if at least one weather component is present and every
-    weather component declares the same single year, that year is returned; otherwise ``None``.
+    For example, a run over a weather file of 2019 gives 2019, whatever calendar year it simulates. Weather components
+    that name different years are reported with a warning, because then no single year describes the run.
 
     Args:
-        explicit_weather_year: ``SimulationParameters.weather_year`` (or ``RunParameters.weather_year``), or
-            ``None`` when unset.
-        components: Frozen :class:`ComponentEconomicsRecord` entries or live component instances.
+        components: The run's frozen :class:`ComponentEconomicsRecord` entries, or its live components.
 
     Returns:
-        The single effective weather year, or ``None`` (no weather component, yearless source such as DWD TRY or EPW,
-        multi-year file without an explicit selection, or disagreeing weather components).
+        The year every weather component names, or None: no weather component, weather without a calendar year (a test
+        reference year or an EPW file), several years in the file and none selected, or components that disagree.
     """
-    if explicit_weather_year is not None:
-        return explicit_weather_year
-    declared_per_weather: List[Tuple[int, ...]] = []
-    for component in components:
-        if isinstance(component, ComponentEconomicsRecord):
-            if component.declared_weather_years is not None:
-                declared_per_weather.append(component.declared_weather_years)
-            continue
-        getter = getattr(component, "declared_weather_years", None)
-        if callable(getter):
-            years = getter()
-            declared_per_weather.append(() if years is None else tuple(sorted(years)))
-    if not declared_per_weather or any(len(years) != 1 for years in declared_per_weather):
+    answers = [
+        component.weather_years if isinstance(component, ComponentEconomicsRecord) else component.get_weather_years()
+        for component in components
+    ]
+    named = sorted({years for years in answers if years is not None})
+    if len(named) > 1:
+        log.warning(f"The weather components of this run name different years, {named}, so its weather year is recorded as unknown.")
         return None
-    distinct = {years[0] for years in declared_per_weather}
-    return next(iter(distinct)) if len(distinct) == 1 else None
+    years = named[0] if named else ()
+    return years[0] if len(years) == 1 else None

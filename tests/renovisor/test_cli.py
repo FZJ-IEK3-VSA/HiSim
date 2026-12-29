@@ -15,15 +15,16 @@ import io
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence
 
 import pytest
 
 from hisim.calculation_progress import ProgressEvent, ProgressLine, ProgressWriter, SimulationProgress
+from hisim.economics.exports import CashFlowTimelineColumns, ExportFileNames
 from hisim.economics.staged_record import EconomicsStageRecord
 from hisim.renovisor.__main__ import RenovisorCommandLine
 from hisim.renovisor.contract import ContractFiles
-from hisim.renovisor.run import Calculation, ExitCode, LifecycleCosts, Outputs
+from hisim.renovisor.run import Calculation, ExitCode, Outputs
 from hisim.renovisor.simulation import SimulationParameters
 
 
@@ -34,16 +35,26 @@ class SilentRunner:
         """Write the records and the cost engine's export HiSim would write, and run no timestep."""
         for name in Outputs.RECORDS:
             (record_directory / name).write_text("# a stand-in for HiSim's own record\n", encoding="utf-8")
-        (Path(parameters.result_directory) / LifecycleCosts.FILE_NAME).write_text("{}\n", encoding="utf-8")
+        result_dir = Path(parameters.result_directory)
+        (result_dir / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text('{"schema_version": 1}\n', encoding="utf-8")
+        (result_dir / ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME).write_text(
+            ";".join(CashFlowTimelineColumns.ALL) + "\n", encoding="utf-8"
+        )
 
 
 class CostlessRunner:
-    """A simulation that finishes without the cost engine having written anything."""
+    """A simulation that finishes without the cost engine having written all its files."""
 
-    def run(self, _energy_system_path: Path, _parameters: SimulationParameters, record_directory: Path) -> None:
-        """Write the records only."""
+    def __init__(self, written: Sequence[str] = ()) -> None:
+        """Store the names of the files the engine did write."""
+        self.written = written
+
+    def run(self, _energy_system_path: Path, parameters: SimulationParameters, record_directory: Path) -> None:
+        """Write the records and the given files of the engine."""
         for name in Outputs.RECORDS:
             (record_directory / name).write_text("# a stand-in for HiSim's own record\n", encoding="utf-8")
+        for name in self.written:
+            (Path(parameters.result_directory) / name).write_text("{}\n", encoding="utf-8")
 
 
 class FailingCostEngineRunner:
@@ -450,17 +461,22 @@ class TestExitFive:
         assert "the lifecycle cost engine failed: ValueError: " in stderr[0]
         assert FailingCostEngineRunner.ENGINE_ERROR in stderr[0]
 
-    def test_a_run_without_a_cost_export_is_exit_five(self, tmp_path: Path, capsys: Any) -> None:
-        """A simulation that never reached the engine is no finished calculation either."""
+    @pytest.mark.parametrize(
+        "written, missing",
+        [((), "no lifecycle_costs.json and no cash_flow_timeline.csv"), (("lifecycle_costs.json",), "no cash_flow_timeline.csv")],
+        ids=["neither file", "no cash flows"],
+    )
+    def test_a_run_without_a_cost_export_is_exit_five(self, tmp_path: Path, capsys: Any, written: Sequence[str], missing: str) -> None:
+        """A simulation that never reached the engine is no finished calculation either, nor one whose costs nobody can read back."""
         request = write_request(tmp_path / "request.json", package={"measures": []})
         out = tmp_path / "out"
 
-        assert calculation(request, out, CostlessRunner()).run() == ExitCode.SIMULATION_ERROR
+        assert calculation(request, out, CostlessRunner(written)).run() == ExitCode.SIMULATION_ERROR
 
         assert Outputs.RESULT not in {path.name for path in out.iterdir()}
         stderr = capsys.readouterr().err.strip().splitlines()
         assert len(stderr) == 1
-        assert LifecycleCosts.FILE_NAME in stderr[0]
+        assert f"the lifecycle cost engine wrote {missing}, so" in stderr[0]
 
 
 @pytest.mark.base

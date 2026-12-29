@@ -9,7 +9,7 @@
 # † The heat pump always pumps its space-heating loop, so the SITE's HeatDistribution must state
 # pumps_the_distribution_loop: false. An import never patches a site field, so this assembly needs a site that states
 # it. Until then this file is design.
-# † Without a buffer the heat pump also needs SetHeatingTemperatureSH (more_advanced_heat_pump_hplib.py:932-948), and
+# † Without a buffer the heat pump also needs SetHeatingTemperatureSH (hisim/components/more_advanced_heat_pump/heat_pump.py), and
 # ControllerSH has no buffer temperature to read; neither class declares default connections from
 # HeatDistributionController / HeatDistribution for these inputs yet. Beside it the heat pump needs the mandatory
 # SetHeatingTemperatureWithoutRaiseInCelsius, the same set point without the energy manager's raise, from the same source.

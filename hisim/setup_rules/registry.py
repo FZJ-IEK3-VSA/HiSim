@@ -265,13 +265,12 @@ class SetupRuleRegistry:
         types = [rule.VIOLATION for rule in rules]
         if not types:
             return SetupRuleViolation
-        common = set(types[0].__mro__)
-        for error_type in types[1:]:
-            common.intersection_update(error_type.__mro__)
-        for candidate in types[0].__mro__:
-            if candidate in common and issubclass(candidate, SetupRuleViolation):
-                return candidate
-        return SetupRuleViolation
+        # Some errors also derive from a family that is no SetupRuleViolation (EnergySystemError), which is passed over
+        return next(
+            candidate
+            for candidate in types[0].__mro__
+            if issubclass(candidate, SetupRuleViolation) and all(issubclass(error_type, candidate) for error_type in types)
+        )
 
     def rule(self, code_or_name: str) -> Optional[RuleClass]:
         """Return the rule with this code (``EP-06``) or this name (``room-heat-needs-receiver``), or ``None``."""

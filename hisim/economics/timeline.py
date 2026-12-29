@@ -925,14 +925,14 @@ class CashFlowTimeline:
 
     def fixed(self) -> "CashFlowTimeline":
         """Return a timeline of the same entries that takes no further one; the entries are shared, not copied."""
-        return replace(self, entries=tuple(self.entries))
+        return self if isinstance(self.entries, tuple) else replace(self, entries=tuple(self.entries))
 
     def filtered(self, predicate: Callable[[CashFlowEntry], bool]) -> "CashFlowTimeline":
         """Return a new timeline with the entries matching the predicate.
 
-        Entries are shared, not copied (they are frozen), and the `validate` flag is inherited.
+        Entries are shared, not copied (they are frozen), and both `validate` and fixedness are inherited.
         """
-        return CashFlowTimeline(entries=[entry for entry in self.entries if predicate(entry)], validate=self.validate)
+        return CashFlowTimeline(entries=(tuple if isinstance(self.entries, tuple) else list)(entry for entry in self.entries if predicate(entry)), validate=self.validate)
 
     def without_categories(self, categories: frozenset) -> "CashFlowTimeline":
         """Return a new timeline without the given categories, e.g. `INVESTMENT_CATEGORIES` for the operating view."""

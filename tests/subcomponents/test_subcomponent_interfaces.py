@@ -12,7 +12,7 @@ from typing import Any, Callable, Tuple
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.generic_boiler_burner import BurnerModulation, BurnerTimes, CombustionEfficiencyCurve
+from hisim.components.generic_boiler_burner import BurnerModulation, BurnerState, BurnerTimes, CombustionEfficiencyCurve
 from hisim.components.more_advanced_heat_pump.carnot_cop import HeatSourceType
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop
 from hisim.components.solar_collector_node import FlatPlateCollectorCurve
@@ -137,12 +137,12 @@ class TestBurnerTimes:
     """The minimum times are finite, and a burner keeps them from plain values."""
 
     @pytest.mark.parametrize("name", ["minimum_firing_time_in_seconds", "minimum_pause_in_seconds"])
-    @pytest.mark.parametrize("time_in_seconds", [-1.0, math.nan, math.inf])
+    @pytest.mark.parametrize("time_in_seconds", [-1.0, math.nan, math.inf, True])
     def test_an_impossible_minimum_time_is_refused(self, name: str, time_in_seconds: float) -> None:
-        """Catches a burner that would never go out, or never light again."""
+        """Catches a burner that would never go out, or never light again, or a switch taken for 1 s."""
         times = {"minimum_firing_time_in_seconds": 0.0, "minimum_pause_in_seconds": 0.0, name: time_in_seconds}
         with pytest.raises(ValueError, match=f"{name} must be finite and at least 0 s"):
-            BurnerTimes(**times)
+            BurnerTimes(**times, pause_holds_back_hot_water=True)
 
     @pytest.mark.parametrize("seconds_per_timestep", [0.0, -900.0, math.nan, math.inf])
     def test_an_impossible_step_length_is_refused_when_the_boiler_asks_for_its_warnings(self, seconds_per_timestep: float) -> None:
@@ -164,9 +164,9 @@ class TestBurnerTimes:
     ) -> None:
         """Catches a held burner that follows its controller, or one held longer than its minimum time."""
         is_lit = Examples.pellet_times().burner_is_lit(
+            committed=BurnerState(is_lit=was_lit, seconds_in_state=time_in_state_in_seconds),
             asked_to_burn=asked_to_burn,
-            was_lit=was_lit,
-            time_in_state_in_seconds=time_in_state_in_seconds,
+            asked_for_hot_water=False,
             seconds_per_timestep=900.0,
         )
         assert is_lit is expected
@@ -221,13 +221,14 @@ class TestFlatPlateCollectorCurve:
         (Examples.burner().commanded_power_in_watt, (0.5,)),
         (Examples.burner().efficiency_at, (10000.0, 40.0)),
         (Examples.burner().heat_power_in_watt, (10000.0, 40.0)),
-        (BurnerTimes, (1800.0, 900.0)),
+        (BurnerTimes, (1800.0, 900.0, True)),
         (BurnerTimes.of_fuel, (lt.LoadTypes.PELLETS,)),
         (BurnerTimes.resolved, (lt.LoadTypes.PELLETS,)),
         (BurnerTimes.whole_steps, (1800.0, 900.0)),
         (BurnerTimes.whole_steps_in_seconds, (1800.0, 900.0)),
         (Examples.pellet_times().times_shorter_than_a_step, (900.0,)),
-        (Examples.pellet_times().burner_is_lit, (True, False, 900.0, 900.0)),
+        (Examples.pellet_times().limits_at_step_length, (900.0,)),
+        (Examples.pellet_times().burner_is_lit, (BurnerState(is_lit=False, seconds_in_state=900.0), True, False, 900.0)),
         (StandardizedSeasonalCop.flow_temperature_in_celsius, (ScopApplication.W35, 2.0)),
         (StandardizedSeasonalCop.part_load_ratio, (2.0,)),
         (StandardizedSeasonalCop.mean_outlet_temperature_in_celsius, (ScopApplication.W35,)),

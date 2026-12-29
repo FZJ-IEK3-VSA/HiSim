@@ -88,7 +88,7 @@ groups:
     modules: [hisim.energy_system]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, simulator, setup_rules, preparation]
   cli:
-    description: the entry points
+    description: the entry points and CLI-only document renderers (component_record renders via cli_render and is called only by cli)
     modules: [hisim.cli, hisim.cli_exit, hisim.cli_render, hisim.cli_setup_rules, hisim.component_record, hisim.hisim_main, hisim.hisim_with_profiler, hisim.project_code_overview_generator]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, simulator, energy_system, setup_rules, postprocessing, economics]
   renovisor:

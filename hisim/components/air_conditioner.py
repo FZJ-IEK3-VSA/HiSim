@@ -494,6 +494,7 @@ class AirConditioner(cp.PhysicsComponent):
         )
         #: Whether the run has logged that the minimum refrigerant lift took effect; the warning comes once per run.
         self.minimal_refrigerant_lift_warning_logged: bool = False
+        self.previous_minimal_refrigerant_lift_warning_logged: bool = False
 
         self.t_out_channel = self.add_input(
             self.component_name, self.OutdoorAirTemperature, LoadTypes.TEMPERATURE, Units.CELSIUS, True
@@ -680,10 +681,12 @@ class AirConditioner(cp.PhysicsComponent):
         """Do nothing: the unit has nothing to prepare."""
 
     def i_save_state(self) -> None:
-        """Do nothing: the unit has no memory."""
+        """Save whether the minimal-lift warning has already been logged in an earlier step."""
+        self.previous_minimal_refrigerant_lift_warning_logged = self.minimal_refrigerant_lift_warning_logged
 
     def i_restore_state(self) -> None:
-        """Do nothing: the unit has no memory."""
+        """Restore the minimal-lift warning flag so an earlier unconverged pass leaves no trace."""
+        self.minimal_refrigerant_lift_warning_logged = self.previous_minimal_refrigerant_lift_warning_logged
 
     def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
         """Do nothing: the energy balance checks the unit's ports."""

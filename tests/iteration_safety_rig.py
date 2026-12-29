@@ -17,10 +17,12 @@ from typing import Any, ClassVar, Dict, List, Mapping, Sequence, Set, Tuple, Typ
 
 from hisim import component as cp, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
+from hisim.components.air_conditioner import AirConditioner
 from hisim.components.controller_l1_electrolyzer_h2 import ElectrolyzerController
 from hisim.components.generic_electrolyzer_h2 import Electrolyzer
 from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.config import concrete
 from hisim.dynamic_component import DynamicComponent
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.classes import validate_classes
@@ -106,6 +108,15 @@ class InputSampler:
             and rng.random() < cls.SHARE_OF_ZEROS
         ):
             sampled = 0.0
+        elif isinstance(component, AirConditioner) and channel.field_name == AirConditioner.ModulatingPowerSignal:
+            # Stay at 0 or within the compressor's valid modulation band for cooling or heating.
+            mode = rng.choice((-1, 0, 1)) if component.config.heating_points else rng.choice((-1, 0))
+            if mode == 0:
+                sampled = 0.0
+            elif mode < 0:
+                sampled = rng.uniform(-1.0, -concrete(component.config.minimum_cooling_power_share))
+            else:
+                sampled = rng.uniform(concrete(component.config.minimum_heating_power_share), 1.0)
         elif isinstance(component, Electrolyzer) and channel.field_name == Electrolyzer.LoadInput:
             # Stay above the polarization curve's lower interpolation bound (~45 kW) when active.
             sampled = rng.uniform(210.0, 950.0)

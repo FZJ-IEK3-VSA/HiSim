@@ -31,7 +31,7 @@ from hisim.economics import adapter, heat_flows
 from hisim.economics.audit import build_input_audit, write_cost_audit
 from hisim.economics.calculators.annualization import PricedPeriod
 from hisim.economics.calculators.heat_cost import HeatCostAttribution
-from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, UnresolvedSubject, effective_price_basis_year, require_resolvable_subjects
 from hisim.economics.exports import write_cash_flow_timeline, write_component_costs, write_lifecycle_costs_json, write_lifecycle_kpis, write_provenance_ledger
@@ -43,7 +43,7 @@ from hisim.economics.results import EvaluationMatrix
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.serialization import write_inputs
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext
-from hisim.loadtypes import ComponentType, LoadTypes, Units
+from hisim.loadtypes import ComponentType, Units
 
 if TYPE_CHECKING:  # The renderer is imported lazily; only its record type is needed for typing.
     from hisim.economics.report_plots import SkippedPlot
@@ -307,8 +307,7 @@ class EnergyUnitConversion:
 
     Components publish power and energy channels side by side (a PV system has `ElectricityOutput` in W and
     `ElectricityEnergyOutput` in Wh), so the declared unit is always read. `WATT` needs the timestep length, so it is a
-    callable. Billing (`_sum_output_column`) and the energy balance (`_device_energy_flows`) both use this table, so
-    bill and chart agree. A unit not in the table is refused, not guessed.
+    callable. Billing (`_sum_output_column`) uses this table; a unit not in the table is refused, not guessed.
     """
 
     WATT_HOURS_PER_KWH = 1000.0
@@ -344,120 +343,9 @@ class EnergyUnitConversion:
             raise CostDataError(
                 f"Output {column} is declared in {unit!r}, which is neither an energy nor a power "
                 f"unit the cost engine converts ({', '.join(sorted(EnergyUnitConversion.BY_UNIT))}"
-                "). Converting it anyway would put a number orders of magnitude wrong into the "
-                "energy balance or onto a bill."
+                "). Converting it anyway would put a number orders of magnitude wrong onto a bill."
             )
         return total * factor(seconds_per_timestep)
-
-
-def _device_energy_flows(
-    component: Any,
-    all_outputs: Sequence[Any],
-    results: pd.DataFrame,
-    seconds_per_timestep: int,
-) -> Dict[str, float]:
-    """Return one component's energy-balance flows over the simulated period, as role -> kWh.
-
-    For each `adapter.DeviceEnergySpec` of the component's class, the named column is located, summed, converted to kWh
-    by its declared unit and filed under the spec's role. A battery's signed AC power is split by sign into charge and
-    discharge. Nothing here is priced; components that are free of cost or undeclared still contribute.
-
-    Args:
-        component: The finished simulation's component; its class name and `component_name` are read.
-        all_outputs: The run's output declarations, in the frame's column order.
-        results: The per-timestep results frame.
-        seconds_per_timestep: Needed to integrate columns declared in W.
-
-    Returns:
-        Role value -> kWh, positive magnitudes, zero roles omitted. Empty for a class with an explicitly empty row or
-            one that moves no electricity.
-
-    Raises:
-        CostDataError: For a row naming a constant the class does not declare, a declared column this run did not
-            produce, a column in a unit the conversion table does not know, or a class with no row that publishes
-            electricity in a convertible unit. `build_evaluation_inputs` turns each into an `UnresolvedSubject`.
-    """
-    specs = adapter.resolve_device_energy_flows(component)
-    if specs is None:
-        _require_no_unplaced_electricity(component, all_outputs)
-        return {}
-    flows: Dict[str, float] = {}
-    for spec in specs:
-        column = _output_column_and_unit(component.component_name, spec.field_name, all_outputs, results)
-        if column is None:
-            raise CostDataError(
-                f"Energy balance: component {component.component_name} is listed in "
-                f"adapter.DeviceEnergySpecs with output {spec.field_name!r} for role "
-                f"{spec.role.value}, which this run did not produce. Leaving the flow out would "
-                "publish a household balance whose residual node silently absorbs it."
-            )
-        series, unit = column
-        if spec.positive_part is True:
-            total = float(series.clip(lower=0.0).sum())
-        elif spec.positive_part is False:
-            total = -float(series.clip(upper=0.0).sum())
-        else:
-            total = float(series.sum())
-        value = EnergyUnitConversion.to_kwh(
-            total, unit, seconds_per_timestep, f"{component.component_name}.{spec.field_name}"
-        )
-        if spec.subtract_field_name is not None:
-            subtract_column = _output_column_and_unit(
-                component.component_name, spec.subtract_field_name, all_outputs, results
-            )
-            if subtract_column is not None:
-                subtract_series, subtract_unit = subtract_column
-                subtract_kwh = EnergyUnitConversion.to_kwh(
-                    float(subtract_series.clip(lower=0.0).sum()),
-                    subtract_unit,
-                    seconds_per_timestep,
-                    f"{component.component_name}.{spec.subtract_field_name}",
-                )
-                value = max(0.0, value - subtract_kwh)
-        if value:
-            flows[spec.role.value] = flows.get(spec.role.value, 0.0) + value
-    try:
-        # The same rule the annualization and the deserializer apply, stated once and checked here
-        # first: a role is a direction, so a magnitude that comes out negative means the column
-        # this row named runs the other way and the row is wrong about it.
-        validate_energy_attribution(
-            {component.component_name: flows}, f"Energy balance: {adapter.class_name_of(component)}"
-        )
-    except ValueError as err:
-        raise CostDataError(str(err)) from err
-    return flows
-
-
-def _require_no_unplaced_electricity(component: Any, all_outputs: Sequence[Any]) -> None:
-    """Refuse a component class that publishes electricity but has no row in the energy-balance table.
-
-    `adapter.DeviceEnergySpecs` is complete only if every class outside it was left out on purpose; whether such a
-    class's watts are a flow or a controller's instruction needs a maintainer's decision.
-
-    Args:
-        component: The wrapped component or frozen record; its class name and `component_name` are read.
-        all_outputs: The run's output declarations, scanned for this component's own.
-
-    Raises:
-        CostDataError: If the class publishes at least one `LoadTypes.ELECTRICITY` output in a unit
-            `EnergyUnitConversion` converts.
-    """
-    columns = [
-        output.field_name
-        for output in all_outputs
-        if output.component_name == component.component_name
-        and getattr(output, "load_type", None) == LoadTypes.ELECTRICITY
-        and str(getattr(getattr(output, "unit", None), "value", "")) in EnergyUnitConversion.BY_UNIT
-    ]
-    if not columns:
-        return
-    raise CostDataError(
-        f"Component class {adapter.class_name_of(component)} publishes electricity "
-        f"({', '.join(sorted(columns))}) but has no row in adapter.DeviceEnergySpecs, so the "
-        "household energy balance cannot say whether those kilowatt hours are a flow across a "
-        "balance node or a control signal. Add a row: the roles it contributes, or an explicit "
-        "empty tuple with a comment saying why it contributes none."
-    )
 
 
 def _sum_output_column(
@@ -469,8 +357,8 @@ def _sum_output_column(
 ) -> Optional[float]:
     """Sum one output column to kWh by its declared unit; None if the output does not exist.
 
-    Uses `EnergyUnitConversion`, so the kWh a carrier is billed for and the kWh the energy balance shows are the same
-    conversion of the same column.
+    It reads the meters' columns the bill is made from. The household electricity balance does not come from here but
+    from the port record, and refuses to be drawn when its grid exchange is not the billed one.
 
     Args:
         component_name: The meter's runtime name.
@@ -718,16 +606,16 @@ def build_evaluation_inputs(
 ) -> EvaluationInputs:
     """Collect cost facts and billing determinants from a finished simulation into `EvaluationInputs`.
 
-    Each component is asked, in order: its energy-balance flows (`_device_energy_flows`, always, since the balance is
-    physics); its cost relevance (`effective_cost_relevance`); its `ComponentCostFacts`; and, for meters, what crossed
-    the boundary (`_billing_determinants`). A meter with capex answers several. No prices are decided here.
+    Each component is asked, in order: its cost relevance (`effective_cost_relevance`); its `ComponentCostFacts`; and,
+    for meters, what crossed the boundary (`_billing_determinants`). A meter with capex answers several. Device energy
+    flows for the household balance and LCOH come from the energy balance's `port_energies` record rather than from
+    per-class output tables. No prices are decided here.
 
-    These become an `UnresolvedSubject`, which later aborts the evaluation: energy-balance flows that cannot be placed;
-    an `UNDECLARED` component; a recognized component whose facts cannot be built; a meter whose declared column
-    is missing; a meter that read another amount than the components declare on their energy ports
-    (`HeatCostAttribution.completeness_problems`); a not-installed component whose meter reported energy
-    (`_non_zero_energy_flows`). A run with no metered flows at all only warns. The useful heat the levelized cost of
-    heat divides by is the delivered heat read from `port_energies`. The simulated period becomes
+    These become an `UnresolvedSubject`, which later aborts the evaluation: a priced-carrier meter in `port_energies`
+    that disagrees with its declared ports (completeness rule); an `UNDECLARED` component; a recognized component whose
+    facts cannot be built; a meter whose declared column is missing; a not-installed component whose meter reported
+    energy (`_non_zero_energy_flows`). A run with no metered flows at all only warns. The useful heat the levelized
+    cost of heat divides by is the delivered heat read from `port_energies`. The simulated period becomes
     `simulated_period_fraction`; a run of more than 366 days is refused, a leap year is not. The year of the weather
     comes from the weather components (`effective_weather_year`) and may differ from the simulated calendar year.
     Finally the setup's `EconomicContext`, if any, is merged in.
@@ -773,25 +661,12 @@ def build_evaluation_inputs(
         billing_intervals = _capacity_billing_intervals(wrapped_components)
     cost_facts: List[SubjectCostFacts] = []
     billing: List[BillingDeterminants] = []
-    attribution: Dict[str, Dict[str, float]] = {}
     unresolved: List[UnresolvedSubject] = []
     not_installed: List[str] = []
     component_sources: Dict[str, KpiSource] = {}
     for component in components:
         subject = component.component_name
         component_sources[subject] = component.kpi_source if isinstance(component, ComponentEconomicsRecord) else component.kpi_source()
-        # The energy balance is a physical record: it is collected for every component, before
-        # the cost-relevance branch, because a FREE_OF_COST PV system or an UNDECLARED load
-        # profile still moves kilowatt hours.
-        try:
-            energy_flows = _device_energy_flows(component, outputs, results, run_params.seconds_per_timestep)
-        except CostDataError as err:
-            # A flow that cannot be placed is treated like a cost that cannot be resolved: the
-            # balance would come out incomplete.
-            unresolved.append(UnresolvedSubject(subject=subject, reason=str(err)))
-            continue
-        if energy_flows:
-            attribution[subject] = energy_flows
         try:
             relevance = adapter.effective_cost_relevance(component)
             if relevance == CostRelevance.UNDECLARED:
@@ -887,7 +762,6 @@ def build_evaluation_inputs(
         simulated_period_fraction=fraction,
         cost_facts=cost_facts,
         billing=billing,
-        energy_attribution_by_subject_in_kwh=attribution,
         unresolved_subjects=unresolved,
         # A measured total of zero states no heat, not a denominator of zero: the KPI is omitted.
         # (`> 0` rather than `!= 0`: the port totals admit rounding noise below zero.)

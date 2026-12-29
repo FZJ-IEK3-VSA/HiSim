@@ -10,9 +10,9 @@ above the bars rather than a bar of its own.
 The second half renders the sections built on those builders — the lifecycle overview, funding,
 the energy balance, the cost structure and the cost shapes, the equity build-up, the monthly
 burden and the bank benchmark — and checks what only a rendering of *these* fixtures can show:
-that a section states the figures its own view computed, that the balance names the roles it
-could not place, and that a perspective without the data skips its section instead of drawing an
-empty one.
+that a section states the figures its own view computed, that the balance draws every consumer
+and the remainder it could not place, and that a perspective without the data skips its section
+instead of drawing an empty one.
 
 **Wording is not asserted here** — neither the authored prose of `report_prose.py` nor the
 run-specific captions built beside the charts: `tests/test_economics_report_goldens.py`
@@ -36,10 +36,12 @@ from typing import ClassVar
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
+from hisim.economics.electricity_balance import EnergyBalanceFlows, EnergyBalanceLayout, EnergyBalanceNodeKind
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.financing import FinancingPlan
@@ -50,11 +52,11 @@ from hisim.economics.presentation_style import PresentationStyle, SequentialRamp
 from hisim.economics.reporting import ReportSections, build_lifecycle_report_html
 from hisim.economics.reporting.charts import _ChartGeometry, _monthly_burden_svg, _treemap_svg
 from hisim.economics.reporting.scaffold import ReportChapters, _ChapterContext
-from hisim.economics.reporting.sections_charts import _energy_balance_section_html, _monthly_burden_section_html, _points, _treemap_section_html
+from hisim.economics.reporting.sections_charts import _energy_balance_caption, _energy_balance_section_html, _monthly_burden_section_html, _points, _treemap_section_html
 from hisim.economics.reporting.summary import _band_str, _fmt
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, compare
 from hisim.economics.views import CostDataError
-from hisim.loadtypes import ComponentType, Units
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 from tests.economics_report_test_helpers import rects, rendered_sections
 
 pytestmark = pytest.mark.base
@@ -289,14 +291,19 @@ def fixture_database() -> CostDatabase:
 
 #: The house the balance is drawn for: PV over the meter, a heat pump and the household under it.
 #: Sources 14,000 kWh/a against 12,000 kWh/a of drawn sinks, so the balance also has a residual
-#: terminal to disclose. The two grid roles are the metered quantities of `make_inputs`, which
-#: `views.energy_balance_flows` validates them against.
-DEVICE_ENERGY_FLOWS = {
-    "PVSystem": {"PV_GENERATION": 9000.0},
-    "ElectricityMeter": {"GRID_IMPORT": 5000.0, "GRID_EXPORT": 2500.0},
-    "HeatPump": {"HEAT_PUMP_ELECTRICITY": 6000.0},
-    "Household": {"HOUSEHOLD_ELECTRICITY": 3500.0},
-}
+#: terminal to disclose. The meter exchange equals the metered quantities of `make_inputs`, which
+#: `views.energy_balance_flows` validates against.
+DEVICE_PORT_ENERGIES = AnnualPortEnergies(
+    ports=(
+        AnnualPortEnergy("PVSystem", "ElectricityOutput", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 9000.0),
+        AnnualPortEnergy("HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 6000.0),
+        AnnualPortEnergy("HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT, 15000.0),
+        AnnualPortEnergy("Household", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 3500.0),
+    ),
+    meters=(
+        AnnualMeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, 5000.0, 2500.0),
+    ),
+)
 
 
 def make_inputs(energy_kwh: float = 5000.0, investment: float = 16000.0) -> EvaluationInputs:
@@ -350,18 +357,15 @@ REPORT_PERSPECTIVES = [
 
 
 def _evaluate(database, perspective: Perspective, **inputs) -> LifecycleCostResult:
-    """One evaluated perspective carrying `DEVICE_ENERGY_FLOWS`.
+    """One evaluated perspective carrying `DEVICE_PORT_ENERGIES`.
 
-    The device energy record is attached after the evaluation rather than fed through the inputs
-    because it is collected by `bridge.py` from the simulation's own output columns, which no
-    in-memory fixture runs. The field is an ordinary result field, so setting it on a freshly
-    evaluated (and therefore unshared) result is the whole of what the bridge would have done —
-    and the energy balance validates the two grid nodes against the metered quantities that *did*
-    come from these inputs, so an inconsistent fixture would raise rather than render.
+    The port record is attached after the evaluation because these in-memory fixtures do not run a
+    simulation, and the energy balance validates the two grid nodes against the metered quantities
+    that *did* come from these inputs, so an inconsistent fixture would raise rather than render.
     """
     evaluator = EconomicEvaluator(database, EconomicParameters(country="DE", price_basis_year=2026))
     result = evaluator.evaluate(make_inputs(**inputs), perspective)
-    result.annual_energy_attribution_by_subject_in_kwh = dict(DEVICE_ENERGY_FLOWS)
+    result.annual_port_energies = DEVICE_PORT_ENERGIES
     return result
 
 
@@ -591,35 +595,47 @@ class TestEnergyBalanceSection:
         assert f"{flows.self_sufficiency_share:.0%}" in balance
         residual = next(
             node for node in flows.sources + flows.sinks
-            if node.label == views.EnergyBalanceLayout.RESIDUAL_LABEL
+            if node.kind is EnergyBalanceNodeKind.RESIDUAL
         )
         assert f"{residual.quantity_in_kwh:,.0f} kWh/a" in balance
 
-    def test_a_role_the_balance_cannot_place_is_named_beside_the_diagram_not_in_it(self, database):
-        """It has no side of the balance, so the only honest place for it is the words beside it.
-
-        A diagram quietly missing 2,500 kWh/a looks exactly like a diagram that never had them,
-        which is why `EnergyBalanceFlows.unattributed_roles_in_kwh` exists at all — and a view
-        that carries the remainder out to a renderer that drops it again would be no better.
-        Asserted structurally: the role's name is in a caption paragraph and in no node label or
-        tooltip of the drawing, which is the difference between naming it and drawing it.
-        """
+    def test_every_consumer_with_an_electricity_port_is_drawn_in_the_diagram(self, database):
+        """Consumers with declared ports (such as an EV battery) render directly as nodes in the SVG."""
         result = _evaluate(database, REPORT_PERSPECTIVES[0])
-        result.annual_energy_attribution_by_subject_in_kwh = dict(
-            DEVICE_ENERGY_FLOWS, WindTurbine={"WIND_GENERATION": 2500.0}
+        result.annual_port_energies = AnnualPortEnergies(
+            ports=DEVICE_PORT_ENERGIES.ports + (
+                AnnualPortEnergy("CarBattery", "AcBatteryPower", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 2000.0),
+            ),
+            meters=DEVICE_PORT_ENERGIES.meters,
         )
         context = _ChapterContext(chapter=ReportChapters.THE_BUILDING)
         section = _energy_balance_section_html(result, context)
-        captions = re.findall(r"<p class='sub'>([^<]*)</p>", section)
-        assert any("WIND_GENERATION" in caption for caption in captions)
-        assert "WIND_GENERATION" not in section[section.index("<svg"):]
+        svg = section[section.index("<svg"):]
+        assert "CarBattery 2,000 kWh/a" in svg
+        assert EnergyBalanceLayout.RESIDUAL_LABEL not in svg
+
+    @pytest.mark.parametrize(
+        ("self_consumption", "self_sufficiency", "stated", "explained"),
+        [
+            (-0.2, 0.5, "self-consumption -20% of own generation; self-sufficiency 50% of what the house used.", True),
+            (None, -9.0, "self-sufficiency -900% of what the house used.", True),
+            (None, -1e-9, "self-sufficiency 0% of what the house used.", False),
+        ],
+    )
+    def test_a_share_below_zero_is_stated_and_explained(self, self_consumption, self_sufficiency, stated, explained):
+        """A battery that trades with the grid pushes a share below 0 %; the rounding of a sum does not."""
+        flows = EnergyBalanceFlows(
+            sources=(), sinks=(), self_consumption_share=self_consumption, self_sufficiency_share=self_sufficiency,
+            battery_round_trip_loss_in_kwh=None,
+        )
+        caption = _energy_balance_caption(flows)
+        assert stated in caption
+        assert ("A share below 0 % means" in caption) is explained
 
     def test_a_result_without_device_flows_skips_the_section(self, database):
         """A meter talking to itself is not a balance (Q16); the section vanishes instead."""
         result = _evaluate(database, REPORT_PERSPECTIVES[0])
-        result.annual_energy_attribution_by_subject_in_kwh = {
-            "ElectricityMeter": {"GRID_IMPORT": 5000.0, "GRID_EXPORT": 2500.0}
-        }
+        result.annual_port_energies = AnnualPortEnergies(meters=DEVICE_PORT_ENERGIES.meters)
         context = _ChapterContext(chapter=ReportChapters.THE_BUILDING)
         assert _energy_balance_section_html(result, context) == ""
         assert [entry.name for entry in context.skipped] == [ReportSections.ENERGY_BALANCE[1]]

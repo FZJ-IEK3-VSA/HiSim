@@ -47,7 +47,7 @@ from hisim.components import building, electricity_meter, generic_pv_system, ide
 from hisim.config import SizingContext
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.economics_input import EconomicsInput
-from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
+from hisim.contracts.port_energies import AnnualPortEnergies, MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.contracts.run_record import RunParameters
 from hisim.contracts.setup_kind import SetupKind
@@ -589,8 +589,19 @@ class TestThePortEnergiesReachTheExtract:
 
         extract = json.loads((with_ports / "economic_inputs.json").read_text(encoding="utf-8"))
         assert extract["port_energies"] == self.RECORD.to_json()
-        for name in ("lifecycle_costs.json", "lifecycle_kpis.json", "cash_flow_timeline.csv", "cost_audit.csv"):
+        for name in ("lifecycle_kpis.json", "cash_flow_timeline.csv", "cost_audit.csv"):
             assert (with_ports / name).read_bytes() == (with_nothing / name).read_bytes(), name
+        costs_ports = json.loads((with_ports / "lifecycle_costs.json").read_text(encoding="utf-8"))
+        costs_nothing = json.loads((with_nothing / "lifecycle_costs.json").read_text(encoding="utf-8"))
+        assert set(costs_ports) == set(costs_nothing)
+        for perspective in costs_ports:
+            assert costs_ports[perspective]["annual_port_energies"]["ports"][0]["subject"] == "HeatPump"
+            assert costs_nothing[perspective]["annual_port_energies"] == AnnualPortEnergies().to_json()
+            assert {
+                k: v for k, v in costs_ports[perspective].items() if k != "annual_port_energies"
+            } == {
+                k: v for k, v in costs_nothing[perspective].items() if k != "annual_port_energies"
+            }
 
 
 @pytest.mark.base

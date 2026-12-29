@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import numbers
 from dataclasses import dataclass
-from typing import Any, Callable, ClassVar, Dict, Optional, Sequence, Tuple
+from typing import Any, Callable, ClassVar, Dict, Optional, Sequence
 
 from hisim import loadtypes as lt, log
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.contracts.economics_input import ComponentEconomicsRecord
 from hisim.contracts.kpi_structure import KpiTagEnumClass
-from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole
+from hisim.economics.carriers import EnergyCarrier
 from hisim.loadtypes import ComponentType, Units
 
 
@@ -355,8 +355,8 @@ class MeterOutputContracts:
 def _declared_output_name(component: Any, constant_name: str, table_name: str) -> str:
     """Return the output column name a component class publishes under the given class constant.
 
-    Every adapter table that names columns (meter contracts, energy-balance specs, useful-heat sources) resolves
-    through this function, so a table can only ask for a column the class declares.
+    The meter contracts name their columns by class constant and resolve them through this function, so a contract can
+    only ask for a column the class declares.
 
     Args:
         component: The component instance; only its class is read.
@@ -458,162 +458,6 @@ class FactsExtraction:
                 "unresolved_reason and not_installed_reason may be set, because the caller reads "
                 "them by branch order and would silently drop the rest."
             )
-
-
-@dataclass(frozen=True)
-class DeviceEnergySpec:
-    """How to read one energy-balance flow of a component out of the results frame.
-
-    The physical counterpart of `MeterOutputContract`: it covers flows nobody is charged for, such as PV generation or
-    battery charging, so `bridge.py` can build the household energy balance. `output_constant` is the name of the class
-    constant holding the column name (e.g. `MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal`), resolved through
-    `_declared_output_name`. The summing side reads the output's declared unit (W, Wh or kWh) and converts to kWh.
-    `positive_part` serves a signed channel such as a battery's AC power: True takes the positive part, False the
-    magnitude of the negative part, None sums the whole column.
-    """
-
-    role: EnergyFlowRole
-    output_constant: str
-    positive_part: Optional[bool] = None
-    subtract_output_constant: Optional[str] = None
-
-
-@dataclass(frozen=True)
-class ResolvedDeviceEnergyFlow:
-    """One energy-balance flow with its column name resolved off the component class; what `bridge.py` reads."""
-
-    role: EnergyFlowRole
-    field_name: str
-    positive_part: Optional[bool] = None
-    subtract_field_name: Optional[str] = None
-
-
-class DeviceEnergySpecs:
-    """Component class name -> the flows it contributes to the household energy balance.
-
-    Every component class that declares an electricity output in a convertible unit has a row: a real one when its flow
-    is a terminal of the balance, an explicit empty one when it is not. A class with no row has not been reviewed, and
-    `bridge.py` refuses a run that contains it. Empty rows are control channels (instructions, not flows), duplicate or
-    aggregate channels counted elsewhere, and real flows with no terminal in `carriers.EnergyFlowRole`, which the
-    balance carries in its residual node. `tests/test_economics_extraction.py` binds every key and constant to the real
-    classes.
-    """
-
-    BY_CLASS_NAME: ClassVar[Dict[str, Tuple[DeviceEnergySpec, ...]]] = {
-        # ---------------------------------------------------------------- drawn terminals
-        "PVSystem": (DeviceEnergySpec(EnergyFlowRole.PV_GENERATION, "ElectricityEnergyOutput"),),
-        "Battery": (
-            DeviceEnergySpec(
-                EnergyFlowRole.BATTERY_CHARGE,
-                "AcBatteryPowerUsed",
-                positive_part=True,
-                subtract_output_constant="StandbyPowerInWatt",
-            ),
-            DeviceEnergySpec(EnergyFlowRole.BATTERY_DISCHARGE, "AcBatteryPowerUsed", positive_part=False),
-        ),
-        "MoreAdvancedHeatPumpHPLib": (
-            DeviceEnergySpec(EnergyFlowRole.HEAT_PUMP_ELECTRICITY, "ElectricalInputPowerTotal"),
-        ),
-        # The older single-channel heat pump: one electricity output, flagged
-        # ELECTRICITY_CONSUMPTION_UNCONTROLLED, so it is the same terminal as its successor's.
-        "GenericHeatPump": (
-            DeviceEnergySpec(EnergyFlowRole.HEAT_PUMP_ELECTRICITY, "ElectricityOutput"),
-        ),
-        "LpgHousehold": (
-            DeviceEnergySpec(EnergyFlowRole.HOUSEHOLD_ELECTRICITY, "ElectricalEnergyConsumption"),
-        ),
-        "ElectricityMeter": (
-            DeviceEnergySpec(EnergyFlowRole.GRID_IMPORT, "ElectricityFromGrid"),
-            DeviceEnergySpec(EnergyFlowRole.GRID_EXPORT, "ElectricityToGrid"),
-        ),
-        # ------------------------------------------------- control and energy management
-        # These publish setpoints, targets, surpluses and curtailment — an instruction to a
-        # device, or the arithmetic of one. The energy they refer to is metered at the device
-        # that follows the instruction, and counting both would count it twice.
-        "L2GenericEnergyManagementSystem": (),
-        # The home battery's L1 controller passes the manager's offer through as a command; the charging and
-        # discharging energy is metered at the battery, never at this signal.
-        "BatteryController": (),
-        # The modulating CHP's L1 controller passes the manager's offer through as its power target; the electricity
-        # and heat are metered at the CHP, never at this signal.
-        "CHPController": (),
-        # The heat pump's space-heating controller publishes its own need, the electricity it would run the heat
-        # pump at without the energy manager's raise: a signal, metered at the heat pump.
-        "MoreAdvancedHeatPumpHPLibControllerSpaceHeating": (),
-        "FuelCellController": (),
-        "ElectrolyzerController": (),
-        "L1Controller": (),
-        "PTXController": (),
-        "XTPController": (),
-        # ------------------------------------------------------ examples and templates
-        # Shipped as documentation of the component API. They appear in no priced setup, and a
-        # row here is what keeps them from failing a run that happens to include one.
-        "ExampleComponent": (),
-        "ComponentName": (),
-        # -------------------------------- real device flows with no terminal in the vocabulary
-        # `carriers.EnergyFlowRole` has no terminal for these. Their kilowatt hours stay in the
-        # balance's residual node; giving one a terminal means adding a role to the chart.
-        #
-        # An EV battery is not a pass-through of the house's electricity (the car drives away with the
-        # energy), so it cannot be drawn under the battery's charge/discharge pair.
-        "CarBattery": (),
-        "Car": (),
-        # Electric heat and cooling: resistive space/DHW heat and air conditioning are neither the
-        # household base load nor a heat pump's electricity.
-        "ElectricHeating": (),
-        "AirConditioner": (),
-        # The idealized heater holds a building at its set points to measure its demand; its electricity
-        # (equal to its heat, since the energy balance needs it as the heat's source) is no device's consumption.
-        "IdealizedElectricHeater": (),
-        # Auxiliary pump electricity of a solar thermal loop.
-        "SolarThermalSystem": (),
-        # The transformer passes on electricity its source (a wind turbine, a PV array) already produced; what it
-        # delivers is the source's generation and what its consumers draw, so a row would count it twice.
-        "Transformer": (),
-        # The hydrogen chain (electrolyzers, fuel cells, reversible cells, CHP and their storage):
-        # electricity that leaves or enters the house as hydrogen. The balance has no hydrogen
-        # terminal, and half of these channels are the same energy seen twice (a load in W beside
-        # a cumulative total in kWh).
-        "AdvancedElectrolyzer": (),
-        "Electrolyzer": (),
-        "HydrogenStorage": (),
-        "FuelCell": (),
-        "CHP": (),
-        "SimpleCHP": (),
-    }
-
-
-def resolve_device_energy_flows(component: Any) -> Optional[Tuple[ResolvedDeviceEnergyFlow, ...]]:
-    """Return the energy-balance flows this component class publishes, with their columns resolved.
-
-    `bridge.py` calls this for every component regardless of cost relevance, since the energy balance is a physical
-    record.
-
-    Args:
-        component: The wrapped component; its class name selects the row and its class carries the output constants.
-
-    Returns:
-        The resolved flows (possibly empty, for an explicit empty row), or None for a class the table does not list.
-
-    Raises:
-        CostDataError: If a row names an output constant the class does not declare.
-    """
-    specs = DeviceEnergySpecs.BY_CLASS_NAME.get(class_name_of(component))
-    if specs is None:
-        return None
-    return tuple(
-        ResolvedDeviceEnergyFlow(
-            role=spec.role,
-            field_name=_declared_output_name(component, spec.output_constant, "DeviceEnergySpecs"),
-            positive_part=spec.positive_part,
-            subtract_field_name=(
-                _declared_output_name(component, spec.subtract_output_constant, "DeviceEnergySpecs")
-                if spec.subtract_output_constant is not None
-                else None
-            ),
-        )
-        for spec in specs
-    )
 
 
 # The returns state the precedence order: hook, declared free of cost, declared priced but

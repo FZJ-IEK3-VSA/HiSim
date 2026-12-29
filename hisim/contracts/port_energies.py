@@ -14,6 +14,9 @@ Terms:
 - **Peer**: the other side of a port: another component, a meter, a boundary node such as "natural gas supply", the
   component's own store, or nobody (:class:`PeerKind`).
 - **Simulated period**: the run from its first to its last step; a one-day run's totals are one day's energy.
+
+:class:`AnnualPortEnergies` is the same record scaled to one year, in kWh per year, as the results of the cost engine
+state it. It is a type of its own, so energies of the simulated period and energies per year cannot be mixed up.
 """
 
 from __future__ import annotations
@@ -319,3 +322,150 @@ class PortEnergies:
         if member is None:
             raise ValueError(f"{name!r} is not a member name of {enum_class.__name__}; expected one of {', '.join(enum_class.__members__)}.")
         return member
+
+
+@dataclass(frozen=True)
+class AnnualPortEnergy:
+    """The energy one declared port moves in a year, scaled from what it moved over the simulated period.
+
+    For example, a heat pump that took 100 kWh in a simulated tenth of a year is ``AnnualPortEnergy("HeatPump",
+    "ElectricalInputPowerSH", CONSUMPTION, ELECTRICITY, 1000.0)``. A negative energy is a port that ran against its
+    role over the year, such as a PV inverter whose standby draw exceeded its output.
+
+    Attributes:
+        subject: The component's name, as in :class:`PortEnergy`.
+        port: The port's name, as in :class:`PortEnergy`.
+        role: Consumption, production, loss or storage change.
+        carrier: The energy carrier the port moves.
+        energy_in_kwh_per_year: The port's energy, in kWh per year.
+
+    Raises:
+        ValueError: If the energy is no finite number.
+    """
+
+    subject: str
+    port: str
+    role: lt.EnergyRole
+    carrier: lt.EnergyBalanceCarrier
+    energy_in_kwh_per_year: float
+
+    def __post_init__(self) -> None:
+        """Refuse an energy that is no finite number, which every later comparison would silently pass over."""
+        if not math.isfinite(self.energy_in_kwh_per_year):
+            raise ValueError(f"The port {self.subject}.{self.port} states {self.energy_in_kwh_per_year!r} kWh per year; expected a finite number.")
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return the port as ``lifecycle_costs.json`` stores it, enums by member name."""
+        return {
+            "subject": self.subject,
+            "port": self.port,
+            "role": self.role.name,
+            "carrier": self.carrier.name,
+            "energy_in_kwh_per_year": self.energy_in_kwh_per_year,
+        }
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, Any]) -> "AnnualPortEnergy":
+        """Read a port written by :meth:`to_json`.
+
+        Raises:
+            ValueError: If a role or carrier is not a member name of its enum, or the energy is no finite number.
+            KeyError: If a field is missing.
+        """
+        return cls(
+            subject=str(raw["subject"]),
+            port=str(raw["port"]),
+            role=PortEnergies.member_named(lt.EnergyRole, raw["role"]),
+            carrier=PortEnergies.member_named(lt.EnergyBalanceCarrier, raw["carrier"]),
+            energy_in_kwh_per_year=float(raw["energy_in_kwh_per_year"]),
+        )
+
+
+@dataclass(frozen=True)
+class AnnualMeterEnergy:
+    """What one meter counts of one carrier in a year, scaled from what it published over the simulated period.
+
+    Attributes:
+        meter: The meter's component name.
+        carrier: The carrier the meter counts.
+        import_in_kwh_per_year: The import, in kWh per year.
+        export_in_kwh_per_year: The export, in kWh per year; 0 for a carrier the meter counts only bought.
+
+    Raises:
+        ValueError: If the import or the export is negative or no finite number.
+    """
+
+    meter: str
+    carrier: lt.EnergyBalanceCarrier
+    import_in_kwh_per_year: float
+    export_in_kwh_per_year: float
+
+    def __post_init__(self) -> None:
+        """Refuse a count below zero, NaN and infinity: a meter counts each direction from zero upwards."""
+        for direction, energy in (("import", self.import_in_kwh_per_year), ("export", self.export_in_kwh_per_year)):
+            if not 0.0 <= energy < math.inf:
+                raise ValueError(f"The meter {self.meter} states an {direction} of {energy!r} kWh per year; expected a finite number of at least 0.")
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return the meter as ``lifecycle_costs.json`` stores it, the carrier by its member name."""
+        return {
+            "meter": self.meter,
+            "carrier": self.carrier.name,
+            "import_in_kwh_per_year": self.import_in_kwh_per_year,
+            "export_in_kwh_per_year": self.export_in_kwh_per_year,
+        }
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, Any]) -> "AnnualMeterEnergy":
+        """Read a meter written by :meth:`to_json`.
+
+        Raises:
+            ValueError: If the carrier is not a member name of ``EnergyBalanceCarrier``, or an energy is refused.
+            KeyError: If a field is missing.
+        """
+        return cls(
+            meter=str(raw["meter"]),
+            carrier=PortEnergies.member_named(lt.EnergyBalanceCarrier, raw["carrier"]),
+            import_in_kwh_per_year=float(raw["import_in_kwh_per_year"]),
+            export_in_kwh_per_year=float(raw["export_in_kwh_per_year"]),
+        )
+
+
+@dataclass(frozen=True)
+class AnnualPortEnergies:
+    """The port record of a run per year: every declared port, every tagged fluid loop and every meter.
+
+    The cost engine scales it from the run's :class:`PortEnergies` and writes it to ``lifecycle_costs.json``. It keeps
+    what the household electricity balance reads; the peers and the steps stay in the record of the simulated period.
+
+    Attributes:
+        ports: Every declared port, in the order of :attr:`PortEnergies.ports`.
+        loop_tags: Every loop each component tags; a tag states no energy, so it is the same in both records.
+        meters: Every metered exchange, one per meter and carrier.
+    """
+
+    ports: Tuple[AnnualPortEnergy, ...] = ()
+    loop_tags: Tuple[LoopTag, ...] = ()
+    meters: Tuple[AnnualMeterEnergy, ...] = ()
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return the record as ``lifecycle_costs.json`` stores it, every enum by its member name."""
+        return {
+            "ports": [port.to_json() for port in self.ports],
+            "loop_tags": [tag.to_json() for tag in self.loop_tags],
+            "meters": [meter.to_json() for meter in self.meters],
+        }
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, Any]) -> "AnnualPortEnergies":
+        """Read a record written by :meth:`to_json`.
+
+        Raises:
+            ValueError: If an enum is not spelled by a member name of its enum, or an energy is refused.
+            KeyError: If a list, or a field of a port, loop tag or meter, is missing.
+        """
+        return cls(
+            ports=tuple(AnnualPortEnergy.from_json(item) for item in raw["ports"]),
+            loop_tags=tuple(LoopTag.from_json(item) for item in raw["loop_tags"]),
+            meters=tuple(AnnualMeterEnergy.from_json(item) for item in raw["meters"]),
+        )

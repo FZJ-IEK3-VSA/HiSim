@@ -663,38 +663,42 @@ class TestSerializationRoundtrip:
         )
         assert context.building.existing_heating is None
 
-    def test_roundtrip_preserves_the_per_subject_energy_attribution(self, tmp_path):
-        """The energy-balance flows survive `economic_inputs.json` and reach the result again.
-
-        Nothing prices this map, so a writer that dropped it would leave every published figure
-        untouched and only the household energy balance would quietly disappear from a report
-        rendered off an archived run — the exact failure mode an additive field invites. The
-        fraction is 0.5, so the reloaded values are also visibly annualized rather than copied.
-        """
+    def test_roundtrip_preserves_and_annualizes_port_energies_onto_the_result(self, tmp_path):
+        """Port energies survive `economic_inputs.json` and reach `LifecycleCostResult.annual_port_energies`."""
+        from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy, LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
         from hisim.economics.serialization import read_inputs, write_inputs
+        from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 
         inputs = self._inputs()
-        inputs.energy_attribution_by_subject_in_kwh = {
-            "ElectricityMeter": {"GRID_IMPORT": 2500.0, "GRID_EXPORT": 100.0},
-            "Battery": {"BATTERY_CHARGE": 400.0, "BATTERY_DISCHARGE": 340.0},
-        }
+        inputs.port_energies = PortEnergies(
+            ports=(
+                PortEnergy("Battery", "Charge", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, None, "ElectricityMeter", PeerKind.METER, 400.0, None, 5e-7),
+                PortEnergy("Battery", "Discharge", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, None, "ElectricityMeter", PeerKind.METER, 340.0),
+            ),
+            loop_tags=(LoopTag("Boiler", "space_heating", EnergyBalanceCarrier.SPACE_HEATING_HEAT, supplies=True),),
+            meters=(MeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, "FromGrid", "ToGrid", 2500.0, 100.0, agrees=True),),
+        )
         write_inputs(inputs, str(tmp_path))
         reloaded = read_inputs(str(tmp_path))
-        assert reloaded.energy_attribution_by_subject_in_kwh == inputs.energy_attribution_by_subject_in_kwh
-        parameters = EconomicParameters(price_basis_year=2024)
+        assert reloaded.port_energies == inputs.port_energies
         perspective = Perspective(
             id="gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none()
         )
-        result = EconomicEvaluator(CostDatabase(), parameters).evaluate(reloaded, perspective)
-        annual = result.annual_energy_attribution_by_subject_in_kwh
-        assert annual["Battery"]["BATTERY_CHARGE"] == pytest.approx(800.0)
+        result = EconomicEvaluator(CostDatabase(), EconomicParameters(price_basis_year=2024)).evaluate(reloaded, perspective)
+        # Half a year was simulated, so every energy doubles; the loop tag states none and stays.
+        charge = AnnualPortEnergy("Battery", "Charge", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 800.0)
+        discharge = AnnualPortEnergy("Battery", "Discharge", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 680.0)
+        meters = (AnnualMeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, 5000.0, 200.0),)
+        assert result.annual_port_energies == AnnualPortEnergies((charge, discharge), inputs.port_energies.loop_tags, meters)
 
-    def test_an_extract_without_the_attribution_key_still_reads(self):
-        """Every additive field defaults to empty, so an archive written before it still loads."""
+    def test_an_extract_with_legacy_attribution_key_still_reads(self):
+        """An older archive carrying the retired attribution key still loads with `port_energies=None`."""
         from hisim.economics.serialization import inputs_from_json
 
-        restored = inputs_from_json({"simulation_year": 2024, "simulated_period_fraction": 1.0})
-        assert restored.energy_attribution_by_subject_in_kwh == {}
+        restored = inputs_from_json(
+            {"simulation_year": 2024, "simulated_period_fraction": 1.0, "energy_attribution_by_subject_in_kwh": {"PVSystem": {"PV_GENERATION": 4200.0}}}
+        )
+        assert restored.port_energies is None
 
     def test_the_port_energies_round_trip_and_an_older_file_reads_them_as_none(self, tmp_path):
         """Catches `economic_inputs.json` losing the port energies, or an archive written before them failing to load.
@@ -731,10 +735,11 @@ class TestSerializationRoundtrip:
     def test_result_roundtrip_preserves_the_additive_result_fields(self, tmp_path):
         """The result fields the report reads survive `lifecycle_costs.json` unchanged.
 
-        One assertion per group added on the result side — the energy attribution, the anyway
+        One assertion per group added on the result side — the port energies per year, the anyway
         share with its basis, the levy verdict and the resolved assumptions — because each of them
         is read by exactly one section of the report and a lost one is invisible everywhere else.
         """
+        from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy
         from hisim.economics.exports import write_lifecycle_costs_json
         from hisim.economics.results import (
             AnywayBasisKinds,
@@ -747,13 +752,17 @@ class TestSerializationRoundtrip:
             ResolvedRate,
         )
         from hisim.economics.serialization import read_results
+        from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 
-        parameters = EconomicParameters(price_basis_year=2024)
         perspective = Perspective(
             id="gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none()
         )
-        result = EconomicEvaluator(CostDatabase(), parameters).evaluate(self._inputs(), perspective)
-        result.annual_energy_attribution_by_subject_in_kwh = {"PVSystem": {"PV_GENERATION": 4200.0}}
+        result = EconomicEvaluator(CostDatabase(), EconomicParameters(price_basis_year=2024)).evaluate(self._inputs(), perspective)
+        expected_ports = AnnualPortEnergies(
+            ports=(AnnualPortEnergy("PVSystem", "Out", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 4200.0),),
+            meters=(AnnualMeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, 2000.0, 1000.0),),
+        )
+        result.annual_port_energies = expected_ports
         result.anyway_credits = {
             "HeatPump": AnywayCredit(
                 share=0.3,
@@ -787,9 +796,7 @@ class TestSerializationRoundtrip:
         restored = read_results(str(tmp_path))
         assert restored is not None
         reloaded = restored.results["gross"]
-        assert reloaded.annual_energy_attribution_by_subject_in_kwh == {
-            "PVSystem": {"PV_GENERATION": 4200.0}
-        }
+        assert reloaded.annual_port_energies == expected_ports
         reloaded_credit = reloaded.anyway_credits["HeatPump"]
         assert reloaded_credit.share == 0.3
         assert reloaded_credit.basis_in_euro == 9000.0
@@ -823,7 +830,7 @@ class TestSerializationRoundtrip:
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
         for key in (
-            "annual_energy_attribution_by_subject_in_kwh",
+            "annual_port_energies",
             "anyway_share_by_subject",
             "anyway_basis_by_subject",
             "anyway_basis_kind_by_subject",
@@ -838,7 +845,7 @@ class TestSerializationRoundtrip:
         reloaded = read_results(str(tmp_path))
         assert reloaded is not None
         older = reloaded.results["gross"]
-        assert older.annual_energy_attribution_by_subject_in_kwh == {}
+        assert older.annual_port_energies is None
         assert older.anyway_credits == {}
         assert older.modernization_levy is None and older.assumptions is None
         assert older.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh == {}
@@ -1198,29 +1205,6 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
             )
         with pytest.raises(ValueError, match="per installation"):
             EmbodiedCo2Basis.from_json({**basis.to_json(), "per_installation_in_kg": 999.0})
-
-    def test_a_negative_energy_attribution_is_refused_on_both_sides_of_the_round_trip(self):
-        """Direction is the role, so a negative kWh would be drawn on the wrong side of the balance."""
-        from hisim.economics.calculators.aggregation import annual_energy_attribution
-        from hisim.economics.serialization import _attribution_from_json, inputs_from_json
-
-        with pytest.raises(ValueError, match="carries negative energy"):
-            inputs_from_json(
-                {
-                    "simulation_year": 2024,
-                    "simulated_period_fraction": 1.0,
-                    "energy_attribution_by_subject_in_kwh": {"PVSystem": {"PV_GENERATION": -5.0}},
-                }
-            )
-        with pytest.raises(ValueError, match="carries negative energy"):
-            annual_energy_attribution({"PVSystem": {"PV_GENERATION": -5.0}}, 1.0)
-        # The result side reads its (annualized) map through the same guarded helper.
-        with pytest.raises(ValueError, match="carries negative energy"):
-            _attribution_from_json(
-                {"annual_energy_attribution_by_subject_in_kwh": {"PVSystem": {"PV_GENERATION": -5.0}}},
-                "annual_energy_attribution_by_subject_in_kwh",
-                "LifecycleCostResult.annual_energy_attribution_by_subject_in_kwh",
-            )
 
 
 class TestStatedEnergyPricesSerialize:

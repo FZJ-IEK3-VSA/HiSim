@@ -20,13 +20,13 @@ from hisim import log
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
-from hisim.contracts.port_energies import PortEnergies
+from hisim.contracts.port_energies import AnnualPortEnergies, PortEnergies
 from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.tariffs import TariffContract
 from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics import heat_flows
 from hisim.economics.calculators.aggregation import TimelineAggregation
-from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
@@ -368,31 +368,6 @@ def subsidy_context_from_json(raw: dict) -> SubsidyContext:
     )
 
 
-def _attribution_from_json(raw: dict, key: str, context: str) -> Dict[str, Dict[str, float]]:
-    """Read one per-subject energy-attribution map back, refusing a negative quantity.
-
-    Used for the extract's simulated-period map and the result's annualized map. An absent key yields an empty map, and
-    the energy balance chart then skips itself.
-
-    Args:
-        raw: The decoded JSON object holding the map.
-        key: Its key in that object.
-        context: The dotted field path, for the error message.
-
-    Returns:
-        Subject to role to kWh, empty when the key is absent.
-
-    Raises:
-        ValueError: If any quantity is negative.
-    """
-    attribution = {
-        subject: {role: float(value) for role, value in by_role.items()}
-        for subject, by_role in raw.get(key, {}).items()
-    }
-    validate_energy_attribution(attribution, context)
-    return attribution
-
-
 def inputs_to_json(inputs: EvaluationInputs) -> dict:
     """Serialize `EvaluationInputs` to the ``economic_inputs.json`` structure.
 
@@ -410,12 +385,6 @@ def inputs_to_json(inputs: EvaluationInputs) -> dict:
             for subject_facts in inputs.cost_facts
         ],
         "billing": [billing_to_json(determinants) for determinants in inputs.billing],
-        # Per-subject energy-balance flows (simulated-period kWh per role). Nothing prices them, but they must
-        # survive the round trip or a re-priced archive would lose the household energy balance.
-        "energy_attribution_by_subject_in_kwh": {
-            subject: dict(by_role)
-            for subject, by_role in inputs.energy_attribution_by_subject_in_kwh.items()
-        },
         # Extraction failures travel with the extract, so re-pricing an archived run fails the same way as the
         # original instead of pricing a smaller system.
         "unresolved_subjects": [
@@ -504,11 +473,6 @@ def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> Eval
             for item in raw.get("cost_facts", [])
         ],
         billing=[billing_from_json(item) for item in raw.get("billing", [])],
-        energy_attribution_by_subject_in_kwh=_attribution_from_json(
-            raw,
-            "energy_attribution_by_subject_in_kwh",
-            "EvaluationInputs.energy_attribution_by_subject_in_kwh",
-        ),
         unresolved_subjects=[
             UnresolvedSubject(subject=item["subject"], reason=item["reason"])
             for item in raw.get("unresolved_subjects", [])
@@ -1054,11 +1018,9 @@ def result_from_json(
         ),
         simulated_period_fraction=raw.get("simulated_period_fraction", 1.0),
         simulation_year=raw.get("simulation_year"),
-        # Optional key; older files lack it, and the household energy balance then skips itself.
-        annual_energy_attribution_by_subject_in_kwh=_attribution_from_json(
-            raw,
-            "annual_energy_attribution_by_subject_in_kwh",
-            "LifecycleCostResult.annual_energy_attribution_by_subject_in_kwh",
+        # Optional key; older files lack it, and the household electricity balance then skips itself.
+        annual_port_energies=(
+            None if raw.get("annual_port_energies") is None else AnnualPortEnergies.from_json(raw["annual_port_energies"])
         ),
         raw_flexibility_value_by_carrier=dict(raw.get("raw_flexibility_value_by_carrier", {})),
         # Rebuilds per-subject records from the three legacy JSON keys; older files without basis/kind keep share only.

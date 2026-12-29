@@ -2232,7 +2232,7 @@ class StagedEvaluator:
             ),
             simulated_period_fraction=per_stage[0].simulated_period_fraction,
             simulation_year=per_stage[0].simulation_year,
-            annual_energy_attribution_by_subject_in_kwh=dict(year_one.annual_energy_attribution_by_subject_in_kwh),
+            annual_port_energies=year_one.annual_port_energies,
             anyway_credits=anyway_credits,
             modernization_levy=spliced.modernization_levy,
             # The plan's heat demand is the one its heat-cost figure divided by — the equivalent

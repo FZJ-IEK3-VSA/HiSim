@@ -188,7 +188,8 @@ resolved there, `negated` and the supplier's sign of a loop, so no reader repeat
   subjects, by subject name (G8).
 - **Priced carrier**: `EnergyPort.METERED_CARRIERS` (energy_port.py:365): electricity and the seven bought carriers.
 - **Net consumption** of carrier `c` by `s`: its `CONSUMPTION` ports of `c` minus its `PRODUCTION` ports of `c`; `s` is a
-  consumer of `c` when it is positive. A home battery counts its losses; an EV battery all its charge (it gives
+  consumer of `c` when it is positive. A home battery counts its losses: the electricity balance also takes off the
+  rise of its stored energy (its `STORED_CHANGE` port), which is neither used nor lost; an EV battery all its charge (it gives
   `VEHICLE_ELECTRICITY`, not electricity); PV, CHP and fuel cell are producers.
 - **Carrier heat share** of `c`: the net consumption of `c` by heat subjects over the net consumption of `c` by all
   consumers, per stage (one simulation), applied to every year the stage is active, as #1276 did; a device with two

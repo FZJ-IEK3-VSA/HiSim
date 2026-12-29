@@ -22,7 +22,7 @@ from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import heat_flows
 from hisim.economics.actors import AllocationContext, ModernizationLevyOutcome, ModernizationLevySubjectBasis, TenancyFact, get_ruleset
-from hisim.economics.calculators.aggregation import DeliveredHeatRecords, aggregate_timeline, annual_energy_attribution, annual_energy_quantities
+from hisim.economics.calculators.aggregation import DeliveredHeatRecords, aggregate_timeline, annual_energy_quantities, annual_port_energies
 from hisim.economics.calculators.annualization import annualize_optional
 from hisim.economics.calculators.co2 import accumulate_embodied_co2, accumulate_operational_emissions, build_co2_damage_entries, finalize_total_co2
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, installation_verdict, resolve_device, resolve_replaced_asset
@@ -168,11 +168,6 @@ class EvaluationInputs:
     # Subjects the extraction recognized but could not describe; they block the resolution
     # check exactly like a subject the cost database cannot price.
     unresolved_subjects: List[UnresolvedSubject] = field(default_factory=list)
-    #: Subject -> energy-balance role (`EnergyFlowRole.value`) -> energy of the simulated period
-    #: in kWh, as positive magnitudes (the role says the direction). Filled from the columns the
-    #: adapter's `DeviceEnergySpecs` names; never priced, only annualized onto the result for the
-    #: household energy balance. Older files load with an empty map.
-    energy_attribution_by_subject_in_kwh: Dict[str, Dict[str, float]] = field(default_factory=dict)
     existing_assets: Optional[ExistingAssetRegister] = None
     subsidy_context: SubsidyContext = field(default_factory=SubsidyContext)
     tariff_contracts: Dict[EnergyCarrier, TariffContract] = field(default_factory=dict)
@@ -205,7 +200,8 @@ class EvaluationInputs:
     component_sources: Optional[Dict[str, KpiSource]] = field(default_factory=dict)
     #: The energy of every declared port of the run, the fluid loops the components tag and every meter's exchange,
     #: as the run's energy balance computed them. None for inputs built in code without a run, and for an older
-    #: ``economic_inputs.json`` without the field. Nothing prices it yet.
+    #: ``economic_inputs.json`` without the field. Drives delivered heat, heat-cost attribution, and the annualized
+    #: port record carried onto `LifecycleCostResult` for the household electricity balance.
     port_energies: Optional[PortEnergies] = None
     #: The calendar year of the weather data the run was simulated with, for example 2019 in a run of the calendar
     #: year 2026 over a weather file of 2019 (``adapter.effective_weather_year``). None means that the year is not
@@ -1062,11 +1058,10 @@ class EconomicEvaluator:
             annual_energy_quantities_by_carrier=annual_energy_quantities(
                 inputs.billing, inputs.simulated_period_fraction
             ),
-            # The per-subject half of the same physical context, annualized with the identical
-            # divisor so the device column of the household energy balance adds up to the carrier
-            # totals above it rather than to a slightly different year.
-            annual_energy_attribution_by_subject_in_kwh=annual_energy_attribution(
-                inputs.energy_attribution_by_subject_in_kwh, inputs.simulated_period_fraction
+            # The per-port half of the same physical context, annualized with the identical
+            # divisor so the household electricity balance reconciles with the carrier totals above.
+            annual_port_energies=annual_port_energies(
+                inputs.port_energies, inputs.simulated_period_fraction
             ),
             reference_areas=ReferenceAreas(
                 heated_floor_area_in_m2=inputs.heated_floor_area_in_m2,

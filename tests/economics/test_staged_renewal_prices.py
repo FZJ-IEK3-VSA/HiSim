@@ -20,7 +20,7 @@ from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.results import EvaluationMatrix
-from hisim.economics.serialization import facts_from_json, facts_to_json, write_inputs
+from hisim.economics.serialization import InputCodecs, write_inputs
 from hisim.economics.staged import InvestmentOverride, Stage, StagedEvaluator, StagedResult
 from hisim.economics.staged_cli import StageMapping
 from hisim.economics.staged_record import StageCatalogue
@@ -190,14 +190,12 @@ class TestThePriceOfTheRenewal:
         assert mapping.unpriced == ["external_insulation"]
         assert mapping.notes == {Windows.OLD: "the price of the new windows", "external_insulation": "no price"}
 
-    @pytest.mark.parametrize("stated", [True, False, None])
-    def test_the_flag_is_stored_with_the_inputs(self, stated: Optional[bool]) -> None:
-        """A file written before the rule existed holds no flag, and its parts keep an unknown price."""
-        raw = json.loads(json.dumps(facts_to_json(Windows.old(renewal_priced_by_successor=bool(stated)).facts)))
-        if stated is None:
-            del raw["renewal_priced_by_successor"]
+    @pytest.mark.parametrize("stated", [True, False])
+    def test_the_flag_is_stored_with_the_inputs(self, stated: bool) -> None:
+        """Written and read back unchanged."""
+        raw = json.loads(json.dumps(InputCodecs.COST_FACTS.as_json(Windows.old(renewal_priced_by_successor=stated).facts)))
 
-        assert facts_from_json(raw).renewal_priced_by_successor is bool(stated)
+        assert InputCodecs.COST_FACTS.from_json(raw).renewal_priced_by_successor is stated
 
 
 class TestThePricedFacts:

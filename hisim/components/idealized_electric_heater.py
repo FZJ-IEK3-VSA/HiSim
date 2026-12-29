@@ -7,22 +7,21 @@ room thermostat's effective band, and commands ``ThermalPowerSetInWatt``; the he
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
-from typing import ClassVar, List, NamedTuple
+from typing import ClassVar, List
 
 import pandas as pd
 from dataclasses_json import dataclass_json
 
 import hisim.component as cp
 from hisim import loadtypes as lt, utils
-from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, is_auto, preset, sized_field
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, require_positive_power_or_unsized, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.kpi_structure import KpiEntry
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
-from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
+from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveDecision
 
 
 @dataclass_json
@@ -31,7 +30,7 @@ class IdealizedHeaterConfig(ConfigBase):
     """Configuration of the Idealized Heater class.
 
     A heater with no machine behind it: it delivers exactly the thermal power its controller
-    asks for, every timestep, with no capacity limit and no losses. It exists to hold a
+    asks for, every timestep, with no capacity limit of its own and no losses. It exists to hold a
     building's indoor temperature at a setpoint so that the building's own heating demand can
     be measured, which is why it has no size, no efficiency and no cost.
 
@@ -80,27 +79,25 @@ class IdealizedHeaterControllerConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.idealized_electric_heater.IdealizedElectricHeaterController"
 
     component_id: ComponentID
-    #: The maximum thermal power per watt of the building's heating load. The pair measures a building's demand, so its power
-    #: must not bind, in heating or in cooling; the larger it is, the less the room leaves its set point.
+    #: The maximum thermal power per watt of the building's heating load. The pair is a measuring device, not a real heater, so
+    #: the factor is no property of a machine and has no source: it is a wide margin, chosen so that the power does not limit the
+    #: heating or the cooling the building asks for. The larger it is, the less the room leaves its set point.
     MAXIMUM_POWER_PER_HEATING_LOAD: ClassVar[float] = 6.0
     #: The thermal power the controller commands at full opening, for heating or cooling, in W. Sizable: left ``AUTO`` it is
     #: six times the building's heating load, so a large building is not held below its set point by a fixed number.
     maximum_thermal_power_in_watt: Sizable[float] = sized_field(
         rule=Size.HEATING_LOAD_IN_WATT * MAXIMUM_POWER_PER_HEATING_LOAD, unit=lt.Units.WATT
     )
-    #: Whether the controller also cools outside the heating season against the cooling set point.
-    cooling_enabled: bool = True
 
     def __post_init__(self) -> None:
-        """Refuse a concrete maximum thermal power that is not finite or not above 0 W."""
-        if is_auto(self.maximum_thermal_power_in_watt) or isinstance(self.maximum_thermal_power_in_watt, SizingLaw):
-            return
-        power_in_watt = concrete(self.maximum_thermal_power_in_watt)
-        if not math.isfinite(power_in_watt) or power_in_watt <= 0.0:
-            raise ValueError(
-                "IdealizedHeaterControllerConfig.maximum_thermal_power_in_watt must be finite and above 0 W, "
-                f"got {power_in_watt!r} W."
-            )
+        """Refuse a stated maximum thermal power that is not a finite number above 0 W.
+
+        Raises:
+            ValueError: If the power is stated and is not a finite number above 0 W.
+        """
+        require_positive_power_or_unsized(
+            self.maximum_thermal_power_in_watt, "IdealizedHeaterControllerConfig.maximum_thermal_power_in_watt"
+        )
 
     @preset
     @classmethod
@@ -118,29 +115,18 @@ class IdealizedHeaterControllerConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
-class IdealizedHeaterControllerState(NamedTuple):
-    """The whole memory of the idealized electric heater's controller."""
-
-    #: Published direction: 1 heating, -1 cooling, 0 off.
-    state: int
-    #: Continuous opening in ``[0, 1]``.
-    opening: float = 0.0
-    #: Dimensionless heating integral bias committed for the next step.
-    integral_heating: float = 0.0
-    #: Dimensionless cooling integral bias committed for the next step.
-    integral_cooling: float = 0.0
-    #: Within-step bracketed secant solver memory.
-    secant: PiValveSecantMemory = PiValveSecantMemory()
-
-
 class IdealizedElectricHeaterController(
-    ExplicitStateController[IdealizedHeaterControllerState], cp.L1ControllerComponent
+    ExplicitStateController[PiValveDecision], cp.L1ControllerComponent
 ):
     """L1 PI room-thermostat controller of the idealized electric heater.
 
     Reads the building's indoor air temperature, the room thermostat's effective heating and cooling set points and
     the heating curve's season, runs :class:`hisim.subcomponents.pi_thermostat.PiThermostatValve`, and commands the
     heater's signed thermal power set point ``ThermalPowerSetInWatt`` (positive for heating, negative for cooling).
+
+    The season alone chooses between the two, as for every heating and cooling device of HiSim: it heats only in the heating
+    season and cools only outside it. A building with ``both_set_points_every_step`` asks for both on every day, so there the
+    pair does not deliver all of the building's calculated demand.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -244,16 +230,12 @@ class IdealizedElectricHeaterController(
             )
         ]
 
-    def initial_state(self) -> IdealizedHeaterControllerState:
+    def initial_state(self) -> PiValveDecision:
         """Return the initial state before step 0: heater off with zero integral."""
-        return IdealizedHeaterControllerState(state=0)
+        return PiValveDecision.shut()
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
-        pass
-
-    def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
-        """Doublecheck."""
         pass
 
     def decide(
@@ -261,33 +243,21 @@ class IdealizedElectricHeaterController(
         *,
         timestep: int,
         stsv: cp.SingleTimeStepValues,
-        state: IdealizedHeaterControllerState,
-    ) -> IdealizedHeaterControllerState:
+        state: PiValveDecision,
+    ) -> PiValveDecision:
         """Compute this pass's direction, opening and next-step integral via the PI room thermostat."""
-        previous_pass = self.state_of_last_free_pass
-        decision = self.pi_valve.decide_step(
+        return self.pi_valve.decide_step(
             room_temperature_in_celsius=stsv.get_input_value(self.room_temperature_channel),
             set_heating_temperature_in_celsius=stsv.get_input_value(self.effective_set_heating_temperature_channel),
             set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
             is_heating_season=stsv.get_input_value(self.heating_season_channel) > 0.5,
-            cooling_enabled=self.config.cooling_enabled,
-            integral_heating=state.integral_heating,
-            integral_cooling=state.integral_cooling,
-            previous_state=previous_pass.state,
-            previous_opening=previous_pass.opening,
-            previous_secant=previous_pass.secant,
+            at_step_start=state,
+            last_pass=self.state_of_last_free_pass,
             timestep=timestep,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
-        return IdealizedHeaterControllerState(
-            state=decision.state,
-            opening=decision.opening,
-            integral_heating=decision.integral_heating,
-            integral_cooling=decision.integral_cooling,
-            secant=decision.secant,
-        )
 
-    def publish(self, *, stsv: cp.SingleTimeStepValues, state: IdealizedHeaterControllerState) -> None:
+    def publish(self, *, stsv: cp.SingleTimeStepValues, state: PiValveDecision) -> None:
         """Publish the signed thermal power command ``ThermalPowerSetInWatt``."""
         thermal_power_in_watt = float(state.state) * state.opening * self.maximum_thermal_power_in_watt
         stsv.set_output_value(self.thermal_power_set_channel, thermal_power_in_watt)

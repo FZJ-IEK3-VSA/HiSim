@@ -10,7 +10,7 @@ from typing import Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, 
 
 import numpy as np
 import pandas as pd
-from dataclasses_json import dataclass_json
+from dataclasses_json import Undefined, dataclass_json
 
 import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
@@ -124,7 +124,7 @@ def _buffer_volume_in_liter(ctx: SizingContext, own: OwnFields) -> float:
     return round(maximal_thermal_power_in_watt / 1e3 * litres_per_kilowatt, 2)
 
 
-@dataclass_json
+@dataclass_json(undefined=Undefined.RAISE)
 @dataclass
 class SimpleHotWaterStorageConfig(ConfigBase):
     """Configuration of the SimpleHotWaterStorage class.
@@ -617,17 +617,19 @@ class SimpleWaterStorage(cp.PhysicsComponent):
             )
 
     def i_prepare_simulation(self) -> None:
-        """Refuse a loop connected by half, before the first step.
+        """Refuse a loop connected by half and a storage without any heat generator, before the first step.
 
-        A storage books each loop from two optional inputs, its supply temperature and its flow. For example, a tank
+        Every storage books each loop from two optional inputs, its supply temperature and its flow, and needs at
+        least one heat generator connected (on its primary or on its secondary connection). For example, a tank
         charged only by its solar collector connects neither input of its primary coil; one whose
         ``WaterTemperatureFromSecondaryHeatGenerator`` reads the collector's supply temperature without its flow would
         never receive the heat the collector books, and is refused.
 
         Raises:
             LoopConnectedByHalfError: If only one of a loop's two inputs is connected.
+            NoHeatGeneratorConnectedError: If neither generator loop is connected.
         """
-        LoopConnections(self.port_sets()).refuse_a_loop_connected_by_half()
+        LoopConnections(self.port_sets()).refuse_half_or_missing_heat_generator()
 
     def calculate_surface_area_of_storage(self, storage_volume_in_liter: float) -> float:
         """Calculate the surface area of the storage which is assumed to be a cylinder."""
@@ -774,6 +776,10 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius = (
         "WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius"
     )
+    WITHOUT_CIRCUIT_OUTPUTS_BY_LOOP: ClassVar[Mapping[str, Tuple[str, ...]]] = MappingProxyType({
+        "generator": (WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,), "distribution": (WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius,),
+        "secondary_generator": (WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius,),
+    })
 
     # make some more outputs for testing simple storage
 
@@ -1196,18 +1202,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             f"{SimulationParameters.PART_LOAD_ABOVE_SECONDS_DEFAULT:g} s), or run with steps of at most "
             f"{longest_in_seconds:g} s."
         )
-
-    def i_prepare_simulation(self) -> None:
-        """Refuse a loop connected by half and a buffer without any heat generator, before the first step.
-
-        One heat generator is enough, on the primary or on the secondary connection.
-
-        Raises:
-            LoopConnectedByHalfError: If only one of a loop's two inputs is connected.
-            NoHeatGeneratorConnectedError: If neither generator loop is connected.
-        """
-        super().i_prepare_simulation()
-        LoopConnections(self.port_sets()).refuse_a_missing_heat_generator()
 
     def write_to_report(self) -> List[str]:
         """Write a report."""
@@ -1796,6 +1790,10 @@ class SimpleDHWStorage(SimpleWaterStorage):
     #: The tank's end temperature had the secondary charging circuit brought nothing in this step. At and below the part-load
     #: threshold, where no controller reads them, both carry the end temperature itself.
     WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius"
+    WITHOUT_CIRCUIT_OUTPUTS_BY_LOOP: ClassVar[Mapping[str, Tuple[str, ...]]] = MappingProxyType({
+        "generator": (WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius),
+        "secondary_generator": (WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius,),
+    })
     StandbyTemperatureLoss = "StandbyTemperatureLoss"
     ThermalEnergyInStorage = "ThermalEnergyInStorage"
     ThermalEnergyFromHeatGenerator = "ThermalEnergyFromHeatGenerator"
@@ -1870,12 +1868,14 @@ class SimpleDHWStorage(SimpleWaterStorage):
             )
             for name in ("generator", "secondary_generator")
         )
+        # Both charging loops are always declared and optional: a cylinder charged only through its solar coil leaves
+        # its primary coil open, and i_prepare_simulation refuses a coil connected by half or a tank with neither coil.
         self.water_temperature_heat_generator_input_channel: ComponentInput = self.add_input(
             self.component_name,
             self.WaterTemperatureFromHeatGenerator,
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
-            True,
+            False,
             fluid_loop=self.generator_loop.temperature_in,
         )
         self.water_mass_flow_rate_heat_generator_input_channel: ComponentInput = self.add_input(
@@ -1883,16 +1883,9 @@ class SimpleDHWStorage(SimpleWaterStorage):
             self.WaterMassFlowRateFromHeatGenerator,
             lt.LoadTypes.WARM_WATER,
             lt.Units.KG_PER_SEC,
-            True,
+            False,
             fluid_loop=self.generator_loop.flow_in,
         )
-        # A cylinder charged only through its solar coil, the secondary one, leaves its primary coil open: the
-        # circuit then moves no water and the balance leaves it out (hisim-dhw-tank-one-return-7kq2).
-        for primary_coil_input in (
-            self.water_temperature_heat_generator_input_channel,
-            self.water_mass_flow_rate_heat_generator_input_channel,
-        ):
-            primary_coil_input.allow_unconnected_mandatory = True
 
         self.water_temperature_secondary_heat_generator_input_channel: ComponentInput = self.add_input(
             self.component_name,

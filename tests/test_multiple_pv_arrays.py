@@ -537,9 +537,11 @@ def test_the_cost_engine_prices_and_credits_each_array_on_its_own(runs: Dict[str
     south_investment, west_investment = (
         UncertainValue.from_json(both.breakdown(array)["npv_by_category"]["INVESTMENT"]) for array in (TwoArrays.SOUTH, TwoArrays.WEST)
     )
+    # DE PV@2026 scales with exponent 0.518 (no fixed installation cost), so 4 kWp / 2 kWp = 2 ** 0.518.
+    expected_ratio = 2.0**0.518
     for slot in ("best_estimate", "minimum", "maximum"):
         south, west = getattr(south_investment, slot), getattr(west_investment, slot)
-        assert west < south < 2.0 * west, "twice the peak power costs more, but less per kW"
+        assert south == pytest.approx(expected_ratio * west, rel=1e-9), "4 kWp over 2 kWp follows the 2026 PV scaling law"
     energy = {array: both.column(array, "ElectricityEnergyOutput").sum() for array in TwoArrays.ARRAYS}
     assert both.attributed_generation_in_kwh(TwoArrays.SOUTH) / both.attributed_generation_in_kwh(
         TwoArrays.WEST

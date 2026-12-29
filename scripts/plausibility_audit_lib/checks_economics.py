@@ -9,8 +9,9 @@ from typing import ClassVar, Dict, List, Optional, Sequence, Tuple
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.catalog_entries import DeviceEntry
 from hisim.economics.database import CostDatabase
-from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
+from hisim.economics.evaluator import EvaluationInputs
 from hisim.economics.exports import ExportFileNames
+from hisim.economics.facts import SubjectCostFacts
 from hisim.economics.plausibility import CheckStatus, run_plausibility_checks
 from hisim.economics.reporting.summary import render_plausibility_findings
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult

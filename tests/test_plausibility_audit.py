@@ -454,6 +454,18 @@ def test_each_fault_is_found_by_its_check_and_by_no_other(fault: Fault, tmp_path
 
 
 @pytest.mark.base
+def test_standing_pipe_water_heat_with_zero_flow_does_not_trip_emitter_difference(tmp_path: Path) -> None:
+    """Catches the emitter-difference check flagging a shut pump with hot buffer inlet and standing pipe-water heat."""
+    house = CleanHouse.build()
+    heats = np.arange(CleanHouse.STEPS) % 24 < 12
+    house.results["HeatDistributionSystem - WaterMassFlowHDS [WarmWater - kg/s]"] = np.where(heats, 0.27, 0.0)
+    house.set_column("HeatDistributionSystem", "HeatDeliveredInWatt", np.where(heats, CleanHouse.HEAT_IN_WATT, 150.0))
+    house.set_column("HeatDistributionSystem", "WaterTemperatureDifference", np.where(heats, 7.0, 15.0))
+    log = audit(house, tmp_path / "house")
+    assert not log.findings
+
+
+@pytest.mark.base
 def test_there_is_a_fault_for_every_check() -> None:
     """Catches a new check without a test that shows it fail."""
     assert {fault.check for fault in Faults.all()} == set(Checks.all())
@@ -481,10 +493,11 @@ def test_a_run_without_a_file_skips_its_checks_with_the_reason(tmp_path: Path) -
     "name, content, reason",
     [
         ("lifecycle_costs.json", "{}", "schema_version is None, this HiSim reads 1"),
+        ("lifecycle_costs.json", '{"schema_version": 1, ', "lifecycle_costs.json is damaged"),
         ("cash_flow_timeline.csv", None, "No cash_flow_timeline.csv"),
         ("economic_inputs.json", None, "the run wrote no economic_inputs.json"),
     ],
-    ids=["older version", "no cash flows", "no inputs"],
+    ids=["older version", "malformed json", "no cash flows", "no inputs"],
 )
 def test_costs_that_cannot_be_read_are_skipped_with_the_reason(tmp_path: Path, name: str, content: Optional[str], reason: str) -> None:
     """Catches an audit that stops at a run of an older HiSim, and a reason that names three files where one is missing."""
@@ -830,6 +843,20 @@ def test_options_that_do_not_fit_together_stop_before_a_run(arguments: List[str]
     with pytest.raises(SystemExit) as stop:
         plausibility_audit.main(arguments)
     assert stop.value.code == 2
+
+
+@pytest.mark.base
+def test_stress_scenario_s5_builds_with_window_controller(tmp_path: Path) -> None:
+    """S5 (cooling_summer) enables window opening with a wired WindowController so EF-31 does not refuse it."""
+    from hisim.energy_system.executor import build_energy_system  # pylint: disable=import-outside-toplevel
+    from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
+
+    spec = runner.StressScenarios.all()["S5"]
+    es_path = runner.prepare_scenario_yaml(spec, tmp_path)
+    es_path.write_text(es_path.read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    built = build_energy_system(es_path, SimulationParameters.one_day_only(2021, 900))
+    names = {name for name, _ in built.wired.components}
+    assert {"Building", "WindowController"} <= names
 
 
 @pytest.mark.base

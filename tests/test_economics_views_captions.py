@@ -5,8 +5,9 @@ charts. `levelized_heat_cost_derivation` spells the heat-cost KPI out as its own
 `scenario_assumptions` says what each scenario row actually changed, and `zero_swing_notes`
 says why a row that did not move at all was inert. They belong together because all three exist
 for the same reason — a figure a reader cannot reconstruct is a figure they can only trust — and
-because all three refuse to guess: the derivation validates itself against the published KPI, and
-the zero-swing note states what it observed in the timeline or says it can name no cause.
+because all three refuse to guess: the derivation reads the same numerator and denominator that
+`LifecycleCostResult` divides to produce its published KPI, and the zero-swing note states what it
+observed in the timeline or says it can name no cause.
 
 The two scenario views return **plain data** — the changed value, the central case beside it
 and the kind of quantity both are — and the report decides the digits, so the assertions here
@@ -69,9 +70,9 @@ def make_result(
 
     The result derives every KPI from the timeline, i.e. through the engine's own pivot rather than
     through hand-written totals — **including the heat-cost figure**, which is why `heat_demand` is
-    given to the result rather than multiplied out here. The gas bill and the boiler are heat costs. The
-    derivation view checks itself against the published figure, and a fixture that published a
-    figure this file had computed would have been checking the test's arithmetic against itself.
+    given to the result rather than multiplied out here. The gas bill and the boiler are heat costs.
+    The result itself computes `levelized_cost_of_heat_in_euro_per_kwh` from those flows and
+    `heat_demand`, and the tests verify that the derivation's quotient equals that figure.
 
     Args:
         entries: The timeline entries; sign validation is on, as it is for engine timelines.
@@ -442,3 +443,26 @@ class TestZeroSwingNotes:
             cube, self.billed_result(), {"central": 0.0, "co2=high": 0.0}
         )
         assert "central" not in notes
+
+
+class TestUnstatedPriceBasisYearDisplay:
+    """An absent price basis year renders honestly in both the assumptions table and the degenerate-band note."""
+
+    def test_unset_price_basis_year_is_not_labelled_configuration_or_none(self):
+        """Neither views.economic_assumptions nor summary._degenerate_note misreports None."""
+        from hisim.economics.reporting.summary import _degenerate_note
+
+        base = make_result([entry(0, 100.0, CostCategory.INVESTMENT)], interest=0.03)
+        unset = dataclasses.replace(
+            base,
+            parameters=dataclasses.replace(base.parameters, price_basis_year=None),
+            simulation_year=2024,
+        )
+        (basis_row,) = [row for row in views.economic_assumptions([unset]) if row.name == "price basis year"]
+        assert basis_row.value == "not stated"
+        assert basis_row.source == "not stated"
+        assert basis_row.kind is views.AssumptionKinds.PLAIN
+
+        note = _degenerate_note(EvaluationMatrix(results={"test": unset}))
+        assert "None" not in note
+        assert "No price basis year was recorded" in note

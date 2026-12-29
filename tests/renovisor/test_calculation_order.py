@@ -10,10 +10,10 @@ system and the simulation log (normalized only for cold/warm cache lines, paths 
 times) have to be identical in every order.
 
 The log is compared because a warn-once flag that survives a calculation changes what the next
-calculation logs: such a warning (``WriteGuard.warn_once_in_calculation``, e.g. of an unusable
-preinstalled LoadProfileGenerator) is deduplicated on the active calculation's ``WriteGuard`` instance
-so each calculation emits it once. The four contract files alone carry no warn-once line, so
-they cannot detect a cross-calculation warning leak.
+calculation logs: such a warning (``WriteGuard.warn_once_in_calculation``) is deduplicated on the
+active calculation's ``WriteGuard`` instance so each calculation emits it once. This test triggers
+a deterministic ``WriteGuard.warn_once_in_calculation`` probe twice per calculation and checks that
+it appears once in every calculation's log, so a cross-calculation leak is caught reliably.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ import yaml
 
 from hisim import log
 from hisim.caching import CacheClient, CacheSettings
+from hisim.economics import bridge as economics_bridge
 from hisim.energy_system.audit import AuditWriter
 from hisim.energy_system.comments import AnnotatedEmitter
 from hisim.energy_system.executor import PARAMETERS_FILENAME, run_energy_system
@@ -37,6 +38,7 @@ from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.run import Calculation, ExitCode, Outputs
 from hisim.renovisor.simulation import Period
+from hisim.write_guard import WriteGuard
 
 pytestmark = pytest.mark.system_setups
 
@@ -174,6 +176,16 @@ def test_the_same_renovisor_calculations_are_identical_in_every_order(tmp_path: 
     # only into ``cold_forward:A``'s log.
     log.current_logger().reset()
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path / "environment_cache"))
+    probe_message = "test_calculation_order warn-once leak probe"
+    original_compute = economics_bridge.compute_lifecycle_costs
+
+    def _compute_with_warn_once_probe(*args: Any, **kwargs: Any) -> Any:
+        """Emit one warn-once probe twice inside each calculation to guard against cross-run leaks."""
+        WriteGuard.warn_once_in_calculation(("test_calculation_order", "probe"), probe_message)
+        WriteGuard.warn_once_in_calculation(("test_calculation_order", "probe"), probe_message)
+        return original_compute(*args, **kwargs)
+
+    monkeypatch.setattr(economics_bridge, "compute_lifecycle_costs", _compute_with_warn_once_probe)
     documents = requests()
 
     results: Dict[str, Dict[str, bytes]] = {}
@@ -195,6 +207,7 @@ def test_the_same_renovisor_calculations_are_identical_in_every_order(tmp_path: 
             if collect:
                 files = {relative: canonical_bytes(directory / relative, tmp_path, directory) for relative in CONTRACT_FILES}
                 files["log"] = canonical_log(directory / Outputs.RESULTS_DIRECTORY / "hisim_simulation.log", tmp_path, directory)
+                assert files["log"].count(probe_message.encode("utf-8")) == 1, f"{label}/{name} lost or duplicated warn-once probe"
                 results[f"{label}:{name}"] = files
 
     third_order = shuffled_order()

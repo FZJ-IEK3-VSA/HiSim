@@ -81,9 +81,10 @@ class SystemRecords:
             ),
         ),
         RuleRecord(
-            rule_id="components.dynamic_feed_fits_channel", nature=RuleNature.LAW, when="build (the call)", enforcement="E",
+            rule_id="components.dynamic_feed_fits_channel", nature=RuleNature.LAW, when="build (the call and input connection)", enforcement="E",
             checks="a feed wired in Python selects one channel of the aggregator and has its load type, unit and carrier",
-            lives="hisim/dynamic_component.py:DynamicComponent._refuse_unfit_feed", note="the imperative twin of EF-28 and EF-30",
+            lives="hisim/dynamic_component.py:DynamicComponent._refuse_unfit_feed; hisim/dynamic_component.py:DynamicComponent.refuse_unfit_connected_feeds",
+            note="the imperative twin of EF-28 and EF-30; checked at wiring and again on the bound source output in ComponentWrapper.connect_inputs",
         ),
         RuleRecord(
             rule_id="components.dispatch_port_unique", nature=RuleNature.LAW, when="build (the call)", enforcement="E",
@@ -116,6 +117,16 @@ class SystemRecords:
                 "the second half of Simulator.check_cost_declarations, split from components.cost_relevance_declared in PR 5: two refusals, "
                 "two errors (UnpriceableComponentError)"
             ),
+        ),
+        RuleRecord(
+            rule_id="components.metered_exchanges_readable", codes=("CB-15",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
+            when="build, on the components as added, before the run prepares anything", enforcement="E",
+            checks=(
+                "no component declares a carrier or an output in two metered exchanges; with lifecycle costs requested, a METER "
+                "declares an exchange and a FREE_OF_COST component none"
+            ),
+            lives="hisim/setup_rules/components.py:MeteredExchangesReadable",
+            note="the energy balance and the bill read the exchanges through the same functions (hisim/contracts/metering.py)",
         ),
         RuleRecord(
             rule_id="components.source_output_registered", codes=("CB-10",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
@@ -221,6 +232,11 @@ class SystemRecords:
         RuleRecord(
             rule_id="fluid_loops.one_pump_owner", codes=("FL-08",), nature=RuleNature.LAW, target="fluid_loops", stage=RuleStage.BUILD, when="build",
             enforcement="E", checks="exactly one member pumps", lives="hisim/setup_rules/fluid_loops.py:OnePumpOwner",
+        ),
+        RuleRecord(
+            rule_id="fluid_loops.without_circuit_loop_connected", codes=("FL-09",), nature=RuleNature.LAW, target="fluid_loops", stage=RuleStage.BUILD,
+            when="build", enforcement="E", checks="a reader of a storage's end-temperature-without-circuit output reads a connected loop",
+            lives="hisim/setup_rules/fluid_loops.py:WithoutCircuitLoopConnected",
         ),
         RuleRecord(
             rule_id="results.finite", codes=("AR-01",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN, when="after the run, first",
@@ -389,22 +405,23 @@ class SystemRecords:
             rule_id="house.room_temperature_controllers_need_building", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
             checks=(
                 "room-temperature controllers need a building: mandatory indoor temperature: AirConditioner, AirConditionerController, "
-                "L1CHPController, IdealizedElectricHeaterController"
+                "L1CHPController, ElectricHeatingController, IdealizedElectricHeaterController"
             ),
-            lives="hisim/components/air_conditioner.py, generic_chp/controller.py, idealized_electric_heater.py",
+            lives="hisim/components/air_conditioner.py, generic_chp/controller.py, generic_electric_heating.py, idealized_electric_heater.py",
             note="right for any heated building",
         ),
         RuleRecord(
             rule_id="house.heating_season_input", nature=RuleNature.BUILDING, when="build", enforcement="E",
             checks=(
-                "heating-season input: boiler, district heating, electric heating, heat-pump space heating and HDS "
+                "heating-season input: boiler, district heating, electric heating, idealized heater, heat-pump space heating and HDS "
                 "controllers read HeatingSeason from the heating curve, which decides it from the weather's three-day "
                 "past mean at the configured heating limit (default 15 °C); every building reads it too, mandatory "
                 "(CB-06, EF-31): its demand heats only in the heating season and cools only outside it; the window "
                 "controller reads it, because occupants leave the windows shut beside a cooling device only outside it"
             ),
             lives=(
-                "hisim/components/generic_boiler.py, generic_district_heating.py, generic_electric_heating.py, more_advanced_heat_pump/controller_space_heating.py, "
+                "hisim/components/generic_boiler.py, generic_district_heating.py, generic_electric_heating.py, idealized_electric_heater.py, "
+                "more_advanced_heat_pump/controller_space_heating.py, "
                 "heating_curve.py:HeatingCurveController.is_heating_season, weather/calculation.py:calculate_previous_three_days_average_outside_temperature, "
                 "building/building.py:Building.__init__, window_controller.py:WindowController.__init__"
             ),

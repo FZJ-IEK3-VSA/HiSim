@@ -323,6 +323,7 @@ def test_importing_postprocessing_loads_no_component_model_or_simulator() -> Non
         "hisim.component_wrapper",
         "hisim.components",
         "hisim.config.channels",
+        "hisim.energy_port",
         "hisim.simulator",
     )
     script = (

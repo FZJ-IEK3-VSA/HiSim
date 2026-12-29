@@ -36,7 +36,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 19.93187840816468
+    "value": 19.937326351488778
   },
   "BUI1.Building.Building heating load (building)": {
     "building": "BUI1",
@@ -111,7 +111,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 9.237065434025059
+    "value": 9.241459253057613
   },
   "BUI1.Building.Hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (building)": {
     "building": "BUI1",
@@ -156,7 +156,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 24.93674760552559
+    "value": 24.936775129118313
   },
   "BUI1.Building.Minimum building indoor air temperature in the heating season (building)": {
     "building": "BUI1",
@@ -171,7 +171,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 19.87373564264669
+    "value": 19.52511194269853
   },
   "BUI1.Building.Minimum building indoor air temperature reached (building)": {
     "building": "BUI1",
@@ -186,7 +186,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 17.646793814130536
+    "value": 17.646473349368442
   },
   "BUI1.Building.Rooftop area (building)": {
     "building": "BUI1",
@@ -306,7 +306,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 31.534189817965043
+    "value": 31.57051427540338
   },
   "BUI1.Building.Theoretical cooling demand (building)": {
     "building": "BUI1",
@@ -336,7 +336,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 102.11555744333528
+    "value": 102.13848007966789
   },
   "BUI1.Electricity Meter.Max power from grid (meter)": {
     "building": "BUI1",
@@ -501,7 +501,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "-",
-    "value": 48.0
+    "value": 29.0
   },
   "BUI1.Gas Boiler.Operating hours (boiler)": {
     "building": "BUI1",
@@ -591,7 +591,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "l",
-    "value": 9558.7
+    "value": 9558.6
   },
   "BUI1.Gas Boiler.Total thermal energy delivered (boiler)": {
     "building": "BUI1",
@@ -779,7 +779,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "kWh",
-    "value": 0.0
+    "value": 0.11802707750558378
   },
   "BUI1.Heat Distribution System.Hours of emitter heat below the building's ideal heating demand (hds)": {
     "building": "BUI1",
@@ -794,7 +794,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "h",
-    "value": 0.0
+    "value": 0.6666666666666666
   },
   "BUI1.Heat Distribution System.Hours of heat distribution supply more than 2.0 K below the heating curve in the heating season (hds)": {
     "building": "BUI1",
@@ -809,7 +809,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "h",
-    "value": 0.0
+    "value": 1.4
   },
   "BUI1.Heat Distribution System.Max flow temperature of heat distribution system (hds)": {
     "building": "BUI1",
@@ -854,7 +854,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 21.71770844126847
+    "value": 21.71789084647417
   },
   "BUI1.Heat Distribution System.Max temperature difference between inlet and return of heat distribution system (hds)": {
     "building": "BUI1",
@@ -869,7 +869,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "K",
-    "value": 7.16959378965133
+    "value": 7.169878564658973
   },
   "BUI1.Heat Distribution System.Max temperature difference of heat distribution system (hds)": {
     "building": "BUI1",
@@ -884,7 +884,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 7.16959378965133
+    "value": 7.169878564658973
   },
   "BUI1.Heat Distribution System.Mean flow temperature of heat distribution system (hds)": {
     "building": "BUI1",
@@ -899,7 +899,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 22.219509069111957
+    "value": 22.18583054367114
   },
   "BUI1.Heat Distribution System.Mean inlet temperature of heat distribution system (hds)": {
     "building": "BUI1",
@@ -914,7 +914,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 22.219509069111957
+    "value": 22.18583054367114
   },
   "BUI1.Heat Distribution System.Mean return temperature of heat distribution system (hds)": {
     "building": "BUI1",
@@ -929,7 +929,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 20.08358515697385
+    "value": 20.080796405389975
   },
   "BUI1.Heat Distribution System.Mean temperature difference between inlet and return of heat distribution system (hds)": {
     "building": "BUI1",
@@ -944,7 +944,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "K",
-    "value": 2.1359239121381086
+    "value": 2.1050341382811677
   },
   "BUI1.Heat Distribution System.Mean temperature difference of heat distribution system (hds)": {
     "building": "BUI1",
@@ -959,7 +959,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 2.1359239121381086
+    "value": 2.1050341382811677
   },
   "BUI1.Heat Distribution System.Min flow temperature of heat distribution system (hds)": {
     "building": "BUI1",
@@ -974,7 +974,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 17.711040379338524
+    "value": 17.71072549674151
   },
   "BUI1.Heat Distribution System.Min inlet temperature of heat distribution system (hds)": {
     "building": "BUI1",
@@ -989,7 +989,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 17.711040379338524
+    "value": 17.71072549674151
   },
   "BUI1.Heat Distribution System.Min return temperature of heat distribution system (hds)": {
     "building": "BUI1",
@@ -1004,7 +1004,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 17.711040379338524
+    "value": 17.71072549674151
   },
   "BUI1.Heat Distribution System.Min temperature difference between inlet and return of heat distribution system (hds)": {
     "building": "BUI1",
@@ -1019,7 +1019,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "K",
-    "value": 0.0
+    "value": -5.049471951679152e-11
   },
   "BUI1.Heat Distribution System.Min temperature difference of heat distribution system (hds)": {
     "building": "BUI1",
@@ -1034,7 +1034,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 0.0
+    "value": -5.049471951679152e-11
   },
   "BUI1.Heat Distribution System.Thermal output energy of heat distribution system (hds)": {
     "building": "BUI1",
@@ -1049,7 +1049,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "kWh",
-    "value": 103.61752154706667
+    "value": 103.61395887963525
   },
   "BUI1.Residents.Residents' total electricity consumption (occupancy)": {
     "building": "BUI1",

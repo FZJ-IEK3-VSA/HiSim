@@ -1133,7 +1133,8 @@ Not in v1 as staged (D26): v1 is built as one branch from `main` (§13.1), and t
    `heating/oil_boiler`, `heating/pellet_boiler`, `heating/wood_chip_boiler`, `heating/hydrogen_boiler`, each the
    shape of `heating/gas_condensing_boiler` (the boiler at the fuel's preset, the controller at the twin's preset,
    `modulating` or `on_off`, the buffer as the twin's; the burner's minimum
-   times are the boiler's own),
+   times are the boiler's own and no parameters, as the heat pump's and the air conditioner's minimum run and idle
+   times are none),
    and `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store` (`FuelMeter`) and
    `supply/hydrogen_connection` (`GasMeter`, as in its twin: the `FuelMeter` refuses hydrogen), each providing its
    carrier (`heating_oil`, `pellets`, `wood_chips`, `hydrogen`); the composed files

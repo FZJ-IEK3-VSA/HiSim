@@ -194,10 +194,13 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         if self.gas_loadtype not in [lt.LoadTypes.GAS, lt.LoadTypes.GREEN_HYDROGEN]:
             raise ValueError(f"GasMeter {self.component_name} has invalid gas loadtype: {self.gas_loadtype}. "
                              f"Either use {lt.LoadTypes.GAS} or {lt.LoadTypes.GREEN_HYDROGEN} or add new gas_type")
-        if self.config.gas_supply == lt.GasSupply.LPG_TANK and self.gas_loadtype != lt.LoadTypes.GAS:
-            raise ValueError(
-                f"GasMeter {self.component_name} counts {self.gas_loadtype.value}, which cannot come from an LPG tank (gas_supply LPG_TANK)."
-            )
+        try:
+            #: Where the gas comes from, as the member also where the configuration states its text.
+            self.gas_supply = lt.GasSupply(self.config.gas_supply)
+            # The exchange itself refuses a gas that is not bought this way, such as hydrogen out of an LPG tank.
+            self.metered_exchanges()
+        except ValueError as err:
+            raise ValueError(f"GasMeter {self.component_name} cannot count {self.gas_loadtype.value} as its gas_supply says: {err}") from err
 
         self.production_inputs: List[ComponentInput] = []
         self.consumption_uncontrolled_inputs: List[ComponentInput] = []
@@ -325,8 +328,8 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
     def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
         """The gas this meter publishes as bought and as passed out, in Wh: natural gas, hydrogen or LPG.
 
-        The energy balance draws the meter between the gas's supply node, its export node ("hydrogen export") and the
-        burners and producers whose ports it reads, and checks per step that ``GasFromGrid`` minus
+        The energy balance draws the meter between the gas's supply node, its export node ("natural gas export" or
+        "hydrogen export") and the burners and producers whose ports it reads, and checks per step that ``GasFromGrid`` minus
         ``GasToGridInWattHour`` equals what they burn minus what they produce. A natural-gas meter supplied from an
         LPG tank (``GasSupply.LPG_TANK``) counts ``NATURAL_GAS`` too, as the boiler's port states it, and is billed at
         the price and the emission factor of LPG. Gas passed out appears in the bill as energy sold; it brings no
@@ -340,7 +343,7 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
                 EnergyPort.carrier_of_fuel(self.gas_loadtype),
                 self.GasFromGrid,
                 self.GasToGridInWattHour,
-                billing_carrier=EnergyCarrier.LPG if self.config.gas_supply == lt.GasSupply.LPG_TANK else None,
+                billing_carrier=EnergyCarrier.LPG if self.gas_supply == lt.GasSupply.LPG_TANK else None,
             ),
         )
 

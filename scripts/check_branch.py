@@ -242,6 +242,7 @@ class Checks:
         if gates and gates.run_quality:
             for name in ("check_file_size", "check_config_attrs", "check_criteria"):
                 checks[name] = self._python(f"scripts/{name}.py")
+            checks["component_records"] = self._python("-m", "hisim.cli", "component-record", "check")
             checks["mypy hisim"] = self._python("-m", "mypy", "-p", "hisim", "--config-file", "mypy.ini")
             checks["mypy examples"] = self._python("-m", "mypy", "--config-file", "mypy_moderate.ini", "examples/")
             # Whether an imported package has types depends on its installed version, not on the branch.

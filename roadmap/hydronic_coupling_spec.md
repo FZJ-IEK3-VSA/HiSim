@@ -107,9 +107,9 @@ nothing is mirrored and no circuit changes owner.
 
 ### 3.5 Energy for KPIs, meters and the energy balance
 
-Because energy is derived, it is derived by one rule in one place. A `HydronicPort` (in `hisim/contracts/energy_ports.py`,
-next to `EnergyPort` on the energy-balance branch `feat/energy-balance`, #870/#871) names the three outputs of a
-circuit:
+Because energy is derived, it is derived by one rule in one place. A `HydronicPort` (originally in the deleted
+`hisim/energy_port.py` on `feat/energy-balance`, #870/#871; since superseded by `FluidLoop` and `FluidLoopChannel` in
+`hisim/contracts/energy_ports.py`) named the three outputs of a circuit:
 
 ```python
 @dataclass(frozen=True)

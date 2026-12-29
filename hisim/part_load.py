@@ -22,8 +22,9 @@ store its device charges or draws from:
   modulating boiler's controller calls the rule itself and sets the control signal that lands the buffer for the whole
   step, and a fraction only below its burner's minimal power (decision 21 as amended on 2026-12-01 and 2026-12-05).
   Both kinds of store publish their end temperature without each circuit. A start-of-step store's end temperature is
-  linear in each circuit's ratio, which makes its rules exact; a step-mean store's is slightly curved, so its rule is
-  iterated.
+  linear in each circuit's heat draw (and therefore in its ratio for circuits without a pipe-water store, while a
+  distribution circuit with pipe water maps the allowed draw to its running fraction), which makes its rules exact; a
+  step-mean store's is slightly curved, so its rule is iterated.
 
 The pieces:
 
@@ -496,10 +497,10 @@ class PartLoadCommand:
             PartLoadRule.validated_ratio(actual_ratio, f"{self.actual_ratio_channel.full_name} (actual ratio)"),
         )
 
+    @staticmethod
     def draw_budget_in_watt(
-        self,
-        stsv: SingleTimeStepValues,
         *,
+        requested_ratio: float,
         previous_draw_in_watt: float,
         previous_actual_ratio: float,
         inlet_temperature_in_celsius: float,
@@ -520,16 +521,16 @@ class PartLoadCommand:
         for the three previous values: all four describe the same draw, and the passes that follow replace them.
 
         Args:
-            stsv: The step's values, to read the requested ratio from.
+            requested_ratio: The requested part-load ratio from the controller in this pass, from 0 to 1.
             previous_draw_in_watt: What the circuit drew from the store in the previous pass with its actual ratio, in W as
-                a mean over the step: the heat it delivered and the heat its own water stored.
+                a mean over the step: the heat it delivered and the heat its own water stored, finite.
             previous_actual_ratio: The ratio the circuit ran in the previous pass, from 0 to 1.
-            inlet_temperature_in_celsius: The circuit's inlet temperature in this pass, in °C.
-            previous_inlet_temperature_in_celsius: The circuit's inlet temperature in the previous pass, in °C.
+            inlet_temperature_in_celsius: The circuit's inlet temperature in this pass, in °C, finite.
+            previous_inlet_temperature_in_celsius: The circuit's inlet temperature in the previous pass, in °C, finite.
             force_convergence: Whether the simulator forces the step to converge.
 
         Returns:
-            The draw the controller allows, NaN if the previous draw is; or None where the requested ratio holds as it is
+            The finite positive draw the controller allows in W; or None where the requested ratio holds as it is
 
             * at 0 and at 1: a ratio of 1 only says that the store allowed the whole previous draw, not how much more, so
               the controller limits a larger draw in the next pass. Holding the previous draw instead would keep a circuit
@@ -542,25 +543,36 @@ class PartLoadCommand:
             * after a pass in which the circuit drew nothing or gave heat back.
 
         Raises:
-            ValueError: If the controller sent a ratio outside [0, 1].
+            ValueError: If ``requested_ratio`` or ``previous_actual_ratio`` lies outside [0, 1], or if the draw or inlet
+                temperatures are not finite.
         """
-        requested_ratio = self.requested_ratio(stsv)
-        if force_convergence or not 0.0 < requested_ratio < 1.0:
+        validated_requested_ratio = PartLoadRule.validated_ratio(requested_ratio, "The requested part-load ratio")
+        validated_previous_ratio = PartLoadRule.validated_ratio(previous_actual_ratio, "The previous actual part-load ratio")
+        if not math.isfinite(previous_draw_in_watt):
+            raise ValueError(f"previous_draw_in_watt must be finite, got {previous_draw_in_watt!r}.")
+        if not math.isfinite(inlet_temperature_in_celsius) or not math.isfinite(previous_inlet_temperature_in_celsius):
+            raise ValueError(
+                "inlet_temperature_in_celsius and previous_inlet_temperature_in_celsius must be finite, got "
+                f"{inlet_temperature_in_celsius!r} and {previous_inlet_temperature_in_celsius!r}."
+            )
+        if force_convergence or not 0.0 < validated_requested_ratio < 1.0:
             return None
         inlet_change_in_kelvin = abs(inlet_temperature_in_celsius - previous_inlet_temperature_in_celsius)
         if inlet_change_in_kelvin > SingleTimeStepValues.CONVERGENCE_THRESHOLD:
             return None
-        if previous_draw_in_watt <= 0.0 or previous_actual_ratio <= 0.0:
+        if previous_draw_in_watt <= 0.0 or validated_previous_ratio <= 0.0:
             return None
-        return requested_ratio * previous_draw_in_watt / previous_actual_ratio
+        return validated_requested_ratio * previous_draw_in_watt / validated_previous_ratio
 
 
 class StartOfStepPartLoadRule:
     """The exact part-load rules for a circuit end of a start-of-step store: one that raises it, one that lowers it.
 
     A start-of-step store (:meth:`hisim.components.simple_water_storage.SimpleHotWaterStorage.start_of_step_node_step`)
-    books every circuit on its start temperature, so a circuit that runs a fraction ``r`` of the step changes the
-    store's end temperature by exactly ``r`` times what the whole step would. The store publishes its end temperature
+    books every circuit on its start temperature, so the store's end temperature is linear in each circuit's heat draw
+    (and therefore in its running fraction ``r`` for circuits without a pipe-water store; a distribution circuit with
+    pipe water maps its allowed draw to ``r`` through :meth:`PartLoadCommand.draw_budget_in_watt` and
+    :meth:`hisim.components.pipe_water_node.PipeWaterNode.running_fraction_for_draw`). The store publishes its end temperature
     ``T_end`` and, per circuit, its end temperature without that circuit ``T_wo``; with the actual ratio the circuit
     ran, ``r_actual``, the end temperature at any ratio follows, ``T_wo + r (T_end − T_wo) / r_actual``. The rules solve
     this line for the requested ratio, so it lands in one pass; :class:`PartLoadRule` draws the same line through the end

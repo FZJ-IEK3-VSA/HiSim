@@ -54,6 +54,7 @@ import pandas as pd
 
 from hisim import hydronics, loadtypes as lt
 from hisim.contracts.energy_ports import ComponentKind, EnergyPort, LoopQuantity, MeteredExchange
+from hisim.contracts.metering import MeterColumns
 from hisim.contracts.port_energies import PeerKind
 from hisim.contracts.run_record import ComponentRunRecord
 from hisim.postprocessing.energy_balance.cooling_share import read_cooling_kilowatt_hours
@@ -861,41 +862,18 @@ class DeclaredPorts:
         Returns:
             The readings, one per metered exchange that can be read, and the faults of those that cannot.
         """
-        position_of = {
-            (output.component_name, output.field_name): column for column, output in enumerate(all_outputs)
-        }
+        columns = MeterColumns(all_outputs, results, seconds_per_timestep)
         readings: List[MeterReading] = []
         faults: List[ReadingFault] = []
         for component in components:
             for exchange in MeteredExchange.declared_by(component):
-                missing = [
-                    field_name
-                    for field_name in (exchange.import_output, exchange.export_output)
-                    if field_name is not None and (component.component_name, field_name) not in position_of
-                ]
-                faults.extend(
-                    ReadingFault(
-                        component.component_name,
-                        f"{component.component_name} declares that it meters {exchange.carrier.value} on its "
-                        f"output {field_name}, which it does not have.",
-                        field_name,
-                    )
-                    for field_name in missing
-                )
+                name = component.component_name
+                missing = columns.missing_outputs(name, exchange)
+                faults.extend(ReadingFault(name, columns.describe_missing_output(name, exchange, missed), missed) for missed in missing)
                 if missing:
                     continue
-                series: List[np.ndarray] = []
-                building: Optional[str] = None
-                for field_name in (exchange.import_output, exchange.export_output):
-                    if field_name is None:
-                        series.append(np.zeros(len(results)))
-                        continue
-                    column = position_of[(component.component_name, field_name)]
-                    output = all_outputs[column]
-                    building = output.component_id.building
-                    factor = EnergyPort.kilowatt_hours_per_step(output.unit, seconds_per_timestep, exchange.carrier)
-                    series.append(results.iloc[:, column].to_numpy(dtype=float) * factor)
-                readings.append(MeterReading(component.component_name, building, exchange, series[0], series[1]))
+                building = columns.output(name, exchange.import_output).component_id.building
+                readings.append(MeterReading(name, building, exchange, *columns.kilowatt_hours(name, exchange)))
         return readings, faults
 
     def is_declared(self, component_name: str) -> bool:

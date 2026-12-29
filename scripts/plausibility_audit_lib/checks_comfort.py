@@ -172,6 +172,8 @@ class EmitterChecks:
             kind = run.config(name)["heating_system"]
             limit = cls.LARGEST_DIFFERENCE_IN_KELVIN[kind]
             is_heating = run.series(name, HeatDistribution.HeatDeliveredInWatt) > 0.0
+            if (name, HeatDistribution.WaterMassFlowHDS) in run.columns:
+                is_heating = is_heating & (run.series(name, HeatDistribution.WaterMassFlowHDS) > 0.0)
             difference = run.series(name, HeatDistribution.WaterTemperatureDifference)[is_heating]
             if difference.empty:
                 log.skip(Checks.EMITTER_DIFFERENCE, "the emitters deliver no heat", name)

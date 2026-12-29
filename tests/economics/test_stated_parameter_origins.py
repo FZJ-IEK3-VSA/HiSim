@@ -120,7 +120,7 @@ class TestTheStagedBlockStatesWhatItSets:
 
     def test_statements_of_a_parent_that_is_no_mapping_are_none(self):
         """A key under a value that is not a block cannot be set by it."""
-        assert not StagedParameterOrigins.statements({"financing": "cash"}, StagedParameterOrigins.LOAN_FIELDS)
+        assert not StagedParameterOrigins.statements({"financing": "cash"}, ParameterKeys.LOAN_FIELDS)
 
     def test_applied_states_the_parameters_and_the_loan_terms_the_block_sets(self):
         """The horizon and the loan's rate are the block's; the stored interest rate keeps its statement."""

@@ -40,7 +40,7 @@ expensive) in one pass, so every published number carries a defensible band. The
 
 ```
 Components ──get_cost_facts()──▶ ComponentCostFacts   (asset class, size, overrides — NO prices)
-Meters ──metered_exchanges()────▶ BillingDeterminants (kWh bought/sold, peaks, ToU bands)
+Meters ──metered_exchanges()────▶ BillingDeterminants (kWh bought/sold, electricity peaks)
                                         │
    cost_database/*.json ───────────────▶│◀─────────── subsidy_catalog/*.json
    EconomicParameters ─────────────────▶│◀─────────── ExistingAssetRegister (brownfield)
@@ -423,7 +423,7 @@ simulation).
 | Module | Contents |
 |---|---|
 | `hisim/contracts/uncertainty.py` | `UncertainValue` (min/best_estimate/max triplet) and the slot arithmetic (§3.9). Revenue bands are mirrored via `as_revenue()` so slot ordering always holds. |
-| `hisim/contracts/carriers.py`, `carriers.py` | `EnergyCarrier` enum — the pricing vocabulary at the system boundary (distinct from `LoadTypes`) — and `PricedCarriers`, what each carrier of the energy balance can be bought as. |
+| `hisim/contracts/carriers.py`, `carriers.py` | `EnergyCarrier` enum — the pricing vocabulary at the system boundary (distinct from `LoadTypes`) — and `PricedCarriers`, what each carrier a meter counts can be bought as. |
 | `parameters.py` | `EconomicParameters`: horizon, interest, escalation rates, CO2 scenario, country, data paths (§3.2). |
 | `hisim/contracts/cost_facts.py` | What components declare: `ComponentCostFacts`, `CostRelevance` (§3.3). In the contracts, so `hisim/component.py` can import it. |
 | `facts.py` | What the engine adds to it: `BillingDeterminants`, `QuotedPurchase`, `ExistingAsset(Register)` (§9.2). |
@@ -1041,18 +1041,21 @@ the repository must register `src_expert_engine_defaults`.
   fails until you do. Pick `PRICED` for anything that is real hardware even when no database row
   describes it yet: such a component then *fails* every lifecycle-cost run containing it until
   someone adds the row, which is the intended outcome. `FREE_OF_COST` is for controllers, weather,
-  load-profile providers and idealized or pass-through helpers only — declaring it for hardware
-  silently prices that hardware at zero, which is the one thing §9.2 exists to prevent.
+  load-profile providers, idealized or pass-through helpers and a meter that counts inside the
+  house — declaring it for any other hardware silently prices that hardware at zero, which is the
+  one thing §9.2 exists to prevent.
 - **New component adopts the engine** (Phase 6 pattern, §9.1): set
   `cost_relevance = CostRelevance.PRICED` on the class, implement `get_cost_facts()` (~6 lines:
   asset class, size from the config, unit, KPI tag, optional per-field overrides with an
   `override_source`), and mark the capacity config field with
   `field(metadata={"capacity": True})` so the contract test can verify scaling.
 - **New meter**: set `cost_relevance = CostRelevance.METER` and declare in `metered_exchanges()` one
-  `MeteredExchange` per carrier it counts at the system boundary: the carrier and the outputs with
-  its import and export, in any unit of power or energy. The energy balance and the bill read these
-  outputs. A meter without an exchange fails the lifecycle costs; one that counts heat inside the
-  house, as `HeatingMeter` does, declares `FREE_OF_COST` instead.
+  `MeteredExchange` per carrier it counts at the system boundary: the carrier, the output with its
+  import and, if the carrier can also be sold, the output with its export. Each output is in a unit
+  of power or energy, or for oil, pellets and wood chips in kg/s; no output serves two exchanges.
+  The energy balance and the bill read these outputs. Rule `CB-15` refuses a meter without an
+  exchange before a run with lifecycle costs; one that counts heat inside the house, as
+  `HeatingMeter` does, declares `FREE_OF_COST` instead.
 - **New asset class**: add the `ComponentType`, then device entries for *every* shipped country
   — the coverage-matrix check fails otherwise.
 - **New country**: `devices_XX.json` + `energy_prices_XX.json` (+ escalation defaults, CO2

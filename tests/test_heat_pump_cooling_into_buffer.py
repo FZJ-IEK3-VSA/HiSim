@@ -68,6 +68,8 @@ class Expected:
     LOWER_OFFSET_IN_KELVIN: ClassVar[float] = 0.0
     #: How far a cooling step may end below its target, in K: the band the part-load rule itself accepts at coarse steps.
     TARGET_TOLERANCE_IN_KELVIN: ClassVar[float] = PartLoadRule.TARGET_BAND_IN_KELVIN
+    #: Bound for a single whole-step 60 s cooling overshoot from just above target (measured 0.052 K, about 0.06 K/min).
+    WHOLE_STEP_COOLING_OVERSHOOT_IN_KELVIN: ClassVar[float] = 0.07
     #: How far the cooling delivered to the building, drawn from the buffer, and its compressor electricity may lie from
     #: the 60 s reference, by step length in s: the 1 % baseline at 900 s, the registered exception at 3600 s.
     STEP_LENGTH_TOLERANCE: ClassVar[Dict[int, float]] = {
@@ -704,7 +706,9 @@ def test_the_buffer_the_cooling_outlet_and_the_distribution_supply_hold_the_cond
     assert buffer_end_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS
     holds_its_target = buffer_end_in_celsius >= target_in_celsius - Expected.TARGET_TOLERANCE_IN_KELVIN
     if seconds_per_timestep == Expected.STEP_LENGTHS_IN_SECONDS[0]:
-        holds_its_target[1:] |= buffer_end_in_celsius[:-1] >= target_in_celsius[1:]
+        holds_its_target[1:] |= (buffer_end_in_celsius[:-1] >= target_in_celsius[1:]) & (
+            buffer_end_in_celsius[1:] >= target_in_celsius[1:] - Expected.WHOLE_STEP_COOLING_OVERSHOOT_IN_KELVIN
+        )
     assert np.all(holds_its_target[cooling])
     assert outlet_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS
     assert distribution_supply_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS

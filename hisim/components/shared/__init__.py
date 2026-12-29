@@ -4,26 +4,9 @@ This package sits in the module graph's ``shared_code`` group: it may import the
 but no component or subcomponent module.
 """
 
-from dataclasses import dataclass
-from typing import Optional
-
 __all__ = [
     "HouseholdWarmWaterDemandConfig",
-    "SetTemperatureConfig",
 ]
-
-
-@dataclass
-class SetTemperatureConfig:
-    """Configuration of set temperatures.
-
-    All temperatures and the hysteresis offset are expressed in degrees Celsius
-    (for an offset, degrees Celsius and kelvin are interchangeable).
-    """
-
-    set_temperature_space_heating_in_celsius: float
-    set_temperature_dhw_in_celsius: Optional[float]
-    hysteresis_water_temperature_offset_in_celsius: Optional[float]
 
 
 class HouseholdWarmWaterDemandConfig:

@@ -9,12 +9,13 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.components import building
-from hisim.components.heating_curve import EmitterDesign, HeatingCurveController, HeatingCurveControllerConfig
+from hisim.components.heating_curve import HeatingCurveController, HeatingCurveControllerConfig
 from hisim.components.weather import Weather, WeatherConfig
 from hisim.components.weather.calculation import calculate_previous_three_days_average_outside_temperature
 from hisim.config import ComponentID, SizingContext
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.emitters import EmitterDesign
 from tests import functions_for_testing as fft
 
 
@@ -182,9 +183,7 @@ class TestWiredCurve:
             building_heating_load_in_watt=6000.0,
             emitter_design_load_in_watt=6600.0,
         )
-        curve = HeatingCurveController(
-            my_simulation_parameters=SimulationParameters.one_day_only(2021, 60), config=config
-        )
+        curve = HeatingCurveController(my_simulation_parameters=SimulationParameters.one_day_only(2021, 60), config=config)
         day_mean = cp.ComponentOutput(
             "Weather", "DayMean", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, component_id=ComponentID(name="Weather")
         )

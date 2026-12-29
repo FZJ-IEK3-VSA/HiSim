@@ -3193,7 +3193,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
     #: How long after hot water the estimate of starts takes space heating for the pause of the same charge, in s: 2 h.
     #: The hot-water controller pauses a charge for 15 min by default, and 120 min is the longest pause the controllers
-    #: allow that :class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit` names with a range of their own.
+    #: allow that :class:`~hisim.subcomponents.priority.HotWaterPriorityLimit` names with a range of their own.
     #: A longer pause counts as the time between two charges, and a new charge within 2 h as the old one going on.
     LONGEST_PAUSE_OF_A_HOT_WATER_CHARGE_IN_SECONDS: ClassVar[int] = 7200
 

@@ -19,9 +19,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import hydronics, loadtypes as lt, log
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
-from hisim.components.dual_circuit_system import DiverterValve, HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.components.generic_boiler_burner import BoilerEfficiencySources, BoilerFiring, BoilerType, BurnerModulation, BurnerState, BurnerTimes, CommandedFiring
-from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Self, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
@@ -39,7 +37,9 @@ from hisim.part_load import (
 )
 from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.priority import HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.subcomponents.pumps import ControllerLiftPump, PumpOperatingPoint
+from hisim.subcomponents.valves import DiverterValve
 
 
 @dataclass_json
@@ -1740,7 +1740,7 @@ class GenericBoilerControllerConfig(ConfigBase):
     buffer_charge_offset_above_heating_curve_in_kelvin: float = field(default=5.0, metadata={"unit": lt.Units.KELVIN})
     #: How long a hot-water charge has priority over space heating before it is interrupted for
     #: :attr:`space_heating_interval_after_hot_water_priority_in_seconds`, in s; 0 means absolute priority
-    #: (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`, which names the sources). Real
+    #: (:class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`, which names the sources). Real
     #: controllers that have the limit ship 45 to 150 min. The default is 15 min, the owner's decision of 2026-10-21
     #: (hisim-room-air-dhw-dip-a5by): the space-heating buffer, sized at 20 l/kW, empties after 20 to 25 min of
     #: priority, and the room air, which has no heat capacity of its own in the building model, falls with it. On
@@ -1763,7 +1763,7 @@ class GenericBoilerControllerConfig(ConfigBase):
         5 K are accepted, -1 K is refused.
 
         The hot-water priority times are checked by
-        :meth:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit.require_valid_times`.
+        :class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`.
 
         Raises:
             ValueError: If ``minimum_runtime_in_seconds`` or ``minimum_resting_time_in_seconds`` is not a finite
@@ -1785,10 +1785,13 @@ class GenericBoilerControllerConfig(ConfigBase):
                 "The boiler's controller needs buffer_charge_offset_above_heating_curve_in_kelvin to be a finite offset "
                 f"of at least 0 K, got {offset_in_kelvin!r} K: a negative offset charges the buffer below the heating curve."
             )
-        HotWaterPriorityLimit.require_valid_times(
-            maximum_priority_time_in_seconds=self.maximum_hot_water_priority_time_in_seconds,
-            space_heating_interval_in_seconds=self.space_heating_interval_after_hot_water_priority_in_seconds,
-            controller_description="The boiler's controller",
+        self.hot_water_priority_limit()  # building it refuses invalid times
+
+    def hot_water_priority_limit(self) -> HotWaterPriorityLimit:
+        """Return the priority limit of the two configured times, which refuses invalid ones."""
+        return HotWaterPriorityLimit(
+            maximum_hot_water_priority_time_in_seconds=self.maximum_hot_water_priority_time_in_seconds,
+            space_heating_interval_after_hot_water_priority_in_seconds=self.space_heating_interval_after_hot_water_priority_in_seconds,
         )
 
     @preset
@@ -1980,12 +1983,12 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         # warm water should always have at least 55°C, should be 60°C when leaving heat generator, see source below
         # https://www.umweltbundesamt.de/umwelttipps-fuer-den-alltag/heizen-bauen/warmwasser#undefined
         self.warm_water_temperature_aim_in_celsius: float = 60.0
-        DiverterValve.require_valid_hysteresis(
+        self.diverter_valve = DiverterValve(
+            dhw_set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
             hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
-            set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
-            field_name="hysteresis_water_temperature_offset",
-            controller_description="The boiler's controller",
+            with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
         )
+        self.hot_water_priority_limit = self.config.hot_water_priority_limit()
         # the supply temperature a hot-water charge aims at: the warm-water aim plus the hysteresis
         self.hot_water_supply_temperature_set_in_celsius: float = (
             self.warm_water_temperature_aim_in_celsius + self.config.hysteresis_water_temperature_offset
@@ -2611,29 +2614,19 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             The mode and the timer.
         """
         timer = state.hot_water_priority_timer
-        requested_mode = DiverterValve.determine_operating_mode(
-            with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
+        space_heating_requested = self.diverter_valve.space_heating_needed(
+            is_heating_season=is_heating_season,
+            water_temperature_in_celsius=buffer_start_temperature_in_celsius,
+            set_temperature_in_celsius=supply_temperature_set_in_celsius,
+        )
+        requested_mode = self.diverter_valve.determine_operating_mode(
             # an interrupted charge stays latched while space heating has the boiler, so it resumes after the interval
             current_controller_mode=HeatingMode.DOMESTIC_HOT_WATER if timer.charge_interrupted else state.mode,
-            is_heating_season=is_heating_season,
-            water_temperature_input_sh_in_celsius=buffer_start_temperature_in_celsius,
-            water_temperature_input_dhw_in_celsius=tank_start_temperature_in_celsius,
-            set_temperatures=SetTemperatureConfig(
-                set_temperature_space_heating_in_celsius=supply_temperature_set_in_celsius,
-                set_temperature_dhw_in_celsius=self.warm_water_temperature_aim_in_celsius,
-                hysteresis_water_temperature_offset_in_celsius=self.config.hysteresis_water_temperature_offset,
-            ),
-            parallel_space_heating_and_dhw_option=False,
+            space_heating_requested=space_heating_requested,
+            dhw_storage_temperature_in_celsius=tank_start_temperature_in_celsius,
         )
         mode, timer = self.limit_hot_water_priority(
-            timer,
-            requested_mode=requested_mode,
-            space_heating_requested=DiverterValve.space_heating_needed(
-                is_heating_season=is_heating_season,
-                water_temperature_in_celsius=buffer_start_temperature_in_celsius,
-                set_temperature_in_celsius=supply_temperature_set_in_celsius,
-                hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
-            ),
+            timer, requested_mode=requested_mode, space_heating_requested=space_heating_requested
         )
         return self.enforce_minimum_run_and_idle_times(state, mode, timestep), timer
 
@@ -2676,7 +2669,6 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
                 )
             return control_signal, supply_temperature_set_in_celsius - buffer_start_temperature_in_celsius
         if mode == HeatingMode.DOMESTIC_HOT_WATER:
-            assert self.config.with_domestic_hot_water_preparation is not None
             assert tank_start_temperature_in_celsius is not None
             control_signal = 1.0
             if self.config.is_modulating is True:
@@ -2711,12 +2703,10 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         Returns:
             The mode after the limit and the timer at the end of the step.
         """
-        charges, timer = HotWaterPriorityLimit.decide(
+        charges, timer = self.hot_water_priority_limit.decide(
             timer=timer,
             charge_requested=requested_mode == HeatingMode.DOMESTIC_HOT_WATER,
             space_heating_requested=space_heating_requested,
-            maximum_priority_time_in_seconds=self.config.maximum_hot_water_priority_time_in_seconds,
-            space_heating_interval_in_seconds=self.config.space_heating_interval_after_hot_water_priority_in_seconds,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
             # whole steps: the boiler's controller sets its hot-water ratio after the mode, which this limit decides
             charged_share_of_step=1.0,

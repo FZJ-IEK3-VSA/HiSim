@@ -15,7 +15,6 @@ from typing import ClassVar, Dict, List, Tuple
 import pytest
 
 from hisim import hydronics
-from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.components.more_advanced_heat_pump.carnot_cop import HeatSourceType
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
@@ -23,6 +22,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump_operation import Operati
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration
 from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.part_load import PartLoadRule
+from hisim.subcomponents.priority import HotWaterPriorityLimit, HotWaterPriorityTimer
 from tests.part_load_rigs import AllInputsRig, Parameters
 from tests.test_heat_pump_flow_booking import SingleStep, flow_thermal_power_in_watt
 
@@ -185,53 +185,42 @@ def test_a_forced_pass_above_600_s_holds_the_ratio_the_heat_pump_ran() -> None:
 
 def test_the_priority_limit_counts_the_share_of_the_step_the_charge_runs() -> None:
     """A 900 s charge that runs 0.4 of its first step has had 360 s of priority, so it keeps the second step too."""
-    runs, timer = HotWaterPriorityLimit.decide(
+    limit = HotWaterPriorityLimit(
+        maximum_hot_water_priority_time_in_seconds=900.0, space_heating_interval_after_hot_water_priority_in_seconds=900.0
+    )
+    runs, timer = limit.decide(
         timer=HotWaterPriorityTimer(),
         charge_requested=True,
         space_heating_requested=True,
-        maximum_priority_time_in_seconds=900.0,
-        space_heating_interval_in_seconds=900.0,
         seconds_per_timestep=900.0,
         charged_share_of_step=0.4,
     )
     assert runs
     assert timer.charge_time_in_seconds == pytest.approx(360.0)
-    runs_again, timer = HotWaterPriorityLimit.decide(
+    runs_again, timer = limit.decide(
         timer=timer,
         charge_requested=True,
         space_heating_requested=True,
-        maximum_priority_time_in_seconds=900.0,
-        space_heating_interval_in_seconds=900.0,
         seconds_per_timestep=900.0,
         charged_share_of_step=1.0,
     )
     assert runs_again
     assert timer.charge_time_in_seconds == pytest.approx(1260.0)
-    yields, _ = HotWaterPriorityLimit.decide(
+    yields, _ = limit.decide(
         timer=timer,
         charge_requested=True,
         space_heating_requested=True,
-        maximum_priority_time_in_seconds=900.0,
-        space_heating_interval_in_seconds=900.0,
         seconds_per_timestep=900.0,
         charged_share_of_step=1.0,
     )
     assert not yields
 
 
-@pytest.mark.parametrize("share", [-0.1, 1.5, float("nan")])
-def test_a_charged_share_outside_0_to_1_is_refused(share: float) -> None:
-    """A share of the step is a fraction; anything else is a wiring or controller error."""
-    with pytest.raises(ValueError, match="charged share"):
-        HotWaterPriorityLimit.decide(
-            timer=HotWaterPriorityTimer(),
-            charge_requested=True,
-            space_heating_requested=True,
-            maximum_priority_time_in_seconds=900.0,
-            space_heating_interval_in_seconds=900.0,
-            seconds_per_timestep=900.0,
-            charged_share_of_step=share,
-        )
+@pytest.mark.parametrize("actual_ratio", [-0.1, 1.5, float("nan")])
+def test_a_reported_ratio_outside_0_to_1_is_refused_before_the_priority_limit_counts_it(actual_ratio: float) -> None:
+    """The limit takes the share of a charge unchecked, so the controller has to refuse the ratio it is computed from."""
+    with pytest.raises(ValueError, match="is a fraction from 0 to 1"):
+        ControllerPass.first_pass(900, {ControllerPass.START: 39.0, ControllerPass.END: 50.0, ControllerPass.ACTUAL: actual_ratio})
 
 
 def test_the_controller_s_priority_timer_counts_the_requested_ratio_of_its_charge() -> None:

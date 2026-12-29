@@ -17,7 +17,6 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
-from hisim.components.dual_circuit_system import HotWaterPriorityLimit, HotWaterPriorityTimer
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry
@@ -25,6 +24,7 @@ from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import LoadTypes, OutputAggregation, Units
 from hisim.part_load import PartLoadControl
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.priority import HotWaterPriorityLimit, HotWaterPriorityTimer
 
 
 # implement a HPLib controller l1 for dhw storage (tww)
@@ -65,7 +65,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHWConfig(ConfigBase):
     charge_end_below_target_in_kelvin: float = field(default=2.0, metadata={"unit": Units.KELVIN})
     #: How long a hot-water charge has priority over space heating before it is interrupted for
     #: :attr:`space_heating_interval_after_hot_water_priority_in_seconds`, in s; 0 means absolute priority
-    #: (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`, which names the sources). Heat-pump
+    #: (:class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`, which names the sources). Heat-pump
     #: controllers ship 45 to 60 min. The default is 15 min, the owner's decision of 2026-10-21
     #: (hisim-room-air-dhw-dip-a5by): the space-heating buffer empties after 20 to 25 min of priority, and the room
     #: air, which has no heat capacity of its own in the building model, falls with it. On
@@ -87,7 +87,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHWConfig(ConfigBase):
         or below the 40 °C switch-on point and start and end on the same reading.
 
         The hot-water priority times are checked by
-        :meth:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit.require_valid_times`.
+        :class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`.
 
         Raises:
             ValueError: If ``charge_end_below_target_in_kelvin`` is not a finite number above 0 K and below
@@ -103,10 +103,13 @@ class MoreAdvancedHeatPumpHPLibControllerDHWConfig(ConfigBase):
                 f"{end_in_kelvin!r} K: at 0 K the capped supply never brings the tank to the end of the charge, and "
                 "at the band or above the charge ends where it starts."
             )
-        HotWaterPriorityLimit.require_valid_times(
-            maximum_priority_time_in_seconds=self.maximum_hot_water_priority_time_in_seconds,
-            space_heating_interval_in_seconds=self.space_heating_interval_after_hot_water_priority_in_seconds,
-            controller_description="The heat pump's hot-water controller",
+        self.hot_water_priority_limit()  # building it refuses invalid times
+
+    def hot_water_priority_limit(self) -> HotWaterPriorityLimit:
+        """Return the priority limit of the two configured times, which refuses invalid ones."""
+        return HotWaterPriorityLimit(
+            maximum_hot_water_priority_time_in_seconds=self.maximum_hot_water_priority_time_in_seconds,
+            space_heating_interval_after_hot_water_priority_in_seconds=self.space_heating_interval_after_hot_water_priority_in_seconds,
         )
 
     @preset
@@ -208,7 +211,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
     WaterTemperatureInputFromDHWStorage = "WaterTemperatureInputFromDHWStorage"
     DHWStorageTemperatureModifier = "DHWStorageTemperatureModifier"
     #: The space-heating controller's signal (1 heating), which tells whether space heating asks for the heat pump
-    #: while a hot-water charge has priority (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`).
+    #: while a hot-water charge has priority (:class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`).
     SpaceHeatingStateFromController = "SpaceHeatingStateFromController"
     #: The tank's charge-control temperature at the end of the step, from which the part-load rule sets the requested ratio.
     #: The charge itself starts and stops at the tank's sensor (:attr:`WaterTemperatureInputFromDHWStorage`).
@@ -254,6 +257,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
             my_display_config=my_display_config,
         )
         self.config: MoreAdvancedHeatPumpHPLibControllerDHWConfig = config
+        self.hot_water_priority_limit = config.hot_water_priority_limit()
 
         self.water_temperature_input_channel: ComponentInput = self.add_input(
             self.component_name,
@@ -561,7 +565,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         The decision (:meth:`next_state`) is taken on the tank's start-of-step temperature, which does not change
         while the step iterates, from the charge at the start of the step. A charge that has had priority for its
         maximum time while the space-heating controller asks for heat yields its steps to space heating for the
-        configured interval (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`): the controller
+        configured interval (:class:`~hisim.subcomponents.priority.HotWaterPriorityLimit`): the controller
         commands OFF on them and keeps its own charge ON, so the charge resumes after the interval and ends at its
         target. For example, a tank at 39 °C with the 40/60 °C band and no raise starts a charge at 60 °C. Under the
         energy manager's raise the set temperature stops at the highest supply the heat pump reports for the step
@@ -619,12 +623,10 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
             start_temperature_in_celsius=storage_temperature_in_celsius,
             target_temperature_in_celsius=self.charge_end_temperature_in_celsius(supply_temperature_set_in_celsius),
         )
-        charges, timer = HotWaterPriorityLimit.decide(
+        charges, timer = self.hot_water_priority_limit.decide(
             timer=state.hot_water_priority_timer,
             charge_requested=charge == HeatPumpDhwState.ON,
             space_heating_requested=stsv.get_input_value(self.space_heating_state_channel) == 1,
-            maximum_priority_time_in_seconds=self.config.maximum_hot_water_priority_time_in_seconds,
-            space_heating_interval_in_seconds=self.config.space_heating_interval_after_hot_water_priority_in_seconds,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
             charged_share_of_step=running_ratio,
         )

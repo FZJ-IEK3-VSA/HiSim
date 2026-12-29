@@ -145,7 +145,18 @@ def test_the_subcomponent_classes_are_found() -> None:
     """Catches the discovery below finding no subcomponent, which would let every check pass on an empty list."""
     names = {subclass.__name__ for subclass in SubcomponentCensus.subcomponent_classes()}
     pumps = {"ConstantFlowPump", "FixedLiftPump", "ControllerLiftPump", "TargetSupplyTemperaturePump"}
-    assert pumps | {"BurnerModulation", "EmitterDesign", "ScopCalibration", "DiverterValve", "FlatPlateCollectorCurve"} <= names
+    assert (
+        pumps
+        | {
+            "BurnerModulation",
+            "EmitterDesign",
+            "ScopCalibration",
+            "DiverterValve",
+            "HotWaterPriorityLimit",
+            "FlatPlateCollectorCurve",
+        }
+        <= names
+    )
 
 
 @pytest.mark.parametrize("subclass", SubcomponentCensus.subcomponent_classes(), ids=lambda subclass: subclass.__name__)

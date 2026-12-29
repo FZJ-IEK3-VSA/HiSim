@@ -708,9 +708,7 @@ class HeatDistribution(cp.PhysicsComponent):
             LoopConnectedByHalfError: If only one of the two inputs is connected.
             NoHeatGeneratorConnectedError: If neither is.
         """
-        connections = LoopConnections(self.port_sets())
-        connections.refuse_a_loop_connected_by_half()
-        connections.refuse_a_missing_heat_generator()
+        LoopConnections(self.port_sets()).refuse_half_or_missing_heat_generator()
 
     def i_save_state(self) -> None:
         """Save the current state."""

@@ -324,7 +324,7 @@ order, allocated by the family's PR and never changed afterwards:
 |---|---|---|
 | `document`, `bindings`, `sizing`, `wiring`, `assemblies` | `EF-` | the codes the checks carry today (§6.1 to §6.4); a moved warning that has none gets the next free code of its block: `EF-34` unconsumed source, `EF-35` unmetered output of a need, `EF-4K` unconsumed fact |
 | `energy_ports` | `EP-` | `EP-01` loop-pairing … `EP-05` input-port-pairs, `EP-06` room-heat-needs-receiver (the rows of §6.5 in order) |
-| `fluid_loops` | `FL-` | `FL-01` loop-tagged-whole … `FL-08` one-pump-owner |
+| `fluid_loops` | `FL-` | `FL-01` loop-tagged-whole … `FL-09` without-circuit-loop-connected |
 | `components` | `CB-` | `CB-01` one-kind-base … in the order of §6.5 |
 | `results` | `AR-` | `AR-01` finite … in the order of §6.6 |
 | `meters` | `MT-` | `MT-01` meter-balance, `MT-02` metered-port-has-a-meter |

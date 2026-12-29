@@ -20,7 +20,7 @@ from typing import ClassVar, Dict, List, Optional, Tuple, assert_never
 
 import numpy as np
 import pandas as pd
-from dataclasses_json import dataclass_json
+from dataclasses_json import Undefined, dataclass_json
 
 from hisim import hydronics
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
@@ -66,7 +66,7 @@ from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpedWater, PumpOperatingPoint
 
 
-@dataclass_json
+@dataclass_json(undefined=Undefined.RAISE)
 @dataclass
 class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     """Configuration of the MoreAdvancedHeatPumpHPLib class.

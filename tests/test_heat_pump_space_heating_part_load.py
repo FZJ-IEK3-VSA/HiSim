@@ -99,7 +99,7 @@ def test_a_whole_step_runs_the_full_flow_and_a_ratio_of_zero_books_nothing() -> 
 
 class HeatPumpStep:
 
-    """One step of the parallel-buffer heat pump of :class:`tests.test_heat_pump_flow_booking.SingleStep`."""
+    """One step of the 10 kW heat pump of :class:`tests.test_heat_pump_flow_booking.SingleStep`."""
 
     #: The inputs of a space-heating step: 2 °C outside, the buffer's return at 30.04 °C.
     SPACE_HEATING: ClassVar[Dict[str, float]] = {

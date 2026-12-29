@@ -395,7 +395,7 @@ class OneStep:
         part_load_ratio: float = 1.0,
         seconds_per_timestep: int = 60,
     ) -> Dict[str, float]:
-        """Return every output of one space-heating step with a parallel buffer, the machine having run for 600 s.
+        """Return every output of one space-heating step, the machine having run for 600 s.
 
         Args:
             source_in_celsius: The outdoor (source and ambient) temperature, in °C.

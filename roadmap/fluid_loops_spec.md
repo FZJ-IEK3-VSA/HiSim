@@ -834,7 +834,7 @@ Its own small PR right after 1a and before the building branch opens as a PR.
   its pipe water in every house, so its loop always says `may_cool=True`: when the pump starts, pipe water warmer than the
   buffer gives its heat back to the buffer. `cooling_enabled` alone decides whether the HDS takes heat from the rooms. Built
   for the heat pump and the water storages as well: the heat pump always runs its nominal flow, and every buffer always
-  has its three loops, all optional. A loop connected by half, or a buffer or HDS without a heat generator, is refused when
+  has its three loops, all optional. A loop connected by half, or a storage or HDS without a heat generator, is refused when
   the component is prepared (`LoopConnections` in `hisim/fluid_loops.py`).
 - **Tests:** every test that named an enum rewritten against the pumping flag; the 6 recorded lines gone.
 - **Depends on:** stage 2 and hisim-pnw7 merged.

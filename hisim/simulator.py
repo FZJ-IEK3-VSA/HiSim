@@ -577,7 +577,7 @@ class Simulator:
 
         Example: a setup that added a weather and a building gives both components, their registered outputs and the
         post-processing options of the parameters, for instance ``COMPUTE_LIFECYCLE_COSTS``, which the cost rules
-        ``CB-08`` and ``CB-09`` read.
+        ``CB-08``, ``CB-09`` and ``CB-15`` read.
         """
         options = self._simulation_parameters.post_processing_options if self._simulation_parameters is not None else []
         return AddedSystem(
@@ -616,7 +616,8 @@ class Simulator:
             SetupRuleViolation: Listing every fault of the rules of the components as added, first thing: no
                 component or no output, a class without one kind, a name added twice, and, when lifecycle costs were
                 requested, a class that declares no ``cost_relevance`` (an ``UndeclaredCostRelevanceError`` when only
-                that rule found faults) or a ``PRICED`` class nothing can describe (an ``UnpriceableComponentError``).
+                that rule found faults) or a ``PRICED`` class nothing can describe (an ``UnpriceableComponentError``),
+                and a component whose metered exchanges cannot be counted or, with costs, billed.
                 Then, before the first step, listing every fault of the build rules of the connected system; a
                 ``FluidLoopWiringError`` when only the fluid-loop rules found faults, an ``EnergyPortWiringError`` when
                 only the energy-port rules did.

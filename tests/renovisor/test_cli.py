@@ -20,10 +20,11 @@ from typing import Any, Dict, List, Sequence
 import pytest
 
 from hisim.calculation_progress import ProgressEvent, ProgressLine, ProgressWriter, SimulationProgress
+from hisim.economics.exports import CashFlowTimelineColumns, ExportFileNames
 from hisim.economics.staged_record import EconomicsStageRecord
 from hisim.renovisor.__main__ import RenovisorCommandLine
 from hisim.renovisor.contract import ContractFiles
-from hisim.renovisor.run import Calculation, ExitCode, LifecycleCosts, Outputs
+from hisim.renovisor.run import Calculation, ExitCode, Outputs
 from hisim.renovisor.simulation import SimulationParameters
 
 
@@ -34,8 +35,11 @@ class SilentRunner:
         """Write the records and the cost engine's export HiSim would write, and run no timestep."""
         for name in Outputs.RECORDS:
             (record_directory / name).write_text("# a stand-in for HiSim's own record\n", encoding="utf-8")
-        for name in LifecycleCosts.FILE_NAMES:
-            (Path(parameters.result_directory) / name).write_text('{"schema_version": 1}\n', encoding="utf-8")
+        result_dir = Path(parameters.result_directory)
+        (result_dir / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text('{"schema_version": 1}\n', encoding="utf-8")
+        (result_dir / ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME).write_text(
+            ";".join(CashFlowTimelineColumns.ALL) + "\n", encoding="utf-8"
+        )
 
 
 class CostlessRunner:

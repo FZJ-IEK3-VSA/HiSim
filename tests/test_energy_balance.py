@@ -98,7 +98,7 @@ def stand_in(
 ) -> Any:
     """A component stand-in carrying its name, wiring and outputs; of ``component_class`` when one is given."""
     if component_class is None:
-        return SimpleNamespace(component_name=name, inputs=component_inputs, outputs=outputs, port_sets=tuple)
+        return SimpleNamespace(component_name=name, inputs=component_inputs, outputs=outputs, port_sets=tuple, metered_exchanges=tuple)
     component: Any = object.__new__(component_class)
     component.component_name = name
     component.inputs = component_inputs
@@ -196,7 +196,7 @@ def loop_report(
             component_name=name,
             inputs=inputs[name],
             outputs=[channel for channel in outputs if channel.component_name == name],
-            port_sets=lambda end=end: (end,),
+            port_sets=lambda end=end: (end,), metered_exchanges=tuple,
             port_sets_in_the_energy_balance=lambda end=end, books=books: (end,) if books else (),
         )
         for name, end, books in (("Boiler", boiler_end, True), ("Tank", tank_end, receiver_books_ports))

@@ -223,23 +223,3 @@ def build_breakdowns(
             lifecycle_co2_in_kg=co2_result.embodied_by_subject_in_kg.get(subject, 0.0) + operational_co2,
         )
     return breakdowns
-
-
-def levelized_cost_of_heat(
-    heat_cost_npv_in_euro: Optional[UncertainValue],
-    annual_heat_demand_in_kwh: Optional[float],
-    annuity: float,
-) -> Optional[UncertainValue]:
-    """Return the levelized cost of heat in EUR/kWh, or None when heat cost or annual heat demand is absent.
-
-    Args:
-        heat_cost_npv_in_euro: Discounted net present value of heat costs in EUR, or None.
-        annual_heat_demand_in_kwh: Annual useful heat delivered in kWh/a, or None/zero.
-        annuity: The VDI 2067-1 annuity factor in 1/a.
-
-    Returns:
-        `heat_cost_npv_in_euro * (annuity / annual_heat_demand_in_kwh)` in EUR/kWh, or None.
-    """
-    if heat_cost_npv_in_euro is None or not annual_heat_demand_in_kwh:
-        return None
-    return heat_cost_npv_in_euro.scale(annuity / annual_heat_demand_in_kwh)

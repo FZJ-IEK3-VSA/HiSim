@@ -1,8 +1,8 @@
 # Spec: named fluid loops — every fluid loop has an id, one declared pump owner and a conservation check after the run
 
-- **Status:** decided, nothing is built; no question is open (§6). Owner: Noah. Epic: hisim-hydraulic-circuits-wci7
-  (P2, `components`). PR: #1122 (spec only; no code, result, golden or recorded file changes; the epic bead's wording
-  is updated to "fluid loops", its id stays).
+- **Status:** stages 0, 1a, 1b and 2 built; stage 3 built for the HDS (heat pump and water storages open on
+  `hisim-fluid-loop-enums-go-8dtc`); stage 4 open (`hisim-fluid-loop-energy-check-on-lpv9`); no question is open (§6).
+  Owner: Noah. Epic: hisim-hydraulic-circuits-wci7 (P2, `components`). Spec PR: #1122.
 - **Decided** (§7): D1 to D5 and D7 (owner, 2026-10-22); D8 to D11 (owner, 2026-10-27; D11 was agreed on 2026-10-23);
   D12 to D24 (owner, 2026-10-27, the answers to every question of §6). D6 is withdrawn (D13).
 - **Builds on:** `roadmap/hydronic_coupling_spec.md` (§3 circuits and pump owners, §3.5 `HydronicPort`, §4.6 D25 with
@@ -141,9 +141,8 @@ HDS, the buffer, the hot-water tank and `SimpleHeatSource` publish no flow out o
 boiler, the heat pump, the electric heater, the solar collector and the substation's hot-water side read no flow in on
 the loops they pump. §8 lists what each gains.
 
-**The types.** `LoopFluid` in `hisim/hydronics.py`, beside `Water`; three small types in `hisim/contracts/energy_ports.py`,
-beside `EnergyPort` (the module keeps its name: it holds what a channel is in its component's energy exchange;
-`HydronicPort` and `CircuitEnd` leave it, D8):
+**The types.** `LoopFluid` and the three loop types live in `hisim/contracts/energy_ports.py`, beside `EnergyPort`
+(moved from the deleted `hisim/energy_port.py`; `HydronicPort` and `CircuitEnd` left it, D8):
 
 ```python
 class LoopFluid(str, Enum):
@@ -173,8 +172,9 @@ class FluidLoop:
     fluid: LoopFluid                   # D12: WATER on every loop of today's components; BRINE on SimpleHeatSource's loop
     pumps: bool                        # D3: this member moves the loop's fluid; fixed in code, or from the configuration (D16)
     supplies: bool                     # D10: this member is the loop's generator end; exactly one per loop
-    may_cool: bool = False             # D10, D19: this member allows the loop to remove heat from the room side; a loop may
-                                       # cool only if every member allows it
+    may_cool: bool = False             # D10, D19: this member lets heat go back to the supplier, either because the
+                                       # supplier cools or because the member holds warmer water; a loop may do so only
+                                       # if every member allows it
 
     @property
     def specific_heat_in_joule_per_kg_kelvin(self) -> float: ...   # self.fluid's value; the c of every m c ΔT of this loop
@@ -273,13 +273,13 @@ component writes:
   forgotten value into a refusal naming both candidates, which is what makes a default safe.
 - `supplies`: `True` on every loop of a boiler, a heat pump, a substation, a collector and a heater; the buffer
   `False` on its generator loops and `True` on `distribution`; the tank `False` on both coils; the HDS `False`.
-- `may_cool` (D19, on every member; a loop may cool only if every member allows it): the boiler, the substation and
-  the tank `False`; the storages `True` (a buffer takes water of any temperature; whether the loop cools is for its
-  generator and its emitter to say); the heat pump from its cooling-mode setting; the HDS
-  `may_cool=self.config.cooling_enabled` (branch `hds-cooling-option`, `heat_distribution_system.py:90` there), so one
-  configuration line decides both the HDS's behaviour and its loop's declaration. No agreement rule at build: a heat
-  pump that may cool wired to an HDS with `cooling_enabled: false` is a heating-only loop, and its first cooling step
-  fails the post-run check naming the loop and the supplier (§3.5), which is the right message.
+- `may_cool` (D19, on every member; a loop may let heat go back to its supplier only if every member allows it): the
+  boiler, the substation and the tank `False`; the storages `True` (a buffer takes water of any temperature); the heat
+  pump from its cooling-mode setting; the HDS `may_cool=True` in every house (stage 3), because its pipe water can be
+  warmer than the supply when the pump starts, while `cooling_enabled` alone decides whether it takes heat from the
+  rooms. Because both the buffer (or a cooling-capable heat pump) and the HDS declare `may_cool=True`, the post-run
+  check (§3.5) skips loops between them and still enforces heating-only backflow against any member declaring `False`
+  (boiler, substation, hot-water tank).
 
 The existing output names stay, since they are addresses in energy-system files and goldens
 (`system_docs/results_and_interfaces.md`); the new flow outputs are named in the components' own idiom
@@ -548,7 +548,7 @@ What was unlike: an `EnergyPort` could sit on an output, never on an input.
 `sum(IN) − sum(OUT) − sum(LOSS) − sum(STORED_CHANGE) = 0`. Its two exchange members are renamed to the words HiSim's
 flags and KPIs have always used: `IN` → `CONSUMPTION` (`"consumption"`), `OUT` → `PRODUCTION` (`"production"`);
 `LOSS` and `STORED_CHANGE` stay. On main the two members are used on 73 lines of `hisim/` and `tests/` (`IN` 39,
-`OUT` 34: `loadtypes.py`, `energy_port.py` with its docstrings, nine component files, the meter's `FLOW_TAG_OF_ROLE`
+`OUT` 34: `loadtypes.py`, `hisim/contracts/energy_ports.py` (then `energy_port.py`) with its docstrings, nine component files, the meter's `FLOW_TAG_OF_ROLE`
 (`electricity_meter.py:128-133`), `wiring_checks.py:450`, the balance's `check.py`, `meters.py`, `ports.py`,
 `sankey.py:252` and `export.py:150`, which writes the value into `balance_report.json`; the tests that assert the
 values as strings, `test_energy_balance_electricity.py:39-54`, `test_energy_balance_generators.py:152`,
@@ -720,7 +720,7 @@ One fix per PR, stacked, in this order (D23). No KPI moves in any stage; goldens
 ### Stage 0 — the roles say consumption and production, and the flags agree with the ports
 
 - **Implements:** `lt.EnergyRole.IN` → `CONSUMPTION`, `OUT` → `PRODUCTION`, values `"consumption"` and
-  `"production"`, across the 73 uses of §3.7 (`loadtypes.py`, `energy_port.py` and its docstrings, the nine component
+  `"production"`, across the 73 uses of §3.7 (`loadtypes.py`, `hisim/contracts/energy_ports.py` (then `energy_port.py`) and its docstrings, the nine component
   files, the meter's `FLOW_TAG_OF_ROLE`, `wiring_checks.py`, the balance's `check.py`, `meters.py`, `ports.py`,
   `sankey.py`, `export.py`, the tests and `tests/assemblies/mock_components.py`); the agreement test of §3.7.
 - **Results:** bit-identical. `balance_report.json` writes the new role values; it is no golden.
@@ -733,7 +733,7 @@ The PR is #1109 itself, rebased onto stage 0. Its declaration layer goes and its
 
 | #1109 (`origin/sankey-pr3-storages` at da66cfe43) | After D8 |
 |---|---|
-| `HydronicPort` (three names, role, carrier) and `CircuitEnd` (which names are inputs), `hisim/contracts/energy_ports.py` | go. The names are the channels themselves; "which are inputs" is the channel kind; the role is `supplies` on the `FluidLoop` and the direction of each step is the supplier's sign (§3.4); the carrier and the fluid are on the `FluidLoop`. |
+| `HydronicPort` (three names, role, carrier) and `CircuitEnd` (which names are inputs), formerly in `hisim/energy_port.py:361-558` (deleted) | go. The names are the channels themselves; "which are inputs" is the channel kind; the role is `supplies` on the `FluidLoop` and the direction of each step is the supplier's sign (§3.4); the carrier and the fluid are on the `FluidLoop` (now in `hisim/contracts/energy_ports.py`). |
 | `Component.add_hydronic_port` (`component.py:498-559`), `hydronic_ports`, `CIRCUIT_LEG_UNITS`, `HydronicPortError` | go. `add_input`/`add_output` take `fluid_loop=`; `Component.port_sets()` groups the tagged channels; `FluidLoopError` at the declaration. |
 | `HydronicPort.heat_in_kilowatt_hour` and `heat_in_kilowatt_hours_per_step`, the one rule `m c (T_sup − T_ret) dt` | stay, as functions of `hisim/hydronics.py` beside `circuit_power_w`, which gains the loop fluid's `c`; applied per member to its own four columns, `m_out c (T_out − T_in)`. |
 | `DeclaredPorts.circuit_ends_of`, `Wiring.resolve_circuit`, `CircuitColumns` (three columns per circuit) | stay in substance, adapted and renamed to loops: an end is a port set, its columns are its four (`flow_in` and `temperature_in` followed through the wire to the previous member's outputs). `circuit_ends_of` became `DeclaredPorts.booked_port_sets_of`, beside `ComponentRunRecord.port_sets_of` for every loop a component declares; the other two were renamed on 2026-11-07 (owner): `Wiring.resolve_loop`, `LoopColumns`, still three columns. |
@@ -832,9 +832,10 @@ Its own small PR right after 1a and before the building branch opens as a PR.
 - **Results:** bit-identical. Re-recorded: the 6 files, the setup and the two assembly files.
 - **Status:** built for the HDS: its enum is gone and its flow follows from `pumps_the_distribution_loop`. It calculates
   its pipe water in every house, so its loop always says `may_cool=True`: when the pump starts, pipe water warmer than the
-  buffer gives its heat back to the buffer. `cooling_enabled` alone decides whether the HDS takes heat from the rooms. The
+  buffer or generator gives its heat back to the buffer or generator. `cooling_enabled` alone decides whether the HDS takes heat from the rooms. The
   heat pump's and the water storages' enums remain (bead hisim-fluid-loop-enums-go-8dtc).
-- **Tests:** every test that named an enum rewritten against the pumping flag; the 6 recorded lines gone.
+- **Tests:** every test that named the HDS enum rewritten against the pumping flag; the 6 recorded lines gone (the heat
+  pump's and water storages' tests follow with hisim-fluid-loop-enums-go-8dtc).
 - **Depends on:** stage 2 and hisim-pnw7 merged.
 
 ### Stage 4 — the energy check switched on
@@ -1060,6 +1061,6 @@ closed as absorbed.
 | hisim-energy-input-ports-93jl (P2, PR #1161) | D9: `energy_port=` on `add_input`; `peer_input`/`peer_output` and the copy-outputs go; the HDS's two outputs read by the building's two inputs (D20) | the D9 PR, after stage 1a |
 | hisim-fluid-loop-walk-x4rd (P2, PR #1174) | stage 1b: the fourth wire, the pumping flag everywhere, the loop walk and its refusals, the D16 booleans, the sentence under B4 (D13), the recorded-files test (D22) | after stage 1a |
 | hisim-fluid-loop-post-run-check-vnw7 (P2) | stage 2: the mass check at every member and the heating-only check in the post-run check (D11, D14, D24), the energy check coded off (D15), `FluidLoopConservationError` | after 1b |
-| hisim-fluid-loop-enums-go-8dtc (P2) | stage 3: the three enums and `declares_energy_ports` go | after pnw7 |
+| hisim-fluid-loop-enums-go-8dtc (P2) | stage 3: HDS enum gone; heat pump's and water storages' enums remain (`declares_energy_ports` gone) | after pnw7 |
 | hisim-fluid-loop-energy-check-on-lpv9 (P3) | stage 4: the energy check switched on (D15) | after pnw7 and stage 3 |
 | hisim-kpis-select-by-port-95ka (P3, `owner-decision`) | the KPIs and the energy manager select by the port; the three flow flags retire (Q10's old option b, neither rejected nor chosen, D21) | after the Sankey stack |

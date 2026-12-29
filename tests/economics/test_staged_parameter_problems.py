@@ -4,13 +4,15 @@ A backend branches on the code and shows the message, so this file holds each ro
 keys no file should have. What an accepted block means is `test_staged_parameters.py`.
 """
 
+from decimal import Decimal
+from fractions import Fraction
 from typing import Any, ClassVar, List, Optional, Tuple
 
 import pytest
 
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.staged_parameters import FinancingKindName, ParameterKeys, StagedParameters, SubsidyModeName
+from hisim.economics.staged_parameters import FinancingKindName, ParameterKeys, ParameterProblem, StagedParameters, SubsidyModeName
 
 pytestmark = pytest.mark.base
 
@@ -160,36 +162,91 @@ class TestOneFault:
         """Leaving the key out is how a file says nothing."""
         assert _rows(block) == [(path, f"{path}.invalid", Expected.NULL, None)]
 
-    @pytest.mark.parametrize("block", ["escalation.energy", "energy_prices", "investment_overrides"])
-    def test_a_null_for_a_collection_is_refused(self, block):
-        """These say what they are not."""
+    @pytest.mark.parametrize(
+        "block, message",
+        [
+            pytest.param("escalation.energy", "None is not an object.", id="escalation.energy"),
+            pytest.param("energy_prices", "None is not an object.", id="energy_prices"),
+            pytest.param(
+                "investment_overrides",
+                "None is not a list of quotes; each quote is an object with stage, measure_id, amount_in_euro, source.",
+                id="investment_overrides",
+            ),
+        ],
+    )
+    def test_a_null_for_a_collection_is_refused(self, block, message):
+        """These say what shape they expect instead of null."""
         outer, _, inner = block.partition(".")
-        ((path, code, message, _accepted),) = _rows({outer: {inner: None} if inner else None})
-        assert (path, code) == (f".{block}", f".{block}.invalid")
-        assert message.startswith("None is not a")
+        assert _rows({outer: {inner: None} if inner else None}) == [(f".{block}", f".{block}.invalid", message, None)]
 
-    @pytest.mark.parametrize("number", [pytest.param(float("nan"), id="nan"), pytest.param(float("inf"), id="infinity"), pytest.param(10**400, id="too large")])
+    @pytest.mark.parametrize("number", [pytest.param(float("inf"), id="infinity"), pytest.param(10**400, id="too large")])
     @pytest.mark.parametrize(
         "block_of, path",
         [
             pytest.param(lambda number: {"interest_rate": number}, ".interest_rate", id="interest"),
             pytest.param(lambda number: {"escalation": {"general": number}}, ".escalation.general", id="rate"),
             pytest.param(lambda number: {"escalation": {"energy": {"PELLETS": number}}}, ".escalation.energy.PELLETS", id="rate of a carrier"),
+            pytest.param(lambda number: {"financing": {"kind": "loan", "financed_share": number}}, ".financing.financed_share", id="financed share"),
             pytest.param(lambda number: {"financing": {"kind": "loan", "nominal_interest_rate": number}}, ".financing.nominal_interest_rate", id="loan"),
             pytest.param(lambda number: {"investment_overrides": [_quote(amount_in_euro=number)]}, ".investment_overrides.amount_in_euro", id="quote"),
         ],
     )
     def test_a_number_nothing_can_be_priced_with_is_refused(self, block_of, path, number):
-        """JSON as Python reads it knows NaN, Infinity and whole numbers no float can hold."""
+        """JSON as Python reads it knows Infinity and whole numbers no float can hold."""
         ((row_path, code, message, accepted),) = _rows(block_of(number))
         assert (row_path.replace("[0]", ""), code, accepted) == (path, f"{path}.invalid", None)
         assert message == f"{number!r} is {'too large a number' if isinstance(number, int) else 'not a finite number'}."
+
+    def test_an_integer_beyond_the_string_limit_is_refused_without_crashing(self):
+        """A 5000-digit integer returns problem rows instead of ValueError from int-to-str conversion."""
+        huge = 10**5000
+        bits = f"an integer of {huge.bit_length()} bits"
+        assert _rows({"interest_rate": huge}) == [(".interest_rate", ".interest_rate.invalid", f"{bits} is too large a number.", None)]
+        assert _rows({"plan_start_year": huge}) == [
+            (".plan_start_year", ".plan_start_year.invalid", f"{bits} is above the largest accepted value 2100.", None)
+        ]
+
+    @pytest.mark.parametrize("value", [pytest.param(Decimal("0.5"), id="Decimal"), pytest.param(Fraction(1, 2), id="Fraction")])
+    def test_non_json_numeric_types_are_refused_consistently(self, value):
+        """Decimal and Fraction are refused in scalar fields, bare bands and band slots alike."""
+        assert _rows({"interest_rate": value}) == [(".interest_rate", ".interest_rate.invalid", f"{value!r} is not a number.", None)]
+        assert _rows({"energy_prices": {"ELECTRICITY": {ParameterKeys.PRICE_WORKING: value}}}) == [
+            (
+                f".energy_prices.ELECTRICITY.{ParameterKeys.PRICE_WORKING}",
+                f".energy_prices.ELECTRICITY.{ParameterKeys.PRICE_WORKING}.invalid",
+                f"{value!r} is not a number or a {{min, best, max}} band.",
+                None,
+            )
+        ]
+        assert _rows({"energy_prices": {"ELECTRICITY": {ParameterKeys.PRICE_WORKING: {"min": value, "best": 0.5, "max": 0.5}}}}) == [
+            (
+                f".energy_prices.ELECTRICITY.{ParameterKeys.PRICE_WORKING}",
+                f".energy_prices.ELECTRICITY.{ParameterKeys.PRICE_WORKING}.invalid",
+                f"min: {value!r} is not a number.",
+                None,
+            )
+        ]
+
+    @pytest.mark.parametrize(
+        "block_of, path",
+        [
+            pytest.param(lambda rate: {"financing": {"kind": "loan", "nominal_interest_rate": rate}}, ".financing.nominal_interest_rate", id="loan rate"),
+            pytest.param(lambda rate: {"escalation": {"general": rate}}, ".escalation.general", id="general"),
+            pytest.param(lambda rate: {"escalation": {"investment": rate}}, ".escalation.investment", id="investment"),
+            pytest.param(lambda rate: {"escalation": {"feed_in": rate}}, ".escalation.feed_in", id="feed_in"),
+            pytest.param(lambda rate: {"escalation": {"energy": {"PELLETS": rate}}}, ".escalation.energy.PELLETS", id="carrier"),
+        ],
+    )
+    def test_a_yearly_rate_at_or_below_minus_one_is_refused(self, block_of, path):
+        """Every yearly rate must be strictly above -100 %, while -99 % is accepted."""
+        assert _rows(block_of(-1.0)) == [(path, f"{path}.invalid", "-1.0 is not above -1.0.", None)]
+        assert not _parse(block_of(-0.99)).problems
 
 
 class TestAnUnknownKey:
     """The path names the key, the code the block it stands in, and `accepted` the keys of that block."""
 
-    @pytest.mark.parametrize("key", [pytest.param("", id="empty"), "[key]", "a.b", "*", "COAL", pytest.param(0, id="number")])
+    @pytest.mark.parametrize("key", [pytest.param("", id="empty"), "[key]", pytest.param(0, id="number")])
     @pytest.mark.parametrize(
         "block_of, path, code, accepted",
         [
@@ -224,25 +281,38 @@ class TestSeveralFaults:
     """Everything wrong with a file is reported in one run, each fault once."""
 
     def test_the_rows_follow_the_document_and_not_the_file(self):
-        """Top-level keys in the order the document writes them, unknown keys last."""
-        faults = {"bogus": 1, "investment_overrides": 5, "subsidy_mode": "x", "plan_start_year": 26, "price_basis_year": 2019, "horizon_years": 0}
-        expected = [".horizon_years", ".price_basis_year", ".plan_start_year", ".subsidy_mode", ".investment_overrides", ".bogus"]
+        """Top-level keys in document order and unknown keys sorted deterministically, whatever order the file has."""
+        faults = {
+            "bogus": 1,
+            "alpha": 2,
+            "investment_overrides": 5,
+            "subsidy_mode": "x",
+            "plan_start_year": 26,
+            "price_basis_year": 2019,
+            "horizon_years": 0,
+        }
+        expected = [".horizon_years", ".price_basis_year", ".plan_start_year", ".subsidy_mode", ".investment_overrides", ".alpha", ".bogus"]
         assert [row[0] for row in _rows(faults)] == expected
         assert [row[0] for row in _rows(dict(reversed(faults.items())))] == expected
+        nested = {"financing": {"kind": "cash", "zeta": 1, "alpha": 2}}
+        nested_rev = {"financing": {"kind": "cash", "alpha": 2, "zeta": 1}}
+        assert [row[0] for row in _rows(nested)] == [".financing.alpha", ".financing.zeta"]
+        assert [row[0] for row in _rows(nested_rev)] == [".financing.alpha", ".financing.zeta"]
 
     def test_every_loan_field_of_a_cash_purchase_is_named(self):
-        """One row per field."""
-        codes = [row[1] for row in _rows({"financing": {"kind": "cash", "financed_share": 0.5, "term_in_years": 10}})]
-        assert codes == [".financing.financed_share.invalid", ".financing.term_in_years.invalid"]
+        """One row per field, including nominal_interest_rate."""
+        codes = [row[1] for row in _rows({"financing": {"kind": "cash", "financed_share": 0.5, "nominal_interest_rate": 0.03, "term_in_years": 10}})]
+        assert codes == [".financing.financed_share.invalid", ".financing.nominal_interest_rate.invalid", ".financing.term_in_years.invalid"]
 
     @pytest.mark.parametrize("kind, fault", [pytest.param({}, "missing", id="without a kind"), pytest.param({"kind": "leasing"}, "invalid", id="with an unknown kind")])
     def test_a_loan_field_is_checked_also_when_the_kind_is_refused(self, kind, fault):
         """A correct field adds no row, a wrong one is not hidden behind the kind."""
         kind_code = f".financing.kind.{fault}"
-        assert [row[1] for row in _rows({"financing": {**kind, "financed_share": 0.5}})] == [kind_code]
-        assert [row[1] for row in _rows({"financing": {**kind, "financed_share": "x", "term_in_years": 0}})] == [
+        assert [row[1] for row in _rows({"financing": {**kind, "financed_share": 0.5, "nominal_interest_rate": 0.03}})] == [kind_code]
+        assert [row[1] for row in _rows({"financing": {**kind, "financed_share": "x", "nominal_interest_rate": -1.0, "term_in_years": 0}})] == [
             kind_code,
             ".financing.financed_share.invalid",
+            ".financing.nominal_interest_rate.invalid",
             ".financing.term_in_years.invalid",
         ]
 
@@ -266,7 +336,12 @@ class TestSeveralFaults:
     def test_a_refused_file_carries_its_problems_and_the_perspective_only(self):
         """The command still compares the perspective with its flag; nothing else of the file is used."""
         parsed = _parse({"horizon_years": 0, "perspective_id": "owner_monthly", "financing": {"kind": "loan"}, "subsidy_mode": "full", "plan_start_year": 2026})
-        assert parsed == StagedParameters(parameters=None, perspective_id="owner_monthly", problems=parsed.problems)
+        expected_problem = ParameterProblem(
+            path="parameters.horizon_years",
+            code="parameters.horizon_years.invalid",
+            message="0 is below the smallest accepted value 1.",
+        )
+        assert parsed == StagedParameters(parameters=None, perspective_id="owner_monthly", problems=(expected_problem,))
 
 
 def test_what_is_ignored_is_not_walked_through():

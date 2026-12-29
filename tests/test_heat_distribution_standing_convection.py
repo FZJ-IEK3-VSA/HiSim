@@ -175,13 +175,14 @@ def test_cold_standing_pipe_water_takes_heat_from_the_room_only_where_cooling_is
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
-def test_the_first_step_after_a_long_standstill_warms_the_pipe_water(seconds_per_timestep: int) -> None:
+def test_the_first_step_after_a_long_standstill_warms_the_pipe_water() -> None:
     """Catches a pump start whose heat for the cold pipe water is missing in what the buffer or generator books.
 
-    After a day the pipe water has the room's 20 °C. The first step brings heat for the rooms and for the pipe water; the pipe
-    water's share falls from step to step.
+    After a day at 60 s steps the pipe water has the room's 20 °C. The first step brings heat for the rooms and for the
+    pipe water; the pipe water's share falls from step to step (900 s progression is pinned in
+    ``test_heat_distribution_mixing``).
     """
+    seconds_per_timestep = 60
     rig = HdsRig(seconds_per_timestep=seconds_per_timestep)
     for _ in range(86400 // seconds_per_timestep):
         rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0)

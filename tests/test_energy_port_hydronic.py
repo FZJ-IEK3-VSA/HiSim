@@ -435,6 +435,7 @@ class LoopRig:
                 inputs=inputs.get(name, []),
                 outputs=[output for output in outputs if output.component_name == name],
                 port_sets=lambda name=name: tuple(end.port_set(name) for end in ends.get(name, [])),
+                metered_exchanges=tuple,
             )
             for name in names
         ]

@@ -4,7 +4,7 @@ A port without an entry is drawn with the name of the port the energy comes from
 its boundary node; without either it is drawn with its field name, such as ``DefrostHeatToAmbientInWatt``. The test looks up
 each port as a flow without either. The ports come from two places:
 from every component the sweep builds, and from the source text, because a component can declare a port only in some
-configurations (the heat distribution stores heat in its pipes only without a buffer in front of it).
+configurations.
 """
 
 import ast

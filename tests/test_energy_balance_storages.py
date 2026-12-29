@@ -15,8 +15,7 @@ building's input, which the building books as received (PR 4 of the spec).
 The second January week at 900 s of the gas, heat-pump, gas-and-solar and heat-pump-and-solar households, each run
 once per module: the run finishing proves every declared balance closes in every step (the check fails the run
 otherwise); the tests read its report and its Sankey graph. The chains without a buffer are run too: district
-heating and ``gas_boiler_household``, whose distribution system books its pipe water as a store of its own and closes
-as well.
+heating and ``gas_boiler_household``, to check that generator-fed distribution circuits close as well.
 """
 
 import json
@@ -63,7 +62,7 @@ class Expected:
     #: The distribution loop, named by its mass flow, which the distribution system pumps.
     DISTRIBUTION_LOOP: ClassVar[str] = "loop HeatDistributionSystem.WaterMassFlowHDS"
 
-    #: The households without a buffer, whose distribution system stores heat in its pipe water.
+    #: The households without a buffer, run too to check generator-fed distribution circuits close.
     WITHOUT_BUFFER: ClassVar[Tuple[str, ...]] = ("household_district_heating_building_sizer", "gas_boiler_household")
 
 
@@ -279,3 +278,29 @@ def test_without_a_buffer_the_distribution_system_takes_the_generator_s_loop_and
     if setup == "household_district_heating_building_sizer":
         closes_in_every_step(balance_entry(results, "dhw-DHWStorage"))
         assert ("domestic_hot_water_heat", "heating-Generator", "dhw-DHWStorage") in links
+
+
+@pytest.mark.extendedbase2
+def test_a_buffered_heating_only_house_closes_when_warm_pipe_water_starts_on_a_colder_buffer(tmp_path: Path) -> None:
+    """Catches AR-11 failing or room cooling appearing when standing pipe water gives heat back to a cooled buffer.
+
+    In early June at 900 s, after days without heating, the gas house's buffer cools slightly below its standing pipe
+    water; when the pump restarts, the pipe water returns a small amount of heat to the buffer with zero room cooling,
+    zero loop faults and a closing balance.
+    """
+    results = run_household(
+        tmp_path,
+        "household_gas_building_sizer",
+        start="2021-06-04",
+        end="2021-06-13",
+        seconds_per_timestep=900,
+    )
+    report = report_of(results)
+    assert report["verdict"] == "closes" and not report["loop_faults"]
+    hds_entry = balance_entry(results, "HeatDistributionSystem")
+    closes_in_every_step(hds_entry)
+    room_cooling_ports = [port for port in hds_entry["ports"] if port["output"] == "HeatDrawnForCoolingInWatt"]
+    assert len(room_cooling_ports) == 1 and room_cooling_ports[0]["total_kwh"] == 0.0
+    distribution = report["statistics"]["loops"][Expected.DISTRIBUTION_LOOP]
+    assert "cooling" in distribution and distribution["cooling"]["steps_with_flow"] >= 1
+    assert distribution["cooling"]["supply_mean_flow_weighted_in_celsius"] < distribution["cooling"]["return_mean_flow_weighted_in_celsius"]

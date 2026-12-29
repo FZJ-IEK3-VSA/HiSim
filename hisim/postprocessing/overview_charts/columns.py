@@ -469,7 +469,7 @@ def get_emitter_inlet_temp_in_celsius(df: pd.DataFrame) -> Optional[pd.Series]:
 
 
 def get_emitter_return_temp_in_celsius(df: pd.DataFrame, component_names: Sequence[str] = ()) -> Optional[pd.Series]:
-    """Return heat distribution emitter return water temperature in °C, of the first system or of the first of those named."""
+    """Return heat distribution circuit return water temperature (pipe-water mean while running) in °C, of the first system or of the first of those named."""
     hints = () if component_names else ("heatdistribution", "hds", "emitter")
     return first_series(df, field_names=("WaterTemperatureOutput",), component_names=component_names, component_hints=hints, units=("°C",))
 

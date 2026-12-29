@@ -18,6 +18,7 @@ from hisim.component_system import BuiltSystem
 from hisim.contracts.energy_ports import FluidLoop, FluidLoopError, LoopFluid, LoopQuantity
 from hisim.contracts.setup_kind import SetupKind
 from hisim.fluid_loops import FluidLoopWalk
+from hisim.setup_rules import fluid_loops as fluid_loops_rules
 from hisim.setup_rules.energy_ports import EnergyPortRule
 from hisim.setup_rules.fluid_loops import (
     FarEndTagged,
@@ -132,6 +133,7 @@ class TestTheFamily:
         """Catches a rule reading a walk that misses a member or the wire between two."""
         walk = FluidLoopRule.walk_of(Rig.pair())
 
+        assert fluid_loops_rules.LoopQuantity is LoopQuantity
         assert [port_set.label for port_set in walk.port_sets] == ["Boiler.space_heating", "Tank.generator"]
         assert walk.sources[("Tank", "FlowIn")] == ("Boiler", "FlowOut")
 

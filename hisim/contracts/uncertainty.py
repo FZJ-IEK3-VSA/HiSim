@@ -292,29 +292,27 @@ class UncertainValue:
         "max": ..}`. The constructor validates ordering, so a malformed band fails at load time.
 
         Args:
-            value: A JSON number (not bool) or a dict with "min", "best_estimate" and "max".
+            value: A JSON number (not bool) or a dict with exactly "min", "best_estimate" and "max".
             context: Dotted path of the field, for error messages.
 
         Returns:
             The parsed band; a bare number yields min = best_estimate = max.
 
         Raises:
-            ValueError: If the dict misses a key, or the value is neither number nor dict.
+            ValueError: If the value is neither number nor dict, the dict has other keys than the three, one of them is not
+                a number (``"10"``, ``true`` and ``null`` are none), or a number is too large.
         """
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return UncertainValue.exact(float(value))
-        if isinstance(value, dict):
-            try:
-                return UncertainValue(
-                    best_estimate=float(value["best_estimate"]),
-                    minimum=float(value["min"]),
-                    maximum=float(value["max"]),
-                )
-            except KeyError as err:
-                raise ValueError(
-                    f"Uncertainty band {context or value} must have 'min', 'best_estimate' and 'max' keys."
-                ) from err
-        raise ValueError(f"Cannot parse uncertainty value {value!r} ({context}).")
+        numbers = value if isinstance(value, dict) else {"best_estimate": value}
+        if isinstance(value, dict) and set(value) != {"min", "best_estimate", "max"}:
+            raise ValueError(f"Uncertainty band {context or value} must have 'min', 'best_estimate' and 'max' keys and no other.")
+        for number in numbers.values():
+            if not isinstance(number, (int, float)) or isinstance(number, bool):
+                raise ValueError(f"Cannot parse uncertainty value {value!r} ({context}).")
+        try:
+            best_estimate = float(numbers["best_estimate"])
+            return UncertainValue(best_estimate, float(numbers.get("min", best_estimate)), float(numbers.get("max", best_estimate)))
+        except OverflowError as err:
+            raise ValueError(f"{value!r} is too large a number.") from err
 
     def to_json(self) -> Union[float, dict]:
         """Serialize: an exact band as a bare number, a real band as an object; the inverse of `from_json`."""

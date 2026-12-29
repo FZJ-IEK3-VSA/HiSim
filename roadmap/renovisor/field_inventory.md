@@ -108,7 +108,7 @@ car consumption independently of the LPG profile (A5).
 |---|---|---|
 | `energy_demand_kwh` | yes, ambiguous | `kpi_preparation.py` produces several demands; the contract does not say which boundary (delivered / final / primary) or which carriers |
 | `energy_label` | **no** | needs an IE BER/DEAP rating procedure; HiSim computes no rating |
-| `self_sufficiency_in_percent` | yes | "Self-sufficiency rate of electricity", "Total energy self-suffiency rate"; contract types it `string` — a defect |
+| `self_sufficiency_in_percent` | yes | "Self-sufficiency rate according to solar htw berlin", "Total energy self-suffiency rate"; contract types it `string` — a defect |
 | `emissions_kg_co2` | yes, ambiguous | "Total CO2 emissions for simulated period"; period not stated in the contract |
 | `disruption_days_by_level.{none,minor,moderate,major}` (4) | **no** | construction logistics; no model, no data |
 | `indoor_air_quality` | **no** | no model |
@@ -179,8 +179,7 @@ The union of components across the ten `*_building_sizer.py` setups adds ≈13 m
 `controller_l1_generic_ev_charge`, `gas_meter`, `fuel_meter`.
 
 Even the five buildable heating systems can only be built **without** PV, battery, EMS, buffer
-storage or DHW storage: the reference file runs with `position_hot_water_storage_in_system:
-NO_STORAGE_MASS_FLOW_FIX` and no DHW branch at all.
+storage or DHW storage: the reference file runs with `is_behind_buffer: false` and no DHW branch at all.
 
 ## 7. Endpoint surface
 

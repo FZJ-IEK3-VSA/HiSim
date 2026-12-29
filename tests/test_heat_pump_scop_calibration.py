@@ -8,6 +8,7 @@ electricity the compressor draws, and that the component refuses a configuration
 could state.
 """
 
+import math
 import re
 from typing import Any, Dict
 
@@ -316,17 +317,47 @@ class TestTheCalibration:
             )
 
     def test_the_factors_stay_moderate_for_a_wide_pair(self) -> None:
-        """The reason for the mean-outlet anchors: 5.5 / 3.0 does not drive a factor to 0.46 (now 1.28 / 0.85)."""
-        factors = ScopCalibration.of(
+        """The reason for the mean-outlet anchors: 5.5 / 3.0 does not drive a factor to 0.46 (now 1.29 / 0.85)."""
+        calibration = ScopCalibration.of(
             heatpump=generic(1), scop_w35=5.5, scop_w55=3.0, part_load=PartLoadRating(CompressorControl.INVERTER)
-        ).factors
-        assert all(0.6 < factor < 1.3 for factor in factors.values())
+        )
+        assert calibration.factor_at_w35_anchor == pytest.approx(1.2884, abs=1e-3)
+        assert calibration.factor_at_w55_anchor == pytest.approx(0.85, abs=0.005)
+
+    @pytest.mark.parametrize("scops", [{"scop_w35": 4.6, "scop_w55": None}, {"scop_w35": None, "scop_w55": 3.0}])
+    def test_one_stated_rating_gives_one_factor_at_every_outlet(self, scops: Dict[str, Any]) -> None:
+        """Catches a single rating that leaves the other anchor at 1, so that the factor would slope between them."""
+        calibration = ScopCalibration.of(heatpump=generic(1), part_load=group_default(generic(1)), **scops)
+        assert calibration.factor_at_w35_anchor == calibration.factor_at_w55_anchor != 1.0
+        for outlet_temperature_in_celsius in (20.0, 35.0, 60.0):
+            assert calibration.factor(outlet_temperature_in_celsius=outlet_temperature_in_celsius) == calibration.factor_at_w55_anchor
+
+    @pytest.mark.parametrize("scop", [math.nan, math.inf, -3.0, 1.0, 10.5])
+    @pytest.mark.parametrize("rating", ["scop_w35", "scop_w55"])
+    def test_a_scop_no_datasheet_states_is_refused_before_the_solve(self, rating: str, scop: float) -> None:
+        """Catches a NaN that runs through all rounds of the solve, and a range checked by only one of the callers."""
+        scops: Dict[str, Any] = {"scop_w35": None, "scop_w55": None, rating: scop}
+        with pytest.raises(ValueError, match="above 1 and at most 10"):
+            ScopCalibration.of(heatpump=generic(1), part_load=group_default(generic(1)), **scops)
+
+    @pytest.mark.parametrize("name", ["factor_at_w35_anchor", "factor_at_w55_anchor"])
+    @pytest.mark.parametrize("factor", [0.0, -0.5, math.nan, math.inf])
+    def test_a_factor_no_cop_can_be_multiplied_by_is_refused(self, name: str, factor: float) -> None:
+        """Catches a calibration that would stop, invert or blur the compressor's electricity."""
+        with pytest.raises(ValueError, match=f"{name} must be finite and above 0"):
+            ScopCalibration(**{"factor_at_w35_anchor": 1.0, "factor_at_w55_anchor": 1.0, name: factor})
+
+    def test_an_uncalibrated_machine_answers_as_the_compressor_does(self) -> None:
+        """Catches a neutral calibration that moves the operating point by a rounding."""
+        for outlet in (25.0, 35.0, 65.0):
+            raw = heating_call(generic(1), outlet=outlet)
+            assert ScopCalibration.uncalibrated().apply(result=raw) == raw
 
     def test_a_calibrated_call_keeps_its_heat_and_scales_the_electricity(self) -> None:
         """P_th is unchanged; P_el is divided and the COP multiplied by the factor."""
         heatpump = generic(1)
         calibration = ScopCalibration.of(heatpump=heatpump, scop_w35=None, scop_w55=3.0, part_load=group_default(heatpump))
-        factor = calibration.factors[ScopApplication.W55]
+        factor = calibration.factor_at_w55_anchor
         raw = heating_call(heatpump)
         calibrated = calibration.apply(result=raw)
         assert calibrated.thermal_power_in_watt == pytest.approx(raw.thermal_power_in_watt)
@@ -335,7 +366,7 @@ class TestTheCalibration:
 
     def test_the_factor_is_linear_between_the_anchors_and_constant_outside(self) -> None:
         """Two ratings: the W35 factor below 28.9 °C, the W55 factor above 40.7 °C, a line between."""
-        calibration = ScopCalibration.from_factors(factors={ScopApplication.W35: 0.9, ScopApplication.W55: 1.2})
+        calibration = ScopCalibration(factor_at_w35_anchor=0.9, factor_at_w55_anchor=1.2)
         low = StandardizedSeasonalCop.mean_outlet_temperature_in_celsius(application=ScopApplication.W35)
         high = StandardizedSeasonalCop.mean_outlet_temperature_in_celsius(application=ScopApplication.W55)
         assert calibration.factor(outlet_temperature_in_celsius=20.0) == pytest.approx(0.9)
@@ -344,7 +375,7 @@ class TestTheCalibration:
 
     def test_a_cooling_call_is_left_alone(self) -> None:
         """Cooling is out of scope: the Carnot-efficiency EER and its electricity are not calibrated."""
-        calibration = ScopCalibration.from_factors(factors={ScopApplication.W55: 0.8})
+        calibration = ScopCalibration(factor_at_w35_anchor=0.8, factor_at_w55_anchor=0.8)
         cooling = CompressorResult(
             outlet_temperature_in_celsius=18.0,
             mass_flow_in_kg_per_second=0.38,
@@ -361,7 +392,7 @@ class TestTheCalibration:
         Catches the calibration skipping a call it takes for a rod's: the compressor has no rod of its own.
         """
         heatpump = generic(1)
-        calibration = ScopCalibration.from_factors(factors={ScopApplication.W55: 0.8})
+        calibration = ScopCalibration(factor_at_w35_anchor=0.8, factor_at_w55_anchor=0.8)
         raw = heating_call(heatpump, outlet=65.0, outdoor=-7.0)
         assert raw.cop > 1.5
         calibrated = calibration.apply(result=raw)
@@ -395,7 +426,8 @@ class TestTheComponent:
     def test_without_a_scop_nothing_is_calibrated(self) -> None:
         """The uncalibrated machine: no factor, and the component's answer is the machine's own."""
         component = self.build(self.config())
-        assert not component.scop_calibration.factors
+        assert component.scop_calibration == ScopCalibration.uncalibrated()
+        assert not any("SCOP calibration factor" in line for line in component.write_to_report())
         answer = component.compressor_result(conditions(), outlet_temperature_in_celsius=35.0, mode=1)
         raw = component.heatpump.heating(source_temperature_in_celsius=2.0, outlet_temperature_in_celsius=35.0)
         assert answer.electrical_power_in_watt == pytest.approx(raw.electrical_power_in_watt)
@@ -409,7 +441,7 @@ class TestTheComponent:
         fields = {"standardized_scop_en14825_w35": 4.6, "standardized_scop_en14825_w55": 3.4}
         on_off = self.build(self.config(**fields, compressor_control=CompressorControl.ON_OFF))
         inverter = self.build(self.config(**fields, compressor_control=CompressorControl.INVERTER))
-        assert on_off.scop_calibration.factors != inverter.scop_calibration.factors
+        assert on_off.scop_calibration != inverter.scop_calibration
         part_load = PartLoadRating(CompressorControl.ON_OFF)
         for application, stated in ((ScopApplication.W35, 4.6), (ScopApplication.W55, 3.4)):
             assert StandardizedSeasonalCop.of(
@@ -460,12 +492,15 @@ class TestTheComponent:
         component = self.build(
             self.config(standardized_scop_en14825_w35=4.6, standardized_scop_en14825_w55=3.4)
         )
-        assert set(component.scop_calibration.factors) == {ScopApplication.W35, ScopApplication.W55}
         answer = component.compressor_result(conditions(), outlet_temperature_in_celsius=35.0, mode=1)
         raw = component.heatpump.heating(source_temperature_in_celsius=2.0, outlet_temperature_in_celsius=35.0)
         factor = component.scop_calibration.factor(outlet_temperature_in_celsius=raw.outlet_temperature_in_celsius)
         assert answer.electrical_power_in_watt == pytest.approx(raw.electrical_power_in_watt / factor)
-        assert any("SCOP calibration factor W55" in line for line in component.write_to_report())
+        calibration = component.scop_calibration
+        assert component.write_to_report()[-2:] == [
+            f"SCOP calibration factor W35: {calibration.factor_at_w35_anchor:.4f}",
+            f"SCOP calibration factor W55: {calibration.factor_at_w55_anchor:.4f}",
+        ]
 
     @pytest.mark.parametrize(
         "fields, message",
@@ -488,6 +523,17 @@ class TestTheComponent:
         """A SCOP of 1 or less, above 10, a W55 rating above W35, or a pair the fit cannot reach fails the build."""
         with pytest.raises(ValueError, match=message):
             self.build(self.config(**fields))
+
+    def test_any_compressor_with_a_group_and_operating_points_is_calibrated(self) -> None:
+        """Catches a calibration that reads more of a machine than its group and its heating operating points."""
+        config = self.config(standardized_scop_en14825_w55=3.0)
+        calibration = MoreAdvancedHeatPumpHPLib.calibration_of(config, ConstantMachine())
+        assert StandardizedSeasonalCop.of(
+            heatpump=ConstantMachine(),
+            application=ScopApplication.W55,
+            calibration=calibration,
+            part_load=PartLoadRating.of_config(config),
+        ) == pytest.approx(3.0, abs=1e-4)
 
     def test_a_w55_rating_above_w35_is_a_configuration_refusal_and_a_scop_out_of_range_is_not(self) -> None:
         """Catches the W55-above-W35 refusal losing its type, which the assembly test harness counts as handled.

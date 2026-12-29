@@ -10,7 +10,6 @@ import pytest
 
 import hisim
 from hisim.components.gas_meter import GasMeter, GasMeterConfig
-from hisim.economics.bridge import MeterExchangeBilling
 from hisim.economics.carriers import EnergyCarrier
 from hisim.loadtypes import GasSupply, LoadTypes
 from hisim.renovisor.contract import ContractFiles
@@ -101,7 +100,7 @@ def test_a_grant_for_leaving_gas_pays_for_leaving_lpg() -> None:
 
 @pytest.mark.parametrize("supply, carrier", [(GasSupply.LPG_TANK, EnergyCarrier.LPG), (GasSupply.NETWORK, EnergyCarrier.NATURAL_GAS)])
 def test_the_meter_bills_what_the_supply_names(supply: GasSupply, carrier: EnergyCarrier) -> None:
-    """The gas meter's declared exchange carries the billing carrier matching its supply."""
+    """Behind an LPG tank the gas meter is billed at the price of LPG, on the network at that of natural gas."""
     config = GasMeterConfig.preset_standard("GasMeter")
     config.gas_loadtype = LoadTypes.GAS
     config.gas_supply = supply
@@ -110,4 +109,4 @@ def test_the_meter_bills_what_the_supply_names(supply: GasSupply, carrier: Energ
         config=config,
     )
     (exchange,) = meter.metered_exchanges()
-    assert MeterExchangeBilling.billing_carrier_of(exchange) is carrier
+    assert exchange.pricing_carrier is carrier

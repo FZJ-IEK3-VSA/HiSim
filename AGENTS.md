@@ -38,23 +38,23 @@ Where each document belongs -- the root, the binding guidelines in `system_docs/
   PR descriptions in its form.
 - A change that moves simulation results, or renames an output, KPI, config field or the energy-system format, is made as `system_docs/results_and_interfaces.md` says: KPI deltas in the PR description, goldens blessed only through `golden-update.yml`, refactoring commits free of result changes, a heads-up to the RenoVisor side for a renamed public name.
 - Imports between the parts of `hisim/` follow `system_docs/module_graph.md`: a module imports only the groups its group may import (`system_docs/module_graph.yaml`), nothing by string outside a registry; `tests/test_module_graph.py` fails on a new violation and on a stale entry of its baseline.
-- Every system validation rule is a `SetupRule` subclass in `hisim/setup_rules/` (or `hisim/energy_system/rules/` for declarative energy-system files), declares its `RuleStage`, is registered in `hisim/setup_rules/inventory.py` and the rule catalogues, and is waived per `SetupKind` only through its own `WAIVED_FOR` mapping with a named reason (`system_docs/coding_style.md` §2, rule 14).
+- A check of a simulated system is a `SetupRule` subclass in `hisim/setup_rules/`, or in `hisim/energy_system/rules/` for a check of an energy-system file, with a record in the inventory and tests in `tests/rules/`; a kind of setup is exempt only through the rule's own `WAIVED_FOR`, with a reason. Rule 14 in `system_docs/coding_style.md` §2 says how, and which checks stay outside these packages.
 - Tests are written as `system_docs/testing.md` says: one job marker per test, the runtime budget of `base`, a regression test that fails without its fix, explicit configuration over monkeypatching.
 
 ## Pull requests and merging
 
-- The whole path of a pull request, from the first review to the merge, is in `system_docs/pull_request_reviews.md`. Its rules are commands, `python -m scripts.pr_stack --help`; a new rule goes into the command, not only into a text. `next` shows what can be merged now.
+- The whole path of a pull request, from the first review to the merge, is in `system_docs/pull_request_reviews.md`. Its rules are code, in the program Seneschal (repository `seneschal` in the group `urbanmodels` on jugit); a new rule goes into the program, not only into a text. `seneschal next` shows what can be merged now.
 - Push a branch as soon as its work is built and verified, and open its pull request at once. Nothing stays on one machine — a crash loses nothing, and the review bots start while the next branch is being written.
 - All open pull requests form one linear stack, whether or not they depend on each other. A new PR targets the head branch of the current stack top, not `main`. `main` is the target when the stack is empty, or for a small change that is needed at once and touches nothing the stack changes, such as a repair of the CI.
 - The stack order is the merge order. Nobody reorders it.
-- Every reviewed PR of the stack gets its CI before its turn, from the bottom up. `python -m scripts.pr_stack follow --wait --prs <the stack in merge order>` does it: it merges the PR below in, starts the CI while runners are free, and names what needs a person. Do not start, cancel or repeat a run by hand; when the command does the wrong thing, correct the command.
+- Every reviewed PR of the stack gets its CI before its turn, from the bottom up. Seneschal does it: it merges the PR below in, starts the CI while few jobs wait for the runners, and names what needs a person. Do not start, cancel or repeat a run by hand, and do not merge PRs of the stack into each other by hand; when the program does the wrong thing, correct the program.
 - Never add an entry to `HISTORY.rst` in a pull request. The history is assembled at release; `CONTRIBUTING.rst` says the same.
-- PRs are squash-merged, so title and description become the commit on `main`. Only the owner merges; the one exception are the `bless/golden-*` PRs into a feature branch, which an agent merges after comparing old and new values.
-- After a merge, `follow` prepares the next PR: it points it at `main` and merges `main` in, so that the squashed parent causes no false conflict. A CI result for the same content stays valid. Do not rebase a pushed branch and do not amend a pushed commit; `main` and the PR below are merged in.
+- PRs are squash-merged, so title and description become the commit on `main`. Only the owner merges; the one exception are the `bless/golden-*` PRs into a feature branch, which an agent accepts with `seneschal references accept` after comparing old and new values.
+- After a merge, Seneschal prepares the next PR: it points it at `main` and merges `main` in, so that the squashed parent causes no false conflict. A CI result for the same content stays valid. Do not rebase a pushed branch and do not amend a pushed commit; `main` and the PR below are merged in.
 - GitHub deletes the branch of a merged PR. Do not delete a branch another open PR still targets: GitHub closes that PR.
-- The review panel posts its findings on jugit, not on GitHub; `python -m scripts.pr_stack findings` fetches them, and `settle` ends the round.
+- The review panel posts its findings on jugit, not on GitHub; `seneschal findings` shows them, and `seneschal settle` ends the round.
 - Review fixes land as new commits on the PR branch.
-- Test only what changed: the targeted pytest files, and `python -m scripts.pr_stack check --pr <number>` before a push. Never the full suite in a fix loop.
+- Test only what changed: the targeted pytest files, and `python -m scripts.check_branch --pr <number>` before a push. Never the full suite in a fix loop.
 
 ## Specs and decisions
 

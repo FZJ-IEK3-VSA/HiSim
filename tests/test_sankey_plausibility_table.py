@@ -14,7 +14,7 @@ from hisim.components.building.building import Building
 from hisim.contracts.kpi_names import ComfortKpiNames
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.postprocessing.energy_balance.figure.graph import FlowKind, GraphBuilder, Role
-from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs
+from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics, PlausibilityRange, PlausibilityTable
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from tests.sankey_test_systems import SankeySystems
@@ -222,12 +222,12 @@ def test_hot_water_is_counted_per_member_of_the_household() -> None:
     """Three people live there and 2.1 of them are at home on average: the taps' heat is divided by three."""
     inputs = MetricRun.inputs()
     tank = GraphBuilder.build(inputs).node("DHWStorage")
-    taps_kwh = -sum(flow.value_kwh for flow in tank.flows if flow.label == "DHWStorage.Taps")
-    assert taps_kwh > 0 and Metrics.hot_water_per_person(tank, inputs) == pytest.approx(taps_kwh / 3.0)
+    assert Metrics.hot_water_per_person(tank, inputs) == pytest.approx(55.0 / 3.0)  # the run's taps take 55 kWh
     assert Metrics.hot_water_per_person(tank, replace(inputs, statistics={})) is None
-    old_report = {"states": {"Household": {"NumberOfResidents": {"role": "occupants", "mean_occupants": 2.1}}}}
-    with pytest.raises(KeyError, match="maximum_occupants"):  # not silently left out, and not divided by another number
-        Metrics.hot_water_per_person(tank, replace(inputs, statistics=old_report))
+    entry = {"role": "occupants", "mean_occupants": 2.1}
+    for without_the_number in (entry, {**entry, "maximum_occupants": None}):  # not silently left out, and not divided by another number
+        with pytest.raises(SankeyInputError, match="no maximum_occupants for Household.NumberOfResidents"):
+            Metrics.hot_water_per_person(tank, replace(inputs, statistics={"states": {"Household": {"NumberOfResidents": without_the_number}}}))
 
 
 @pytest.mark.base

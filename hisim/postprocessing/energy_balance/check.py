@@ -24,6 +24,7 @@ The meters, what they publish against what they read, are :mod:`.meters`'s.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import ClassVar, Dict, List, Optional
 
@@ -33,7 +34,7 @@ from hisim import loadtypes as lt
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts, PortSeries
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Tolerance:
     """When a balance counts as closed (owner decision 6 of hisim-energy-sankeys-9uoo).
 
@@ -50,15 +51,29 @@ class Tolerance:
     step_relative: float = 1e-3
     absolute_in_kilowatt_hour: float = 1e-6
 
+    def __post_init__(self) -> None:
+        """Refuse non-finite, boolean, or negative tolerance settings.
+
+        Raises:
+            ValueError: If any tolerance field is a boolean, not finite, or negative.
+        """
+        for name in ("annual_relative", "step_relative", "absolute_in_kilowatt_hour"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0.0:
+                raise ValueError(f"Tolerance.{name} must be a finite non-negative number, got {value!r}")
+
     def closes_over_the_run(self, residual_in_kilowatt_hour: float, throughput_in_kilowatt_hour: float) -> bool:
         """Whether what is missing over the run is within the larger of the fixed amount and the share of the throughput."""
+        if not (math.isfinite(residual_in_kilowatt_hour) and math.isfinite(throughput_in_kilowatt_hour)):
+            return False
         limit_in_kilowatt_hour = max(self.absolute_in_kilowatt_hour, self.annual_relative * throughput_in_kilowatt_hour)
         return abs(residual_in_kilowatt_hour) <= limit_in_kilowatt_hour
 
     def steps_that_fail(self, residual_in_kilowatt_hour: np.ndarray, throughput_in_kilowatt_hour: np.ndarray) -> np.ndarray:
         """For each step whether more is missing than the larger of the fixed amount and the share of the step's throughput."""
+        finite = np.isfinite(residual_in_kilowatt_hour) & np.isfinite(throughput_in_kilowatt_hour)
         limit_in_kilowatt_hour = np.maximum(self.absolute_in_kilowatt_hour, self.step_relative * throughput_in_kilowatt_hour)
-        return np.asarray(np.abs(residual_in_kilowatt_hour) > limit_in_kilowatt_hour)
+        return np.asarray(~finite | (np.abs(residual_in_kilowatt_hour) > limit_in_kilowatt_hour))
 
     def as_dict(self) -> Dict[str, float]:
         """The tolerance as the report states it."""
@@ -71,8 +86,8 @@ class Tolerance:
     def describe(self) -> str:
         """The tolerance in one phrase, for an error message."""
         return (
-            f"{self.absolute_in_kilowatt_hour:g} kWh or, if that is more, {100 * self.annual_relative:g} % of the throughput over the run "
-            f"and {100 * self.step_relative:g} % of a step's throughput in the step"
+            f"max({self.absolute_in_kilowatt_hour:g} kWh, {100 * self.annual_relative:g} % of throughput) over the run "
+            f"and max({self.absolute_in_kilowatt_hour:g} kWh, {100 * self.step_relative:g} % of step throughput) per step"
         )
 
 

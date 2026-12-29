@@ -1,6 +1,7 @@
 """A cooled or heated week with an air conditioner needs the same energy at 900 s and 3600 s as at 60 s.
 
-At 60 s the unit starts and stops with minimum run and idle times; above 600 s it runs for a part of the step instead. The weeks
+At 60 s the unit follows the room at its smallest power or more, and starts and stops with minimum run and idle times. Above 600 s
+it runs the whole step at the power the room asks for, or a part of the step at its smallest power where that is less. The weeks
 are ones in which a rule for long steps that holds another air temperature deviates by up to 7 %.
 """
 

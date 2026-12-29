@@ -10,13 +10,11 @@ elements.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, List, Optional, Tuple
+from types import MappingProxyType
+from typing import Any, ClassVar, List, Mapping, Optional, Tuple
 
-from hisim.components.building.description import SkyFacingSurfaceDescription
+from hisim.components.building.description import ElementOrigin, SkyFacingSurfaceDescription
 from hisim.components.building.tabula_facts import DerivedAreas, DerivedConstants, DerivedHeatTransfer, EnvelopeElement
-
-if TYPE_CHECKING:
-    from hisim.components.building.config import BuildingConfig
 
 
 class UnclearRoofError(ValueError):
@@ -41,6 +39,8 @@ class TabulaSkyFacingSurfaces:
     #: flat roof.
     FACADE_TILT_IN_DEGREES: ClassVar[float] = 90.0
     HORIZONTAL_TILT_IN_DEGREES: ClassVar[float] = 0.0
+    #: The azimuth in degrees of the four directions a facade or a plane of a pitched roof faces, 180 being south.
+    FACADE_AZIMUTHS_IN_DEGREES: ClassVar[Mapping[str, float]] = MappingProxyType({"South": 180.0, "East": 90.0, "North": 0.0, "West": 270.0})
     #: The tilt of a pitched roof, in degrees; no row states it. It is the mean of the TABULA houses that state one for
     #: their solar panels: of the 289 houses with ``Code_RoofType`` TR, 34 have an ``Inclination_SolarPotential_1`` or
     #: ``_2`` between 0° and 90° (FR 14, NO 13, DE 4), 34.7° in the mean and 30° in the median. The tilt gives the
@@ -60,7 +60,7 @@ class TabulaSkyFacingSurfaces:
     @classmethod
     def of(
         cls,
-        config: BuildingConfig,
+        building_code: str,
         buildingdata_ref: Any,
         areas: DerivedAreas,
         heat_transfer: DerivedHeatTransfer,
@@ -68,7 +68,6 @@ class TabulaSkyFacingSurfaces:
         *,
         wall_element: EnvelopeElement,
         roof_element: EnvelopeElement,
-        vertical_azimuths_in_degrees: Tuple[Optional[float], ...],
     ) -> Tuple[SkyFacingSurfaceDescription, ...]:
         """Return the wall and roof planes of the building, which absorb solar radiation and radiate heat to the sky.
 
@@ -84,14 +83,13 @@ class TabulaSkyFacingSurfaces:
         without being surfaces, and the floor never faces the sky.
 
         Args:
-            config: The configuration of the TABULA building.
+            building_code: The TABULA code of the building, which a refusal names.
             buildingdata_ref: The one-row table of its code.
             areas: The derived areas and scaling factors.
-            heat_transfer: The derived U-values.
+            heat_transfer: The derived U-values and where they came from.
             constants: The derived shading factors.
             wall_element: The descriptor of the walls.
             roof_element: The descriptor of the roof.
-            vertical_azimuths_in_degrees: The four directions of the walls and of a pitched roof.
 
         Raises:
             UnclearRoofError: If the roof faces the sky but the row states neither area estimate, or a ``Code_RoofType`` other
@@ -99,19 +97,21 @@ class TabulaSkyFacingSurfaces:
         """
         surfaces: List[SkyFacingSurfaceDescription] = []
         hidden: List[SkyFacingSurfaceDescription] = []
-        row = (config, buildingdata_ref, areas.scaling_factor_according_to_conditioned_living_area)
-        wall = (*row, wall_element, areas.facade_area_in_m2, heat_transfer.facade_u_value_in_watt_per_m2_per_kelvin)
+        azimuths_in_degrees = tuple(cls.FACADE_AZIMUTHS_IN_DEGREES.values())
+        wall = (buildingdata_ref, wall_element, areas.facade_scaling_factor, areas.facade_area_in_m2,
+                heat_transfer.facade_u_value_in_watt_per_m2_per_kelvin, heat_transfer.element_origins.wall)
         for area_in_m2, u_value in cls._parts(*wall, faces_outdoor_air=True):
             surfaces.extend(
-                cls._equal_planes(area_in_m2, u_value, cls.FACADE_TILT_IN_DEGREES, vertical_azimuths_in_degrees, constants.reduction_factor_for_external_vertical_shading)
+                cls._equal_planes(area_in_m2, u_value, cls.FACADE_TILT_IN_DEGREES, azimuths_in_degrees, constants.reduction_factor_for_external_vertical_shading)
             )
         for area_in_m2, u_value in cls._parts(*wall, faces_outdoor_air=False):
-            hidden.extend(cls._equal_planes(area_in_m2, u_value, cls.FACADE_TILT_IN_DEGREES, vertical_azimuths_in_degrees, 0.0, sky_view_reduction_factor=0.0))
-        roof = (*row, roof_element, areas.roof_area_in_m2, heat_transfer.roof_u_value_in_watt_per_m2_per_kelvin)
+            hidden.extend(cls._equal_planes(area_in_m2, u_value, cls.FACADE_TILT_IN_DEGREES, azimuths_in_degrees, 0.0, sky_view_reduction_factor=0.0))
+        roof = (buildingdata_ref, roof_element, areas.roof_scaling_factor, areas.roof_area_in_m2,
+                heat_transfer.roof_u_value_in_watt_per_m2_per_kelvin, heat_transfer.element_origins.roof)
         roof_parts = cls._parts(*roof, faces_outdoor_air=True)
-        share = cls._roof_share_facing_the_sky(config, buildingdata_ref) if roof_parts else 0.0
+        share = cls._roof_share_facing_the_sky(building_code, buildingdata_ref) if roof_parts else 0.0
         if share > 0:
-            roof_tilt, roof_azimuths = cls._roof_tilt_and_azimuths(config, buildingdata_ref, share, vertical_azimuths_in_degrees)
+            roof_tilt, roof_azimuths = cls._roof_tilt_and_azimuths(building_code, buildingdata_ref, share)
             for area_in_m2, u_value in roof_parts:
                 surfaces.extend(
                     cls._equal_planes(area_in_m2 * share, u_value, roof_tilt, roof_azimuths, constants.reduction_factor_for_external_horizontal_shading)
@@ -123,38 +123,37 @@ class TabulaSkyFacingSurfaces:
 
     @classmethod
     def _roof_tilt_and_azimuths(
-        cls, config: BuildingConfig, buildingdata_ref: Any, share_facing_the_sky: float, vertical_azimuths_in_degrees: Tuple[Optional[float], ...]
+        cls, building_code: str, buildingdata_ref: Any, share_facing_the_sky: float
     ) -> Tuple[float, Tuple[Optional[float], ...]]:
         """Return the tilt of the roof and the azimuths of its planes: four planes of a pitched roof, one of a flat one.
 
         Args:
-            config: The configuration of the TABULA building, whose code the message names.
+            building_code: The TABULA code of the building, for the message.
             buildingdata_ref: The one-row table of its code.
             share_facing_the_sky: The share of the roof element that faces the sky, for the message.
-            vertical_azimuths_in_degrees: The four directions of a pitched roof.
 
         Raises:
             UnclearRoofError: If the row's ``Code_RoofType`` is neither TR nor FR; the message names the code.
         """
         roof_type = str(buildingdata_ref["Code_RoofType"].values[0])
         if roof_type == cls.PITCHED_ROOF_TYPE:
-            return cls.PITCHED_ROOF_TILT_IN_DEGREES, vertical_azimuths_in_degrees
+            return cls.PITCHED_ROOF_TILT_IN_DEGREES, tuple(cls.FACADE_AZIMUTHS_IN_DEGREES.values())
         if roof_type == cls.FLAT_ROOF_TYPE:
             return cls.HORIZONTAL_TILT_IN_DEGREES, (None,)
         raise UnclearRoofError(
-            f"TABULA building {config.building_code}: the tilt of its roof is unknown. The row says that {100 * share_facing_the_sky:.0f} % of the "
+            f"TABULA building {building_code}: the tilt of its roof is unknown. The row says that {100 * share_facing_the_sky:.0f} % of the "
             f"roof faces the sky, but its Code_RoofType is {roof_type!r}, neither {cls.PITCHED_ROOF_TYPE} (pitched) nor "
             f"{cls.FLAT_ROOF_TYPE} (flat)"
         )
 
     @staticmethod
     def _parts(
-        config: BuildingConfig,
         buildingdata_ref: Any,
-        floor_area_scaling_factor: float,
         element: EnvelopeElement,
+        scaling_factor: float,
         area_in_m2: float,
         u_value_in_watt_per_m2_per_kelvin: float,
+        origin: ElementOrigin,
         *,
         faces_outdoor_air: bool,
     ) -> List[Tuple[float, float]]:
@@ -174,27 +173,21 @@ class TabulaSkyFacingSurfaces:
         A part without area is left out.
 
         Args:
-            config: The configuration of the TABULA building.
             buildingdata_ref: The one-row table of its code.
-            floor_area_scaling_factor: The ratio of the building's floor area to the row's.
             element: The wall or roof descriptor.
+            scaling_factor: What the row's sub-areas of the element are multiplied with.
             area_in_m2: The element's area as the transmission uses it.
             u_value_in_watt_per_m2_per_kelvin: The element's U-value as the transmission uses it.
+            origin: Where the transmission took the element's U-value and factor from.
             faces_outdoor_air: Whether to return the parts that face the outdoor air, or the others.
 
         Returns:
             The parts in the order of the descriptor's sub-areas; empty if none.
         """
-        if getattr(config, element.configured_u_value_field) is not None:
+        if not origin.adjustment_factor_from_tabula_row:  # a configured U-value
             parts = [(area_in_m2, u_value_in_watt_per_m2_per_kelvin)] if faces_outdoor_air else []
         else:
             # A row without any area of the element never gets here: its mean U-value is 0 / 0, which the transmission refuses.
-            area_is_configured = getattr(config, element.configured_area_field) is not None
-            scaling_factor = (
-                area_in_m2 / element.reference_area_in_m2(buildingdata_ref)
-                if area_is_configured
-                else floor_area_scaling_factor
-            )
             parts = [
                 (float(buildingdata_ref[area_column].values[0]) * scaling_factor, float(buildingdata_ref[u_value_column].values[0]))
                 for area_column, u_value_column, adjustment_column in zip(
@@ -205,7 +198,7 @@ class TabulaSkyFacingSurfaces:
         return [(part_area_in_m2, part_u_value) for part_area_in_m2, part_u_value in parts if part_area_in_m2 > 0]
 
     @classmethod
-    def _roof_share_facing_the_sky(cls, config: BuildingConfig, buildingdata_ref: Any) -> float:
+    def _roof_share_facing_the_sky(cls, building_code: str, buildingdata_ref: Any) -> float:
         """Return the share of the roof element that is the roof itself rather than an upper ceiling under an attic.
 
         The share is ``A_Estim_Roof / (A_Estim_Roof + A_Estim_UpperCeiling)``: 1 where the attic is heated or absent,
@@ -218,7 +211,7 @@ class TabulaSkyFacingSurfaces:
         upper_ceiling_estimate_in_m2 = float(buildingdata_ref[cls.ESTIMATED_UPPER_CEILING_AREA_COLUMN].values[0])
         if not roof_estimate_in_m2 + upper_ceiling_estimate_in_m2 > 0:  # also an empty cell of the row
             raise UnclearRoofError(
-                f"TABULA building {config.building_code}: the share of its roof that faces the sky is unknown. The roof has an "
+                f"TABULA building {building_code}: the share of its roof that faces the sky is unknown. The roof has an "
                 f"area, but the row states neither {cls.ESTIMATED_ROOF_AREA_COLUMN} nor {cls.ESTIMATED_UPPER_CEILING_AREA_COLUMN}"
             )
         return roof_estimate_in_m2 / (roof_estimate_in_m2 + upper_ceiling_estimate_in_m2)

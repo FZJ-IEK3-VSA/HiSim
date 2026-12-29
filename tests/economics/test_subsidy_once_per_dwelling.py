@@ -1,14 +1,14 @@
-"""Once-per-dwelling subsidy enforcement across competing measures and stages.
+"""The shipped catalogs' grants a dwelling gets only once, shared out over several measures and stages.
 
-Schemes marked
-``once_per_dwelling`` pay at most once per dwelling even when a plan carries several measures on the
-same element (for example outer wall insulation and internal dry lining under the Dutch ISDE facade
-grant, three roof layers under the roof grant, or five floor layers under Ireland's 3,500 EUR floor
-grant). Plans with one measure per element, percentage-of-cost schemes (DE BEG EM, IE Warmer Homes),
-and stage-aggregated schemes (IE solar PV) are unaffected.
+Outer wall insulation and dry lining qualify for one Dutch facade grant, three roof layers for one roof grant, five floor
+layers for Ireland's one floor grant of 3,500 EUR. A share of the cost (Germany's BEG EM, Ireland's Warmer Homes) and a
+grant shared by size (Ireland's solar grant) are paid on every measure. The rules themselves, on schemes made up for the
+purpose, are tested in ``test_dwelling_subsidies.py``.
 """
 
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+import json
+import os
+from typing import Any, Dict, Iterable, Optional
 
 import pytest
 
@@ -20,34 +20,22 @@ from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, Subje
 from hisim.economics.facts import ExistingAsset
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
-from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.subsidies import (
     ApplicantProfile,
-    BenefitKind,
-    Condition,
     DwellingType,
-    EligibleCostSpec,
-    LumpSumBenefit,
+    EarlierGrants,
     MeasureForSubsidy,
-    PayoutKind,
     StagePurchases,
     SubsidyBuildingContext,
     SubsidyCatalog,
     SubsidyContext,
-    SubsidyDataError,
+    SubsidyDecision,
     SubsidyPackageContext,
-    SubsidyScheme,
-    Tier,
-    TieredPerUnitBenefit,
-    claimed_once_per_dwelling,
-    once_per_dwelling_conflicts,
-    solve_cumulation,
     solve_dwelling_cumulation,
 )
 from hisim.economics.timeline import CostCategory
 from hisim.economics.validation import validate_all
 from hisim.loadtypes import ComponentType, Units
-from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, write_database
 
 pytestmark = pytest.mark.base
 
@@ -125,38 +113,13 @@ def _awarded_by_subject(decisions) -> Dict[str, Dict[str, float]]:
     }
 
 
-def _rejected_reasons(decision) -> Dict[str, str]:
-    """Return scheme_id -> rejection reason for one decision."""
-    return {row["scheme_id"]: row["reason"] for row in decision.rejected}
+def _reason(decision: SubsidyDecision, scheme_id: str) -> str:
+    """Return why one measure does not get one scheme; fails when the scheme is not among the rejected ones."""
+    return next(str(row["reason"]) for row in decision.rejected if row["scheme_id"] == scheme_id)
 
 
 class TestCatalogOncePerDwellingSchema:
-    """Schema validation and shipped catalog declarations of `once_per_dwelling`."""
-
-    def test_once_per_dwelling_and_aggregate_over_stage_are_mutually_exclusive(self) -> None:
-        """A scheme that sets both flags would be ambiguous between sharing and single-winner holdback."""
-        with pytest.raises(SubsidyDataError, match="once_per_dwelling"):
-            SubsidyScheme(
-                id="CONFLICTING_SCHEME",
-                country="IE",
-                region=None,
-                valid_from="2026-01-01",
-                valid_to=None,
-                legal_basis="Test statute",
-                url="https://example.invalid",
-                asset_classes=[ComponentType.PV],
-                measure_kinds=["INSTALL"],
-                eligibility=Condition(kind="all"),
-                benefit_kind=BenefitKind.TIERED_PER_UNIT,
-                benefit=TieredPerUnitBenefit(tiers=(Tier(up_to=4.0, amount_per_unit=500.0),), size_unit=Units.KILOWATT, cap_in_euro=2000.0),
-                eligible_cost=EligibleCostSpec(),
-                cumulation_group=None,
-                combined_rate_cap=None,
-                excludes=[],
-                payout_kind=PayoutKind.UPFRONT_GRANT,
-                aggregate_over_subjects_in_stage=True,
-                once_per_dwelling=True,
-            )
+    """Which shipped schemes are marked `once_per_dwelling`."""
 
     def test_shipped_catalogs_mark_once_per_dwelling_cleanly_and_validate(self) -> None:
         """AT, IE lump sums, and NL ISDE schemes declare once_per_dwelling; DE shares and IE shared/loan schemes do not."""
@@ -173,10 +136,27 @@ class TestCatalogOncePerDwellingSchema:
         assert not_once == {"IE_SEAI_SOLAR_PV", "IE_SEAI_WARMER_HOMES", "IE_HEULS_LOAN"}
 
         nl_catalog = SubsidyCatalog.load("NL")
-        paid_again = {scheme.id for scheme in nl_catalog.schemes if not scheme.once_per_dwelling}
-        assert paid_again == {
-            scheme.id for scheme in nl_catalog.schemes if any(part in scheme.id for part in ("_GLASS_", "_DOOR_", "_HEAT_PUMP_PER_KW_"))
+        assert {scheme.id for scheme in nl_catalog.schemes if not scheme.once_per_dwelling} == {
+            f"NL_ISDE_{name}_{year}"
+            for year in (2026, 2027)
+            for name in (
+                "HEAT_PUMP_PER_KW", "GLASS_NEW_FRAMES", "GLASS_NEW_FRAMES_DOUBLED", "GLASS_HR", "GLASS_HR_DOUBLED",
+                "DOOR_1_0", "DOOR_1_0_DOUBLED", "DOOR_1_5", "DOOR_1_5_DOUBLED",
+            )
         }
+
+    @pytest.mark.parametrize("country", ["AT", "DE", "IE", "NL"])
+    def test_every_fixed_amount_says_whether_it_is_paid_again(self, country: str) -> None:
+        """A scheme without the key is paid to every measure, so a fixed amount has to state it, also when it is false."""
+        with open(os.path.join(SubsidyCatalog.DEFAULT_PATH, f"{country}.json"), encoding="utf-8") as file:
+            schemes = json.load(file)["schemes"]
+        silent = [
+            item["id"]
+            for item in schemes
+            if item["benefit"]["kind"] in ("LUMP_SUM", "PER_UNIT", "TIERED_PER_UNIT")
+            and not {"once_per_dwelling", "aggregate_over_subjects_in_stage"} & set(item)
+        ]
+        assert not silent
 
 
 class TestDutchOncePerDwelling:
@@ -215,9 +195,8 @@ class TestDutchOncePerDwelling:
         }
         assert awarded["facade_internal"] == {}
         assert decisions[0].discounted_support_in_euro == 0.0
-        reasons = _rejected_reasons(decisions[0])
-        assert reasons["NL_ISDE_FACADE_2027"] == "already awarded once per dwelling to facade_external"
-        assert reasons["NL_ISDE_FACADE_DOUBLED_2027"] == "already awarded once per dwelling to facade_external"
+        for scheme_id in ("NL_ISDE_FACADE_2027", "NL_ISDE_FACADE_DOUBLED_2027"):
+            assert "facade_external" in _reason(decisions[0], scheme_id)
 
     def test_cavity_fill_and_outer_wall_remain_separate_schemes_and_both_are_paid(self) -> None:
         """Cavity wall and facade insulation are distinct RVO measure types and must both still pay."""
@@ -260,8 +239,8 @@ class TestDutchOncePerDwelling:
         assert awarded["roof_over"] == {"NL_ISDE_ROOF_2027": pytest.approx(100.0 * 16.25)}
         assert awarded["roof_between"] == {}
         assert awarded["roof_warm"] == {}
-        assert _rejected_reasons(decisions[0])["NL_ISDE_ROOF_2027"] == "already awarded once per dwelling to roof_over"
-        assert _rejected_reasons(decisions[2])["NL_ISDE_ROOF_2027"] == "already awarded once per dwelling to roof_over"
+        assert "roof_over" in _reason(decisions[0], "NL_ISDE_ROOF_2027")
+        assert "roof_over" in _reason(decisions[2], "NL_ISDE_ROOF_2027")
 
     def test_two_floor_measures_receive_floor_grant_once(self) -> None:
         """Basement ceiling and ground floor both map to BASEMENT_CEILING_BOTTOM_INSULATION; only one wins."""
@@ -294,20 +273,37 @@ class TestDutchOncePerDwelling:
         }
         assert awarded["hp_small"] == {"NL_ISDE_HEAT_PUMP_PER_KW_2027": pytest.approx(480.0)}
 
-    def test_two_window_measures_both_receive_the_glass_grant(self) -> None:
-        """Glass may be subsidized a second time, so two window measures of one house are both paid."""
+    def test_window_measures_of_one_stage_share_the_45_square_metres(self) -> None:
+        """Three window measures of 30 m2 get 30 EUR on 45 m2 together, 450 EUR each; 30 m2 alone get 900 EUR, also after an earlier stage."""
         catalog = SubsidyCatalog.load("NL")
-        measures = [
-            _measure(name, ComponentType.WINDOWS_TRIPLE_GLAZED, area, Units.SQUARE_METER, attributes={"achieved_u_value_in_watt_per_m2_per_kelvin": 1.3})
-            for name, area in (("windows_front", 10.0), ("windows_back", 12.0))
+        context = _nl_context([ComponentType.WINDOWS_TRIPLE_GLAZED])
+        windows = [
+            _measure(name, ComponentType.WINDOWS_TRIPLE_GLAZED, 30.0, Units.SQUARE_METER, attributes={U_VALUE: 1.3}) for name in ("front", "back", "side")
         ]
+        key = (ComponentType.WINDOWS_TRIPLE_GLAZED, Units.SQUARE_METER)
 
-        decisions = solve_dwelling_cumulation(catalog, measures, _nl_context([ComponentType.WINDOWS_TRIPLE_GLAZED]), 2026, lambda _: 1.0)
+        together = solve_dwelling_cumulation(catalog, windows, context, 2026, lambda _: 1.0, stage_purchases=StagePurchases({key: 90.0}, {key: 90.0}))
+        later = solve_dwelling_cumulation(
+            catalog, windows[:1], context, 2026, lambda _: 1.0, earlier_grants=EarlierGrants({"NL_ISDE_GLASS_HR_2027": "back (stage 1)"})
+        )
 
-        assert _awarded_by_subject(decisions) == {
-            "windows_front": {"NL_ISDE_GLASS_HR_2027": pytest.approx(300.0)},
-            "windows_back": {"NL_ISDE_GLASS_HR_2027": pytest.approx(360.0)},
-        }
+        assert _awarded_by_subject(together) == {name: {"NL_ISDE_GLASS_HR_2027": pytest.approx(450.0)} for name in ("front", "back", "side")}
+        assert _awarded_by_subject(later) == {"front": {"NL_ISDE_GLASS_HR_2027": pytest.approx(900.0)}}
+
+    @pytest.mark.parametrize(
+        "received, asset_class",
+        [("NL_ISDE_ROOF_2027", ComponentType.WARM_ROOF_INSULATION), ("NL_ISDE_ATTIC_FLOOR_2027", ComponentType.WARM_ROOF_INSULATION),
+         ("NL_ISDE_ROOF_2027", ComponentType.TOP_CEILING_UPPER_INSULATION)],
+    )
+    def test_a_later_stage_gets_no_second_grant_of_a_type_nor_its_doubling(self, received: str, asset_class: ComponentType) -> None:
+        """Roof and attic floor are one type of insulation; a heat pump beside the second measure does not bring the doubling alone."""
+        catalog = SubsidyCatalog.load("NL")
+        second = _measure("second", asset_class, 80.0, Units.SQUARE_METER, attributes={RESISTANCE: 3.5})
+        context = _nl_context([asset_class, ComponentType.HEAT_PUMP])
+
+        assert len(solve_dwelling_cumulation(catalog, [second], context, 2026, lambda _: 1.0)[0].applied) == 2
+        decision = solve_dwelling_cumulation(catalog, [second], context, 2026, lambda _: 1.0, earlier_grants=EarlierGrants({received: "first (stage 1)"}))[0]
+        assert not decision.applied
 
 
 class TestIrishOncePerDwelling:
@@ -338,7 +334,7 @@ class TestIrishOncePerDwelling:
         # Undetermined foundation edge must no longer promise another 3,500 EUR.
         edge_decision = decisions[4]
         assert not any(item["scheme_id"] == "IE_SEAI_OSS_FLOOR" for item in edge_decision.undetermined)
-        assert _rejected_reasons(edge_decision)["IE_SEAI_OSS_FLOOR"] == "already awarded once per dwelling to floor_ceiling"
+        assert "floor_ceiling" in _reason(edge_decision, "IE_SEAI_OSS_FLOOR")
         assert edge_decision.undetermined_upper_bound_in_euro == 0.0
 
     def test_three_roof_measures_receive_rafter_grant_once(self) -> None:
@@ -363,9 +359,6 @@ class TestIrishOncePerDwelling:
     def test_two_attic_measures_with_enhanced_grant_do_not_fall_back_to_standard_grant(self) -> None:
         """Awarding IE_SEAI_ATTIC_ENHANCED_DETACHED must also block its excluded standard variant on a second attic."""
         catalog = SubsidyCatalog.load("IE")
-        assert once_per_dwelling_conflicts(catalog, "IE_SEAI_ATTIC_ENHANCED_DETACHED") == frozenset(
-            {"IE_SEAI_ATTIC_ENHANCED_DETACHED", "IE_SEAI_ATTIC_DETACHED"}
-        )
         measures = [
             _measure("attic_main", ComponentType.TOP_CEILING_UPPER_INSULATION, 70.0, Units.SQUARE_METER, attributes={U_VALUE: 0.16}),
             _measure("attic_extension", ComponentType.TOP_CEILING_UPPER_INSULATION, 40.0, Units.SQUARE_METER, attributes={U_VALUE: 0.16}),
@@ -377,9 +370,43 @@ class TestIrishOncePerDwelling:
 
         assert awarded["attic_main"] == {"IE_SEAI_ATTIC_ENHANCED_DETACHED": pytest.approx(2500.0)}
         assert awarded["attic_extension"] == {}
-        reasons = _rejected_reasons(decisions[1])
-        assert reasons["IE_SEAI_ATTIC_ENHANCED_DETACHED"] == "already awarded once per dwelling to attic_main"
-        assert reasons["IE_SEAI_ATTIC_DETACHED"] == "already awarded once per dwelling to attic_main"
+        for scheme_id in ("IE_SEAI_ATTIC_ENHANCED_DETACHED", "IE_SEAI_ATTIC_DETACHED"):
+            assert "attic_main" in _reason(decisions[1], scheme_id)
+
+    def test_a_later_stage_gets_no_second_attic_grant_of_the_other_variant(self) -> None:
+        """After the enhanced attic grant of an earlier stage the standard one is not paid either."""
+        attic = _measure("attic", ComponentType.TOP_CEILING_UPPER_INSULATION, 70.0, Units.SQUARE_METER, attributes={U_VALUE: 0.16})
+        context = _ie_context([ComponentType.TOP_CEILING_UPPER_INSULATION], first_time_buyer=False, receives_means_tested_benefit=False)
+        earlier = EarlierGrants({"IE_SEAI_ATTIC_ENHANCED_DETACHED": "attic_main (stage 1)"})
+
+        decision = solve_dwelling_cumulation(SubsidyCatalog.load("IE"), [attic], context, 2026, lambda _: 1.0, earlier_grants=earlier)[0]
+
+        assert not decision.applied
+        assert "attic_main (stage 1)" in _reason(decision, "IE_SEAI_ATTIC_DETACHED")
+
+    def test_the_order_of_wall_grants_over_stages_follows_seai(self) -> None:
+        """After a cavity grant the two others are paid, after dry lining only external insulation, after external insulation none."""
+        catalog = SubsidyCatalog.load("IE")
+        grants = {"cavity": "IE_SEAI_CAVITY_WALL_DETACHED", "internal": "IE_SEAI_INTERNAL_WALL_DETACHED", "external": "IE_SEAI_EXTERNAL_WALL_DETACHED"}
+        walls = [
+            _measure(name, asset_class, 100.0, Units.SQUARE_METER, attributes={U_VALUE: 0.2, "placement": f"external_wall_{name}"})
+            for name, asset_class in (
+                ("cavity", ComponentType.WALL_INTERNAL_INSULATION),
+                ("internal", ComponentType.WALL_INTERNAL_INSULATION),
+                ("external", ComponentType.WALL_EXTERNAL_INSULATION),
+            )
+        ]
+        context = _ie_context([wall.facts.asset_class for wall in walls], receives_means_tested_benefit=False)
+
+        def paid_after(earlier: EarlierGrants) -> set:
+            """Return which walls are paid when an earlier stage received the given grants."""
+            decisions = solve_dwelling_cumulation(catalog, walls, context, 2026, lambda _: 1.0, earlier_grants=earlier)
+            return {decision.measure_subject for decision in decisions if decision.applied}
+
+        assert paid_after(EarlierGrants()) == {"cavity", "internal", "external"}
+        assert paid_after(EarlierGrants({grants["cavity"]: "first"})) == {"internal", "external"}
+        assert paid_after(EarlierGrants({grants["internal"]: "first"})) == {"external"}
+        assert paid_after(EarlierGrants({grants["external"]: "first"})) == set()
 
     def test_central_heating_grant_paid_once_across_radiators_and_floor_heating(self) -> None:
         """Radiators and underfloor heating beside a heat pump share IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE; paid once."""
@@ -431,14 +458,14 @@ class TestIrishOncePerDwelling:
 
         decisions = solve_dwelling_cumulation(catalog, [good, poor], context, 2026, lambda _: 1.0)
 
-        assert _rejected_reasons(decisions[1])["IE_SEAI_OSS_FLOOR"].startswith("condition not met:")
+        assert _reason(decisions[1], "IE_SEAI_OSS_FLOOR").startswith("condition not met:")
 
 
 class TestUnaffectedSchemesAndNormalPlans:
-    """Single-measure-per-element plans and percentage/shared schemes keep exact prior behavior."""
+    """Measures that share no once-per-dwelling grant are each paid in full, and so are shares of the cost."""
 
-    def test_single_measure_per_element_matches_single_measure_solver(self) -> None:
-        """When each element has one measure, dwelling cumulation matches solving each measure alone."""
+    def test_one_measure_per_element_gets_every_grant_and_its_doubling(self) -> None:
+        """100 m2 of facade at 20.25 EUR, 80 m2 of roof at 16.25 EUR and 60 m2 of floor at 5.50 EUR, each doubled beside the others."""
         catalog = SubsidyCatalog.load("NL")
         measures = [
             _measure("facade", ComponentType.WALL_EXTERNAL_INSULATION, 100.0, Units.SQUARE_METER, attributes={RESISTANCE: 3.5, "placement": "external_wall_external"}),
@@ -447,10 +474,11 @@ class TestUnaffectedSchemesAndNormalPlans:
         ]
         context = _nl_context([m.facts.asset_class for m in measures])
 
-        dwelling = solve_dwelling_cumulation(catalog, measures, context, 2026, lambda _: 1.0)
-        alone = [solve_cumulation(catalog, measure, context, 2026, lambda _: 1.0) for measure in measures]
-
-        assert _awarded_by_subject(dwelling) == _awarded_by_subject(alone)
+        assert _awarded_by_subject(solve_dwelling_cumulation(catalog, measures, context, 2026, lambda _: 1.0)) == {
+            "facade": {"NL_ISDE_FACADE_2027": 2025.0, "NL_ISDE_FACADE_DOUBLED_2027": 2025.0},
+            "roof": {"NL_ISDE_ROOF_2027": 1300.0, "NL_ISDE_ROOF_DOUBLED_2027": 1300.0},
+            "floor": {"NL_ISDE_FLOOR_2027": 330.0, "NL_ISDE_FLOOR_DOUBLED_2027": 330.0},
+        }
 
     def test_german_beg_em_envelope_still_pays_on_every_envelope_measure(self) -> None:
         """Percentage-of-cost schemes (DE_BEG_EM_ENVELOPE_2024) are not once_per_dwelling."""
@@ -513,8 +541,8 @@ class TestUnaffectedSchemesAndNormalPlans:
         assert awarded["pv_east"] == {"IE_SEAI_SOLAR_PV": pytest.approx(900.0)}
 
 
-class TestEvaluatorAndStagedIntegration:
-    """Once-per-dwelling enforcement works end to end through EconomicEvaluator and StagedEvaluator."""
+class TestEvaluator:
+    """The evaluator books what the solver decided."""
 
     def test_evaluator_books_dutch_facade_grant_once_on_timeline(self) -> None:
         """EconomicEvaluator with outer insulation and dry lining books one facade grant, not two."""
@@ -567,112 +595,3 @@ class TestEvaluatorAndStagedIntegration:
         assert subsidy_entries[0].subject == "facade_outer"
         assert subsidy_entries[0].subsidy_scheme_id == "NL_ISDE_FACADE_2027"
         assert subsidy_entries[0].amount_in_euro.best_estimate == pytest.approx(-100.0 * 20.25)
-
-    @pytest.mark.parametrize("later_year", [0, 4], ids=["same_year", "later_year"])
-    def test_staged_plan_holds_back_once_per_dwelling_grant_in_later_stage(self, tmp_path, later_year: int) -> None:
-        """A once-per-dwelling grant awarded in stage 1 is not paid again for a second measure in stage 2.
-
-        Two stages may start in the same year; the first of them is paid as well, so its grant counts too.
-        """
-        database = write_database(str(tmp_path))
-        scheme = SubsidyScheme(
-            id="SYNTHETIC_WALL_ONCE",
-            display_name="Synthetic wall grant (once per dwelling)",
-            country=SyntheticPlan.COUNTRY,
-            region=None,
-            valid_from="2020-01-01",
-            valid_to=None,
-            legal_basis="Test statute",
-            url="https://example.invalid",
-            asset_classes=[ComponentType.WALL_EXTERNAL_INSULATION, ComponentType.WALL_INTERNAL_INSULATION],
-            measure_kinds=["INSTALL", "REPLACE"],
-            eligibility=Condition(kind="all"),
-            benefit_kind=BenefitKind.LUMP_SUM,
-            benefit=LumpSumBenefit(amount=3000.0),
-            eligible_cost=EligibleCostSpec(),
-            cumulation_group=None,
-            combined_rate_cap=None,
-            excludes=[],
-            payout_kind=PayoutKind.UPFRONT_GRANT,
-            once_per_dwelling=True,
-        )
-        catalog = SubsidyCatalog(
-            schemes=[scheme],
-            questions={},
-            snapshot_date="2026-07-07",
-            overall_cap_share=None,
-            base_path="<synthetic>",
-            country=SyntheticPlan.COUNTRY,
-        )
-        outer = SubjectCostFacts(
-            "wall_outer",
-            ComponentCostFacts(
-                asset_class=ComponentType.WALL_EXTERNAL_INSULATION,
-                size=100.0,
-                size_unit=Units.SQUARE_METER,
-                investment_cost_override_in_euro=UncertainValue.exact(15000.0),
-                lifetime_override_in_years=40.0,
-                override_source="test",
-            ),
-        )
-        dry_lining = SubjectCostFacts(
-            "wall_internal",
-            ComponentCostFacts(
-                asset_class=ComponentType.WALL_INTERNAL_INSULATION,
-                size=80.0,
-                size_unit=Units.SQUARE_METER,
-                investment_cost_override_in_euro=UncertainValue.exact(10000.0),
-                lifetime_override_in_years=40.0,
-                override_source="test",
-            ),
-        )
-        base = baseline_stage()
-        stage_1 = Stage(
-            inputs=EvaluationInputs(
-                simulation_year=SyntheticPlan.YEAR,
-                simulated_period_fraction=1.0,
-                cost_facts=[*base.inputs.cost_facts, outer],
-                billing=base.inputs.billing,
-                existing_assets=base.inputs.existing_assets,
-            ),
-            from_year=0,
-            label="stage 1",
-        )
-        stage_2 = Stage(
-            inputs=EvaluationInputs(
-                simulation_year=SyntheticPlan.YEAR,
-                simulated_period_fraction=1.0,
-                cost_facts=[*base.inputs.cost_facts, outer, dry_lining],
-                billing=base.inputs.billing,
-                existing_assets=base.inputs.existing_assets,
-            ),
-            from_year=later_year,
-            label="stage 2",
-        )
-        params = EconomicParameters(
-            observation_period_in_years=SyntheticPlan.HORIZON,
-            interest_rate=SyntheticPlan.INTEREST_RATE,
-            country=SyntheticPlan.COUNTRY,
-            price_basis_year=SyntheticPlan.YEAR,
-            co2_price_scenario="none",
-        )
-        result = StagedEvaluator(database).evaluate(
-            [base, stage_1, stage_2], params, brownfield_perspective(subsidies=True), catalog
-        )
-
-        subsidies: List[Tuple[int, str, float]] = [
-            (entry.year, entry.subject, entry.amount_in_euro.best_estimate)
-            for entry in result.plan.timeline.entries
-            if entry.category is CostCategory.SUBSIDY
-        ]
-        assert subsidies == [(0, "wall_outer", pytest.approx(-3000.0))]
-        assert claimed_once_per_dwelling(result.per_stage[1].subsidy_decisions, catalog, stage_index=1) == {
-            "SYNTHETIC_WALL_ONCE": "wall_outer (stage 1)"
-        }
-        stage_2_decision = next(
-            decision for decision in result.per_stage[2].subsidy_decisions if decision.measure_subject == "wall_internal"
-        )
-        assert stage_2_decision.applied == []
-        assert _rejected_reasons(stage_2_decision)["SYNTHETIC_WALL_ONCE"] == (
-            "already awarded once per dwelling to wall_outer (stage 1)"
-        )

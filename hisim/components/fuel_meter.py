@@ -9,7 +9,7 @@ from dataclasses_json import dataclass_json
 from hisim import component as cp, loadtypes as lt
 from hisim.component import ComponentInput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
-from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility
+from hisim.config.channels import ConfiguredCarrier, DispatchRule, DynamicConnectionChannel, PortTypeCompatibility
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
@@ -207,8 +207,8 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         self.add_dynamic_default_connections(self.get_default_connections_from_generic_district_heating())
         self.add_dynamic_default_connections(self.get_default_connections_from_generic_boiler())
 
-    def carrier_problem(self, load_type: lt.LoadTypes) -> str:
-        """Say why a feed of this load type is refused: this meter is configured for another fuel; empty when it fits.
+    def configured_carrier(self, channel: DynamicConnectionChannel) -> Optional[ConfiguredCarrier]:
+        """Return the fuel this meter prices on a wildcard-load-type channel; ``None`` for a concrete channel.
 
         The channel this meter declares wildcards the load type, because a class cannot know which fuel the instance in a
         given household was configured for. The instance does know: the cost engine prices and books emissions for
@@ -217,12 +217,13 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         decides the carrier. So are the heat-domain names of :attr:`ADDITIONALLY_ACCEPTED_CARRIERS`, which is how a
         district-heating source's own two outputs reach a district-heating meter.
         """
+        if channel.load_type not in PortTypeCompatibility.WILDCARD_LOAD_TYPES:
+            return None
         configured = self.fuel_loadtype
-        if PortTypeCompatibility.load_types_agree(load_type, configured) or load_type in self.ADDITIONALLY_ACCEPTED_CARRIERS.get(configured, ()):
-            return ""
-        return (
-            f"carries '{load_type.name}', but this meter is configured to measure and price '{configured.name}' "
-            "(fuel_loadtype); configure the meter for the carrier it meters, or feed it the matching source."
+        return ConfiguredCarrier(
+            load_type=configured,
+            config_field="fuel_loadtype",
+            also_accepted=self.ADDITIONALLY_ACCEPTED_CARRIERS.get(configured, ()),
         )
 
     def get_default_connections_from_generic_district_heating(

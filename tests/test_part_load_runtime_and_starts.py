@@ -365,10 +365,10 @@ class TestBoilerRunTimeAndStarts:
     def test_one_stated_minimum_time_leaves_the_other_at_the_fuel_s_default(self) -> None:
         """A pellet burner with a stated pause keeps its 30 minutes of fire, and one with a stated fire its 15 minutes of rest."""
         assert BurnerTimes.resolved(energy_carrier=lt.LoadTypes.PELLETS, minimum_pause_in_seconds=60.0) == BurnerTimes(
-            minimum_firing_time_in_seconds=1800.0, minimum_pause_in_seconds=60.0
+            minimum_firing_time_in_seconds=1800.0, minimum_pause_in_seconds=60.0, pause_holds_back_hot_water=True
         )
         assert BurnerTimes.resolved(energy_carrier=lt.LoadTypes.PELLETS, minimum_firing_time_in_seconds=0.0) == BurnerTimes(
-            minimum_firing_time_in_seconds=0.0, minimum_pause_in_seconds=900.0
+            minimum_firing_time_in_seconds=0.0, minimum_pause_in_seconds=900.0, pause_holds_back_hot_water=True
         )
 
 

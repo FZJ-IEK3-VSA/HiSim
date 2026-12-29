@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Callable, ClassVar, Mapping, Optional, Pattern, Sequence, Tuple
 
 from hisim.contracts.provenance import ParameterProvenance
+from hisim.economics.codec import SchemaVersions
 from hisim.loadtypes import ComponentType
 
 
@@ -125,8 +126,8 @@ class InputNames:
         file_path = cls.FILE_PATH if path is None else path
         with file_path.open(encoding="utf-8") as handle:
             raw = json.load(handle)
-        if raw.get("schema_version") != cls.SCHEMA_VERSION:
-            raise ValueError(f"{file_path}: schema_version is {raw.get('schema_version')!r}, this code reads {cls.SCHEMA_VERSION}.")
+        if not SchemaVersions.is_stated(raw, cls.SCHEMA_VERSION):
+            raise ValueError(f"{file_path} does not state the {SchemaVersions.KEY} {cls.SCHEMA_VERSION} this code reads.")
         known = {table.value for table in NameTable}
         unknown = sorted(set(raw) - known - set(cls.FILE_KEYS_BESIDE_TABLES))
         missing = sorted(known - set(raw))

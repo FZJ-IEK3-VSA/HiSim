@@ -14,7 +14,7 @@ import json
 import os
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
-from typing import ClassVar, FrozenSet, Iterable, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
+from typing import ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
@@ -30,7 +30,7 @@ from hisim.loadtypes import ComponentType
 LevyBasisParts = Tuple[UncertainValue, UncertainValue, UncertainValue]
 
 
-@dataclass
+@dataclass(frozen=True)
 class ModernizationLevySubjectBasis:
     """One measure's contribution to the §559/§559e levy basis.
 
@@ -55,6 +55,20 @@ class ModernizationLevySubjectBasis:
     MODERNIZATION_COST_CATEGORIES: ClassVar[FrozenSet[CostCategory]] = frozenset(
         {CostCategory.INVESTMENT, CostCategory.PLANNING, CostCategory.REMOVAL}
     )
+
+    def plus(self, other: "ModernizationLevySubjectBasis") -> "ModernizationLevySubjectBasis":
+        """Return this record with the amounts and records of another one of the same subject added.
+
+        The asset class is the one that either of them names.
+        """
+        return ModernizationLevySubjectBasis(
+            subject=self.subject,
+            asset_class_name=other.asset_class_name or self.asset_class_name,
+            modernization_cost_in_euro=self.modernization_cost_in_euro + other.modernization_cost_in_euro,
+            subsidies_received_in_euro=self.subsidies_received_in_euro + other.subsidies_received_in_euro,
+            avoided_maintenance_in_euro=self.avoided_maintenance_in_euro + other.avoided_maintenance_in_euro,
+            avoided_maintenance_provenance_ids=self.avoided_maintenance_provenance_ids + other.avoided_maintenance_provenance_ids,
+        )
 
     @staticmethod
     def basis_provenance_ids(entries: Sequence[CashFlowEntry], credit_provenance_ids: Iterable[int]) -> Tuple[int, ...]:
@@ -81,6 +95,63 @@ class ModernizationLevySubjectBasis:
                 if entry.category is CostCategory.SUBSIDY
                 or (entry.year == 0 and entry.category in ModernizationLevySubjectBasis.MODERNIZATION_COST_CATEGORIES)
             ]
+        )
+
+
+@dataclass(frozen=True)
+class ModernizationLevyBasis:
+    """The parts the modernization levy is computed from, as nominal, undiscounted euro bands.
+
+    The modernization levy is the share of a landlord's modernization cost that may be passed on to the tenant as a
+    rent increase (§559 BGB). `subsidies` is the sum of every SUBSIDY entry on the finished timeline, since §559
+    deducts the support actually received. `by_subject` attributes the same money to the measure that produced it,
+    because §559e levies heating measures at a different rate and cap than envelope measures; support belonging to no
+    single measure (the financing repayment grant) has a record with asset class None. `of_contributions` adds the three
+    totals and `by_subject` up from the same amounts. `provenance_ids` are the records the three parts are computed from
+    (`ModernizationLevySubjectBasis.basis_provenance_ids`).
+    """
+
+    modernization_cost: UncertainValue
+    subsidies: UncertainValue
+    avoided_maintenance: UncertainValue
+    provenance_ids: Tuple[int, ...]
+    by_subject: Tuple[ModernizationLevySubjectBasis, ...]
+
+    @classmethod
+    def of_contributions(
+        cls, contributions: Iterable[ModernizationLevySubjectBasis], entries: Sequence[CashFlowEntry]
+    ) -> "ModernizationLevyBasis":
+        """Return the basis that costs, credits and the support on a finished timeline add up to.
+
+        Example: 16,000 and 1,000 euro of cost and a credit of 4,000 euro for a heat pump, and a SUBSIDY entry of
+        -5,000 euro for it, give one record with 17,000, 5,000 and 4,000, which are the totals as well.
+
+        Args:
+            contributions: What each subject adds to the modernization cost and to the avoided maintenance, one amount
+                after the other, in the order they are added up in; support is not among them.
+            entries: The finished timeline before allocation, whose SUBSIDY entries are the support.
+
+        Returns:
+            The totals, and one record per subject in the order the subjects first appear.
+        """
+        support = (
+            ModernizationLevySubjectBasis(subject=entry.subject, subsidies_received_in_euro=entry.amount_in_euro.as_revenue())
+            for entry in entries
+            if entry.category is CostCategory.SUBSIDY
+        )
+        parts = [*contributions, *support]
+        by_subject: Dict[str, ModernizationLevySubjectBasis] = {}
+        for part in parts:
+            known = by_subject.get(part.subject)
+            by_subject[part.subject] = part if known is None else known.plus(part)
+        return cls(
+            modernization_cost=UncertainValue.sum(part.modernization_cost_in_euro for part in parts),
+            subsidies=UncertainValue.sum(part.subsidies_received_in_euro for part in parts),
+            avoided_maintenance=UncertainValue.sum(part.avoided_maintenance_in_euro for part in parts),
+            provenance_ids=ModernizationLevySubjectBasis.basis_provenance_ids(
+                entries, [record_id for part in parts for record_id in part.avoided_maintenance_provenance_ids]
+            ),
+            by_subject=tuple(by_subject.values()),
         )
 
 
@@ -148,7 +219,7 @@ class AllocationContext:
     subsidies_received_in_euro: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
     avoided_maintenance_in_euro: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
     #: Per-measure breakdown of the three figures above, for the §559/§559e split.
-    levy_subjects: List[ModernizationLevySubjectBasis] = field(default_factory=list)
+    levy_subjects: Sequence[ModernizationLevySubjectBasis] = ()
     #: The records the levy entries cite: those of the levy basis, of the ruleset's levy rule and of the living area
     #: and cold rent that set its caps.
     levy_provenance_ids: Tuple[int, ...] = ()

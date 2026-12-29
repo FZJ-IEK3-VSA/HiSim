@@ -4,9 +4,10 @@ Above 600 s the space-heating buffer is a start-of-step store, and the distribut
 fraction of the step the circuit runs so that the buffer does not fall below the room temperature, its floor. These
 tests cover
 
-* the ratio the circuit runs when its draw changes, mostly because its room valve moves, while the buffer is held at that floor
-  (:meth:`hisim.part_load.PartLoadCommand.draw_budget_in_watt`): the rule alone, the rule iterated with a buffer, and
-  the heat distribution system that applies it;
+* the allowed draw and the running fraction the circuit uses when its draw changes, mostly because its room valve moves,
+  while the buffer is held at that floor (:meth:`hisim.part_load.PartLoadCommand.draw_budget_in_watt` and
+  :meth:`hisim.components.pipe_water_node.PipeWaterNode.running_fraction_for_draw`): the rule alone, the rule iterated
+  with a buffer, and the heat distribution system that applies it;
 * the number of steps the simulator has to force in ``household_gas_building_sizer`` at 3600 s over the year and at 900 s
   over a winter fortnight, with a closing energy balance and the same heat at both step lengths.
 """
@@ -28,7 +29,9 @@ from tests.test_heat_distribution_standing_convection import run_twin_over_windo
 class CircuitAtTheFloor:
     """The part-load command and the pipe water of a heat distribution system on fake inputs, and the buffer it draws from.
 
-    The pipe water starts at the emitters' return temperature, so a circuit draws the emitters' heat and nothing else.
+    :meth:`ratio` defaults the pipe water's start temperature to the emitters' return so linear hand arithmetic holds,
+    and also accepts an explicit ``pipe_start_in_celsius`` to exercise nonzero pipe-water storage. :meth:`run_pass` runs
+    the heat distribution system starting from its default 21 °C pipe water, so it stores heat in the pipes as well.
     """
 
     #: The relative tolerance of hand arithmetic: the rounding of a few products of 64-bit floats.
@@ -60,9 +63,8 @@ class CircuitAtTheFloor:
         force_convergence: bool = False,
     ) -> Optional[float]:
         """Return the draw allowed after a pass that drew 3200 W in 0.8 of the step from 35 °C."""
-        self.stsv.set_output_value(self.request, requested_ratio)
         return self.command.draw_budget_in_watt(
-            self.stsv,
+            requested_ratio=requested_ratio,
             previous_draw_in_watt=previous_draw_in_watt,
             previous_actual_ratio=previous_actual_ratio,
             inlet_temperature_in_celsius=inlet_temperature_in_celsius,
@@ -70,16 +72,28 @@ class CircuitAtTheFloor:
             force_convergence=force_convergence,
         )
 
-    def ratio(self, requested_ratio: float, *, whole_step_power_in_watt: float = 5000.0, **changes: Any) -> float:
+    def ratio(
+        self,
+        requested_ratio: float,
+        *,
+        whole_step_power_in_watt: float = 5000.0,
+        pipe_start_in_celsius: Optional[float] = None,
+        **changes: Any,
+    ) -> float:
         """Return the ratio run after that pass with a valve now open for 5000 W in a whole step."""
         budget = self.budget_in_watt(requested_ratio, **changes)
         if budget is None:
             return requested_ratio
         flow = HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
+        t0_c = (
+            self.SUPPLY_IN_CELSIUS - whole_step_power_in_watt / (flow * Water.SPECIFIC_HEAT_J_PER_KG_K)
+            if pipe_start_in_celsius is None
+            else pipe_start_in_celsius
+        )
         return self.hds.pipe_water_node.running_fraction_for_draw(
             draw_w=budget,
             requested_fraction=requested_ratio,
-            t0_c=self.SUPPLY_IN_CELSIUS - whole_step_power_in_watt / (flow * Water.SPECIFIC_HEAT_J_PER_KG_K),
+            t0_c=t0_c,
             t_in_c=self.SUPPLY_IN_CELSIUS,
             mass_flow_kg_per_s=flow,
             heat_delivered_w=whole_step_power_in_watt,
@@ -156,10 +170,61 @@ def test_no_draw_is_allowed_where_the_requested_ratio_holds(requested_ratio: flo
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("whole_step_power_in_watt", [0.0, -5000.0], ids=["no heat", "cooling"])
-def test_a_circuit_that_would_draw_nothing_runs_the_whole_step(whole_step_power_in_watt: float) -> None:
-    """Catches a division by zero, or a negative ratio, where the whole step takes no heat from the buffer at all."""
-    assert CircuitAtTheFloor().ratio(0.75, whole_step_power_in_watt=whole_step_power_in_watt) == 1.0
+@pytest.mark.parametrize(
+    ("pipe_start_in_celsius", "relation"),
+    [(20.0, "below"), (32.0, "above")],
+    ids=["cold pipe water", "warm pipe water"],
+)
+def test_a_moved_valve_with_pipe_water_storage_solves_the_nonlinear_draw(pipe_start_in_celsius: float, relation: str) -> None:
+    """Catches a solver that ignores pipe-water warming or cooling when meeting the 3000 W budget."""
+    circuit = CircuitAtTheFloor()
+    ratio = circuit.ratio(0.75, whole_step_power_in_watt=5000.0, pipe_start_in_celsius=pipe_start_in_celsius)
+    linear_ratio = 3000.0 / 5000.0
+    assert (ratio < linear_ratio) if relation == "below" else (ratio > linear_ratio)
+    dt_s = circuit.hds.my_simulation_parameters.seconds_per_timestep
+    step = circuit.hds.pipe_water_node.advance_part_of_a_step(
+        running_fraction=ratio,
+        t0_c=pipe_start_in_celsius,
+        t_in_c=CircuitAtTheFloor.SUPPLY_IN_CELSIUS,
+        mass_flow_kg_per_s=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
+        heat_delivered_w=5000.0,
+        room_temperature_c=20.0,
+        dt_s=dt_s,
+    )
+    assert step.heat_in_j / dt_s == pytest.approx(3000.0, rel=1e-9)
+
+
+@pytest.mark.base
+def test_a_circuit_that_would_draw_nothing_runs_the_whole_step() -> None:
+    """Catches a division by zero where the whole heating step takes no heat from the buffer at all."""
+    assert CircuitAtTheFloor().ratio(0.75, whole_step_power_in_watt=0.0) == 1.0
+
+
+@pytest.mark.base
+def test_a_cooling_pass_after_a_heating_pass_keeps_its_requested_ratio() -> None:
+    """Catches a cooling pass applying the previous heating pass's draw budget and overriding its requested ratio to 1."""
+    rig = HdsRig(cooling_enabled=True)
+    heating_values = {
+        HeatDistribution.State: 1.0,
+        HeatDistribution.ValveOpening: 1.0,
+        HeatDistribution.WaterTemperatureInput: 22.0,
+        HeatDistribution.ResidenceTemperatureIndoorAir: 20.0,
+        HeatDistribution.RequestedPartLoadRatio: 0.8,
+    }
+    rig.hds.i_restore_state()
+    heated = AllInputsRig.step(rig.hds, rig.stsv, rig.fakes, heating_values)
+    assert heated[HeatDistribution.ActualPartLoadRatio] == pytest.approx(0.8)
+    cooling_values = {
+        HeatDistribution.State: -1.0,
+        HeatDistribution.ValveOpening: 1.0,
+        HeatDistribution.WaterTemperatureInput: 22.0,
+        HeatDistribution.ResidenceTemperatureIndoorAir: 24.0,
+        HeatDistribution.RequestedPartLoadRatio: 0.4,
+    }
+    rig.hds.i_restore_state()
+    cooled = AllInputsRig.step(rig.hds, rig.stsv, rig.fakes, cooling_values)
+    assert cooled[HeatDistribution.ActualPartLoadRatio] == pytest.approx(0.4)
+    assert cooled[HeatDistribution.ThermalPowerDelivered] < 0.0
 
 
 @pytest.mark.base
@@ -172,14 +237,16 @@ def test_an_inlet_that_counts_as_converged_counts_as_unchanged() -> None:
 
 @pytest.mark.base
 def test_a_ratio_out_of_range_and_a_draw_that_is_no_number_are_refused() -> None:
-    """Catches a wrong request, or a NaN draw, that would run on as a ratio of 0 or 1."""
+    """Catches a wrong request, invalid previous ratio, or NaN draw that would run on as a ratio of 0 or 1."""
     circuit = CircuitAtTheFloor()
     with pytest.raises(ValueError, match="a fraction from 0 to 1, not 1.2"):
-        circuit.ratio(1.2)
-    not_a_number = float("nan")
-    for ratio in (circuit.ratio(0.75, whole_step_power_in_watt=not_a_number), circuit.ratio(0.75, previous_draw_in_watt=not_a_number)):
-        with pytest.raises(ValueError, match="a fraction from 0 to 1, not nan"):
-            circuit.command.publish_actual_ratio(circuit.stsv, ratio)
+        circuit.budget_in_watt(1.2)
+    for bad_prev_ratio in (-0.1, 1.5, float("nan")):
+        with pytest.raises(ValueError, match="a fraction from 0 to 1"):
+            circuit.budget_in_watt(0.75, previous_actual_ratio=bad_prev_ratio)
+    assert circuit.budget_in_watt(0.75, previous_draw_in_watt=float("nan")) is None
+    with pytest.raises(ValueError, match="heat_delivered_w must be >= 0 W"):
+        circuit.ratio(0.75, whole_step_power_in_watt=float("nan"))
 
 
 @pytest.mark.base

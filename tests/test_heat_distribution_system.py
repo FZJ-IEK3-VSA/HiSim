@@ -57,19 +57,24 @@ def test_hds() -> None:
             )
             expected = capacity if is_heating else -capacity
             assert delivered_in_watt == pytest.approx(expected, rel=1e-12, abs=1e-9)
-            # what the water brings is the heat to the rooms and what the pipe water, 21 °C at first, stores
-            stored_in_watt = (
-                (hds.state.pipe_water_temperature_in_celsius - 21.0)
-                * hds.pipe_water_node.heat_capacity_j_per_k
-                / hds.my_simulation_parameters.seconds_per_timestep
+            # independent closed-form pipe-water integration from 21 °C over 60 s using test-side pipe geometry
+            pipe_length_in_meter = 8.8 * hds.absolute_conditioned_floor_area_in_m2
+            pipe_capacity_in_j_per_k = (
+                (math.pi / 4.0) * (0.016**2) * pipe_length_in_meter * Water.DENSITY_KG_PER_M3 * Water.SPECIFIC_HEAT_J_PER_KG_K
             )
+            dt_s = 60.0
+            a = heat_capacity_flow * dt_s / pipe_capacity_in_j_per_k
+            phi = -math.expm1(-a) / a
+            t_inf_c = water_input_temperature - expected / heat_capacity_flow
+            expected_t_mean_c = t_inf_c + (21.0 - t_inf_c) * phi
+            expected_t_end_c = 21.0 + (t_inf_c - 21.0) * a * phi
+            assert water_output_temperature == pytest.approx(expected_t_mean_c, rel=1e-9, abs=1e-9)
+            assert hds.state.pipe_water_temperature_in_celsius == pytest.approx(expected_t_end_c, rel=1e-9, abs=1e-9)
+            stored_in_watt = (expected_t_end_c - 21.0) * pipe_capacity_in_j_per_k / dt_s
             brought_in_watt = heat_capacity_flow * (water_input_temperature - water_output_temperature)
             assert brought_in_watt == pytest.approx(delivered_in_watt + stored_in_watt, rel=1e-9, abs=1e-6)
             if excess <= 0:
                 assert delivered_in_watt == 0.0
-            else:
-                low, *_, high = sorted((water_input_temperature, residence_temperature_in_celsius, 21.0))
-                assert low <= water_output_temperature <= high
 
 
 def simulate_hds_for_valve_command(

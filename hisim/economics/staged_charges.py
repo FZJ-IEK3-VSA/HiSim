@@ -11,7 +11,8 @@ from typing import Dict, FrozenSet, Iterable, Mapping, Set, Tuple
 
 from hisim.economics.calculators.escalation import EscalationRecords
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.evaluator import EconomicEvaluator, SubjectCostFacts
+from hisim.economics.evaluator import EconomicEvaluator
+from hisim.economics.facts import SubjectCostFacts
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.staged_operational import RebasedPayment
 from hisim.economics.timeline import CashFlowEntry, CostCategory

@@ -120,13 +120,14 @@ water, ``COOLING`` goes from the other member to the supplier. The rules it appl
   pumps water into a loop whose other quantities it cannot read fails the run.
 
 The rules that need no value of the run fail it right after the build, before it simulates (the energy-port rules
-of ``hisim/setup_rules/energy_ports.py``, ``EP-01`` to ``EP-03``), together with two rules of the
-:class:`EnergyPort` wiring: rule (a) of the owner's decision of 2026-10-02, a ``PRODUCTION`` port that is not metered
-and is read by more than one component that declares ports is refused unless exactly one reader tags the reading
-input with a port it pairs with; an input port must pair with the port of the output it reads, if that output
-declares one; and an output releasing heat into the heated zone (:attr:`EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE`)
-needs a component that reads it, since that heat has no boundary node to go to (owner decision D-h of
-``roadmap/device_location_spec.md``; the rule ``EP-06``, which a demo and a plant waive).
+of ``hisim/setup_rules/energy_ports.py``, ``EP-01`` to ``EP-03``), together with the two rules of the
+:class:`EnergyPort` wiring (``EP-04`` and ``EP-05``): rule (a) of the owner's decision of 2026-10-02, a ``PRODUCTION``
+port that is not metered and is read by more than one component that declares ports is refused unless exactly one
+reader tags the reading input with a port it pairs with; and an input port must pair with the port of the output it
+reads, if that output declares one. In addition, the domain rule ``EP-06`` (which a demo and a plant waive) requires
+that an output releasing heat into the heated zone (:attr:`EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE`) has a
+component that reads it, since that heat has no boundary node to go to (owner decision D-h of
+``roadmap/device_location_spec.md``).
 
 :class:`EnergyPort` stays for everything a loop does not carry: fuel, electricity, ambient heat and solar, and heat
 that leaves a component other than on a loop (a tank's tap, a distribution system's heat to the building).
@@ -139,7 +140,7 @@ import enum
 import math
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Protocol, Tuple
+from typing import Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
 
 from hisim import hydronics, loadtypes as lt
 from hisim.contracts.carriers import EnergyCarrier, PricedCarriers
@@ -392,19 +393,9 @@ class EnergyPort:
             raise ValueError(f"{load_type!r} is not a fuel with an energy-balance carrier.")
         return cls.FUEL_CARRIERS[load_type]
 
-    #: The carriers bought at the system boundary: a ``CONSUMPTION`` port of one takes it from the carrier's supply node.
-    SUPPLIED_CARRIERS: ClassVar[FrozenSet[lt.EnergyBalanceCarrier]] = frozenset(
-        {
-            lt.EnergyBalanceCarrier.NATURAL_GAS,
-            lt.EnergyBalanceCarrier.HEATING_OIL,
-            lt.EnergyBalanceCarrier.PELLETS,
-            lt.EnergyBalanceCarrier.WOOD_CHIPS,
-            lt.EnergyBalanceCarrier.HYDROGEN,
-            lt.EnergyBalanceCarrier.DIESEL,
-            lt.EnergyBalanceCarrier.VEHICLE_DIESEL,
-            lt.EnergyBalanceCarrier.DISTRICT_HEAT,
-        }
-    )
+    #: The carriers whose flows a meter counts at the system boundary: electricity and every bought carrier but those of
+    #: :attr:`BOUGHT_PAST_THE_METERS`. They are the carriers a meter's reading can be billed as.
+    METERED_CARRIERS: ClassVar[FrozenSet[lt.EnergyBalanceCarrier]] = frozenset(PricedCarriers.BY_BALANCE_CARRIER)
 
     #: The bought carriers that never pass a meter of the house, each with the carrier whose supply node it comes from
     #: (read-only): a car's diesel comes from a filling station, drawn as "diesel supply" like any other diesel.
@@ -412,11 +403,10 @@ class EnergyPort:
         {lt.EnergyBalanceCarrier.VEHICLE_DIESEL: lt.EnergyBalanceCarrier.DIESEL}
     )
 
-    #: The carriers whose flows a meter counts at the system boundary: electricity and every bought carrier but those of
-    #: :attr:`BOUGHT_PAST_THE_METERS`.
-    METERED_CARRIERS: ClassVar[FrozenSet[lt.EnergyBalanceCarrier]] = SUPPLIED_CARRIERS.difference(
+    #: The carriers bought at the system boundary: a ``CONSUMPTION`` port of one takes it from the carrier's supply node.
+    SUPPLIED_CARRIERS: ClassVar[FrozenSet[lt.EnergyBalanceCarrier]] = METERED_CARRIERS.union(
         BOUGHT_PAST_THE_METERS
-    ) | {lt.EnergyBalanceCarrier.ELECTRICITY}
+    ) - {lt.EnergyBalanceCarrier.ELECTRICITY}
 
     #: The boundary node of an ambient-heat port by its role.
     AMBIENT_HEAT_NODES: ClassVar[Mapping[lt.EnergyRole, lt.EnvironmentNode]] = MappingProxyType(
@@ -500,6 +490,18 @@ class EnergyPort:
 EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE = EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ROOM_HEAT)
 
 
+class DeclaresExchanges(Protocol):
+    """Whatever states what it meters: a component by its method, its run record or economics record by a tuple."""
+
+    @property
+    def component_name(self) -> str:
+        """The component's name, which a refusal quotes."""
+
+    @property
+    def metered_exchanges(self) -> Union[Tuple["MeteredExchange", ...], Callable[[], Sequence["MeteredExchange"]]]:
+        """One exchange per carrier the component meters, or the method that returns them; empty when it meters nothing."""
+
+
 @dataclass(frozen=True)
 class MeteredExchange:
     """What a meter publishes as the exchange of one carrier at the system boundary (complete Sankey spec, §4.4).
@@ -566,11 +568,13 @@ class MeteredExchange:
         return self.billing_carrier or PricedCarriers.BY_BALANCE_CARRIER[self.carrier][0]
 
     @staticmethod
-    def declared_by(component: Any) -> Tuple["MeteredExchange", ...]:
+    def declared_by(component: DeclaresExchanges) -> Tuple["MeteredExchange", ...]:
         """Return the exchanges a component or one of its frozen records declares; empty when it meters nothing.
 
-        The energy balance and the bills read the exchanges here, so a carrier declared twice, which would be counted
-        and billed twice, is refused for both. A component states its exchanges by a method, a record holds them.
+        The energy balance and the bills read the exchanges here, so what would be counted and billed twice is refused for
+        both: a carrier declared twice, and an output named twice, for example the import of the electricity and of the
+        gas. A component states its exchanges by a method, a record holds them. Two meters may count one carrier, each for
+        devices of its own.
 
         Args:
             component: The component, its run record or its economics record.
@@ -579,13 +583,17 @@ class MeteredExchange:
             One exchange per carrier the component meters.
 
         Raises:
-            ValueError: If two of the exchanges have the same carrier.
+            ValueError: If two of the exchanges have the same carrier or name the same output, or an exchange cannot be
+                built (:meth:`__post_init__`).
         """
-        declared = getattr(component, "metered_exchanges", ())
+        declared = component.metered_exchanges
         exchanges: Tuple[MeteredExchange, ...] = tuple(declared() if callable(declared) else declared)
         carriers = [exchange.carrier.value for exchange in exchanges]
         if len(set(carriers)) < len(carriers):
             raise ValueError(f"{component.component_name} declares two metered exchanges of one carrier ({', '.join(carriers)}); a meter declares one per carrier.")
+        outputs = [output for exchange in exchanges for output in (exchange.import_output, exchange.export_output) if output is not None]
+        if len(set(outputs)) < len(outputs):
+            raise ValueError(f"{component.component_name} names an output in two metered exchanges ({', '.join(outputs)}); one output counts one flow.")
         return exchanges
 
     def import_node(self) -> str:

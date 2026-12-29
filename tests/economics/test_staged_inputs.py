@@ -144,7 +144,8 @@ class TestTheSections:
         }
         listed = set(document["value_inputs"][pointer])
         heat = set(plan.delivered_heat_provenance_ids)
-        assert heat and cited[SyntheticPlan.BOILER_SUBJECT] | cited[SyntheticPlan.HEAT_PUMP_SUBJECT] | heat <= listed
+        assert heat and cited["ELECTRICITY"]
+        assert cited[SyntheticPlan.BOILER_SUBJECT] | cited[SyntheticPlan.HEAT_PUMP_SUBJECT] | cited["ELECTRICITY"] | heat <= listed
         only_the_facade = cited[SyntheticPlan.ENVELOPE_SUBJECT] - cited[SyntheticPlan.BOILER_SUBJECT] - cited[SyntheticPlan.HEAT_PUMP_SUBJECT] - cited["ELECTRICITY"]
         assert only_the_facade and not only_the_facade & listed
 

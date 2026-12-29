@@ -31,8 +31,7 @@ def heat_subjects(port_energies: Union[PortEnergies, AnnualPortEnergies]) -> Fro
 
     A component is a heat subject when it declares a port that produces or stores a heat carrier, or when it tags
     a fluid loop that carries heat. The declarations count, not the energy: a heat pump that never ran is still a
-    heat subject, and a distribution system outside ``PARALLEL`` counts through its loop tag although the balance
-    books no heat on it.
+    heat subject, and a distribution system whose declared ports book no heat still counts through its loop tag.
 
     Args:
         port_energies: The run's port, loop-tag and meter record, over the simulated period or per year.

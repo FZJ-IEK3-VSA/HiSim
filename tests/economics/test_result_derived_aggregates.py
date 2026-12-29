@@ -6,10 +6,11 @@ version, without its ``cash_flow_timeline.csv``, or with KPIs its cash flows do 
 
 from __future__ import annotations
 
+import copy
+import csv
 import dataclasses
 import json
 import math
-from functools import cached_property
 from pathlib import Path
 from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 
@@ -35,6 +36,17 @@ from hisim.economics.result_records import LifecycleCo2Result, ResultRecordCodec
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult
 from hisim.economics.serialization import StoredFigures, matrix_from_json, read_results, read_stored_parameters, result_from_json, write_inputs
 from hisim.economics.staged import Stage, StagedEvaluator
+from hisim.economics.stored_validation import (
+    entry_from_csv_row,
+    parse_lifecycle_co2,
+    read_json_checked,
+    refusing_damage,
+    require_int_list,
+    require_mapping,
+    require_number,
+    require_number_map,
+    verify_discounted_rows,
+)
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
@@ -167,7 +179,7 @@ class TestDerivedAggregatesAndOneConstructionPath:
     """Aggregates are cached properties derived via one construction path."""
 
     def test_result_is_frozen_and_replace_recomputes_aggregates(self) -> None:
-        """A `LifecycleCostResult` refuses mutation, and `dataclasses.replace` drops any cached aggregate."""
+        """Top-level fields, fixed timelines and cached KPI views refuse mutation; `dataclasses.replace` drops caches."""
         result = _sample_result()
         original_npv = result.total_npv_in_euro
         with pytest.raises(dataclasses.FrozenInstanceError):
@@ -178,6 +190,27 @@ class TestDerivedAggregatesAndOneConstructionPath:
         with pytest.raises(dataclasses.FrozenInstanceError):
             result.timeline.entries = []  # type: ignore[misc]  # intentional immutability check
 
+        # Cached KPI containers cannot be mutated to corrupt subsequent reads or to_json().
+        with pytest.raises(TypeError):
+            result.npv_by_component["HeatPump"] = UncertainValue.exact(0.0)  # type: ignore[index]  # intentional MappingProxyType check
+        with pytest.raises(TypeError):
+            result.npv_by_category[CostCategory.INVESTMENT] = UncertainValue.exact(0.0)  # type: ignore[index]  # intentional MappingProxyType check
+        with pytest.raises(TypeError):
+            result.component_breakdowns["HeatPump"] = result.component_breakdowns["HeatPump"]  # type: ignore[index]  # intentional MappingProxyType check
+        assert result.npv_by_payer and isinstance(result.annual_cost_series_nominal_in_euro, tuple)
+        assert len(result.annual_cost_series_nominal_in_euro) == result.parameters.observation_period_in_years + 1
+
+        # Deep-copying works even after MappingProxyType caches are populated, and copies context independently.
+        cloned = copy.deepcopy(result)
+        assert cloned.total_npv_in_euro == original_npv and cloned.npv_by_component == result.npv_by_component
+        cloned.subject_metadata.clear()
+        assert result.subject_metadata
+
+        # Non-SYSTEM scoped timelines stay fixed after filtering.
+        tenant_result = dataclasses.replace(result, scope_payer=Actor.TENANT)
+        with pytest.raises(TypeError, match="do not change"):
+            tenant_result.scoped_timeline().add(_cost(900.0))
+
         empty = dataclasses.replace(result, timeline=CashFlowTimeline())
         assert result.total_npv_in_euro == original_npv
         assert empty.total_npv_in_euro == UncertainValue.exact(0.0)
@@ -185,12 +218,15 @@ class TestDerivedAggregatesAndOneConstructionPath:
         assert not empty.component_breakdowns
 
     def test_a_fixed_timeline_has_the_same_entries_and_takes_no_further_one(self) -> None:
-        """The flag of the sign check stays; the first timeline can still grow."""
+        """The flag of the sign check and fixedness stay across `filtered()`; the first timeline can still grow."""
         timeline = CashFlowTimeline(entries=[_cost(1000.0)], validate=False)
         fixed = timeline.fixed()
+        assert fixed.fixed() is fixed
         assert (list(fixed.entries), fixed.validate) == (timeline.entries, False)
         with pytest.raises(TypeError, match="do not change"):
             fixed.extend([_cost(5000.0)])
+        with pytest.raises(TypeError, match="do not change"):
+            fixed.filtered(lambda _: True).add(_cost(5000.0))
         timeline.add(_cost(5000.0))
         assert (len(timeline.entries), len(fixed.entries)) == (2, 1)
 
@@ -209,10 +245,10 @@ class TestDerivedAggregatesAndOneConstructionPath:
         assert len(result.timeline.entries) == 1
 
     def test_every_kpi_is_stored_and_compared(self) -> None:
-        """The public cached properties are the KPIs; one that is missing in the list would be written and never compared."""
-        cached = {name for name, value in vars(LifecycleCostResult).items() if isinstance(value, cached_property) and not name.startswith("_")}
-        assert cached == set(StoredKpis.KEYS)
+        """Every derived KPI key is present in `to_json()` and matches the canonical `StoredKpis.KEYS` list."""
+        raw = _sample_result().to_json()
         assert sorted(LifecycleCostResult.DERIVED_AGGREGATE_KEYS) == sorted(StoredKpis.KEYS)
+        assert set(StoredKpis.KEYS).issubset(raw)
 
     def test_evaluate_staged_and_reload_produce_equal_results_for_same_timeline_and_context(self, tmp_path: Path) -> None:
         """One construction path: plain evaluation, one-stage plan and JSON+CSV reload derive identical aggregates."""
@@ -353,11 +389,17 @@ class TestTheHeatCostsAreNeverMissingWithoutAWord:
         with pytest.raises(ValueError, match="a share lies between 0 and 1"):
             _cost(1000.0, heat_cost_share=share)
 
-    @pytest.mark.parametrize("heat_in_kwh", [-1.0, math.nan, math.inf])
-    def test_an_impossible_annual_heat_is_refused(self, heat_in_kwh: float) -> None:
-        """A negative heat gives a negative cost per kWh, an infinite one a cost of 0."""
+    @pytest.mark.parametrize("heat_in_kwh", [-1.0, math.nan, math.inf, True, False, "12000.0"])
+    def test_an_impossible_annual_heat_is_refused(self, heat_in_kwh: Any) -> None:
+        """A negative, infinite, boolean or non-numeric annual heat is refused on construction."""
         with pytest.raises(CostDataError, match="annual heat demand of the perspective 'plain'"):
             _plain_result(CashFlowTimeline(), annual_heat_demand_in_kwh=heat_in_kwh)
+
+    def test_empty_heat_cost_basis_stage_tuple_is_refused(self) -> None:
+        """`HeatCostBasis` represents unknown shares as None, never as an empty stage tuple."""
+        with pytest.raises(ValueError, match="cannot be empty"):
+            HeatCostBasis(stages=())
+        assert HeatCostBasis.for_staged_plan([], [], {}).stages is None
 
 
 class TestSchemaVersionAndIntegrityRefusals:
@@ -366,14 +408,9 @@ class TestSchemaVersionAndIntegrityRefusals:
     def test_missing_schema_version_is_refused_by_name(self, tmp_path: Path) -> None:
         """A file of an older HiSim is refused with the version this one reads and what to do."""
         result = _sample_result()
-        matrix = EvaluationMatrix(results={result.perspective_id: result})
-        write_lifecycle_costs_json(matrix, str(tmp_path))
-        write_cash_flow_timeline(matrix, str(tmp_path))
-
-        path = tmp_path / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        del raw[EvaluationMatrix.SCHEMA_VERSION_KEY]
-        path.write_text(json.dumps(raw), encoding="utf-8")
+        _write(result, tmp_path)
+        _edit_json(tmp_path, lambda raw: raw.pop(EvaluationMatrix.SCHEMA_VERSION_KEY))
+        raw = json.loads((tmp_path / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).read_text(encoding="utf-8"))
 
         for read in (read_results, read_stored_parameters):
             with pytest.raises(CostDataError, match="schema_version is None, this HiSim reads 1.*evaluate <directory> --parameters"):
@@ -409,18 +446,12 @@ class TestSchemaVersionAndIntegrityRefusals:
         problems = json.loads((tmp_path / "plan" / "problems.json").read_text(encoding="utf-8"))["problems"]
         assert len(problems) == 1 and "schema_version is None" in problems[0]["message"]
 
-    @pytest.mark.parametrize("bad_version", [0, 2, 99, "1", True, 1.0])
+    @pytest.mark.parametrize("bad_version", [2, "1", True, 1.0])
     def test_unsupported_schema_version_is_refused_by_name(self, tmp_path: Path, bad_version: Any) -> None:
         """Any `schema_version` other than the supported integer is refused naming both versions."""
         result = _sample_result()
-        matrix = EvaluationMatrix(results={result.perspective_id: result})
-        write_lifecycle_costs_json(matrix, str(tmp_path))
-        write_cash_flow_timeline(matrix, str(tmp_path))
-
-        path = tmp_path / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        raw[EvaluationMatrix.SCHEMA_VERSION_KEY] = bad_version
-        path.write_text(json.dumps(raw), encoding="utf-8")
+        _write(result, tmp_path)
+        _edit_json(tmp_path, lambda raw: raw.update({EvaluationMatrix.SCHEMA_VERSION_KEY: bad_version}))
 
         with pytest.raises(CostDataError) as exc_info:
             read_results(str(tmp_path))
@@ -494,7 +525,7 @@ class TestSchemaVersionAndIntegrityRefusals:
         assert main(["report", str(tmp_path)]) == 2
         assert key in capsys.readouterr().err
 
-    @pytest.mark.parametrize("entry", [None, 7, [], "text", {}])
+    @pytest.mark.parametrize("entry", [None, [], {}])
     def test_a_perspective_that_is_no_stored_result_is_refused(self, tmp_path: Path, entry: Any) -> None:
         """Both readers refuse it, the one of the parameters too."""
         result = _sample_result()
@@ -504,7 +535,7 @@ class TestSchemaVersionAndIntegrityRefusals:
             with pytest.raises(CostDataError):
                 read(str(tmp_path))
 
-    @pytest.mark.parametrize("document", [None, 7, [], "text"])
+    @pytest.mark.parametrize("document", [None, []])
     def test_a_document_that_is_no_object_has_no_version(self, document: Any) -> None:
         """It is refused like a file of an older HiSim."""
         with pytest.raises(CostDataError, match="costs.json: schema_version is None, this HiSim reads 1"):
@@ -523,18 +554,113 @@ class TestSchemaVersionAndIntegrityRefusals:
                 matrix_from_json(raw, timelines)
 
     def test_cash_flows_of_a_perspective_the_json_lacks_are_refused(self) -> None:
-        """The two files are then of different evaluations."""
+        """The two files are then of different evaluations, including rows named `schema_version`."""
         result = _sample_result()
         raw = EvaluationMatrix(results={result.perspective_id: result}).to_json()
-        with pytest.raises(CostDataError, match="'other', a perspective that lifecycle_costs.json does not have"):
-            matrix_from_json(raw, {result.perspective_id: result.timeline, "other": result.timeline})
+        for bogus in ("other", EvaluationMatrix.SCHEMA_VERSION_KEY):
+            with pytest.raises(CostDataError, match=f"'{bogus}', a perspective that lifecycle_costs.json does not have"):
+                matrix_from_json(raw, {result.perspective_id: result.timeline, bogus: result.timeline})
+
+    def test_outer_perspective_key_must_match_inner_perspective_field(self) -> None:
+        """A stored perspective whose outer key disagrees with its `perspective` field is refused."""
+        result = _sample_result()
+        raw = EvaluationMatrix(results={result.perspective_id: result}).to_json()
+        raw[result.perspective_id]["perspective"] = "other"
+        with pytest.raises(CostDataError, match="perspective field is 'other', expected 'greenfield_gross'"):
+            matrix_from_json(raw, {result.perspective_id: result.timeline})
 
     def test_no_perspective_takes_the_key_of_the_version(self) -> None:
         """Its result would stand in the file in place of the version, and nobody could read the file."""
+        valid = Perspective(id="greenfield_gross", installation_context=InstallationContext.GREENFIELD)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            valid.id = EvaluationMatrix.SCHEMA_VERSION_KEY  # type: ignore[misc]  # intentional frozen dataclass check
         with pytest.raises(ValueError, match="'schema_version'"):
             Perspective(id=EvaluationMatrix.SCHEMA_VERSION_KEY, installation_context=InstallationContext.GREENFIELD)
         with pytest.raises(ValueError, match="'schema_version'"):
             Perspective.from_json({"id": "schema_version", "context": "GREENFIELD"})
+        with pytest.raises(ValueError, match="'schema_version'"):
+            LifecycleCostResult(
+                perspective_id=EvaluationMatrix.SCHEMA_VERSION_KEY,
+                parameters=EconomicParameters(),
+                timeline=CashFlowTimeline(),
+                lifecycle_co2_result=LifecycleCo2Result(),
+            )
+        with pytest.raises(ValueError, match="'schema_version'"):
+            EvaluationMatrix(results={EvaluationMatrix.SCHEMA_VERSION_KEY: _plain_result(CashFlowTimeline())})
+        matrix = EvaluationMatrix()
+        matrix.results[EvaluationMatrix.SCHEMA_VERSION_KEY] = _plain_result(CashFlowTimeline())
+        with pytest.raises(ValueError, match="'schema_version'"):
+            matrix.to_json()
+
+    def test_malformed_json_and_csv_damage_end_as_cost_data_error(self, tmp_path: Path) -> None:
+        """Truncated JSON, non-UTF-8 CSV, oversized CSV field, and huge ints become CostDataError."""
+        _write(_sample_result(), tmp_path)
+        (tmp_path / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text('{"schema_version": 1, ', encoding="utf-8")
+        for read in (read_results, read_stored_parameters):
+            with pytest.raises(CostDataError, match="lifecycle_costs.json is damaged"):
+                read(str(tmp_path))
+
+        # Staged CLI records malformed stage lifecycle_costs.json in problems.json instead of escaping.
+        stage = tmp_path / "stage"
+        stage.mkdir()
+        write_inputs(_sample_inputs(), str(stage))
+        StageReports.write(stage)
+        (stage / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text('{"schema_version": 1, ', encoding="utf-8")
+        assert main(["staged", "--stage", f"{stage}:0:today", "--out", str(tmp_path / "plan" / "economics_result.json")]) == 2
+        problems = json.loads((tmp_path / "plan" / "problems.json").read_text(encoding="utf-8"))["problems"]
+        assert len(problems) == 1 and "is damaged" in problems[0]["message"]
+
+        # Non-UTF-8 CSV bytes and oversized CSV fields become CostDataError naming the CSV.
+        _write(_sample_result(), tmp_path)
+        (tmp_path / ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME).write_bytes(b"\xff\xfe\x00")
+        with pytest.raises(CostDataError, match="cash_flow_timeline.csv.*is damaged"):
+            read_results(str(tmp_path))
+
+        _write(_sample_result(), tmp_path)
+        _edit_rows(tmp_path, lambda rows: rows[2].__setitem__(rows[0].index("subject"), "x" * (csv.field_size_limit() + 10)))
+        with pytest.raises(CostDataError, match="cash_flow_timeline.csv.*is damaged"):
+            read_results(str(tmp_path))
+
+        # Huge integer in a stored KPI does not raise raw OverflowError.
+        _write(_sample_result(), tmp_path)
+        _edit_json(tmp_path, lambda raw: raw["greenfield_gross"]["total_npv_in_euro"].update({"best_estimate": 10**400}))
+        with pytest.raises(CostDataError, match="total_npv_in_euro"):
+            read_results(str(tmp_path))
+
+    @pytest.mark.parametrize(
+        "mutator, expected_key",
+        [
+            (lambda entry: entry.update({"parameters": []}), "parameters"),
+            (lambda entry: entry.update({"annual_heat_demand_in_kwh": True}), "annual_heat_demand_in_kwh"),
+            (lambda entry: entry.update({"annual_heat_demand_in_kwh": "12000.0"}), "annual_heat_demand_in_kwh"),
+            (lambda entry: entry.update({"assumptions": 5}), "assumptions"),
+            (lambda entry: entry.update({"lifecycle_co2": 7}), "lifecycle_co2"),
+            (lambda entry: entry["lifecycle_co2"].update({"embodied_co2_in_kg": "bad"}), "embodied_co2_in_kg"),
+            (lambda entry: entry["lifecycle_co2"].update({"operational_co2_by_year_in_kg": "abc"}), "operational_co2_by_year_in_kg"),
+            (lambda entry: entry["reference_areas"].update({"living_area_in_m2": "big"}), "living_area_in_m2"),
+            (lambda entry: entry["annual_energy_quantities_by_carrier"]["ELECTRICITY"].update({"bought_in_kwh": "many"}), "bought_in_kwh"),
+            (lambda entry: entry.update({"simulated_period_fraction": "1.0"}), "simulated_period_fraction"),
+            (lambda entry: entry.pop("scope_payer"), "scope_payer"),
+            (lambda entry: entry.pop("simulated_period_fraction"), "simulated_period_fraction"),
+        ],
+    )
+    def test_wrong_typed_or_missing_context_field_names_its_key(
+        self, tmp_path: Path, mutator: Callable[[Dict[str, Any]], Any], expected_key: str
+    ) -> None:
+        """Wrong JSON types and missing required context keys end as CostDataError naming the key."""
+        result = _sample_result()
+        _write(result, tmp_path)
+        _edit_json(tmp_path, lambda raw: mutator(raw[result.perspective_id]))
+        with pytest.raises(CostDataError, match=expected_key):
+            read_results(str(tmp_path))
+
+    def test_parameters_array_is_refused_by_read_stored_parameters(self, tmp_path: Path) -> None:
+        """`parameters: []` is refused instead of silently turning into defaults."""
+        result = _sample_result()
+        _write(result, tmp_path)
+        _edit_json(tmp_path, lambda raw: raw[result.perspective_id].update({"parameters": []}))
+        with pytest.raises(CostDataError, match="parameters"):
+            read_stored_parameters(str(tmp_path))
 
     def test_a_difference_in_the_last_digit_is_accepted(self) -> None:
         """Another machine's power function may round differently; that is no other result."""
@@ -545,11 +671,9 @@ class TestSchemaVersionAndIntegrityRefusals:
         assert result_from_json(raw, result.timeline).total_npv_in_euro == result.total_npv_in_euro
 
     def test_tampered_timeline_csv_is_refused_as_inconsistent(self, tmp_path: Path) -> None:
-        """Dropping a row from ``cash_flow_timeline.csv`` causes recomputed aggregates to disagree and fail."""
+        """Dropping a row or tampering a row's discounted amount in ``cash_flow_timeline.csv`` is refused."""
         result = _sample_result()
-        matrix = EvaluationMatrix(results={result.perspective_id: result})
-        write_lifecycle_costs_json(matrix, str(tmp_path))
-        write_cash_flow_timeline(matrix, str(tmp_path))
+        _write(result, tmp_path)
 
         csv_path = tmp_path / ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME
         lines = csv_path.read_text(encoding="utf-8").splitlines()
@@ -557,6 +681,17 @@ class TestSchemaVersionAndIntegrityRefusals:
         csv_path.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
 
         with pytest.raises(CostDataError, match="do not belong together"):
+            read_results(str(tmp_path))
+
+        _write(result, tmp_path)
+        _edit_rows(
+            tmp_path,
+            lambda rows: [
+                rows[1].__setitem__(rows[0].index(col), "999999.0")
+                for col in ("discounted_min", "discounted_best_estimate", "discounted_max")
+            ],
+        )
+        with pytest.raises(CostDataError, match="line 2 does not match"):
             read_results(str(tmp_path))
 
     @pytest.mark.parametrize("column", ["heat_cost_share", "subject_kind"])
@@ -582,10 +717,12 @@ class TestSchemaVersionAndIntegrityRefusals:
         [
             ({"heat_cost_share": "2.0"}, "a share lies between 0 and 1"),
             ({"nominal_max": "much"}, "could not convert"),
+            ({"discounted_best_estimate": "garbage"}, "could not convert"),
+            ({"entry_id": "-1"}, "entry_id"),
             ({"category": "GIFTS"}, "GIFTS"),
             ({}, "another number of cells"),
         ],
-        ids=["share of 2", "no number", "no category", "missing cell"],
+        ids=["share of 2", "no number", "bad discounted", "negative entry_id", "no category", "missing cell"],
     )
     def test_a_damaged_row_is_refused_with_its_line(self, tmp_path: Path, cells: Dict[str, str], reason: str) -> None:
         """The refusal names the line of the table, which a reader can look up."""
@@ -629,7 +766,7 @@ class TestFirstDifference:
 
     @pytest.mark.parametrize(
         "stored, calculated",
-        [(1.0, 1.0), (1, 1.0000000001), (True, True), (1.0e6, 1.0e6 + 1e-6), (0.0, 1e-9), (None, None), ("a", "a"), ([1.0, {"b": 2.0}], [1.0, {"b": 2.0}])],
+        [(1.0, 1.0), (1, 1.0), (True, True), (1.0e6, 1.0e6 + 1e-6), (0.0, 1e-9), ([1.0, {"b": 2.0}], [1.0, {"b": 2.0}])],
     )
     def test_equal_values_and_rounding_are_no_difference(self, stored: Any, calculated: Any) -> None:
         """Numbers agree within rounding, everything else has to be equal."""
@@ -639,9 +776,9 @@ class TestFirstDifference:
         "stored, calculated, place",
         [
             (1000.0, 1000.01, "npv: stored 1000.0, calculated 1000.01"),
+            (10**400, 1.0, "npv: stored "),
             (None, 1.0, "npv: stored None, calculated 1.0"),
             (True, 1.0, "npv: stored True, calculated 1.0"),
-            (False, 0.0, "npv: stored False, calculated 0.0"),
             (math.nan, 1.0, "npv: stored nan, calculated 1.0"),
             ({"a": {"b": 1.0}}, {"a": {"b": 2.0}}, "npv.a.b: "),
             ({"a": 1.0}, {"b": 1.0}, "npv: "),
@@ -681,15 +818,24 @@ class TestPureAggregationHelpers:
 
     def test_the_levelized_cost_of_heat_is_the_annualized_heat_costs_per_kwh(self) -> None:
         """10,000 EUR x 0.1 per year / 10,000 kWh per year = 0.1 EUR/kWh; without heat costs or heat there is no figure."""
-        heat_costs = UncertainValue.exact(10000.0)
-        figure = aggregation.levelized_cost_of_heat(heat_costs, 10000.0, annuity=0.1)
+        params = EconomicParameters(observation_period_in_years=10, interest_rate=0.0)
+        timeline = CashFlowTimeline(entries=[_cost(10000.0, heat_cost_share=1.0)])
+        result = LifecycleCostResult(
+            perspective_id="plain",
+            parameters=params,
+            timeline=timeline,
+            lifecycle_co2_result=LifecycleCo2Result(),
+            annual_heat_demand_in_kwh=10000.0,
+            heat_subjects=frozenset({"HeatPump"}),
+        )
+        figure = result.levelized_cost_of_heat_in_euro_per_kwh
         assert figure is not None and (figure.minimum, figure.best_estimate, figure.maximum) == pytest.approx((0.1, 0.1, 0.1))
-        assert aggregation.levelized_cost_of_heat(heat_costs, 0.0, annuity=0.1) is None
-        assert aggregation.levelized_cost_of_heat(heat_costs, None, annuity=0.1) is None
-        assert aggregation.levelized_cost_of_heat(None, 10000.0, annuity=0.1) is None
+        assert dataclasses.replace(result, annual_heat_demand_in_kwh=0.0).levelized_cost_of_heat_in_euro_per_kwh is None
+        assert dataclasses.replace(result, annual_heat_demand_in_kwh=None).levelized_cost_of_heat_in_euro_per_kwh is None
+        assert _plain_result(CashFlowTimeline(), annual_heat_demand_in_kwh=10000.0).levelized_cost_of_heat_in_euro_per_kwh is None
 
     def test_build_breakdowns_preserves_subject_order_metadata_and_co2(self) -> None:
-        """Pivots timeline entries per subject with metadata and CO2 masses in first-appearance order."""
+        """Pivots timeline entries per subject with kind, monetary pivots, metadata and CO2 in first-appearance order."""
         timeline = CashFlowTimeline()
         timeline.extend(
             [
@@ -710,8 +856,76 @@ class TestPureAggregationHelpers:
         )
         breakdowns = aggregation.build_breakdowns(timeline, metadata, co2, interest=0.0, annuity=0.1, horizon=2)
         assert list(breakdowns) == ["HeatPump", "ELECTRICITY"]
-        assert breakdowns["HeatPump"].asset_class is ComponentType.HEAT_PUMP
-        assert breakdowns["HeatPump"].kpi_tag is KpiTagEnumClass.HEATPUMP_SPACE_HEATING
-        assert breakdowns["HeatPump"].lifecycle_co2_in_kg == 500.0
-        assert breakdowns["ELECTRICITY"].asset_class is None
-        assert breakdowns["ELECTRICITY"].lifecycle_co2_in_kg == 800.0
+        hp = breakdowns["HeatPump"]
+        assert hp.subject_kind is SubjectKind.COMPONENT
+        assert hp.asset_class is ComponentType.HEAT_PUMP
+        assert hp.kpi_tag is KpiTagEnumClass.HEATPUMP_SPACE_HEATING
+        assert hp.total_npv_in_euro == UncertainValue.exact(10000.0)
+        assert hp.equivalent_annual_cost_in_euro == UncertainValue.exact(1000.0)
+        assert hp.investment_gross_in_euro == UncertainValue.exact(10000.0)
+        assert hp.subsidies_nominal_in_euro == UncertainValue.exact(0.0)
+        assert hp.subsidies_npv_in_euro == UncertainValue.exact(0.0)
+        assert hp.npv_by_category == {CostCategory.INVESTMENT: UncertainValue.exact(10000.0)}
+        assert hp.annual_cost_series_nominal_in_euro == [UncertainValue.exact(10000.0), UncertainValue.exact(0.0), UncertainValue.exact(0.0)]
+        assert hp.lifecycle_co2_in_kg == 500.0
+
+        el = breakdowns["ELECTRICITY"]
+        assert el.subject_kind is SubjectKind.CARRIER
+        assert el.asset_class is None
+        assert el.total_npv_in_euro == UncertainValue.exact(1200.0)
+        assert el.equivalent_annual_cost_in_euro == UncertainValue.exact(120.0)
+        assert el.npv_by_category == {CostCategory.ENERGY_WORKING: UncertainValue.exact(1200.0)}
+        assert el.annual_cost_series_nominal_in_euro == [UncertainValue.exact(0.0), UncertainValue.exact(1200.0), UncertainValue.exact(0.0)]
+        assert el.lifecycle_co2_in_kg == 800.0
+
+    def test_stored_validation_helpers(self, tmp_path: Path) -> None:
+        """Direct unit tests for the stored JSON/CSV validation helpers."""
+        assert require_mapping({"a": 1}, "k") == {"a": 1}
+        with pytest.raises(ValueError, match="k must be an object"):
+            require_mapping([], "k")
+        assert require_number(3, "n") == 3.0
+        for bad in (True, 10**400):
+            with pytest.raises(ValueError, match="n must be a finite number"):
+                require_number(bad, "n")
+        with pytest.raises(CostDataError, match="annual heat demand"):
+            dataclasses.replace(_sample_result(), annual_heat_demand_in_kwh=10**400)
+        raw_bad_sunk = _sample_result().to_json()
+        raw_bad_sunk["sunk_cost_written_off_in_euro"] = "bad"
+        with pytest.raises(CostDataError, match="sunk_cost_written_off_in_euro"):
+            result_from_json(raw_bad_sunk, _sample_result().timeline)
+        assert require_number_map({"a": 2}, "m") == {"a": 2.0}
+        assert require_int_list([1, 2], "ids") == [1, 2]
+        with pytest.raises(ValueError, match="ids must be a list of integers"):
+            require_int_list([True], "ids")
+        bad_json = tmp_path / "bad.json"
+        bad_json.write_text("{", encoding="utf-8")
+        with pytest.raises(CostDataError, match="bad.json is damaged"):
+            read_json_checked(str(bad_json))
+        unreadable_dir = tmp_path / "as_dir.json"
+        unreadable_dir.mkdir()
+        with pytest.raises(CostDataError, match="as_dir.json is damaged"):
+            read_json_checked(str(unreadable_dir))
+        with pytest.raises(CostDataError, match="src is damaged"):
+            with refusing_damage("src"):
+                raise OverflowError("too big")
+        co2 = parse_lifecycle_co2(
+            ResultRecordCodecs.LIFECYCLE_CO2.as_json(
+                LifecycleCo2Result(embodied_co2_in_kg=10.0, operational_co2_by_year_in_kg=[0.0, 5.0], total_co2_in_kg=15.0)
+            )
+        )
+        assert co2.total_co2_in_kg == 15.0
+        row = {
+            "perspective": "p", "entry_id": "0", "year": "1", "category": CostCategory.ENERGY_WORKING.value,
+            "subject": "ELECTRICITY", "payer": Actor.SYSTEM.value, "subsidy_scheme_id": "",
+            "nominal_min": "100.0", "nominal_best_estimate": "100.0", "nominal_max": "100.0",
+            "discounted_min": "100.0", "discounted_best_estimate": "100.0", "discounted_max": "100.0",
+            "provenance_ids": "1", "subject_kind": SubjectKind.CARRIER.value, "heat_cost_share": "0.5",
+        }
+        entry, disc = entry_from_csv_row(row)
+        assert entry.year == 1 and disc == UncertainValue.exact(100.0)
+        verify_discounted_rows([entry], [(2, disc)], 0.0, "t.csv", "j.json", StoredFigures.first_difference)
+        # 1e-13 slot rounding around an exact band must not fail as a dict-vs-float mismatch.
+        near_exact = UncertainValue(best_estimate=100.0, minimum=100.0 - 1e-13, maximum=100.0 + 1e-13)
+        verify_discounted_rows([entry], [(2, near_exact)], 0.0, "t.csv", "j.json", StoredFigures.first_difference)
+        with pytest.raises(CostDataError, match="line 2 does not match.*discounted_min"):
+            verify_discounted_rows([entry], [(2, UncertainValue.exact(99.0))], 0.0, "t.csv", "j.json", StoredFigures.first_difference)

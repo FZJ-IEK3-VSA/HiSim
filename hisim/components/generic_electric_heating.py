@@ -1,7 +1,5 @@
 """Electric Heating Module."""
 
-import logging
-import math
 from dataclasses import dataclass, field
 from typing import ClassVar, List, NamedTuple, Optional, Tuple
 
@@ -10,36 +8,29 @@ from dataclasses_json import dataclass_json
 
 from hisim import hydronics, loadtypes as lt
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
-from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, is_auto, preset, sized_field
+from hisim.config import (
+    ComponentID,
+    ConfigBase,
+    DisplayConfig,
+    FactContribution,
+    Sizable,
+    Size,
+    SizingContext,
+    concrete,
+    preset,
+    require_positive_power_or_unsized,
+    sized_field,
+)
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, HeatingMode, InandOutputType, LoadTypes, OutputAggregation, StatisticRole, Units
+from hisim.part_load import PartLoadRule
 from hisim.simulationparameters import SimulationParameters
-from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
+from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveDecision
 from hisim.subcomponents.pumps import ControllerLiftPump
 from hisim.subcomponents.valves import DiverterValve
-
-
-def require_finite_positive_power_in_watt(power_in_watt: float) -> float:
-    """Return a heater power above 0 W, refusing a non-finite or non-positive value.
-
-    Args:
-        power_in_watt: The heater's maximum electric power, in W.
-
-    Returns:
-        The validated power, in W.
-
-    Raises:
-        ValueError: If the power is not finite or not above 0 W.
-    """
-    if not math.isfinite(power_in_watt) or power_in_watt <= 0.0:
-        raise ValueError(
-            f"The electric heater's maximum_electric_power_w must be a finite power above 0 W, "
-            f"got {power_in_watt!r} W."
-        )
-    return power_in_watt
 
 
 @dataclass_json
@@ -80,10 +71,17 @@ class ElectricHeatingConfig(ConfigBase):
 
     def __post_init__(self) -> None:
         """Refuse a concrete maximum electric power that is not finite or not above 0 W."""
-        if not is_auto(self.maximum_electric_power_w) and not isinstance(
-            self.maximum_electric_power_w, SizingLaw
-        ):
-            require_finite_positive_power_in_watt(concrete(self.maximum_electric_power_w))
+        self.require_valid_power()
+
+    def require_valid_power(self) -> None:
+        """Refuse a stated maximum electric power that is not a finite number above 0 W.
+
+        The heater asks again when it is built and before the first step, since a setup may change the field in between.
+
+        Raises:
+            ValueError: If the power is stated and is not a finite number above 0 W.
+        """
+        require_positive_power_or_unsized(self.maximum_electric_power_w, "ElectricHeatingConfig.maximum_electric_power_w")
 
     @staticmethod
     def sizing_facts(config: "ElectricHeatingConfig", ctx: SizingContext) -> dict:
@@ -135,9 +133,9 @@ class ElectricHeatingConfig(ConfigBase):
 class SpaceHeatingDelivery(NamedTuple):
     """The heat an electric heater delivers to the rooms in one step.
 
-    A value object, so the power and the energy cannot be swapped by position. Both are the controller's commanded
-    power share times the appliance's maximal electric power, capped at the power left after any parallel hot-water
-    charge.
+    A value object, so the power and the energy cannot be swapped by position. The power is the controller's commanded
+    share of the appliance's maximal electric power, at most what a hot-water charge in the same step leaves; the energy
+    is this power over the length of the step. For example, half of 2 kW over 900 s is 1000 W and 250 Wh.
     """
 
     #: The heat flow into the rooms, in W.
@@ -178,6 +176,8 @@ class ElectricHeating(PhysicsComponent):
     HOT_WATER_RETURN_WITHOUT_TANK_IN_CELSIUS: ClassVar[float] = 0.0
 
     # Output
+    #: The largest share of the maximal power the heater can give the rooms in this step: 1 less the share the hot water takes.
+    MaximumSpaceHeatingPowerShare = "MaximumSpaceHeatingPowerShare"
     ThermalOutputShPower = "ThermalOutputShPower"
     ThermalOutputShEnergy = "ThermalOutputShEnergy"
 
@@ -209,7 +209,7 @@ class ElectricHeating(PhysicsComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        require_finite_positive_power_in_watt(concrete(self.config.maximum_electric_power_w))
+        self.config.require_valid_power()
         #: The hot-water circuit's pump: it carries the power the heater regulates over the lift the controller asks
         #: for, ``m = P / (c lift)``, without bounds. For example, 1.5 kW over a 25 K lift pump 0.0144 kg/s. The rooms
         #: are heated directly, without a pump.
@@ -276,6 +276,14 @@ class ElectricHeating(PhysicsComponent):
                 fluid_loop=self.hot_water_loop.flow_in,
             )
 
+        self.maximum_space_heating_power_share_channel: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.MaximumSpaceHeatingPowerShare,
+            load_type=LoadTypes.ANY,
+            unit=Units.FRACTION,
+            output_description="The largest share of its maximal power the heater can give the rooms beside its hot-water charge, in [0, 1].",
+            aggregation=OutputAggregation.NONE,
+        )
         # Outputs Space Heating
         heater_statistic = StatisticTag(StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=float(concrete(self.config.maximum_electric_power_w)))
         self.thermal_output_power_sh_channel: ComponentOutput = self.add_output(
@@ -428,7 +436,7 @@ class ElectricHeating(PhysicsComponent):
 
     def i_prepare_simulation(self) -> None:
         """Validate the configured power before stepping the simulation."""
-        require_finite_positive_power_in_watt(concrete(self.config.maximum_electric_power_w))
+        self.config.require_valid_power()
 
     def write_to_report(self) -> List[str]:
         """Write a report."""
@@ -455,10 +463,11 @@ class ElectricHeating(PhysicsComponent):
         """Heat the rooms and the hot water as the controller's mode asks, and publish the heat and electricity.
 
         A direct electric heater turns its electricity into heat one to one, so every heat it publishes is also its
-        electricity. It calculates in forced passes too.
+        electricity. The hot water comes first: the rooms get at most the power it leaves. It calculates in forced passes too.
 
         Raises:
-            ValueError: If the mode is unknown, or the hot water takes the whole maximal power in parallel mode.
+            ValueError: If the mode is unknown, the lift of a hot-water charge is negative or above 100 K, or
+                ``SpaceHeatingPowerShare`` lies outside [0, 1] or is not a number while the rooms are heated.
         """
         heating_mode = HeatingMode(stsv.get_input_value(self.heating_mode_channel))
         if heating_mode in DiverterValve.CHARGING_MODES:
@@ -467,7 +476,9 @@ class ElectricHeating(PhysicsComponent):
             hot_water = hydronics.FluidStream.idle(t_return_c=self.hot_water_return_temperature_in_celsius(stsv))
         else:
             raise ValueError("Unknown heating mode")
-        space_heating = self.space_heating_delivery(stsv, heating_mode, hot_water.power_w)
+        maximum_power_share = self.maximum_space_heating_power_share(hot_water.power_w)
+        stsv.set_output_value(self.maximum_space_heating_power_share_channel, maximum_power_share)
+        space_heating = self.space_heating_delivery(stsv, heating_mode, maximum_power_share)
         self.publish_heat(stsv, space_heating, hot_water)
 
     def hot_water_return_temperature_in_celsius(self, stsv: SingleTimeStepValues) -> float:
@@ -495,36 +506,38 @@ class ElectricHeating(PhysicsComponent):
             pump=self.hot_water_pump,
         )
 
+    def maximum_space_heating_power_share(self, hot_water_power_in_watt: float) -> float:
+        """Return the share of the maximal power a hot-water charge leaves for the rooms, from 0 to 1.
+
+        For example, a 2 kW heater that charges the tank with 500 W has 0.75 left, and one that charges it with 2 kW has 0.
+        """
+        return max(0.0, 1.0 - hot_water_power_in_watt / concrete(self.config.maximum_electric_power_w))
+
     def space_heating_delivery(
-        self, stsv: SingleTimeStepValues, heating_mode: "lt.HeatingMode", hot_water_power_in_watt: float
+        self, stsv: SingleTimeStepValues, heating_mode: "lt.HeatingMode", maximum_power_share: float
     ) -> "SpaceHeatingDelivery":
         """Return the heat the heater delivers to the rooms in this step, as power and energy.
 
-        In space-heating mode the heater delivers ``SpaceHeatingPowerShare * maximum_electric_power_w``; in parallel
-        mode it caps that power at the headroom left by the hot-water charge; otherwise it delivers nothing.
+        In the two modes that heat the rooms the heater delivers ``SpaceHeatingPowerShare * maximum_electric_power_w``, at
+        most the share the hot water leaves; in the others it delivers nothing.
+
+        Args:
+            stsv: The step's values, to read the commanded share from.
+            heating_mode: The controller's mode.
+            maximum_power_share: The share of the maximal power left for the rooms (:meth:`maximum_space_heating_power_share`).
+
+        Returns:
+            The heat to the rooms.
 
         Raises:
-            ValueError: If ``SpaceHeatingPowerShare`` is outside ``[0, 1]`` or not a number, or the hot water takes
-                the whole maximal power in parallel mode.
+            ValueError: If ``SpaceHeatingPowerShare`` is outside ``[0, 1]`` or not a number while the rooms are heated.
         """
         if heating_mode not in (HeatingMode.SPACE_HEATING, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL):
             return SpaceHeatingDelivery(power_in_watt=0.0, energy_in_watt_hour=0.0)
-        power_share = stsv.get_input_value(self.space_heating_power_share_channel)
-        if not 0.0 <= power_share <= 1.0:
-            raise ValueError(f"SpaceHeatingPowerShare must be in [0, 1], got {power_share!r}.")
-        maximum_electric_power_in_watt = concrete(self.config.maximum_electric_power_w)
-        available_electric_load_in_watt = maximum_electric_power_in_watt
-        if heating_mode == HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL:
-            if maximum_electric_power_in_watt - hot_water_power_in_watt <= 0:
-                raise ValueError(
-                    f"Electric load for DHW {hot_water_power_in_watt}W is equal or higher "
-                    f"than maximal electric load {maximum_electric_power_in_watt}. "
-                )
-            available_electric_load_in_watt = maximum_electric_power_in_watt - hot_water_power_in_watt
-        requested_power_in_watt = power_share * maximum_electric_power_in_watt
-        if requested_power_in_watt > available_electric_load_in_watt:
-            logging.debug("The commanded thermal power for space heating is higher than the available connected load.")
-        delivered_power_in_watt = min(requested_power_in_watt, available_electric_load_in_watt)
+        power_share = PartLoadRule.validated_ratio(
+            stsv.get_input_value(self.space_heating_power_share_channel), self.space_heating_power_share_channel.fullname
+        )
+        delivered_power_in_watt = min(power_share, maximum_power_share) * concrete(self.config.maximum_electric_power_w)
         return SpaceHeatingDelivery(
             power_in_watt=delivered_power_in_watt,
             energy_in_watt_hour=(
@@ -718,21 +731,16 @@ class ElectricHeatingControllerConfig(ConfigBase):
 class ElectricHeatingControllerState(NamedTuple):
     """The whole memory of the direct electric heating controller.
 
-    It holds the published operating mode, hot-water lift and space-heating power share, together with the PI room
-    thermostat's heating integral bias and within-step secant search memory. The mode and integral advance from the
-    state at the start of the step; the opening and secant memory continue from the last unforced pass.
+    It holds the published operating mode and hot-water lift, and the PI room thermostat, whose opening is the published
+    space-heating power share.
     """
 
     #: The published ``HeatingMode``.
     mode: HeatingMode
     #: The published ``DeltaTemperatureNeededForDHW``, in K.
     delta_temperature_for_dhw_in_kelvin: float = 0.0
-    #: The published ``SpaceHeatingPowerShare`` in ``[0, 1]``.
-    space_heating_power_share: float = 0.0
-    #: Dimensionless heating integral bias committed for the next step.
-    integral_heating: float = 0.0
-    #: Within-step bracketed secant solver memory.
-    secant: PiValveSecantMemory = PiValveSecantMemory()
+    #: The room thermostat; its opening is the published ``SpaceHeatingPowerShare``.
+    valve: PiValveDecision = PiValveDecision.shut()
 
 
 class ElectricHeatingController(ExplicitStateController[ElectricHeatingControllerState], L1ControllerComponent):
@@ -741,7 +749,9 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
     It reads the room thermostat's effective heating set point, the building's indoor air temperature and the heating
     curve's season, and runs :class:`hisim.subcomponents.pi_thermostat.PiThermostatValve` (2 K centred band, T_i = 1 h
     updated once per step with anti-windup, bracketed secant step on ``[0, 1]``) to command ``SpaceHeatingPowerShare``
-    in the heating season. When domestic hot water preparation is enabled, it also decides the hot-water charge mode
+    in the heating season. The hot water comes first: while the heater charges the tank, it publishes the share it has left
+    for the rooms (``MaximumSpaceHeatingPowerShare``), and the integral of the thermostat waits while the rooms ask for more.
+    When domestic hot water preparation is enabled, it also decides the hot-water charge mode
     and lift from the tank's start-of-step temperature. Everything it remembers lives in
     :class:`ElectricHeatingControllerState`.
     """
@@ -753,6 +763,8 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
     EffectiveSetHeatingTemperatureInCelsius = "EffectiveSetHeatingTemperatureInCelsius"
     #: 1 on a day of the heating season, 0 otherwise, as the heating curve publishes it.
     HeatingSeason = "HeatingSeason"
+    #: The largest share of its power the heater can give the rooms in this step, as the heater publishes it.
+    MaximumSpaceHeatingPowerShare = "MaximumSpaceHeatingPowerShare"
 
     # Relevant when used for dhw as well
     WaterTemperatureInputFromWarmWaterStorage = "WaterTemperatureInputFromWarmWaterStorage"
@@ -818,6 +830,13 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
             Units.BINARY,
             True,
         )
+        self.maximum_space_heating_power_share_channel: ComponentInput = self.add_input(
+            self.component_name,
+            self.MaximumSpaceHeatingPowerShare,
+            LoadTypes.ANY,
+            Units.FRACTION,
+            True,
+        )
 
         # Output channels
         self.delta_temperature_for_dhw_to_electric_heating_channel: ComponentOutput = self.add_output(
@@ -858,6 +877,7 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
         self.add_default_connections(self.get_default_connections_from_building())
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
+        self.add_default_connections(self.get_default_connections_from_electric_heating())
 
         if self.config.with_domestic_hot_water_preparation:
             self.add_default_connections(self.get_default_connections_from_simple_dhw_storage())
@@ -918,6 +938,17 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
             ),
         ]
 
+    @staticmethod
+    def get_default_connections_from_electric_heating() -> List[ComponentConnection]:
+        """Return the default connection from the heater: the largest share of its power it can give the rooms."""
+        return [
+            ComponentConnection(
+                ElectricHeatingController.MaximumSpaceHeatingPowerShare,
+                "ElectricHeating",
+                "MaximumSpaceHeatingPowerShare",
+            ),
+        ]
+
     def initial_state(self) -> ElectricHeatingControllerState:
         """Return the state before the first step: heater off with zero power share and zero integral."""
         return ElectricHeatingControllerState(mode=HeatingMode.OFF)
@@ -932,6 +963,7 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
         self.diverter_valve = DiverterValve(
             dhw_set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
             hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
+            with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
             parallel_space_heating_and_dhw_option=self.config.parallel_space_heating_and_dhw_option,
         )
         # the supply temperature a hot-water charge aims at: the warm-water aim plus the hysteresis
@@ -960,7 +992,19 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
         stsv: SingleTimeStepValues,
         state: ElectricHeatingControllerState,
     ) -> ElectricHeatingControllerState:
-        """Decide the heater's mode, hot-water lift and PI space-heating power share for this pass."""
+        """Decide the heater's mode, hot-water lift and PI space-heating power share for this pass.
+
+        A hot-water charge without the parallel option shuts the thermostat, whose integral then waits for the next step
+        that heats the rooms; the end of the heating season sets it to 0.
+
+        Args:
+            timestep: The step.
+            stsv: The step's values, to read the inputs from.
+            state: The state at the start of the step.
+
+        Returns:
+            The state after this pass.
+        """
         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
         dhw_temperature_in_celsius = (
             stsv.get_input_value(self.water_temperature_input_channel_dhw)
@@ -972,44 +1016,25 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
             is_heating_season=is_heating_season,
             dhw_current_temperature_deg_c=dhw_temperature_in_celsius,
         )
-        if base_mode in (HeatingMode.SPACE_HEATING, HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL):
-            previous_pass = self.state_of_last_free_pass
-            previous_valve_state = 1 if previous_pass.space_heating_power_share > 0.0 else 0
-            decision = self.pi_valve.decide_step(
+        if base_mode == HeatingMode.DOMESTIC_HOT_WATER:
+            valve = PiValveDecision.shut(integral_heating=state.valve.integral_heating if is_heating_season else 0.0)
+        else:
+            valve = self.pi_valve.decide_step(
                 room_temperature_in_celsius=stsv.get_input_value(self.room_temperature_channel),
                 set_heating_temperature_in_celsius=stsv.get_input_value(self.effective_set_heating_temperature_channel),
-                set_cooling_temperature_in_celsius=0.0,
-                is_heating_season=True,
-                cooling_enabled=False,
-                integral_heating=state.integral_heating,
-                integral_cooling=0.0,
-                previous_state=previous_valve_state,
-                previous_opening=previous_pass.space_heating_power_share,
-                previous_secant=previous_pass.secant,
+                set_cooling_temperature_in_celsius=None,
+                is_heating_season=is_heating_season,
+                at_step_start=state.valve,
+                last_pass=self.state_of_last_free_pass.valve,
                 timestep=timestep,
                 seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+                largest_opening=stsv.get_input_value(self.maximum_space_heating_power_share_channel),
             )
-            mode: HeatingMode = base_mode
-            if decision.opening == 0.0:
-                mode = (
-                    HeatingMode.DOMESTIC_HOT_WATER
-                    if base_mode == HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL
-                    else HeatingMode.OFF
-                )
-            return ElectricHeatingControllerState(
-                mode=mode,
-                delta_temperature_for_dhw_in_kelvin=delta_temperature_for_dhw_in_kelvin,
-                space_heating_power_share=decision.opening,
-                integral_heating=decision.integral_heating,
-                secant=decision.secant,
-            )
-        integral_heating = 0.0 if not is_heating_season else state.integral_heating
+        mode = base_mode
+        if valve.opening == 0.0:
+            mode = HeatingMode.DOMESTIC_HOT_WATER if base_mode in DiverterValve.CHARGING_MODES else HeatingMode.OFF
         return ElectricHeatingControllerState(
-            mode=base_mode,
-            delta_temperature_for_dhw_in_kelvin=delta_temperature_for_dhw_in_kelvin,
-            space_heating_power_share=0.0,
-            integral_heating=integral_heating,
-            secant=PiValveSecantMemory(),
+            mode=mode, delta_temperature_for_dhw_in_kelvin=delta_temperature_for_dhw_in_kelvin, valve=valve
         )
 
     def publish(self, *, stsv: SingleTimeStepValues, state: ElectricHeatingControllerState) -> None:
@@ -1023,7 +1048,7 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
             self.hot_water_supply_temperature_set_in_celsius,
         )
         stsv.set_output_value(self.heating_mode_output_channel, state.mode.value)
-        stsv.set_output_value(self.space_heating_power_share_channel, state.space_heating_power_share)
+        stsv.set_output_value(self.space_heating_power_share_channel, state.valve.opening)
 
     def determine_operating_mode(
         self,
@@ -1046,9 +1071,7 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
         mode = self.diverter_valve.determine_operating_mode(
             current_controller_mode=previous_mode,
             space_heating_requested=is_heating_season,  # no water circuit whose temperature could end the request
-            dhw_storage_temperature_in_celsius=(
-                dhw_current_temperature_deg_c if self.config.with_domestic_hot_water_preparation else None
-            ),
+            dhw_storage_temperature_in_celsius=dhw_current_temperature_deg_c,
         )
         if mode in (HeatingMode.SPACE_HEATING, HeatingMode.OFF):
             return mode, 0.0

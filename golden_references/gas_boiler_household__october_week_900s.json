@@ -501,7 +501,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "-",
-    "value": 215.0
+    "value": 105.0
   },
   "BUI1.Gas Boiler.Operating hours (boiler)": {
     "building": "BUI1",

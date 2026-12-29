@@ -202,6 +202,8 @@ class FactsExtractors:
             size_unit=Units.SQUARE_METER,
             kpi_tag=KpiTagEnumClass.SOLAR_THERMAL,
         ),
+        # The class states its own facts; this entry prices the electricity meter a RenoVisor house already has, of which
+        # there is no component.
         "ElectricityMeter": lambda config: ComponentCostFacts(
             asset_class=ComponentType.ELECTRICITY_METER,
             size=1.0,
@@ -310,7 +312,7 @@ def extract_cost_facts(component: Any) -> FactsExtraction:  # pylint: disable=to
         if relevance == CostRelevance.FREE_OF_COST:
             return FactsExtraction()
     else:
-        relevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
+        relevance = CostRelevance.declared_by(type(component))
         getter = getattr(component, "get_cost_facts", None)
         if getter is not None:
             facts: Optional[ComponentCostFacts]
@@ -399,16 +401,17 @@ def effective_cost_relevance(component: Any) -> CostRelevance:
     and is still asked for cost facts.
 
     Args:
-        component: The component to classify; only its class's `cost_relevance` attribute is read, so this never
-            raises.
+        component: The component to classify; only its class's `cost_relevance` attribute is read.
 
     Returns:
         The declared `CostRelevance`, or `CostRelevance.UNDECLARED`.
+
+    Raises:
+        CostDataError: If what the class declares is no cost role.
     """
     if isinstance(component, ComponentEconomicsRecord):
         return component.cost_relevance
-    declared: CostRelevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
-    return declared
+    return CostRelevance.declared_by(type(component))
 
 
 def effective_weather_year(components: Sequence[Any]) -> Optional[int]:

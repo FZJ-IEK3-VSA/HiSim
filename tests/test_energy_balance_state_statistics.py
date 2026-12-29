@@ -237,7 +237,7 @@ def test_balance_report_writes_schema_7_states_and_site_from_tagged_outputs(tmp_
     )
     report = EnergyBalanceReport(df, [pv_ac, pv_sun, pv_loss, weather_out], [], seconds_per_timestep=3600.0)
     written = json.loads(report.write(str(tmp_path), with_html=False).read_text(encoding="utf-8"))
-    assert written["schema"] == "hisim.energy_balance/8"
+    assert written["schema"] == "hisim.energy_balance/9"
     assert written["statistics"]["site"] == {"coldest_day": "2021-01-02", "coldest_day_mean_outdoor_in_celsius": pytest.approx(-4.0)}
     pv_state = written["statistics"]["states"]["PV"]["ElectricityOutput"]
     # 2 kWh AC / 5 kWp = 0.4 kWh/kWp; 12.5 kWh solar / 25 m² = 0.5 kWh/m² => PR = 0.8
@@ -452,7 +452,7 @@ def test_heat_pump_twin_week_populates_every_statistic_role(tmp_path: Path) -> N
     res_dir = tmp_path / "results"
     run_energy_system(es, sp, result_directory=str(res_dir))
     report = json.loads((res_dir / "balance_report.json").read_text(encoding="utf-8"))
-    assert report["schema"] == "hisim.energy_balance/8"
+    assert report["schema"] == "hisim.energy_balance/9"
     states = report["statistics"]["states"]
     roles_present = {entry["role"] for comp in states.values() for entry in comp.values()}
     assert roles_present == {role.value for role in lt.StatisticRole}

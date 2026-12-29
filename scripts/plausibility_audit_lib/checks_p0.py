@@ -77,20 +77,24 @@ class BalanceChecks:
 
     @staticmethod
     def _judge_components(balance: Mapping[str, Any], path: str, log: AuditLog) -> None:
-        """Judge every component by its verdict and by the tolerance of the report, a share of its throughput."""
+        """Judge every component by its verdict and by the report's run tolerance (fixed floor or share of throughput)."""
         if not balance["components"]:
             log.skip(Checks.COMPONENT_CLOSURE, "no component declares an energy port")
             return
-        tolerance_percent = 100.0 * float(balance["tolerance"]["annual_relative"])
+        tolerance = balance["tolerance"]
+        tolerance_percent = 100.0 * float(tolerance["annual_relative"])
+        absolute_kwh = float(tolerance.get("absolute_kwh", 0.0))
         residuals = {entry["component"]: abs(float(entry["residual_percent"])) for entry in balance["components"]}
         log.measure("balance_worst_residual_percent", max(residuals.values()), "%")
         for entry in balance["components"]:
             name = entry["component"]
+            within_absolute = absolute_kwh > 0.0 and abs(float(entry["residual_kwh"])) <= absolute_kwh
+            within_relative = residuals[name] <= tolerance_percent
             log.judge(
                 Checks.COMPONENT_CLOSURE,
-                entry["verdict"] == "closes" and residuals[name] <= tolerance_percent,
+                entry["verdict"] == "closes" and (within_absolute or within_relative),
                 Evidence(
-                    f"The balance of '{name}' is off by {residuals[name]:.3g} % of its throughput (tolerance {tolerance_percent:g} %)",
+                    f"The balance of '{name}' is off by {residuals[name]:.3g} % of its throughput (tolerance max({absolute_kwh:g} kWh, {tolerance_percent:g} %))",
                     f"verdict {entry['verdict']}, residual {entry['residual_kwh']:.3g} kWh, {entry['failing_steps']} failing steps",
                     path,
                 ),

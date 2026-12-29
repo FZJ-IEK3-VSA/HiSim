@@ -243,7 +243,7 @@ class SystemRecords:
         RuleRecord(
             rule_id="results.component_balance_closes", codes=("AR-04",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
             when="after the run", enforcement="E",
-            checks="per component, consumption − production − loss − stored change ≤ max(1e-6 kWh, 0.1 % of throughput) over the run and per step (Tolerance)",
+            checks="per component, |consumption − production − loss − stored change| ≤ max(1e-6 kWh, 0.1 % of throughput) over the run and per step (Tolerance)",
             lives="hisim/setup_rules/results.py:ComponentBalanceCloses",
             note="the balance is computed by hisim/postprocessing/energy_balance/check.py:BalanceCheck.balance, run",
         ),

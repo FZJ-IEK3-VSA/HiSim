@@ -66,7 +66,7 @@ controller (#941).
   wiring and refuses one that does not close or has no or two pump owners (`hisim/fluid_loops.py`). The check
   derives the circuit's heat once for its members and books it by the supplier's sign. The check in `hisim/postprocessing/energy_balance/check.py` runs in every simulation and fails
   the run when a balance does not close: the run's residual above `max(1e-6 kWh, 0.1 %)` of the component's
-  throughput, a step's above the same share of the step's throughput, a transfer booked by only one of two declared components,
+  throughput, a step's above `max(1e-6 kWh, 0.1 %)` of the step's throughput, a transfer booked by only one of two declared components,
   or a port that is not finite (owner decision 6 of epic hisim-energy-sankeys-9uoo). A new or changed energy-moving component
   declares its ports and gets a test that runs it and reads the balance report, as
   `tests/test_energy_balance_generators.py` does for the generators. Today the generators, the electricity devices,

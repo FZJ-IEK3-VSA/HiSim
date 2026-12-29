@@ -830,3 +830,19 @@ def test_options_that_do_not_fit_together_stop_before_a_run(arguments: List[str]
     with pytest.raises(SystemExit) as stop:
         plausibility_audit.main(arguments)
     assert stop.value.code == 2
+
+
+@pytest.mark.base
+def test_balance_audit_accepts_tiny_throughput_component_within_absolute_kwh_floor(tmp_path: Path) -> None:
+    """A near-idle component closing under tolerance.absolute_kwh passes BalanceChecks even when residual_percent > 0.1 %."""
+    house = CleanHouse.build()
+    house.balance["tolerance"] = {"annual_relative": 0.001, "step_relative": 0.001, "absolute_kwh": 1e-6}
+    pipe_entry = CleanHouse.balance_entry("Pipe", "HeatDistribution", 0.0, {})
+    pipe_entry.update(residual_percent=97.0, residual_kwh=3.3e-12)
+    house.balance["components"].append(pipe_entry)
+    ok_result = plausibility_audit.audit_results_dir(house.write(tmp_path / "ok" / "results"), scenario_id="ok")
+    assert not [f for f in ok_result.findings if f.check_id == Checks.COMPONENT_CLOSURE.check_id]
+
+    house.balance["components"][-1]["residual_kwh"] = 1.1e-6
+    bad_result = plausibility_audit.audit_results_dir(house.write(tmp_path / "bad" / "results"), scenario_id="bad")
+    assert any(f.check_id == Checks.COMPONENT_CLOSURE.check_id and f.subject == "Pipe" for f in bad_result.findings)

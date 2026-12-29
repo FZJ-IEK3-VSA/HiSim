@@ -174,10 +174,12 @@ static:
       - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
       - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
+      - [ElectricHeating, MaximumSpaceHeatingPowerShare, MaximumSpaceHeatingPowerShare]
     'standard {''with_domestic_hot_water_preparation'': True}':
       - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
       - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
       - [HeatingCurveController, HeatingSeason, HeatingSeason]
+      - [ElectricHeating, MaximumSpaceHeatingPowerShare, MaximumSpaceHeatingPowerShare]
       - [SimpleDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromWarmWaterStorage]
       - [StratifiedDHWStorage, WaterTemperatureAtStartOfStepInCelsius, WaterTemperatureInputFromWarmWaterStorage]
   GenericBoiler:

@@ -161,6 +161,8 @@ class TestExitZero:
             "replaces_subjects",
             # The acted-on measures whose effect on energy use HiSim does not simulate.
             "energy_effect_not_simulated",
+            # Per-subject device identities (heat generator type, battery capacity/power, PV array face records).
+            "devices",
             # The same economics keys, the stage's measures and the measure tables, as the plain
             # record ``python -m hisim.economics staged`` reads (``EconomicsStageRecord``).
             "economics_stage",

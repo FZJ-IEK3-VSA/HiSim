@@ -51,7 +51,7 @@ from hisim.economics.bridge import CostlessPart, EconomicContext
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
-from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
+from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, MainSubjectRuleKind, StageCatalogue, StageDevice, StageDevices
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyContext
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.air_conditioner_costs import AirConditionerCosts
@@ -68,9 +68,11 @@ from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopeP
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import BasementInsulationArea, LayerCarbon, SimulatedEnvelope, positive_number
 from hisim.renovisor.pv_array_costs import SolarArrayCosts
+from hisim.renovisor.replaced_subjects import ReplacedSubjects
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Request
 from hisim.renovisor.simulated_purchases import PurchasePlace, PurchasePlaces, SimulatedPurchases
+from hisim.renovisor.stage_devices import StageDeviceRecords
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
@@ -267,52 +269,6 @@ class MeasureSubjects:
             notes.setdefault(measure_id, cls.COSTLESS[measure_id])
 
 
-class ReplacedSubjects:
-    """Which subjects of the do-nothing reference a measure's subject replaces (hisim-ryw1).
-
-    A plan row names the reference rows its subject takes over, so a reader sees that the external
-    insulation replaces the facade's like-for-like renewal rather than coming on top of it. The
-    answer is the translator's own ``replaced_by_asset_classes``, as the existing-asset register
-    states it: a subject of asset class ``C`` replaces every register entry that names ``C``, and
-    such an entry is, in the reference, the subject of the entry's own asset class -- an envelope
-    element's ``envelope_<element>`` subject, a device's component (which may carry the same name
-    as the plan's new one: a new ``PVSystem`` replaces the reference's ``PVSystem``). Nothing is
-    inferred beyond it: a register entry the reference holds no subject for names none.
-
-    The translator writes the result into the mapping report (``replaces_subjects``) and its
-    economics stage record, from where the staged command reads it.
-    """
-
-    @staticmethod
-    def derive(
-        measure_subjects: Mapping[str, ComponentType],
-        register: Optional[ExistingAssetRegister],
-        reference_subjects: Mapping[str, ComponentType],
-    ) -> Dict[str, List[str]]:
-        """Each measure subject -> the reference subjects it replaces, sorted.
-
-        Args:
-            measure_subjects: The subjects a measure created -> their asset class.
-            register: The existing-asset register of the calculation the subjects belong to.
-            reference_subjects: The do-nothing reference's subjects -> their asset class.
-
-        Returns:
-            One entry per measure subject, an empty list for one that replaces nothing.
-        """
-        assets = list(register.assets) if register is not None else []
-        replaced: Dict[str, List[str]] = {}
-        for subject, asset_class in sorted(measure_subjects.items()):
-            names = {
-                name
-                for asset in assets
-                if asset_class in asset.replaced_by_asset_classes
-                for name, reference_class in reference_subjects.items()
-                if reference_class is asset.asset_class
-            }
-            replaced[subject] = sorted(names)
-        return replaced
-
-
 class MainSubjects:
     """Which cost subject a reader's quote for a measure prices: its main subject (#53).
 
@@ -405,7 +361,7 @@ class EconomicsStageRecords:
     * ``measures``: the measures whose line the translation acted on (``used`` or
       ``approximated``), in catalogue order, an id the catalogue does not know after them;
     * ``subjects``, ``unpriced_subjects``, ``costless_subjects``, ``subject_notes``,
-      ``replaces_subjects`` and ``energy_effect_not_simulated``: copied from the report;
+      ``replaces_subjects``, ``energy_effect_not_simulated`` and ``devices``: copied from the report;
     * ``catalogue``: :meth:`CatalogueTable.ids`, :attr:`MeasureSubjects.COSTLESS` and
       :meth:`MainSubjects.rules`.
 
@@ -437,15 +393,14 @@ class EconomicsStageRecords:
             unpriced_subjects=tuple(document[MappingReport.UNPRICED_SUBJECTS_FIELD]),
             costless_subjects=tuple(document[MappingReport.COSTLESS_SUBJECTS_FIELD]),
             subject_notes=dict(document[MappingReport.SUBJECT_NOTES_FIELD]),
-            replaces_subjects={
-                subject: list(names) for subject, names in document[MappingReport.REPLACES_SUBJECTS_FIELD].items()
-            },
+            replaces_subjects={subject: list(names) for subject, names in document[MappingReport.REPLACES_SUBJECTS_FIELD].items()},
             energy_effect_not_simulated=tuple(document[MappingReport.ENERGY_EFFECT_NOT_SIMULATED_FIELD]),
             catalogue=StageCatalogue(
                 measure_ids=tuple(CatalogueTable.ids()),
                 costless_measure_ids=tuple(MeasureSubjects.COSTLESS),
                 main_subjects=MainSubjects.rules(),
             ),
+            devices=StageDevices.map_from_json(document[MappingReport.DEVICES_FIELD], MappingReport.DEVICES_FIELD),
         )
 
     @classmethod
@@ -504,12 +459,12 @@ class DwellingTypes:
 
 @dataclass
 class EconomicContextResult:
-    """What the builder produced: the context, and the two things the mapping report publishes.
+    """What the builder produced: the context, and what the mapping report publishes about the cost subjects.
 
-    The context goes to the engine and the two maps go into ``mapping_report.json``, from where
-    the staged evaluator reads them to stamp ``measure_id`` on every subject of the result
-    document and to flag the subjects nothing could price. They are produced together because
-    they are decided together: the same loop that adds an envelope cost subject knows which
+    The context goes to the engine. What :meth:`record_on` writes goes into ``mapping_report.json``, from where
+    the staged evaluator reads it to stamp ``measure_id`` on every subject of the result
+    document, to flag the subjects nothing could price and to tell a kept device from an exchanged one. They are
+    produced together because they are decided together: the same loop that adds an envelope cost subject knows which
     measure created it and whether the request carried a price for it.
 
     Attributes:
@@ -527,6 +482,9 @@ class EconomicContextResult:
             ``note``: why an unpriced subject has no price, why a costless one costs nothing.
         replaces_subjects: Measure subject -> the subjects of the do-nothing reference it
             replaces (:class:`ReplacedSubjects`), which its row of the result document states.
+        devices: Component -> which device it is, for the heat generator, the battery and every solar array of the
+            house after the package (:class:`StageDeviceRecords`); empty only for a builder driven without the
+            energy system.
         defaults: One ``(request path, value, sentence)`` per request leaf the builder had to
             default, so the mapping report can state it with the value it used. Nothing the
             builder does is silent.
@@ -551,6 +509,7 @@ class EconomicContextResult:
     costless_subjects: List[str] = field(default_factory=list)
     subject_notes: Dict[str, str] = field(default_factory=dict)
     replaces_subjects: Dict[str, List[str]] = field(default_factory=dict)
+    devices: Dict[str, StageDevice] = field(default_factory=dict)
     defaults: List[Tuple[str, Any, str]] = field(default_factory=list)
     approximations: List[Tuple[str, Any, str]] = field(default_factory=list)
     unread: List[Tuple[str, Any, str]] = field(default_factory=list)
@@ -562,6 +521,15 @@ class EconomicContextResult:
         self.subjects[measure_id] = measure_id
         self.costless_subjects.append(measure_id)
         self.subject_notes[measure_id] = note
+
+    def record_on(self, report: MappingReport) -> None:
+        """Write every economics map of this result onto `report`."""
+        report.set_subjects(self.subjects)
+        report.set_unpriced_subjects(self.unpriced_subjects)
+        report.set_costless_subjects(self.costless_subjects)
+        report.set_subject_notes(self.subject_notes)
+        report.set_replaces_subjects(self.replaces_subjects)
+        report.set_devices(StageDevices.map_to_json(self.devices))
 
 
 class EconomicContextBuilder:
@@ -886,6 +854,11 @@ class EconomicContextBuilder:
         self._record_device_subjects(result)
         MeasureSubjects.record(self._applied, result)
         result.replaces_subjects.update(self._replaces_subjects(result, facts, register))
+        if self._plan_twin is not None and self._generator_component is not None:
+            result.devices = StageDeviceRecords.of_stage(
+                self._request.document, self._applied.occurrences, self._house, self._plan_twin, generator_component=self._generator_component,
+                purchased_sizes=purchased_sizes, installation=self._arrays.installation,
+            )
         return result
 
     # ------------------------------------------------------------------ the stated leaves
@@ -1622,12 +1595,8 @@ class EconomicContextBuilder:
         """
         classes: Dict[str, ComponentType] = self._plan_twin.asset_classes() if self._plan_twin is not None else {}
         classes.update({facts.subject: facts.facts.asset_class for facts in envelope})
-        measure_subjects = {
-            subject: asset_class for subject, asset_class in classes.items() if result.subjects.get(subject)
-        }
-        reference: Dict[str, ComponentType] = (
-            self._baseline_twin.asset_classes() if self._baseline_twin is not None else {}
-        )
+        measure_subjects = {subject: asset_class for subject, asset_class in classes.items() if result.subjects.get(subject)}
+        reference: Dict[str, ComponentType] = self._baseline_twin.asset_classes() if self._baseline_twin is not None else {}
         for element in ThermalElement:
             if self._element_area(element) is not None:
                 reference[EnvelopeAssets.subject_of(element)] = EnvelopeAssets.of_element(element)

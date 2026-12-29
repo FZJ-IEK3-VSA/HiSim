@@ -64,6 +64,11 @@ class SolarArrayCosts:
         measure = next(raw for raw in document[InventoryPaths.PACKAGE]["measures"] if raw.get("id") == PvInstallation.MEASURE_ID)
         return cls(PvInstallation.of(occurrence, measure["options"]), is_planned, measure.get(cost_key), f"{path}.{cost_key}")
 
+    @property
+    def installation(self) -> PvInstallation:
+        """Return the arrays before and after the plan, whose costs these are."""
+        return self._installation
+
     def register_entries(
         self,
         size_of_undescribed: Callable[[str], Optional[float]],

@@ -278,11 +278,12 @@ contract reads a changed or missing figure as new modules. A plan that keeps an 
 building states them.
 Example: the building has 3 kWp in bad condition; a plan with 3 kWp in good condition, or with no condition, buys 3 kWp.
 
-Every stage of a plan is compared with the building, not with the stage before it. So two plans are priced too low:
-modules bought in one stage and exchanged for others on the same face in a later one cost only what their power adds,
-and an array of the building that one stage takes down and a later one states again costs nothing. The same holds for
-every device a later stage exchanges for one of the same kind, such as an air-source heat pump for a ground-source one
-(bead hisim-pv-stage-against-stage-7c1e).
+The translation compares every stage with the building. `python -m hisim.economics staged` also compares it with the stage
+before, by the same rules. Modules bought in one stage and exchanged for others on the same face in a later one are paid
+both times, and an array of the building that one stage takes down and a later one states again is bought new. The same
+holds for the heat generator and the battery: a ground-source heat pump after an air-source one, or a battery of 5 kWh whose
+power changes, is paid in full. A battery that gains capacity and keeps at least its power pays for the added capacity.
+A heat generator of the same type in another size is no exchange: more power pays for what is added, less costs nothing.
 
 The measure's `cost` block, in euro per kWp, prices every array that is bought; without one the cost database does. A
 reader's quote is for the whole measure, whatever number of arrays it buys. An extension by less than 200 W, about half
@@ -691,12 +692,17 @@ copies. The staged command reads one key of the report, `economics_stage`: a pla
 
 ```json
 "economics_stage": {
-  "schema_version": 2,
+  "schema_version": 3,
   "measures": ["heating_system"],
   "subjects": {"HeatPump": "heating_system", "GenericBoiler": null},
   "unpriced_subjects": [], "costless_subjects": [], "subject_notes": {},
   "replaces_subjects": {"HeatPump": ["GenericBoiler"]},
   "energy_effect_not_simulated": [],
+  "devices": {
+    "heating-HeatPump": {"kind": "heat_generator", "type_of_system": "air_source_heat_pump"},
+    "battery-battery-Battery": {"kind": "battery", "capacity_in_kwh": 5.0, "power_in_watt": 2500.0},
+    "pv-azimuth_180_tilt_30-PVSystem": {"kind": "pv_array", "face": {"azimuth_in_degree": 180, "tilt_in_degree": 30, "power_in_watt": 3000}}
+  },
   "catalogue": {
     "measure_ids": ["external_insulation", "...", "heating_system", "..."],
     "costless_measure_ids": ["temperature_setpoints"],
@@ -708,13 +714,13 @@ copies. The staged command reads one key of the report, `economics_stage`: a pla
 
 `measures` are the measures the translation acted on (`used` or `approximated`), in catalogue
 order; the five subject keys repeat the report's own; `energy_effect_not_simulated` repeats the
-report's list of the measures whose energy effect HiSim does not simulate (version 2 of the record;
-each is one of `measures`); `catalogue` holds the tables a quote is
+report's list of the measures whose energy effect HiSim does not simulate (each is one of `measures`);
+`devices` says which device the heat generator, the battery and every solar array is (the type the request names, the rated
+capacity and power, the face record as sent), by which a later stage's device is told from the one before; `catalogue` holds the tables a quote is
 checked against (every measure id, the measures that cost nothing, and per measure the rule naming
 the subject a quote prices; `"may_buy_several": true` in the rule of `photovoltaic_system` says that one stage
-may buy several arrays, of which the first by name carries the quote). A report written by an image from before the record existed has no
-`economics_stage`, and one with a version-1 record lacks the list; both are refused, translate that
-stage again.
+may buy several arrays, of which the first by name carries the quote). A report without `economics_stage`, or with a record of an
+older version, is refused; translate that stage again.
 
 Its `--parameters` file is the document's own `parameters` block, so a reader can feed a
 document's assumptions back in unchanged:

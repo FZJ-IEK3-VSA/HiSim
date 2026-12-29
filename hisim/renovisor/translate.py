@@ -279,11 +279,7 @@ class Translator:
         # Every measure the package acts on stands for a cost subject, or the result document would
         # have no row for it, and for one place its price is read from.
         built.purchase_places.assert_every_measure_is_priced_once(MeasureSubjects.acted_on(applied), built.subjects)
-        report.set_subjects(built.subjects)
-        report.set_unpriced_subjects(built.unpriced_subjects)
-        report.set_costless_subjects(built.costless_subjects)
-        report.set_subject_notes(built.subject_notes)
-        report.set_replaces_subjects(built.replaces_subjects)
+        built.record_on(report)
         for path, value, note in built.defaults:
             if not report.has(path):
                 report.defaulted(path, value, note)

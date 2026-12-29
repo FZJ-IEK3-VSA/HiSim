@@ -24,8 +24,14 @@ Its shape is §8 of the calculation-request specification (schema version 2)::
       "costless_subjects": ["<cost subject>"],
       "subject_notes": {"<cost subject>": "<sentence>"},
       "replaces_subjects": {"<cost subject>": ["<reference cost subject>"]},
-      "energy_effect_not_simulated": ["<measure id>"]
+      "energy_effect_not_simulated": ["<measure id>"],
+      "devices": {"<cost subject>": {"kind": "heat_generator", "type_of_system"}
+                                    | {"kind": "battery", "capacity_in_kwh", "power_in_watt"}
+                                    | {"kind": "pv_array", "face": {"<field of the face record>": "<value as sent>"}}}
     }
+
+``mapping_report.json`` carries one more key, ``economics_stage``, which
+:meth:`~hisim.renovisor.economics.EconomicsStageRecords.completed` adds when the report is written.
 
 :meth:`MappingReport.assert_complete` is the invariant as a check rather than as a promise: it
 walks the request and raises when a leaf has no line. That is what makes "nothing is
@@ -130,6 +136,10 @@ class MappingReport:
     #: effect on energy use is left out, which ``result.json`` and ``economics_result.json`` flag.
     ENERGY_EFFECT_NOT_SIMULATED_FIELD: ClassVar[str] = "energy_effect_not_simulated"
 
+    #: The key recording per-subject device identities (heat generator type, battery capacity and power,
+    #: solar array face record), copied into the economics stage record for stage-to-stage comparison.
+    DEVICES_FIELD: ClassVar[str] = "devices"
+
     #: The key of the measure half, one entry per measure of the package in package order.
     MEASURES_FIELD: ClassVar[str] = "measures"
 
@@ -155,6 +165,7 @@ class MappingReport:
         self._subject_notes: Dict[str, str] = {}
         self._replaces_subjects: Dict[str, List[str]] = {}
         self._energy_effect_not_simulated: List[str] = []
+        self._devices: Dict[str, Dict[str, Any]] = {}
         self._writes: Tuple[WriteProvenance, ...] = ()
         self.base_file: Optional[str] = None
         self.energy_system_file: Optional[str] = None
@@ -342,6 +353,14 @@ class MappingReport:
         """Return the replaced reference subjects of every measure subject, sorted by subject."""
         return {subject: list(self._replaces_subjects[subject]) for subject in sorted(self._replaces_subjects)}
 
+    def set_devices(self, devices: Mapping[str, Mapping[str, Any]]) -> None:
+        """Store which device each heat generator, battery and solar array of the calculation is, by subject, as plain JSON."""
+        self._devices = {subject: dict(device) for subject, device in devices.items()}
+
+    def devices(self) -> Dict[str, Dict[str, Any]]:
+        """Return which device each of these subjects is, sorted by subject."""
+        return {subject: dict(self._devices[subject]) for subject in sorted(self._devices)}
+
     def set_writes(self, writes: Sequence[WriteProvenance]) -> None:
         """Store the write provenance entries recorded by the role writer, sorted by target field."""
         self._writes = tuple(sorted(writes, key=lambda entry: entry.field))
@@ -374,6 +393,7 @@ class MappingReport:
             self.SUBJECT_NOTES_FIELD: self.subject_notes(),
             self.REPLACES_SUBJECTS_FIELD: self.replaces_subjects(),
             self.ENERGY_EFFECT_NOT_SIMULATED_FIELD: list(self._energy_effect_not_simulated),
+            self.DEVICES_FIELD: self.devices(),
         }
 
     @classmethod

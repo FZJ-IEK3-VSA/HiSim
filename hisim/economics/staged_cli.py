@@ -223,19 +223,20 @@ class StagedCli:
         return directory, from_year, label, job_id
 
     @classmethod
-    def read_stage(cls, argument: str, index: int) -> Tuple[Stage, str]:
-        """Read one stage's stored inputs from its job directory.
+    def read_stage(cls, argument: str, index: int) -> Tuple[Stage, str, EconomicsStageRecord]:
+        """Read one stage's stored inputs and its economics stage record from its job directory.
 
         Args:
             argument: The `--stage` argument.
             index: Its position, for the error messages.
 
         Returns:
-            The stage, and the job directory it was read from (the mapping report and provenance file live there).
+            The stage, the job directory it was read from (the mapping report and provenance file live there), and the
+                record of its mapping report, whose measures the stage carries.
 
         Raises:
             StagedEvaluationError: If neither the directory nor its `results` subdirectory has an
-                `economic_inputs.json` (a job that has not finished).
+                `economic_inputs.json` (a job that has not finished), or its record cannot be read (`read_record`).
         """
         directory, from_year, label, job_id = cls.parse_stage(argument, index)
         source = cls.inputs_directory(directory)
@@ -252,58 +253,37 @@ class StagedCli:
                 f"--stage #{index} {argument!r}: {cls.INPUTS_FILE_NAME} in {source!r} does not "
                 f"read back ({error})."
             ) from error
-        return Stage(
-            inputs=inputs,
-            from_year=from_year,
-            label=label,
-            measures=cls.read_stage_measures(directory, index, argument),
-            job_id=job_id,
-        ), directory
-
-    @classmethod
-    def read_stage_measures(cls, directory: str, index: int, argument: str) -> Tuple[str, ...]:
-        """Return the catalogue measure ids one stage carries out, from its economics stage record.
-
-        The record lists them in catalogue order, the ones the translation acted on only. A stage without a mapping
-        report yields nothing here; `read_mapping` refuses it.
-
-        Args:
-            directory: The `--stage` argument's first field.
-            index: The stage's position, for the error message.
-            argument: The argument as typed, for the error message.
-
-        Returns:
-            The measure ids, in catalogue order.
-
-        Raises:
-            StagedEvaluationError: If the report exists but does not read back, or carries no readable record.
-        """
         record = cls.read_record(directory, index, argument)
-        return record.measures if record is not None else ()
+        return Stage(inputs=inputs, from_year=from_year, label=label, measures=record.measures, job_id=job_id), directory, record
 
     @classmethod
-    def read_record(cls, directory: str, index: int, argument: str) -> Optional[EconomicsStageRecord]:
+    def read_record(cls, directory: str, index: int, argument: str) -> EconomicsStageRecord:
         """Return one stage's economics stage record, read out of its mapping report.
 
+        A directory without a report is refused: an unpriced subject reaches the engine with an investment of zero, and only
+        the record's flag tells that apart from a real price of nothing.
+
         Args:
             directory: The `--stage` argument's first field.
             index: The stage's position, for the error message.
             argument: The argument as typed, for the error message.
 
         Returns:
-            The record, or None when neither the directory nor its parent has a mapping report.
+            The record. Its `measures` are the ones the translation acted on, in catalogue order.
 
         Raises:
-            StagedEvaluationError: If the report is not valid JSON, or its record is missing, of another schema
-                version or malformed (exit 2 with `problems.json`).
+            StagedEvaluationError: If neither the directory nor its parent has a mapping report, the report is not valid
+                JSON, or its record is missing, of another schema version or malformed (exit 2 with `problems.json`).
         """
         path = cls.mapping_report_path(directory)
         if path is None:
-            return None
+            raise StagedEvaluationError(cls.MISSING_MAPPING_MESSAGE.format(
+                index=index, argument=argument, directory=directory, inputs=cls.INPUTS_FILE_NAME, report=cls.MAPPING_REPORT_FILE_NAME,
+            ))
         try:
             with open(path, encoding="utf-8") as handle:
                 report = json.load(handle)
-        except (OSError, json.JSONDecodeError) as error:
+        except (OSError, ValueError) as error:  # a ValueError is no JSON, no UTF-8, or a number of more digits than Python reads
             raise StagedEvaluationError(
                 f"--stage #{index} {argument!r}: {cls.MAPPING_REPORT_FILE_NAME} in {directory!r} "
                 f"does not read back ({error})."
@@ -340,26 +320,21 @@ class StagedCli:
 
     @classmethod
     def read_mapping(
-        cls, directories: List[str], arguments: Optional[List[str]] = None, names_by_stage: Optional[Sequence[Mapping[str, str]]] = None,
-        number_in_period: Optional[int] = None,
+        cls, directories: Sequence[str], stage_records: Sequence[EconomicsStageRecord], number_in_period: Optional[int] = None,
     ) -> "StageMapping":
         """Return the merged subject-to-measure map, subject flags and measure tables over every stage directory.
 
-        Each stage directory must have the translator's `mapping_report.json`, in itself or its parent, with its
-        `economics_stage` record: `subjects` says which catalogue measure created which cost subject,
+        In each stage's `economics_stage` record, `subjects` says which catalogue measure created which cost subject,
         `unpriced_subjects` which have no price, `costless_subjects` which stand for a measure that costs nothing,
         `subject_notes` why, `replaces_subjects` which reference subjects each measure subject replaces, and
         `energy_effect_not_simulated` which measures' effect on energy use HiSim does not simulate. Later stages win;
-        the subject lists are merged, the last list is kept per stage. A directory without a report is refused: an
-        unpriced subject reaches the engine with an investment of zero, and only the flag tells that apart from a real
-        price of nothing. The report of a stage after the observation period must be there and fit too, but only its
-        `records` entry is kept: a pump without a price that is never bought leaves the price of an earlier one alone.
+        the subject lists are merged, the last list is kept per stage. The record of a stage after the observation period
+        must fit too, but only its `records` entry is kept: a pump without a price that is never bought leaves the price of an earlier one alone.
 
         Args:
-            directories: The stage directories, in stage order.
-            arguments: The `--stage` arguments they came from, for the refusal message; the directories when not given.
-            names_by_stage: Per stage, the names its records' subjects have in the plan where they differ
-                (`ExchangedSubjects.names_by_stage`); none differ when not given.
+            directories: The stage directories, in stage order, for the refusal message.
+            stage_records: The stages' records in the same order, with the subjects under their names in the plan
+                (`ExchangedSubjects.in_record`).
             number_in_period: How many of the stages start within the observation period
                 (`StageYears.number_in_period`); all of them when not given.
 
@@ -367,10 +342,9 @@ class StagedCli:
             The `StageMapping`.
 
         Raises:
-            StagedEvaluationError: Naming the first directory without a report or without a readable record, or the
-                first stage whose measure tables differ from the first stage's (exit 2 with `problems.json`).
+            StagedEvaluationError: Naming the first stage whose measure tables differ from the first stage's (exit 2 with
+                `problems.json`).
         """
-        spelled = arguments if arguments is not None else directories
         measures: Dict[str, Optional[str]] = {}
         unpriced: List[str] = []
         costless: List[str] = []
@@ -379,20 +353,7 @@ class StagedCli:
         not_simulated: List[Tuple[str, ...]] = []
         records: List[EconomicsStageRecord] = []
         catalogue: Optional[StageCatalogue] = None
-        for index, directory in enumerate(directories):
-            record = cls.read_record(directory, index, spelled[index])
-            if record is None:
-                raise StagedEvaluationError(
-                    cls.MISSING_MAPPING_MESSAGE.format(
-                        index=index,
-                        argument=spelled[index],
-                        directory=directory,
-                        inputs=cls.INPUTS_FILE_NAME,
-                        report=cls.MAPPING_REPORT_FILE_NAME,
-                    )
-                )
-            if names_by_stage is not None:
-                record = ExchangedSubjects.in_record(record, names_by_stage[index])
+        for index, (directory, record) in enumerate(zip(directories, stage_records, strict=True)):
             if catalogue is None:
                 catalogue = record.catalogue
             elif record.catalogue != catalogue:
@@ -879,14 +840,14 @@ class StagedCli:
         progress = ProgressWriter()
         progress.enter(Phase.READING)
         try:
-            stages_and_directories = [
-                cls.read_stage(argument, index) for index, argument in enumerate(args.stage)
-            ]
-            directories = [directory for _stage, directory in stages_and_directories]
-            stages = [stage for stage, _directory in stages_and_directories]
-            # From here on a device of another kind in the place of the old one has a subject of its own.
-            names_by_stage = ExchangedSubjects.names_by_stage(stages)
+            read = [cls.read_stage(argument, index) for index, argument in enumerate(args.stage)]
+            stages = [stage for stage, _directory, _record in read]
+            directories = [directory for _stage, directory, _record in read]
+            records = [record for _stage, _directory, record in read]
+            # From here on a device of another kind, another unit or a re-added one has a subject of its own.
+            names_by_stage = ExchangedSubjects.names_by_stage(stages, records)
             stages = ExchangedSubjects.in_stages(stages, names_by_stage)
+            records = [ExchangedSubjects.in_record(record, names) for record, names in zip(records, names_by_stage, strict=True)]
             parsed, perspective_id = cls.parameters(args, directories)
             # The financing and subsidy dimensions the parameter block may state are properties of the
             # perspective, so they are applied to the bundle's row before anything is priced.
@@ -915,7 +876,7 @@ class StagedCli:
         progress.enter(Phase.EVALUATING)
         try:
             counted = StageYears.number_in_period([stage.from_year for stage in stages], parameters.observation_period_in_years)
-            mapping = cls.read_mapping(directories, args.stage, names_by_stage, counted)
+            mapping = cls.read_mapping(directories, records, counted)
             overrides = cls.investment_overrides(parsed, stages, mapping)
             # A part is not renewed at the price of a successor that is never bought.
             renewals = RenewalPrices.of_plan(stages[:counted], mapping.replaces, mapping.notes, overrides, parameters, database)

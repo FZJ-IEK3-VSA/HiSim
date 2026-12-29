@@ -95,6 +95,17 @@ class IdealizedHeaterControllerConfig(ConfigBase):
         Raises:
             ValueError: If the power is stated and is not a finite number above 0 W.
         """
+        self.require_valid_power()
+
+    def require_valid_power(self) -> None:
+        """Refuse a stated maximum thermal power that is not a finite number above 0 W.
+
+        Called when the config is built, when the controller is constructed, and before the first step, so a
+        post-construction mutation is caught as well.
+
+        Raises:
+            ValueError: If the power is stated and is not a finite number above 0 W.
+        """
         require_positive_power_or_unsized(
             self.maximum_thermal_power_in_watt, "IdealizedHeaterControllerConfig.maximum_thermal_power_in_watt"
         )
@@ -157,14 +168,15 @@ class IdealizedElectricHeaterController(
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
         self.pi_valve = PiThermostatValve()
-        #: The thermal power at full opening, in W: the configuration's, which has to be sized by now.
-        self.maximum_thermal_power_in_watt: float = concrete(config.maximum_thermal_power_in_watt)
         super().__init__(
             name=self.get_component_name(),
             my_simulation_parameters=my_simulation_parameters,
             my_config=config,
             my_display_config=my_display_config or DisplayConfig(),
         )
+        self.config.require_valid_power()
+        #: The thermal power at full opening, in W: the configuration's, which has to be sized by now.
+        self.maximum_thermal_power_in_watt: float = float(concrete(config.maximum_thermal_power_in_watt))
         self.room_temperature_channel: cp.ComponentInput = self.add_input(
             self.component_name, self.TemperatureIndoorAir, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
         )
@@ -235,8 +247,9 @@ class IdealizedElectricHeaterController(
         return PiValveDecision.shut()
 
     def i_prepare_simulation(self) -> None:
-        """Prepare the simulation."""
-        pass
+        """Validate the configured power before stepping the simulation."""
+        self.config.require_valid_power()
+        self.maximum_thermal_power_in_watt = float(concrete(self.config.maximum_thermal_power_in_watt))
 
     def decide(
         self,
@@ -272,9 +285,10 @@ class IdealizedElectricHeaterController(
 
 
 class IdealizedElectricHeater(cp.PhysicsComponent):
-    """The idealized electric heater: a device without limits or losses that delivers the thermal power it is told.
+    """The idealized electric heater: a device without losses or limits of its own that delivers the thermal power it is told.
 
-    Its controller (:class:`IdealizedElectricHeaterController`) sets the power. The heater publishes the power it
+    Its controller (:class:`IdealizedElectricHeaterController`) sets the power, capped at its configured
+    ``maximum_thermal_power_in_watt``. The heater publishes the power it
     delivers, ``ThermalPowerDelivered`` (negative for cooling), the heating part of it, ``HeatingPowerDelivered``, and
     the cooling part, ``HeatDrawnForCoolingInWatt`` (>= 0).
 

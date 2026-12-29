@@ -941,6 +941,16 @@ class Component:
             new_connections.append(connection_copy)
         return new_connections
 
+    def default_source_classes_for(self, input_name: str) -> Tuple[str, ...]:
+        """Return the sorted class names of components whose default connections feed ``input_name``."""
+        return tuple(
+            sorted(
+                source_class
+                for source_class, connections in self.default_connections.items()
+                if any(connection.target_input_name == input_name for connection in connections)
+            )
+        )
+
     def get_input_definitions(self) -> List[ComponentInput]:
         """Gets the input definitions."""
         return self.inputs

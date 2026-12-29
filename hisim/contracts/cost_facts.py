@@ -89,6 +89,28 @@ class CostRelevance(str, enum.Enum):
     FREE_OF_COST = "FREE_OF_COST"  # controllers, weather, idealized devices, meters of heat inside the house; no exchange
     METER = "METER"  # must declare metered_exchanges(), from which the cost engine bills
 
+    @classmethod
+    def declared_by(cls, component_class: type) -> "CostRelevance":
+        """Return the cost role a class declares, as the member also where the class wrote its text.
+
+        For example, a class with ``cost_relevance = "METER"`` gives ``METER``, and one without the attribute gives
+        ``UNDECLARED``.
+
+        Args:
+            component_class: A component's class.
+
+        Raises:
+            CostDataError: If what the class declares is no cost role, such as ``"meter"``.
+        """
+        declared = getattr(component_class, "cost_relevance", cls.UNDECLARED)
+        try:
+            return cls(declared)
+        except ValueError as err:
+            raise CostDataError(
+                f"{component_class.__name__} (module {component_class.__module__}) declares cost_relevance {declared!r}, which is none of "
+                f"{', '.join(member.value for member in cls)}."
+            ) from err
+
 
 def describe_undeclared_class_name(class_name: str, module_name: str) -> str:
     """Return one sentence naming an undeclared component class, its module, and what its author must write.
@@ -175,7 +197,7 @@ class ComponentCostFacts:
     of the request as a request value. A field without a statement is the setup's own (CONFIG_OVERRIDE).
 
     Envelope measures (insulation, windows, doors, ventilation) use the same type, sized in m², wrapped in
-    `hisim.economics.evaluator.SubjectCostFacts` and injected into `EvaluationInputs` directly.
+    `hisim.economics.facts.SubjectCostFacts` and injected into `EvaluationInputs` directly.
     """
 
     #: Size units the cost database can price against.
@@ -327,8 +349,8 @@ class ComponentCostFacts:
             )
         if self.purchase_cost_override_in_euro is not None and self.purchase_cost_override_in_euro.minimum < 0:
             raise ValueError("purchase_cost_override_in_euro must be non-negative in every slot.")
-        if self.lifetime_override_in_years is not None and self.lifetime_override_in_years <= 0:
-            raise ValueError("lifetime_override_in_years must be > 0.")
+        if self.lifetime_override_in_years is not None and not 0.0 < self.lifetime_override_in_years < math.inf:
+            raise ValueError(f"lifetime_override_in_years must be finite and > 0, got {self.lifetime_override_in_years!r}.")
         if self.lifetime_of_asset_class is not None and not isinstance(self.lifetime_of_asset_class, ComponentType):
             raise ValueError(f"lifetime_of_asset_class must be a ComponentType, got {self.lifetime_of_asset_class!r}.")
         if not 0.0 < self.share_of_energy_sold <= 1.0:

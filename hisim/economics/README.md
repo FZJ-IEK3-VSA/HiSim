@@ -40,7 +40,7 @@ expensive) in one pass, so every published number carries a defensible band. The
 
 ```
 Components ──get_cost_facts()──▶ ComponentCostFacts   (asset class, size, overrides — NO prices)
-Meters ──metered_exchanges()────▶ BillingDeterminants (kWh bought/sold, peaks, ToU bands)
+Meters ──metered_exchanges()────▶ BillingDeterminants (kWh bought/sold, electricity peaks)
                                         │
    cost_database/*.json ───────────────▶│◀─────────── subsidy_catalog/*.json
    EconomicParameters ─────────────────▶│◀─────────── ExistingAssetRegister (brownfield)
@@ -159,11 +159,13 @@ data covers — the one clamp `effective_price_basis_year` applies to the CLI an
 the price basis year: every asset the house keeps is aged at it, which dates its replacements, and a
 subject a stage buys counts as installed in year 0 + the stage's `from_year`, which is its published
 `installation_year` (hisim-dutz, hisim-nl6j). An asset a stage replaces has the age it has in the year
-it is replaced, counted from the last renewal the plan paid for
-(`staged_standing_units.StandingUnits`), and is written down over the service life it was renewed on: a
-boiler of 2010 that lives 18 years, in a plan from 2026, is renewed in year 2 and 3 years old in year 5.
-The replacement it would have needed anyway, which a rent increase deducts, is priced in the year it
-would have been due. A stage is paid for in its
+it is replaced, counted from the last renewal the plan paid for or, if there was none, from its
+installation year (`staged_standing_units.StandingUnits`): a boiler of 2010 that lives 18 years, in a plan
+from 2026, is renewed in year 2 and 3 years old in year 5; one of 2014 is 16 years old in year 4. It is
+written down over the life it was renewed on, which is its class's unless its cost facts or the register
+state another (`context_resolution._replaced_asset_price_and_life` has the order). The replacement it
+would have needed anyway, which a rent increase deducts, is priced in the year it would have been due
+(`context_resolution.resolve_replaced_asset`). A stage is paid for in its
 `from_year` and is the active stage from the year after, for every `from_year` (`staged_years.StageYears`): energy,
 maintenance, fees, CO2, heat, per-kWh payments and rent increases follow it from then on, as those of a purchase of
 year 0 start in year 1. Year 0 shows the last stage of year 0. What is renewed follows the parts installed: a part a
@@ -229,8 +231,8 @@ ships, still states both. The two files of one stage must agree, and so must all
 (`stage.country.mismatch`, `stage.price_basis_year.mismatch`). A value in the parameters file is
 only checked against theirs, and a plan whose stages state neither anywhere and whose file states
 neither is refused — never priced as German, and never at a basis year the stages were not
-priced at. Naming `price_basis_year` in the file is how a plan over extracts written before
-the key existed is priced.
+priced at. A stage whose files state no `schema_version` was written by an older HiSim; it is
+refused, and its simulation has to be run again.
 
 `investment_overrides` states the reader's quoted prices (renovisorissues #53, schema version 6):
 `[{"stage": 1, "measure_id": "heating_system", "amount_in_euro": 11800, "source": "installer quote"}]`,
@@ -421,7 +423,7 @@ simulation).
 | Module | Contents |
 |---|---|
 | `hisim/contracts/uncertainty.py` | `UncertainValue` (min/best_estimate/max triplet) and the slot arithmetic (§3.9). Revenue bands are mirrored via `as_revenue()` so slot ordering always holds. |
-| `hisim/contracts/carriers.py`, `carriers.py` | `EnergyCarrier` enum — the pricing vocabulary at the system boundary (distinct from `LoadTypes`) — and `PricedCarriers`, what each carrier of the energy balance can be bought as. |
+| `hisim/contracts/carriers.py`, `carriers.py` | `EnergyCarrier` enum — the pricing vocabulary at the system boundary (distinct from `LoadTypes`) — and `PricedCarriers`, what each carrier a meter counts can be bought as. |
 | `parameters.py` | `EconomicParameters`: horizon, interest, escalation rates, CO2 scenario, country, data paths (§3.2). |
 | `hisim/contracts/cost_facts.py` | What components declare: `ComponentCostFacts`, `CostRelevance` (§3.3). In the contracts, so `hisim/component.py` can import it. |
 | `facts.py` | What the engine adds to it: `BillingDeterminants`, `QuotedPurchase`, `ExistingAsset(Register)` (§9.2). |
@@ -450,7 +452,7 @@ simulation).
 | `staged_years.py` | `StageYears`: which stage of a plan is installed (from its start year) and which is active (from the year after) in each year of the horizon. |
 | `staged_exchanges.py` | `ExchangedSubjects`: a subject of its own for a device that takes the place of another one in a later stage (a pellet boiler for the gas boiler, a ground-source heat pump for an air-source one), or comes back after a stage without it. |
 | `staged_register.py` | `StagedRegister`: the register a later stage of a plan is evaluated with, every entry bound to the one part (subject) that is this asset or replaces it. |
-| `staged_standing_units.py` | `StandingUnits`: the last renewal and the service life of every part in the house just before a stage, and with them the age an old part has in the year it is replaced. |
+| `staged_standing_units.py` | `StandingUnits`: the last renewal of every part in the house just before a stage and the installation year of the house's own, and with them the age an old part has in the year it is replaced. |
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
 | `staged_inputs.py` | The inputs of every figure of `economics_result.json`: `value_inputs` maps a figure's JSON Pointer to the ids of the `cost_provenance.json` records it was computed from, `input_values` lists those records with their English labels, `input_sources` the sources they cite. Refuses a document with a band that has no list. Also says which stage made a loan instalment or a subsidy decision (`PlanAttribution`). |
 | `serialization.py` | `economic_inputs.json` round-trip — post-hoc re-pricing without re-simulation (§4.6). |
@@ -596,8 +598,9 @@ The rules and shares an amount is computed with are records too. A new subject r
 `vat_rate`, which a subsidy on a net eligible cost cites, and a stated `scaling_exponent`, which its
 purchase cites; a share of an eligible cost cites the records of that cost. An `ANYWAY_COST_CREDIT`
 entry cites the row's `energy_related_cost_share` and its `anyway_threshold_years_override` (or the run's
-threshold), and the replaced asset's installation year (or stated age) and size
-(`existing_assets.<CLASS>.installation_year`, `.size`, and `.count` of several units, stating the source text `existing-asset register`; a
+threshold), and the replaced asset's size and age as records `existing_assets.<CLASS>.<field>`: `size`, `count` of
+several units, `installation_year` for a part of the house, `stated_age_in_years` for a part an earlier stage
+bought, and both for a part of the house replaced after year 0. They state the source text `existing-asset register` (a
 year the request stated is `REQUEST`, an assumed one `CONFIG_OVERRIDE` naming the assumption, and a
 mid-life year also cites the life it halves). A subject without a row takes the engine's VAT rate (0)
 and energy-related share (1) as `ENGINE_DEFAULT` records. The service lives the staged plan writes down
@@ -648,8 +651,8 @@ capacity charge entry also cites the peak it bills (`simulation.<carrier>.billed
 The figures no entry carries name their records too (cost provenance spec §4.6), as id lists beside the figure in
 `lifecycle_costs.json`. Each carrier's operational CO2 mass cites its emission factor and its energy bought
 (`lifecycle_co2.operational_provenance_ids_by_carrier`); the sunk cost written off cites, per subject, the replaced
-asset's price, size, life and age records (`sunk_cost_provenance_ids_by_subject`; a part of the house that a later
-stage replaces cites its installation year and its age in the year it is replaced); the levelized cost of heat cites
+asset's price, size, life and age records (`sunk_cost_provenance_ids_by_subject`; a part of the house
+cites its installation year and, replaced after year 0, its age in that year too); the levelized cost of heat cites
 the heat it divides by (`delivered_heat_provenance_ids`: the declared `economic_context.annual_heat_demand_in_kwh`
 of its stated origin, else `simulation.useful_heat_delivered`, `SIMULATION_OUTPUT`, in kWh/a), which
 `explain levelized_cost_of_heat_in_euro_per_kwh` lists as the divisor beside the heat costs, each with the share of its amount that counts. Each scheme maximum
@@ -893,7 +896,10 @@ user-supplied CSV of one year's hourly prices (one €/kWh price per line, from 
 standard time) into `spot_series/` instead. Non-energy
 components (markup, grid fee, taxes/levies) are stored separately so the macroeconomic view
 can strip them. Without an explicit contract, a default flat contract is generated from the
-§3.3 price entries — behaviorally identical to the plain price lookup.
+§3.3 price entries — behaviorally identical to the plain price lookup. `id`, `carrier`, `jurisdiction`
+(`country`, `region`), `valid_from_year`, `supply`, `standing_charge_in_euro_per_year` and `source_ids` are
+required; without a `capacity_charge`, `feed_in` or `controllability_discount` block there is none. An unknown
+key is refused, except a `comment`, which any object of the file may carry.
 
 ### 3.9 `subsidy_catalog/<COUNTRY>.json` + `questions_<COUNTRY>.json`
 
@@ -997,7 +1003,8 @@ onward is an expert estimate, not statute.
 
 ### 4.3 Engine defaults you might want to change
 
-All on `EconomicParameters` (settable per run, per RenoVisor request, or per scenario axis):
+All on `EconomicParameters` (settable per run, per RenoVisor request, or per scenario axis). Every rate
+is a fraction, 0.03 for 3 %; one of 1 or more is refused:
 `observation_period_in_years` (20), `interest_rate` (0.03), `general_price_escalation_rate`
 (0.02), `investment_price_escalation_rate` (0.02), `co2_price_scenario` ("central"),
 `co2_damage_cost_in_euro_per_ton` (250), `anyway_threshold_years` (2),
@@ -1032,18 +1039,21 @@ the repository must register `src_expert_engine_defaults`.
   fails until you do. Pick `PRICED` for anything that is real hardware even when no database row
   describes it yet: such a component then *fails* every lifecycle-cost run containing it until
   someone adds the row, which is the intended outcome. `FREE_OF_COST` is for controllers, weather,
-  load-profile providers and idealized or pass-through helpers only — declaring it for hardware
-  silently prices that hardware at zero, which is the one thing §9.2 exists to prevent.
+  load-profile providers, idealized or pass-through helpers and a meter that counts inside the
+  house — declaring it for any other hardware silently prices that hardware at zero, which is the
+  one thing §9.2 exists to prevent.
 - **New component adopts the engine** (Phase 6 pattern, §9.1): set
   `cost_relevance = CostRelevance.PRICED` on the class, implement `get_cost_facts()` (~6 lines:
   asset class, size from the config, unit, KPI tag, optional per-field overrides with an
   `override_source`), and mark the capacity config field with
   `field(metadata={"capacity": True})` so the contract test can verify scaling.
 - **New meter**: set `cost_relevance = CostRelevance.METER` and declare in `metered_exchanges()` one
-  `MeteredExchange` per carrier it counts at the system boundary: the carrier and the outputs with
-  its import and export, in any unit of power or energy. The energy balance and the bill read these
-  outputs. A meter without an exchange fails the lifecycle costs; one that counts heat inside the
-  house, as `HeatingMeter` does, declares `FREE_OF_COST` instead.
+  `MeteredExchange` per carrier it counts at the system boundary: the carrier, the output with its
+  import and, if the carrier can also be sold, the output with its export. Each output is in a unit
+  of power or energy, or for oil, pellets and wood chips in kg/s; no output serves two exchanges.
+  The energy balance and the bill read these outputs. Rule `CB-15` refuses a meter without an
+  exchange before a run with lifecycle costs; one that counts heat inside the house, as
+  `HeatingMeter` does, declares `FREE_OF_COST` instead.
 - **New asset class**: add the `ComponentType`, then device entries for *every* shipped country
   — the coverage-matrix check fails otherwise.
 - **New country**: `devices_XX.json` + `energy_prices_XX.json` (+ escalation defaults, CO2

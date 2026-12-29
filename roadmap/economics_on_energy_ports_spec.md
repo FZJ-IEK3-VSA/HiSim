@@ -197,12 +197,13 @@ resolved there, `negated` and the supplier's sign of a loop, so no reader repeat
   heat subjects consume has share 1.
 - **Useful-output heat share** of a device with two useful outputs (D3): per step `t`, `s_t = H_t / (H_t + O_t)`, with
   `H_t` the useful heat the device gives out in kWh (its `PRODUCTION` ports of a heat carrier and the heat it supplies
-  on its heat loops) and `O_t` its other useful output in kWh (the electricity it produces, or the cooling it moves). Its
+  on its heat loops) and `O_t` its other useful output in kWh (the electricity it produces, or the
+  cooling it does: the heat it takes up at its `CONSUMPTION COOLING` ports, as far as it came out of the rooms). Its
   fuel and electricity of step `t` count as heat by `s_t`. Its own cash flows (investment, replacement, maintenance),
   which are not per step, count by the stage's share `Σ H_t / Σ (H_t + O_t)`, the per-step shares weighted by output.
-  A step without useful output (standby) counts by the stage's share; a device with no useful output in the whole stage
-  counts as heat (share 1), as a heat subject that never ran. These two edge cases are design choices of this spec,
-  for PR 3's review to confirm.
+  A step without useful output (standby) counts by the stage's share. A device with no useful output in the whole stage
+  counts as heat (share 1), except one that can cool while another generator of the same heat is there, which counts
+  with 0 (`cost_spec.md` §3.7, point 2).
 - **Completeness**: for every priced carrier with a meter, the meter's published import minus export equals the
   declared net consumption within the balance's tolerance (`MeterBalance` of `postprocessing/energy_balance/meters.py`).
   If not, a consumer is undeclared and no share can be known: the cost run fails with an unresolved subject, as
@@ -214,7 +215,8 @@ resolved there, `negated` and the supplier's sign of a loop, so no reader repeat
 
 ### 4.1 The record (PR 1)
 
-`hisim/contracts/port_energies.py` holds plain frozen dataclasses that import only `hisim.loadtypes` and numpy:
+`hisim/contracts/port_energies.py` holds plain frozen dataclasses that import only `hisim.loadtypes`, the vocabulary of
+`hisim/contracts/energy_ports.py` and numpy:
 
 - `PortEnergy`: subject (the component name), port (the channel, or the loop's label for a loop end), role
   (`EnergyRole`), carrier (`EnergyBalanceCarrier`), environment (`EnvironmentNode` or none), peer and peer kind
@@ -229,7 +231,7 @@ resolved there, `negated` and the supplier's sign of a loop, so no reader repeat
 `EnergyBalanceReport.port_energies()` (`postprocessing/energy_balance/export.py`) builds it from the balance the setup
 rules after the run already judged. `Simulator.freeze_economics_input` puts it into the
 `EconomicsInput` that `hisim.economics.bridge.compute_lifecycle_costs` prices, which sets it on `EvaluationInputs.port_energies`;
-`economic_inputs.json` carries it as the key `port_energies` (totals; an older file loads with `None`). Carriers, roles,
+`economic_inputs.json` carries it as the key `port_energies` (totals; null for inputs built without a run). Carriers, roles,
 environments and peer kinds are spelled there by their member names (`ELECTRICITY`, `CONSUMPTION`), the spelling D4
 gives every published carrier.
 
@@ -426,15 +428,20 @@ PR 6a is dropped (D4); its 6b and 6c are PR 6 and PR 7 here.
 - `lifecycle_costs.json` changes one field's shape (a HiSim export, not in the partner schema).
 
 **PR 5. Bills come from the meters' declared exchanges; `MeterOutputContracts` goes** (hisim-economics-ports-25a0.4). No
-figure changes.
+bill changes: the energy is summed as the energy balance sums it, so it may differ from before in the last digit. Energy
+a gas meter passes out now appears as sold, where before it was left out; without feed-in terms it earns nothing.
 - Scope: `bridge._billing_determinants` (600-679) reads `metered_exchanges()` (carrier, import, export; peaks from the
   electricity import in W). Removes adapter.py:25-38, 211-364, the electricity meter's `get_energy_flow_facts` override
   (electricity_meter.py:682-739). `HeatingMeter` loses its billing row (G2, D7).
 - Tests: `tests/test_economics_adapter_contract.py` (its meter half goes), `test_economics_extraction.py`, a bill
   equality test on a short run (same kWh, same peaks).
 - The base hook `Component.get_energy_flow_facts` and `EnergyFlowFacts` go as well, since no component implements the
-  hook any more. A meter that declares no exchange becomes an unresolved subject; `HeatingMeter` counts heat inside the
-  house and is declared `FREE_OF_COST`.
+  hook any more. This was not part of the bead's list: it was done in the review of the pull request, because the hook
+  had no implementation left to call. A tariff that needs more than energy and peaks gets its own way in with its task.
+- A cost role that contradicts the exchanges, a carrier or an output declared twice is refused before the run by the setup
+  rule `CB-15` and, for a run that did not pass it, as an unresolved subject. `HeatingMeter` counts heat inside the house
+  and is declared `FREE_OF_COST`.
+- No energy manager is a meter: a house with one is billed through its electricity meter.
 
 **PR 6. The published carrier names follow the merged model: the feed-in is electricity's export direction, district
 heating is `DISTRICT_HEAT`** (hisim-economics-ports-25a0.5). Partner (D4).
@@ -478,7 +485,7 @@ bridge.py; PR 6 and PR 7 come last, when fewer `EnergyCarrier` sites are left.
 ### 5.2 Interactions with hisim-legacy-cost-cutover-7300
 
 - No dependency either way. The legacy path neither prices a heat cost nor reads the economics tables.
-- PR 5 leaves the billed kWh bit-identical, so `cost_parity_report.csv` keeps its deltas (the cutover's exit criterion).
+- PR 5 leaves the billed kWh the same but for rounding in the last digit, so `cost_parity_report.csv` keeps its deltas (the cutover's exit criterion).
 - Both touch `bridge.py` (`write_parity_from_stored_inputs`, 1213) and `postprocessing_main.py`: merge conflicts only.
 - The cutover removes the components' legacy carrier and price tables in `configuration.py`; after PR 7 nothing else
   names a carrier twice.

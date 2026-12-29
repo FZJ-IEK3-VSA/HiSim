@@ -15,6 +15,7 @@ import os
 from dataclasses import dataclass, field
 from typing import ClassVar, Iterable, List, Optional, Tuple
 
+from hisim.economics.codec import SchemaVersions
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.timeline import Actor
 
@@ -132,7 +133,7 @@ class ActorScope(str, enum.Enum):
         }[self]
 
 
-@dataclass
+@dataclass(frozen=True)
 class Perspective:
     """One perspective: an id plus the five dimensions.
 
@@ -150,7 +151,7 @@ class Perspective:
     )
 
     #: The key of the schema version in ``lifecycle_costs.json``, which stands beside the perspective ids and so is none.
-    SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
+    SCHEMA_VERSION_KEY: ClassVar[str] = SchemaVersions.KEY
 
     id: str
     installation_context: InstallationContext
@@ -167,6 +168,25 @@ class Perspective:
         """
         if self.id == self.SCHEMA_VERSION_KEY:
             raise ValueError(f"No perspective can have the id {self.id!r}: lifecycle_costs.json states its schema version under this key.")
+
+    @property
+    def includes_investments(self) -> bool:
+        """Whether purchases, replacements, residual values and subsidies are booked; the operating view leaves them out."""
+        return self.installation_context != InstallationContext.OPERATING_ONLY
+
+    @property
+    def is_macroeconomic(self) -> bool:
+        """Whether the costs are those of society: no subsidies, and the damage of the CO2 instead of its price."""
+        return self.accounting == Accounting.MACROECONOMIC
+
+    @property
+    def books_subsidies(self) -> bool:
+        """Whether a new purchase can get a subsidy.
+
+        It cannot in the operating view, in mode NONE, and in macroeconomic accounting: a subsidy is a transfer and no
+        cost to society.
+        """
+        return self.includes_investments and not self.is_macroeconomic and self.subsidy_mode.kind != SubsidyModeKind.NONE
 
     @classmethod
     def from_json(cls, raw: dict) -> "Perspective":

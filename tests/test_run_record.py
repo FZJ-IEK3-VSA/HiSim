@@ -123,7 +123,6 @@ def test_weather_run_record_freezes_identity_kind_and_exemption() -> None:
 
     assert record.component_name == "Weather"
     assert record.class_name == "Weather"
-    assert record.class_path == "hisim.components.weather.Weather"
     assert record.component_kind is ComponentKind.DATA_SOURCE
     assert record.energy_ports_exempt_because == Weather.ENERGY_PORTS_EXEMPT_BECAUSE
     assert record.kpi_entries is None

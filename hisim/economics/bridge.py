@@ -728,8 +728,9 @@ def build_evaluation_inputs(
     (`HeatCostAttribution.completeness_problems`); a not-installed component whose meter reported energy
     (`_non_zero_energy_flows`). A run with no metered flows at all only warns. The useful heat the levelized cost of
     heat divides by is the delivered heat read from `port_energies`. The simulated period becomes
-    `simulated_period_fraction`; a run of more than 366 days is refused, a leap year is not. Finally the setup's
-    `EconomicContext`, if any, is merged in.
+    `simulated_period_fraction`; a run of more than 366 days is refused, a leap year is not. The year of the weather
+    comes from the weather components (`effective_weather_year`) and may differ from the simulated calendar year.
+    Finally the setup's `EconomicContext`, if any, is merged in.
 
     Args:
         wrapped_components: The run's frozen `EconomicsInput`, which holds everything the other arguments name, or a list of
@@ -751,8 +752,7 @@ def build_evaluation_inputs(
     """
     if isinstance(wrapped_components, EconomicsInput):
         _refuse_live_arguments(
-            all_outputs=all_outputs, postprocessing_results=postprocessing_results,
-            simulation_parameters=simulation_parameters, port_energies=port_energies,
+            all_outputs=all_outputs, postprocessing_results=postprocessing_results, simulation_parameters=simulation_parameters, port_energies=port_energies
         )
         components: Sequence[Any] = wrapped_components.components
         outputs: Sequence[Any] = wrapped_components.outputs
@@ -896,6 +896,7 @@ def build_evaluation_inputs(
         component_sources=component_sources,
         # What a device with two useful outputs took for its heat needs the energy per step, which the file does not keep.
         port_energies=HeatCostAttribution.with_heat_attribution(resolved_port_energies),
+        weather_year=adapter.effective_weather_year(components),
     )
     if context is not None:
         _merge_context(inputs, context)

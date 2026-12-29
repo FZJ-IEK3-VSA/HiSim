@@ -181,9 +181,6 @@ class ComponentOutput:
             fluid_loop=self.fluid_loop,
             statistic=self.statistic,
             may_be_non_finite=self.may_be_non_finite,
-            global_index=self.global_index,
-            source_component_class=self.source_component_class,
-            display_config=self.display_config,
         )
 
 
@@ -279,11 +276,8 @@ class ComponentInput:
         return ComponentInputRecord(
             component_name=self.component_name,
             field_name=self.field_name,
-            fullname=self.fullname,
             load_type=self.loadtype,
             unit=self.unit,
-            is_mandatory=self.is_mandatory,
-            allow_unconnected_mandatory=self.allow_unconnected_mandatory,
             src_object_name=self.src_object_name,
             src_field_name=self.src_field_name,
             source_output=source_record,
@@ -1016,6 +1010,19 @@ class Component:
         """
         return None
 
+    def get_weather_years(self) -> Optional[Tuple[int, ...]]:
+        """Return the calendar years of the weather data this component gives the run, or None if it gives none.
+
+        Only a weather source overrides this. For example, a weather that read a file of 2019 answers ``(2019,)``, also
+        in a run of the calendar year 2026. The lifecycle costs record the year, so that stages simulated with
+        different weather are not compared.
+
+        Returns:
+            The years in ascending order; ``()`` for weather without a known calendar year, such as a test reference
+            year; None for a component that is no weather source.
+        """
+        return None
+
     def get_component_kpi_entries(
         self,
         all_outputs: List,  # pylint: disable=unused-argument
@@ -1136,10 +1143,7 @@ class Component:
             component_name=self.component_name,
             component_id=self.component_id,
             class_name=self.get_classname(),
-            class_path=self.get_full_classname(),
             component_kind=ComponentKinds.optional_kind_of(type(self)),
-            display_config=self.my_display_config,
-            cost_relevance=self.cost_relevance,
             energy_ports_exempt_because=stated_exemption if isinstance(stated_exemption, str) else None,
             outputs=frozen_outputs,
             inputs=frozen_inputs,
@@ -1147,7 +1151,6 @@ class Component:
             port_sets=tuple(port_set.to_record() for port_set in self.port_sets()),
             balance_port_sets=tuple(port_set.to_record() for port_set in self.port_sets_in_the_energy_balance()),
             kpi_entries=kpi_entries,
-            kpi_source=self.kpi_source(),
         )
 
     def i_save_state(self) -> None:

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import numbers
 from dataclasses import dataclass
-from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt, log
 from hisim.contracts.cost_errors import CostDataError
@@ -776,3 +776,28 @@ def effective_cost_relevance(component: Any) -> CostRelevance:
         return component.cost_relevance
     declared: CostRelevance = getattr(type(component), "cost_relevance", CostRelevance.UNDECLARED)
     return declared
+
+
+def effective_weather_year(components: Sequence[Any]) -> Optional[int]:
+    """Return the calendar year of the weather a run was simulated with, or None when it is not known.
+
+    For example, a run over a weather file of 2019 gives 2019, whatever calendar year it simulates. Weather components
+    that name different years are reported with a warning, because then no single year describes the run.
+
+    Args:
+        components: The run's frozen :class:`ComponentEconomicsRecord` entries, or its live components.
+
+    Returns:
+        The year every weather component names, or None: no weather component, weather without a calendar year (a test
+        reference year or an EPW file), several years in the file and none selected, or components that disagree.
+    """
+    answers = [
+        component.weather_years if isinstance(component, ComponentEconomicsRecord) else component.get_weather_years()
+        for component in components
+    ]
+    named = sorted({years for years in answers if years is not None})
+    if len(named) > 1:
+        log.warning(f"The weather components of this run name different years, {named}, so its weather year is recorded as unknown.")
+        return None
+    years = named[0] if named else ()
+    return years[0] if len(years) == 1 else None

@@ -403,6 +403,7 @@ def inputs_to_json(inputs: EvaluationInputs) -> dict:
     """
     return {
         "simulation_year": inputs.simulation_year,
+        "weather_year": inputs.weather_year,
         "simulated_period_fraction": inputs.simulated_period_fraction,
         "cost_facts": [
             {"subject": subject_facts.subject, "facts": facts_to_json(subject_facts.facts)}
@@ -530,7 +531,29 @@ def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> Eval
         component_sources=_component_sources_from_json(raw),
         # Optional key; an older file, and inputs built without a run, read as None.
         port_energies=None if raw.get("port_energies") is None else PortEnergies.from_json(raw["port_energies"]),
+        # Optional key; older files lack it and read back as None.
+        weather_year=_weather_year_from_json(raw),
     )
+
+
+def _weather_year_from_json(raw: dict) -> Optional[int]:
+    """Read ``weather_year`` from an ``economic_inputs.json`` payload, returning ``None`` when absent or null.
+
+    Args:
+        raw: The parsed ``economic_inputs.json`` payload.
+
+    Returns:
+        The integer weather year, or ``None``.
+
+    Raises:
+        ValueError: If the stored value is neither ``None`` nor an integer (booleans are refused).
+    """
+    value = raw.get("weather_year")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"economic_inputs.json: weather_year must be an integer or null, got {value!r}.")
+    return value
 
 
 def _useful_heat_by_carrier_in_kwh_from_json(raw: dict) -> Dict[str, float]:

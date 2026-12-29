@@ -92,9 +92,7 @@ def _run_kpi_generator(
                 component_name=meter_id.key,
                 component_id=meter_id,
                 class_name="ElectricityMeter",
-                class_path="hisim.components.electricity_meter.ElectricityMeter",
                 kpi_entries=meter_kpis,
-                kpi_source=meter_source,
             )
         )
 

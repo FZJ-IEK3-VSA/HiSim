@@ -1019,7 +1019,8 @@ to write a document with a band that has no list.
 `plan_start_year` (a calendar year, 1900–2100) is the year the plan starts in, the reader's own
 "now". Every `annual[].calendar_year` of the result is `plan_start_year + year`, and `null` when
 the block states none: the document never dates a plan from its weather. `weather_year` is the year
-of the weather the stages were simulated with (`simulation_year` up to schema version 4). Version 5
+of the weather the stages were simulated with, `null` when their `economic_inputs.json` states none
+(`simulation_year` up to schema version 4). Version 5
 of the document (renovisorissues #57) makes three changes: `simulation_year` is renamed
 `weather_year` (the old key is refused), `plan_start_year` is a required key of the block (`null`
 when unstated), and `annual[].calendar_year` counts from it alone. A block that states no
@@ -1069,7 +1070,7 @@ evaluation (`lifecycle_costs.json`) or, for a stage directory that holds only th
 mapping report, from the `country` and `price_basis_year` keys `economic_inputs.json` carries — so
 a value here is only checked against theirs and is refused when it differs; stages that state
 neither anywhere over a file that states neither is a refusal too, never a silently substituted
-`"DE"` and never a basis year re-derived from the weather year (a stated `plan_start_year` then
+`"DE"` and never a basis year re-derived from the simulation year (a stated `plan_start_year` then
 anchors the basis year, clamped to the device data). What the file does not name stays what the stages were priced
 under. A `--perspective` flag must agree with a `perspective_id` in the file. The subsidy
 catalogue needs no flag: `--subsidy-catalog` wins where it is given, and otherwise the shipped

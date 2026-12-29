@@ -144,6 +144,7 @@ class ComponentWrapper:
             config_scalars=self._freeze_config_scalars(getattr(component, "config", None)),
             output_constants=self._freeze_output_constants(component_class),
             capacity_billing_interval=billing_interval,
+            weather_years=component.get_weather_years(),
         )
 
     def register_component_outputs(

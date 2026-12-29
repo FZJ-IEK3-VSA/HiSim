@@ -642,7 +642,9 @@ class StagedDocument:
 
         Built by `StagedParameters.to_document_block`, the same key table `--parameters` reads, so the block fed back
         over the same stages gives the same run. `price_basis_year` is the year the evaluator resolved
-        (`StagedResult.price_basis_year`), not the caller's record, which may leave it unset.
+        (`StagedResult.price_basis_year`), not the caller's record, which may leave it unset. `weather_year` is the
+        first stage's, which every stage shares because the evaluator refuses a plan of different ones; it is null when
+        the stages do not know it.
         """
         parameters = self._parameters
         if self._result.price_basis_year is not None:
@@ -650,18 +652,13 @@ class StagedDocument:
         return StagedParameters.to_document_block(
             parameters=parameters,
             perspective=self._perspective,
-            weather_year=self._result.plan.simulation_year,
+            weather_year=self._result.stages[0].inputs.weather_year,
             subsidy_catalog=self._catalog_id,
             energy=self._result.energy_echo,
             plan_start_year=self._result.plan_start_year,
             price_basis_year_origin=self._result.price_basis_year_origin,
             investment_overrides=[
-                StatedQuote(
-                    stage=override.stage,
-                    measure_id=override.measure_id,
-                    amount_in_euro=override.amount_in_euro,
-                    source=override.source,
-                ).to_json()
+                StatedQuote(stage=override.stage, measure_id=override.measure_id, amount_in_euro=override.amount_in_euro, source=override.source).to_json()
                 for override in self._result.investment_overrides
             ],
         )
@@ -1123,7 +1120,7 @@ class StagedDocument:
         """Return the year-by-year series with its group stack and markers.
 
         `calendar_year` is the plan's start year plus the relative year, and `null` when the plan names no start year;
-        the stages' simulation (weather) year dates nothing.
+        the stages' simulation year and weather year date nothing.
         """
         start = self._result.plan_start_year
         by_year_group: Dict[int, Dict[CostGroup, UncertainValue]] = {

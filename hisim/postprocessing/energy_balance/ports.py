@@ -53,7 +53,7 @@ import numpy as np
 import pandas as pd
 
 from hisim import hydronics, loadtypes as lt
-from hisim.contracts.energy_ports import ComponentKind, EnergyPort, LoopQuantity, MeteredExchange, load_types_agree
+from hisim.contracts.energy_ports import ComponentKind, EnergyPort, LoopQuantity, MeteredExchange
 from hisim.contracts.port_energies import PeerKind
 from hisim.contracts.run_record import ComponentRunRecord
 from hisim.postprocessing.energy_balance.cooling_share import read_cooling_kilowatt_hours
@@ -1166,8 +1166,12 @@ class Wiring:
 
     @staticmethod
     def load_types_agree(first: Optional[lt.LoadTypes], second: Optional[lt.LoadTypes]) -> bool:
-        """Whether two outputs can carry the same flow: either is unknown, or the port types agree."""
-        return load_types_agree(first, second)
+        """Whether two outputs can carry the same flow: either is unknown, or the port types agree.
+
+        Types agree as in the wiring (:meth:`hisim.config.channels.PortTypeCompatibility.load_types_agree`, which
+        post-processing does not import): they are equal or one is ``ANY``.
+        """
+        return first is None or second is None or first == second or lt.LoadTypes.ANY in (first, second)
 
     def metered_peer(self, component_name: str, field_name: str, port: EnergyPort) -> Optional[Peer]:
         """The peer of a metered port (:attr:`~hisim.energy_port.EnergyPort.is_metered`); None when nothing reads it.

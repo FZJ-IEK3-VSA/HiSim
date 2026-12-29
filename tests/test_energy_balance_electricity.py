@@ -27,6 +27,9 @@ from typing import Any, ClassVar, Dict, Set, Tuple
 
 import pytest
 
+from hisim import loadtypes as lt
+from hisim.config.channels import PortTypeCompatibility
+from hisim.postprocessing.energy_balance.ports import Wiring
 from hisim.postprocessing.energy_balance.sankey import NodeKind, SankeyDrawing
 from tests.test_energy_balance_generators import balance_entry, port_roles, run_household
 
@@ -244,3 +247,12 @@ def test_every_loss_goes_to_unconverted_sunlight_or_heat_loss_to_outdoors_and_no
     assert {"unconverted sunlight", "heat loss to outdoors"} <= nodes
     assert "outdoors" not in nodes
     assert '"outdoors"' not in json.dumps(report)
+
+
+@pytest.mark.base
+def test_the_balance_compares_load_types_as_the_wiring_does() -> None:
+    """Catches the two spellings of the rule drifting apart; an unknown type fits everything only in the balance."""
+    for first in lt.LoadTypes:
+        assert Wiring.load_types_agree(first, None) and Wiring.load_types_agree(None, first)
+        for second in lt.LoadTypes:
+            assert Wiring.load_types_agree(first, second) == PortTypeCompatibility.load_types_agree(first, second), (first, second)

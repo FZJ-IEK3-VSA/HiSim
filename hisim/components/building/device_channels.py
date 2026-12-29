@@ -4,10 +4,10 @@ The building reads this heat without knowing what a device is. A device marks an
 for every marked output it finds, so a house may have any number of devices of any kind.
 """
 
-from typing import ClassVar, Collection, Dict, List, NamedTuple, Optional, Tuple
+from typing import ClassVar, Collection, List, NamedTuple, Optional, Tuple
 
 from hisim import component as cp, loadtypes as lt
-from hisim.config.channels import DispatchRule, DynamicConnectionChannel
+from hisim.config.channels import ChannelDeclarationError, DispatchRule, DynamicConnectionChannel
 from hisim.contracts.energy_ports import EnergyPort
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection
 
@@ -26,6 +26,8 @@ class DeviceHeatInputs(NamedTuple):
     def sum_in_watt(inputs: Tuple[cp.ComponentInput, ...], stsv: cp.SingleTimeStepValues) -> float:
         """Return the sum of what some inputs read in this pass, in W; 0 for none.
 
+        The values are added one after the other. Python's ``sum`` corrects the rounding of floats, which gives other last digits.
+
         Args:
             inputs: The inputs of one channel.
             stsv: The values of the pass.
@@ -42,8 +44,38 @@ class DeviceHeatInputs(NamedTuple):
 
         Args:
             stsv: The values of the pass.
+
+        Raises:
+            ValueError: If a device publishes a negative value, which would heat by cooling or cool by heating.
         """
-        return self.sum_in_watt(self.heating_room_air, stsv) - self.sum_in_watt(self.cooling_room_air, stsv)
+        if not self.heating_room_air and not self.cooling_room_air:
+            return 0.0
+        given_in_watt = 0.0
+        for item in self.heating_room_air:
+            value_in_watt = stsv.get_input_value(item)
+            if not value_in_watt >= 0.0:
+                raise self.negative_flow(item, value_in_watt)
+            given_in_watt += value_in_watt
+        taken_in_watt = 0.0
+        for item in self.cooling_room_air:
+            value_in_watt = stsv.get_input_value(item)
+            if not value_in_watt >= 0.0:
+                raise self.negative_flow(item, value_in_watt)
+            taken_in_watt += value_in_watt
+        return given_in_watt - taken_in_watt
+
+    @staticmethod
+    def negative_flow(item: cp.ComponentInput, value_in_watt: float) -> ValueError:
+        """Return the error for a flow to or from the room air that is negative or no number.
+
+        Args:
+            item: The building's input that read the value.
+            value_in_watt: What the device published, in W.
+        """
+        return ValueError(
+            f"{item.src_object_name}.{item.src_field_name} publishes {value_in_watt} W for the room air of {item.component_name}. Heat given "
+            "to the room air and heat taken from it are never negative: a device that heats and cools has an output for each."
+        )
 
 
 class DeviceHeatChannels:
@@ -57,7 +89,8 @@ class DeviceHeatChannels:
     ``COOLING``    heat a device cools the room air by      tag COOLING_OF_ROOM_AIR     the same, subtracted
     ============== ======================================== =========================== ===============================
 
-    Every flow is in W and never negative; a device that heats and cools has an output for each. An output for the room air
+    Every flow is in W. The two for the room air are never negative; a device that heats and cools has an output for each.
+    Released heat may be negative: a tank whose water is colder than the room takes heat from it. An output for the room air
     also carries the port of its half of the transfer: PRODUCTION of SPACE_HEATING_HEAT, or CONSUMPTION of COOLING. A device
     belongs to the zone whose building it is wired to. The building sends nothing back.
     """
@@ -68,7 +101,7 @@ class DeviceHeatChannels:
 
     #: The channels in the order the building grows its inputs for one device. Each input carries the building's half of the
     #: transfer, so device and building book the same column. The load type of the first is the wildcard, because the port and
-    #: not the load type says what the flow is: a battery publishes its losses as electricity.
+    #: not the load type says that a flow is heat released into the zone.
     ALL: ClassVar[Tuple[DynamicConnectionChannel, ...]] = (
         DynamicConnectionChannel(
             key=RELEASED,
@@ -97,7 +130,7 @@ class DeviceHeatChannels:
     )
 
     @classmethod
-    def key_of(cls, output: cp.ComponentOutput) -> Optional[str]:
+    def channel_of(cls, output: cp.ComponentOutput) -> Optional[DynamicConnectionChannel]:
         """Return the channel an output lands on, or ``None`` for an output that is no heat for the heated zone.
 
         Heat released into the zone is found by its port alone. Heat for the room air needs the tag, because the port does not
@@ -105,11 +138,36 @@ class DeviceHeatChannels:
 
         Args:
             output: An output of any component.
+
+        Raises:
+            ChannelDeclarationError: If the output is marked for two channels, or does not carry what its channel takes: the
+                load type, the unit and the port of the device's half of the transfer. For example, an output in kW is
+                refused, since the building would add its number up as W.
         """
-        if output.energy_port == EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE:
-            return cls.RELEASED
+        port = output.energy_port
         flows = output.postprocessing_flag or ()
-        return next((channel.key for channel in cls.ALL if channel.key != cls.RELEASED and channel.tags.issubset(flows)), None)
+        channels = [
+            channel
+            for channel in cls.ALL
+            if (port is not None and port.releases_into_the_heated_zone() if channel.key == cls.RELEASED else channel.matches(flows))
+        ]
+        if not channels:
+            return None
+        place = f"The output {output.component_name}.{output.field_name}"
+        if len(channels) > 1:
+            listed = ", ".join(channel.describe() for channel in channels)
+            raise ChannelDeclarationError(f"{place} is marked for several channels of a building: {listed}. Give each flow an output of its own.")
+        channel = channels[0]
+        taken = DynamicComponent.channel_energy_port(channel)
+        assert taken is not None  # every channel of ALL states its port
+        port_fits = port is not None and port.pairs_with(taken) and port.environment is None and not port.negated
+        if not (port_fits and channel.accepts_load_type(output.load_type) and channel.accepts_unit(output.unit)):
+            raise ChannelDeclarationError(
+                f"{place} is marked for the channel {channel.describe()} of a building but does not fit it. The channel takes "
+                f"{channel.load_type.name} in {channel.unit.value} from the other half of {taken}; the output carries "
+                f"{output.load_type.name} in {output.unit.value} with the energy port {port}."
+            )
+        return channel
 
     @classmethod
     def connections_from(cls, source_component: cp.Component, read_by_name: Collection[str]) -> List[DynamicComponentConnection]:
@@ -123,13 +181,11 @@ class DeviceHeatChannels:
             read_by_name: The outputs of it that a named input of the building reads already. They are left out: reading the
                 occupants' heat twice would count it twice.
         """
-        channels: Dict[str, DynamicConnectionChannel] = {channel.key: channel for channel in cls.ALL}
         connections = []
         for output in source_component.outputs:
-            key = cls.key_of(output)
-            if key is None or output.field_name in read_by_name:
+            channel = cls.channel_of(output)
+            if channel is None or output.field_name in read_by_name:
                 continue
-            channel = channels[key]
             connections.append(
                 DynamicComponentConnection(
                     source_class_name=source_component.get_classname(),
@@ -150,4 +206,8 @@ class DeviceHeatChannels:
         Args:
             building: The building, once every component of the run is wired.
         """
-        return DeviceHeatInputs(*(tuple(building.get_channel_inputs(channel.key)) for channel in cls.ALL))
+        return DeviceHeatInputs(
+            released=tuple(building.get_channel_inputs(cls.RELEASED)),
+            heating_room_air=tuple(building.get_channel_inputs(cls.HEATING)),
+            cooling_room_air=tuple(building.get_channel_inputs(cls.COOLING)),
+        )

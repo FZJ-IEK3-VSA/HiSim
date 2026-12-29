@@ -2,15 +2,15 @@
 
 import dataclasses
 import math
-from typing import Any, Dict, List
+from typing import Any, Dict, List, NamedTuple, Tuple
 
 import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt, log, utils
 from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController, AirConditionerControllerConfig
-from hisim.components.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve, TypicalSplitUnits
-from hisim.config import AUTO, ComponentID, SizingContext
+from hisim.components.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve
+from hisim.config import AUTO, ComponentID, ConfigSizingError, SizingContext, concrete, law
 from hisim.economics.adapter import FactsExtractors
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
@@ -98,52 +98,118 @@ def test_a_point_measured_at_part_load_holds_at_its_own_power() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("cooling_share, heating_share", [(0.44, 1.0), (1.0, 0.44)])
-def test_a_unit_that_runs_only_at_full_power_has_no_point_at_part_load(cooling_share: float, heating_share: float) -> None:
-    """Its efficiency at part load says nothing about full power; the same point is taken when the unit can run at less."""
-    cooling_points = [AirConditionerRatingPoint(25.0, 2500.0, 5.0, cooling_share)]
-    heating_points = [AirConditionerRatingPoint(7.0, 2500.0, 4.0, heating_share)]
+@pytest.mark.parametrize("direction, other", [("cooling", "heating"), ("heating", "cooling")])
+def test_a_direction_that_runs_only_at_full_power_has_no_point_at_part_load(direction: str, other: str) -> None:
+    """Its efficiency at part load says nothing about full power. The same point is taken when only the other direction runs at full power.
 
-    def unit(smallest_share: float) -> AirConditionerConfig:
-        """Return the unit with this smallest share in both directions."""
-        return AirConditionerConfig(
-            ComponentID("unit"), cooling_points, heating_points=heating_points,
-            minimum_cooling_power_share=smallest_share, minimum_heating_power_share=smallest_share,
-        )
+    Catches a point checked against the smallest share of the other direction.
+    """
+    points = {f"{name}_points": [AirConditionerRatingPoint(25.0, 2500.0, 4.0, 0.44 if name == direction else 1.0)] for name in (direction, other)}
+    accepted = Units.with_points(**points, **{f"minimum_{direction}_power_share": 0.44, f"minimum_{other}_power_share": 1.0})
+    assert getattr(accepted, f"{direction}_points")[0].power_share == 0.44
+    with pytest.raises(ValueError, match=f"runs only at full power has no {direction} point"):
+        Units.with_points(**points, **{f"minimum_{direction}_power_share": 1.0, f"minimum_{other}_power_share": 0.44})
 
-    assert unit(0.5).cooling_points == cooling_points
-    with pytest.raises(ValueError, match="runs only at full power"):
-        unit(1.0)
+
+@pytest.mark.base
+@pytest.mark.parametrize("signal", [-0.64, 0.64, -0.01])
+def test_a_unit_refuses_less_than_its_smallest_power(signal: float) -> None:
+    """Catches a controller that asks a compressor for a power it cannot hold, which would deliver heat no real unit delivers."""
+    config = Units.with_points(heating_points=[AirConditionerRatingPoint(7.0, 2500.0, 4.0)])
+    with pytest.raises(ValueError, match="ModulatingPowerSignal: the unit runs at 0.65"):
+        Units.step(config, TemperatureOutside=20.0, TemperatureIndoorAir=24.0, ModulatingPowerSignal=signal)
+
+
+class Usual(NamedTuple):
+    """What is usual for a size, calculated by hand from the medians of the data sheets."""
+
+    size_in_watt: float
+    cooling_share: float
+    cooling_efficiency: float
+    cooling_ratio: float
+    heating_power_in_watt: float
+    heating_share: float
+    heating_efficiency: float
+    heating_ratio: float
 
 
 @pytest.mark.base
 @pytest.mark.parametrize("can_heat", [True, False])
-@pytest.mark.parametrize(("position", "size_in_watt"), enumerate(TypicalSplitUnits.SIZES_IN_WATT))
-def test_a_generic_unit_has_the_usual_values_of_its_size(position: int, size_in_watt: float, can_heat: bool) -> None:
+@pytest.mark.parametrize(
+    "usual",
+    [
+        Usual(2000.0, 0.360, 4.099, 1.059, 2560.0, 0.281, 4.424, 1.111),  # smaller than the data sheets: as 2.5 kW
+        Usual(3500.0, 0.261, 3.694, 1.187, 4000.5, 0.232, 4.069, 1.111),
+        Usual(4250.0, 0.2555, 3.633, 1.2435, 4936.375, 0.216, 3.9075, 1.188),  # halfway between 3.5 and 5 kW
+        Usual(12000.0, 0.229, 3.303, 1.400, 13644.0, 0.187, 3.532, 1.411),  # larger: as 7.1 kW
+    ],
+    ids=lambda usual: f"{usual.size_in_watt:g} W",
+)
+def test_a_generic_unit_has_the_usual_values_of_its_size(usual: Usual, can_heat: bool) -> None:
     """At 35 °C while cooling and at 7 °C while heating, at full and at the smallest power.
 
-    Catches a table used for the other direction and the ratio of the efficiencies applied at full power.
+    Catches a table used for the other direction, the ratio of the efficiencies applied at full power and a size rounded to a size class.
     """
-    config = AirConditionerConfig.for_generic_split("AirConditioner", size_in_watt, can_heat).resolve(SizingContext())
-    share = TypicalSplitUnits.MINIMUM_COOLING_POWER_SHARE[position].median
-    efficiency = TypicalSplitUnits.COOLING_EFFICIENCY[position].median
-    ratio = TypicalSplitUnits.COOLING_EFFICIENCY_RATIO_AT_MINIMUM_POWER[position].median
-    full, smallest = (Units.step(config, TemperatureOutside=35.0, TemperatureIndoorAir=27.0, ModulatingPowerSignal=-signal) for signal in (1.0, share))
-    assert full[AirConditioner.HeatDrawnForCoolingInWatt] == pytest.approx(size_in_watt)
-    assert full[AirConditioner.ElectricalPowerConsumption] == pytest.approx(size_in_watt / efficiency)
-    assert smallest[AirConditioner.ElectricalPowerConsumption] == pytest.approx(size_in_watt * share / (efficiency * ratio))
+    config = AirConditionerConfig.for_generic_split("AirConditioner", usual.size_in_watt, can_heat).resolve(SizingContext())
+    full, smallest = (
+        Units.step(config, TemperatureOutside=35.0, TemperatureIndoorAir=27.0, ModulatingPowerSignal=-share)
+        for share in (1.0, concrete(config.minimum_cooling_power_share))
+    )
+    assert full[AirConditioner.MinimumCoolingPowerShare] == pytest.approx(usual.cooling_share)
+    assert full[AirConditioner.HeatDrawnForCoolingInWatt] == pytest.approx(usual.size_in_watt)
+    assert full[AirConditioner.Efficiency] == pytest.approx(usual.cooling_efficiency)
+    assert smallest[AirConditioner.HeatDrawnForCoolingInWatt] == pytest.approx(usual.size_in_watt * usual.cooling_share)
+    assert smallest[AirConditioner.Efficiency] == pytest.approx(usual.cooling_efficiency * usual.cooling_ratio)
 
     assert [len(config.cooling_points), len(config.heating_points)] == [1, int(can_heat)]
-    share = TypicalSplitUnits.MINIMUM_HEATING_POWER_SHARE[position].median
-    assert full[AirConditioner.MinimumHeatingPowerShare] == (share if can_heat else 0.0)
+    assert full[AirConditioner.MinimumHeatingPowerShare] == pytest.approx(usual.heating_share if can_heat else 0.0)
     if can_heat:
-        heating_power_in_watt = size_in_watt * TypicalSplitUnits.HEATING_OVER_COOLING_POWER[position].median
-        efficiency = TypicalSplitUnits.HEATING_EFFICIENCY[position].median
-        ratio = TypicalSplitUnits.HEATING_EFFICIENCY_RATIO_AT_MINIMUM_POWER[position].median
-        full, smallest = (Units.step(config, TemperatureOutside=7.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=signal) for signal in (1.0, share))
-        assert full[AirConditioner.HeatDeliveredInWatt] == pytest.approx(heating_power_in_watt)
-        assert full[AirConditioner.ElectricalPowerConsumption] == pytest.approx(heating_power_in_watt / efficiency)
-        assert smallest[AirConditioner.ElectricalPowerConsumption] == pytest.approx(heating_power_in_watt * share / (efficiency * ratio))
+        full, smallest = (
+            Units.step(config, TemperatureOutside=7.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=share)
+            for share in (1.0, concrete(config.minimum_heating_power_share))
+        )
+        assert full[AirConditioner.HeatDeliveredInWatt] == pytest.approx(usual.heating_power_in_watt)
+        assert full[AirConditioner.Efficiency] == pytest.approx(usual.heating_efficiency)
+        assert smallest[AirConditioner.HeatDeliveredInWatt] == pytest.approx(usual.heating_power_in_watt * usual.heating_share)
+        assert smallest[AirConditioner.Efficiency] == pytest.approx(usual.heating_efficiency * usual.heating_ratio)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("manufacturer", "model_name", "expected"),
+    [
+        ("Daikin", "FTXZ35N/RXZ35N", (0.261, 0.232, 1.187, 1.111)),
+        ("Samsung", "AC120HBHFKH/SA - AC120HCAFKH/SA", (0.229, 0.187, 1.400, 1.411)),
+        ("Mitsubishi", "SRK71ZR-W / SRC71ZR-W", (2300.0 / 7100.0, 2000.0 / 8000.0, 1.400, 1.411)),  # states its smallest powers
+    ],
+)
+def test_a_catalogue_unit_has_its_own_part_load_or_else_the_usual_one(manufacturer: str, model_name: str, expected: Tuple[float, ...]) -> None:
+    """The smallest shares and the ratios of the efficiencies. Catches a product that gets the medians although its data sheet states its own values."""
+    config = AirConditionerConfig.for_device("AirConditioner", manufacturer, model_name)
+    names = [
+        "minimum_cooling_power_share", "minimum_heating_power_share",
+        "cooling_efficiency_ratio_at_minimum_power", "heating_efficiency_ratio_at_minimum_power",
+    ]
+    assert [getattr(config, name) is AUTO for name in names] == [manufacturer != "Mitsubishi"] * 2 + [True] * 2
+    resolved = config.resolve(SizingContext())
+    assert tuple(getattr(resolved, name) for name in names) == pytest.approx(expected)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("value, expected", [(0.3, True), (AUTO, False), (AirConditionerConfig.MINIMUM_COOLING_POWER_SHARE_LAW, False)])
+def test_a_law_and_auto_are_no_numbers_yet(value: Any, expected: bool) -> None:
+    """Catches a check of a value that the sizing has not given yet."""
+    assert AirConditionerConfig.is_a_number(value) is expected
+
+
+@pytest.mark.base
+def test_a_field_takes_another_law_whose_result_is_checked() -> None:
+    """A smallest share given by a law of its own is taken when the unit is sized, and refused there when it is impossible."""
+    unit = Units.with_points(minimum_cooling_power_share=law(lambda _ctx: 0.3, reads=(), description="as the maker says"))
+    assert unit.resolve(SizingContext()).minimum_cooling_power_share == 0.3
+    impossible = Units.with_points(minimum_cooling_power_share=law(lambda _ctx: 1.3, reads=(), description="as nobody says"))
+    with pytest.raises(ConfigSizingError, match="minimum cooling power share"):
+        impossible.resolve(SizingContext())
 
 
 @pytest.mark.base
@@ -282,11 +348,14 @@ def test_a_unit_without_heating_points_cannot_heat() -> None:
     ("fields", "message"),
     [
         ({"cooling_points": []}, "at least one cooling point"),
-        ({"minimum_cooling_power_share": 0.0}, "minimum cooling power share"),
-        ({"minimum_cooling_power_share": 1.1}, "minimum cooling power share"),
-        ({"minimum_heating_power_share": float("nan")}, "minimum heating power share"),
-        ({"cooling_efficiency_ratio_at_minimum_power": 0.0}, "cooling efficiency ratio"),
-        ({"heating_efficiency_ratio_at_minimum_power": float("nan")}, "heating efficiency ratio"),
+        *(
+            ({f"minimum_{direction}_power_share": share}, f"minimum {direction} power share")
+            for direction in ("cooling", "heating") for share in (0.0, 1.1, float("nan"))
+        ),
+        *(
+            ({f"{direction}_efficiency_ratio_at_minimum_power": ratio}, f"{direction} efficiency ratio")
+            for direction in ("cooling", "heating") for ratio in (0.0, float("inf"), float("nan"))
+        ),
         ({"cooling_points": [AirConditionerRatingPoint(35.0, 2000.0, 3.0, 1.1)]}, "power share of a cooling point"),
         ({"heating_points": [AirConditionerRatingPoint(7.0, 2000.0, 3.0, 0.0)]}, "power share of a heating point"),
         ({"cooling_points": [AirConditionerRatingPoint(35.0, 2000.0, 3.0), AirConditionerRatingPoint(30.0, 2100.0, 3.5)]}, "rising order"),

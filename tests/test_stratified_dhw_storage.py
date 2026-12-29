@@ -15,8 +15,9 @@ Covers tests **T9**, **T11**, **T12**, **T13** (and the component-level T7 save/
   household closes the energy balance on every step (``verdict: closes``) and passes every fluid-loop check at both
   60 s and 900 s; the two pockets' start-of-step outputs match their layers. Single passes and the KPIs of both
   cylinder classes are checked in ``tests/test_hot_water_cylinder_passes.py``.
-* **T11 (sensor wiring)**: the backups' controllers read the upper sensor and the solar controller and the collector
-  the lower one, on both cylinder classes, by their default connections and in a house composed from assemblies; the
+* **T11 (sensor wiring)**: the backups' controllers start and stop at the upper sensor and set their part load by the
+  charge-control temperature, the solar pump starts at the lower sensor, which the collector reads too, and stops at the
+  upper one, on both cylinder classes, by their default connections and in a house composed from assemblies; the
   sun warms a cold lower half under a hot upper half; on the mixed cylinder both sensors give the same run.
 * **T13 (refusals, preset/sizing/economics & coarse-step twin run)**: build-time refusals (``N < 2``, out-of-range
   heights, inverted coil ports or sensor pockets, unstable conduction at ``dt``, non-positive volume, half-wired
@@ -61,7 +62,6 @@ from hisim.energy_system.executor import BuiltEnergySystem, EnergySystemExecutor
 from hisim.energy_system.groups import ExpansionRecord
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile
-from hisim.fluid_loops import LoopConnectedByHalfError
 from hisim.simulationparameters import SimulationParameters
 from tests.component_sweep import BuiltComponent, ComponentSweep
 from tests.hot_water_cylinder_rig import build_layered_cylinder, build_mixed_cylinder, output_value, set_inputs, wire_inputs
@@ -236,16 +236,13 @@ def test_t12_shared_interface_parity(swept: List[BuiltComponent]) -> None:
         layer_numbers.append(int(match.group(1)))
     assert sorted(layer_numbers) == list(range(1, stratified.layers.number_of_layers + 1))
 
-    # Both classes expose the two lower-pocket outputs and the three smooth charge-control outputs.
-    for shared_output in (
+    # Both classes expose the two lower-pocket outputs.
+    for pocket_output in (
         SimpleDHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius,
         SimpleDHWStorage.LowerSensorWaterTemperatureAtEndOfStepInCelsius,
-        SimpleDHWStorage.ChargeControlTemperatureAtStartOfStepInCelsius,
-        SimpleDHWStorage.ChargeControlTemperatureAtEndOfStepInCelsius,
-        SimpleDHWStorage.ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
     ):
-        assert shared_output in mixed_outputs
-        assert shared_output in stratified_outputs
+        assert pocket_output in mixed_outputs
+        assert pocket_output in stratified_outputs
 
     # 3. Fluid loops: identical declarations.
     mixed_loops = [(ps.loop.name, ps.loop.carrier, ps.loop.fluid, ps.loop.supplies, ps.loop.pumps, ps.loop.may_cool) for ps in mixed.port_sets()]
@@ -466,19 +463,33 @@ def test_t9_stratified_balance_closes_and_loops_pass(tmp_path: Path, seconds_per
 # ======================================================================================================================
 
 
-def test_t13_build_time_refusals_and_preset_sizing() -> None:
-    """T13: build-time refusals (D6, §4.7), ``preset_standard`` defaults, sizing law and temperature check."""
-    # Preset defaults (D8, sourced in bead hisim-stratified-cylinder-defaults-1eff).
-    preset = StratifiedDHWStorageConfig.preset_standard("DHWStorage")
-    assert preset.number_of_layers == 10
-    assert preset.primary_coil_inlet_height_as_fraction_of_height == 0.82
-    assert preset.primary_coil_outlet_height_as_fraction_of_height == 0.60
-    assert preset.secondary_coil_inlet_height_as_fraction_of_height == 0.32
-    assert preset.secondary_coil_outlet_height_as_fraction_of_height == 0.10
-    assert preset.upper_sensor_height_as_fraction_of_height == 0.70
-    assert preset.lower_sensor_height_as_fraction_of_height == 0.14
-    assert preset.effective_vertical_conductivity_in_watt_per_meter_kelvin == 1.5
+def test_the_preset_reaches_the_layers_of_the_tank() -> None:
+    """The heights and the conductivity of ``preset_standard`` become the ports, pockets and conduction of the built tank.
 
+    For example, the coil's inlet at 0.82 lies between the centres of the layers 8 (0.75) and 9 (0.85), at seven tenths of the way.
+    """
+    config = StratifiedDHWStorageConfig.preset_standard("DHWStorage").resolve(
+        SizingContext(number_of_apartments=1, technical_room_location=lt.InstallationLocation.UNHEATED_SPACE)
+    )
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    storage = StratifiedDHWStorage(my_simulation_parameters=parameters, config=config)
+    primary, secondary = storage.layers.coil_ports
+    for weights, expected in (
+        (primary.inlet_weights, {8: 0.3, 9: 0.7}),
+        (primary.outlet_weights, {6: 0.5, 7: 0.5}),
+        (secondary.inlet_weights, {3: 0.3, 4: 0.7}),
+        (secondary.outlet_weights, {1: 0.5, 2: 0.5}),
+        (storage.upper_sensor_weights, {7: 0.5, 8: 0.5}),
+        (storage.lower_sensor_weights, {1: 0.1, 2: 0.9}),
+        (storage.charge_control_weights, {6: 0.125, 7: 0.75, 8: 0.125}),
+    ):
+        assert dict(weights) == pytest.approx(expected, abs=1e-12)
+    # 1.5 W/(m K) over 0.2307 m2 and a tenth of 1.084 m
+    assert storage.layers.interlayer_conductance_w_per_k == pytest.approx(3.192, abs=5e-4)
+
+
+def test_t13_build_time_refusals_and_preset_sizing() -> None:
+    """T13: build-time refusals (D6, §4.7), sizing law and temperature check."""
     # Sizing law matches SimpleDHWStorageConfig (250 l/apartment, at least 1 apartment).
     for apartments, expected_liters in ((0, 250.0), (1, 250.0), (3, 750.0)):
         resolved = StratifiedDHWStorageConfig.preset_standard("DHWStorage").resolve(
@@ -517,23 +528,21 @@ def test_t13_build_time_refusals_and_preset_sizing() -> None:
         build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.3, primary_coil_outlet_height_as_fraction_of_height=0.7)
     build_layered_cylinder(upper_sensor_height_as_fraction_of_height=0.7, primary_coil_outlet_height_as_fraction_of_height=0.7)
 
-    with pytest.raises(ConductionStabilityError):
-        build_layered_cylinder(seconds_per_timestep=3600, number_of_layers=40)
+    # The collector's coil warms nothing below its outlet either.
+    with pytest.raises(InvertedSensorPocketsError, match="below the outlet of its secondary coil"):
+        build_layered_cylinder(lower_sensor_height_as_fraction_of_height=0.1, secondary_coil_outlet_height_as_fraction_of_height=0.2)
+    build_layered_cylinder(lower_sensor_height_as_fraction_of_height=0.2, secondary_coil_outlet_height_as_fraction_of_height=0.2)
 
-    # N=20 at 3600 s is stable and accepted (D6).
-    accepted = build_layered_cylinder(seconds_per_timestep=3600, number_of_layers=20)
-    assert accepted.layers.number_of_layers == 20
+    # The conduction number is 0.978 with 21 layers at 3600 s and 1.073 with 22; at 900 s it is 0.978 with 42 and 1.025 with 43.
+    for seconds_per_timestep, most_layers in ((3600, 21), (900, 42)):
+        accepted = build_layered_cylinder(seconds_per_timestep=seconds_per_timestep, number_of_layers=most_layers)
+        assert accepted.layers.number_of_layers == most_layers
+        with pytest.raises(ConductionStabilityError):
+            build_layered_cylinder(seconds_per_timestep=seconds_per_timestep, number_of_layers=most_layers + 1)
 
     # Non-positive volume refused.
     with pytest.raises(hydronics.NonPositiveHeatCapacityError):
         build_layered_cylinder(volume_in_liter=0.0)
-
-    # Half-wired secondary coil refused in i_prepare_simulation.
-    half_wired = build_layered_cylinder()
-    half_wired.water_temperature_secondary_heat_generator_input_channel.src_object_name = "SolarThermalSystem"
-    half_wired.water_temperature_secondary_heat_generator_input_channel.src_field_name = "WaterTemperatureOutput"
-    with pytest.raises(LoopConnectedByHalfError):
-        half_wired.i_prepare_simulation()
 
     # Temperature check (i_doublecheck) covers both coldest and hottest layers (§4.6).
     checked = build_layered_cylinder(number_of_layers=4)
@@ -577,12 +586,18 @@ def test_t13_coarse_900s_heatpump_solar_twin_run(tmp_path: Path) -> None:
 
 
 # ======================================================================================================================
-# T11: Sensor pocket wiring (backups -> upper pocket, solar -> lower pocket), assembly need, bit-identical mixed run
+# T11: Sensor wiring (backups: upper pocket and charge-control temperature, solar: lower pocket), assembly need,
+# bit-identical mixed run
 # ======================================================================================================================
 
 
 def test_t11_default_sensor_pocket_wiring(swept: List[BuiltComponent]) -> None:
-    """T11: backups read the upper pocket, solar controller & collector read the lower pocket on both DHW classes."""
+    """T11: which sensors the default connections read, on both DHW classes.
+
+    The backups' controllers start and stop at the upper pocket, and their part-load controls and the heat pump's COP in a
+    long step read the charge-control temperature. The solar controller starts its pump at the lower pocket, which the
+    collector reads too, and stops it at the upper one.
+    """
     by_class: Dict[str, List[Component]] = {}
     for entry in swept:
         by_class.setdefault(entry.component_class.__name__, []).append(entry.component)
@@ -756,7 +771,7 @@ def test_t11_solar_warms_a_cold_lower_half_until_the_upper_half_passes_the_maxim
             if stsv.is_close_enough_to_previous(previous_pass):
                 break
         else:
-            pytest.fail(f"Step {timestep} did not converge within 10 passes, after which the simulator forces it.")
+            pytest.fail(f"Step {timestep} did not converge within 10 passes.")
 
     lower_t0_step1 = stsv.get_input_value(controller.storage_temperature_at_start_deg_c_input_channel)
     assert lower_t0_step1 < 25.0

@@ -1,10 +1,10 @@
-"""Economics-internal billing, quoted-purchase, and brownfield asset register models.
+"""Economics-internal cost-subject, billing, quoted-purchase, and brownfield asset register models.
 
 Component-facing cost-fact contracts (:class:`~hisim.contracts.cost_facts.CostRelevance`,
-:class:`~hisim.contracts.cost_facts.ComponentCostFacts`, :class:`~hisim.contracts.cost_facts.EnergyFlowFacts`, and
-their helper functions) live in :mod:`hisim.contracts.cost_facts`. This module keeps the economics-internal input
-records: :class:`QuotedPurchase`, :class:`BillingDeterminants`, :class:`InstallationYearOrigin`,
-:class:`ExistingAsset`, and :class:`ExistingAssetRegister`.
+:class:`~hisim.contracts.cost_facts.ComponentCostFacts` and their helper functions) live in
+:mod:`hisim.contracts.cost_facts`. This module keeps the economics-internal input records: :class:`SubjectCostFacts`,
+:class:`QuotedPurchase`, :class:`StageStart`, :class:`BillingDeterminants`, :class:`InstallationYearOrigin`, :class:`ExistingAsset`, and
+:class:`ExistingAssetRegister`.
 """
 
 from __future__ import annotations
@@ -12,13 +12,29 @@ from __future__ import annotations
 import enum
 import math
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from types import MappingProxyType
+from typing import Dict, List, Mapping, Optional
 
 from hisim.contracts.carriers import EnergyCarrier
-from hisim.contracts.cost_facts import EnergyFlowFacts, coerce_uncertain
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.cost_facts import ComponentCostFacts, coerce_uncertain
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
+
+
+@dataclass
+class SubjectCostFacts:
+    """A component's cost facts together with its timeline subject name.
+
+    The subject is the key every cash flow, pivot and export row of this component is filed under: the HiSim component
+    name assigned by `bridge.py`, or a free name for subjects that are not simulation components, such as envelope
+    measures. Keeping the name here leaves `ComponentCostFacts` without an identity, so the same facts can come from a
+    component, a system setup or `economic_inputs.json`.
+    """
+
+    subject: str
+    facts: ComponentCostFacts
 
 
 @dataclass(frozen=True)
@@ -47,21 +63,58 @@ class QuotedPurchase:
             raise ValueError(f"QuotedPurchase {self.subject!r}: a stated amount cites its source (§3.10).")
 
 
-@dataclass
+@dataclass(frozen=True)
+class StageStart:
+    """When a stage of a renovation plan starts, and at which price level the plan books what the stage buys.
+
+    A stage is evaluated as if it started in year 0, at the prices of year 0. The plan books its purchases in `from_year`,
+    so what depends on their price there (a grant, the basis of a rent increase) is valued at the prices of that year.
+    Example: a heat pump bought in year 4 at 2 % a year has the price level 1.02 ** 4. The age of what the stage replaces
+    is not derived from it: the stage's register states it (`ExistingAsset.stated_age_in_years`).
+
+    Args:
+        from_year: The year the stage starts in, counted from the start of the plan; no calendar year. 0 for an
+            evaluation that is no later stage of a plan.
+        booked_price_levels: Subject -> the price level its purchase is booked at, relative to year 0; copied, so the
+            caller's mapping may change later. A subject that is missing is booked at the price the evaluation computes, as
+            a reader's quote is.
+    """
+
+    from_year: int = 0
+    booked_price_levels: Mapping[str, float] = MappingProxyType({})
+
+    def __post_init__(self) -> None:
+        """Refuse a year before the plan, a price level that is no price, and prices of a later year for a stage of year 0."""
+        levels = dict(self.booked_price_levels)
+        object.__setattr__(self, "booked_price_levels", MappingProxyType(levels))
+        if self.from_year < 0:
+            raise ValueError(f"StageStart.from_year counts from the start of the plan and must be >= 0, got {self.from_year}.")
+        if not all(0.0 < level < math.inf for level in levels.values()):
+            raise ValueError(f"A price level must be finite and > 0, got {levels}.")
+        if self.from_year == 0 and any(level != 1.0 for level in levels.values()):
+            raise ValueError(f"A stage of year 0 books nothing at the prices of a later year, got {levels}.")
+
+    def price_level(self, subject: str) -> float:
+        """Return the price level the purchase of one subject is booked at, 1.0 for the price the evaluation computes."""
+        return self.booked_price_levels.get(subject, 1.0)
+
+
+@dataclass(frozen=True)
 class BillingDeterminants:
     """Billing basis for flat, time-of-use, dynamic and capacity tariffs.
 
     Besides annual kWh it holds what only the simulation can supply: energy per time-of-use band, the integral of load ×
     spot price, peaks per billing period and per year, and the unweighted mean spot price. The mean spot price lets the
     bill separate the volume effect from the flexibility value, which escalate differently. `EvaluationInputs` carries
-    only determinants, so all billing goes through `tariffs.apply_tariff`; `from_energy_flow` converts a plain
-    `EnergyFlowFacts`.
+    only determinants, so all billing goes through `tariffs.apply_tariff`. For a flat contract the energies alone are enough.
     """
 
     carrier: EnergyCarrier
     #: Always kilowatt-hours, for every carrier, including pellets, wood chips and oil; their prices are
     #: converted from EUR/t or EUR/l to EUR/kWh when the price is resolved.
     energy_bought_in_kwh: float
+    #: What left the house through the meter. It earns only what the feed-in terms of the carrier's contract pay, which
+    #: by default only electricity has: hydrogen an electrolyzer passes out is counted here and brings no revenue.
     energy_sold_in_kwh: float = 0.0
     energy_bought_per_band_in_kwh: Dict[str, float] = field(default_factory=dict)  # ToU tariffs
     cost_integrated_in_euro: Optional[float] = None  # integral of load*price for DYNAMIC supply
@@ -72,19 +125,17 @@ class BillingDeterminants:
     # separate the volume effect from the flexibility value (§8.5):
     mean_spot_price_in_euro_per_kwh: Optional[float] = None
 
-    @classmethod
-    def from_energy_flow(cls, flow: EnergyFlowFacts) -> "BillingDeterminants":
-        """Wrap plain annual flows for a flat contract, leaving the shape-dependent fields empty.
+    def __post_init__(self) -> None:
+        """Refuse a NaN or infinite energy, which would spread into every figure of the costs.
 
-        The resulting bill equals a plain price lookup.
+        Raises:
+            CostDataError: If the energy bought or sold is NaN or infinite.
         """
-        return cls(
-            carrier=flow.carrier,
-            energy_bought_in_kwh=flow.energy_bought_in_kwh,
-            energy_sold_in_kwh=flow.energy_sold_in_kwh,
-            cost_integrated_in_euro=flow.simulated_cost_in_euro,
-            revenue_integrated_in_euro=flow.simulated_revenue_in_euro,
-        )
+        if not math.isfinite(self.energy_bought_in_kwh) or not math.isfinite(self.energy_sold_in_kwh):
+            raise CostDataError(
+                f"The energy billed as {self.carrier.value} must be finite, not {self.energy_bought_in_kwh} kWh bought and "
+                f"{self.energy_sold_in_kwh} kWh sold."
+            )
 
 
 class InstallationYearOrigin(str, enum.Enum):
@@ -159,12 +210,21 @@ class ExistingAsset:
     #: REQUEST, and None for a register that does not come from a calculation request. The ledger records the year
     #: with it (`ParameterProvenance.request_pointer`).
     installation_year_request_pointer: Optional[str] = None
-    #: The age the engine uses for this asset instead of measuring `installation_year` against year 0 of the
-    #: timeline (`age_in_years`); not floored. None for every register of a house. Only the staged evaluator
-    #: sets it, for a subject an earlier stage bought: if kept, its age at plan year 0 (negative for a stage
-    #: starting later, so its first replacement falls one service life after purchase); if replaced, its age in
-    #: the year the replacing stage starts, when it is written off and the anyway-cost test is taken.
+    #: The age the engine uses for this asset as it stands, instead of measuring `installation_year` against year 0 of
+    #: the timeline (`age_in_years`): nobody ages it further or takes off a renewal. None for every register of a house.
+    #: Only the staged evaluator sets it. An asset that is replaced has the age, in the year it is replaced, of the unit
+    #: then in the house, so after a renewal the years since that renewal. A kept asset that the plan bought has its age
+    #: in year 0, which is negative: bought in year 3 it is -3 years old and due one service life after year 3.
     stated_age_in_years: Optional[int] = None
+    #: The service life a replaced asset is written down over, if it is not the one of `lifetime_of_asset_class` or of
+    #: its own class (`calculators.context_resolution._replaced_asset_price_and_life` has the order). A register may state it,
+    #: e.g. 25 for a boiler that lives longer than its class. The staged evaluator sets it to the life the cost facts of the
+    #: old part state, on which the plan renewed it. Refused for an asset that nothing replaces: a kept part is renewed on
+    #: the life of its cost facts.
+    stated_service_life_in_years: Optional[float] = None
+    #: The asset class whose service life a replaced asset is written down over instead of its own class's, as
+    #: `ComponentCostFacts.lifetime_of_asset_class` says for the part. Only the staged evaluator sets it.
+    lifetime_of_asset_class: Optional[ComponentType] = None
     #: The cost subject this entry is bound to, or None for an entry any subject of its class matches. The register of
     #: a house binds an entry where several parts share one class: the old foundation insulation to the measure that
     #: replaces it, so the basement's external insulation does not replace it too. The staged evaluator binds every entry
@@ -183,7 +243,8 @@ class ExistingAsset:
             ValueError: If the size is not finite and positive, `anyway_share` is outside (0, 1] (a share of zero means
                 not declaring the asset as replaced), `installation_year_origin` is neither None nor an
                 `InstallationYearOrigin`, or `installation_year_request_pointer` is no JSON Pointer or stands beside
-                another origin than REQUEST.
+                another origin than REQUEST, or a replaced asset has a negative age, or a stated service life is not
+                finite and positive or belongs to an asset that nothing replaces.
         """
         self.replacement_cost_override_in_euro = coerce_uncertain(self.replacement_cost_override_in_euro)
         self.removal_cost_in_euro = coerce_uncertain(self.removal_cost_in_euro)
@@ -200,6 +261,14 @@ class ExistingAsset:
                 f"{self.asset_class.value}: it is the share of the new measure's cost the "
                 "counterfactual would truly have spent (§4.1)."
             )
+        if self.stated_age_in_years is not None and self.stated_age_in_years < 0 and self.replaced_by_asset_classes:
+            raise ValueError(f"A replaced {self.asset_class.value} cannot be {self.stated_age_in_years} years old: it was not installed yet.")
+        if self.stated_service_life_in_years is not None and not 0.0 < self.stated_service_life_in_years < math.inf:
+            raise ValueError(
+                f"ExistingAsset.stated_service_life_in_years must be finite and > 0, got {self.stated_service_life_in_years} for {self.asset_class.value}."
+            )
+        if (self.stated_service_life_in_years, self.lifetime_of_asset_class) != (None, None) and not self.replaced_by_asset_classes:
+            raise ValueError(f"Nothing replaces the {self.asset_class.value}, so its cost facts state its service life, not the register.")
         if self.installation_year_origin is not None and not isinstance(
             self.installation_year_origin, InstallationYearOrigin
         ):

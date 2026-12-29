@@ -4,7 +4,8 @@ Bead hisim-component-physics-4g9.38. An L2 controller sends incentive signals to
 physics, and nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22.
 These tests walk every recorded twin and every assembly of the library, so a battery wired straight to the manager or
 a meter fed the manager's balance fails in this test rather than as a wrong grid bill. The one named exception is the
-building's read of the room thermostat's band and of the heating curve's heating season for its theoretical demand.
+building's read of the room thermostat's band and of the heating curve's heating season for its theoretical demand and
+its comfort KPIs.
 """
 
 from __future__ import annotations

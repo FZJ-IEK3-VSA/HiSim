@@ -81,7 +81,7 @@ from hisim.energy_system.executor import SimulationParametersReader, build_energ
 from hisim.energy_system.imports_model import Port, PortKind, PortState
 from hisim.energy_system.model import EnergySystemFile
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from tests.assemblies.partners import ServedKey, TestPartner, TestPartnerMissingError, TestPartnerRegistry, TestPartnerRegistryError
+from tests.assemblies.partners import ServedKey, TestPartner, TestPartnerRegistry, TestPartnerRegistryError
 
 #: The import key of the assembly under test in its isolation system.
 SUBJECT = "subject"
@@ -355,14 +355,9 @@ def isolation_document(
                 verbs["bind" if state == PortState.REQUIRED else "optional-bind"][name] = partner.name
     # The partners the assembly's test names stand beside those its ports need (TestContract.partners).
     for name in model.tests.partners if model.tests else ():
-        if name not in registry.partners:
-            raise TestPartnerMissingError(
-                f"the test of '{assembly.path}' names the partner '{name}' under tests.partners, which no {registry.FILENAME} "
-                f"registers (searched: {', '.join(registry.files) or 'none on the library path'}; registered: "
-                f"{', '.join(sorted(registry.partners))})."
-            )
-        if name not in partners:
-            partners.append(name)
+        partner = registry.named(name, assembly.path)
+        if partner.name not in partners:
+            partners.append(partner.name)
     # An inactive fact port names nothing: its fact crosses by the bare-fact rule like any unported read.
     port_facts = [
         port.fact

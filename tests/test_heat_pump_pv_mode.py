@@ -68,7 +68,7 @@ def test_a_negative_load_is_refused(full_electrical_in_watt: float, minimum_ther
 
 
 def power_range_in_watt(start_temperature_in_celsius: float, return_temperature_in_celsius: float) -> Dict[str, float]:
-    """Step a fresh 10 kW parallel-buffer heat pump once and return its full-load and minimum-load electricity, in W.
+    """Step a fresh 10 kW heat pump once and return its full-load and minimum-load electricity, in W.
 
     Args:
         start_temperature_in_celsius: The buffer's start-of-step temperature, in °C.

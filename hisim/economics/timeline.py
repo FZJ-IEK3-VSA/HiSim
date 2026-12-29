@@ -13,7 +13,7 @@ from __future__ import annotations
 import enum
 import types
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.contracts.uncertainty import UncertainValue
 
@@ -769,7 +769,10 @@ class CashFlowEntry:
     `amount_in_euro` is a band (an `UncertainValue` with minimum, best estimate and maximum slots, one per evaluation
     world) in nominal euros of the entry's year: escalated, not discounted. Cost is positive, revenue and subsidy
     negative. `year` is used for discounting, `category` for perspective filters, `subject` and `subject_kind` for
-    per-component pivots, `payer` for the actor split, and `provenance_ids` for `explain`. The dataclass is
+    per-component pivots, `payer` for the actor split, and `provenance_ids` for `explain`. `heat_cost_share` is the
+    share of the amount, 0 to 1, that the levelized cost of heat counts, e.g. 0.667 for the electricity bill of a house
+    whose heat pump takes two thirds of it; None on a timeline the aggregation has not marked yet
+    (`calculators.heat_cost.HeatCostBasis.marked`) and when the shares are unknown. The dataclass is
     frozen; `with_payer` and `scaled` return copies.
     """
 
@@ -781,6 +784,16 @@ class CashFlowEntry:
     payer: Actor = Actor.SYSTEM
     subsidy_scheme_id: Optional[str] = None
     provenance_ids: Tuple[int, ...] = ()
+    heat_cost_share: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        """Refuse a heat-cost share outside 0 to 1, which would count another amount than the entry has.
+
+        Raises:
+            ValueError: If `heat_cost_share` is neither None nor between 0 and 1.
+        """
+        if self.heat_cost_share is not None and not 0.0 <= self.heat_cost_share <= 1.0:
+            raise ValueError(f"The heat cost share of {self.subject!r} in year {self.year} is {self.heat_cost_share!r}; a share lies between 0 and 1.")
 
     def with_payer(self, payer: Actor) -> "CashFlowEntry":
         """Return a copy assigned to another payer.
@@ -852,17 +865,17 @@ def sign_violation(entry: CashFlowEntry) -> Optional[SignViolation]:
     return None
 
 
-@dataclass
+@dataclass(frozen=True)
 class CashFlowTimeline:
     """The canonical timeline of one variant under one perspective: an ordered list of `CashFlowEntry` objects.
 
     Offers filtering (`filtered`, `without_categories`, `scoped_to`), discounting (`npv`), pivots (`npv_by`) and the
     undiscounted yearly series (`nominal_annual_series`); methods return new timelines. Entries added through `add` and
     `extend` are sign-checked. Pass `validate=False` for synthetic timelines that carry arbitrary signs; derived
-    timelines inherit the flag.
+    timelines inherit the flag. A cost result holds a `fixed` one, because its KPIs are calculated once.
     """
 
-    entries: List[CashFlowEntry] = field(default_factory=list)
+    entries: Sequence[CashFlowEntry] = field(default_factory=list)
     #: Whether `add`/`extend` enforce the sign convention. Engine timelines leave this on.
     validate: bool = True
 
@@ -873,11 +886,14 @@ class CashFlowTimeline:
 
         Raises:
             ValueError: If validation is on and the entry violates the sign convention.
+            TypeError: If the timeline is `fixed`.
         """
         if self.validate:
             violation = sign_violation(entry)
             if violation is not None:
                 raise ValueError(f"Timeline entry violates the §3.9 sign convention: {violation}")
+        if not isinstance(self.entries, list):
+            raise TypeError("The cash flows of a cost result do not change. Build another timeline and give it to dataclasses.replace.")
         self.entries.append(entry)
 
     def sign_violations(self) -> List["SignViolation"]:
@@ -897,9 +913,7 @@ class CashFlowTimeline:
         violations = self.sign_violations()
         if violations:
             details = "; ".join(str(violation) for violation in violations[:10])
-            raise ValueError(
-                f"{len(violations)} timeline entries violate the §3.9 sign convention: {details}"
-            )
+            raise ValueError(f"{len(violations)} timeline entries violate the §3.9 sign convention: {details}")
 
     def extend(self, entries: Iterable[CashFlowEntry]) -> None:
         """Append several entries in order, sign-checking each unless validation is off.
@@ -909,14 +923,16 @@ class CashFlowTimeline:
         for entry in entries:
             self.add(entry)
 
+    def fixed(self) -> "CashFlowTimeline":
+        """Return a timeline of the same entries that takes no further one; the entries are shared, not copied."""
+        return self if isinstance(self.entries, tuple) else replace(self, entries=tuple(self.entries))
+
     def filtered(self, predicate: Callable[[CashFlowEntry], bool]) -> "CashFlowTimeline":
         """Return a new timeline with the entries matching the predicate.
 
-        Entries are shared, not copied (they are frozen), and the `validate` flag is inherited.
+        Entries are shared, not copied (they are frozen), and both `validate` and fixedness are inherited.
         """
-        return CashFlowTimeline(
-            entries=[entry for entry in self.entries if predicate(entry)], validate=self.validate
-        )
+        return CashFlowTimeline(entries=(tuple if isinstance(self.entries, tuple) else list)(entry for entry in self.entries if predicate(entry)), validate=self.validate)
 
     def without_categories(self, categories: frozenset) -> "CashFlowTimeline":
         """Return a new timeline without the given categories, e.g. `INVESTMENT_CATEGORIES` for the operating view."""
@@ -950,11 +966,7 @@ class CashFlowTimeline:
             total = total + entry.amount_in_euro.scale(discount_factor(interest_rate, entry.year))
         return total
 
-    def npv_by(
-        self,
-        interest_rate: float,
-        key: Callable[[CashFlowEntry], Any],
-    ) -> Dict[Any, UncertainValue]:
+    def npv_by(self, interest_rate: float, key: Callable[[CashFlowEntry], Any]) -> Dict[Any, UncertainValue]:
         """Return the slot-wise NPV pivoted by an arbitrary key, such as category, subject or payer.
 
         Every "NPV by ..." figure uses this, so the buckets always sum to `npv(interest_rate)` per slot.

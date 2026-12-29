@@ -8,6 +8,7 @@ are in `test_economics_invariants.py`; allocation and money conservation are in
 """
 
 import random
+from dataclasses import replace
 from typing import List, Optional, Tuple
 
 import pytest
@@ -107,8 +108,7 @@ def random_flat_contract(rng: random.Random) -> TariffContract:
 def random_tou_contract(rng: random.Random) -> TariffContract:
     """A two-band time-of-use contract."""
     contract = random_flat_contract(rng)
-    contract.id = "PROPERTY_TOU"
-    contract.supply = TariffSupply(
+    supply = TariffSupply(
         kind=SupplyKind.TIME_OF_USE,
         bands=[
             TimeOfUseBand(name="day", price_in_euro_per_kwh=maybe_exact(rng, cost_band(rng, high=0.5))),
@@ -118,7 +118,7 @@ def random_tou_contract(rng: random.Random) -> TariffContract:
         grid_fee_in_euro_per_kwh=contract.supply.grid_fee_in_euro_per_kwh,
         taxes_and_levies_in_euro_per_kwh=contract.supply.taxes_and_levies_in_euro_per_kwh,
     )
-    return contract
+    return replace(contract, id="PROPERTY_TOU", supply=supply)
 
 
 def scale_determinants(determinants: BillingDeterminants, factor: float) -> BillingDeterminants:

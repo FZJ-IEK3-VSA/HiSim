@@ -127,8 +127,8 @@ class TestARowWithNoWindowDataAnywhere:
     ``DE.DistrictMZLerch`` rows, crash on their zero floor next (hisim-component-physics-4g9.16). The synthetic row
     is the ordinary German row with every window column set to 0 and two distinct window
     U-values, which also shows that the guard keeps the *first* raw U-value rather than forming
-    some average of the two. It is run through the derivation's pipeline steps on an instance built
-    without ``__init__`` -- no monkeypatching of the shared TABULA cache, no fabricated columns.
+    some average of the two. It is handed to ``TabulaBuildingDerivation.derive_from_row``, which derives a
+    given row -- no monkeypatching of the shared TABULA cache, no fabricated columns.
     """
 
     @staticmethod
@@ -193,8 +193,7 @@ class TestTheGuardChangesNothingElse:
         """With ``a1 + a2 > 0`` the weighted average is the same division it always was."""
         information = _minimal_config(NORMAL_GERMAN_CODE).model_parameters()
 
-        assert information.tabula_facts is not None
-        row = information.tabula_facts.buildingdata_ref
+        row = TabulaBuildingDerivation.lookup_row(NORMAL_GERMAN_CODE)
         area_1 = float(row["A_Window_1"].values[0])
         area_2 = float(row["A_Window_2"].values[0])
         u_value_1 = float(row["U_Actual_Window_1"].values[0])
@@ -215,7 +214,7 @@ class TestTheGuardChangesNothingElse:
         ).model_parameters()
 
         assert information.tabula_facts is not None
-        row = information.tabula_facts.buildingdata_ref
+        row = TabulaBuildingDerivation.lookup_row(NORMAL_GERMAN_CODE)
         assert float(row["A_C_Ref"].values[0]) == NORMAL_GERMAN_REFERENCE_FLOOR_AREA_IN_M2
         assert (
             float(row["A_Window_1"].values[0]) + float(row["A_Window_2"].values[0])

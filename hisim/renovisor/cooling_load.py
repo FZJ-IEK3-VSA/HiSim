@@ -42,9 +42,7 @@ class HouseCoolingLoad:
             heating_reference_temperature_in_celsius=site["heating_reference_temperature_in_celsius"],
         )
         building = config_with_constructor_args_of(editor.entry(names.building))
-        envelope = SimulatedEnvelope(building, site["heating_reference_temperature_in_celsius"])
-        building_config = envelope.building_config()
-        information = envelope.information()
+        building_config = SimulatedEnvelope(building, site["heating_reference_temperature_in_celsius"]).building_config()
         store = PreparedSeriesStore()
         configurations = [weather, building_config]
         parameters = SimulationParameters(
@@ -67,5 +65,5 @@ class HouseCoolingLoad:
         )
         set_point_in_celsius, _is_recorded = RoomSetPoint.COOLING.of_twin(editor, names)
         return DesignCoolingLoad.in_watt(
-            information, year, set_point_in_celsius=float(set_point_in_celsius), number_of_residents=number_of_residents
+            building_config.model_parameters(), year, set_point_in_celsius=float(set_point_in_celsius), number_of_residents=number_of_residents
         )

@@ -3,18 +3,20 @@
 Everything the engine projects over the horizon is a per-year figure, so simulated quantities are extrapolated linearly
 by the simulated period fraction (simulated seconds divided by the seconds of a full year, in (0, 1]). Example: 120 kWh
 over a quarter year becomes 480 kWh/a. The energy bills of `calculators/energy.py` annualize without a guard, after
-`check_simulated_period_fraction` has rejected a non-positive fraction; the subsidy figures of
-`calculators/subsidy_application.py`, the KPI figures of `calculators/aggregation.py` and the sold energy of
-`staged.py` pass ``guard_zero=True``, which clamps the fraction to a tiny floor first.
+`check_simulated_period_fraction` has rejected a non-positive fraction; the sold energy per-kWh subsidies are paid on
+(`annual_energy_sold`) and the KPI figures of `calculators/aggregation.py` pass ``guard_zero=True``, which clamps the
+fraction to a tiny floor first.
 """
 
 from __future__ import annotations
 
-from typing import ClassVar, Optional
+from datetime import timedelta
+from typing import ClassVar, Dict, Iterable, Optional
 
 from hisim import log
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.database import CostDataError
 from hisim.economics.facts import BillingDeterminants
 
 
@@ -26,6 +28,37 @@ class AnnualizationConstants:
 
     #: Lower bound the subsidy call site clamps the fraction to before dividing (see module docstring).
     ZERO_GUARD = 1e-9
+
+
+class PricedPeriod:
+    """How long a run with lifecycle costs may simulate: one year at most, a leap year included.
+
+    The limit counts days, not calendar years. The cost model takes 365 days as a full year and books a run of 366 days
+    as one year too, without scaling it down.
+    """
+
+    _LONGEST: ClassVar[timedelta] = timedelta(days=366)
+
+    @classmethod
+    def require(cls, duration: timedelta) -> None:
+        """Refuse a run longer than a year.
+
+        The cost model takes the energy of the run as the energy of one year and scales a shorter run up to it. It has
+        no rule for a second simulated year. For example, 730 days are refused, 366 days are not. ``SimulationParameters``
+        refuses every window beyond one calendar year, so only a caller with parameters of its own gets here with more.
+
+        Args:
+            duration: The time the run simulates.
+
+        Raises:
+            CostDataError: If the run simulates more than 366 days.
+        """
+        if duration > cls._LONGEST:
+            # 15 digits, because a run one second over the limit must not read as "366 days".
+            raise CostDataError(
+                f"The run simulates {duration / timedelta(days=1):.15g} days and asks for lifecycle costs, which are computed from the energy of "
+                f"one year ({cls._LONGEST.days} days at most). Shorten the simulated time to one calendar year at most."
+            )
 
 
 class SimulatedEnergyRecords:
@@ -124,6 +157,23 @@ def annualize(value: float, fraction: float, guard_zero: bool = False) -> float:
     return value / annualization_divisor(fraction, guard_zero)
 
 
+def annual_energy_sold(billing: Iterable[BillingDeterminants], fraction: float) -> Dict[EnergyCarrier, float]:
+    """Return carrier -> the energy the installation sells a year, in kWh/a; a carrier that sells nothing is absent.
+
+    Example: 625 kWh of electricity sold over a quarter year gives ``{EnergyCarrier.ELECTRICITY: 2500.0}``. A fraction of
+    zero is clamped (:func:`annualization_divisor`).
+
+    Args:
+        billing: The billing determinants of every carrier.
+        fraction: Simulated share of a year, dimensionless.
+    """
+    return {
+        determinants.carrier: annualize(determinants.energy_sold_in_kwh, fraction, guard_zero=True)
+        for determinants in billing
+        if determinants.energy_sold_in_kwh
+    }
+
+
 def annualize_optional(value: Optional[float], fraction: float, guard_zero: bool = False) -> Optional[float]:
     """`annualize` for figures that may be absent, such as integrated cost or revenue.
 
@@ -137,18 +187,21 @@ def annualize_optional(value: Optional[float], fraction: float, guard_zero: bool
 
 
 def check_simulated_period_fraction(fraction: float) -> None:
-    """Reject a non-positive simulated period fraction and warn when a partial year is extrapolated.
+    """Reject a simulated period fraction outside (0, 1] and warn when a partial year is extrapolated.
 
-    Called once by `calculators/energy.build_energy_flows` before any bill is annualized.
+    Called once by `calculators/energy.build_energy_flows` before any bill is annualized. For example, 2.0 in a
+    hand-written inputs file states two simulated years, which the cost model does not price; a leap year is stated as 1.0.
 
     Args:
         fraction: Simulated share of a year, dimensionless.
 
     Raises:
-        ValueError: If `fraction` is zero or negative.
+        ValueError: If `fraction` is zero, negative or above 1.
     """
     if fraction <= 0:
         raise ValueError("simulated_period_fraction must be > 0.")
+    if fraction > 1:
+        raise ValueError(f"simulated_period_fraction must be at most 1, one simulated year, not {fraction}.")
     if fraction < 0.999:
         log.warning(
             f"Simulated period covers {fraction:.2%} of a year; energy flows are annualized "

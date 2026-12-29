@@ -236,7 +236,7 @@ class TestPortSetGrouping:
 
 
 class TestTheWalk:
-    """The walk's discovery of closed loops, which the loop rules judge and ``find_loops`` names."""
+    """The walk's discovery of closed loops, which the loop rules judge and ``loops`` names."""
 
     def test_the_complete_port_sets_are_wired_whole_and_read_once(self) -> None:
         """Catches a set read twice or wired by half taken as a member of a loop."""
@@ -254,10 +254,11 @@ class TestTheWalk:
         ]
         assert not FluidLoopRule.walk_of(Rig.split()).closed_loops()
 
-    def test_find_loops_leaves_out_a_loop_it_cannot_name(self) -> None:
-        """Catches the discovery inventing an id for a loop without a pump owner, which ``FL-08`` refuses."""
-        assert not FluidLoopWalk.find_loops(Rig.pair(generator_pumps=False).components)
-        assert [loop.loop_id for loop in FluidLoopWalk.find_loops(Rig.pair().components)] == ["Boiler.space_heating"]
+    def test_naming_the_loops_refuses_a_loop_it_cannot_name(self) -> None:
+        """Catches a loop without a pump owner left out without a word, so that no check after the run reads it."""
+        with pytest.raises(FluidLoopError, match=r"the loop \(Boiler.space_heating, Tank.generator\) has 0 pumping port sets"):
+            FluidLoopWalk(Rig.pair(generator_pumps=False).components).loops()
+        assert [loop.loop_id for loop in FluidLoopWalk(Rig.pair().components).loops()] == ["Boiler.space_heating"]
 
 
 class TestLoopTaggedWhole:

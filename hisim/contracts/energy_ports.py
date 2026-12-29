@@ -30,13 +30,15 @@ A port names no other component; the other side is found from the wiring (comple
 * A meter is a node (owner decision Q-J, 2026-10-20): a component that declares what it meters
   (:meth:`hisim.component.Component.metered_exchanges`) stands between the boundary and the devices whose flows it
   reads. A *metered* port (:attr:`EnergyPort.is_metered`: the ``CONSUMPTION`` or ``PRODUCTION`` port of electricity
-  or of a bought carrier) is an output port; it watches its own output, whatever its role, and its peer is the
-  component that reads it: a meter of its carrier, or a component that moves energy. The wiring is traced through
-  exempt components to the first meter, so a heat pump whose electricity the energy manager reads and passes on
+  or of a bought carrier, but not of a car's diesel, which is bought past the meters,
+  :attr:`EnergyPort.BOUGHT_PAST_THE_METERS`) is an output port; it watches its own output, whatever its role, and its
+  peer is the component that reads it: a meter of its carrier, or a component that moves energy. The wiring is traced
+  through exempt components to the first meter, so a heat pump whose electricity the energy manager reads and passes on
   summed to the electricity meter links to that meter. There is no derived junction: what the meter publishes is
   checked against what it reads, never assumed.
 * A port that finds no peer takes its carrier's boundary default (:meth:`EnergyPort.default_boundary`): a bought
-  carrier's ``CONSUMPTION`` port that carrier's supply node ("natural gas supply"), ambient heat and the sun their
+  carrier's ``CONSUMPTION`` port that carrier's supply node ("natural gas supply"; a car's vehicle diesel, which no
+  meter counts, "diesel supply"), ambient heat and the sun their
   nodes, a ``LOSS`` port of sunlight ``UNCONVERTED_SUNLIGHT`` and every other ``LOSS`` port ``HEAT_LOSS_TO_OUTDOORS``
   (owner decision D-e of ``roadmap/device_location_spec.md``). Electricity and heat have no default; such a port is *unlinked*. A
   metered port whose peer is no meter and no component is *unmetered*, which the balance reports.
@@ -64,8 +66,9 @@ The input that reads the flow carries the paired port, so the transfer links and
 carries the fuel, as electricity or heat is. A metered carrier is otherwise booked on the output a meter reads; a fuel
 handed over between two components passes no meter, so its input port is allowed on a mass flow and nowhere else. The
 fuels with a stated heating value are :attr:`EnergyPort.MASS_FLOW_FUELS`: hydrogen, natural gas, heating oil, pellets
-and wood chips. A fuel without one, diesel today, joins with an entry in ``PhysicsConfig`` that names its source and a
-line in that mapping. For example, ``EnergyPort(PRODUCTION, HYDROGEN)`` on an output of 1e-3 kg/s counts 119.96 kW
+and wood chips. Another fuel joins with an entry in ``PhysicsConfig`` that gives its heating value per kilogram and names
+its source, and a line in that mapping; diesel has a value per litre only, so a car's diesel is booked on an output in W.
+For example, ``EnergyPort(PRODUCTION, HYDROGEN)`` on an output of 1e-3 kg/s counts 119.96 kW
 of hydrogen, 29.99 kWh in a step of 900 s.
 
 Fluid loops
@@ -75,14 +78,15 @@ A water loop carries no energy output: each of its members reads the fluid arriv
 leaving, each as a mass flow and a temperature, and the loop's heat is derived from them, ``m c (T_out - T_in) dt``.
 A component says which of its channels belong to a loop with a tag on the channel itself, passed to ``add_input`` or
 ``add_output`` as ``fluid_loop=`` (:class:`FluidLoopChannel`): which of the component's loops (:class:`FluidLoop`)
-and which of the four quantities (:class:`LoopQuantity`). The component's tagged channels, grouped by loop, are its
-*port sets* (:meth:`hisim.component.Component.port_sets`), four channels each; nothing else declares a loop (D8 of
-``roadmap/fluid_loops_spec.md``). Each :class:`FluidLoop` states the facts the wiring cannot tell: the heat the loop
-carries while it heats (``carrier``), its fluid (``fluid``, which gives ``c``), whether this member supplies the
-loop (``supplies``, its generator end), whether it pumps it (``pumps``) and whether it lets the loop cool
-(``may_cool``). The member that pumps publishes the flow it moves; every other member passes the flow it reads on
-unchanged, so the flow that returns to the pump owner is the flow it sent. For example, a buffer reads its
-generator's flow and supply, publishes the return and passes the flow back::
+and which quantity (:class:`LoopQuantity`). The component's tagged channels, grouped by loop, are its *port sets*
+(:meth:`hisim.component.Component.port_sets`): the four channels of the fluid and, where the component tags one, the
+output with the heat it books on the loop. Nothing else declares a loop (D8 of ``roadmap/fluid_loops_spec.md``).
+Each :class:`FluidLoop` states the facts the wiring cannot tell: the heat the loop carries while it heats
+(``carrier``), its fluid (``fluid``, which gives ``c``), whether this member supplies the loop (``supplies``, its
+generator end), whether it pumps it (``pumps``) and whether it lets the loop cool (``may_cool``). The member that
+pumps publishes the flow it moves; every other member passes the flow it reads on unchanged, so
+the flow that returns to the pump owner is the flow it sent. For example, a buffer reads its generator's flow and
+supply, publishes the return and passes the flow back::
 
     self.generator_loop = FluidLoop(
         "generator", carrier=lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT, fluid=LoopFluid.WATER,
@@ -135,10 +139,10 @@ import enum
 import math
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple
+from typing import Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
 
 from hisim import hydronics, loadtypes as lt
-from hisim.contracts.carriers import EnergyCarrier
+from hisim.contracts.carriers import EnergyCarrier, PricedCarriers
 from hisim.physics_constants import PhysicsConfig
 
 
@@ -213,10 +217,11 @@ class EnergyPort:
     def __post_init__(self) -> None:
         """Refuse a port whose role or carrier is not one of the enums, or that skips a meter.
 
-        A metered port (``CONSUMPTION`` or ``PRODUCTION`` of electricity or a bought carrier) names no ``environment``: its peer is
-        the meter that reads it, and a boundary node named on it would take its flow past every meter (owner decision
-        Q-J). The grid nodes are no port's environment at all: "grid import" and "grid export" are where a meter's
-        published exchange comes from and goes to (:meth:`MeteredExchange.import_node`).
+        A ``CONSUMPTION`` or ``PRODUCTION`` port of electricity or a bought carrier names no ``environment``: its peer
+        is the meter that reads it, and a boundary node named on it would take its flow past every meter (owner
+        decision Q-J). One of a carrier bought past the meters comes from its supply node and from no other. The grid
+        nodes are no port's environment at all: "grid import" and "grid export" are where a meter's published exchange
+        comes from and goes to (:meth:`MeteredExchange.import_node`).
 
         Raises:
             ValueError: For any of the above, naming the port's role, carrier and environment.
@@ -230,12 +235,12 @@ class EnergyPort:
             )
         if (
             self.environment is not None
-            and self.carrier in self.METERED_CARRIERS
+            and self.carrier in self.SUPPLIED_CARRIERS | self.METERED_CARRIERS
             and self.role in (lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION)
         ):
             raise ValueError(
-                f"A {self.role.value} port of {self.carrier.value} is metered and names no environment "
-                f"({self.environment.value!r}): its peer is the meter that reads it."
+                f"A {self.role.value} port of {self.carrier.value} names no environment ({self.environment.value!r}): "
+                "its peer is the meter that reads it, or its supply node when no meter counts the carrier."
             )
         if self.cooling_only or self.cooling_share_output is not None:
             if self.carrier != lt.EnergyBalanceCarrier.ELECTRICITY or self.role not in (
@@ -297,6 +302,14 @@ class EnergyPort:
         """
         exchange = {lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION}
         return self.carrier == other.carrier and {self.role, other.role} == exchange
+
+    def releases_into_the_heated_zone(self) -> bool:
+        """Whether an output with this port releases heat into the heated zone: ``PRODUCTION`` of ``ROOM_HEAT``, no environment.
+
+        Example: the occupancy's ``EnergyPort(PRODUCTION, ROOM_HEAT)`` does; the same port naming the environment
+        ``HEAT_LOSS_TO_OUTDOORS`` does not, nor does the building's ``EnergyPort(LOSS, ROOM_HEAT)``.
+        """
+        return self.role == lt.EnergyRole.PRODUCTION and self.carrier == lt.EnergyBalanceCarrier.ROOM_HEAT and self.environment is None
 
     @classmethod
     def validate_unit(cls, unit: lt.Units, carrier: lt.EnergyBalanceCarrier) -> None:
@@ -379,23 +392,20 @@ class EnergyPort:
             raise ValueError(f"{load_type!r} is not a fuel with an energy-balance carrier.")
         return cls.FUEL_CARRIERS[load_type]
 
-    #: The carriers bought at the system boundary: a ``CONSUMPTION`` port of one takes it from the carrier's supply node.
-    SUPPLIED_CARRIERS: ClassVar[FrozenSet[lt.EnergyBalanceCarrier]] = frozenset(
-        {
-            lt.EnergyBalanceCarrier.NATURAL_GAS,
-            lt.EnergyBalanceCarrier.HEATING_OIL,
-            lt.EnergyBalanceCarrier.PELLETS,
-            lt.EnergyBalanceCarrier.WOOD_CHIPS,
-            lt.EnergyBalanceCarrier.HYDROGEN,
-            lt.EnergyBalanceCarrier.DIESEL,
-            lt.EnergyBalanceCarrier.DISTRICT_HEAT,
-        }
+    #: The carriers whose flows a meter counts at the system boundary: electricity and every bought carrier but those of
+    #: :attr:`BOUGHT_PAST_THE_METERS`. They are the carriers a meter's reading can be billed as.
+    METERED_CARRIERS: ClassVar[FrozenSet[lt.EnergyBalanceCarrier]] = frozenset(PricedCarriers.BY_BALANCE_CARRIER)
+
+    #: The bought carriers that never pass a meter of the house, each with the carrier whose supply node it comes from
+    #: (read-only): a car's diesel comes from a filling station, drawn as "diesel supply" like any other diesel.
+    BOUGHT_PAST_THE_METERS: ClassVar[Mapping[lt.EnergyBalanceCarrier, lt.EnergyBalanceCarrier]] = MappingProxyType(
+        {lt.EnergyBalanceCarrier.VEHICLE_DIESEL: lt.EnergyBalanceCarrier.DIESEL}
     )
 
-    #: The carriers whose flows a meter counts at the system boundary: electricity and every bought carrier.
-    METERED_CARRIERS: ClassVar[FrozenSet[lt.EnergyBalanceCarrier]] = SUPPLIED_CARRIERS | {
-        lt.EnergyBalanceCarrier.ELECTRICITY
-    }
+    #: The carriers bought at the system boundary: a ``CONSUMPTION`` port of one takes it from the carrier's supply node.
+    SUPPLIED_CARRIERS: ClassVar[FrozenSet[lt.EnergyBalanceCarrier]] = METERED_CARRIERS.union(
+        BOUGHT_PAST_THE_METERS
+    ) - {lt.EnergyBalanceCarrier.ELECTRICITY}
 
     #: The boundary node of an ambient-heat port by its role.
     AMBIENT_HEAT_NODES: ClassVar[Mapping[lt.EnergyRole, lt.EnvironmentNode]] = MappingProxyType(
@@ -410,31 +420,34 @@ class EnergyPort:
         """The name of the boundary node a bought carrier comes from.
 
         For example, ``NATURAL_GAS`` comes from "natural gas supply" and ``DISTRICT_HEAT`` from "district heat
-        supply". The names are derived from the carrier, so a new fuel needs no new boundary node.
+        supply". The names are derived from the carrier, so a new fuel needs no new boundary node. A carrier bought past
+        the meters shares the node of its fuel (:attr:`BOUGHT_PAST_THE_METERS`): ``VEHICLE_DIESEL`` comes from "diesel supply".
 
         Args:
             carrier: The bought carrier.
 
         Returns:
-            The carrier's value with spaces for underscores, followed by "supply".
+            The value of the carrier, or of the fuel it is, with spaces for underscores, followed by "supply".
         """
-        return f"{carrier.value.replace('_', ' ')} supply"
+        fuel = EnergyPort.BOUGHT_PAST_THE_METERS.get(carrier, carrier)
+        return f"{fuel.value.replace('_', ' ')} supply"
 
     def default_boundary(self) -> Optional[str]:
         """The boundary node this port goes to when the wiring names no peer for it, or None when it has none.
 
-        The table of the complete Sankey spec, §4.3: a ``LOSS`` port, a bought carrier's ``CONSUMPTION`` port, an ambient-heat
-        ``CONSUMPTION`` or ``PRODUCTION`` port and a solar ``CONSUMPTION`` port have one; an electricity port and a heat port have none, and
-        such a port with no peer is unlinked. For example, a boiler's natural-gas ``CONSUMPTION`` port that no meter reads goes
-        to "natural gas supply", a heat pump's ambient-heat ``CONSUMPTION`` port to "ambient heat source", an air conditioner's
-        ambient-heat ``PRODUCTION`` port (the heat it rejects while cooling) to "ambient heat sink", a collector's solar
-        ``CONSUMPTION`` port to "sun", the solar ``LOSS`` port of a PV system or a collector (the sunlight it does not
-        convert) to "unconverted sunlight" and every other ``LOSS`` port, a building's ventilation loss or a boiler's flue loss, to
-        "heat loss to outdoors". The source and the sink of ambient heat are two nodes (owner decision Q-M of the
-        complete Sankey spec), so the Sankey draws the one left and the other right. The two sinks of a loss are chosen
-        by its carrier alone, with no list of devices: a loss of sunlight is light that was never converted, every other
-        loss ends as heat outside the house (owner decision D-e of ``roadmap/device_location_spec.md``). A port that
-        names its ``environment`` goes there.
+        The table of the complete Sankey spec, §4.3: a ``LOSS`` port, a bought carrier's ``CONSUMPTION`` port, an
+        ambient-heat ``CONSUMPTION`` or ``PRODUCTION`` port and a solar ``CONSUMPTION`` port have one; an electricity
+        port and a heat port have none, and such a port with no peer is unlinked. For example, a boiler's natural-gas
+        ``CONSUMPTION`` port that no meter reads goes to "natural gas supply", a car's vehicle-diesel ``CONSUMPTION``
+        port to "diesel supply", a heat pump's ambient-heat ``CONSUMPTION`` port to "ambient heat source", an air
+        conditioner's ambient-heat ``PRODUCTION`` port (the heat it rejects while cooling) to "ambient heat sink", a
+        collector's solar ``CONSUMPTION`` port to "sun", the solar ``LOSS`` port of a PV system or a collector (the
+        sunlight it does not convert) to "unconverted sunlight" and every other ``LOSS`` port, a building's
+        ventilation loss or a boiler's flue loss, to "heat loss to outdoors". The source and the sink of ambient heat
+        are two nodes (owner decision Q-M of the complete Sankey spec), so the Sankey draws the one left and the other
+        right. The two sinks of a loss are chosen by its carrier alone, with no list of devices: a loss of sunlight is
+        light that was never converted, every other loss ends as heat outside the house (owner decision D-e of
+        ``roadmap/device_location_spec.md``). A port that names its ``environment`` goes there.
 
         Returns:
             The boundary node's name, or None for a port whose carrier has no boundary default for its role.
@@ -445,9 +458,8 @@ class EnergyPort:
             unconverted_sunlight = self.carrier == lt.EnergyBalanceCarrier.SOLAR
             sink = lt.EnvironmentNode.UNCONVERTED_SUNLIGHT if unconverted_sunlight else lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS
             return sink.value
-        is_vehicle_diesel = self.carrier == lt.EnergyBalanceCarrier.VEHICLE_DIESEL
-        if self.role == lt.EnergyRole.CONSUMPTION and (is_vehicle_diesel or self.carrier in self.SUPPLIED_CARRIERS):
-            return self.supply_node_name(lt.EnergyBalanceCarrier.DIESEL if is_vehicle_diesel else self.carrier)
+        if self.role == lt.EnergyRole.CONSUMPTION and self.carrier in self.SUPPLIED_CARRIERS:
+            return self.supply_node_name(self.carrier)
         if self.carrier == lt.EnergyBalanceCarrier.AMBIENT_HEAT and self.role in self.AMBIENT_HEAT_NODES:
             return self.AMBIENT_HEAT_NODES[self.role].value
         if self.carrier == lt.EnergyBalanceCarrier.SOLAR and self.role == lt.EnergyRole.CONSUMPTION:
@@ -456,10 +468,11 @@ class EnergyPort:
 
     @property
     def is_metered(self) -> bool:
-        """Whether a meter is to count this port's flow: a ``CONSUMPTION`` or ``PRODUCTION`` port of electricity or a bought carrier.
+        """Whether a meter is to count this port's flow: a ``CONSUMPTION`` or ``PRODUCTION`` port of :attr:`METERED_CARRIERS`.
 
-        For example, a heat pump's electricity ``CONSUMPTION`` port and a boiler's natural-gas ``CONSUMPTION`` port are metered, a
-        battery's electricity ``LOSS`` port is not. Such a port names no ``environment`` (:meth:`__post_init__`).
+        For example, a heat pump's electricity ``CONSUMPTION`` port and a boiler's natural-gas ``CONSUMPTION`` port are
+        metered; a battery's electricity ``LOSS`` port and a car's vehicle-diesel ``CONSUMPTION`` port, which is bought
+        past the meters, are not. A metered port names no ``environment`` (:meth:`__post_init__`).
         """
         return self.carrier in self.METERED_CARRIERS and self.role in (lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION)
 
@@ -474,6 +487,18 @@ class EnergyPort:
 
 
 EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE = EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ROOM_HEAT)
+
+
+class DeclaresExchanges(Protocol):
+    """Whatever states what it meters: a component by its method, its run record or economics record by a tuple."""
+
+    @property
+    def component_name(self) -> str:
+        """The component's name, which a refusal quotes."""
+
+    @property
+    def metered_exchanges(self) -> Union[Tuple["MeteredExchange", ...], Callable[[], Sequence["MeteredExchange"]]]:
+        """One exchange per carrier the component meters, or the method that returns them; empty when it meters nothing."""
 
 
 @dataclass(frozen=True)
@@ -493,9 +518,9 @@ class MeteredExchange:
         carrier: The carrier the meter counts.
         import_output: The meter's output that counts what enters the house, a power or an energy.
         export_output: The meter's output that counts what leaves it, or None for a carrier that is only bought.
-        billing_carrier: Optional pricing carrier when the meter's bill uses a different carrier than its energy-balance
-            carrier (for example, a gas meter supplied from an LPG tank counts ``NATURAL_GAS`` in the energy balance
-            and bills ``EnergyCarrier.LPG``); None bills under the pricing carrier matching ``carrier``.
+        billing_carrier: What the carrier is bought as, where that is not the usual purchase. For example, a gas meter
+            behind an LPG tank counts ``NATURAL_GAS`` and is billed as ``LPG``. None for the usual purchase
+            (:attr:`pricing_carrier`).
     """
 
     carrier: lt.EnergyBalanceCarrier
@@ -504,26 +529,71 @@ class MeteredExchange:
     billing_carrier: Optional[EnergyCarrier] = None
 
     def __post_init__(self) -> None:
-        """Refuse an exchange of a carrier no meter counts, or whose import and export are the same output.
+        """Store both carriers as enum members and refuse an exchange that cannot be counted or billed.
+
+        The value of a member is accepted for the member: ``"electricity"`` is stored as ``ELECTRICITY``.
 
         Raises:
-            ValueError: If the carrier is not electricity or a bought carrier (:attr:`EnergyPort.METERED_CARRIERS`),
-                if ``import_output`` and ``export_output`` coincide, or if ``billing_carrier`` is not an
-                :class:`~hisim.contracts.carriers.EnergyCarrier`.
+            ValueError: If a carrier is no member of its enum; if no meter counts ``carrier`` (it is not in
+                :attr:`EnergyPort.METERED_CARRIERS`); if ``import_output`` and ``export_output`` coincide; or if
+                ``carrier`` cannot be bought as ``billing_carrier`` (:class:`~hisim.contracts.carriers.PricedCarriers`),
+                such as natural gas as electricity.
         """
-        if lt.EnergyBalanceCarrier(self.carrier) not in EnergyPort.METERED_CARRIERS:
+        object.__setattr__(self, "carrier", lt.EnergyBalanceCarrier(self.carrier))
+        if self.carrier not in EnergyPort.METERED_CARRIERS:
             raise ValueError(
-                f"A metered exchange counts electricity or a bought carrier, not {self.carrier.value}: no meter "
-                "stands at the system boundary of it."
+                f"A metered exchange counts electricity or a carrier bought through a meter, not {self.carrier.value}: no "
+                "meter stands at the system boundary of it."
             )
         if self.export_output is not None and self.export_output == self.import_output:
             raise ValueError(
                 f"A metered exchange names two outputs, one per direction; got {self.import_output!r} for both."
             )
-        if self.billing_carrier is not None and not isinstance(self.billing_carrier, EnergyCarrier):
-            raise ValueError(
-                f"MeteredExchange.billing_carrier must be an EnergyCarrier or None, got {self.billing_carrier!r}."
-            )
+        if self.billing_carrier is not None:
+            object.__setattr__(self, "billing_carrier", EnergyCarrier(self.billing_carrier))
+            purchases = PricedCarriers.BY_BALANCE_CARRIER[self.carrier]
+            if self.billing_carrier not in purchases:
+                raise ValueError(
+                    f"A meter of {self.carrier.value} cannot be billed as {self.billing_carrier.value}, only as "
+                    f"{' or '.join(purchase.value for purchase in purchases)}."
+                )
+
+    @property
+    def pricing_carrier(self) -> EnergyCarrier:
+        """The carrier whose price and emission factor the bill uses: ``billing_carrier``, or the usual purchase of ``carrier``.
+
+        For example, ``DISTRICT_HEATING`` for an exchange of ``DISTRICT_HEAT``.
+        """
+        return self.billing_carrier or PricedCarriers.BY_BALANCE_CARRIER[self.carrier][0]
+
+    @staticmethod
+    def declared_by(component: DeclaresExchanges) -> Tuple["MeteredExchange", ...]:
+        """Return the exchanges a component or one of its frozen records declares; empty when it meters nothing.
+
+        The energy balance and the bills read the exchanges here, so what would be counted and billed twice is refused for
+        both: a carrier declared twice, and an output named twice, for example the import of the electricity and of the
+        gas. A component states its exchanges by a method, a record holds them. Two meters may count one carrier, each for
+        devices of its own.
+
+        Args:
+            component: The component, its run record or its economics record.
+
+        Returns:
+            One exchange per carrier the component meters.
+
+        Raises:
+            ValueError: If two of the exchanges have the same carrier or name the same output, or an exchange cannot be
+                built (:meth:`__post_init__`).
+        """
+        declared = component.metered_exchanges
+        exchanges: Tuple[MeteredExchange, ...] = tuple(declared() if callable(declared) else declared)
+        carriers = [exchange.carrier.value for exchange in exchanges]
+        if len(set(carriers)) < len(carriers):
+            raise ValueError(f"{component.component_name} declares two metered exchanges of one carrier ({', '.join(carriers)}); a meter declares one per carrier.")
+        outputs = [output for exchange in exchanges for output in (exchange.import_output, exchange.export_output) if output is not None]
+        if len(set(outputs)) < len(outputs):
+            raise ValueError(f"{component.component_name} names an output in two metered exchanges ({', '.join(outputs)}); one output counts one flow.")
+        return exchanges
 
     def import_node(self) -> str:
         """The boundary node the import comes from: "grid import" for electricity, else the carrier's supply node."""
@@ -540,18 +610,29 @@ class MeteredExchange:
 
 @enum.unique
 class LoopQuantity(str, enum.Enum):
-    """Which of a loop member's four quantities a channel is: what the fluid does at it.
+    """Which of a loop member's quantities a channel is: one of the four of the fluid, or the heat the member books.
 
     A member of a fluid loop reads the fluid arriving and publishes the fluid leaving, each as a mass flow and a
     temperature: ``FLOW_IN`` and ``TEMPERATURE_IN`` are inputs, ``FLOW_OUT`` and ``TEMPERATURE_OUT`` outputs. For
     example, a boiler's supply temperature is its ``TEMPERATURE_OUT`` on its space-heating loop, and the return it reads
     from the buffer its ``TEMPERATURE_IN``.
+
+    ``BOOKED_HEAT`` is the output with the heat the member says it exchanged with this loop, in W: the heat a supplier
+    adds to the fluid, the heat a receiver takes from it, so it is positive at both while the loop heats and negative
+    while it cools. For example, a boiler's ``ThermalOutputPowerSh``. After the run it is compared with the heat the
+    four quantities of the fluid give. A member need not tag one.
     """
 
     FLOW_IN = "flow_in"
     FLOW_OUT = "flow_out"
     TEMPERATURE_IN = "temperature_in"
     TEMPERATURE_OUT = "temperature_out"
+    BOOKED_HEAT = "booked_heat"
+
+    @property
+    def is_of_the_fluid(self) -> bool:
+        """Whether every member of a loop has a channel of this quantity: the two flows and the two temperatures, not the booked heat."""
+        return self is not LoopQuantity.BOOKED_HEAT
 
     @property
     def is_input(self) -> bool:
@@ -560,9 +641,11 @@ class LoopQuantity(str, enum.Enum):
 
     @property
     def unit(self) -> lt.Units:
-        """The unit of a channel of this quantity: kg/s for a flow, °C for a temperature."""
+        """The unit of a channel of this quantity: kg/s for a flow, °C for a temperature, W for the booked heat."""
         if self in (LoopQuantity.FLOW_IN, LoopQuantity.FLOW_OUT):
             return lt.Units.KG_PER_SEC
+        if self is LoopQuantity.BOOKED_HEAT:
+            return lt.Units.WATT
         return lt.Units.CELSIUS
 
 
@@ -590,9 +673,10 @@ class FluidLoopError(ValueError):
     """A fluid-loop declaration that cannot describe a loop, refused when the component declares it.
 
     Raised by :class:`FluidLoop` for a malformed loop, by ``add_input`` and ``add_output`` for a loop tag that does
-    not fit its channel or repeats one of the component's, and by :meth:`hisim.component.FluidLoopPortSet.group` for a
-    loop tagged by half when its port sets are asked for outside a build. It is a ``ValueError``, as every invalid
-    declaration of this module is. The build refuses a loop tagged by half and a loop wired wrong first, with the
+    not fit its channel or repeats one of the component's, by :meth:`hisim.component.FluidLoopPortSet.group` for a
+    loop tagged by half when its port sets are asked for outside a build, by the record of a run whose port sets
+    contradict each other, and by the loop walk for a loop without exactly one pump owner. It is a ``ValueError``, as
+    every invalid declaration of this module is. The build refuses a loop tagged by half and a loop wired wrong first, with the
     fluid-loop setup rules (``hisim/setup_rules/fluid_loops.py``, ``FluidLoopWiringError``).
     """
 
@@ -631,10 +715,7 @@ class FluidLoop:
             (``supplies=False``) may declare it. Metadata of that end: it is left out of a loop's identity, since two
             members describe the same loop.
         design_limit_source: Where the design supply limit comes from, for example
-            ``"EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"``; None when no limit is declared.
-        booked_heat_output: Name of this member's output carrying the thermal power it booked on this loop
-            (in W or kW, positive while heating and negative while cooling); None when the member does not name one.
-            Metadata of that member: it is left out of a loop's identity.
+            ``"FLOORHEATING design point 35.0/28.0 °C"``; None when no limit is declared.
     """
 
     name: str
@@ -646,7 +727,6 @@ class FluidLoop:
     pumps: bool
     design_supply_temperature_in_celsius: Optional[float] = field(default=None, compare=False)
     design_limit_source: Optional[str] = field(default=None, compare=False)
-    booked_heat_output: Optional[str] = field(default=None, compare=False)
 
     #: The heat a loop can carry while it heats: space heating, hot water, or the environment's heat on a collector loop.
     LOOP_CARRIERS: ClassVar[Tuple[lt.EnergyBalanceCarrier, ...]] = (
@@ -687,10 +767,6 @@ class FluidLoop:
                 f"The fluid loop {self.name!r} supplies its loop (supplies=True) and declares a design supply limit of "
                 f"{self.design_supply_temperature_in_celsius!r} °C: the limit belongs to the receiving end's emitters."
             )
-        if self.booked_heat_output is not None and (not isinstance(self.booked_heat_output, str) or not self.booked_heat_output.strip()):
-            raise FluidLoopError(
-                f"The fluid loop {self.name!r} states booked_heat_output as a non-empty output name, got {self.booked_heat_output!r}."
-            )
 
     @property
     def flow_in(self) -> "FluidLoopChannel":
@@ -712,10 +788,15 @@ class FluidLoop:
         """The tag of the output that publishes the temperature of the fluid leaving, in °C."""
         return FluidLoopChannel(self, LoopQuantity.TEMPERATURE_OUT)
 
+    @property
+    def booked_heat(self) -> "FluidLoopChannel":
+        """The tag of the output with the heat this member books on the loop, in W (:attr:`LoopQuantity.BOOKED_HEAT`)."""
+        return FluidLoopChannel(self, LoopQuantity.BOOKED_HEAT)
+
 
 @dataclass(frozen=True)
 class FluidLoopChannel:
-    """The loop tag of one channel: which fluid loop of its component, and which of the four quantities.
+    """The loop tag of one channel: which fluid loop of its component, and which quantity.
 
     Passed to ``add_input`` or ``add_output`` as ``fluid_loop=``, usually through the loop's properties, for example
     ``fluid_loop=self.generator_loop.flow_in``. The tag is the only declaration of a loop: the component's tagged
@@ -736,9 +817,9 @@ class FluidLoopChannel:
     ) -> None:
         """Refuse this tag on a channel it cannot describe (§3.1 of ``roadmap/fluid_loops_spec.md``).
 
-        A flow is in kg/s and a temperature in °C; the fluid arriving is read through an input and the fluid leaving
-        published through an output; a channel is a leg of a loop or an energy port, never both. For example, the tag
-        ``loop.flow_in`` on an output in °C is refused for its unit first.
+        A flow is in kg/s, a temperature in °C and the booked heat in W; the fluid arriving is read through an input, the
+        fluid leaving and the booked heat published through an output; a channel is a leg of a loop or an energy port,
+        never both. For example, the tag ``loop.flow_in`` on an output in °C is refused for its unit first.
 
         Args:
             component_name: The channel's component, for the message.
@@ -761,6 +842,14 @@ class FluidLoopChannel:
             raise FluidLoopError(f"{where} also declares an energy port; a channel is a leg of a loop or a power, not both.")
 
 
+class LoopChannel(Protocol):
+    """What a port set needs to know of one of its channels: the name of the input or output."""
+
+    @property
+    def field_name(self) -> str:
+        """The name of the input or output, for example ``"WaterOutputMassFlowSh"``."""
+
+
 @dataclass(frozen=True)
 class LoopChannelRef:
     """Plain reference to a named channel participating in a frozen fluid-loop port set."""
@@ -770,18 +859,39 @@ class LoopChannelRef:
 
 @dataclass(frozen=True)
 class FluidLoopEnd:
-    """One component's end of one fluid loop, without its channels.
+    """One component's end of one fluid loop with its channels, whatever form these have.
 
-    The live port set (:class:`hisim.component.FluidLoopPortSet`) and its frozen record
-    (:class:`FluidLoopPortSetRecord`) are such an end and add the channels, each in its own form.
+    The live port set (:class:`hisim.component.FluidLoopPortSet`), whose channels are the component's inputs and
+    outputs, and its frozen record (:class:`FluidLoopPortSetRecord`), which only names them, are both such an end. The
+    loop walk (:mod:`hisim.fluid_loops`) therefore reads the components of a build and the records of a run alike.
 
     Attributes:
         component_name: The component the channels belong to.
         loop: The loop, as the component states it.
+        channels: The channel of each quantity the component tags on the loop, read-only: the walk indexes them once.
     """
 
     component_name: str
     loop: FluidLoop
+    channels: Mapping[LoopQuantity, LoopChannel]
+
+    def __post_init__(self) -> None:
+        """Keep a read-only copy of the channels."""
+        object.__setattr__(self, "channels", MappingProxyType(dict(self.channels)))
+
+    @staticmethod
+    def missing_quantities(channels: Mapping[LoopQuantity, LoopChannel]) -> List[LoopQuantity]:
+        """Return the quantities of the fluid these channels lack; a member of a loop has all four, and may lack a booked heat.
+
+        For example, a tank that tags its flow in and both temperatures gives ``[LoopQuantity.FLOW_OUT]``.
+
+        Args:
+            channels: A member's channels of one loop by quantity.
+
+        Returns:
+            The missing quantities, empty for a whole port set.
+        """
+        return [quantity for quantity in LoopQuantity if quantity.is_of_the_fluid and quantity not in channels]
 
     @property
     def pumped_flow_quantity(self) -> LoopQuantity:
@@ -811,8 +921,15 @@ class FluidLoopPortSetRecord(FluidLoopEnd):
     channels: Mapping[LoopQuantity, LoopChannelRef]
 
     def __post_init__(self) -> None:
-        """Freeze the channel mapping into a read-only proxy."""
-        object.__setattr__(self, "channels", MappingProxyType(dict(self.channels)))
+        """Keep a read-only copy of the channels and refuse a port set without all four quantities of the fluid.
+
+        Raises:
+            FluidLoopError: If a quantity is missing, naming the port set and what it lacks.
+        """
+        super().__post_init__()
+        missing = self.missing_quantities(self.channels)
+        if missing:
+            raise FluidLoopError(f"The record of the port set {self.label} lacks {', '.join(quantity.value for quantity in missing)}.")
 
 
 @dataclass(frozen=True)

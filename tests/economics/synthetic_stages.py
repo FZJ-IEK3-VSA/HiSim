@@ -16,8 +16,9 @@ rates a test declares.
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiSource
@@ -52,6 +53,10 @@ class SyntheticPlan:
 
     #: The year the synthetic simulations are dated to, and the database's only price year.
     YEAR = 2024
+
+    #: The year of the weather data every synthetic state was simulated with; another one than :attr:`YEAR`, so that a
+    #: document that mixes the two up shows.
+    WEATHER_YEAR = 2019
 
     #: Horizon of every synthetic evaluation, in years.
     HORIZON = 12
@@ -439,7 +444,7 @@ def _port_energies_for(
 ) -> PortEnergies:
     """Build declared ports matching the synthetic state's heating devices and electricity demand."""
     ports: List[PortEnergy] = []
-    electric_heaters = [
+    heat_pumps = [
         subject for subject, asset_class, _, _ in subjects if asset_class is ComponentType.HEAT_PUMP
     ]
     for subject, asset_class, _, _ in subjects:
@@ -450,9 +455,9 @@ def _port_energies_for(
                     None, "Building", PeerKind.COMPONENT, 11000.0,
                 )
             )
-    if electric_heaters and electricity_in_kwh > 0.0:
-        heat_share = 0.75 * electricity_in_kwh / len(electric_heaters)
-        for subject in electric_heaters:
+    if heat_pumps and electricity_in_kwh > 0.0:
+        heat_share = 0.75 * electricity_in_kwh / len(heat_pumps)
+        for subject in heat_pumps:
             ports.append(
                 PortEnergy(
                     subject, "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
@@ -473,6 +478,25 @@ def _port_energies_for(
             )
         )
     return PortEnergies(ports=tuple(ports))
+
+
+def burning(inputs: EvaluationInputs, fuel_in_kwh: Mapping[EnergyCarrier, float]) -> EvaluationInputs:
+    """Return the state with the boiler burning the given fuels, which are then all the house is billed for.
+
+    Args:
+        inputs: The state, with the synthetic boiler among its devices.
+        fuel_in_kwh: What the boiler burns, by carrier; the carrier's name on the bill is its name on the port.
+    """
+    assert inputs.port_energies is not None
+    made = tuple(port for port in inputs.port_energies.ports if port.role is EnergyRole.PRODUCTION)
+    burned = tuple(
+        PortEnergy(
+            SyntheticPlan.BOILER_SUBJECT, "FuelInput", EnergyRole.CONSUMPTION, EnergyBalanceCarrier[carrier.name], None, "FuelMeter", PeerKind.METER, energy_in_kwh
+        )
+        for carrier, energy_in_kwh in fuel_in_kwh.items()
+    )
+    billing = [BillingDeterminants(carrier=carrier, energy_bought_in_kwh=energy_in_kwh) for carrier, energy_in_kwh in fuel_in_kwh.items()]
+    return replace(inputs, billing=billing, port_energies=PortEnergies(ports=made + burned))
 
 
 def state_inputs(
@@ -496,6 +520,7 @@ def state_inputs(
     """
     return EvaluationInputs(
         simulation_year=SyntheticPlan.YEAR,
+        weather_year=SyntheticPlan.WEATHER_YEAR,
         simulated_period_fraction=1.0,
         cost_facts=[
             SubjectCostFacts(subject, device_facts(asset_class, size, investment))

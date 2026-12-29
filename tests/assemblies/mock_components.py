@@ -227,7 +227,7 @@ class MockOccupancyConfig(ConfigBase):
     MAIN_CLASS = "tests.assemblies.mock_components.MockOccupancy"
 
     component_id: ComponentID
-    residents: int = 2
+    residents: int = field(default=2, metadata={UNIT: lt.Units.ANY})
 
     @preset
     @classmethod
@@ -508,6 +508,8 @@ class MockElectricityMeter(MockComponent, MeterComponent):
     system finds the meter that reads the heater's electricity port. It declares that exchange with
     :meth:`metered_exchanges`, as the real meter does.
     """
+
+    cost_relevance = CostRelevance.METER
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: MockElectricityMeterConfig) -> None:
         """Builds the meter and its default connection from the heater's electricity output."""

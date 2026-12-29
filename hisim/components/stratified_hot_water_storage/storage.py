@@ -12,10 +12,11 @@ from __future__ import annotations
 import dataclasses
 import math
 from dataclasses import dataclass
-from typing import ClassVar, Dict, List, Tuple
+from types import MappingProxyType
+from typing import ClassVar, Dict, List, Mapping, Tuple
 
 import pandas as pd
-from dataclasses_json import dataclass_json
+from dataclasses_json import Undefined, dataclass_json
 
 import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
@@ -26,7 +27,6 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContributio
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.fluid_loops import LoopConnections
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -34,7 +34,7 @@ class WholeStepsTooLongError(ValueError):
     """The run's steps are longer than 600 s, but its part-load threshold makes every circuit of the buffer run whole steps."""
 
 
-@dataclass_json
+@dataclass_json(undefined=Undefined.RAISE)
 @dataclass
 class StratifiedHotWaterStorageConfig(ConfigBase):
     """Configuration of :class:`StratifiedHotWaterStorage`, the N-layer stratified space-heating buffer.
@@ -214,6 +214,13 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
     )
     WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius = (
         "WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius"
+    )
+    WITHOUT_CIRCUIT_OUTPUTS_BY_LOOP: ClassVar[Mapping[str, Tuple[str, ...]]] = MappingProxyType(
+        {
+            "generator": (WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,),
+            "secondary_generator": (WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius,),
+            "distribution": (WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius,),
+        }
     )
     ThermalEnergyInStorage = "ThermalEnergyInStorage"
     ThermalEnergyFromHeatGenerator = "ThermalEnergyFromHeatGenerator"
@@ -659,16 +666,6 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         self.heat_capacity_in_joule_per_kelvin: float = (
             self.layers.layer_heat_capacity_j_per_k * self.layers.number_of_layers
         )
-
-    def i_prepare_simulation(self) -> None:
-        """Refuse a loop connected by half and a buffer without any heat generator, before the first step.
-
-        Raises:
-            LoopConnectedByHalfError: If only one of a loop's two inputs is connected.
-            NoHeatGeneratorConnectedError: If neither generator loop is connected.
-        """
-        super().i_prepare_simulation()
-        LoopConnections(self.port_sets()).refuse_a_missing_heat_generator()
 
     def write_to_report(self) -> List[str]:
         """Write a report."""

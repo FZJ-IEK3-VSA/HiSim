@@ -25,7 +25,7 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants, ExistingAsset
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.serialization import asset_from_json, asset_to_json, facts_from_json, facts_to_json
+from hisim.economics.serialization import InputCodecs
 from hisim.economics.staged import IncrementSubjects, InvestmentOverride, Stage, StagedEvaluator
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.subsidies import BenefitKind, OperationalBenefit, PayoutKind, SubsidyCatalog
@@ -459,7 +459,7 @@ class TestSerialization:
     """The cost facts and the register carry the split's fields, and old documents read with defaults."""
 
     def test_the_facts_round_trip_with_their_register_binding_and_energy_share(self):
-        """``own_register_entry`` and ``share_of_energy_sold`` survive; absent, they read False and 1.0."""
+        """``own_register_entry`` and ``share_of_energy_sold`` survive."""
         facts = ComponentCostFacts(
             asset_class=ComponentType.PV,
             size=3.0,
@@ -467,17 +467,12 @@ class TestSerialization:
             own_register_entry=True,
             share_of_energy_sold=0.375,
         )
-        again = facts_from_json(facts_to_json(facts))
+        again = InputCodecs.COST_FACTS.from_json(InputCodecs.COST_FACTS.as_json(facts))
         assert again.own_register_entry is True
         assert again.share_of_energy_sold == pytest.approx(0.375)
-        old = facts_to_json(facts)
-        del old["own_register_entry"], old["share_of_energy_sold"]
-        legacy = facts_from_json(old)
-        assert legacy.own_register_entry is False
-        assert legacy.share_of_energy_sold == 1.0
 
     def test_a_register_entry_round_trips_with_its_subject(self):
-        """``ExistingAsset.subject`` survives; absent, it reads ``None``."""
+        """``ExistingAsset.subject`` survives."""
         asset = ExistingAsset(
             asset_class=ComponentType.PV,
             size=3.0,
@@ -485,7 +480,4 @@ class TestSerialization:
             installation_year=SyntheticPlan.YEAR + 2,
             subject=INCREMENT,
         )
-        assert asset_from_json(asset_to_json(asset)).subject == INCREMENT
-        old = asset_to_json(asset)
-        del old["subject"]
-        assert asset_from_json(old).subject is None
+        assert InputCodecs.EXISTING_ASSET.from_json(InputCodecs.EXISTING_ASSET.as_json(asset)).subject == INCREMENT

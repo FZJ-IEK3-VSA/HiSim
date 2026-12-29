@@ -191,20 +191,29 @@ class WeatherSourceFiles:
             )
         return digest.hexdigest()
 
-    #: Where each data source declares the year its rows belong to, and in which columns the rest of the
-    #: date stands. The hourly NSRDB files count the hours of a day from 1 to 24. ``None`` for a
-    #: source that declares no year -- a DWD test reference year is a synthetic year of month, day and
-    #: hour rows (MEZ) that belongs to no calendar year, and a typical meteorological year in EPW form
+    #: Where the table of each data source begins, how many rows it has per hour, where it declares the year
+    #: its rows belong to, and in which columns the rest of the date stands. The hourly NSRDB files count the
+    #: hours of a day from 1 to 24; their ``constant_minute_column`` declares the one fixed minute in 0..59 at
+    #: which every row in the file is sampled.
+    #: A DWD quarter-hourly or ten-minute file of 366 days may be laid onto a year by position too.
+    #: ``None`` for a source that declares no year -- a DWD test reference year is a synthetic year of month,
+    #: day and hour rows (MEZ) that belongs to no calendar year, and a typical meteorological year in EPW form
     #: stitches months of different years together (and has no column header to read a year from).
     YEAR_COLUMNS: ClassVar[Mapping[WeatherDataSourceEnum, Optional[YearLayout]]] = {
         WeatherDataSourceEnum.DWD_TRY: None,
         WeatherDataSourceEnum.EPW: None,
-        WeatherDataSourceEnum.NSRDB: YearLayout("Year", 11, 1, ("MM", "DD", "HH"), first_hour=1),
-        WeatherDataSourceEnum.NSRDB_15MIN: YearLayout("Year", 2, 4, ("Month", "Day", "Hour", "Minute")),
-        WeatherDataSourceEnum.DWD_10MIN: YearLayout("year", 2, 6, ("month", "day", "hour", "minute")),
-        WeatherDataSourceEnum.DWD_15MIN: YearLayout("year", 2, 4, ("month", "day", "hour", "minute")),
-        WeatherDataSourceEnum.ERA5: YearLayout("year", 2, 1, ("month", "day", "hour", "minute")),
-        WeatherDataSourceEnum.OPEN_METEO: YearLayout("year", 2, 1, ("month", "day", "hour", "minute")),
+        WeatherDataSourceEnum.NSRDB: YearLayout(
+            "Year", "MM", "DD", "HH", None, skipped_lines=11, rows_per_hour=1, first_hour=1, constant_minute_column="Minute"
+        ),
+        WeatherDataSourceEnum.NSRDB_15MIN: YearLayout("Year", "Month", "Day", "Hour", "Minute", skipped_lines=2, rows_per_hour=4),
+        WeatherDataSourceEnum.DWD_10MIN: YearLayout(
+            "year", "month", "day", "hour", "minute", skipped_lines=2, rows_per_hour=6, days_by_position=(365, 366)
+        ),
+        WeatherDataSourceEnum.DWD_15MIN: YearLayout(
+            "year", "month", "day", "hour", "minute", skipped_lines=2, rows_per_hour=4, days_by_position=(365, 366)
+        ),
+        WeatherDataSourceEnum.ERA5: YearLayout("year", "month", "day", "hour", "minute", skipped_lines=2, rows_per_hour=1),
+        WeatherDataSourceEnum.OPEN_METEO: YearLayout("year", "month", "day", "hour", "minute", skipped_lines=2, rows_per_hour=1),
     }
 
     @classmethod
@@ -309,21 +318,21 @@ class WeatherSeriesInputs:
     canonical JSON (:class:`hisim.caching.keys.CanonicalJson`) produce the same frame, on any machine.
     The path is the payload that pairs with :attr:`source_content_hash` -- the producer needs it to open
     the file, the key must not contain it -- and is excluded from the key by
-    :attr:`hisim.caching.keys.KeyMaterial.PAYLOAD`. The weather year is paired with the same field: if it
-    is set, it is added to the hash, which then identifies the rows that are read. If it is not set, the key
-    is the one the series had before there was a weather year.
+    :attr:`hisim.caching.keys.KeyMaterial.PAYLOAD`. The weather year is paired with the same field: whoever
+    makes a request with one passes the hash through :meth:`hash_of_rows`, and a request whose hash names no
+    or another weather year is refused. The key of a request without a weather year does not mention it.
 
     The run's window is not a field. The frame covers the source's whole year whatever the run's start
-    and end are, or, with a weather year, the whole of :attr:`year`, and the component takes the run's window out of it, so every window of a station at
-    one resolution shares one entry.
+    and end are, or, with a weather year, the whole of :attr:`year`, and the component takes the run's
+    window out of it, so every window of a station at one resolution shares one entry.
     """
 
     #: Which reader understands the file, and therefore which columns and resampling path apply.
     data_source: WeatherDataSourceEnum
 
     #: :meth:`WeatherSourceFiles.content_hash` of the data file(s) behind :attr:`source_path`. This is
-    #: what identifies the data in the key; the path is not key material. With a weather year the
-    #: instance carries ``"<hash> weather_year=2019"``.
+    #: what identifies the data in the key; the path is not key material. With a weather year it is
+    #: ``"<hash> weather_year=2019"`` (:meth:`hash_of_rows`).
     source_content_hash: str
 
     #: The simulated year. Every reader returns its raw frame with an index starting on the first of
@@ -347,11 +356,38 @@ class WeatherSeriesInputs:
     #: file's rows onto :attr:`year` by position. Payload: it is in the key through :attr:`source_content_hash`.
     weather_year: Optional[int] = field(default=None, metadata=KeyMaterial.PAYLOAD)
 
+    #: What stands between the hash of the file and the weather year in :attr:`source_content_hash`.
+    WEATHER_YEAR_IN_HASH: ClassVar[str] = " weather_year="
+
     def __post_init__(self) -> None:
-        """Add a set weather year to :attr:`source_content_hash`, so that no request can leave it out of its key."""
-        if self.weather_year is not None:
-            identity = f" weather_year={self.weather_year}"
-            object.__setattr__(self, "source_content_hash", self.source_content_hash.removesuffix(identity) + identity)
+        """Refuse a request whose key would not tell which rows it reads.
+
+        Raises:
+            ValueError: if the weather year is no whole number, or :attr:`source_content_hash` does not name it, or names one
+                although none is set.
+        """
+        WeatherYearSelection(self.year, self.weather_year)  # refuses a weather year that is no whole number
+        content_hash = self.source_content_hash.partition(self.WEATHER_YEAR_IN_HASH)[0]
+        if self.source_content_hash != self.hash_of_rows(content_hash, self.weather_year):
+            raise ValueError(
+                f"The source_content_hash {self.source_content_hash!r} does not belong to weather_year={self.weather_year}, so the "
+                "weather series would be filed under a wrong key. Build it with WeatherSeriesInputs.hash_of_rows."
+            )
+
+    @classmethod
+    def hash_of_rows(cls, content_hash: str, weather_year: Optional[int]) -> str:
+        """Return what identifies the rows a request reads: the hash of the file and, if one is set, the weather year.
+
+        Example: the hash ``3f0a`` and 2019 give ``"3f0a weather_year=2019"``; without a weather year it stays ``"3f0a"``.
+
+        Args:
+            content_hash: :meth:`WeatherSourceFiles.content_hash` of the data file.
+            weather_year: the year whose rows are read, or ``None``.
+
+        Returns:
+            str: the value for :attr:`source_content_hash`.
+        """
+        return content_hash if weather_year is None else f"{content_hash}{cls.WEATHER_YEAR_IN_HASH}{weather_year}"
 
 
 class RelativeHumidity:
@@ -596,7 +632,7 @@ def read_source_data(inputs: WeatherSeriesInputs) -> pd.DataFrame:
     elif inputs.data_source == WeatherDataSourceEnum.DWD_15MIN:
         raw_data = read_dwd_15min_data(filepath, inputs.year, weather_year=weather_year)
     elif inputs.data_source in (WeatherDataSourceEnum.ERA5, WeatherDataSourceEnum.OPEN_METEO):
-        raw_data = read_era5_data(filepath, inputs.year, weather_year=weather_year)
+        raw_data = read_era5_data(filepath, inputs.year, data_source=inputs.data_source, weather_year=weather_year)
     elif inputs.data_source == WeatherDataSourceEnum.EPW:
         raw_data = read_epw_data(filepath, inputs.year)
     else:
@@ -701,19 +737,17 @@ def timestep_labels(one_minute_series: pd.Series, seconds_per_timestep: int) -> 
 def interpolate(pd_database: Any, year: int, pad_start_with_first_sample: bool = False) -> Any:
     """Interpolates a time series to one minute, padding the year's first and last hour.
 
-    Each hourly source stamps every hour at a fixed minute within the hour (00:30 to 23:30 for the
-    test reference years, EPW and NSRDB files; 00:10 to 23:10 for the PVGIS Seville file) in the
-    station's time zone, which the series' index carries. The padding places midnight and 23:59 of
-    that zone (Berlin for the German test reference years, a fixed UTC offset for the hourly NSRDB
-    files and an EPW) whenever the series does not already start at midnight or end at minute 59, so
-    the one-minute series always runs from the station's own 1 January 00:00 to the last minute of
-    its final hour. A zero is prepended at midnight (the first sample instead when
-    ``pad_start_with_first_sample`` is set: a zero is the irradiance of the night before, but a
-    relative humidity of zero would be air drier than any outdoor air, and a pressure of zero no air
-    at all), and the last sample is repeated at minute 59 of the hour it stands for, which for a
-    source that covers the year is the year's last minute, 23:59. The end padding never reaches past
-    that hour: a source of 365 days laid onto a leap year ends on 30 December, and padding it to
-    31 December would invent a day of weather the source does not have. Such a source ends on
+    Each hourly source stamps every hour at one fixed minute within the hour (carried by the series' index,
+    for example 00:30 to 23:30 or any other constant minute in 0..59) in the station's time zone. The padding
+    places midnight and 23:59 of that zone (Berlin for the German test reference years, a fixed UTC offset for
+    the hourly NSRDB files and an EPW) whenever the series does not already start at midnight or end at minute
+    59, so the one-minute series always runs from the station's own 1 January 00:00 to the last minute of its
+    final hour. A zero is prepended at midnight (the first sample instead when ``pad_start_with_first_sample``
+    is set: a zero is the irradiance of the night before, but a relative humidity of zero would be air drier
+    than any outdoor air, and a pressure of zero no air at all), and the last sample is repeated at minute 59
+    of the hour it stands for, which for a source that covers the year is the year's last minute, 23:59. The
+    end padding never reaches past that hour: a source of 365 days laid onto a leap year ends on 30 December,
+    and padding it to 31 December would invent a day of weather the source does not have. Such a source ends on
     30 December, and a window that needs 31 December is refused when it is looked up. Rows laid by date
     (:meth:`WeatherYearSelection.on_calendar`) cover 31 December too.
 
@@ -729,7 +763,7 @@ def interpolate(pd_database: Any, year: int, pad_start_with_first_sample: bool =
     start_of_year = pd.Timestamp(datetime.datetime(year, 1, 1, 0, 0), tz=station_zone)
     end_of_year = pd.Timestamp(datetime.datetime(year, 12, 31, 23, 59), tz=station_zone)
     last_timestamp = pd_database.index[-1]
-    end_of_last_hour = min(end_of_year, last_timestamp + pd.Timedelta(minutes=59 - last_timestamp.minute))
+    end_of_last_hour = min(end_of_year, last_timestamp.replace(minute=59))
     pads = []
     if start_of_year < pd_database.index[0]:
         start_value = float(pd_database.iloc[0]) if pad_start_with_first_sample else 0.0
@@ -893,7 +927,7 @@ class StationHeader:
 
     #: How many lines of a ``.dat`` file the header is looked for in: those above the table of an hourly NSRDB file. The header
     #: of a test reference year is longer, but its station block is at the top too.
-    DAT_HEADER_LINES: ClassVar[int] = 11
+    DAT_HEADER_LINES: ClassVar[int] = WeatherSourceFiles.year_layout(WeatherDataSourceEnum.NSRDB).skipped_lines
 
     @classmethod
     def read(cls, filepath: str, source_enum: WeatherDataSourceEnum) -> Dict[str, Any]:
@@ -1134,7 +1168,8 @@ def read_epw_data(filepath: str, year: int) -> pd.DataFrame:
 
     An EPW holds one record per hour of a year, 8760 for a typical meteorological year, each stamped with
     the hour it ends (1 to 24); the record's values are the hour's means and sums. The reader labels each
-    record at the middle of its hour, 00:30 to 23:30, as the other hourly readers do, and lays the records
+    record at the middle of its hour, 00:30 to 23:30, as the German test reference years do (while hourly
+    NSRDB files use the minute declared in their ``Minute`` column), and lays the records
     onto the simulated year by position, because a typical year stitches months of different years
     together. The labels carry the station's fixed UTC offset from the file's LOCATION line (Denver:
     UTC−7, no daylight saving), the standard time the run's window is looked up in. The irradiances are
@@ -1217,25 +1252,21 @@ def read_nsrdb_data(filepath: str, year: int, *, weather_year: Optional[int] = N
         stated_standard_time, label=offset_label, clock="the place's standard time", filepath=filepath + ".dat"
     )
     # get data
-    data = pd.read_csv(filepath + ".dat", sep=",", skiprows=StationHeader.DAT_HEADER_LINES)
-    if weather_year is None:
-        hours_per_year = 24 * 365
-        if len(data) != hours_per_year:
-            raise ValueError(f"The hourly NSRDB weather file {filepath + '.dat'!r} holds {len(data)} rows, not the {hours_per_year} hours of a 365-day year.")
+    layout = WeatherSourceFiles.year_layout(WeatherDataSourceEnum.NSRDB)
     selection = WeatherYearSelection(year, weather_year)
-    data = selection.rows_of(data, WeatherSourceFiles.year_layout(WeatherDataSourceEnum.NSRDB), filepath + ".dat")
-    unique_minutes = pd.to_numeric(data["Minute"], errors="coerce").unique().tolist() if "Minute" in data.columns else []
-    if unique_minutes not in [[minute] for minute in range(60)]:
-        raise ValueError(
-            f"The hourly NSRDB weather file {filepath + '.dat'!r} must state one constant integer minute in 0..59 in its 'Minute' column; "
-            f"found {unique_minutes if 'Minute' in data.columns else 'no Minute column'}."
-        )
+    file_path = filepath + ".dat"
+    minute_dtype = {layout.constant_minute_column: object} if layout.constant_minute_column is not None else None
+    raw_table = pd.read_csv(file_path, sep=",", skiprows=layout.skipped_lines, dtype=minute_dtype)
+    sampling_minute = layout.constant_minute_of(raw_table, file_path)
+    if layout.constant_minute_column is not None:
+        raw_table[layout.constant_minute_column] = sampling_minute
+    data = selection.rows_of(raw_table, layout, file_path)
     data = in_standard_time(
         data,
         selection.stamped_year,
         rows_offset_in_hours=0.0,
         place_offset_in_hours=place_offset_in_hours,
-        minutes_to_first_label=int(unique_minutes[0]),
+        minutes_to_first_label=sampling_minute,
     )
     data = data.rename(
         columns={
@@ -1312,15 +1343,17 @@ def in_standard_time(
         year: the year to label the rows with: the simulated year, or the weather year if the run states one.
         rows_offset_in_hours: how far the clock the rows stand in is ahead of UTC.
         place_offset_in_hours: how far the place's standard time is ahead of UTC.
-        minutes_to_first_label: where the first row stands, in minutes after midnight: 30 for hourly means labelled at the
-            middle of their hour.
+        minutes_to_first_label: where the first row stands, in minutes after midnight (0..59): for example 30 for hourly
+            means labelled at the middle of their hour, or 10 for files sampled at hh:10.
 
     Returns:
         pd.DataFrame: as many rows, moved by the difference of the two clocks and labelled in the place's standard time.
 
     Raises:
-        ValueError: if the rows are not a whole year.
+        ValueError: if the rows are not a whole year, or if ``minutes_to_first_label`` is not an integer in 0..59.
     """
+    if isinstance(minutes_to_first_label, bool) or not isinstance(minutes_to_first_label, int) or not 0 <= minutes_to_first_label < 60:
+        raise ValueError(f"minutes_to_first_label must be an integer in 0..59, got {minutes_to_first_label!r}.")
     rows_per_hour = next((len(rows) // hours for hours in (365 * 24, 366 * 24) if len(rows) and len(rows) % hours == 0), None)
     if rows_per_hour is None:
         raise ValueError(f"The {len(rows)} rows of the weather file are not a year of 365 or 366 days with the same number of rows in every hour.")
@@ -1361,16 +1394,9 @@ def read_nsrdb_15min_data(filepath: str, year: int, *, weather_year: Optional[in
         standard_time_offset_in_hours(header.get(label), label=label, clock=clock, filepath=filepath)
         for label, clock in (("Time Zone", "the clock of its rows"), ("Local Time Zone", "the place's standard time"))
     )
-    data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])
-    if weather_year is None:
-        rows_per_year = 24 * 4 * 365
-        if len(data) != rows_per_year:
-            raise ValueError(
-                f"The NSRDB 15-minute weather file {filepath!r} holds {len(data)} rows, not the {rows_per_year} "
-                "of a 365-day year at quarter-hourly resolution."
-            )
+    layout = WeatherSourceFiles.year_layout(WeatherDataSourceEnum.NSRDB_15MIN)
     selection = WeatherYearSelection(year, weather_year)
-    data = selection.rows_of(data, WeatherSourceFiles.year_layout(WeatherDataSourceEnum.NSRDB_15MIN), filepath)
+    data = selection.rows_of(pd.read_csv(filepath, encoding="utf-8", skiprows=layout.skipped_lines), layout, filepath)
     data = in_standard_time(
         data, selection.stamped_year, rows_offset_in_hours=rows_offset_in_hours, place_offset_in_hours=place_offset_in_hours
     )
@@ -1400,8 +1426,8 @@ def _read_dwd_subhourly_data(filepath: str, year: int, *, data_source: WeatherDa
         pd.DataFrame: the raw frame at the file's resolution.
 
     Raises:
-        ValueError: if the rows are not a whole year, or the file does not hold the ``weather_year`` whole
-            (:meth:`WeatherYearSelection.rows_of`).
+        ValueError: if the file does not hold one year of 365 or 366 days at its resolution. With a ``weather_year``, if it
+            does not hold that year whole (:meth:`WeatherYearSelection.rows_of`).
     """
     # get location
     longitude_in_degrees, latitude_in_degrees = read_station_coordinates(filepath)
@@ -1409,7 +1435,7 @@ def _read_dwd_subhourly_data(filepath: str, year: int, *, data_source: WeatherDa
     # get data
     layout = WeatherSourceFiles.year_layout(data_source)
     selection = WeatherYearSelection(year, weather_year)
-    data = selection.rows_of(pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1]), layout, filepath)
+    data = selection.rows_of(pd.read_csv(filepath, encoding="utf-8", skiprows=layout.skipped_lines), layout, filepath)
     data.index = pd.date_range(
         f"{selection.stamped_year}-01-01 00:00:00", periods=len(data), freq=pd.Timedelta(hours=1) / layout.rows_per_hour, tz="UTC"
     )
@@ -1452,8 +1478,8 @@ def read_dwd_10min_data(filepath: str, year: int, *, weather_year: Optional[int]
         pd.DataFrame: the ten-minutely raw frame.
 
     Raises:
-        ValueError: if the rows are not a whole year, or the file does not hold the ``weather_year`` whole
-            (:meth:`WeatherYearSelection.rows_of`).
+        ValueError: if the file does not hold one year of 365 or 366 days at its resolution. With a ``weather_year``, if it
+            does not hold that year whole (:meth:`WeatherYearSelection.rows_of`).
     """
     return _read_dwd_subhourly_data(filepath, year, data_source=WeatherDataSourceEnum.DWD_10MIN, weather_year=weather_year)
 
@@ -1463,11 +1489,10 @@ def read_dwd_15min_data(filepath: str, year: int, *, weather_year: Optional[int]
 
     https://github.com/earthobservations/wetterdienst/tree/main
 
-    The index has one quarter hour per row of the file, from 1 January 00:00 of the simulated year,
-    like the other readers lay their file onto the year by position. It used to have one per quarter
-    hour of the run instead, so any run whose span was not the file's raised a length mismatch, and
-    no window could be sliced out of the frame. With a ``weather_year`` the index covers the simulated
-    year instead, and every row stands on the date the file states for it.
+    The index has one quarter hour per row of the file, whatever the run's span is, from 1 January 00:00
+    of the simulated year: the rows are laid onto the year by position. With a ``weather_year`` the index
+    covers exactly the simulated year, and every row stands on the month, day and time the file states for
+    it in UTC, turned into German standard time.
 
     Args:
         filepath: the data file, whose second row carries the station coordinates.
@@ -1478,13 +1503,13 @@ def read_dwd_15min_data(filepath: str, year: int, *, weather_year: Optional[int]
         pd.DataFrame: the quarter-hourly raw frame.
 
     Raises:
-        ValueError: if the rows are not a whole year, or the file does not hold the ``weather_year`` whole
-            (:meth:`WeatherYearSelection.rows_of`).
+        ValueError: if the file does not hold one year of 365 or 366 days at its resolution. With a ``weather_year``, if it
+            does not hold that year whole (:meth:`WeatherYearSelection.rows_of`).
     """
     return _read_dwd_subhourly_data(filepath, year, data_source=WeatherDataSourceEnum.DWD_15MIN, weather_year=weather_year)
 
 
-def read_era5_data(filepath: str, year: int, *, weather_year: Optional[int] = None) -> pd.DataFrame:
+def read_era5_data(filepath: str, year: int, *, data_source: WeatherDataSourceEnum, weather_year: Optional[int] = None) -> pd.DataFrame:
     """Read an hourly export in the time convention of the ERA5 reanalysis as a half-hourly raw frame in local standard time.
 
     https://cds.climate.copernicus.eu/cdsapp#!/dataset/reanalysis-era5-single-levels?tab=overview
@@ -1509,6 +1534,7 @@ def read_era5_data(filepath: str, year: int, *, weather_year: Optional[int] = No
             ``utc_offset_in_hours``, the hours the place's standard time is ahead of UTC. The second row holds their values,
             and the hourly rows, stamped in UTC, follow below a column header of their own.
         year: the simulated year.
+        data_source: ``ERA5`` or ``OPEN_METEO``; decides which columns state the date and the humidity.
         weather_year: the year to take from the file and lay onto ``year`` by date, or ``None`` to lay the rows by position.
 
     Returns:
@@ -1527,24 +1553,17 @@ def read_era5_data(filepath: str, year: int, *, weather_year: Optional[int] = No
     )
     longitude_in_degrees, latitude_in_degrees = read_station_coordinates(filepath)
     selection = WeatherYearSelection(year, weather_year)
-    layout = WeatherSourceFiles.year_layout(WeatherDataSourceEnum.ERA5)
-    data = selection.rows_of(pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1]), layout, filepath)
-    humidity_column = RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.ERA5]
+    layout = WeatherSourceFiles.year_layout(data_source)
+    data = selection.rows_of(pd.read_csv(filepath, encoding="utf-8", skiprows=layout.skipped_lines), layout, filepath)
+    humidity_column = RelativeHumidity.FILE_COLUMNS[data_source]
     for column in ("temperature", "wind_speed", "pressure", humidity_column, "global_irradiance", "direct_irradiance"):
         if column not in data:
             raise ValueError(f"The weather file {filepath!r} has no column {column!r}.")
         if data[column].isna().any():
             first_gap = int(data[column].isna().to_numpy().argmax())
-            raise ValueError(f"The weather file {filepath!r} has no value for {column!r} in its hour {first_gap}, counted from 0.")
+            raise ValueError(f"The weather file {filepath!r} has no value for {column!r} in its hour {first_gap} of the year, counted from 0.")
     if weather_year is None:
-        hours_of_a_year = pd.date_range("2019-01-01", periods=365 * 24, freq="h")
-        stamps = data[["month", "day", "hour", "minute"]].to_numpy()
-        expected_stamps = np.column_stack([hours_of_a_year.month, hours_of_a_year.day, hours_of_a_year.hour, hours_of_a_year.minute])
-        if not np.array_equal(stamps, expected_stamps):
-            raise ValueError(
-                f"The rows of the weather file {filepath!r} are not the {len(hours_of_a_year)} full hours of a 365-day year "
-                f"in order, from 1 January 00:00 UTC; it holds {len(data)} rows."
-            )
+        layout.check_dates(data, EpwRecord.NON_LEAP_YEAR, filepath)
 
     half_hours = pd.date_range(f"{selection.stamped_year}-01-01 00:00:00", periods=2 * len(data), freq="30min", tz="UTC")
     full_hours, mid_hours = half_hours[::2], half_hours[1::2]
@@ -1561,9 +1580,8 @@ def read_era5_data(filepath: str, year: int, *, weather_year: Optional[int] = No
     samples = pd.concat([at_the_stamp, irradiances[["GHI", "DHI", "DNI"]]], axis="columns", sort=True).reindex(half_hours)
     # Linear interpolation fills the gaps between two samples; the year's first and last half hour take the nearest one.
     interpolated = samples.interpolate(method="linear", limit_direction="both")
-    interpolated, samples = (
-        in_standard_time(rows, selection.stamped_year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours)
-        for rows in (interpolated, samples)
+    interpolated = in_standard_time(
+        interpolated, selection.stamped_year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours
     )
     return selection.interpolated_on_calendar(interpolated, samples)
 

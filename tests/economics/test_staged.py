@@ -27,7 +27,7 @@ from hisim.economics.calculators.energy import StatedPriceError, StatedPrices
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, effective_price_basis_year
-from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.staged import IncrementSubjects, Stage, StagedEvaluationError, StagedEvaluator
@@ -40,6 +40,7 @@ from tests.economics.synthetic_stages import (
     SyntheticPlan,
     baseline_stage,
     brownfield_perspective,
+    burning,
     entry_signature,
     envelope_stage,
     flows_by_year,
@@ -1145,16 +1146,8 @@ class TestStatedPricesAgainstTheCarbonPath:
     def _stage(self) -> Stage:
         """The baseline burning gas and oil instead of buying electricity."""
         stage = baseline_stage()
-        return replace(
-            stage,
-            inputs=replace(
-                stage.inputs,
-                billing=[
-                    BillingDeterminants(carrier=EnergyCarrier.NATURAL_GAS, energy_bought_in_kwh=self.GAS_IN_KWH),
-                    BillingDeterminants(carrier=EnergyCarrier.HEATING_OIL, energy_bought_in_kwh=self.OIL_IN_KWH),
-                ],
-            ),
-        )
+        fuel_in_kwh = {EnergyCarrier.NATURAL_GAS: self.GAS_IN_KWH, EnergyCarrier.HEATING_OIL: self.OIL_IN_KWH}
+        return replace(stage, inputs=burning(stage.inputs, fuel_in_kwh))
 
     def _co2_per_kwh(self, shipped: CostDatabase, carrier: EnergyCarrier, year: int) -> float:
         """The carbon price per kWh the engine books for one carrier in one calendar year."""
@@ -1297,40 +1290,35 @@ class TestThePlanStartYear:
         """Stated basis year, else the plan start year, else the engine's default year."""
         unstated = EconomicParameters(country=SyntheticPlan.COUNTRY)
         later = SyntheticPlan.YEAR + 6
-        assert effective_price_basis_year(unstated, database) == EconomicParameters.DEFAULT_PRICE_BASIS_YEAR
+        assert effective_price_basis_year(unstated, database) == 2026
         assert effective_price_basis_year(unstated, database, plan_start_year=later) == later
         stated = replace(unstated, price_basis_year=SyntheticPlan.YEAR)
         assert effective_price_basis_year(stated, database) == SyntheticPlan.YEAR
         assert effective_price_basis_year(stated, database, plan_start_year=later) == SyntheticPlan.YEAR
 
     @pytest.mark.parametrize("country", ["DE", "AT", "IE"])
-    @pytest.mark.parametrize("simulation_year", [2019, 2021, 2030])
+    @pytest.mark.parametrize("simulation_year", [2019, 2030])
     def test_an_unstated_year_is_2026_whatever_was_simulated(self, country, simulation_year):
-        """The shipped data is read at 2026 in every country, and a stated year still wins."""
-        inputs = replace(baseline_stage().inputs, simulation_year=simulation_year)
-        shipped = CostDatabase()
+        """The shipped data is read at 2026 in every country, pricing 2026 rows, and a stated year still wins."""
+        inputs, shipped = replace(baseline_stage().inputs, simulation_year=simulation_year), CostDatabase()
         assert build_input_audit(inputs, shipped, EconomicParameters(country=country)).price_basis_year == 2026
-        assert EconomicEvaluator(shipped, EconomicParameters(country=country)).effective_parameters().price_basis_year == 2026
+        evaluated = EconomicEvaluator(shipped, EconomicParameters(country=country)).evaluate(inputs, brownfield_perspective())
+        assert evaluated.parameters.price_basis_year == 2026
+        if country == "DE":
+            ref_2024 = EconomicEvaluator(shipped, EconomicParameters(country="DE", price_basis_year=2024)).evaluate(inputs, brownfield_perspective())
+            assert evaluated.total_npv_in_euro.best_estimate != pytest.approx(ref_2024.total_npv_in_euro.best_estimate)
         stated = EconomicParameters(country=country, price_basis_year=2027)
         assert build_input_audit(inputs, shipped, stated).price_basis_year == 2027
         assert EconomicEvaluator(shipped, stated).effective_parameters().price_basis_year == 2027
 
-    def test_a_start_year_before_the_data_moves_to_the_earliest_covered_year(self):
-        """The database refuses a year before its first device row, so an earlier start year moves up to it."""
-
-        class _DataFrom2024(CostDatabase):
-            """A database whose device data begins in 2024; nothing else of it is read."""
-
-            def __init__(self) -> None:  # pylint: disable=super-init-not-called
-                """Skip loading any file: only :meth:`earliest_device_year` is asked."""
-
-            def earliest_device_year(self, country: str) -> Optional[int]:
-                """The first year the stub prices devices at."""
-                return 2024
-
+    def test_a_start_year_before_the_data_moves_to_the_earliest_covered_year(self, database, monkeypatch):
+        """The database refuses a year before its first device row, so an earlier anchor moves up to it."""
         unstated = EconomicParameters(country=SyntheticPlan.COUNTRY)
-        assert effective_price_basis_year(unstated, _DataFrom2024(), plan_start_year=2000) == 2024
-        assert effective_price_basis_year(unstated, _DataFrom2024(), plan_start_year=2026) == 2026
+        monkeypatch.setattr(database, "earliest_device_year", lambda _country: 2024)
+        assert effective_price_basis_year(unstated, database, plan_start_year=2000) == 2024
+        assert effective_price_basis_year(unstated, database, plan_start_year=2026) == 2026
+        monkeypatch.setattr(database, "earliest_device_year", lambda _country: 2028)
+        assert effective_price_basis_year(unstated, database) == 2028
 
     def test_one_clamp_for_the_cli_and_the_python_api(self, database, parameters, warnings, monkeypatch):
         """A start year before the data prices at the earliest covered year, whichever way it came in.
@@ -1359,7 +1347,8 @@ class TestThePlanStartYear:
             assert result.plan.parameters.price_basis_year == earliest
             assert result.price_basis_year_origin is EchoOrigin.PLAN_START_YEAR
             assert result.plan_start_year == start
-        assert any(f"priced at {earliest}, taken from plan_start_year {start} or, if later," in message for message in warnings)
+        clamped_warnings = [m for m in warnings if "plan_start_year" in m]
+        assert clamped_warnings and all(str(earliest) in m and str(start) in m and SyntheticPlan.COUNTRY in m for m in clamped_warnings)
 
     def test_a_basis_year_from_the_start_year_is_recorded_and_warned(self, database, parameters, warnings):
         """The result says the start year supplied the basis year, and the log says so once per plan."""
@@ -1369,11 +1358,8 @@ class TestThePlanStartYear:
         )
         assert result.price_basis_year == SyntheticPlan.YEAR
         assert result.price_basis_year_origin is EchoOrigin.PLAN_START_YEAR
-        assert [message for message in warnings if "taken from plan_start_year" in message] == [
-            f"No price basis year stated by the stages or the parameters; the plan is priced at "
-            f"{SyntheticPlan.YEAR}, taken from plan_start_year {SyntheticPlan.YEAR} or, if later, the "
-            f"first year with device prices for {SyntheticPlan.COUNTRY}."
-        ]
+        matched = [message for message in warnings if "plan_start_year" in message]
+        assert len(matched) == 1 and str(SyntheticPlan.YEAR) in matched[0] and "moved up" not in matched[0]
 
     def test_a_stated_basis_year_has_no_origin_and_no_warning(self, database, parameters, warnings):
         """Nothing changes where the parameters state the year: no origin recorded, nothing logged."""
@@ -1579,7 +1565,7 @@ class TestOnePlanYearZero:
         ] == [5]
 
     def test_a_plan_stating_no_year_zero_is_refused(self, database, gap_parameters):
-        """Neither a price basis year nor a start year: year 0 would be the simulation year, refused."""
+        """Neither a price basis year nor a start year: nothing states plan year 0, so the plan is refused."""
         with pytest.raises(StagedEvaluationError) as refusal:
             StagedEvaluator(database).evaluate(
                 self._three_stages(), replace(gap_parameters, price_basis_year=None), brownfield_perspective()

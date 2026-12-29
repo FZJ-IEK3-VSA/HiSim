@@ -55,7 +55,7 @@ class EnergyPortRule(SetupRule[BuiltSystem]):
     #: The fluid-loop rules (``hisim/setup_rules/fluid_loops.py``), which the loop-wiring rules require: a loop end's
     #: other end and the readers of its flow are found along the loop's wiring, and on a wiring that is no loop they
     #: would report the fluid-loop rules' faults again, as faults of the loop.
-    LOOP_RULES: ClassVar[FrozenSet[str]] = frozenset({"FL-01", "FL-02", "FL-03", "FL-04", "FL-05", "FL-06", "FL-07", "FL-08"})
+    LOOP_RULES: ClassVar[FrozenSet[str]] = frozenset({"FL-01", "FL-02", "FL-03", "FL-04", "FL-05", "FL-06", "FL-07", "FL-08", "FL-09"})
 
     @staticmethod
     def wiring_of(system: BuiltSystem) -> Wiring:

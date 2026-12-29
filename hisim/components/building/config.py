@@ -9,7 +9,7 @@ are in ``preparation.py``.
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Dict, Optional, Tuple
 
-from dataclasses_json import config as json_config, dataclass_json
+from dataclasses_json import Undefined, config as json_config, dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.components.building import solar_gains
@@ -54,7 +54,7 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
     return TabulaBuildingDerivation.technical_room_location_of_cellar_code(cellar_code)
 
 
-@dataclass_json
+@dataclass_json(undefined=Undefined.RAISE)
 @dataclass
 class BuildingConfig(ConfigBase):
     """Configuration of the Building class.
@@ -116,7 +116,8 @@ class BuildingConfig(ConfigBase):
     door_u_value_in_watt_per_m2_per_kelvin: Optional[float] = None
     door_area_in_m2: Optional[float] = None
     #: Whether the occupants open the windows of this building. On, it needs a window controller, which decides when
-    #: (:class:`hisim.components.window_controller.WindowController`); a run without one is refused. Off, the windows stay shut.
+    #: (:class:`hisim.components.window_controller.WindowController`); a run without one is refused. Off, the windows
+    #: stay shut and a wired window controller is refused.
     enable_opening_windows: bool = False
     #: Whether the device that delivers the rooms' heat (``ThermalPowerDelivered``) also cools them: a heat distribution
     #: system with ``cooling_enabled`` or a reversible heat pump. The connection does not tell, since a
@@ -179,8 +180,8 @@ class BuildingConfig(ConfigBase):
                 building specification is set beside a description, the description contradicts itself
                 (:meth:`BuildingDescription.refuse_contradictions`), the heat capacity class beside a code is not
                 one of the five, the apartment override is not a whole number, ``technical_room_location`` is
-                ``OUTDOORS``, ``both_set_points_every_step`` is not a ``bool``, or one of the four radiation values is not
-                finite or out of its range (:attr:`EnvelopeRadiationParameters.RANGES`).
+                ``OUTDOORS``, ``enable_opening_windows`` or ``both_set_points_every_step`` is not a ``bool``, or one of
+                the four radiation values is not finite or out of its range (:attr:`EnvelopeRadiationParameters.RANGES`).
         """
         name = self.component_id.name
         if (self.building_code is None) == (self.description is None):
@@ -218,12 +219,14 @@ class BuildingConfig(ConfigBase):
                 "is under the house's roof: pin 'heated_zone' or 'unheated_space', or name 'outdoors' on the device "
                 "that stands outside."
             )
-        if not isinstance(self.both_set_points_every_step, bool):
-            raise ValueError(
-                f"The building {self.component_id.name!r} has both_set_points_every_step="
-                f"{self.both_set_points_every_step!r} ({type(self.both_set_points_every_step).__name__}), "
-                "which must be a bool (True or False)."
-            )
+        for flag_name in ("enable_opening_windows", "both_set_points_every_step"):
+            flag_value = getattr(self, flag_name)
+            if not isinstance(flag_value, bool):
+                raise ValueError(
+                    f"The building {self.component_id.name!r} has {flag_name}="
+                    f"{flag_value!r} ({type(flag_value).__name__}), "
+                    "which must be a bool (True or False)."
+                )
         for field_name, allowed in EnvelopeRadiationParameters.RANGES.items():
             value = getattr(self, field_name)
             require_a_number_in_range(f"BuildingConfig of {name!r}", field_name, value, allowed)

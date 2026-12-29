@@ -18,6 +18,8 @@ import yaml
 
 from hisim.components.weather import LocationEnum
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.economics.exports import ExportFileNames
+from hisim.economics.serialization import SerializationFileNames
 from hisim.economics.tariffs import DatabaseTariffResolver
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.executor import run_energy_system
@@ -79,6 +81,15 @@ class StressScenarios:
         """Move the house to Seville, into the Spanish archetype of the shipped air-conditioned house, and let it air."""
         cls._move(document, LocationEnum.SEVILLE, cls.SEVILLE_DESIGN_TEMPERATURE_IN_CELSIUS, "ES.ME.SFH.04.Gen.ReEx.001.003")
         cls._configure(document, "Building", {"enable_opening_windows": True})
+        document["components"]["WindowController"] = {
+            "order": 8,
+            "class": "hisim.components.window_controller.WindowController",
+            "preset": "standard",
+            "inputs": ["Weather", "RoomThermostat", "HeatingCurveController", "Building"],
+        }
+        building_inputs = document["components"]["Building"].setdefault("inputs", [])
+        if "WindowController" not in building_inputs:
+            building_inputs.append("WindowController")
 
     @classmethod
     def all(cls) -> Dict[str, ScenarioSpec]:
@@ -192,7 +203,11 @@ class SimulationParametersFile:
         "EXPORT_MONTHLY_RESULTS": ("all_results_monthly.csv",),
     }
     LIFECYCLE_OPTIONS: ClassVar[Mapping[str, Tuple[str, ...]]] = {
-        "COMPUTE_LIFECYCLE_COSTS": ("lifecycle_costs.json", "cash_flow_timeline.csv", "economic_inputs.json"),
+        "COMPUTE_LIFECYCLE_COSTS": (
+            ExportFileNames.LIFECYCLE_COSTS_FILE_NAME,
+            ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME,
+            SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME,
+        ),
         "LIFECYCLE_COST_REPORT": ("lifecycle_report.html",),
         "LIFECYCLE_COST_AUDIT_HEATMAP": (),
     }

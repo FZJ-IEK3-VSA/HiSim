@@ -30,7 +30,7 @@ class Prices:
     @staticmethod
     def of(asset_class: ComponentType) -> float:
         """Return the best price of one class for the year a RenoVisor run is priced at."""
-        return UnknownAge.database().get_device_entry(asset_class, UnknownAge.price_basis_year(), "NL").specific_investment.best_estimate
+        return UnknownAge.database().get_device_entry(asset_class, 2026, "NL").specific_investment.best_estimate
 
 
 class TestTheShare:

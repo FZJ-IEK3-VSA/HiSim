@@ -6,7 +6,7 @@ Covers:
   upward/downward plug flow, buoyancy merging in heating and cooling modes, conduction, standby loss,
   number of sub-steps).
 * Component lifecycle tests (save/restore running maximum ``n_max``, smooth capacity-weighted mean end temperatures
-  invariant to buoyancy merges, coarse-step counterfactual ``Without...`` temperatures, series-mode wiring, build-time
+  invariant to buoyancy merges, coarse-step counterfactual ``Without...`` temperatures, build-time
   refusals, ``i_doublecheck`` bounds, preset/sizing/economics).
 * Interface parity test (via :class:`tests.component_sweep.ComponentSweep`) pinning exact drop-in parity
   between ``SimpleHotWaterStorage`` and ``StratifiedHotWaterStorage`` across inputs, outputs, fluid loops, energy
@@ -53,7 +53,6 @@ from hisim.energy_system.executor import BuiltEnergySystem, EnergySystemExecutor
 from hisim.energy_system.groups import ExpansionRecord
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import EnergySystemFile
-from hisim.fluid_loops import LoopConnectedByHalfError
 from hisim.hydronics import Inflow, MixedNode
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
@@ -498,8 +497,8 @@ def test_at_the_part_load_threshold_the_end_temperatures_without_a_circuit_are_t
         assert _output_value(stsv, channel) == end_in_celsius
 
 
-def test_build_time_refusals_preset_sizing_series_mode_and_doublecheck() -> None:
-    """Verify ``preset_buffer``, sizing law, build-time refusals, series mode and ``i_doublecheck`` bounds."""
+def test_build_time_refusals_preset_sizing_and_doublecheck() -> None:
+    """Verify ``preset_buffer``, sizing law, build-time refusals and ``i_doublecheck`` bounds."""
     preset = StratifiedHotWaterStorageConfig.preset_buffer("Buffer")
 
     # Sizing law and storage_heat_capacity_in_joule_per_kelvin contribution match SimpleHotWaterStorageConfig.
@@ -542,13 +541,6 @@ def test_build_time_refusals_preset_sizing_series_mode_and_doublecheck() -> None
         _build_buffer(mid_sensor_height_as_fraction_of_height=0.9)
     with pytest.raises(InvertedSensorPocketsError):
         _build_buffer(lower_sensor_height_as_fraction_of_height=0.6)
-
-    # Half-wired secondary generator circuit refused.
-    half_wired = _build_buffer()
-    half_wired.water_temperature_secondary_heat_generator_input_channel.src_object_name = "AuxGen"
-    half_wired.water_temperature_secondary_heat_generator_input_channel.src_field_name = "TOut"
-    with pytest.raises(LoopConnectedByHalfError):
-        half_wired.i_prepare_simulation()
 
     # Without a flow on the generator loops, the buffer passes none back.
     idle = _build_buffer(seconds_per_timestep=60)

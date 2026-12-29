@@ -18,10 +18,8 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field
-from typing import Any, ClassVar, Dict, List, Optional, Type
-
-from pydantic import BaseModel, Field, StrictBool
+from dataclasses import dataclass, field, replace
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.tariffs import (
@@ -42,10 +40,9 @@ from hisim.contracts.tariffs import (
     time_of_use_band_for,
 )
 from hisim.contracts.uncertainty import UncertainValue
-from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.codec import DataclassCodec, FiniteFloat, StrictInt, UncertainField, enum_field, file_model, validated
+from hisim.economics.codec import DataclassCodec
 from hisim.economics.facts import BillingDeterminants
-from hisim.economics.sources import RowEvidence, SourceRegistry
+from hisim.economics.sources import RowEvidence
 from hisim.economics.timeline import CostCategory
 
 #: Default location of shipped tariff contracts (``hisim/cost_database/tariffs``).
@@ -87,105 +84,67 @@ def _refuse_missing_amounts(raw: dict, contract_id: str) -> None:
             raise CostDataError(f"Tariff {contract_id}: {block} of kind {kind.value} states no {amount}.")
 
 
-class _TariffCodecs:
-    """How a tariff contract stands in a catalog file: its place and the spot formula are objects of their own there."""
+class TariffCodecs:
+    """How a tariff contract stands in a catalog file: its place and the spot formula are objects of their own there.
 
-    EXACT_ZERO: ClassVar[UncertainValue] = UncertainValue.exact(0.0)
+    A catalog file is written by hand, so each of its objects may carry a ``comment`` for the next person who reads it. The
+    contract itself also states where its figures come from; `sources.RowEvidence` reads and checks those keys, as it
+    does for every row of the cost database. Every other key is refused: a misspelt ``vat_rates`` would leave the price without tax.
+    """
 
-    FORMULA: ClassVar[Type[BaseModel]] = file_model(
-        "TariffFormulaCodec", spot_factor=(FiniteFloat, 1.0), markup_in_euro_per_kwh=(UncertainField, EXACT_ZERO)
+    COMMENT: ClassVar[Tuple[str, ...]] = ("comment",)
+    #: The keys of the evidence statement, without the source ids, which are a field of the contract.
+    EVIDENCE: ClassVar[Tuple[str, ...]] = tuple(sorted(RowEvidence.STATEMENT_KEYS - {"source_ids"}))
+
+    SUPPLY: ClassVar[DataclassCodec[TariffSupply]] = DataclassCodec(
+        TariffSupply,
+        nested={TimeOfUseBand: DataclassCodec(TimeOfUseBand, ignored_keys=COMMENT).as_field()},
+        grouped_fields={"formula": ("spot_factor", "markup_in_euro_per_kwh")},
+        ignored_keys=COMMENT,
     )
-    JURISDICTION: ClassVar[Type[BaseModel]] = file_model(
-        "TariffJurisdictionCodec", country=(str, "DE"), region=(Optional[str], None)
-    )
-    SUPPLY: ClassVar[Type[BaseModel]] = file_model(
-        "TariffSupplyCodec",
-        kind=(enum_field(SupplyKind), ...),
-        working_price_in_euro_per_kwh=(UncertainField, EXACT_ZERO),
-        bands=(List[DataclassCodec(TimeOfUseBand).as_field()], []),
-        spot_series=(Optional[str], None),
-        formula=(FORMULA, FORMULA()),
-        grid_fee_in_euro_per_kwh=(UncertainField, EXACT_ZERO),
-        taxes_and_levies_in_euro_per_kwh=(UncertainField, EXACT_ZERO),
-        vat_rate=(FiniteFloat, 0.0),
-    )
-    CONTRACT: ClassVar[Type[BaseModel]] = file_model(
-        "TariffContractCodec",
-        id=(str, "<missing id>"),
-        carrier=(enum_field(EnergyCarrier), ...),
-        jurisdiction=(JURISDICTION, JURISDICTION()),
-        valid_from_year=(StrictInt, 0),
-        supply=(SUPPLY, ...),
-        standing_charge_in_euro_per_year=(UncertainField, EXACT_ZERO),
-        capacity_charge=(DataclassCodec(CapacityCharge).as_field(), Field(default_factory=CapacityCharge)),
-        feed_in=(DataclassCodec(FeedIn).as_field(), Field(default_factory=FeedIn)),
-        controllability_discount=(DataclassCodec(ControllabilityDiscount).as_field(), Field(default_factory=ControllabilityDiscount)),
-        source_ids=(List[str], []),
-        is_default_contract=(StrictBool, False),
+    CONTRACT: ClassVar[DataclassCodec[TariffContract]] = DataclassCodec(
+        TariffContract,
+        exclude_fields=("evidence",),
+        nested={
+            TariffSupply: SUPPLY.as_field(),
+            CapacityCharge: DataclassCodec(CapacityCharge, ignored_keys=COMMENT).as_field(),
+            FeedIn: DataclassCodec(FeedIn, ignored_keys=COMMENT).as_field(),
+            ControllabilityDiscount: DataclassCodec(ControllabilityDiscount, ignored_keys=COMMENT).as_field(),
+        },
+        grouped_fields={"jurisdiction": ("country", "region")},
+        ignored_keys=(*COMMENT, *EVIDENCE),
     )
 
 
-def contract_from_json(raw: dict, registry: Optional[SourceRegistry] = None) -> TariffContract:
+def contract_from_json(raw: Any, where: Optional[str] = None) -> TariffContract:
     """Parse a tariff contract from its JSON form (the tariff catalog schema).
 
     Used by the file loader, by ``serialization.py`` and by the data-file checks. Monetary fields may be an exact
-    number or a min/best_estimate/max band. Only ``supply``, ``carrier`` and ``source_ids`` are required; an absent
-    block means no capacity charge, no feed-in or no discount. A document that states an evidence class or an
+    number or a min/best_estimate/max band. An absent block means no capacity charge, no feed-in or no discount; the
+    contract's other keys and the supply's kind are required. A document that states an evidence class or an
     author is read with its evidence statement (`sources.RowEvidence`), a catalog file and its embedded copy in
     ``economic_inputs.json`` alike; one that states neither (a contract built in memory) has none.
 
     Args:
         raw: The parsed contract JSON.
-        registry: Optional source registry; when given, cited ids are resolved immediately.
+        where: The file, for the error messages; without it they name the contract by its id.
 
     Returns:
         The parsed contract.
 
     Raises:
-        CostDataError: If ``source_ids`` is empty, a cited id is unknown to the registry, a part of the contract lacks
+        CostDataError: If the document does not fit the schema, ``source_ids`` is empty, a part of the contract lacks
             the amount its kind charges or pays, or a stated evidence statement is incomplete or invalid.
-        ValueError: On a structurally invalid document (missing ``supply`` or ``carrier``, unknown enum member).
+        ValueError: If the contract's own checks refuse its values.
     """
-    contract_id = raw.get("id", "<missing id>")
-    source_ids = tuple(raw.get("source_ids", ()))
-    if not source_ids:
-        raise CostDataError(f"Tariff {contract_id}: source_ids are mandatory (§3.10).")
-    if registry is not None:
-        registry.resolve(source_ids, f"tariff {contract_id}")
-    parsed: Any = validated(_TariffCodecs.CONTRACT, raw, f"tariff {contract_id}")
-    _refuse_missing_amounts(raw, contract_id)
-    supply_model = parsed.supply
-    supply = TariffSupply(
-        kind=supply_model.kind,
-        working_price_in_euro_per_kwh=supply_model.working_price_in_euro_per_kwh,
-        bands=list(supply_model.bands),
-        spot_series=supply_model.spot_series,
-        spot_factor=supply_model.formula.spot_factor,
-        markup_in_euro_per_kwh=supply_model.formula.markup_in_euro_per_kwh,
-        grid_fee_in_euro_per_kwh=supply_model.grid_fee_in_euro_per_kwh,
-        taxes_and_levies_in_euro_per_kwh=supply_model.taxes_and_levies_in_euro_per_kwh,
-        vat_rate=supply_model.vat_rate,
-    )
-    evidence = (
-        RowEvidence.from_row(raw, f"tariff {parsed.id}").statement
-        if "evidence_class" in raw or "author" in raw
-        else None
-    )
-    return TariffContract(
-        id=parsed.id,
-        carrier=parsed.carrier,
-        country=parsed.jurisdiction.country,
-        region=parsed.jurisdiction.region,
-        valid_from_year=parsed.valid_from_year,
-        supply=supply,
-        standing_charge_in_euro_per_year=parsed.standing_charge_in_euro_per_year,
-        capacity_charge=parsed.capacity_charge,
-        feed_in=parsed.feed_in,
-        controllability_discount=parsed.controllability_discount,
-        source_ids=source_ids,
-        is_default_contract=parsed.is_default_contract,
-        evidence=evidence,
-    )
+    where = where or f"tariff {raw.get('id', '<missing id>') if isinstance(raw, Mapping) else '<missing id>'}"
+    contract = TariffCodecs.CONTRACT.from_json(raw, where)
+    if not contract.source_ids:
+        raise CostDataError(f"{where}: source_ids are mandatory (§3.10).")
+    _refuse_missing_amounts(raw, contract.id)
+    if any(key in raw for key in TariffCodecs.EVIDENCE):
+        return replace(contract, evidence=RowEvidence.from_row(raw, where).statement)
+    return contract
 
 
 def contract_to_json(contract: TariffContract) -> dict:
@@ -195,17 +154,9 @@ def contract_to_json(contract: TariffContract) -> dict:
     The output is a ``cost_database/tariffs/*.json`` file; its evidence statement (`evidence_class`, `author`,
     `band_basis`) is written when the contract carries one, so a re-priced result records the terms as the run did.
     """
-    supply = contract.supply
-    formula = {"spot_factor": supply.spot_factor, "markup_in_euro_per_kwh": supply.markup_in_euro_per_kwh}
-    values = {
-        **vars(contract),
-        "source_ids": list(contract.source_ids),
-        "jurisdiction": {"country": contract.country, "region": contract.region},
-        "supply": {**vars(supply), "formula": formula},
-    }
-    raw = validated(_TariffCodecs.CONTRACT, values, f"tariff {contract.id}").model_dump(mode="json")
+    raw = TariffCodecs.CONTRACT.as_json(contract)
     if not contract.is_default_contract:
-        raw.pop("is_default_contract", None)
+        raw.pop("is_default_contract")
     if contract.evidence is not None:
         raw.update({key: value for key, value in contract.evidence.to_json().items() if key != "source_ids"})
     return raw
@@ -236,8 +187,10 @@ def load_tariff_contract(contract_id: str, base_path: Optional[str] = None) -> T
     try:
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
-        RowEvidence.from_row(raw, f"tariff {contract_id}")
-        return contract_from_json(raw)
+        contract = contract_from_json(raw, path)
+        if contract.evidence is None:
+            RowEvidence.from_row(raw, path)  # refuses the file, naming the statement it lacks
+        return contract
     except CostDataError:
         raise
     except (KeyError, ValueError) as err:

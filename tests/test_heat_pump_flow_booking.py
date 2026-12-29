@@ -4,7 +4,7 @@ The compressor's laws answer an outlet temperature with a thermal capacity, a CO
 at water's specific heat of 4180 J/(kg K). The storage at the other end of the circuit integrates that flow at
 the same return, so the heat pump books the heat the flow carries at HiSim's water ``c``
 (:data:`hisim.hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K`), from the return temperature it read, and its
-electricity at the step's COP. Every arrangement runs the pump at its nominal flow and books by the same rule.
+electricity at the step's COP. The machine runs the pump at its nominal flow and books by the same rule.
 
 The unit tests step the component once in each mode; the run tests simulate every heat-pump energy-system file for a
 winter day, and check every step.
@@ -511,7 +511,7 @@ def test_active_cooling_without_a_positive_eer_is_refused(eer: float) -> None:
 
 
 @pytest.mark.base
-def test_the_parallel_mode_books_the_heat_of_the_nominal_flow_at_an_unrounded_return() -> None:
+def test_space_heating_books_the_heat_of_the_nominal_flow_at_an_unrounded_return() -> None:
     """A return of 47.04 °C held at 49.04 °C: the nominal flow books ``m c (T_out - T_in)`` of its own outputs.
 
     Catches a booking that takes the compressor's capacity or a return rounded to a grid instead of the heat the
@@ -589,8 +589,8 @@ def test_the_capacity_law_is_continuous_in_the_outlet_without_a_grid() -> None:
         ({MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW: 2}, "hot water"),
     ],
 )
-def test_the_series_mode_books_the_heat_of_the_nominal_flow(switches: Dict[str, float], circuit: str) -> None:
-    """A series storage: the pump runs at 0.333 kg/s, the power sets the outlet and the flow books the heat.
+def test_both_circuits_book_the_heat_of_the_nominal_flow(switches: Dict[str, float], circuit: str) -> None:
+    """The pump runs at 0.333 kg/s, the power sets the outlet and the flow books the heat.
 
     Space heating holds a set point 5 K above its 30.04 °C return, hot water its 5 K lift above 45.03 °C, so both ask
     for 6959.7 W and deliver the started-up share of it after ten minutes of running.

@@ -113,11 +113,11 @@ Test strategy per side, once faithful:
   testable without HiSim and is the precondition for cheap testing of the rest.
 
 Known quirks to document at the contract (not necessarily change):
-`BillingDeterminants.energy_bought_in_kwh` used to hold liters or tons after
-`MeterSpec.quantity_conversion`, so the field name lied about its unit — **fixed
-under D26**: the conversion moved to the price side, the field is kilowatt-hours
-for every carrier, and `MeterSpec` has no `quantity_conversion` any more. What
-remains is `_peaks_from_power_series` (`bridge.py:109-127`), which bakes a
+`BillingDeterminants.energy_bought_in_kwh` used to hold liters or tons, so the
+field name lied about its unit — **fixed under D26**: the conversion moved to the
+price side and the field is kilowatt-hours for every carrier. The table of meters
+that held the conversion (`MeterSpec`) is gone: a meter declares its exchanges.
+What remains is `_peaks_from_power_series` (`bridge.py`), which bakes a
 15-minute billing grid into extraction, so a different capacity-tariff regime
 requires re-running the simulation.
 
@@ -1019,7 +1019,7 @@ rationale, confirmed unchanged; "Decided" = chosen from alternatives here.
 | D9 | §3.8 enforcement flip | **Keep `warn` indefinitely** — advisory until external/domain-expert reviews are in, not only the owner's attestations. |
 | D10 | Sequencing | Post-interview fixes package first, then carve the PR stack; attestations run in parallel at the owner's pace. |
 | D11 | Publishing | Everything prepared **locally** (branches, PR descriptions as text files); the owner pushes and opens PRs personally. |
-| D12 | Price-basis-year policy | An explicit parameter always wins, then a staged plan's start year; otherwise 2026, the year of the reviewed cost rows, in every country. The simulation year plays no part. |
+| D12 | Price-basis-year policy | An explicit parameter always wins, then a staged plan's start year; otherwise 2026, the year of the reviewed cost rows, in every country — with any unstated anchor moved up to the country's earliest covered device year if later, and a staged plan stating neither `price_basis_year` nor `plan_start_year` refused. The simulation year plays no part. |
 | D13 | Timeline sign validation | Ratified: **on by default** at `CashFlowTimeline.add`, payer-aware for the levy, explicit `validate=False` escape for synthetic test timelines. |
 | D14 | PostProcessingOptions values | Ratified: renumbered 28/29 with main's scheme — values are positional, options are referenced by name. |
 | D15 | Worked-example file layout | Ratified: **one .xlsx per example** (workbook-scoped names; per-example git churn). |

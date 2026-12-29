@@ -1,6 +1,6 @@
 # Input contract: the expanded building record
 
-**Status:** draft (in refinement with the requester)
+**Status:** draft (in refinement with the requester; subject to open Seneschal owner Decision 84 on whether `building.expanded.yaml` is kept or retired)
 **Date:** 2026-10-13
 **Version of the record:** `building-expanded/1`
 **Producer:** HiSim, `hisim/energy_system/building_record.py`, called by `write_records()` of every energy-system run (issue #949; requirements D30)
@@ -11,13 +11,17 @@
 
 ## 1. Purpose
 
-HiSim's realized record states a building's configuration; the building HiSim actually computes with
-lives only inside `BuildingInformation`. The calculator must compute the certificate for exactly that
-building and must know nothing of how HiSim arrived at it. HiSim therefore writes a
-second file beside the record, `building.expanded.yaml`, with the building as HiSim used it, read
-off `BuildingInformation` attribute by attribute, never recomputed, with HiSim's own origin strings.
-The calculator reads that file and nothing else of HiSim. Part 2 defines the site block inside it,
-part 3 the country.
+For a TABULA-archetype run, HiSim's realized record (`realized.energy_system.yaml`) states the
+`building_code` and configured overrides only, while the derived building HiSim actually computes
+with lives inside `BuildingModelParameters` (formerly `BuildingInformation`). On current `main`,
+`BuildingConfig` also supports an explicit `BuildingDescription` (`hisim/components/building/description.py`,
+mutually exclusive with `building_code`), whose envelope parameters are recorded directly in
+`realized.energy_system.yaml`. Seneschal owner Decision 84 is open on whether
+`building.expanded.yaml` is kept or retired; if Decision 84 keeps it as the common expanded record,
+HiSim writes `building.expanded.yaml` beside the realized record with the building as HiSim used
+it, read off the built building object attribute by attribute, never recomputed, with HiSim's own
+origin strings. The calculator reads that file and nothing else of HiSim. Part 2 defines the site
+block inside it, part 3 the country.
 
 ## 2. Part 1 — `building.expanded.yaml`
 
@@ -37,9 +41,10 @@ Every value is the one the `Building` computes with, read off the object as it i
 class with HiSim's area, U-value and adjustment factor, HiSim's window areas per direction, HiSim's
 counts and classes. Nothing is averaged, split, scaled or looked up by the writer; the only
 derivations are the building type, read from the typology segment of HiSim's building code
-(`null` for a segment it does not list), and the `configured` flags and `configured_fields`, read from the
-configuration.
-`null` appears only where HiSim holds no value.
+(`null` when `building_code` is `null` or for a segment it does not list), and the `configured`
+flags and `configured_fields`, read from the configuration.
+`null` appears only where HiSim holds no value (including `hisim_building_code` and `building_type`
+for an explicit `BuildingDescription` building without a TABULA code).
 
 ### 2.3 Fields
 
@@ -52,8 +57,8 @@ configuration field the tool reads.
 | `schema` (file level) | string | constant `building-expanded/1` | reader |
 | `producer` (file level) | string | `HiSim <version>` | provenance |
 | `name` | string | the record entry's name | report |
-| `hisim_building_code` | string | `buildingconfig.building_code`, opaque | provenance only |
-| `building_type` | string or `null` | `detached` · `terraced` · `multi_family` · `apartment_block` from the typology segment of HiSim's building code (SFH, TH, MFH, AB); `null` for any other segment | AT (terraced houses; `null` → by dwelling units, an assumption), IE |
+| `hisim_building_code` | string or `null` | `buildingconfig.building_code`, opaque (`null` for an explicit `BuildingDescription` building without a TABULA code) | provenance only |
+| `building_type` | string or `null` | `detached` · `terraced` · `multi_family` · `apartment_block` from the typology segment of HiSim's building code (SFH, TH, MFH, AB); `null` when `building_code` is `null` or for any other segment | AT (terraced houses; `null` → by dwelling units, an assumption), IE |
 | `conditioned_floor_area_in_m2` | float, m² | `scaled_conditioned_floor_area_in_m2` | all engines (their reference area follows from it by their norm) |
 | `gross_volume_in_m3` | float or `null`, m³ | a gross volume HiSim states, when it states one (P11); `null` today | AT, IE |
 | `heat_capacity_class` | string | `building_heat_capacity_class` (HiSim's five classes) | all engines, mapped |
@@ -75,6 +80,30 @@ configuration field the tool reads.
 
 Floats as YAML floats without rounding. Additive fields keep version 1; a removed or renamed field
 or a changed meaning is version 2, announced here first.
+
+#### Explicit `BuildingDescription` buildings (if Decision 84 keeps `building.expanded.yaml`)
+
+On current `main`, a `BuildingConfig` may carry an explicit `description: BuildingDescription`
+instead of `building_code` (`building_code` is `None` and `building_heat_capacity_class` is `None`).
+If Seneschal owner Decision 84 keeps `building.expanded.yaml`, the writer populates an explicit
+building's entry from `BuildingModelParameters` / `BuildingDescription` as follows:
+
+- `hisim_building_code`: `null`; `building_type`: `null` (there is no TABULA code to parse;
+  engines apply their `null`-type rule, e.g., Austria classifies F_S,h by dwelling units alone and
+  records an assumption).
+- `conditioned_floor_area_in_m2`, `dwelling_units.value` (with `dwelling_units.configured: true`),
+  `elements.<e>` (`area_in_m2`, `u_value_in_watt_per_m2_per_kelvin`, `adjustment_factor` with `1.0`
+  for `window` and `door`, `u_value_origin: "description"`), and
+  `thermal_bridging_surcharge_in_watt_per_m2_per_kelvin` are read directly from `BuildingDescription`.
+- `configured_fields`: `[]` (TABULA override fields are not set beside an explicit `description`).
+- **Thermal mass and solar windows:** an explicit `BuildingDescription` states
+  `thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin` and `effective_mass_area_in_m2`
+  directly (with `building_heat_capacity_class = None`) and lists `solar_windows` with per-window
+  orientations and optical factors rather than only the five fixed cardinal directions with one
+  shared `glazing` block. Before implementing the writer for explicit buildings under Decision 84,
+  either carry those explicit thermal-mass and per-window fields directly in the schema or limit
+  `heat_capacity_class` / `windows_by_direction` / `glazing` to TABULA-derived runs and specify the
+  explicit-building extension here first.
 
 ### 2.4 Consumer rules
 

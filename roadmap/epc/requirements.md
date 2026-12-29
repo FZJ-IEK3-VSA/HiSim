@@ -1,6 +1,6 @@
 # Requirements: the EPC calculator, a standalone tool on HiSim's realized records
 
-**Status:** draft (in refinement with the requester)
+**Status:** draft (in refinement with the requester; no repository-owner decision recorded in Seneschal yet — owner Decision 84 is open on `building.expanded.yaml`)
 **Date:** 2026-10-13
 **Author(s):** Nicolai Gölz, drafted with Claude · **Reviewers:** Nicolai Gölz; HiSim maintainers on the PR
 **Related:** GitHub issue #897 "EPC-calculator"; `roadmap/epc/design.md` (the implementation
@@ -9,7 +9,8 @@ specification: folder structure, the three steps, the dictionaries); `roadmap/ep
 repository, in which the EPC is the first package kept separate from the start.
 
 Status tags: `[given]` stated by the requester · `[proposed]` introduced by the author ·
-`[decided YYYY-MM-DD]` confirmed, see the decision register in §11.3.
+`[requester YYYY-MM-DD]` requester-drafted choice confirmed with the requester (see §11.3; not a
+recorded repository-owner decision in Seneschal).
 
 ---
 
@@ -65,27 +66,37 @@ data exist. HiSim itself is not changed by this work.
 
 - Every run writes `realized.energy_system.yaml` beside its results, the energy-system file with
   every preset expanded and every sized value written out, before the first time step
-  (`hisim/energy_system/record.py`). For a `Building` the block is the configuration only: in the
-  ai4c run `AT.N.MFH.03.Gen.ReEx.001.001__gas__TRY__R2__Z1__LL21__A1__S1` (HiSim 1.2.4) every
-  envelope field is `null`. The envelope the run computed with is not in the record.
-- HiSim builds its building in `BuildingInformation` from an archetype database (TABULA) and the
-  configured overrides, and what it computes with is this: per element class (floor, wall, roof,
-  window, door) **one** area, **one** U-value and **one** transmission adjustment factor b with the
-  values 1, 0.5 or 0 (the archetype's sub-elements are merged by HiSim into that one element; a party
-  wall to a neighbour may sit inside the wall element with b = 1 and an averaged U-value); window
-  areas per direction (South, East, North, West, Horizontal); a glazing value g with frame,
-  non-perpendicular and shading factors; a thermal-bridging surcharge; a conditioned floor area; a
-  five-class thermal mass category; an apartment count, which for a scaled archetype is HiSim's own
-  estimate (conditioned floor area / 92.1 m², truncated); a door whose area and U-value HiSim
-  substitutes when the archetype states none. HiSim records per element what it uses and where it
-  came from (`element_values`). It has no gross floor area and no gross volume; its ventilation uses
-  the conditioned floor area times a room height.
-- HiSim writes that building out: every run of an energy-system file writes `building.expanded.yaml`
-  beside the record, before the first time step, read off `BuildingInformation` attribute by
-  attribute (`hisim/energy_system/building_record.py`, issue #949; format in `input_contract.md`).
-  Runs recorded before that carry no such file. The record carries no country. The site (climate region, elevation) is being added to
-  HiSim's weather configuration by the requester, outside this work, so this work assumes it in the
-  realized record (D23); runs recorded before that change carry no site and are re-simulated.
+  (`hisim/energy_system/record.py`). For a TABULA-archetype `Building` (configured via
+  `building_code`), the block holds the code and configured overrides only: in the ai4c run
+  `AT.N.MFH.03.Gen.ReEx.001.001__gas__TRY__R2__Z1__LL21__A1__S1` (HiSim 1.2.4) every envelope
+  override field is `null`, so the derived envelope the run computed with is not in the realized
+  record. On current `main`, `BuildingConfig` also supports an explicit `BuildingDescription`
+  (`hisim/components/building/description.py`, mutually exclusive with `building_code`), whose
+  explicit envelope parameters are recorded directly in `realized.energy_system.yaml`.
+- For TABULA runs, HiSim builds its building in `BuildingModelParameters` (formerly
+  `BuildingInformation`) from the archetype database (TABULA) and the configured overrides, and
+  what it computes with is this: per element class (floor, wall, roof, window, door) **one** area,
+  **one** U-value and **one** transmission adjustment factor b with the values 1, 0.5 or 0 (the
+  archetype's sub-elements are merged by HiSim into that one element; a party wall to a neighbour
+  may sit inside the wall element with b = 1 and an averaged U-value); window areas per direction
+  (South, East, North, West, Horizontal); a glazing value g with frame, non-perpendicular and
+  shading factors; a thermal-bridging surcharge; a conditioned floor area; a five-class thermal
+  mass category; an apartment count, which for a scaled archetype is HiSim's own estimate
+  (conditioned floor area / 92.1 m², truncated); a door whose area and U-value HiSim substitutes
+  when the archetype states none. HiSim records per element what it uses and where it came from
+  (`element_values`). It has no gross floor area and no gross volume; its ventilation uses the
+  conditioned floor area times a room height.
+- Proposed building seam (`building.expanded.yaml`, issue #949; format in `input_contract.md`):
+  this specification proposes that every run of an energy-system file writes
+  `building.expanded.yaml` beside the realized record before the first time step, read off the
+  built building object attribute by attribute (`hisim/energy_system/building_record.py`). **Seneschal
+  owner Decision 84 is open** on whether `building.expanded.yaml` should be kept or retired now
+  that `main` supports explicit `BuildingDescription` in `realized.energy_system.yaml`;
+  implementation against `building.expanded.yaml` waits on that owner decision (Q2). Runs recorded
+  before that carry no such file. The record carries no country. The site (climate region,
+  elevation) is being added to HiSim's weather configuration by the requester, outside this work,
+  so this work assumes it in the realized record (D23); runs recorded before that change carry no
+  site and are re-simulated.
 - Package boundaries: `tests/test_renovisor_import_lint.py` forbids imports of `hisim.renovisor`
   from below it; the maintainers plan enforced packages with versioned, schema-checked files at
   every seam and name the EPC as the package separate from the start.
@@ -128,7 +139,7 @@ B 8110-5 Eq. (4) with the month's days reproduces the HGT 22/14 of three real ce
 
 | | |
 |---|---|
-| **Current** | No certificate value exists for a HiSim run; the building the run computed with is not written anywhere. |
+| **Current** | No certificate value exists for a HiSim run; for TABULA-archetype runs the derived envelope the run computed with is not written in `realized.energy_system.yaml` (explicit `BuildingDescription` runs on `main` record their envelope in `realized.energy_system.yaml`; whether `building.expanded.yaml` is kept as the common input seam is open in owner Decision 84). |
 | **Required** | From the building record HiSim writes beside a run's realized record, the calculator writes per building the certificate heating demand by the national method for exactly the building HiSim computed with, with terms, inputs, assumptions and provenance, as JSON; in batch one table and one summary. HiSim's outputs are unchanged. |
 | **Assumptions** | see §9. |
 
@@ -138,30 +149,30 @@ B 8110-5 Eq. (4) with the month's days reproduces the HGT 22/14 of three real ce
 
 - G1 A standalone calculator in the repository, three steps over two dictionaries, that computes the
   certificate heating demand of the building a run computed with, by the method of the run's
-  country. `[decided 2026-10-09, D11, D13]`
+  country. `[requester 2026-10-09, D11, D13]`
 - G2 The calculator takes HiSim's building exactly as HiSim used it; it never re-derives, averages or
   looks anything up about the building, and it contains no knowledge of the archetype database
-  HiSim builds from. `[decided 2026-10-11, D24]`
+  HiSim builds from. `[requester 2026-10-11, D24]`
 - G3 The calculator imports nothing from HiSim; it reads the building record HiSim writes beside
-  every run. `[decided 2026-10-12, D30]`
+  every run. `[requester 2026-10-12, D30]`
 - G4 Austria first, exactly by the norms; Ireland, Germany, Spain and the Netherlands as further
-  engines on the same shell, added without touching the others. `[decided 2026-10-09, D12]`
+  engines on the same shell, added without touching the others. `[requester 2026-10-09, D12]`
 - G5 One result dictionary for every country: a small common core, free national keys, every
-  assumption an engine makes listed in the result. `[decided 2026-10-10, D14]`
+  assumption an engine makes listed in the result. `[requester 2026-10-10, D14]`
 - G6 Correctness two ways: functionality tests with hand-given values, committed; validation against
-  the norms' own examples, local where the data are licensed. `[decided 2026-10-07, D6, D8]`
+  the norms' own examples, local where the data are licensed. `[requester 2026-10-07, D6, D8]`
 - G7 Batch over a results tree: thousands of runs, one table, one summary, no simulation. `[given]`
-- G8 Nothing licensed is published; free norm data may be committed once the licence is read. `[decided 2026-10-07, D7]`
+- G8 Nothing licensed is published; free norm data may be committed once the licence is read. `[requester 2026-10-07, D7]`
 
 **Non-goals (stage 1)**, kept as the parking lot of §11.2
 
 - Headline indicators beyond the heating demand (final or primary energy, CO₂, classes), and the
   Austrian hot-water loss chain. `[given]`
 - Any change to HiSim in the calculator's pull requests; HiSim's building record (issue #949) and the
-  site fields (D23) are separate changes to HiSim. `[decided 2026-10-12, D30]`
+  site fields (D23) are separate changes to HiSim. `[requester 2026-10-12, D30]`
 - Resolving the site from a municipality or cadastral code. `[given]`
-- A human-readable certificate document; a package of its own with `pyproject.toml`. `[decided 2026-10-10, D15, D17; 2026-10-13, D40]`
-- The 2025-10 Austrian edition package. `[decided 2026-10-07, D5]`
+- A human-readable certificate document; a package of its own with `pyproject.toml`. `[requester 2026-10-10, D15, D17; 2026-10-13, D40]`
+- The 2025-10 Austrian edition package. `[requester 2026-10-07, D5]`
 
 ## 6. Use cases, examples and mockups
 
@@ -280,14 +291,14 @@ maintainers' boundary plan.
 
 Functional unless marked. Austrian clause references are to the 2024-03 editions (D5).
 
-**R1 — A standalone calculator inside the repository.** `[decided 2026-10-09, D11; 2026-10-10, D15; 2026-10-13, D40]`
+**R1 — A standalone calculator inside the repository.** `[requester 2026-10-09, D11; 2026-10-10, D15; 2026-10-13, D40]`
 R1.1 It lives in `epc/` at the repository root and runs as `python -m epc` from there; no packaging
 (D15); its `base` tests run in a workflow of their own, `.github/workflows/epc.yml`, on changes to `epc/` (D40). R1.2 No module of the calculator imports `hisim`; a committed static
 check enforces it, without exemption. R1.3 Its tests
 live under `epc/tests/`, apart from HiSim's, with the repository's markers. R1.4 It may use
 third-party libraries the repository already depends on.
 
-**R2 — Inputs.** `[decided 2026-10-10, D16, D19; 2026-10-11, D23; 2026-10-12, D30]`
+**R2 — Inputs.** `[requester 2026-10-10, D16, D19; 2026-10-11, D23; 2026-10-12, D30]`
 R2.1 The building comes from the expanded record `building.expanded.yaml` that HiSim writes beside a
 run's realized record; its content is defined in `input_contract.md`; a results directory without
 it, or with another major version, is refused naming the file (UC7). R2.2 The site (climate region and elevation; Spain's climate
@@ -297,13 +308,13 @@ naming the field and the admissible values (UC5); an engine without site fields 
 R2.3 The country is an explicit argument in ISO 3166-1 alpha-2. R2.4 One certificate per `Building`
 of the record.
 
-**R3 — Country-keyed engines, loud refusal.** `[decided 2026-10-09, D12]`
+**R3 — Country-keyed engines, loud refusal.** `[requester 2026-10-09, D12]`
 The country selects the engine from a registry; a country without one is refused before any file is
 opened: "EPC calculation is not possible: no EPC engine is implemented for country 'DE' yet
 (implemented: AT)." Adding a country adds one engine package and one data folder and touches no
 other engine, the shell, the dictionaries or the report formats (R10).
 
-**R4 — Scope of stage 1 and the result dictionary.** `[decided 2026-10-10, D14]`
+**R4 — Scope of stage 1 and the result dictionary.** `[requester 2026-10-10, D14]`
 R4.1 Every engine delivers the certificate heating demand under the national reference (or
 national) climate, and under the site climate where the method defines one, per the national
 reference area. R4.2 The result is one dictionary per run and building (Mockup A): `run`,
@@ -316,7 +327,7 @@ because the building description does not state it (a reference area derived by 
 volume, a thermal-bridging default, a ventilation default, a living-area fraction) is one entry of
 `assumptions` with its source.
 
-**R5 — The Austrian engine follows the norms exactly, applied to HiSim's building.** `[decided 2026-10-07, D2; 2026-10-11, D24]`
+**R5 — The Austrian engine follows the norms exactly, applied to HiSim's building.** `[requester 2026-10-07, D2; 2026-10-11, D24]`
 
 | | Quantity | Rule |
 |---|---|---|
@@ -334,7 +345,7 @@ volume, a thermal-bridging default, a ventilation default, a living-area fractio
 | R5.12 | Heating period, site climate | B 8110-6-1 Eq. (53) with d_Heiz from H 5056-1 Eq. (49)–(52), negative γ_H replaced by the next positive month; a month with θ_e ≥ θ_i,h has no heating share (D35); Q_TW,beh = 0 in stage 1, stated as a `note`. |
 | R5.13 | Annual values | Eq. (51), (64) per BGF, (63a), (1), heating days, HGT 22/14 per B 8110-5 Eq. (4) with the month's days. |
 
-**R6 — The building is HiSim's, taken as it is.** `[decided 2026-10-07, D9; 2026-10-11, D24, D25]`
+**R6 — The building is HiSim's, taken as it is.** `[requester 2026-10-07, D9; 2026-10-11, D24, D25]`
 R6.1 The calculator takes every element as HiSim used it: one area, one U-value, one adjustment
 factor per element class; the window areas per direction, the glazing values, the conditioned floor
 area, the dwelling units, the door, all as written in the expanded record. It never averages,
@@ -353,7 +364,7 @@ R6.6 HiSim's origin strings, the configured overrides and HiSim's building code 
 field, regardless of how often it occurs; statistics of the archetype database are no criterion in
 this specification or in its review.
 
-**R7 — Output.** `[decided 2026-10-10, D17; 2026-10-11, D28]`
+**R7 — Output.** `[requester 2026-10-10, D17; 2026-10-11, D28]`
 R7.1 Per run and building one `<run path>/<building>.epc.json` of the shape of Mockup A, the run
 path relative to the results root mirrored under the output directory. R7.2 In batch mode `epc_table.csv` (one
 row per run and building; columns `run, building, country, engine, edition`, then every indicator
@@ -362,7 +373,7 @@ English, stable, snake_case; monthly series carry twelve values January to Decem
 calculator writes only into the output directory given, which must be empty or absent; it never
 merges into existing output.
 
-**R8 — Traceability and licensing.** `[decided 2026-10-07, D7; given: scientific standard]`
+**R8 — Traceability and licensing.** `[requester 2026-10-07, D7; given: scientific standard]`
 R8.1 Every value in data names norm, edition, clause/table and page; every formula in code its equation.
 R8.2 Norm tables and national defaults are data files with a source header under
 `epc/data/<country>/`, never literals in code; the Austrian temperature-correction factors are such
@@ -373,7 +384,7 @@ in the register first. R8.5 No committed test contains a value from a licensed n
 run that needs tables and does not find them is refused naming the folder and the contract (UC6).
 R8.7 Nothing in `epc/` imports, links or copies the prototype `oenorm_hwb_calculator/`.
 
-**R9 — Two kinds of tests.** `[decided 2026-10-07, D8; 2026-10-13, D41]`
+**R9 — Two kinds of tests.** `[requester 2026-10-07, D8; 2026-10-13, D41]`
 R9.1 Functionality tests, marker `base`, committed, run everywhere, in `epc/tests/` and per country in `epc/tests/<cc>/synthetic/`: every equation with hand-given
 values, the reading of fixture records, the situation rule, the registry, the report formats, the
 command line, the refusals, the import boundary. R9.2 Validation, marker `epc_norm_data`, local only in `epc/tests/<cc>/reference_cases/` (D41), skipped
@@ -383,21 +394,21 @@ with a reason where the data are absent: for Austria the SFH and MFH of ÖNORM B
 explained, the tolerance is widened only by the owner's decision. R9.3 The validation output
 accompanies the pull request that lands the balance.
 
-**R10 — Modularity.** `[decided 2026-10-09, D12]`
+**R10 — Modularity.** `[requester 2026-10-09, D12]`
 A country is one package `epc/engines/<cc>/` and one data folder `epc/data/<cc>/`, registered under
 its code; the only thing the shell requires of an engine is `compute(building) -> result`; the
 shell, the dictionaries and the reports are unchanged by adding one.
 
-**R11 — The edition is pinned and stated.** `[decided 2026-10-07, D5]`
+**R11 — The edition is pinned and stated.** `[requester 2026-10-07, D5]`
 Each engine states its norm edition in `run.edition` and in its data headers; a later edition is a
 second engine, not a switch.
 
-**R12 — Batch behaviour.** `[decided 2026-10-10, D18]`
+**R12 — Batch behaviour.** `[requester 2026-10-10, D18]`
 R12.1 `run` fails hard on the first error. R12.2 `batch` records a refused run in the summary and
 continues; the exit code is non-zero when any run was refused. R12.3 The batch walks the results root
 deterministically.
 
-**R13 — HiSim is untouched by the calculator's pull requests.** `[decided 2026-10-11, D23; 2026-10-12, D30; 2026-10-13, D40]`
+**R13 — HiSim is untouched by the calculator's pull requests.** `[requester 2026-10-11, D23; 2026-10-12, D30; 2026-10-13, D40]`
 No file under `hisim/`, `tests/`, `system_setups/` or `energy_systems/` changes in them; outside `epc/`
 and `roadmap/epc/` only `pytest.ini` (test path, marker) and `.gitignore` (local data) change, and `.github/workflows/epc.yml` is added (D40). HiSim's
 building record (issue #949) and the site fields (D23) are the requester's separate changes to HiSim.
@@ -471,6 +482,15 @@ Austria, profile Ireland next from the manual at hand, and procure each further 
 is scheduled. *Recommendation.* (b); each country's profile in §4.2 becomes an appendix of this
 document when its norm is read. *Blocks.* Nothing of stage 1 for Austria or of the Irish profile.
 
+**Q2 — Keep or retire `building.expanded.yaml` (Seneschal owner Decision 84).** · blocks implementation against `building.expanded.yaml` (R2, PR-B)
+*Context.* On current `main`, `BuildingConfig` supports an explicit `BuildingDescription`
+(`hisim/components/building/description.py`) whose full envelope parameters are recorded directly in
+`realized.energy_system.yaml`, while TABULA-archetype runs still record only `building_code` and
+override fields. Seneschal owner Decision 84 is open on whether HiSim should still add
+`building.expanded.yaml` (issue #949, D30) or retire it in favour of the realized record /
+`BuildingDescription`. *Blocks.* Building the input reader and fixtures against
+`building.expanded.yaml` waits until owner Decision 84 is recorded.
+
 ### 11.2 Deferred items (parking lot)
 
 | # | Item | Origin |
@@ -487,9 +507,14 @@ document when its norm is read. *Blocks.* Nothing of stage 1 for Austria or of t
 | P10 | Linear interpolation of the Austrian radiation tables for off-grid azimuths and tilts (B 8110-6-1 9.1), needed by the real certificates of P4 | R5.2 |
 | P11 | A gross volume written by HiSim into the record, replacing the norm's standard assumption of R5.3 | D26 |
 
-### 11.3 Decision register
+### 11.3 Decision register (requester-drafted choices)
 
-| ID | Date | Decision |
+> **Scope note:** D1–D42 below record choices drafted with the requester during specification
+> refinement. They are **not** repository-owner decisions recorded in Seneschal; no Seneschal owner
+> decision for the EPC calculator has been recorded yet, and owner Decision 84 is open on whether
+> `building.expanded.yaml` (D30) is kept or retired.
+
+| ID | Date | Requester choice |
 |---|---|---|
 | D1 | 2026-10-07 | Stage 1 is the heating demand only, for residential buildings. |
 | D2 | 2026-10-07 | The Austrian engine reproduces the norms exactly. |
@@ -520,7 +545,7 @@ document when its norm is read. *Blocks.* Nothing of stage 1 for Austria or of t
 | D27 | 2026-10-11 | A building with window area but no direction that has an area (an archetype without orientations) is refused; the calculator does not invent an orientation. |
 | D28 | 2026-10-11 | A batch writes into an empty output directory; it never merges into or cleans up existing output. |
 | D29 | 2026-10-12 | A factor 0.5 is mapped by each engine to one row of its norm per element class, as the engine's default and an assumption of the result; Austria: floor → ceiling to an unconditioned cellar (Tab. 4, the uninsulated row, D32), roof → ceiling to an unconditioned closed attic, wall → wall to another buffer space. How often a case occurs in HiSim's buildings is no criterion (R6.7). |
-| D30 | 2026-10-12 | HiSim writes `building.expanded.yaml` beside every run's realized record, read off `BuildingInformation` (issue #949, `hisim/energy_system/building_record.py`); the calculator reads only that file and imports nothing of HiSim. A building type HiSim's code does not state is `null`; the engine then decides by its own rule and records it as an assumption. |
+| D30 | 2026-10-12 | HiSim writes `building.expanded.yaml` beside every run's realized record, read off `BuildingModelParameters` / `BuildingInformation` (issue #949, `hisim/energy_system/building_record.py`); the calculator reads only that file and imports nothing of HiSim. A building type HiSim's code does not state (including explicit `BuildingDescription` buildings with `building_code = None`) is `null`; the engine then decides by its own rule and records it as an assumption. *Subject to open Seneschal owner Decision 84 on whether `building.expanded.yaml` is kept or retired (Q2).* |
 | D31 | 2026-10-12 | The building description refuses negative areas and U-values, window surfaces without area, a g-value outside (0, 1], a glass area outside (0, A_W], fewer than one dwelling unit and duplicate window names (E-18); an element of area 0 is accepted. A malformed data table is refused with E-19. |
 | D32 | 2026-10-12 | A cellar ceiling takes the uninsulated row of Tab. 4: footnote a judges the cellar's walls and floor, which the description does not state; recorded as an assumption. |
 | D33 | 2026-10-12 | D25 holds for windows and doors too: 1 outside air, 0 conditioned neighbour; 0.5 refuses (E-06). |

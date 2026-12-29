@@ -1,8 +1,8 @@
 # Implementation specification: the EPC calculator shell and the Austrian pilot
 
-**Status:** draft (in refinement with the requester)
+**Status:** draft (in refinement with the requester; no repository-owner decision recorded in Seneschal yet — owner Decision 84 is open on `building.expanded.yaml`)
 **Date:** 2026-10-13
-**Implements:** `roadmap/epc/requirements.md` (draft of 2026-10-12; Q1 open, blocking nothing of stage 1) and `roadmap/epc/input_contract.md`
+**Implements:** `roadmap/epc/requirements.md` (Q1 open for later countries; Q2 / Seneschal owner Decision 84 open on `building.expanded.yaml`) and `roadmap/epc/input_contract.md`
 **Author(s):** Nicolai Gölz, drafted with Claude · **Reviewers:** Nicolai Gölz; HiSim maintainers on the PR
 **Branch / PRs:** `897-epc-tool-spec` for the documents; the sequence of §10 as they open
 **What a reviewer must decide here:**
@@ -17,12 +17,14 @@
 3. An element's situation comes from HiSim's factor and the element class, three rules (§3.3, D25).
 4. The result dictionary has a common core, free national keys and an assumptions list; every norm
    default an engine applies is visible there (§3.4, §5.3).
-5. HiSim writes its building out (`building.expanded.yaml`, D30); nothing under `epc/` imports
-   HiSim (§3.3, §3.5).
-6. Three pull requests for the shell and the Austrian pilot, after the documents (§10).
+5. HiSim writes its building out (`building.expanded.yaml`, D30; subject to open Seneschal owner
+   Decision 84); nothing under `epc/` imports HiSim (§3.3, §3.5).
+6. Three pull requests for the shell and the Austrian pilot, after the documents (§10) and owner
+   Decision 84.
 
-Status tags as in the requirements: `[proposed]`, `[decided YYYY-MM-DD]`; decisions are cited by
-their register ID (requirements §11.3, D1–D39).
+Status tags as in the requirements: `[proposed]`, `[requester YYYY-MM-DD]` (requester-drafted
+choices, not recorded repository-owner decisions in Seneschal); choices are cited by their register
+ID (requirements §11.3, D1–D42).
 
 ---
 
@@ -105,7 +107,7 @@ HiSim run (outside the calculator)
   writes realized.energy_system.yaml and building.expanded.yaml (input_contract.md) before the first time step
 
 python -m epc run <results dir> --country AT --out <dir>
-  engine   = engines.registry.for_country("AT")                                  E-01
+  engine   = EngineRegistry().for_country("AT")                                  E-01
   engine.load_data()                                                             E-11, E-12 (once per process)
   record   = inputs.record.load(results_dir)                                     E-02 (no expanded record), E-03 (no building), E-04 (version)
   for entry in record.buildings:                                                 one certificate per building (D19)
@@ -237,13 +239,13 @@ epc/
   batch.py                  walk a results root, run, collect rows and refusals
   model/                    THE DICTIONARIES
     building.py             Situation, Element, Window, Site, Provenance, BuildingDescription
-    result.py               Entry, Assumption, RunInfo, EpcResult, COMMON_CORE
+    result.py               Entry, Assumption, RunInfo, EpcResult
     errors.py               EpcError and its kinds with ids
   inputs/                   STEP 1
     record.py               building.expanded.yaml → ExpandedRecord, BuildingDescription (the four rules of §3.3)
   engines/                  STEP 2
     base.py                 EpcEngine protocol
-    registry.py             ENGINES_BY_COUNTRY, for_country, register
+    registry.py             EngineRegistry
     at/                     method, data_tables, defaults, climate, usage, envelope, gains, balance, indicators
     (ie/ de/ es/ nl/)       created with their engines, when the norm is at hand (Q1)
   reports/                  STEP 3
@@ -286,7 +288,7 @@ class Window:         name: str; azimuth_in_degree: float; tilt_in_degree: float
 @dataclass(frozen=True)
 class Site:           climate_region: str | None; elevation_in_m: float | None      # Spain's zone joins with its engine
 @dataclass(frozen=True)
-class Provenance:     record_schema: str; producer: str; hisim_building_code: str; configured_fields: tuple[str, ...]
+class Provenance:     record_schema: str; producer: str; hisim_building_code: str | None; configured_fields: tuple[str, ...]
 @dataclass(frozen=True)
 class BuildingDescription:
     name: str; building_type: Literal["detached", "terraced", "multi_family", "apartment_block"] | None
@@ -295,13 +297,13 @@ class BuildingDescription:
     dwelling_units: int; dwelling_units_configured: bool
     heat_capacity_class: str                                        # HiSim's five classes, mapped by each engine
     elements: tuple[Element, ...]; windows: tuple[Window, ...]      # the window element carries the transmission area, windows the gains
-    thermal_bridging_surcharge_used_by_hisim: float                 # information only
+    thermal_bridging_surcharge_in_watt_per_m2_per_kelvin: float     # HiSim's value; information only
     site: Site
     provenance: Provenance
     # __post_init__ refuses with E-18 what D31 lists, and a window element with area but no window
 ```
 
-### 5.3 The result dictionary (`epc/model/result.py`) `[decided 2026-10-10, D14, D22]`
+### 5.3 The result dictionary (`epc/model/result.py`) `[requester 2026-10-10, D14, D22]`
 
 ```python
 @dataclass(frozen=True)
@@ -310,9 +312,9 @@ class Entry:       value: float | str | tuple[float, ...]; unit: str; cites: str
 class Assumption:  key: str; value: str; source: str
 @dataclass(frozen=True)
 class RunInfo:     record: str; building: str; country: str; engine: str; edition: str; climate_basis: str; calculator: str; computed_at: str
-COMMON_CORE = ("heating_demand_reference_climate", "indicator_reference_area")
 
 class EpcResult:
+    COMMON_CORE: ClassVar[tuple[str, ...]] = ("heating_demand_reference_climate", "indicator_reference_area")
     def add_indicator(self, key, value, unit, *, cites="", label=None, note=None) -> None     # duplicate key refused (I-8)
     def add_term(self, key, value, unit, *, cites="") -> None
     def add_monthly(self, key, values: Sequence[float], unit) -> None                         # exactly twelve values
@@ -332,9 +334,12 @@ class EpcEngine(Protocol):
     country: ClassVar[str]; edition: ClassVar[str]; climate_basis: ClassVar[Literal["reference+site", "national"]]
     def load_data(self) -> None: ...                                  # E-11, E-12; idempotent
     def compute(self, building: BuildingDescription) -> EpcResult: ...   # reads building.site; E-09, E-10
-ENGINES_BY_COUNTRY: Mapping[str, type[EpcEngine]]                    # {"AT": AustrianEngine}
-def for_country(code: str) -> EpcEngine                               # E-01
-def register(engine: type[EpcEngine]) -> None                         # tests and future countries
+
+class EngineRegistry:
+    ENGINES_BY_COUNTRY: ClassVar[Mapping[str, type[EpcEngine]]]       # immutable default map, e.g. {"AT": AustrianEngine}
+    def __init__(self, engines: Mapping[str, type[EpcEngine]] | None = None) -> None: ...
+    def for_country(self, code: str) -> EpcEngine: ...                # E-01
+    def register(self, engine: type[EpcEngine]) -> None: ...          # tests and future countries, on an instance
 ```
 
 ```
@@ -346,7 +351,7 @@ python -m epc countries                                            # per engine:
 Exit codes: `run` 0 or 2 (`EpcError`, nothing written); `batch` 0, 1 (some run refused, summary
 written), 2 (root, arguments or output directory unusable).
 
-### 5.5 Output files `[decided 2026-10-10, D17]`
+### 5.5 Output files `[requester 2026-10-10, D17]`
 
 | File | When | Content |
 |---|---|---|
@@ -373,7 +378,7 @@ Target ≤ 300 lines per module; a loader that grows past it is split by table f
 
 ## 7. Data, state and invariants
 
-### 7.1 Data folders (R8) `[decided 2026-10-07, D7]`
+### 7.1 Data folders (R8) `[requester 2026-10-07, D7]`
 
 `epc/data/<cc>/` holds a country's norm tables and national defaults as CSV with `#` headers
 (norm, edition, table, page, transcription method), comma separator, dot decimal, read with the
@@ -401,7 +406,7 @@ the values: the tables and the single constants of the prose clauses alike are l
 printed in any committed document (D7, R8.2). Ireland's DEAP is free of charge; its constants (y =
 0.15, 0.9 in the solar gain, the occupancy formula, 21/18 °C) stay in code with their citation.
 
-### 7.2 Situation rule (R6.2, D25) `[decided 2026-10-11]`
+### 7.2 Situation rule (R6.2, D25) `[requester 2026-10-11]`
 
 | HiSim's adjustment factor | Element class | Situation |
 |---|---|---|
@@ -448,7 +453,7 @@ error, `batch` records and continues (D18).
 
 | ID | Condition | Raised by | Message template |
 |---|---|---|---|
-| E-01 | country without engine | `engines.registry` | "EPC calculation is not possible: no EPC engine is implemented for country '{cc}' yet (implemented: {codes})." |
+| E-01 | country without engine | `EngineRegistry.for_country` | "EPC calculation is not possible: no EPC engine is implemented for country '{cc}' yet (implemented: {codes})." |
 | E-02 | no `building.expanded.yaml` in the results directory | `inputs.record.load` | "No building.expanded.yaml in '{dir}'; the run was recorded before HiSim wrote it and is re-simulated (input_contract.md)." |
 | E-03 | the record has no building | `inputs.record.load` | "The record '{path}' holds no building; the EPC is computed per building." |
 | E-04 | `schema` of another major version | `inputs.record.load` | "'{path}' is {found}; this calculator reads building-expanded/1 (input_contract.md)." |
@@ -464,7 +469,7 @@ error, `batch` records and continues (D18).
 | E-14 | γ ≤ 0 under the Austrian reference climate | `at.balance` | "Month {m}: the reference-climate balance has losses ≤ 0 (γ = {value}); H 5050-1:2024 Eq. (9) states no rule (Q-D1)." |
 | E-15 | results root holds no expanded record | `batch` | "No building.expanded.yaml found under '{root}'; the runs were recorded before HiSim wrote it." |
 | E-16 | output directory exists and is not empty | `batch` | "Output directory '{dir}' is not empty; give a new or empty one (D28)." |
-| E-17 | an engine returned no common-core key | `EpcResult.to_dict` | "Engine '{cc}' returned no '{key}'; every engine fills {COMMON_CORE}." |
+| E-17 | an engine returned no common-core key | `EpcResult.to_dict` | "Engine '{cc}' returned no '{key}'; every engine fills {EpcResult.COMMON_CORE}." |
 | E-18 | a value no building can have (D31); an envelope without area | `model.building`, `at.envelope`, `at.defaults` | "Building '{name}': '{field}' = {value} is not admissible ({rule})." |
 | E-19 | a table malformed: header, cell, key or band | `<cc>.data_tables` | "{file}, line {line}: {problem}." |
 

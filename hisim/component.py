@@ -489,9 +489,9 @@ class Component:
     # components must return facts from `get_cost_facts()` or have an adapter table entry,
     # FREE_OF_COST components must return None, METER components must declare
     # `metered_exchanges()`, from which they are billed. Every subclass must override this in its own class body:
-    # UNDECLARED is only the loadable default, and a component that still carries it aborts any
-    # lifecycle-cost run it appears in — at simulation start via
-    # the setup rules CB-08 and CB-09 (hisim/setup_rules/components.py), and again in the postprocessing bridge under D7.
+    # UNDECLARED is only the loadable default. A component that still carries it, or does not do what its
+    # role demands, aborts any lifecycle-cost run it appears in — at simulation start via
+    # the setup rules CB-08, CB-09 and CB-15 (hisim/setup_rules/components.py), and again in the postprocessing bridge under D7.
     cost_relevance: ClassVar[CostRelevance] = CostRelevance.UNDECLARED
 
     #: Why this component declares no energy port although it is neither a controller nor a meter, or None.

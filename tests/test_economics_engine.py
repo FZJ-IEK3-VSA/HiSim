@@ -9,6 +9,7 @@ in `test_economics_engine_financing.py`; actor allocation, the modernization lev
 canonical-definition pins are in `test_economics_engine_actors.py`.
 """
 
+from dataclasses import replace
 from typing import Optional
 
 import pytest
@@ -708,7 +709,7 @@ class TestNegativeFlexibilityValue:
         from hisim.economics.results import EvaluationMatrix
 
         inputs = self._inputs()
-        inputs.billing[0].cost_integrated_in_euro = 70.0  # better than the 80 EUR flat profile
+        inputs.billing[0] = replace(inputs.billing[0], cost_integrated_in_euro=70.0)  # better than the 80 EUR flat profile
         evaluator = EconomicEvaluator(database, zero_rate_parameters(horizon=10))
         matrix = EvaluationMatrix()
         matrix.results[GREENFIELD_GROSS.id] = evaluator.evaluate(inputs, GREENFIELD_GROSS)

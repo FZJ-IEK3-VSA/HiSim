@@ -65,9 +65,14 @@ class PiValveStepResult(NamedTuple):
 
 
 class PiValveDecision(NamedTuple):
-    """Complete decision of one pass of :class:`PiThermostatValve` across heating, cooling and off."""
+    """What :class:`PiThermostatValve` decides in one pass, which is all a controller with the valve has to remember.
 
-    #: Published valve direction: ``1`` heating, ``-1`` cooling, ``0`` closed.
+    A controller keeps it in its state, or uses it as its state, and hands it back in the next pass and the next step
+    (:meth:`PiThermostatValve.decide_step`). The integrals of a pass count from the state the step started with, so
+    repeating a pass does not add them up; the opening and the search for it go on from the last unforced pass.
+    """
+
+    #: Valve direction: ``1`` heating, ``-1`` cooling, ``0`` closed. It is 0 exactly when the opening is 0.
     state: int
     #: Valve opening in ``[0, 1]``.
     opening: float
@@ -77,6 +82,18 @@ class PiValveDecision(NamedTuple):
     integral_cooling: float
     #: Updated within-step secant memory.
     secant: PiValveSecantMemory
+
+    @classmethod
+    def shut(cls, *, integral_heating: float = 0.0) -> "PiValveDecision":
+        """Return a closed valve with no search under way, the state before the first step and while the valve is not used.
+
+        Args:
+            integral_heating: The heating integral to keep for the next step the valve is used in.
+
+        Returns:
+            The closed valve.
+        """
+        return cls(state=0, opening=0.0, integral_heating=integral_heating, integral_cooling=0.0, secant=PiValveSecantMemory())
 
 
 @dataclass(frozen=True)
@@ -337,12 +354,13 @@ class PiThermostatValve(Subcomponent):
         error_in_kelvin: float,
         opening: float,
         seconds_per_timestep: int,
+        largest_opening: float = 1.0,
     ) -> float:
         """Return the integral bias for the next step, updated once per step with anti-windup.
 
         Integration is suppressed whenever the valve is saturated
-        in the same direction as the error (``opening >= 1`` with positive error, or ``opening <= 0`` with negative
-        error).
+        in the same direction as the error (``opening >= largest_opening`` with positive error, or ``opening <= 0`` with
+        negative error).
 
         Args:
             integral: Integral bias at the start of the current step.
@@ -350,11 +368,13 @@ class PiThermostatValve(Subcomponent):
             opening: Converged valve opening in ``[0, 1]``. A device that cannot run below a smallest power passes the larger of
                 what the law asks for and what the device gives, so that the bias keeps falling while it has to run on.
             seconds_per_timestep: Length of one simulation step, in s.
+            largest_opening: The opening above which the device gives no more, in ``[0, 1]``: below 1 for an electric heater
+                that charges the hot-water tank in the same step, 1 for a device with all its power left for the room.
 
         Returns:
             Integral bias clamped to :attr:`INTEGRAL_BOUNDS`.
         """
-        saturated = (opening >= 1.0 and error_in_kelvin > 0.0) or (opening <= 0.0 and error_in_kelvin < 0.0)
+        saturated = (opening >= largest_opening and error_in_kelvin > 0.0) or (opening <= 0.0 and error_in_kelvin < 0.0)
         if saturated:
             return integral
         normalized_error = error_in_kelvin / self.PROPORTIONAL_BAND_IN_KELVIN
@@ -367,45 +387,60 @@ class PiThermostatValve(Subcomponent):
         *,
         room_temperature_in_celsius: float,
         set_heating_temperature_in_celsius: float,
-        set_cooling_temperature_in_celsius: float,
+        set_cooling_temperature_in_celsius: Optional[float],
         is_heating_season: bool,
-        cooling_enabled: bool,
-        integral_heating: float,
-        integral_cooling: float,
-        previous_state: int,
-        previous_opening: float,
-        previous_secant: PiValveSecantMemory,
+        at_step_start: PiValveDecision,
+        last_pass: PiValveDecision,
         timestep: int,
         seconds_per_timestep: int,
+        largest_opening: float = 1.0,
     ) -> PiValveDecision:
-        """Compute one pass's direction, valve opening, next-step integrals and secant memory."""
+        """Compute one pass's direction, valve opening, next-step integrals and secant memory.
+
+        The season alone chooses the direction: the valve heats only in the heating season and cools only outside it.
+
+        Args:
+            room_temperature_in_celsius: The room temperature of this pass, in °C.
+            set_heating_temperature_in_celsius: The heating set point, in °C.
+            set_cooling_temperature_in_celsius: The cooling set point, in °C; ``None`` for a device that does not cool.
+            is_heating_season: Whether the day is in the heating season.
+            at_step_start: The valve at the start of the step, whose integrals this pass counts from.
+            last_pass: The valve of the last unforced pass, whose opening the room temperature answers.
+            timestep: The step.
+            seconds_per_timestep: Length of one simulation step, in s.
+            largest_opening: The opening above which the device gives no more (:meth:`next_integral`).
+
+        Returns:
+            The valve after this pass.
+        """
         if is_heating_season:
             direction = 1
             error = set_heating_temperature_in_celsius - room_temperature_in_celsius
-            active_integral = integral_heating
-        elif cooling_enabled:
+            active_integral = at_step_start.integral_heating
+        elif set_cooling_temperature_in_celsius is not None:
             direction = -1
             error = room_temperature_in_celsius - set_cooling_temperature_in_celsius
-            active_integral = integral_cooling
+            active_integral = at_step_start.integral_cooling
         else:
-            return PiValveDecision(0, 0.0, 0.0, 0.0, PiValveSecantMemory())
+            return PiValveDecision.shut()
 
         raw_target = self.raw_target_opening(error_in_kelvin=error, integral=active_integral)
         target = min(1.0, max(0.0, raw_target))
-        prev_open = previous_opening if previous_state == direction else 0.0
+        prev_open = last_pass.opening if last_pass.state == direction else 0.0
         step = self.step_opening(
             target=target,
             raw_target=raw_target,
             previous_opening=prev_open,
             timestep=timestep,
             active_mode=direction,
-            memory=previous_secant,
+            memory=last_pass.secant,
         )
         next_int = self.next_integral(
             integral=active_integral,
             error_in_kelvin=error,
             opening=step.opening,
             seconds_per_timestep=seconds_per_timestep,
+            largest_opening=largest_opening,
         )
         pub_state = direction if step.opening > 0.0 else 0
         return PiValveDecision(

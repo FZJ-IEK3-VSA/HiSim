@@ -1033,7 +1033,7 @@ def _generator_note(state: _TranslationState, generator: HeatGenerator) -> Optio
 
     Two generators are approximations. ``biomass_heating`` runs the pellet twin, so its logs are
     priced and counted as pellets. ``electric_heating`` runs the electric-heating twin, whose
-    ``ElectricHeating`` delivers the heat the moment the building asks for it and buys the
+    ``ElectricHeating`` delivers the heat at once when the room thermostat asks for it and buys the
     electricity at the house's one all-day price; a night-storage heater, which charges on a cheap
     night tariff and releases the heat in the day, is not modelled (owner decision of 2026-11-13,
     renovisorissues #100). The note is the line's sentence in the mapping report, and the capability

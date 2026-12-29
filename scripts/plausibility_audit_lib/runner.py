@@ -18,6 +18,8 @@ import yaml
 
 from hisim.components.weather import LocationEnum
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.economics.exports import ExportFileNames
+from hisim.economics.serialization import SerializationFileNames
 from hisim.economics.tariffs import DatabaseTariffResolver
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.executor import run_energy_system
@@ -192,7 +194,11 @@ class SimulationParametersFile:
         "EXPORT_MONTHLY_RESULTS": ("all_results_monthly.csv",),
     }
     LIFECYCLE_OPTIONS: ClassVar[Mapping[str, Tuple[str, ...]]] = {
-        "COMPUTE_LIFECYCLE_COSTS": ("lifecycle_costs.json", "cash_flow_timeline.csv", "economic_inputs.json"),
+        "COMPUTE_LIFECYCLE_COSTS": (
+            ExportFileNames.LIFECYCLE_COSTS_FILE_NAME,
+            ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME,
+            SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME,
+        ),
         "LIFECYCLE_COST_REPORT": ("lifecycle_report.html",),
         "LIFECYCLE_COST_AUDIT_HEATMAP": (),
     }

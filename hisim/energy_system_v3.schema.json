@@ -4778,9 +4778,6 @@
                         "const": "AUTO"
                       }
                     ]
-                  },
-                  "cooling_enabled": {
-                    "type": "boolean"
                   }
                 }
               },

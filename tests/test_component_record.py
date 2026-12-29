@@ -5,27 +5,34 @@ from __future__ import annotations
 import collections
 import dataclasses
 import enum
+import importlib
 import re
+import sys
 from pathlib import Path
-from typing import ClassVar, Dict, Iterator, List, NamedTuple, Set, Type
+from typing import Any, ClassVar, Dict, Iterator, List, Mapping, NamedTuple, Optional, Type, Union
 
 import pytest
 
 from hisim.cli import main
 from hisim.cli_exit import ExitCodes
-from hisim.component import Component, ComponentInput, PhysicsComponent
-from hisim.component_record import ComponentProbes, ComponentRecord, ComponentRecordError, ConfigurationTable, InterfaceTables, Markdown, StateTable
+from hisim.component import Component, ComponentInput, ComponentOutput, PhysicsComponent
+from hisim.component_record import ComponentProbes, ComponentRecord, ComponentRecordError, ConfigurationTable, Markdown, StateTable
 from hisim.components.advanced_battery_bslib import Battery, BatteryConfig
 from hisim.components.controller_l1_battery import BatteryController
+from hisim.components.controller_l2_ptx_energy_management_system import PTXController
+from hisim.components.csvloader import CSVLoader
 from hisim.components.electricity_meter import ElectricityMeter
-from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig
+from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig, GenericBoilerController
+from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.simple_water_storage import SimpleWaterStorage
 from hisim.components.sumbuilder import SumBuilderForTwoInputs
 from hisim.components.weather import Weather
-from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, preset
 from hisim.config.introspection import describe_config
-from hisim.loadtypes import LoadTypes, Units
+from hisim.config.laws import Many, Sum
+from hisim.config.sizing import sized_field
+from hisim.loadtypes import DistrictNames, LoadTypes, Units
 from hisim.simulationparameters import SimulationParameters
 from scripts.check_criteria import CriteriaCheck
 from tests.component_sweep import ComponentSweep
@@ -67,6 +74,7 @@ class InnerState(NamedTuple):
     """A state record inside another."""
 
     is_on: bool
+    elapsed_time_in_seconds: float = 0.0
 
 
 @dataclasses.dataclass
@@ -77,8 +85,23 @@ class OuterState:
     inner: InnerState
 
 
+@dataclasses.dataclass
+class OptionalUnionState:
+    """A state record holding an optional nested record and a tagged union."""
+
+    optional_inner: Optional[InnerState]
+    tagged: Union[Mode, InnerState]
+
+
+@dataclasses.dataclass
+class RecursiveState:
+    """A self-referential state record used to test cycle protection."""
+
+    parent: Optional[RecursiveState]
+
+
 class ConditionalComponent(PhysicsComponent):
-    """Declares one port always, one by mode, one per layer and one with a pump."""
+    """Declares one port always, one by mode, one per layer, one with a pump and one only with both."""
 
     def __init__(self, my_simulation_parameters: SimulationParameters, config: ConditionalConfig) -> None:
         """Declare the ports."""
@@ -88,21 +111,143 @@ class ConditionalComponent(PhysicsComponent):
         names = [f"Layer{number}" for number in range(1, config.layers + 1)]
         names += ["ModeOnly"] if config.mode is Mode.RICH else []
         names += ["PumpOnly"] if config.has_pump else []
+        names += ["RichPumpOnly"] if config.has_pump and config.mode is Mode.RICH else []
         for name in names:
             self.add_output(self.component_name, name, LoadTypes.ANY, Units.ANY, output_description=name)
+
+
+@dataclasses.dataclass
+class NoPresetConfig(ConfigBase):
+    """A configuration without presets that requires explicit values to pass validation."""
+
+    MAIN_CLASS = "tests.test_component_record.NoPresetComponent"
+    component_id: ComponentID
+    required_tag: str
+    count: int
+
+    def __post_init__(self) -> None:
+        """Refuse the neutral placeholder tag so only an explicit further configuration builds."""
+        if self.required_tag == ComponentProbes.INSTANCE_NAME:
+            raise ValueError("required_tag must be named explicitly")
+
+
+class NoPresetComponent(PhysicsComponent):
+    """A component whose configuration ships no preset."""
+
+    def __init__(self, my_simulation_parameters: SimulationParameters, config: NoPresetConfig) -> None:
+        """Declare one output."""
+        super().__init__(config.component_id.key, my_simulation_parameters, config, DisplayConfig())
+        self.add_output(self.component_name, "Signal", LoadTypes.ANY, Units.ANY, output_description="Signal")
+
+
+@dataclasses.dataclass
+class BrokenChangeConfig(ConfigBase):
+    """A configuration for testing that unexpected constructor bugs propagate rather than count as refusals."""
+
+    MAIN_CLASS = "tests.test_component_record.BrokenChangeComponent"
+    component_id: ComponentID
+    trigger_bug: bool = False
+
+    @preset
+    @classmethod
+    def preset_default(cls, name: str) -> BrokenChangeConfig:
+        """Return the default configuration."""
+        return cls(component_id=ComponentID(name))
+
+
+class BrokenChangeComponent(PhysicsComponent):
+    """Raises an unexpected AttributeError when ``trigger_bug`` is enabled."""
+
+    def __init__(self, my_simulation_parameters: SimulationParameters, config: BrokenChangeConfig) -> None:
+        """Fail with an unexpected AttributeError on the changed setting."""
+        super().__init__(config.component_id.key, my_simulation_parameters, config, DisplayConfig())
+        if config.trigger_bug:
+            raise AttributeError("unexpected internal bug")
+
+
+@dataclasses.dataclass
+class VaryingStateConfig(ConfigBase):
+    """A configuration whose component swaps its state record type by flag."""
+
+    MAIN_CLASS = "tests.test_component_record.VaryingStateComponent"
+    component_id: ComponentID
+    use_outer: bool = False
+
+    @preset
+    @classmethod
+    def preset_default(cls, name: str) -> VaryingStateConfig:
+        """Return the default configuration."""
+        return cls(component_id=ComponentID(name))
+
+
+class VaryingStateComponent(PhysicsComponent):
+    """Declares a different state record class depending on ``use_outer``."""
+
+    def __init__(self, my_simulation_parameters: SimulationParameters, config: VaryingStateConfig) -> None:
+        """Attach one of two different state records."""
+        super().__init__(config.component_id.key, my_simulation_parameters, config, DisplayConfig())
+        self.state: Any = OuterState(20.0, InnerState(False)) if config.use_outer else InnerState(True)
+
+
+@dataclasses.dataclass
+class SharedManyConfig(ConfigBase):
+    """A configuration with two sizable fields reading the same ``Many`` sizing fact."""
+
+    MAIN_CLASS = "tests.test_component_record.ConditionalComponent"
+    component_id: ComponentID
+    first_power_in_watt: Sizable[float] = sized_field(rule=Sum(Many(Size.PV_PEAK_POWER_IN_WATT)), unit=Units.WATT)
+    second_power_in_watt: Sizable[float] = sized_field(rule=Sum(Many(Size.PV_PEAK_POWER_IN_WATT)), unit=Units.WATT)
+
+    @preset
+    @classmethod
+    def preset_pinned(cls, name: str) -> SharedManyConfig:
+        """Return a preset that pins one field and leaves the other sized."""
+        return cls(component_id=ComponentID(name), first_power_in_watt=5000.0)
 
 
 class Tables:
     """Reads the port rows of an interface block."""
 
-    #: The classes that need data no neutral value stands for: a charging station, a file, a tariff; and an abstract class.
-    NOT_BUILT: ClassVar[Set[str]] = {"L1Controller", "CSVLoader", "TariffProvider", "SimpleWaterStorage"}
+    #: The three classes that cannot be probed without an external object or config class, and their expected reason.
+    NOT_BUILT: ClassVar[Mapping[str, str]] = {
+        "L1Controller": "has no neutral value",
+        "TariffProvider": "catalog contract",
+        "SimpleWaterStorage": "names no configuration class",
+    }
+    #: Configurations that need several fields at once or a shipped input file.
+    FURTHER: ClassVar[Dict[Type[Component], List[str]]] = {
+        HeatDistribution: ["{is_behind_buffer: false, pumps_the_distribution_loop: false}"],
+        CSVLoader: [
+            "{csv_filename: wind_generated_power_1_min.csv, column: 1, loadtype: ELECTRICITY, "
+            "unit: KILOWATT, column_name: generated_power, time_column: 0}"
+        ],
+    }
 
     @staticmethod
     def rows(block: str, section: str) -> Dict[str, str]:
         """Return the rows of the section ``Inputs`` or ``Outputs`` by port name."""
         lines = block.partition(f"### {section}\n")[2].partition("###")[0].splitlines()
         return {line.split("`")[1]: line for line in lines if line.startswith("| `")}
+
+    @staticmethod
+    def cells(row: str) -> List[str]:
+        """Split one Markdown table row into its stripped cell texts."""
+        return [cell.strip() for cell in row.strip().strip("|").split("|")]
+
+    @staticmethod
+    def expected_energy(channel: Union[ComponentInput, ComponentOutput]) -> str:
+        """Independently compute the expected energy-port or fluid-loop text for ``channel``."""
+        if channel.fluid_loop is not None:
+            return f"loop `{channel.fluid_loop.loop.name}`, {channel.fluid_loop.quantity.name}"
+        if channel.energy_port is None:
+            return "none"
+        port = channel.energy_port
+        parts = [port.role.name, port.carrier.name]
+        if port.environment is not None:
+            parts.append(f"environment={port.environment.name}")
+        if port.negated:
+            parts.append("negated")
+        return ", ".join(parts)
 
     @classmethod
     def interface(cls, component_class: Type[Component], *further: str) -> str:
@@ -121,31 +266,62 @@ def fixture_record_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iter
 
 
 def test_every_port_of_every_built_component_is_in_its_table() -> None:
-    """A port a component of the package has under any configuration it ships stands in the table as it is declared."""
+    """Every built component's ports match its table in load type, unit, mandatory flag, default source and energy port."""
     components: Dict[Type[Component], List[Component]] = collections.defaultdict(list)
     for built in ComponentSweep.built_components(SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)):
         components[built.component_class].append(built.component)
-    faults = []
+    faults: List[str] = []
+    built_classes = 0
     for component_class in ComponentSweep.component_classes():
         try:
-            block = Tables.interface(component_class)
-        except ComponentRecordError:
-            assert component_class.__name__ in Tables.NOT_BUILT
+            block = Tables.interface(component_class, *Tables.FURTHER.get(component_class, []))
+        except ComponentRecordError as error:
+            expected_reason = Tables.NOT_BUILT.get(component_class.__name__)
+            assert expected_reason is not None, f"Unexpected failure for {component_class.__name__}: {error}"
+            assert expected_reason in str(error), f"{component_class.__name__}: {error}"
             continue
-        for component in components[component_class]:
-            for section, channels in (("Inputs", component.inputs), ("Outputs", component.outputs)):
-                rows = Tables.rows(block, section)
-                for channel in channels:
+        built_classes += 1
+        class_components = components[component_class]
+        for section, getter in (("Inputs", lambda comp: comp.inputs), ("Outputs", lambda comp: comp.outputs)):
+            rows = Tables.rows(block, section)
+            seen_in_all = set.intersection(*({ch.field_name for ch in getter(comp)} for comp in class_components)) if class_components else set()
+            for component in class_components:
+                default_sources: Dict[str, List[str]] = collections.defaultdict(list)
+                for conns in component.default_connections.values():
+                    for conn in conns:
+                        default_sources[conn.target_input_name].append(f"`{conn.source_class_name}.{conn.source_output_name}`")
+                for channel in getter(component):
                     row = rows.get(channel.field_name, "")
+                    if not row:
+                        faults.append(f"{component_class.__name__}.{channel.field_name}: missing row")
+                        continue
+                    cells = Tables.cells(row)
                     load_type = channel.loadtype if isinstance(channel, ComponentInput) else channel.load_type
-                    expected = [InterfaceTables.energy(channel) or "none"]
-                    expected += [] if "as `" in row else [f"LoadTypes.{load_type.name}", f"Units.{channel.unit.name}"]
-                    faults += [f"{component_class.__name__}.{channel.field_name}: {text}" for text in expected if text not in row]
+                    if "as `" not in cells[1]:
+                        for token in (f"LoadTypes.{load_type.name}", f"Units.{channel.unit.name}"):
+                            if token not in cells[1]:
+                                faults.append(f"{component_class.__name__}.{channel.field_name}: {token} not in {cells[1]}")
+                    if isinstance(channel, ComponentInput):
+                        mandatory_token = "yes" if channel.is_mandatory else "no"
+                        if mandatory_token not in cells[2]:
+                            faults.append(f"{component_class.__name__}.{channel.field_name}: mandatory {mandatory_token} not in {cells[2]}")
+                        expected_source = ", ".join(sorted(set(default_sources.get(channel.field_name, [])))) or "none"
+                        if expected_source not in cells[3]:
+                            faults.append(f"{component_class.__name__}.{channel.field_name}: source {expected_source} not in {cells[3]}")
+                        energy_cell = cells[4]
+                    else:
+                        energy_cell = cells[2]
+                    expected_energy = Tables.expected_energy(channel)
+                    if expected_energy not in energy_cell:
+                        faults.append(f"{component_class.__name__}.{channel.field_name}: energy {expected_energy} not in {energy_cell}")
+                    if channel.field_name not in seen_in_all and not cells[-1]:
+                        faults.append(f"{component_class.__name__}.{channel.field_name}: conditional port has empty Only with")
+    assert built_classes == len(ComponentSweep.component_classes()) - len(Tables.NOT_BUILT)
     assert not faults
 
 
 def test_a_port_is_listed_with_the_setting_it_depends_on() -> None:
-    """An enumeration and a whole number each explain the ports they add, and a cell that changes names its reason."""
+    """An enumeration, whole number and multi-setting combination each explain the ports they add."""
     block = Tables.interface(ConditionalComponent)
     inputs, outputs = Tables.rows(block, "Inputs"), Tables.rows(block, "Outputs")
     assert "yes (`mode` = RICH)" in inputs["Always"] and "no (`mode` = PLAIN)" in inputs["Always"]
@@ -155,30 +331,104 @@ def test_a_port_is_listed_with_the_setting_it_depends_on() -> None:
 
 
 def test_a_refused_value_is_named_and_a_further_configuration_shows_what_it_adds() -> None:
-    """The pump's port needs two settings at once: the block says the flag was refused, or lists the port if both are given."""
+    """The pump's port needs two settings at once; a port needing both mode and pump falls back to setting pairs."""
     alone = Tables.interface(ConditionalComponent)
     assert "PumpOnly" not in alone and "`has_pump` = True." in alone
     together = Tables.interface(ConditionalComponent, "{has_pump: true, pump_power_in_watt: 50.0}")
-    assert Tables.rows(together, "Outputs")["PumpOnly"].endswith("| `has_pump` = True |")
+    outputs = Tables.rows(together, "Outputs")
+    assert outputs["PumpOnly"].endswith("| `has_pump` = True |")
+    assert "`mode` = RICH" in outputs["RichPumpOnly"] and "`has_pump` = True" in outputs["RichPumpOnly"]
     assert "refuses" not in together
 
 
-@pytest.mark.parametrize("written", ["{has_a_pump: true}", "{mode: LOUD}", "has_pump"])
-def test_a_further_configuration_that_does_not_fit_the_class_is_refused(written: str) -> None:
-    """An unknown field, an unknown value and a text that is no mapping are refused."""
-    with pytest.raises(ComponentRecordError):
+@pytest.mark.parametrize(
+    "written, pattern",
+    [
+        ("{has_a_pump: true}", "is no mapping of fields"),
+        ("{mode: LOUD}", "LOUD"),
+        ("has_pump", "is no mapping of fields"),
+        ("{has_pump: true", "not valid YAML"),
+        ("{has_pump: true}", "a pump needs a power"),
+    ],
+)
+def test_a_further_configuration_that_does_not_fit_the_class_is_refused(written: str, pattern: str) -> None:
+    """Malformed YAML, unknown fields, invalid values, non-mappings and config refusals raise ComponentRecordError."""
+    with pytest.raises(ComponentRecordError, match=pattern):
         ComponentProbes(ConditionalComponent, [written])
 
 
-def test_the_brine_ports_of_the_heat_pump_come_from_a_further_configuration() -> None:
-    """A brine heat pump needs four settings at once, given by their names in the file format."""
+def test_a_no_preset_component_builds_with_further_configuration_and_fails_without() -> None:
+    """A class without presets fails on rejected neutral values and builds when ``Also built with:`` supplies them."""
+    with pytest.raises(ComponentRecordError, match="required_tag must be named explicitly"):
+        ComponentProbes(NoPresetComponent)
+    probes = ComponentProbes(NoPresetComponent, ["{required_tag: explicit, count: 3}"])
+    assert "Signal" in probes.probes[0].outputs
+
+
+def test_unexpected_constructor_bug_is_not_swallowed_as_refusal() -> None:
+    """An unexpected AttributeError during probing propagates instead of being recorded as a refused setting."""
+    with pytest.raises(AttributeError, match="unexpected internal bug"):
+        ComponentProbes(BrokenChangeComponent)
+
+
+def test_different_state_records_across_probes_raise_error() -> None:
+    """A component whose state record type varies with configuration fails loudly."""
+    with pytest.raises(ComponentRecordError, match="different state records"):
+        ComponentProbes(VaryingStateComponent)
+
+
+def test_probe_settings_are_immutable_and_identical_configs_are_deduplicated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Probe mappings cannot be mutated and duplicate probe configurations are built only once."""
+    successful_60s_builds = 0
+    original_build = ComponentProbes._build  # pylint: disable=protected-access
+
+    def counting_build(*args: Any, **kwargs: Any) -> Component:
+        nonlocal successful_60s_builds
+        component = original_build(*args, **kwargs)
+        seconds = kwargs.get("seconds_per_timestep", args[3] if len(args) > 3 else 60)
+        if seconds == ComponentProbes.REFERENCE_SECONDS_PER_TIMESTEP:
+            successful_60s_builds += 1
+        return component
+
+    monkeypatch.setattr(ComponentProbes, "_build", staticmethod(counting_build))
+    probes = ComponentProbes(GenericBoiler)
+    assert successful_60s_builds < len(probes.probes)
+    with pytest.raises(TypeError):
+        probes.probes[0].settings["preset"] = "mutated"  # type: ignore[index]
+
+
+def test_part_load_mandatory_inputs_report_step_length_condition() -> None:
+    """Inputs whose mandatory flag depends on ``runs_part_load()`` report both 60 s and 900 s."""
+    rows = Tables.rows(Tables.interface(MoreAdvancedHeatPumpHPLib), "Inputs")
+    dhw_start = rows["DHWStorageTemperatureAtStartOfStepInCelsius"]
+    assert "no (`step_length` = 60 s)" in dhw_start and "yes (`step_length` = 900 s)" in dhw_start
+
+
+def test_the_brine_ports_come_from_also_built_with_in_section_two_only() -> None:
+    """``Also built with:`` in section 2 drives ``updated()``, tolerates trailing spaces and ignores other sections."""
     further = (
         "{group_id: 2, fluid_primary_side: brine, specific_heat_capacity_of_primary_fluid: 3800.0, "
         "electrical_input_power_brine_pump_in_watt: 100.0}"
     )
-    rows = Tables.rows(Tables.interface(MoreAdvancedHeatPumpHPLib, further), "Outputs")
+    skeleton = ComponentRecord.skeleton(MoreAdvancedHeatPumpHPLib)
+    with_section_two = skeleton.replace(
+        "Meaning and sign of each port",
+        f"Also built with: `{further}`   \n\nMeaning and sign of each port",
+    )
+    updated = ComponentRecord.updated(with_section_two, MoreAdvancedHeatPumpHPLib)
+    rows = Tables.rows(updated, "Outputs")
     assert "`group_id` = 2, 5" in rows["BrineTemperaturePrimaryIn"]
     assert "`with_domestic_hot_water_preparation` = True" in rows["ThermalOutputPowerDHW"]
+
+    # An identical line quoted inside section 9 must not act as a live configuration directive.
+    with_section_nine = skeleton.replace("## 9. Notes for a reimplementation\n", f"## 9. Notes for a reimplementation\n\nAlso built with: `{further}`\n")
+    updated_nine = ComponentRecord.updated(with_section_nine, MoreAdvancedHeatPumpHPLib)
+    assert "BrineTemperaturePrimaryIn" not in updated_nine
+
+    # A malformed directive line in section 2 fails loudly instead of being silently ignored.
+    malformed = skeleton.replace("Meaning and sign of each port", "Also built with: `{group_id: 2}` and `{group_id: 5}`\n\nMeaning and sign of each port")
+    with pytest.raises(ComponentRecordError, match="malformed 'Also built with:'"):
+        ComponentRecord.updated(malformed, MoreAdvancedHeatPumpHPLib)
 
 
 def test_a_class_without_configuration_is_refused() -> None:
@@ -187,39 +437,72 @@ def test_a_class_without_configuration_is_refused() -> None:
         ComponentProbes(SimpleWaterStorage)
 
 
+def test_neutral_value_respects_int_and_rejects_unsupported_types() -> None:
+    """Integer fields get ``int`` neutral values and unsupported object annotations raise ``ComponentRecordError``."""
+    assert type(ComponentProbes._neutral_value(Optional[int], "year")) is int  # pylint: disable=protected-access
+    with pytest.raises(ComponentRecordError, match="has no neutral value"):
+        ComponentProbes._neutral_value(object, "custom")  # pylint: disable=protected-access
+
+
 def test_a_carrier_taken_from_a_setting_is_named_once() -> None:
     """A port that takes its load type from a setting names the setting instead of every load type."""
     assert "| as `loadtype`, as `unit` |" in Tables.interface(SumBuilderForTwoInputs)
 
 
-def test_loops_exchange_and_channels_have_their_sections() -> None:
-    """The boiler's hot-water loop, the meter's exchange with the grid and its channels are listed."""
-    assert re.search(r"### Fluid loops\n[^#]*\| `dhw` \|", Tables.interface(GenericBoiler))
+def test_battery_default_source_and_energy_ports_match_concrete_literals() -> None:
+    """Concrete default-source and energy-port cells on Battery match independent expectations."""
+    block = Tables.interface(Battery)
+    inputs, outputs = Tables.rows(block, "Inputs"), Tables.rows(block, "Outputs")
+    assert "`BatteryController.LoadingPowerSetpointInWatt`" in inputs["LoadingPowerInput"]
+    assert "| CONSUMPTION, ELECTRICITY |" in outputs["ChargingPower"]
+    assert "| PRODUCTION, ELECTRICITY, negated |" in outputs["DischargingPower"]
+    assert "| STORED_CHANGE, ELECTRICITY |" in outputs["StoredEnergyIncreaseInWattHour"]
+
+
+def test_loops_exchange_and_channels_list_concrete_rows() -> None:
+    """Fluid-loop attributes, metered exchanges and dynamic channel rows are rendered completely."""
+    boiler = Tables.interface(GenericBoiler)
+    assert re.search(r"### Fluid loops\n[^#]*\| `dhw` \| DOMESTIC_HOT_WATER_HEAT \| WATER \| yes \| no \|", boiler)
     meter = Tables.interface(ElectricityMeter)
-    assert "### Metered exchange" in meter and "### Dynamic channels" in meter
+    assert re.search(r"### Metered exchange\n[^#]*\| `ELECTRICITY` \|", meter)
+    assert re.search(r"### Dynamic channels\n[^#]*\| `production` \| LoadTypes\.ELECTRICITY, Units\.WATT \|", meter)
+    assert "`component_id` = building District" in Tables.rows(meter, "Outputs")["SurplusUnusedFromBuildingEMSOutput"]
 
 
-def test_every_sizing_fact_gets_a_value() -> None:
-    """The neutral facts cover the whole sizing context, so a new fact needs no entry in the generator."""
+def test_every_sizing_fact_gets_a_value_and_shared_many_facts_wrap_once() -> None:
+    """The neutral facts cover the whole sizing context, with ``int`` years and single-wrapped ``Many`` facts."""
     context = ComponentProbes.sizing_context(BatteryConfig, LoadTypes.GAS)
     assert all(getattr(context, field.name) is not None for field in dataclasses.fields(context))
+    assert type(context.simulation_year) is int
     assert isinstance(context.pv_peak_power_in_watt, tuple)
+    shared = ComponentProbes.sizing_context(SharedManyConfig, LoadTypes.ELECTRICITY)
+    assert shared.pv_peak_power_in_watt == (ComponentProbes.NEUTRAL_NUMBER,)
 
 
 def test_the_single_changes_of_a_configuration() -> None:
-    """A flag is turned over, an enumeration takes its other members, a number its other values; a power stays."""
-    changes = list(ComponentProbes.changes(ConditionalConfig.preset_plain("Probe")))
+    """Bool, enum, int 1..9 and ComponentID district placement are yielded; floats are omitted."""
+    config = ConditionalConfig.preset_plain("Probe")
+    changes = list(ComponentProbes.changes(config))
     assert ("mode", Mode.RICH) in changes and ("has_pump", True) in changes and ("layers", 9) in changes
+    assert ("component_id", dataclasses.replace(config.component_id, building=DistrictNames.DISTRICT.value)) in changes
     assert ("mode", Mode.PLAIN) not in changes and ("layers", 1) not in changes
     assert "pump_power_in_watt" not in dict(changes)
 
 
-def test_the_presets_are_described_by_what_they_change() -> None:
-    """A preset names the fields it sets; one that sets none says so."""
-    presets = {found.name: ConfigurationTable.preset(found) for found in describe_config(GenericBoilerConfig).presets}
-    assert any("sets `energy_carrier` = `OIL`" in text for text in presets.values())
-    plain = describe_config(ConditionalConfig).presets[0]
-    assert ConfigurationTable.preset(plain) == "`plain` (canonical): the defaults of the table."
+def test_configuration_table_rows_and_presets() -> None:
+    """Configuration rows carry type, unit, default and sizing law; presets render sets, fixes, sizes and plain defaults."""
+    battery_config = ComponentRecord.blocks(Battery)["configuration"]
+    assert "| `source_weight` | `int` | `1` | no |" in battery_config
+    assert "| `custom_battery_capacity_generic_in_kilowatt_hour` | `Sizable[float]`, Units.KWH | `AUTO` |" in battery_config
+
+    boiler_presets = {found.name: ConfigurationTable.preset(found) for found in describe_config(GenericBoilerConfig).presets}
+    assert any("sets `energy_carrier` = `OIL`" in text for text in boiler_presets.values())
+    assert "sizes `" in boiler_presets["pellets"]
+    plain_text = ConfigurationTable.preset(describe_config(ConditionalConfig).presets[0])
+    assert "`plain`" in plain_text and "(canonical)" in plain_text
+    assert not any(word in plain_text for word in ("sets ", "fixes ", "sizes "))
+    pinned_text = ConfigurationTable.preset(describe_config(SharedManyConfig).presets[0])
+    assert "fixes `first_power_in_watt`" in pinned_text
 
 
 def test_a_path_in_a_table_does_not_name_the_machine() -> None:
@@ -228,19 +511,36 @@ def test_a_path_in_a_table_does_not_name_the_machine() -> None:
     assert "`'hisim/inputs/weather" in block and str(ComponentRecord.REPOSITORY) not in block
 
 
-def test_the_fields_of_a_nested_state_record_are_listed() -> None:
-    """A record inside the state record is followed by its own fields; a type that is no record has none."""
+def test_the_fields_of_nested_union_and_recursive_state_records() -> None:
+    """Nested records inside plain fields, Optional and Union are expanded; self-references terminate."""
     assert list(StateTable.fields(OuterState)) == [
         ("temperature_in_celsius", "float"),
         ("inner", "InnerState"),
         ("inner.is_on", "bool"),
+        ("inner.elapsed_time_in_seconds", "float"),
     ]
+    union_fields = dict(StateTable.fields(OptionalUnionState))
+    assert "optional_inner.is_on" in union_fields and "tagged.elapsed_time_in_seconds" in union_fields
+    assert list(StateTable.fields(RecursiveState)) == [("parent", "Optional[RecursiveState]")]
     assert not list(StateTable.fields(int))
+    assert StateTable.unit_of("temperature_in_celsius") == "Units.CELSIUS"
+    assert StateTable.unit_of("inner.elapsed_time_in_seconds") == "Units.SECONDS"
+    assert StateTable.unit_of("compressor_starts_in_step") == "none"
 
 
-def test_the_state_block_of_a_record_and_of_loose_attributes() -> None:
-    """A state record is listed field by field; a component without one says that it is not declared."""
-    assert "| `state_of_charge` | `float` |" in ComponentRecord.blocks(Battery)["state"]
+def test_the_state_block_covers_plain_explicit_stateless_and_undeclared() -> None:
+    """State tables include units; ExplicitStateController omits the loose-state note and expands union records."""
+    battery_state = ComponentRecord.blocks(Battery)["state"]
+    assert "| `state_of_charge` | `float` | none |" in battery_state
+    assert "What the component keeps beside this record is not listed." in battery_state
+
+    boiler_controller_state = ComponentRecord.blocks(GenericBoilerController)["state"]
+    assert "State record:" in boiler_controller_state
+    assert "What the component keeps beside this record is not listed." not in boiler_controller_state
+
+    ptx_state = ComponentRecord.blocks(PTXController)["state"]
+    assert "| `machine_state.elapsed_standby_time_in_seconds` | `float` | Units.SECONDS |" in ptx_state
+
     assert ComponentRecord.blocks(SumBuilderForTwoInputs)["state"] == StateTable.NOT_DECLARED
     assert ComponentRecord.blocks(BatteryController)["state"] == "Stateless."
 
@@ -259,18 +559,32 @@ def test_the_skeleton_is_a_draft_the_criteria_check_accepts(record_path: Path, t
     assert not CriteriaCheck.check(tmp_path)
 
 
-def test_writing_changes_nothing_outside_the_blocks(record_path: Path) -> None:
-    """Text written by hand around the blocks stays, also with odd blanks and other scripts, and a second write changes nothing."""
+def test_missing_template_raises_component_record_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing template raises ``ComponentRecordError`` instead of ``FileNotFoundError``."""
+    monkeypatch.setattr(ComponentRecord, "TEMPLATE", tmp_path / "missing_template.md")
+    with pytest.raises(ComponentRecordError, match="was not found"):
+        ComponentRecord.skeleton(Battery)
+
+
+def test_writing_repairs_blocks_is_idempotent_and_preserves_crlf(record_path: Path) -> None:
+    """Rewriting repairs a stale generated cell, leaves surrounding hand-written text intact, is idempotent and keeps CRLF."""
     ComponentRecord.write(Battery, record_path)
     written = record_path.read_text(encoding="utf-8").replace("## 5. Behaviour", "Trailing blanks  \n\u00e4\u00f6\u00fc \u00b0C\n## 5. Behaviour")
     record_path.write_text(written.replace("| `StateOfCharge` |", "| `Stale` |"), encoding="utf-8")
     ComponentRecord.write(Battery, record_path)
     assert record_path.read_text(encoding="utf-8") == written
+    ComponentRecord.write(Battery, record_path)
+    assert record_path.read_text(encoding="utf-8") == written
+
+    crlf_written = written.replace("\n", "\r\n")
+    record_path.write_bytes(crlf_written.encode("utf-8"))
+    ComponentRecord.write(Battery, record_path)
+    assert record_path.read_bytes() == crlf_written.encode("utf-8")
 
 
-@pytest.mark.parametrize("fault", ["missing", "doubled", "open"])
+@pytest.mark.parametrize("fault", ["missing", "doubled", "open", "doubled_closing"])
 def test_a_block_without_its_two_markers_is_refused(fault: str) -> None:
-    """A block whose opening marker is missing or doubled, or which is not closed, is refused."""
+    """Missing, doubled, unclosed or extra closing markers are refused."""
     opening = "<!-- generated: state (hisim component-record write) -->"
     text = ComponentRecord.skeleton(Battery)
     before, _, after = text.partition(opening)
@@ -278,23 +592,80 @@ def test_a_block_without_its_two_markers_is_refused(fault: str) -> None:
         "missing": before + after,
         "doubled": text + opening + ComponentRecord.CLOSING,
         "open": before + opening + after.replace(ComponentRecord.CLOSING, ""),
+        "doubled_closing": text + "\n" + ComponentRecord.CLOSING + "\n",
     }[fault]
-    with pytest.raises(ComponentRecordError, match="'state'"):
+    with pytest.raises(ComponentRecordError):
         ComponentRecord.updated(broken, Battery)
 
 
-def test_the_command_writes_and_checks(record_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """A fresh record passes; an edited cell fails with the difference and the command that repairs it."""
-    class_path = "hisim.components.advanced_battery_bslib.Battery"
-    assert main(["component-record", "write", class_path]) == ExitCodes.OK
+def test_the_command_writes_and_checks_with_real_path_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """End-to-end CLI write, check-all, check-one and wrong-place detection with unmocked ``ComponentRecord.path_of``."""
+    pkg = tmp_path / "hisim" / "_tmp_record_pkg"
+    pkg.mkdir(parents=True)
+    (tmp_path / "hisim" / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    module_file = pkg / "sample_comp.py"
+    module_file.write_text(
+        "from __future__ import annotations\n"
+        "import dataclasses\n"
+        "from hisim.component import PhysicsComponent\n"
+        "from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset\n"
+        "from hisim.loadtypes import LoadTypes, Units\n"
+        "from hisim.simulationparameters import SimulationParameters\n"
+        "@dataclasses.dataclass\n"
+        "class SampleConfig(ConfigBase):\n"
+        "    MAIN_CLASS = '_tmp_sample_mod.SampleComponent'\n"
+        "    component_id: ComponentID\n"
+        "    @preset\n"
+        "    @classmethod\n"
+        "    def preset_default(cls, name: str) -> SampleConfig:\n"
+        "        return cls(component_id=ComponentID(name))\n"
+        "class SampleComponent(PhysicsComponent):\n"
+        "    def __init__(self, my_simulation_parameters: SimulationParameters, config: SampleConfig) -> None:\n"
+        "        super().__init__(config.component_id.key, my_simulation_parameters, config, DisplayConfig())\n"
+        "        self.add_output(self.component_name, 'Out', LoadTypes.ANY, Units.ANY, output_description='Out')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(pkg))
+    monkeypatch.setattr(ComponentRecord, "REPOSITORY", tmp_path)
+    try:
+        importlib.invalidate_caches()
+        mod = importlib.import_module("sample_comp")
+        class_path = f"{mod.__name__}.SampleComponent"
+        expected_record = pkg / "RECORD_SampleComponent.md"
+
+        assert main(["component-record", "write", class_path]) == ExitCodes.OK
+        assert expected_record.is_file()
+        assert main(["component-record", "check"]) == ExitCodes.OK
+        assert main(["component-record", "check", class_path]) == ExitCodes.OK
+
+        fresh = expected_record.read_text(encoding="utf-8")
+        expected_record.write_text(fresh.replace("| `Out` |", "| `Stale` |"), encoding="utf-8")
+        capsys.readouterr()
+        assert main(["component-record", "check", class_path]) == ExitCodes.FILE_REJECTED
+        printed = capsys.readouterr().err
+        assert "block 'interface' differs" in printed
+        assert "-| `Stale` |" in printed and "+| `Out` |" in printed
+        assert f"hisim component-record write {class_path}" in printed
+
+        # Wrong-place detection without mocking path_of
+        expected_record.write_text(fresh, encoding="utf-8")
+        misplaced = pkg / "RECORD_WrongName.md"
+        misplaced.write_text(fresh, encoding="utf-8")
+        capsys.readouterr()
+        assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
+        assert "belongs in" in capsys.readouterr().err
+    finally:
+        sys.modules.pop("sample_comp", None)
+
+
+def test_write_with_also_built_with_creates_no_preset_record(record_path: Path) -> None:
+    """``--also-built-with`` writes the directive into section 2 and builds a class without presets."""
+    class_path = "tests.test_component_record.NoPresetComponent"
+    assert main(["component-record", "write", class_path, "--also-built-with", "{required_tag: ok, count: 2}"]) == ExitCodes.OK
+    text = record_path.read_text(encoding="utf-8")
+    assert "Also built with: `{required_tag: ok, count: 2}`" in text
     assert main(["component-record", "check"]) == ExitCodes.OK
-    fresh = record_path.read_text(encoding="utf-8")
-    record_path.write_text(fresh.replace("| `StateOfCharge` |", "| `Stale` |"), encoding="utf-8")
-    capsys.readouterr()
-    assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
-    printed = capsys.readouterr().err
-    assert "-| `Stale` |" in printed and "+| `StateOfCharge` |" in printed
-    assert f"hisim component-record write {class_path}" in printed
 
 
 @pytest.mark.parametrize("header", ["", "Class: `hisim.components.no_such_module.Battery`."])
@@ -305,17 +676,44 @@ def test_a_record_that_names_no_class_fails_the_check(record_path: Path, header:
     assert str(record_path) in capsys.readouterr().err
 
 
-def test_a_record_in_the_wrong_place_fails_the_check(record_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """A record belongs beside the module of its class under the name of the class."""
-    ComponentRecord.write(Battery, record_path.with_name("RECORD_Copy.md"))
+def test_check_continues_past_non_utf8_and_bad_yaml_records(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """One corrupt or non-UTF-8 record is reported with its path without aborting remaining records."""
+    hisim_dir = tmp_path / "hisim"
+    hisim_dir.mkdir()
+    bad_utf8 = hisim_dir / "RECORD_BadUtf8.md"
+    bad_utf8.write_bytes(b"\xff\xfe\xfd")
+    bad_yaml = hisim_dir / "RECORD_Battery.md"
+    monkeypatch.setattr(ComponentRecord, "REPOSITORY", tmp_path)
+    monkeypatch.setattr(ComponentRecord, "path_of", staticmethod(lambda _: bad_yaml))
+    skeleton = ComponentRecord.skeleton(Battery).replace(
+        "Meaning and sign of each port",
+        "Also built with: `{bad`\n\nMeaning and sign of each port",
+    )
+    bad_yaml.write_text(skeleton, encoding="utf-8")
     assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
-    assert "belongs in" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert str(bad_utf8) in err and str(bad_yaml) in err
 
 
-def test_a_class_path_that_names_nothing_is_a_usage_error(record_path: Path) -> None:
-    """``write`` creates no file for a class that does not exist."""
-    assert main(["component-record", "write", "hisim.components.advanced_battery_bslib.NoSuchClass"]) == ExitCodes.USAGE
+@pytest.mark.parametrize(
+    "class_path",
+    [
+        "hisim.components.advanced_battery_bslib.NoSuchClass",
+        "builtins.int",
+        "hisim.components.advanced_battery_bslib.BatteryConfig",
+    ],
+)
+def test_invalid_or_non_component_class_is_a_usage_error(record_path: Path, class_path: str) -> None:
+    """``write`` and ``check <class>`` reject nonexistent, built-in and non-Component classes cleanly."""
+    assert main(["component-record", "write", class_path]) == ExitCodes.USAGE
+    assert main(["component-record", "check", class_path]) == ExitCodes.USAGE
     assert not record_path.exists()
+
+
+def test_path_of_raises_component_record_error_for_builtin() -> None:
+    """``ComponentRecord.path_of`` converts ``inspect.getfile`` failures into ``ComponentRecordError``."""
+    with pytest.raises(ComponentRecordError, match="has no source file"):
+        ComponentRecord.path_of(int)  # type: ignore[arg-type]
 
 
 def test_the_record_stands_beside_the_module() -> None:

@@ -77,6 +77,11 @@ class HeatCostBasis:
     stage_by_entry: Tuple[int, ...] = ()
     increment_bases: Mapping[str, str] = MappingProxyType({})
 
+    def __post_init__(self) -> None:
+        """Refuse an empty stage tuple; unknown shares are represented by None."""
+        if self.stages is not None and not self.stages:
+            raise ValueError("HeatCostBasis.stages cannot be empty; use None when heat shares are unknown.")
+
     @classmethod
     def for_single_stage(cls, port_energies: Optional[PortEnergies]) -> "HeatCostBasis":
         """Return the basis of an evaluation of one simulated state of the house.

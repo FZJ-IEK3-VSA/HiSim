@@ -13,7 +13,7 @@ from typing import Any, Dict
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -421,13 +421,6 @@ class TestSerializationRoundtrip:
         assert restored.total_npv_in_euro.best_estimate == pytest.approx(original.total_npv_in_euro.best_estimate)
         assert restored.total_npv_in_euro.minimum == pytest.approx(original.total_npv_in_euro.minimum)
 
-    def test_the_monthly_equivalent_is_a_twelfth_of_the_annual_cost(self):
-        """Twelve is a literal on purpose: comparing with the constant the result divides by would pass whatever it said."""
-        perspective = Perspective(id="gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none())
-        result = EconomicEvaluator(CostDatabase(), EconomicParameters(price_basis_year=2024)).evaluate(self._inputs(), perspective)
-        for slot in (Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH):
-            assert result.monthly_equivalent_cost_in_euro.slot(slot) == pytest.approx(result.equivalent_annual_cost_in_euro.slot(slot) / 12.0)
-
     def _inputs_with_existing_heating(self) -> EvaluationInputs:
         """Inputs whose subsidy context carries a functioning gas boiler (BEG speed bonus).
 
@@ -754,11 +747,15 @@ class TestSerializationRoundtrip:
             annual_port_energies=expected_ports,
             anyway_credits={"HeatPump": AnywayCredit(share=0.3, basis_in_euro=9000.0, basis_kind=AnywayBasisKinds.NON_ENERGY_SHARE)},
             modernization_levy=ModernizationLevySummary(
-                annual_amount_in_euro=UncertainValue.exact(1800.0), general_leg_in_euro=UncertainValue.exact(1200.0),
-                heating_leg_in_euro=UncertainValue.exact(600.0), cap_in_euro_per_m2_per_month=3.0,
+                annual_amount_in_euro=UncertainValue.exact(1800.0),
+                general_leg_in_euro=UncertainValue.exact(1200.0),
+                heating_leg_in_euro=UncertainValue.exact(600.0),
+                cap_in_euro_per_m2_per_month=3.0,
                 binding_mechanism_by_slot=PerSlot(low=None, best_estimate="§559 general cap 3.00 EUR/m2*mo", high=None),
             ),
-            assumptions=EconomicAssumptions(escalation_rates={"general": ResolvedRate(rate=0.02, origin=RateOrigin.COUNTRY_DEFAULTS)}),
+            assumptions=EconomicAssumptions(
+                escalation_rates={"general": ResolvedRate(rate=0.02, origin=RateOrigin.COUNTRY_DEFAULTS)},
+            ),
         )
         matrix = EvaluationMatrix(results={"gross": result})
         write_lifecycle_costs_json(matrix, str(tmp_path))

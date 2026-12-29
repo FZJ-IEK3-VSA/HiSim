@@ -25,7 +25,7 @@ tariff straggler commit (cost-spec-v2 §2.2); these tests are what keeps it remo
 
 import datetime
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
@@ -329,13 +329,12 @@ def capacity_charge_provider(
     ``parameters`` are forwarded to :func:`make_provider` for full-simulator trace tests.
     """
     supply = supply_with_additive_components(kind=SupplyKind.FLAT, working_price_in_euro_per_kwh=UncertainValue.exact(0.21))
-    contract = make_contract(supply)
-    contract.capacity_charge = CapacityCharge(
+    capacity_charge = CapacityCharge(
         kind=kind,
         price_in_euro_per_kw=UncertainValue.exact(CAPACITY_PRICE_IN_EURO_PER_KW),
         billing_interval_in_minutes=60,
     )
-    return make_provider(contract, parameters=parameters)
+    return make_provider(replace(make_contract(supply), capacity_charge=capacity_charge), parameters=parameters)
 
 
 def connected_grid_input(provider: TariffProvider):

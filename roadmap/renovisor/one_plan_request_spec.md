@@ -1,6 +1,6 @@
 # Spec: one request holds the whole renovation plan, and one result answers it
 
-Status: draft for the owner, 2026-12-24, revised 2026-12-28 (D11 to D13); nothing is built. Owner: Noah Pflugradt. Epic: hisim-one-plan-request-p7k2.
+Status: draft for the owner, 2026-12-24, revised 2026-12-28 (D11 to D13; D13 contract details proposed); nothing is built. Owner: Noah Pflugradt. Epic: hisim-one-plan-request-p7k2.
 Builds on: `roadmap/renovisor/challenges.md` Q29 and Q30, which D1 replaces in part, and
 `roadmap/renovisor/implementation/step10_staged_economics.md`, whose cost calculation stays.
 
@@ -44,10 +44,11 @@ derives the houses of the plan itself, and Q29's "the caller runs each stage" no
 A heat pump sized for the finished house would leave the house too cold for the years in between. Consequence: a later
 insulation leaves the device too large, and the report says so.
 
-**D3 — A solar array is recognised by its roof side, not by an ID** (owner, 2026-12-24). The contract does so already: a
-planned `photovoltaic_system` lists the whole installation after the measure, and it is compared face by face with the
-installed one. Consequence: no new field is needed. By D12 and D13 each
-array is stated on its own, with its own years.
+**D3 — A solar array is recognised by its roof side, not by an ID** (owner, 2026-12-24; partially superseded by D12 and D13).
+Originally this used the existing contract, where a planned `photovoltaic_system` lists the whole installation after the
+measure and is compared face by face with the installed one, with the consequence that no new field was needed. That
+whole-installation listing and "no new field is needed" consequence are superseded by D12 and D13 (see Q10): each array is
+stated on its own with its own years, which requires a contract change.
 
 **D4 — A quote is booked exactly as the user entered it, and says what it covers** (owner, 2026-12-24). HiSim never changes
 the amount. Where a quote and an estimate would pay for the same work, the estimate changes. What a quote covers is asked, not
@@ -81,7 +82,8 @@ answers within seconds and simulates nothing. Example: for the plan of D7 it ret
 `hisim.economics`, where the lifetimes are, and `hisim_main` has no part in it. Only the reading of the request stays in
 `hisim.renovisor`, because the economics may not import it.
 
-**D11 — The sizes are worked out forward through the years, beginning with what the house already has** (owner, 2026-12-28).
+**D11 — The sizes are worked out forward through the years, beginning with what the house already has** (owner, 2026-12-28,
+Seneschal Decision 65).
 The plan holds all measures with their years, also those of the past, and a run applies them in the order of their years up to
 its calculation year. A device is sized once, in the year it is installed, for the house of that year. It keeps that size until
 it is replaced. Example: a boiler of 30 kW is installed in 1990. In 2000 the walls are insulated, and a new boiler would need
@@ -92,17 +94,20 @@ when the device was installed. Example: a house of 1960 has an oil boiler of 199
 the higher heat demand before the insulation. A heat generator that a measure installs is a new device and is paid in full,
 also when the old one is of the same kind.
 
-**D12 — A solar array or a battery stays as it was installed; a plan adds another one or takes one out** (owner, 2026-12-28).
+**D12 — A solar array or a battery stays as it was installed; a plan adds another one or takes one out** (owner, 2026-12-28,
+Seneschal Decision 65).
 Each is an assembly of its own (`roadmap/declarative_energy_systems/assemblies_spec.md`) with its own size, age, lifetime, price
 and export payment. Example: 5 kWp in 2026 and 3 kWp in 2032 are two arrays, not one that grew from 5 to 8 kWp. This replaces the
 decision of 2026-10-01, by which a larger device in a later stage pays for the added part. That was an approximation from the time
 before assemblies. Consequence: the purchase of an increment (`IncrementSubjects`, `StagedEvaluator.split_increments`) is no longer needed.
 
-**D13 — A measure gets the option `removal_year`** (owner, 2026-12-28). It says when the thing is taken out without a successor, for example an
-array that is taken down in 2035. The house of 2034 still has it, the house of 2035 does not. Without a
-`removal_year` it is replaced automatically at the end of its service life (D7), again and again until the plan ends. The year
-stands at the array itself, so nothing has to be named or matched. Consequence: the contract owner has to add the option, together with
-`installation_year` (D6).
+**D13 — Old assemblies can be decommissioned without a successor** (owner, 2026-12-28, Seneschal Decision 65; contract details
+proposed). Decision 65 agrees that users can decommission old photovoltaic or battery assemblies in later years. **Proposed
+(pending owner and contract-owner agreement):** represent decommissioning with an optional `removal_year` field on measures,
+stating when the device is taken out without a successor (for example an array taken down in 2035, so the house of 2034 still
+has it and the house of 2035 does not), and treat an omitted `removal_year` as automatic replacement at the end of service life
+(D7) for the duration of the plan. Putting the year on the entry itself avoids naming or matching entries. If agreed, the
+contract owner adds the option together with `installation_year` (D6); see Q10.
 
 ## 3. Terms
 
@@ -249,8 +254,8 @@ share a finish costs beside insulation (`hisim/renovisor/covered_finish.py`) sta
   boiler that replaces it has the size for the insulated house (D11).
 - An array of 5 kWp in 2026 and one of 3 kWp in 2032 are two arrays with two purchases and two ages. Taking out the first leaves the
   second unchanged (D12).
-- An array without a `removal_year` is replaced at the end of its service life and paid for again. One with a `removal_year` is gone from
-  that year on, and no replacement is bought after it (D13).
+- Under the proposed D13 contract rules, an array without a `removal_year` is replaced at the end of its service life and paid for again,
+  while one with a `removal_year` is gone from that year on and no replacement is bought after it (D13, proposed).
 - Moving a year without changing the order starts no simulation.
 - A contradiction in the last step of a plan is reported by every run before it simulates.
 - The run for 2030 gives the heat pump of 2026 the size it has in the run for 2026.
@@ -287,9 +292,12 @@ workstation with a warm cache, both at the same time.
   part HiSim has no price for.
 - **Q8. Which shared parts are asked at first?** Settled by D9.
 - **Q9. How does the backend learn the year of a renewal that changes a size?** Settled by D10.
-- **Q10. How does a plan state a further array or battery, and one that is taken out?** Settled by D12 and D13: each is stated on its own with
-  its `installation_year` and, when it is taken out, its `removal_year`. The contract owner has to agree, because today a planned
-  `photovoltaic_system` lists the whole installation after the measure (D3).
+- **Q10. How does a plan state a further array or battery, and one that is taken out?** D12 and D13 (Seneschal Decision 65) settle
+  the principle that each array or battery stays constant and can be added or decommissioned on its own. The contract representation
+  remains open (proposed in D13): state each entry on its own with `installation_year` and an optional `removal_year`, with automatic
+  replacement at end of service life when `removal_year` is omitted. Both the owner (for field name, scope across measures and default
+  renewal) and the contract owner (because today a planned `photovoltaic_system` lists the whole installation after the measure,
+  originally noted in D3) have to agree.
 - **Q11. For which house is an existing device sized when its size is not stated?** Settled by D11: for the house as it was when the
   device was installed. Where the year of the device or of an insulation is unknown, that house is unknown too. Recommendation: take the
   house as it is today and say so in the result.

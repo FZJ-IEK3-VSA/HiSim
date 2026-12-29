@@ -84,6 +84,7 @@ def test_electrolyzer() -> None:
     stsv.values[control_signal.global_index] = 1
 
     # Simulate
+    my_fuelcell.i_prepare_simulation()
     my_fuelcell.i_restore_state()
     my_fuelcell.i_simulate(timestep, stsv, False)
     log.information(str(stsv.values))
@@ -92,3 +93,21 @@ def test_electrolyzer() -> None:
     assert stsv.values[my_fuelcell.current_hydrogen_demand.global_index] == pytest.approx(0.3650165)
 
     # python -m pytest ../tests/test_generic_fuel_cell.py
+
+
+@pytest.mark.base
+def test_the_consumption_curves_agree_and_start_at_no_power() -> None:
+    """Catches two curves that disagree, an efficiency at 0 kW and a mistyped technology that runs on another one's curve."""
+    settings = {
+        "nominal_power_in_kilowatt": 10.3,
+        "nominal_hydrogen_flow_in_kilogram_per_hour": 0.647,
+        "faraday_efficiency": 0.98,
+        "nominal_current_density_in_ampere_per_cm2": 0.7,
+    }
+    flow, electricity_per_hydrogen = generic_fuel_cell.FuelCell.hydrogen_consumption_curves(fuel_cell_type="PEM", **settings)
+
+    assert float(electricity_per_hydrogen(0.0)) == 0.0
+    assert 7.6 / float(electricity_per_hydrogen(7.6)) == pytest.approx(float(flow(7.6)), rel=1e-4)
+    assert float(flow(7.6)) == pytest.approx(0.62469, abs=1e-5)
+    with pytest.raises(ValueError, match="Steam is invalid technology"):
+        generic_fuel_cell.FuelCell.hydrogen_consumption_curves(fuel_cell_type="Steam", **settings)

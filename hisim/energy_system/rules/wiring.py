@@ -241,16 +241,16 @@ class InputExists(WiringRule):
         """Return the sentence that names the channels of a component that grows its inputs, ``None`` for any other component.
 
         Example: a building gives ``'Building' also grows an input for every output fed on one of its channels:
-        device_heat (HEAT_TO_BUILDING), ...``, so a file that wires a device's heat to a named input learns how to state it.
+        'device_heat' (tags HEAT_TO_BUILDING), ...``, so a file that wires a device's heat to a named input learns how to state it.
 
         Args:
             target_name: The component's name in the file.
             target: The component the wire leads into.
         """
-        channels = getattr(target, "CHANNELS", ())
+        channels = DynamicConnectionResolver.channels_of(target)
         if not channels:
             return None
-        listed = ", ".join(f"{channel.key} ({', '.join(sorted(tag.name for tag in channel.tags))})" for channel in channels)
+        listed = ", ".join(channel.describe() for channel in channels)
         return (
             f"'{target_name}' also grows an input for every output fed on one of its channels: {listed}. List the source's "
             f"name alone under the inputs of '{target_name}' to feed what it marks for them."
@@ -542,8 +542,8 @@ class MandatoryInputFed(WiringRule):
     Example of a fault: ``EF-31 at components.building.inputs: the mandatory input 'building.TemperatureOutside'
     (...) is connected by no item of the energy system 'house'.``.
 
-    How to fix: add an input item feeding it, or declare the port as allowed to stay open if its source may
-    legitimately be absent.
+    How to fix: add an input item feeding it, for example the component of a class the message names, or declare the port
+    as allowed to stay open if its source may legitimately be absent.
     """
 
     CODE = "EF-31"
@@ -551,6 +551,23 @@ class MandatoryInputFed(WiringRule):
     STAGE = RuleStage.BUILD
     ENFORCED = True
     REQUIRES: ClassVar[FrozenSet[str]] = WiringRule.PLAN_RULES
+
+    @staticmethod
+    def usual_sources(component: Component, input_name: str) -> str:
+        """Return the words that name the classes whose components feed an input by default, empty if there is none.
+
+        Example: ``" (a component of the class RoomThermostat feeds it by default)"`` for the set point of a room controller.
+
+        Args:
+            component: The component with the open input.
+            input_name: The name of the open input.
+        """
+        classes = sorted(
+            source_class
+            for source_class, connections in component.default_connections.items()
+            if any(connection.target_input_name == input_name for connection in connections)
+        )
+        return f" (a component of the class {' or '.join(classes)} feeds it by default)" if classes else ""
 
     def check(self, subject: BuiltDocument) -> Sequence[Fault]:
         """Return a fault per mandatory input no wire feeds and its component does not allow to stay open."""
@@ -569,8 +586,8 @@ class MandatoryInputFed(WiringRule):
                     f"({component.get_full_classname()}) is connected by no item of the energy "
                     f"system '{subject.model.name}'.",
                     remedy=(
-                        "Add an input item feeding it, or declare the port as allowed to stay "
-                        "open if its source may legitimately be absent."
+                        f"Add an input item feeding it{self.usual_sources(component, component_input.field_name)}, or declare "
+                        "the port as allowed to stay open if its source may legitimately be absent."
                     ),
                 )
                 faults.append(self.refuse(subject, refusal, component_input.field_name))

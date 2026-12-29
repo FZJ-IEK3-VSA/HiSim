@@ -8,6 +8,7 @@ from pytest import mark
 
 from hisim import utils
 from hisim.components import building
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import SizingContext
 from hisim.simulationparameters import SimulationParameters
 
@@ -74,8 +75,7 @@ def test_building_thermal_conductance_calculation() -> None:
     list_h_tr_window_in_watt_per_kelvin = []
     list_h_tr_window_calculated_in_watt_per_kelvin = []
 
-    assert my_residence.model_parameters.tabula_facts is not None
-    buildingdata_ref = my_residence.model_parameters.tabula_facts.buildingdata_ref
+    buildingdata_ref = TabulaBuildingDerivation.lookup_row(building_code)
 
     k = 0
     for w_i in w_s:
@@ -97,6 +97,12 @@ def test_building_thermal_conductance_calculation() -> None:
 
     # check if calculated H_tr is equal to H_tr which was read from buildingdata directly
     np.testing.assert_allclose(list_h_tr_window_in_watt_per_kelvin, list_h_tr_window_calculated_in_watt_per_kelvin, atol=0.02)
+    # and the building loses the same through its windows and its door
+    parameters = my_residence.model_parameters
+    np.testing.assert_allclose(
+        parameters.heat_conductance_window_in_watt_per_kelvin + parameters.heat_conductance_door_in_watt_per_kelvin,
+        sum(list_h_tr_window_calculated_in_watt_per_kelvin),
+    )
 
     # building function: get_thermal_conductance_of_opaque_surfaces_in_watt_per_kelvin
     opaque_walls = [
@@ -133,3 +139,10 @@ def test_building_thermal_conductance_calculation() -> None:
 
     # check if calculated H_tr is equal to H_tr which was read from buildingdata directly
     np.testing.assert_allclose(list_h_tr_opaque_in_watt_per_kelvin, list_h_tr_opaque_calculated_in_watt_per_kelvin, atol=0.02)
+    # and the building loses the same through its walls, its roof and its floor
+    np.testing.assert_allclose(
+        parameters.heat_conductance_facade_in_watt_per_kelvin
+        + parameters.heat_conductance_roof_in_watt_per_kelvin
+        + parameters.heat_conductance_floor_in_watt_per_kelvin,
+        sum(list_h_tr_opaque_calculated_in_watt_per_kelvin),
+    )

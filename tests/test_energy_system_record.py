@@ -44,9 +44,9 @@ from hisim.energy_system.comments import AnnotatedEmitter, CanonicalRepresenter,
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.errors import EnergySystemFormatError, EnergySystemRecordError
 from hisim.energy_system.executor import PARAMETERS_FILENAME, SimulationParametersReader, build_energy_system, run_energy_system, write_records
-from hisim.energy_system.loader import dump_energy_system, load_energy_system
+from hisim.energy_system.loader import EnergySystemReader, dump_energy_system, load_energy_system
 from hisim.energy_system.metadata import RunMetadata
-from hisim.energy_system.record import ConfigBlockWriter, realize
+from hisim.energy_system.record import ConfigBlockWriter, assert_no_sentinels, realize
 from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.energy_system.sizing_bridge import sizing_sources_bridge
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -286,6 +286,8 @@ components:
       - hds_controller
       - input: WaterTemperatureInput
         from: boiler.WaterOutputTemperatureSh
+      - input: WaterMassFlowInput
+        from: boiler.WaterOutputMassFlowSh
 groups:
   heating:
     enabled: true
@@ -293,10 +295,14 @@ groups:
       boiler:
         class: hisim.components.generic_boiler.GenericBoiler
         preset: condensing_gas
+        config:
+          pumps_space_heating_loop: false
         inputs:
           - boiler_controller
           - input: WaterInputTemperatureSh
             from: hds.WaterTemperatureOutput
+          - input: WaterInputMassFlowSh
+            from: hds.WaterMassFlowHDS
       boiler_controller:
         class: hisim.components.generic_boiler.GenericBoilerController
         preset: modulating
@@ -369,6 +375,15 @@ def chain_fixture(tmp_path_factory: pytest.TempPathFactory) -> List[Path]:
         )
         sources.append(directory / AnnotatedEmitter.RECORD_FILENAME)
     return directories
+
+
+@pytest.mark.base
+def test_a_record_that_still_asks_for_a_size_inside_a_list_is_refused_at_its_place() -> None:
+    """Catches an ``AUTO`` below the top level of a configuration passed on into a record, or a text that only holds the word."""
+    config = {"points": [{"power": 1, "label": "AUTO size"}, {"power": "AUTO"}]}
+    document = {"schema_version": 6, "name": "n", "setup_kind": "demo", "components": {"Unit": {"class": "x.Unit", "config": config}}}
+    with pytest.raises(EnergySystemRecordError, match=r"EF-60 at components\.Unit\.config\.points\.1\.power"):
+        assert_no_sentinels(EnergySystemReader.build(document, "file"))
 
 
 @pytest.mark.base
@@ -704,6 +719,8 @@ def test_a_disabled_group_records_exactly_what_deleting_it_by_hand_would(tmp_pat
 
     off_build = Fixtures.build(switched_off, tmp_path / "off")
     deleted_build = Fixtures.build(deleted, tmp_path / "gone")
+    off_build.simulator.prepare_calculation()
+    deleted_build.simulator.prepare_calculation()
     off_record = Fixtures.without_sources(
         AnnotatedEmitter.render(realize(off_build), build_audit(off_build))
     )

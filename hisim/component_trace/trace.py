@@ -14,7 +14,8 @@ returned :class:`ComponentTrace` when its loop ends or raises. Each traced compo
 - ``save`` and ``restore``: the simulator saved or restored the component's state, with the timestep;
 - ``call``: one ``i_simulate`` — the timestep, the pass within it (0, 1, ...), ``force_convergence``, every input's
   value by name, the state before and after (:class:`~hisim.component_trace.snapshot.StateSnapshot`), every output's
-  value after the call and the names of those the call set;
+  value after the call and the names of those the call set; and, only where the call read its component's own outputs
+  before it set them, ``previous_outputs``, the values of the pass before that it found there;
 - ``end``: the last record, written when the simulator closes the traces, also when the run raised: ``calls`` counts the
   call records, and ``complete`` is false when the run stopped with an exception. A file without it was cut off (the
   process was killed), and :func:`read` refuses it.
@@ -30,8 +31,10 @@ pump is a few MB.
 component or, later, its Rust twin (``roadmap/rust_ideas/renovisor_rust_engine_spec.md``). :func:`replay` starts every
 call from the recorded state and compares the outputs and the next state; :func:`replay_in_order` lets the target
 carry its own state and compares the outputs only. Replaying a trace on the component that recorded it
-(:meth:`PythonReplayTarget.for_trace`) must reproduce every call. A call that does not has one of two causes: the
-component depends on something the snapshot does not hold (an attribute whose name starts with ``_``, a container the
+(:meth:`PythonReplayTarget.for_trace`) must reproduce every call. Where a call read its component's own
+outputs of the pass before, as the heat distribution system does behind a buffer, :func:`replay` sets those recorded
+values too (:meth:`ReplayTarget.set_previous_outputs`). A call that is not reproduced has one of two causes: the
+component depends on something the trace does not hold (an attribute whose name starts with ``_``, a container the
 snapshot leaves out, a value outside the component), so the simulator's save/restore premise may not hold for it; or
 the target does not call the component as the run did, for example one that feeds an input the run left unconnected.
 
@@ -59,11 +62,22 @@ from hisim.simulationparameters import ComponentTraceSettings
 
 
 class _RecordingValues:
-    """A ``SingleTimeStepValues`` stand-in that notes which outputs a call sets and passes everything else through."""
+    """A ``SingleTimeStepValues`` stand-in that notes which outputs a call sets, and which it reads before it sets them.
+
+    Everything else passes through.
+    """
 
     def __init__(self, values: Any) -> None:
         self._values = values
         self.set_names: List[str] = []
+        self.previous_outputs: Dict[str, float] = {}
+
+    def get_output_value(self, output: Any) -> float:
+        """Return what the output holds and, while the call has not set it, note it as a value of the pass before."""
+        value: float = self._values.get_output_value(output)
+        if output.field_name not in self.set_names:
+            self.previous_outputs[output.field_name] = value
+        return value
 
     def set_output_value(self, output: Any, value: float) -> None:
         """Set the output and note its name."""
@@ -165,6 +179,7 @@ class TraceRecorder:
                 "state_after": self._delta(state_of(self.component)),
                 "outputs": {output.field_name: single_time_step_values.values[output.global_index] for output in self.component.outputs},
                 "set": recording.set_names,
+                **({"previous_outputs": recording.previous_outputs} if recording.previous_outputs else {}),
             }
         )
         self.calls += 1
@@ -402,6 +417,10 @@ class ReplayTarget:
         """Set the implementation's state to the recorded one, for the given paths."""
         raise NotImplementedError
 
+    def set_previous_outputs(self, previous_outputs: Dict[str, float]) -> None:
+        """Set the outputs the next call reads before it sets them; called only for a record that names some."""
+        raise NotImplementedError
+
     def call(self, timestep: int, inputs: Dict[str, float], force_convergence: bool) -> Dict[str, Optional[float]]:
         """Run one ``i_simulate`` with these inputs; return the outputs it set by name."""
         raise NotImplementedError
@@ -489,6 +508,12 @@ class PythonReplayTarget(ReplayTarget):
         """Restore these paths of the recorded state on the component."""
         StateSnapshot.restore(self.component, state, keys)
 
+    def set_previous_outputs(self, previous_outputs: Dict[str, float]) -> None:
+        """Write these values to the component's outputs of the same names."""
+        for output in self.component.outputs:
+            if output.field_name in previous_outputs:
+                self.values.set_output_value(output, previous_outputs[output.field_name])
+
     def call(self, timestep: int, inputs: Dict[str, float], force_convergence: bool) -> Dict[str, Optional[float]]:
         """Run the component's step on these inputs and return the outputs it set; unconnected inputs get none."""
         for name, fake in self.fakes.items():
@@ -526,8 +551,8 @@ def replay(path: Path, target: ReplayTarget, rel_tol: float = 0.0, abs_tol: floa
     """Replay every call of a trace on a target and compare it with the recording.
 
     Each call starts from the recorded state before it (the paths of :func:`mutable_keys` unless ``keys`` names
-    others), so a mismatch stays local to its call instead of carrying into the rest of the trace. With
-    ``shuffle_seed`` the calls run in a random order: a step that is a function of its recorded state and inputs
+    others) and from the recorded outputs of the pass before that it read, so a mismatch stays local to its call instead of carrying into the rest of the trace. With
+    ``shuffle_seed`` the calls run in a random order: a step that is a function of what the call records
     agrees in any order, while one that depends on something the snapshot does not hold (a history-dependent cache,
     an attribute it cannot see) disagrees, and the first mismatches name the calls.
 
@@ -555,6 +580,8 @@ def replay(path: Path, target: ReplayTarget, rel_tol: float = 0.0, abs_tol: floa
     for record in records:
         result.calls += 1
         target.set_state(record["state_before"], [key for key in keys if key in record["state_before"]])
+        if "previous_outputs" in record:
+            target.set_previous_outputs(record["previous_outputs"])
         outputs: Dict[str, Any]
         try:
             outputs = dict(target.call(record["timestep"], record["inputs"], record["force_convergence"]))
@@ -582,7 +609,7 @@ def replay(path: Path, target: ReplayTarget, rel_tol: float = 0.0, abs_tol: floa
 def replay_in_order(path: Path, target: ReplayTarget, rel_tol: float = 0.0, abs_tol: float = 0.0, show: int = 10) -> ReplayResult:
     """Replay a whole trace in its recorded order, saves and restores included, and compare the outputs of every call.
 
-    The target starts as built and carries its own state from call to call; nothing is set from the recording, and the
+    The target starts as built and carries its own state and outputs from call to call; nothing is set from the recording, and the
     state is not compared, only the outputs. This is the check of a whole component
     (``roadmap/rust_ideas/renovisor_rust_engine_spec.md``, D14): built from the configuration of the traced run, it
     must give every recorded output, so the trace must start at the run's first timestep. The first mismatching call

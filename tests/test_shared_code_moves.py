@@ -9,7 +9,7 @@ which live in :mod:`hisim.contracts.energy_ports`, nor the parts of the componen
 boiler's burner, which lives in :mod:`hisim.components.generic_boiler.burner`.
 """
 
-import importlib
+import importlib.util
 import subprocess
 import sys
 
@@ -60,8 +60,7 @@ def test_old_component_modules_no_longer_expose_moved_names(module: object, name
 )
 def test_old_shared_helper_modules_are_removed(module_name: str) -> None:
     """The old modules no longer exist; what they held lives in a module of its own."""
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module(module_name)
+    assert importlib.util.find_spec(module_name) is None
 
 
 @pytest.mark.base

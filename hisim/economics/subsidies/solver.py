@@ -9,6 +9,7 @@ admissible combination worth most to the applicant (`solve_cumulation`). It also
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from itertools import combinations
 from typing import Callable, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple, Union
 
 from hisim.contracts.cost_facts import ComponentCostFacts
@@ -629,6 +630,17 @@ def _check_cumulation_size(count: int, what: str) -> None:
         )
 
 
+def _held_back(assessment: SchemeAssessment, reasons: Mapping[str, str]) -> SchemeAssessment:
+    """Return the assessment as INELIGIBLE with the stated reason when its scheme is held back from this measure.
+
+    A scheme that already fails a condition of its own keeps that reason.
+    """
+    reason = reasons.get(assessment.scheme.id)
+    if reason is None or assessment.status == EligibilityStatus.INELIGIBLE:
+        return assessment
+    return SchemeAssessment(scheme=assessment.scheme, status=EligibilityStatus.INELIGIBLE, rejected_reason=reason)
+
+
 def solve_cumulation(
     catalog: SubsidyCatalog,
     measure: MeasureForSubsidy,
@@ -638,6 +650,7 @@ def solve_cumulation(
     admits: Optional[Callable[[str], bool]] = None,
     financed_share: float = 1.0,
     stage_purchases: Optional[StagePurchases] = None,
+    held_back: Optional[Mapping[str, str]] = None,
 ) -> SubsidyDecision:
     """Pick the best admissible combination of ELIGIBLE schemes for one measure and report everything.
 
@@ -664,6 +677,8 @@ def solve_cumulation(
             grant is valued on that principal. A solve without a financing plan uses 1.0, so the grant is valued on
             the whole net measure cost.
         stage_purchases: What the stage buys, for a scheme shared by all of it; None values the measure alone.
+        held_back: Scheme id -> why this measure does not get the scheme although it may be eligible, for a grant another
+            purchase of the dwelling gets (:mod:`~hisim.economics.subsidies.dwelling`); listed as rejected with that reason.
 
     Returns:
         The :class:`SubsidyDecision` with the chosen awards, rejected and undetermined schemes, the optimistic bound,
@@ -674,7 +689,7 @@ def solve_cumulation(
     """
     # An amount bounded by an unknown price is not decided.
     assessments = [
-        UnpricedMeasures.assessed(assessment, measure)
+        _held_back(UnpricedMeasures.assessed(assessment, measure), held_back or {})
         for assessment in assess_schemes(catalog, measure, context, year, admits)
     ]
     eligible = [assessment.scheme for assessment in assessments if assessment.status == EligibilityStatus.ELIGIBLE]
@@ -699,16 +714,8 @@ def solve_cumulation(
         )
 
     def admissible(combination: List[SubsidyScheme]) -> bool:
-        """Whether the combination violates no `excludes` relation.
-
-        Every member is checked against every other member's exclusion list, so an exclusion stated on one side applies
-        both ways.
-        """
-        ids = {scheme.id for scheme in combination}
-        for scheme in combination:
-            if ids & set(scheme.excludes):
-                return False
-        return True
+        """Whether no two schemes of the combination exclude each other."""
+        return not any(first.conflicts_with(second) for first, second in combinations(combination, 2))
 
     # Enumerate subsets (scheme sets are small, typically < 10 per measure).
     _check_cumulation_size(len(eligible), "eligible schemes")

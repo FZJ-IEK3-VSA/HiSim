@@ -3,12 +3,13 @@
 A staged plan is a sequence of stages, each a simulated state of the house that the plan puts in place in a given year:
 each stage's purchases are made in the year it starts, and the house is run in that stage from the year after until the
 year the next stage starts. Year 0 of the plan is the calendar year the plan starts in. The plan's cash flows are a splice of
-per-stage evaluations: every stage is evaluated alone over the full horizon by `EconomicEvaluator`, then each year
+per-stage evaluations: every stage is evaluated over the full horizon by `EconomicEvaluator`, then each year
 takes its operating flows from the stage active in it and each stage's investment flows are moved to the year the stage
 starts. A one-stage plan therefore equals a plain evaluation entry for entry. Equipment an earlier stage bought (kept
 equipment) enters the next stages' registers as existing assets, so replacements, residual values and removal costs
-fall in the right years through the engine's brownfield logic; stages are therefore evaluated in
-order. Staged plans use the full-cost method: no stage books an anyway credit for what it replaces.
+fall in the right years through the engine's brownfield logic, and a grant the dwelling gets only once is not paid again
+after an earlier stage received it; stages are therefore evaluated in order. Staged plans use the full-cost method: no
+stage books an anyway credit for what it replaces.
 
 Example::
 
@@ -68,7 +69,7 @@ from hisim.economics.staged_shared_purchases import SharedPurchases
 from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.staged_standing_units import StandingUnits
 from hisim.economics.staged_years import StageYears
-from hisim.economics.subsidies import SubsidyCatalog
+from hisim.economics.subsidies import EarlierGrants, SubsidyCatalog
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CategorySpecs, CostCategory, StagedSpliceSource
 from hisim.loadtypes import ComponentType
 
@@ -321,8 +322,8 @@ class StagedResult:
         stages: The stages that start within the observation period, as priced: as given, except an enlarged subject is
             carried as its original unit plus one `IncrementSubjects` subject per enlargement. Every other field by
             stage has one entry for each of these.
-        per_stage: Each stage evaluated alone over the full horizon, in stage order, with the merged register of the
-            stages before it; all share one provenance ledger (`ledger`).
+        per_stage: Each stage evaluated over the full horizon, in stage order, with the merged register of the stages
+            before it and without the once-per-dwelling grants they received; all share one provenance ledger (`ledger`).
         charged_subjects_by_stage: Per stage, subject -> the share of its year-0 figure the stage pays (1.0 for a new
             subject or an increment); carried-over subjects are absent.
         active_stage_by_year: The stage the house is run in for each horizon year 0..T: the last stage whose `from_year`
@@ -726,10 +727,11 @@ class StagedEvaluator:
             start = StageStart(stage.from_year, charges.booked_price_levels(inputs.cost_facts, stage.from_year))
             # A value read from the request points into this stage's request (`ParameterProvenance.request_stage`).
             with ledger.recording_stage(index):
-                per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, start))
+                per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, start, EarlierGrants.of_stages(item.subsidy_decisions for item in per_stage)))
                 lives_by_stage.append(self._subject_lives(inputs, stage.from_year, perspective, parameters, price_basis_year, year_zero, ledger))
             charged_by_stage.append(charged)
             units = units.after_stage(per_stage[-1], index, stage.from_year, charged, lives_by_stage[-1], years.installed)
+        EarlierGrants.withdraw_open(catalog, (result.subsidy_decisions for result in per_stage))
 
         spliced = self._splice(
             ordered, tuple(per_stage), tuple(charged_by_stage), evaluator, parameters, years,
@@ -738,11 +740,10 @@ class StagedEvaluator:
         plan = self._aggregate(
             ordered, tuple(per_stage), tuple(charged_by_stage), spliced, perspective, parameters, years, ledger
         )
-        reference = per_stage[0]
         return StagedResult(
-            reference=reference,
+            reference=per_stage[0],
             plan=plan,
-            comparison=compare(reference, plan, "reference", "plan"),
+            comparison=compare(per_stage[0], plan, "reference", "plan"),
             stages=ordered,
             per_stage=tuple(per_stage),
             charged_subjects_by_stage=tuple(charged_by_stage),
@@ -757,8 +758,7 @@ class StagedEvaluator:
             lives_by_stage=tuple(lives_by_stage),
             investment_overrides=overrides,
             stage_start_share_by_stage=tuple(
-                self._stage_start_shares(ordered, index, charged_by_stage[index], evaluator, parameters)
-                for index in range(len(ordered))
+                self._stage_start_shares(ordered, index, charged, evaluator, parameters) for index, charged in enumerate(charged_by_stage)
             ),
             subsidy_scheme_names={scheme.id: scheme.short_label for scheme in catalog.schemes if scheme.display_name} if catalog else {},
             stages_after_period=after_period,

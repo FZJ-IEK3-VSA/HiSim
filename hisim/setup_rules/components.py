@@ -3,8 +3,9 @@
 The rules read one of two subjects of the build stage. Six of them read the components as they were added
 (``AddedSystem``), which the simulator hands over first thing in ``Simulator.run_all_timesteps``, before it prepares
 a result directory or a component: an empty run (``CB-14``), a class without one kind (``CB-01``), a name added twice
-(``CB-02``), and, when lifecycle costs were requested, a class that declares no cost role (``CB-08``), a ``PRICED``
-class nothing can describe (``CB-09``) or a run longer than a year (``CB-15``). The others read the components with their inputs connected
+(``CB-02``), when lifecycle costs were requested, a class that declares no cost role (``CB-08``) or a ``PRICED``
+class nothing can describe (``CB-09``), and a component whose metered exchanges contradict each other or its cost role
+(``CB-15``). The others read the components with their inputs connected
 (``BuiltSystem``), before the first step: two outputs of one name (``CB-03``), a connection whose load types or units
 differ (``CB-04``, ``CB-05``), a mandatory input left unconnected (``CB-06``), an automatic connection that finds
 nothing (``CB-07``), an input resolved to an output no component owns (``CB-10``), a kind the evaluation order does
@@ -350,11 +351,11 @@ class AutoConnectPossible(SetupRule[BuiltSystem]):
 
 
 class CostDeclarationRule(SetupRule[AddedSystem]):
-    """The shared base of the rules for a run with costs: when they apply, and which classes the cost model refuses.
+    """The shared base of the two cost-declaration rules: when they apply, and which classes the cost model refuses.
 
-    It declares no ``CODE``, so it is no rule itself. The rules apply only to a run that requests
+    It declares no ``CODE``, so it is no rule itself. Both rules apply only to a run that requests
     ``COMPUTE_LIFECYCLE_COSTS`` or an option that implies it (``PostProcessingOptions.requests_lifecycle_costs``):
-    components are free to be undeclared in a run that never asks what anything costs. They judge what is visible
+    components are free to be undeclared in a run that never asks what anything costs. Both judge what is visible
     without the cost database (roadmap/cost_spec.md §9.1 and §9.2); whether the facts a source produces can be priced
     against a country's database stays with the D7 check in the cost engine.
     """
@@ -405,7 +406,8 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
         ahead of a run (a test over the classes a recorded energy system wires) cannot disagree. A class that keeps the
         ``UNDECLARED`` default, or carries no ``cost_relevance`` at all, gives ``UndeclaredCostRelevanceError``; a
         ``PRICED`` class without a facts source (:meth:`has_cost_facts_source`) gives ``UnpriceableComponentError``;
-        ``Battery`` gives ``None``.
+        ``Battery`` gives ``None``. So does a class that declares a text which is no cost role: ``CB-15`` reports it with
+        the reason.
 
         Args:
             component_class: A component's class.
@@ -414,9 +416,13 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
             The error class, or ``None``.
         """
         # The cost roles live with the cost model, which collecting the rules need not import.
+        from hisim.contracts.cost_errors import CostDataError  # pylint: disable=import-outside-toplevel
         from hisim.contracts.cost_facts import CostRelevance  # pylint: disable=import-outside-toplevel
 
-        relevance = getattr(component_class, "cost_relevance", CostRelevance.UNDECLARED)
+        try:
+            relevance = CostRelevance.declared_by(component_class)
+        except CostDataError:
+            return None
         if relevance is CostRelevance.UNDECLARED:
             return UndeclaredCostRelevanceError
         if relevance is CostRelevance.PRICED and not cls.has_cost_facts_source(component_class):
@@ -526,30 +532,50 @@ class PricedHasCostFacts(CostDeclarationRule):
         ]
 
 
-class PricedRunWithinAYear(CostDeclarationRule):
-    """What it checks: a run that requests lifecycle costs simulates one year at most, a leap year included.
+class MeteredExchangesReadable(SetupRule[AddedSystem]):
+    """What it checks: the exchanges a component declares with ``metered_exchanges()`` can be counted, and in a lifecycle-cost run billed.
 
-    Why: the cost model takes the energy of the run as the energy of one year and scales a shorter run up to it. It has
-    no rule for a second simulated year.
+    In every run no component declares a carrier twice, an output twice or an exchange that cannot be built. In a run
+    that requests lifecycle costs every ``cost_relevance`` is a cost role, a ``METER`` declares at least one exchange and
+    a ``FREE_OF_COST`` component none.
 
-    Example of a fault: ``The run simulates 730 days and asks for lifecycle costs, which are computed from the energy of
-    one year (366 days at most). ...``
+    Why: the energy balance and the bill read the exchanges after the last step and refuse such a component then, after
+    hours of simulation. The rule asks the same function they do (``hisim/contracts/metering.py``).
 
-    How to fix: shorten the simulated time, or take the lifecycle cost options out of the run.
+    Example of a fault: ``The class HouseMeter declares cost_relevance METER but no metered_exchanges(), so nothing it
+    measures can be billed. ...``
+
+    How to fix: declare one ``MeteredExchange`` per carrier the component counts at the system boundary, each with
+    outputs of its own, and ``cost_relevance = CostRelevance.METER``; or ``FREE_OF_COST`` and no exchange for a meter
+    that counts inside the house.
     """
 
     CODE = "CB-15"
-    NAME = "priced-run-within-a-year"
+    NAME = "metered-exchanges-readable"
     STAGE = RuleStage.BUILD
     ENFORCED = True
+    # A class without a cost role is reported first, alone, as the other cost rule does.
+    REQUIRES = frozenset({"CB-08"})
 
     def check(self, subject: AddedSystem) -> Sequence[Fault]:
-        """Return a fault for a run longer than a year that requests lifecycle costs."""
-        # The cost contracts are imported when the rule runs, as in the two rules above.
-        from hisim.contracts.cost_facts import PricedPeriod  # pylint: disable=import-outside-toplevel
+        """Return one fault per component whose exchanges the energy balance or the bill would refuse after the run."""
+        # The contracts live with the cost model, which collecting the rules need not import.
+        from hisim.contracts.cost_facts import CostRelevance  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.energy_ports import MeteredExchange  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.metering import BilledExchanges  # pylint: disable=import-outside-toplevel
 
-        refusal = PricedPeriod.refusal(subject.duration) if self.requested(subject) else None
-        return [] if refusal is None else [self.fault(refusal)]
+        costs_requested = CostDeclarationRule.requested(subject)
+        faults: List[Fault] = []
+        for component in subject.components:
+            component_class = type(component)
+            try:
+                if costs_requested:
+                    BilledExchanges.of(component, component_class.__name__, CostRelevance.declared_by(component_class))
+                else:
+                    MeteredExchange.declared_by(component)
+            except ValueError as err:
+                faults.append(self.fault(str(err), component=component.component_name))
+        return faults
 
 
 class SourceOutputRegistered(SetupRule[BuiltSystem]):

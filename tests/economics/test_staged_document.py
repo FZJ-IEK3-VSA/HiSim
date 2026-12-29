@@ -364,11 +364,10 @@ class TestTheDocumentShape:
     def test_every_year_knows_its_stage_and_no_calendar_year_without_a_start_year(self, document):
         """A plan that names no start year dates nothing — least of all from its weather year.
 
-        The stages' ``simulation_year`` is the year of the weather they were simulated with; a
-        2026 plan dated from it put its payback in 2021 (renovisorissues #57).
+        A 2026 plan dated from the year its stages were simulated in once put its payback in 2021.
         """
         assert document["parameters"]["plan_start_year"] is None
-        assert document["parameters"]["weather_year"] == SyntheticPlan.YEAR
+        assert document["parameters"]["weather_year"] == SyntheticPlan.WEATHER_YEAR
         for variant in ("reference", "plan"):
             assert all(row["calendar_year"] is None for row in document[variant]["annual"])
         stages = {row["year"]: row["stage"] for row in document["plan"]["annual"]}
@@ -383,7 +382,7 @@ class TestTheDocumentShape:
         )
         document = StagedDocument(result, parameters, perspective).write(tmp_path / "dated.json")
         assert document["parameters"]["plan_start_year"] == start
-        assert document["parameters"]["weather_year"] == SyntheticPlan.YEAR
+        assert document["parameters"]["weather_year"] == SyntheticPlan.WEATHER_YEAR
         for variant in ("reference", "plan"):
             assert [row["calendar_year"] for row in document[variant]["annual"]] == [
                 start + row["year"] for row in document[variant]["annual"]
@@ -567,18 +566,18 @@ class TestTheSourceOfARow:
         assert any(row["kind"] == "carrier" for row in others)
         assert all(row["source"] is None for row in others)
 
-    def test_a_stage_whose_inputs_predate_the_sources_is_refused(self, parameters, database):
-        """Catches a document calling every subject a non-component because its file is too old.
+    def test_a_stage_whose_inputs_state_no_sources_is_refused(self, parameters, database):
+        """Catches a document calling every subject a non-component because its file does not say.
 
-        An ``economic_inputs.json`` written before ``component_sources`` existed reads back as
-        ``None``, not as "no components"; the document cannot state any row's source from it.
+        A null for ``component_sources`` in an ``economic_inputs.json`` reads back as ``None``,
+        not as "no components"; the document cannot state any row's source from it.
         """
         perspective = brownfield_perspective()
         old_stage = baseline_stage()
         old_stage = replace(old_stage, inputs=replace(old_stage.inputs, component_sources=None))
         result = StagedEvaluator(database).evaluate([old_stage, heat_pump_stage(4)], parameters, perspective)
 
-        with pytest.raises(ValueError, match="Stage 0 was read from an economic_inputs.json written before"):
+        with pytest.raises(ValueError, match="Stage 0 states null for component_sources"):
             StagedDocument(result, parameters, perspective)
 
     @staticmethod
@@ -785,12 +784,12 @@ class TestLifeAndAge:
     def test_a_subject_a_stage_bought_is_installed_in_that_stages_year(self, document):
         """The facade is insulated in year 0 and the heat pump in year 4 of a 2024 plan."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        simulation_year = document["parameters"]["weather_year"]
+        year_zero = document["parameters"]["price_basis_year"]
         envelope = rows[SyntheticPlan.ENVELOPE_SUBJECT]
         heat_pump = rows[SyntheticPlan.HEAT_PUMP_SUBJECT]
-        assert (envelope["installation_year"], envelope["installation_year_origin"]) == (simulation_year, "stage")
+        assert (envelope["installation_year"], envelope["installation_year_origin"]) == (year_zero, "stage")
         assert (heat_pump["installation_year"], heat_pump["installation_year_origin"]) == (
-            simulation_year + 4,
+            year_zero + 4,
             "stage",
         )
 
@@ -1651,9 +1650,9 @@ class TestACostlessPartKeepsItsRow:
             assert row["service_life_years"] == 40.0
 
     def test_the_companion_class_travels_with_the_facts(self) -> None:
-        """``lifetime_of_asset_class`` survives ``economic_inputs.json``; an older file reads as none."""
+        """``lifetime_of_asset_class`` survives ``economic_inputs.json``."""
         from hisim.contracts.cost_facts import ComponentCostFacts  # pylint: disable=import-outside-toplevel
-        from hisim.economics.serialization import facts_from_json, facts_to_json  # pylint: disable=import-outside-toplevel
+        from hisim.economics.serialization import InputCodecs  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 
         facts = ComponentCostFacts(
@@ -1662,7 +1661,5 @@ class TestACostlessPartKeepsItsRow:
             size_unit=Units.ANY,
             lifetime_of_asset_class=ComponentType.BATTERY,
         )
-        raw = facts_to_json(facts)
-        assert facts_from_json(raw).lifetime_of_asset_class is ComponentType.BATTERY
-        raw.pop("lifetime_of_asset_class")
-        assert facts_from_json(raw).lifetime_of_asset_class is None
+        raw = InputCodecs.COST_FACTS.as_json(facts)
+        assert InputCodecs.COST_FACTS.from_json(raw).lifetime_of_asset_class is ComponentType.BATTERY

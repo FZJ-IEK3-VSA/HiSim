@@ -59,18 +59,18 @@ class FlatPlateCollectorCurve(Subcomponent):
         """Refuse non-finite or unphysical optical efficiency or heat-loss coefficients when built.
 
         Raises:
-            ValueError: If ``eta_0`` is not finite or not in ``(0, 1]``, if ``a_1_in_watt_per_m2_per_kelvin`` is not
+            ValueError: If ``eta_0`` is not in ``(0, 1]``, if ``a_1_in_watt_per_m2_per_kelvin`` is not
                 finite or not above 0, or if ``a_2_in_watt_per_m2_per_kelvin_squared`` is not finite or negative.
         """
-        if not math.isfinite(self.eta_0) or not 0.0 < self.eta_0 <= 1.0:
-            raise ValueError(f"FlatPlateCollectorCurve.eta_0 must be finite and in (0, 1], got {self.eta_0!r}.")
+        if not 0.0 < self.eta_0 <= 1.0:
+            raise ValueError(f"FlatPlateCollectorCurve.eta_0 must be above 0 and at most 1, got {self.eta_0!r}.")
         a_1 = self.a_1_in_watt_per_m2_per_kelvin
-        if not math.isfinite(a_1) or a_1 <= 0.0:
+        if not 0.0 < a_1 < math.inf:
             raise ValueError(
                 f"FlatPlateCollectorCurve.a_1_in_watt_per_m2_per_kelvin must be finite and above 0 W/(m2 K), got {a_1!r}."
             )
         a_2 = self.a_2_in_watt_per_m2_per_kelvin_squared
-        if not math.isfinite(a_2) or a_2 < 0.0:
+        if not 0.0 <= a_2 < math.inf:
             raise ValueError(
                 f"FlatPlateCollectorCurve.a_2_in_watt_per_m2_per_kelvin_squared must be finite and at least 0 W/(m2 K2), got {a_2!r}."
             )

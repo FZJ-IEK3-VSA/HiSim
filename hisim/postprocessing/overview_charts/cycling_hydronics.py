@@ -1,200 +1,403 @@
-"""Engineering Diagnostics overview chart: HP cycling, hydronics, and battery DOD (Chart 08).
+"""How the heat pump, the emitters and the battery are run (Chart 08).
 
-Renders up to three side-by-side diagnostic panels depending on present subsystems:
-- Panel A: Log-scale heat-pump SH and DHW continuous run-duration histogram.
-- Panel B: Hydronic emitter supply-vs-return scatter colored by mass flow with iso-dT lines.
-- Panel C: Monthly daily battery depth-of-discharge (SOC swing) violin distributions.
+Up to three panels stand side by side:
+
+- how long the heat pump's compressor runs from each start to its stop,
+- the temperatures of the water that enters and leaves the emitters,
+- by how much the battery's state of charge moves within a day, by month.
+
+A house without the component of a panel gets the chart without that panel, and the log says why.
 """
 
 from __future__ import annotations
 
-from typing import Final, List, Tuple
+from dataclasses import dataclass
+from typing import ClassVar, Dict, Final, List, Optional, Tuple, Union
 
 import numpy as np
-import pandas as pd
 from matplotlib.axes import Axes
+from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator, NullFormatter
 
+from hisim import log
+from hisim.contracts.compressor_running_time import CompressorRunningTime, HeatingRuns
+from hisim.postprocessing.energy_balance.statistics import LoopStatistics
+from hisim.postprocessing.overview_charts.columns import refuse_not_finite
 from hisim.postprocessing.overview_charts.common import (
-    MONTH_NAMES,
     OverviewChartContext,
     OverviewChartResult,
     create_figure,
+    find_columns,
+    first_series,
     get_battery_soc_in_percent,
     get_emitter_inlet_temp_in_celsius,
     get_emitter_mass_flow_in_kg_per_second,
     get_emitter_return_temp_in_celsius,
-    get_hp_series,
+    months_of_run,
     overview_style,
+    parse_column_name,
+    reshape_to_carpet,
     save_figure,
 )
 
 CHART_ID: Final[str] = "cycling_hydronics"
 CHART_STEM: Final[str] = "overview_08_cycling_hydronics_battery"
-_ACTIVE_KW_THRESHOLD: Final[float] = 0.05
 
 
-def _run_lengths_in_minutes(active_mask: np.ndarray, step_in_minutes: float) -> np.ndarray:
-    """Compute continuous active run durations in minutes from a boolean activity array."""
-    if active_mask.size == 0:
-        return np.array([], dtype=float)
-    binary = active_mask.astype(int)
-    padded = np.concatenate(([0], binary, [0]))
-    diffs = np.diff(padded)
-    starts = np.where(diffs == 1)[0]
-    ends = np.where(diffs == -1)[0]
-    return np.asarray((ends - starts) * step_in_minutes, dtype=float)
+@dataclass(frozen=True)
+class CompressorSteps:
+    """What a heat pump publishes about its compressor, step by step.
+
+    Attributes:
+        on_off_state: The operating mode, with the values :class:`CompressorRunningTime` names.
+        counter_on_off: The starts counted so far.
+        space_heating_ratio: The share of the step in which it heats or cools the rooms' circuit at full output, from 0 to 1.
+        heating_share: The share of the step in which the compressor heats, from 0 to 1.
+    """
+
+    on_off_state: np.ndarray
+    counter_on_off: np.ndarray
+    space_heating_ratio: np.ndarray
+    heating_share: np.ndarray
+
+    @staticmethod
+    def names_of_heat_pumps(context: OverviewChartContext) -> List[str]:
+        """Return the names of the heat pumps that publish their operating mode."""
+        return [parse_column_name(column).component_name for column in find_columns(context.results, field_names=("OnOffStateHeatpump",))]
+
+    @classmethod
+    def from_context(cls, context: OverviewChartContext, name: str) -> "CompressorSteps":
+        """Read the steps of one heat pump.
+
+        Args:
+            context: The results of the run.
+            name: The name of the heat pump.
+
+        Returns:
+            The steps.
+
+        Raises:
+            ValueError: If a value is not finite, or if the heat pump lacks an output that tells how long it runs.
+        """
+        outputs = ("OnOffStateHeatpump", "CounterOnOff", "ThermalOutputPowerSH", "ActualPartLoadRatioSh", "ThermalPowerAtMinimumLoadSpaceHeatingInWatt")
+        found = {field: first_series(context.results, field_names=(field,), component_names=(name,)) for field in outputs}
+        # A heat pump that heats no hot water does not publish this ratio.
+        hot_water_ratio = first_series(context.results, field_names=("ActualPartLoadRatioDhw",), component_names=(name,))
+        refuse_not_finite({**found, "ActualPartLoadRatioDhw": hot_water_ratio})
+        values = {field: series.to_numpy(dtype=float) for field, series in found.items() if series is not None}
+        missing = [field for field in outputs if field not in values]
+        if missing:
+            raise ValueError(f"The heat pump {name!r} publishes no {', '.join(missing)}.")
+        heating_share = CompressorRunningTime.share_of_each_step(
+            on_off_state=values["OnOffStateHeatpump"],
+            space_heating_thermal_power_in_watt=values["ThermalOutputPowerSH"],
+            space_heating_ratio=values["ActualPartLoadRatioSh"],
+            hot_water_ratio=None if hot_water_ratio is None else hot_water_ratio.to_numpy(dtype=float),
+            minimum_output_in_watt=values["ThermalPowerAtMinimumLoadSpaceHeatingInWatt"],
+        )
+        return cls(
+            on_off_state=values["OnOffStateHeatpump"],
+            counter_on_off=values["CounterOnOff"],
+            space_heating_ratio=values["ActualPartLoadRatioSh"],
+            heating_share=heating_share,
+        )
 
 
-def _infer_emitter_limit_in_celsius(t_sup: np.ndarray, context: OverviewChartContext) -> float:
-    """Infer emitter design supply ceiling in °C from metadata or operating quantile."""
-    meta_limit = context.metadata.get("design_supply_temp_in_celsius")
-    if isinstance(meta_limit, (int, float)) and meta_limit > 20.0:
-        return float(meta_limit)
-    p95 = float(np.nanpercentile(t_sup, 95.0)) if t_sup.size else 35.0
-    return 35.0 if p95 <= 46.0 else 55.0
+@dataclass(frozen=True)
+class CompressorPanel:
+    """How long the compressors of the heat pumps run from each start to the stop.
+
+    Attributes:
+        runs: The lengths of the runs of all heat pumps, at least one.
+    """
+
+    #: The marks of the time axis, in min. The axis always holds the mark at 30 min.
+    TICKS_IN_MINUTES: ClassVar[Dict[int, str]] = {1: "1 min", 5: "5 min", 30: "30 min", 120: "2 h", 480: "8 h", 1440: "1 d", 10080: "7 d", 43200: "30 d"}
+    NUMBER_OF_BARS: ClassVar[int] = 24
+
+    runs: HeatingRuns
+
+    @classmethod
+    def from_context(cls, context: OverviewChartContext) -> Tuple[Optional["CompressorPanel"], str]:
+        """Read the runs of every heat pump from its operating mode and its count of starts.
+
+        Args:
+            context: The results of the run.
+
+        Returns:
+            The panel and an empty text, or None and what the run has instead.
+
+        Raises:
+            ValueError: If a value is not finite, if a part-load ratio is not from 0 to 1, or if a heat pump lacks an
+                output that tells how long it runs.
+        """
+        heat_pumps = CompressorSteps.names_of_heat_pumps(context)
+        if not heat_pumps:
+            return None, "no heat pump that publishes its operating mode"
+        of_each = [cls.runs_of(context, name) for name in heat_pumps]
+        runs = HeatingRuns(
+            for_the_rooms_in_minutes=tuple(length for of_one in of_each for length in of_one.for_the_rooms_in_minutes),
+            for_hot_water_only_in_minutes=tuple(length for of_one in of_each for length in of_one.for_hot_water_only_in_minutes),
+        )
+        if not runs.for_the_rooms_in_minutes and not runs.for_hot_water_only_in_minutes:
+            return None, "a heat pump that never heats"
+        return cls(runs=runs), ""
+
+    @staticmethod
+    def runs_of(context: OverviewChartContext, name: str) -> HeatingRuns:
+        """Return the runs of one heat pump.
+
+        Args:
+            context: The results of the run.
+            name: The name of the heat pump.
+
+        Returns:
+            The lengths of its runs.
+
+        Raises:
+            ValueError: If a value is not finite, if a part-load ratio is not from 0 to 1, or if the heat pump lacks an
+                output that tells how long it runs.
+        """
+        steps = CompressorSteps.from_context(context, name)
+        return CompressorRunningTime.heating_runs(
+            on_off_state=steps.on_off_state,
+            counter_on_off=steps.counter_on_off,
+            running_minutes=steps.heating_share * context.timestep_in_seconds / 60.0,
+        )
+
+    @property
+    def title(self) -> str:
+        """Return the title of the panel."""
+        return "How long the heat pump runs"
+
+    def draw(self, ax: Axes) -> None:
+        """Draw how many runs have which length, on a logarithmic time axis."""
+        limit = HeatingRuns.SHORTEST_MEDIAN_RUN_IN_MINUTES
+        for_the_rooms, for_hot_water_only = self.runs.for_the_rooms_in_minutes, self.runs.for_hot_water_only_in_minutes
+        uses = ((for_the_rooms, "For the rooms", "#ef6c00"), (for_hot_water_only, "Only for the hot water", "#00897b"))
+        lengths_by_use, names, colors = zip(*(use for use in uses if use[0]), strict=True)
+        lengths = [limit, *for_the_rooms, *for_hot_water_only]
+        low, high = 0.8 * min(lengths), 1.25 * max(lengths)
+        ax.hist(
+            lengths_by_use,
+            bins=np.geomspace(low, high, self.NUMBER_OF_BARS + 1).tolist(),
+            stacked=True,
+            color=colors,
+            label=[f"{name} ({len(runs)}, median {np.median(runs):.0f} min)" for runs, name in zip(lengths_by_use, names, strict=True)],
+        )
+        if for_the_rooms:
+            ax.axvline(limit, color="#c62828", ls="--", lw=1.3, label=f"Shortest plausible median for the rooms, {limit:g} min (estimate)")
+        ax.set_xscale("log")
+        ticks = {minutes: label for minutes, label in self.TICKS_IN_MINUTES.items() if low <= minutes <= high}
+        ax.set_xticks(list(ticks), labels=list(ticks.values()))
+        ax.xaxis.set_minor_formatter(NullFormatter())
+        ax.set_xlim(low, high)
+        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.margins(y=0.25)
+        ax.set_xlabel("Time from a start to the next stop\n(at the beginning and end of the simulation the part within it)")
+        ax.set_ylabel("Number of runs")
+        ax.legend(loc="upper left", fontsize=8.0, framealpha=1.0)
+
+
+@dataclass(frozen=True)
+class EmitterPanel:
+    """The temperatures of the water that enters and leaves the emitters, in the steps in which water flows.
+
+    Attributes:
+        inlet_in_celsius: The water that enters the emitters, behind the mixing valve, by step.
+        return_in_celsius: The water that leaves them.
+        drawn_in_kg_per_second: The water drawn from the buffer or the generator, less than flows through the emitters
+            while the valve mixes.
+        design_supply_in_celsius: The design supply temperature of the emitters, or None if the run does not tell one.
+    """
+
+    #: The width and height of a cell of the picture. The steps in a cell are drawn together with the mean of their flow:
+    #: of the several hundred thousand points of a year of one-minute steps most would lie hidden under others.
+    CELL_IN_KELVIN: ClassVar[float] = 0.5
+    #: The temperature differences between inlet and return that are drawn as lines, in K.
+    SPREADS_IN_KELVIN: ClassVar[Tuple[int, ...]] = (0, 5, 10, 15, 20)
+
+    inlet_in_celsius: np.ndarray
+    return_in_celsius: np.ndarray
+    drawn_in_kg_per_second: np.ndarray
+    design_supply_in_celsius: Optional[float]
+
+    @classmethod
+    def from_context(cls, context: OverviewChartContext) -> Tuple[Optional["EmitterPanel"], str]:
+        """Read the temperatures of one heat distribution system.
+
+        Args:
+            context: The results of the run and the design supply temperature.
+
+        Returns:
+            The panel and an empty text, or None and what the run has instead.
+
+        Raises:
+            ValueError: If a value is not finite, or if the system publishes no return temperature in °C or no flow in kg/s.
+        """
+        inlet = get_emitter_inlet_temp_in_celsius(context.results)
+        if inlet is None:
+            return None, "no heat distribution system that publishes the temperature of its emitters"
+        name = parse_column_name(str(inlet.name)).component_name
+        water_return = get_emitter_return_temp_in_celsius(context.results, component_names=(name,))
+        drawn = get_emitter_mass_flow_in_kg_per_second(context.results, component_names=(name,))
+        if water_return is None or drawn is None:
+            raise ValueError(f"The heat distribution system {name!r} publishes no WaterTemperatureOutput in °C or no WaterMassFlowHDS in kg/s.")
+        refuse_not_finite({str(series.name): series for series in (inlet, water_return, drawn)})
+        flows = LoopStatistics.flowing_steps(drawn.to_numpy(dtype=float))
+        if not flows.any():
+            return None, "a heat distribution system in which water never flows"
+        panel = cls(
+            inlet_in_celsius=inlet.to_numpy(dtype=float)[flows],
+            return_in_celsius=water_return.to_numpy(dtype=float)[flows],
+            drawn_in_kg_per_second=drawn.to_numpy(dtype=float)[flows],
+            design_supply_in_celsius=context.metadata.get("design_supply_temp_in_celsius"),
+        )
+        return panel, ""
+
+    @property
+    def title(self) -> str:
+        """Return how much the water cools down, for example ``"Emitters: return 5.2 K cooler, mean of the steps with flow"``.
+
+        Every step with flow counts the same. The flow through the emitters is not published and the water drawn is less
+        than it, so there is no weight for the mean.
+        """
+        spread = float(np.mean(self.inlet_in_celsius - self.return_in_celsius))
+        return f"Emitters: return {abs(spread):.1f} K {'cooler' if spread >= 0.0 else 'warmer'}, mean of the steps with flow"
+
+    @classmethod
+    def cell_edges(cls, temps_in_celsius: np.ndarray) -> np.ndarray:
+        """Return the edges of the cells that hold all temperatures, for example 20.0, 20.5 and 21.0 for 20.1 and 20.5 °C."""
+        first, last = (int(np.floor(limit / cls.CELL_IN_KELVIN)) for limit in (temps_in_celsius.min(), temps_in_celsius.max()))
+        return np.arange(first, last + 2) * cls.CELL_IN_KELVIN
+
+    def mean_flow_by_cell(self, return_edges: np.ndarray, inlet_edges: np.ndarray) -> np.ndarray:
+        """Return the mean of the water drawn in the steps of each cell, in kg/s, with a row for each inlet cell; NaN for a cell without a step."""
+        edges = [inlet_edges, return_edges]
+        steps, _, _ = np.histogram2d(self.inlet_in_celsius, self.return_in_celsius, bins=edges)
+        flow, _, _ = np.histogram2d(self.inlet_in_celsius, self.return_in_celsius, bins=edges, weights=self.drawn_in_kg_per_second)
+        return np.asarray(np.divide(flow, steps, out=np.full_like(flow, np.nan), where=steps > 0.0))
+
+    def draw(self, ax: Axes) -> None:
+        """Draw which pairs of temperatures occur and, as their colour, how much water is drawn then."""
+        return_edges, inlet_edges = self.cell_edges(self.return_in_celsius), self.cell_edges(self.inlet_in_celsius)
+        cells = ax.pcolormesh(return_edges, inlet_edges, self.mean_flow_by_cell(return_edges, inlet_edges), cmap="viridis", vmin=0.0, rasterized=True)
+        ax.figure.colorbar(cells, ax=ax, pad=0.015).set_label("Water drawn from the buffer or generator, mean [kg/s]")
+        low, high = return_edges[0] - 1.0, return_edges[-1] + 1.0
+        shown = inlet_edges if self.design_supply_in_celsius is None else np.append(inlet_edges, self.design_supply_in_celsius)
+        bottom, top = shown.min() - 1.0, shown.max() + 1.0
+        for spread in self.SPREADS_IN_KELVIN:
+            end = min(high, top - spread)
+            if end > low and end + spread > bottom:
+                ax.plot([low, high], [low + spread, high + spread], color="#78909c", ls="-" if spread == 0 else ":", lw=1.1)
+                ax.annotate(f"{spread} K", (end, end + spread), xytext=(-4.0, -4.0), textcoords="offset points", ha="right", va="top", fontsize=8.0, color="#455a64")
+        if self.design_supply_in_celsius is not None:
+            ax.axhline(self.design_supply_in_celsius, color="#c62828", ls="--", lw=1.3, label=f"Design supply temperature, {self.design_supply_in_celsius:g} °C")
+            ax.legend(loc="lower right", fontsize=8.0)
+        ax.set_xlim(low, high)
+        ax.set_ylim(bottom, top)
+        ax.set_xlabel("Circuit return water (pipe mean) [°C]\n(lines: the same difference between emitter supply and circuit return)")
+        ax.set_ylabel("Water entering the emitters [°C]")
+
+
+@dataclass(frozen=True)
+class BatteryPanel:
+    """By how much the state of charge of the battery moves within a day.
+
+    Attributes:
+        swing_in_percent: The highest less the lowest state of charge of each day, in percent of the capacity. The battery
+            publishes its charge at the end of a step, so a day begins with the last value of the day before. The charge at
+            the beginning of the run is not published.
+        month_of_day: The number of the month each day is in, from 0 for the first month of the run.
+        month_names: The names of the months.
+    """
+
+    swing_in_percent: np.ndarray
+    month_of_day: np.ndarray
+    month_names: Tuple[str, ...]
+
+    @classmethod
+    def from_context(cls, context: OverviewChartContext) -> Tuple[Optional["BatteryPanel"], str]:
+        """Read the state of charge day by day.
+
+        Args:
+            context: The results of the run.
+
+        Returns:
+            The panel and an empty text, or None and what the run has instead.
+
+        Raises:
+            ValueError: If a value is not finite, or if the state of charge has a unit other than a share or percent.
+        """
+        soc = get_battery_soc_in_percent(context.results)
+        if soc is None:
+            return None, "no battery that publishes its state of charge"
+        refuse_not_finite({str(soc.name): soc})
+        by_day = reshape_to_carpet(soc, context.steps_per_day)
+        if by_day is None:
+            return None, "a battery, but not whole days that begin at midnight"
+        month_of_day, month_names = months_of_run(by_day.day_dates)
+        last_of_day_before = np.append(by_day.matrix[0, 0], by_day.matrix[-1, :-1])
+        swing_in_percent = np.ptp(np.vstack((last_of_day_before, by_day.matrix)), axis=0)
+        return cls(swing_in_percent=swing_in_percent, month_of_day=month_of_day, month_names=tuple(month_names)), ""
+
+    @property
+    def title(self) -> str:
+        """Return the mean of the days, for example ``"Battery: the charge moves by 63 % of the capacity a day on average"``."""
+        return f"Battery: the charge moves by {np.mean(self.swing_in_percent):.0f} % of the capacity a day on average"
+
+    def draw(self, ax: Axes) -> None:
+        """Draw how the days of each month are distributed."""
+        months = list(range(len(self.month_names)))
+        parts = ax.violinplot([self.swing_in_percent[self.month_of_day == month] for month in months], positions=months, showmedians=True, widths=0.8)
+        for body in parts["bodies"]:  # type: ignore[attr-defined]
+            body.set(facecolor="#43a047", alpha=0.6)
+        for name in ("cbars", "cmins", "cmaxes"):
+            parts[name].set(color="#43a047", lw=1.0)
+        parts["cmedians"].set(color="#1b5e20", lw=2.0, label="Median of the days")
+        ax.set_xticks(months, labels=self.month_names, rotation=45 if len(months) > 6 else 0)
+        ax.set_ylim(0.0, 105.0)
+        ax.set_ylabel("Highest less lowest state of charge of a day [%]")
+        ax.legend(loc="upper right", fontsize=8.0)
+
+
+Panel = Union[CompressorPanel, EmitterPanel, BatteryPanel]
+
+
+def draw_cycling_hydronics(panels: List[Panel]) -> Figure:
+    """Draw the panels beside each other.
+
+    Args:
+        panels: The panels, at least one.
+
+    Returns:
+        The figure.
+
+    Raises:
+        ValueError: If there is no panel.
+    """
+    fig = create_figure((0.6 + 6.4 * len(panels), 5.6))
+    for ax, panel in zip(fig.subplots(1, len(panels), squeeze=False)[0], panels, strict=True):
+        panel.draw(ax)
+        ax.set_title(panel.title)
+        ax.grid(True)
+        ax.set_axisbelow(True)
+    return fig
 
 
 def render_cycling_hydronics(context: OverviewChartContext) -> OverviewChartResult:
-    """Render HP cycling run lengths, hydronic iso-dT scatter, and battery DOD violins."""
-    df = context.results
-    step_in_minutes = context.timestep_in_seconds / 60.0
-    hp = get_hp_series(df)
-
-    sh_runs = np.array([], dtype=float)
-    dhw_runs = np.array([], dtype=float)
-    if hp is not None:
-        if hp.thermal_sh_in_kw is not None:
-            sh_runs = _run_lengths_in_minutes(hp.thermal_sh_in_kw.to_numpy(dtype=float) > _ACTIVE_KW_THRESHOLD, step_in_minutes)
-        if hp.thermal_dhw_in_kw is not None:
-            dhw_runs = _run_lengths_in_minutes(hp.thermal_dhw_in_kw.to_numpy(dtype=float) > _ACTIVE_KW_THRESHOLD, step_in_minutes)
-    has_cycling = sh_runs.size > 0 or dhw_runs.size > 0
-
-    t_sup_s = get_emitter_inlet_temp_in_celsius(df)
-    t_ret_s = get_emitter_return_temp_in_celsius(df)
-    mdot_s = get_emitter_mass_flow_in_kg_per_second(df)
-    has_hydronics = t_sup_s is not None and t_ret_s is not None
-    if has_hydronics and t_sup_s is not None and t_ret_s is not None:
-        t_sup_arr = t_sup_s.to_numpy(dtype=float)
-        t_ret_arr = t_ret_s.to_numpy(dtype=float)
-        if mdot_s is not None:
-            flow_mask = mdot_s.to_numpy(dtype=float) > 0.005
-        else:
-            flow_mask = (t_sup_arr - t_ret_arr) > 0.2
-        has_hydronics = bool(np.any(flow_mask))
-    else:
-        t_sup_arr = np.array([], dtype=float)
-        t_ret_arr = np.array([], dtype=float)
-        flow_mask = np.array([], dtype=bool)
-
-    soc_pct = get_battery_soc_in_percent(df)
-    has_battery = soc_pct is not None and isinstance(df.index, pd.DatetimeIndex) and context.number_of_days >= 2.0
-
-    panel_kinds: List[str] = []
-    if has_cycling:
-        panel_kinds.append("cycling")
-    if has_hydronics:
-        panel_kinds.append("hydronics")
-    if has_battery:
-        panel_kinds.append("battery")
-
-    if not panel_kinds:
-        return OverviewChartResult(
-            chart_id=CHART_ID,
-            stem=CHART_STEM,
-            skipped_reason="No HP cycling, hydronic supply/return, or battery SOC columns found.",
-        )
-
-    n_panels = len(panel_kinds)
-    letters = ("A", "B", "C")
+    """Write how the heat pump, the emitters and the battery are run, or say why the chart is left out."""
+    if len(context.results) == 0:
+        return OverviewChartResult(chart_id=CHART_ID, stem=CHART_STEM, skipped_reason="The results have no steps.")
+    found = [kind.from_context(context) for kind in (CompressorPanel, EmitterPanel, BatteryPanel)]
+    panels = [panel for panel, _ in found if panel is not None]
+    if not panels:
+        reason = f"The run has {', '.join(instead for _, instead in found)}."
+        return OverviewChartResult(chart_id=CHART_ID, stem=CHART_STEM, skipped_reason=reason)
+    for panel, instead in found:
+        if panel is None:
+            log.information(f"A panel of the overview chart '{CHART_ID}' is left out: the run has {instead}.")
     with overview_style():
-        fig = create_figure((max(6.2, 5.4 * n_panels), 5.6), constrained_layout=True)
-        axes_raw = fig.subplots(1, n_panels)
-        axes_list: List[Axes] = [axes_raw] if n_panels == 1 else list(axes_raw)
-        fig.suptitle(
-            "Engineering Diagnostics — HP Cycling Durations, Hydronic Iso-ΔT Map & Battery Daily DOD",
-            fontsize=12.5,
-            fontweight="bold",
-        )
-
-        for idx, (kind, ax) in enumerate(zip(panel_kinds, axes_list, strict=False)):
-            letter = letters[idx]
-            if kind == "cycling":
-                all_runs = np.concatenate([sh_runs, dhw_runs])
-                bin_lo = max(1.0, min(12.0, float(np.min(all_runs)) * 0.8))
-                bin_hi = max(1500.0, float(np.max(all_runs)) * 1.15)
-                bins = [float(v) for v in np.logspace(np.log10(bin_lo), np.log10(bin_hi), 22)]
-                if sh_runs.size > 0:
-                    ax.hist(sh_runs, bins=bins, alpha=0.72, color="#ef6c00", label=f"SH runs (n={sh_runs.size}, med={np.median(sh_runs):.0f} min)")
-                if dhw_runs.size > 0:
-                    ax.hist(dhw_runs, bins=bins, alpha=0.75, color="#00897b", label=f"DHW runs (n={dhw_runs.size}, med={np.median(dhw_runs):.0f} min)")
-                ax.axvline(30.0, color="#c62828", ls="--", lw=1.1, label="30 min short-cycle threshold")
-                ax.set_xscale("log")
-                tick_vals = [v for v in (5, 15, 30, 60, 120, 360, 1440) if bin_lo * 0.8 <= v <= bin_hi * 1.2]
-                tick_labs = [f"{v}m" if v < 60 else f"{v // 60}h" for v in tick_vals]
-                ax.set_xticks(tick_vals)
-                ax.set_xticklabels(tick_labs)
-                ax.set_xlabel("Continuous Run Duration (log scale)")
-                ax.set_ylabel("Number of Cycles")
-                ax.set_title(f"{letter}. HP Run-Length Distribution (Cycling Health)")
-                ax.grid(True, which="both", alpha=0.4)
-                ax.legend(fontsize=7.8)
-
-            elif kind == "hydronics":
-                ret_active = t_ret_arr[flow_mask]
-                sup_active = t_sup_arr[flow_mask]
-                if mdot_s is not None:
-                    mdot_active = mdot_s.to_numpy(dtype=float)[flow_mask]
-                    sc = ax.scatter(ret_active, sup_active, c=mdot_active, cmap="viridis", s=5, alpha=0.45, rasterized=True)
-                    cb = fig.colorbar(sc, ax=ax, pad=0.015)
-                    cb.set_label("Mass Flow [kg/s]")
-                else:
-                    ax.scatter(ret_active, sup_active, color="#1976d2", s=5, alpha=0.45, rasterized=True)
-
-                x_lo = min(17.0, float(np.nanmin(ret_active)) - 1.5)
-                x_hi = max(36.0, float(np.nanmax(ret_active)) + 1.5)
-                x_line = np.linspace(x_lo, x_hi, 100)
-                for dt_k, ls, col in ((0, "-", "#9e9e9e"), (7, "--", "#2e7d32"), (15, ":", "#ef6c00"), (20, ":", "#c62828")):
-                    ax.plot(x_line, x_line + dt_k, ls=ls, color=col, lw=1.1, label=f"ΔT = {dt_k} K" if dt_k else "ΔT = 0")
-                limit_c = _infer_emitter_limit_in_celsius(sup_active, context)
-                ax.axhline(limit_c, color="#c62828", ls="-.", lw=1.3, label=f"{limit_c:.0f} °C design ceiling")
-                ax.set_xlim(x_lo, x_hi)
-                ax.set_ylim(min(20.0, float(np.nanmin(sup_active)) - 1.5), max(limit_c + 8.0, float(np.nanmax(sup_active)) + 2.0))
-                ax.set_xlabel("Emitter Return Temperature [°C]")
-                ax.set_ylabel("Emitter Inlet Temperature [°C]")
-                ax.set_title(f"{letter}. Hydronic Supply vs Return (Iso-ΔT Map)")
-                ax.grid(True)
-                ax.legend(loc="lower right", fontsize=7.5, ncol=2, framealpha=0.92)
-
-            elif kind == "battery" and soc_pct is not None:
-                daily_dod = soc_pct.resample("D").max() - soc_pct.resample("D").min()
-                present_months = sorted({int(m) for m in daily_dod.index.month.unique()})
-                violin_data: List[np.ndarray] = []
-                violin_pos: List[int] = []
-                flat_points: List[Tuple[int, float]] = []
-                for pos, month_num in enumerate(present_months, start=1):
-                    vals = daily_dod[daily_dod.index.month == month_num].dropna().to_numpy(dtype=float)
-                    if vals.size >= 2 and float(np.std(vals)) > 1e-6:
-                        violin_data.append(vals)
-                        violin_pos.append(pos)
-                    elif vals.size >= 1:
-                        flat_points.append((pos, float(np.median(vals))))
-                if violin_data:
-                    parts = ax.violinplot(violin_data, positions=violin_pos, showmedians=True, widths=0.75)
-                    for body in parts["bodies"]:  # type: ignore[attr-defined]
-                        body.set_facecolor("#43a047")
-                        body.set_alpha(0.6)
-                    parts["cmedians"].set_color("#1b5e20")
-                if flat_points:
-                    ax.scatter([p for p, _ in flat_points], [v for _, v in flat_points], color="#1b5e20", s=35, zorder=4)
-                ax.axhline(80.0, color="#78909c", ls="--", lw=1.0, label="Healthy 80% full-cycle swing")
-                ax.set_xticks(list(range(1, len(present_months) + 1)))
-                ax.set_xticklabels([MONTH_NAMES[m - 1] for m in present_months], fontsize=8.0, rotation=45)
-                ax.set_ylim(0.0, 105.0)
-                ax.set_ylabel("Daily Battery SOC Swing (DOD) [%]")
-                ax.set_title(f"{letter}. Daily Battery Utilization by Month (Mean DOD {float(daily_dod.mean()):.1f}%)")
-                ax.grid(True, axis="y")
-                ax.legend(fontsize=8.0, loc="upper right")
-
+        fig = draw_cycling_hydronics(panels)
         paths = save_figure(fig, context.output_dir, CHART_STEM, formats=context.formats, dpi=context.dpi)
-
     return OverviewChartResult(chart_id=CHART_ID, stem=CHART_STEM, paths=paths)

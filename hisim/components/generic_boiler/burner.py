@@ -1,9 +1,10 @@
 """Burner modulation, combustion efficiency curve, firing value object, and minimum burner times."""
 
+import dataclasses
 import math
 from dataclasses import dataclass
 from enum import Enum, unique
-from typing import ClassVar, List, NamedTuple, Optional
+from typing import ClassVar, Dict, List, NamedTuple, Optional, Tuple
 
 from hisim import hydronics, loadtypes as lt
 from hisim.physics_constants import PhysicsConfig
@@ -102,7 +103,7 @@ class EfficiencyTestPoints:
     follows_size_law: bool = False
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class CombustionEfficiencyCurve(Subcomponent):
     """A boiler's combustion efficiency over its load and its return temperature, on one calorific basis.
 
@@ -137,6 +138,10 @@ class CombustionEfficiencyCurve(Subcomponent):
     SEASONAL_WEIGHT_OF_PART_LOAD: ClassVar[float] = 0.85
     #: The weight of the full-load point in the same sum, dimensionless.
     SEASONAL_WEIGHT_OF_FULL_LOAD: ClassVar[float] = 0.15
+    #: The highest efficiency a curve may reach on any calorific basis, dimensionless. A boiler gives at most the
+    #: fuel's GCV as heat, so on the NCV its efficiency ends at the fuel's GCV over its NCV; hydrogen has the largest
+    #: of HiSim's fuels, 1.182.
+    HIGHEST_POSSIBLE_EFFICIENCY: ClassVar[float] = 1.2
 
     #: ``eta_100``: the efficiency at full load and the full-load test return, dimensionless.
     efficiency_at_full_load: float
@@ -147,19 +152,29 @@ class CombustionEfficiencyCurve(Subcomponent):
     condensing_gain_per_kelvin: float = 0.0
 
     def __post_init__(self) -> None:
-        """Refuse non-finite or non-positive efficiencies or a negative condensing gain when the curve is built."""
-        if not math.isfinite(self.efficiency_at_full_load) or self.efficiency_at_full_load <= 0.0:
+        """Refuse a curve that gives an impossible efficiency anywhere, or a negative condensing gain.
+
+        Two plausible test points are not enough: with 0.9 at full load, 0.4 at 30 % load and a gain of 0.05 per K the
+        curve gives -1.1 at 30 % load on a 60 °C return. So the efficiency is checked at every corner of the curve
+        (:meth:`corner_efficiencies`), between which it is linear.
+
+        Raises:
+            ValueError: If the condensing gain is negative or not finite, or if the curve's efficiency anywhere is not
+                above 0 and at most :attr:`HIGHEST_POSSIBLE_EFFICIENCY`; so also if a test point is not finite.
+        """
+        if not 0.0 <= self.condensing_gain_per_kelvin < math.inf:
             raise ValueError(
-                f"CombustionEfficiencyCurve.efficiency_at_full_load must be finite and above 0, got {self.efficiency_at_full_load!r}."
+                f"CombustionEfficiencyCurve.condensing_gain_per_kelvin must be finite and at least 0 per K, "
+                f"got {self.condensing_gain_per_kelvin!r}."
             )
-        if not math.isfinite(self.efficiency_at_part_load) or self.efficiency_at_part_load <= 0.0:
-            raise ValueError(
-                f"CombustionEfficiencyCurve.efficiency_at_part_load must be finite and above 0, got {self.efficiency_at_part_load!r}."
-            )
-        if not math.isfinite(self.condensing_gain_per_kelvin) or self.condensing_gain_per_kelvin < 0.0:
-            raise ValueError(
-                f"CombustionEfficiencyCurve.condensing_gain_per_kelvin must be finite and at least 0 per K, got {self.condensing_gain_per_kelvin!r}."
-            )
+        for (load_ratio, return_in_celsius), efficiency in self.corner_efficiencies().items():
+            if not 0.0 < efficiency <= self.HIGHEST_POSSIBLE_EFFICIENCY:
+                raise ValueError(
+                    f"CombustionEfficiencyCurve must stay above 0 and at most {self.HIGHEST_POSSIBLE_EFFICIENCY}, but "
+                    f"its efficiency is {efficiency!r} at a load ratio of {load_ratio} on a {return_in_celsius} °C "
+                    f"return, with {self.efficiency_at_full_load!r} at full load, {self.efficiency_at_part_load!r} at "
+                    f"30 % load and a condensing gain of {self.condensing_gain_per_kelvin!r} per K."
+                )
 
     def efficiency_at(self, *, load_ratio: float, return_temperature_in_celsius: float) -> float:
         """Return the combustion efficiency at a load ratio and a return temperature, dimensionless.
@@ -206,43 +221,43 @@ class CombustionEfficiencyCurve(Subcomponent):
             + self.SEASONAL_WEIGHT_OF_FULL_LOAD * self.efficiency_at_full_load
         )
 
-    def highest_efficiency(self) -> float:
-        """Return the highest efficiency anywhere on the curve, dimensionless.
+    def corner_efficiencies(self) -> Dict[Tuple[float, float], float]:
+        """Return the efficiency at each corner of the curve: full or 30 % load, on a 30 °C or a 60 °C return.
 
-        The curve is linear in both limited arguments, so its highest value lies on a corner of the domain: full or
-        30 % load, at the 30 °C or the 60 °C return.
+        The curve is linear in both limited arguments, so its lowest and its highest efficiency each lie on a corner.
 
         Returns:
-            The highest efficiency.
+            The efficiency, dimensionless, by load ratio, dimensionless, and return temperature, in °C.
         """
-        part_load_ratio = self.PART_LOAD_TEST_RATIO
-        corners = [
-            (load_ratio, return_in_celsius)
-            for load_ratio in (part_load_ratio, 1.0)
+        return {
+            (load_ratio, return_in_celsius): self.efficiency_at(
+                load_ratio=load_ratio, return_temperature_in_celsius=return_in_celsius
+            )
+            for load_ratio in (self.PART_LOAD_TEST_RATIO, 1.0)
             for return_in_celsius in (
                 self.RETURN_TEMPERATURE_AT_PART_LOAD_TEST_IN_CELSIUS,
                 self.RETURN_TEMPERATURE_AT_FULL_LOAD_TEST_IN_CELSIUS,
             )
-        ]
-        return max(
-            self.efficiency_at(load_ratio=load_ratio, return_temperature_in_celsius=return_in_celsius)
-            for load_ratio, return_in_celsius in corners
-        )
+        }
+
+    def highest_efficiency(self) -> float:
+        """Return the highest efficiency anywhere on the curve, dimensionless (:meth:`corner_efficiencies`)."""
+        return max(self.corner_efficiencies().values())
 
     def scaled(self, *, factor: float) -> "CombustionEfficiencyCurve":
         """Return the curve multiplied by a factor everywhere: both test points and the condensing gain.
 
         Args:
-            factor: The dimensionless factor, above 0.
+            factor: The dimensionless factor, finite and above 0.
 
         Returns:
             The scaled curve, whose efficiency at every load and return is ``factor`` times this one's.
 
         Raises:
-            ValueError: If ``factor`` is not above 0.
+            ValueError: If ``factor`` is not finite or not above 0, or if the scaled curve gives an impossible efficiency.
         """
-        if factor <= 0.0:
-            raise ValueError(f"CombustionEfficiencyCurve.scaled factor must be above 0, got {factor!r}.")
+        if not 0.0 < factor < math.inf:
+            raise ValueError(f"CombustionEfficiencyCurve.scaled needs a finite factor above 0, got {factor!r}.")
         return CombustionEfficiencyCurve(
             efficiency_at_full_load=self.efficiency_at_full_load * factor,
             efficiency_at_part_load=self.efficiency_at_part_load * factor,
@@ -250,7 +265,7 @@ class CombustionEfficiencyCurve(Subcomponent):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BurnerModulation(Subcomponent):
     """A boiler burner's power band and its combustion efficiency across it, on the basis its fuel is reported on.
 
@@ -269,19 +284,18 @@ class BurnerModulation(Subcomponent):
     efficiency_curve: CombustionEfficiencyCurve
 
     def __post_init__(self) -> None:
-        """Refuse invalid power bounds when the burner is built."""
-        if not math.isfinite(self.minimal_power_in_watt) or self.minimal_power_in_watt < 0.0:
+        """Refuse a power band that is not ``0 <= minimal <= maximal`` with a finite maximal power above 0.
+
+        Raises:
+            ValueError: If the maximal power is not finite or not above 0 W
+                (:meth:`BoilerEfficiencySources.require_finite_positive_power`), or if the minimal power is not a
+                number from 0 W to the maximal power.
+        """
+        BoilerEfficiencySources.require_finite_positive_power(self.maximal_power_in_watt)
+        if not 0.0 <= self.minimal_power_in_watt <= self.maximal_power_in_watt:
             raise ValueError(
-                f"BurnerModulation.minimal_power_in_watt must be finite and at least 0 W, got {self.minimal_power_in_watt!r}."
-            )
-        if not math.isfinite(self.maximal_power_in_watt) or self.maximal_power_in_watt <= 0.0:
-            raise ValueError(
-                f"BurnerModulation.maximal_power_in_watt must be finite and above 0 W, got {self.maximal_power_in_watt!r}."
-            )
-        if self.minimal_power_in_watt > self.maximal_power_in_watt:
-            raise ValueError(
-                f"BurnerModulation.minimal_power_in_watt ({self.minimal_power_in_watt!r} W) exceeds "
-                f"maximal_power_in_watt ({self.maximal_power_in_watt!r} W)."
+                f"BurnerModulation.minimal_power_in_watt must lie from 0 W to the maximal power of "
+                f"{self.maximal_power_in_watt!r} W, got {self.minimal_power_in_watt!r}."
             )
 
     @classmethod
@@ -308,17 +322,19 @@ class BurnerModulation(Subcomponent):
             minimal_power_in_watt: The configured minimal burner power, in W, on the curve basis.
             maximal_power_in_watt: The configured maximal burner power, in W, on the curve basis.
             curve_on_curve_basis: The boiler's curve on its curve basis (:meth:`BoilerEfficiencySources.curve`).
-            reported_over_curve_basis: ``k``, dimensionless, above 0.
+            reported_over_curve_basis: ``k``, dimensionless, finite and above 0.
 
         Returns:
             The burner whose powers and fuel are on the reported basis.
 
         Raises:
-            ValueError: If ``reported_over_curve_basis`` is not above 0.
+            ValueError: If ``reported_over_curve_basis`` is not finite or not above 0, if the power band is not valid
+                (:class:`BurnerModulation`), or if the scaled curve gives an impossible efficiency.
         """
-        if reported_over_curve_basis <= 0.0:
+        if not 0.0 < reported_over_curve_basis < math.inf:
             raise ValueError(
-                f"BurnerModulation.on_reported_basis reported_over_curve_basis must be above 0, got {reported_over_curve_basis!r}."
+                f"BurnerModulation.on_reported_basis needs a finite reported_over_curve_basis above 0, "
+                f"got {reported_over_curve_basis!r}."
             )
         return cls(
             minimal_power_in_watt=minimal_power_in_watt * reported_over_curve_basis,
@@ -565,6 +581,22 @@ class BoilerFiring(NamedTuple):
     stream: hydronics.FluidStream
 
 
+class CommandedFiring(NamedTuple):
+    """The firing of the circuit a controller commands, and the shares of the step it was asked for and takes.
+
+    For example, a 2-20 kW modulating burner commanded 20 kW at a ratio of 0.05 burns at its 2 kW minimum, so its
+    requested ratio is 0.05 and its run-time fraction 0.5. A ``NamedTuple``, not a dataclass, because the boiler
+    returns one in every pass of every step (``coding_style.md``, §2 rule 12).
+    """
+
+    #: The circuit's fuel, flow, supply and heat, averaged over the step.
+    firing: BoilerFiring
+    #: The part-load ratio the circuit fired at, from 0 to 1.
+    requested_ratio: float
+    #: The share of the step the burner burns for the circuit, from 0 to 1; 0 for a firing without fuel.
+    run_time_fraction: float
+
+
 class BurnerState(NamedTuple):
     """Whether a boiler's burner is lit, and for how long it has been lit or out, at the end of a step.
 
@@ -597,87 +629,89 @@ class BurnerState(NamedTuple):
         return BurnerState(is_lit=is_lit, seconds_in_state=seconds_per_timestep)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BurnerTimes(Subcomponent):
     """A burner's minimum firing time and minimum pause: the device's protection against short cycling.
 
     Lit, a burner keeps burning for at least its minimum firing time even when its controller asks it to stop; out, it
     does not light again before its minimum pause has passed. Every start costs fuel, emissions and wear, so boilers
-    of every fuel ship with such times. Both are counted in whole timesteps, rounded down: 1800 s are 2 steps of 900 s
-    and 30 steps of 60 s, and 600 s at 900 s per step are 0 steps, no minimum. The times of gas, oil and hydrogen
-    therefore act at steps up to their length (at 60 s in full); at 900 s they hold nothing and only set how many
-    starts a part-loaded step is counted with (:class:`hisim.part_load.PartLoadRunTimeEstimator`).
+    of every fuel ship with such times. The pause of a gas, oil or hydrogen burner holds back a start for space heating
+    only: a hot-water charge lights it at once, as the makers' manuals say. A pellet or wood-chip burner pauses whatever
+    it is asked for, since its new ignition takes its time either way.
 
-    The times per fuel are class constants, with their sources.
+    The burner keeps both times in whole timesteps, rounded down (:meth:`whole_steps`): 1800 s are 2 steps of 900 s and
+    30 steps of 60 s. A time shorter than one step does not hold the burner from step to step; above the part-load
+    threshold it still sets the estimated number of starts of a step (:class:`hisim.part_load.PartLoadRunTimeEstimator`).
+    So the gas, oil and hydrogen times hold in full at 60 s and not at 900 s.
 
-    Gas and oil, minimum firing time: 2 minutes. The manuals of small condensing boilers read for this (Vaillant,
-    Weishaupt, Broetje) name a pause, but no time the burner is certain to burn: Broetje's "Brennerlaufzeit Minimum"
-    (1 minute, gas and oil) only raises the switch-off point meanwhile and does not guarantee the burn. A real minimum
-    is in the Buderus boiler control unit Logamatic 4211 (2003), for single-stage, two-stage and modulating burners:
-    its "Mindestbrennerlaufzeit", factory setting 120 s, is how long the burner runs at least, whatever the set point.
+    The times per fuel are class constants. Each states its source beside it, or that it is an estimate without one.
 
-    Gas, minimum pause: 10 minutes, the factory setting of a Weishaupt condensing boiler. Vaillant shortens the pause
-    with the supply temperature: its factory setting of 20 minutes gives 16.5 minutes at a set point of 30 °C, 9.5 at
-    50 °C and 1 at 75 °C. Oil: 5 minutes, the factory setting of Weishaupt's and Broetje's condensing oil boilers.
-    Three simplifications: the pause here is one value at every supply temperature; it also delays a hot-water charge,
-    while Weishaupt and Vaillant apply it to space heating only; and it acts beside a buffer too, for which Weishaupt
-    sets 0 minutes.
+    Two simplifications of the gas, oil and hydrogen pause (the boiler logs them, :meth:`limits_at_step_length`):
 
-    Hydrogen: no manual with either time was found, so its burner is taken like the gas burner.
+    * It is one value at every supply temperature. Vaillant's pause gets shorter as the supply temperature rises: its
+      factory setting of 20 minutes gives 16.5 minutes at a set point of 30 °C, 9.5 at 50 °C and 1 at 75 °C.
+    * It acts beside a space-heating buffer too, where Weishaupt sets 0 minutes.
 
-    Pellets and wood chips: once lit the burner runs through ignition, a stabilisation of the fire and, when it stops,
-    a burn-out of the fuel left on the grate, each lasting minutes. A measured pellet boiler cycle has about 10.5
-    minutes of start-up (purge, fuel fill, ignition, stabilisation) and 10 minutes of burn-out plus 3 minutes of
-    post-combustion ventilation (McDowell, Yousef, Siegenthaler and Butcher, "A new detailed model of wood pellet
-    boilers", SimBuild 2020, Table 1), so a start that is stopped at once still occupies the burner for about 24
-    minutes; the minimum firing time is 30 minutes and the minimum pause 15 minutes. Wood chips burn on a larger fuel
-    bed that ignites and burns out more slowly: 60 and 30 minutes, without a measurement behind them.
+    A house without a buffer gets no heat during the pause: for up to 10 minutes the pump circulates water that nobody
+    heats, as with the real boiler, and the rooms cool a little.
     """
 
     #: A gas or oil burner's minimum firing time, in s: "Mindestbrennerlaufzeit", factory setting 120 s, range 0 to
-    #: 300 s (Buderus, Serviceanleitung Logamatic 4211, 6301 9671, 04/2003, pages 43 and 45).
+    #: 300 s, for single-stage, two-stage and modulating burners (Buderus, Serviceanleitung of the boiler control unit
+    #: Logamatic 4211, 6301 9671, 04/2003, pages 43 and 45). The manuals named below for the pauses state no time a
+    #: burner is certain to burn: Broetje's "Brennerlaufzeit Minimum" (1 minute) only raises the switch-off point.
+    #: Hydrogen: no source found; an estimate, taken like gas.
     GAS_AND_OIL_MINIMUM_FIRING_TIME_IN_SECONDS: ClassVar[float] = 120.0
     #: A gas burner's minimum pause, in s: "Brennertaktsperre Heizbetrieb", factory setting 10 min, range 0 to 30 min
-    #: (Weishaupt, Montage- und Betriebsanleitung WTC-GW 15 ... 32-B, 83307201, 1/2025-01, pages 72 and 178). Compare
-    #: Vaillant's table of "Brennersperrzeit" (Installations- und Wartungsanleitung ecoTEC plus VC DE .../5-5,
-    #: 0020107252_14, page 24), and 3 min in Broetje's EcoTherm Plus WGB 15-38 E (Installationshandbuch 396 284, 06.10,
-    #: page 66).
+    #: (Weishaupt, Montage- und Betriebsanleitung WTC-GW 15 ... 32-B, 83307201, 1/2025-01, pages 72 and 178). It lies
+    #: between two other makers' settings: 3 min in Broetje's EcoTherm Plus WGB 15-38 E (Installationshandbuch 396 284,
+    #: 06.10, page 66) and Vaillant's "Brennersperrzeit" of 20 min, shortened with the supply temperature (Installations-
+    #: und Wartungsanleitung ecoTEC plus VC DE .../5-5, 0020107252_14, page 24).
+    #: Hydrogen: no source found; an estimate, taken like gas.
     GAS_MINIMUM_PAUSE_IN_SECONDS: ClassVar[float] = 10 * 60.0
     #: An oil burner's minimum pause, in s: "Brennertaktsperre", factory setting 5 min, range 1 to 15 min (Weishaupt,
     #: Montage- und Betriebsanleitung WTC-OB 18-B, 83311001, 1/2019-03, pages 43 and 49), and "Brennerpausenzeit
     #: Minimum", 5 min (Broetje, Installationshandbuch NovoCondens WOB 20 V1.2, 7304882-01, 09.11, pages 50 and 82).
     OIL_MINIMUM_PAUSE_IN_SECONDS: ClassVar[float] = 5 * 60.0
-    #: A pellet burner's minimum firing time, in s.
+    #: A pellet burner's minimum firing time, in s. A start that is stopped at once occupies the burner for about 24
+    #: minutes: 10.5 minutes of start-up (purge, fuel fill, ignition, stabilisation), 10 minutes of burn-out and 3
+    #: minutes of post-combustion ventilation (McDowell, Yousef, Siegenthaler and Butcher, "A new detailed model of
+    #: wood pellet boilers", SimBuild 2020, Table 1); rounded up to 30 minutes.
     PELLET_MINIMUM_FIRING_TIME_IN_SECONDS: ClassVar[float] = 30 * 60.0
-    #: A pellet burner's minimum pause, in s.
+    #: A pellet burner's minimum pause, in s: an estimate, rounded up from the burn-out and the ventilation above.
     PELLET_MINIMUM_PAUSE_IN_SECONDS: ClassVar[float] = 15 * 60.0
-    #: A wood chip burner's minimum firing time, in s.
+    #: A wood chip burner's minimum firing time, in s: an estimate without a source, twice a pellet burner's, since a
+    #: larger fuel bed ignites and burns out more slowly.
     WOOD_CHIP_MINIMUM_FIRING_TIME_IN_SECONDS: ClassVar[float] = 60 * 60.0
-    #: A wood chip burner's minimum pause, in s.
+    #: A wood chip burner's minimum pause, in s: an estimate without a source, twice a pellet burner's, as above.
     WOOD_CHIP_MINIMUM_PAUSE_IN_SECONDS: ClassVar[float] = 30 * 60.0
 
     #: The shortest time the burner burns once lit, in s, at least 0.
     minimum_firing_time_in_seconds: float
     #: The shortest time the burner stays out once it went out, in s, at least 0.
     minimum_pause_in_seconds: float
+    #: Whether the pause also holds back a start for hot water; otherwise it holds back a start for space heating only.
+    pause_holds_back_hot_water: bool
 
     def __post_init__(self) -> None:
-        """Refuse negative or non-finite minimum firing or pause times when the subcomponent is built."""
-        if not math.isfinite(self.minimum_firing_time_in_seconds) or self.minimum_firing_time_in_seconds < 0.0:
-            raise ValueError(
-                f"BurnerTimes.minimum_firing_time_in_seconds must be finite and at least 0 s, got {self.minimum_firing_time_in_seconds!r}."
-            )
-        if not math.isfinite(self.minimum_pause_in_seconds) or self.minimum_pause_in_seconds < 0.0:
-            raise ValueError(
-                f"BurnerTimes.minimum_pause_in_seconds must be finite and at least 0 s, got {self.minimum_pause_in_seconds!r}."
-            )
+        """Refuse a minimum time that is negative, not finite or a truth value.
+
+        Raises:
+            ValueError: If the minimum firing time or the minimum pause is no finite number of at least 0 s.
+        """
+        for name, time_in_seconds in (
+            ("minimum_firing_time_in_seconds", self.minimum_firing_time_in_seconds),
+            ("minimum_pause_in_seconds", self.minimum_pause_in_seconds),
+        ):
+            if isinstance(time_in_seconds, bool) or not 0.0 <= time_in_seconds < math.inf:
+                raise ValueError(f"BurnerTimes.{name} must be finite and at least 0 s, got {time_in_seconds!r}.")
 
     @classmethod
-    def of_fuel(cls, energy_carrier: lt.LoadTypes) -> "BurnerTimes":
+    def of_fuel(cls, *, energy_carrier: lt.LoadTypes) -> "BurnerTimes":
         """Return the minimum times of a burner of this fuel.
 
-        For example, ``BurnerTimes.of_fuel(lt.LoadTypes.PELLETS)`` gives 1800 s and 900 s, ``lt.LoadTypes.GAS``
-        and ``lt.LoadTypes.GREEN_HYDROGEN`` 120 s and 600 s.
+        For example, ``BurnerTimes.of_fuel(energy_carrier=lt.LoadTypes.PELLETS)`` gives 1800 s and 900 s with a pause
+        for hot water too, ``lt.LoadTypes.GAS`` 120 s and 600 s with a pause for space heating only.
 
         Args:
             energy_carrier: The fuel the boiler burns.
@@ -686,56 +720,66 @@ class BurnerTimes(Subcomponent):
             The burner's minimum firing time and minimum pause.
 
         Raises:
-            ValueError: If no burner of this carrier has minimum times here.
+            ValueError: If the carrier has no minimum times here, so that a new fuel does not get none unnoticed.
         """
-        if energy_carrier == lt.LoadTypes.PELLETS:
-            return cls(
-                minimum_firing_time_in_seconds=cls.PELLET_MINIMUM_FIRING_TIME_IN_SECONDS,
-                minimum_pause_in_seconds=cls.PELLET_MINIMUM_PAUSE_IN_SECONDS,
+        gas = (cls.GAS_AND_OIL_MINIMUM_FIRING_TIME_IN_SECONDS, cls.GAS_MINIMUM_PAUSE_IN_SECONDS, False)
+        times_by_carrier = {
+            lt.LoadTypes.GAS: gas,
+            lt.LoadTypes.GREEN_HYDROGEN: gas,  # an estimate: no source states a hydrogen burner's times
+            lt.LoadTypes.OIL: (cls.GAS_AND_OIL_MINIMUM_FIRING_TIME_IN_SECONDS, cls.OIL_MINIMUM_PAUSE_IN_SECONDS, False),
+            lt.LoadTypes.PELLETS: (cls.PELLET_MINIMUM_FIRING_TIME_IN_SECONDS, cls.PELLET_MINIMUM_PAUSE_IN_SECONDS, True),
+            lt.LoadTypes.WOOD_CHIPS: (cls.WOOD_CHIP_MINIMUM_FIRING_TIME_IN_SECONDS, cls.WOOD_CHIP_MINIMUM_PAUSE_IN_SECONDS, True),
+        }
+        if energy_carrier not in times_by_carrier:
+            raise ValueError(
+                f"No burner minimum times for the carrier {energy_carrier.value}, only for "
+                f"{', '.join(carrier.value for carrier in times_by_carrier)}."
             )
-        if energy_carrier == lt.LoadTypes.WOOD_CHIPS:
-            return cls(
-                minimum_firing_time_in_seconds=cls.WOOD_CHIP_MINIMUM_FIRING_TIME_IN_SECONDS,
-                minimum_pause_in_seconds=cls.WOOD_CHIP_MINIMUM_PAUSE_IN_SECONDS,
-            )
-        if energy_carrier == lt.LoadTypes.OIL:
-            return cls(
-                minimum_firing_time_in_seconds=cls.GAS_AND_OIL_MINIMUM_FIRING_TIME_IN_SECONDS,
-                minimum_pause_in_seconds=cls.OIL_MINIMUM_PAUSE_IN_SECONDS,
-            )
-        if energy_carrier in (lt.LoadTypes.GAS, lt.LoadTypes.GREEN_HYDROGEN):
-            return cls(
-                minimum_firing_time_in_seconds=cls.GAS_AND_OIL_MINIMUM_FIRING_TIME_IN_SECONDS,
-                minimum_pause_in_seconds=cls.GAS_MINIMUM_PAUSE_IN_SECONDS,
-            )
-        raise ValueError(f"No burner minimum times for the carrier {energy_carrier.value}: a boiler burns gas, hydrogen, oil, pellets or wood chips.")
+        firing_time_in_seconds, pause_in_seconds, pause_holds_back_hot_water = times_by_carrier[energy_carrier]
+        return cls(
+            minimum_firing_time_in_seconds=firing_time_in_seconds,
+            minimum_pause_in_seconds=pause_in_seconds,
+            pause_holds_back_hot_water=pause_holds_back_hot_water,
+        )
 
     @classmethod
     def resolved(
         cls,
-        energy_carrier: lt.LoadTypes,
         *,
+        energy_carrier: lt.LoadTypes,
         minimum_firing_time_in_seconds: Optional[float] = None,
         minimum_pause_in_seconds: Optional[float] = None,
     ) -> "BurnerTimes":
-        """Return burner minimum times for ``energy_carrier``, applying any explicit non-None overrides."""
-        defaults = cls.of_fuel(energy_carrier)
-        return cls(
-            minimum_firing_time_in_seconds=(
-                defaults.minimum_firing_time_in_seconds
-                if minimum_firing_time_in_seconds is None
-                else minimum_firing_time_in_seconds
-            ),
-            minimum_pause_in_seconds=(
-                defaults.minimum_pause_in_seconds
-                if minimum_pause_in_seconds is None
-                else minimum_pause_in_seconds
-            ),
-        )
+        """Return the minimum times of a burner of ``energy_carrier``, with each stated time in place of the fuel's.
+
+        For example, pellets with a stated pause of 60 s give 1800 s and 60 s. What the pause holds back stays the
+        fuel's.
+        """
+        times = cls.of_fuel(energy_carrier=energy_carrier)
+        if minimum_firing_time_in_seconds is not None:
+            times = dataclasses.replace(times, minimum_firing_time_in_seconds=minimum_firing_time_in_seconds)
+        if minimum_pause_in_seconds is not None:
+            times = dataclasses.replace(times, minimum_pause_in_seconds=minimum_pause_in_seconds)
+        return times
 
     @staticmethod
     def whole_steps(*, duration_in_seconds: float, seconds_per_timestep: float) -> int:
-        """Return how many whole timesteps a duration in seconds holds at a step length, rounded down."""
+        """Return how many whole timesteps a duration in seconds holds at a step length, rounded down.
+
+        For example, 600 s hold 10 steps of 60 s and no step of 900 s. Rounded up, a pause or a burn would last longer
+        than configured: a pause of 10 minutes would keep the heat off for an hour at hourly steps.
+
+        The burner asks this in every pass of a step, so nothing is checked here: the durations are checked when the
+        times are built, and the step length by :class:`~hisim.simulationparameters.SimulationParameters`, which
+        accepts only a finite one above 0 s, and by :meth:`times_shorter_than_a_step`, which a boiler calls once.
+
+        Args:
+            duration_in_seconds: The duration, in s, finite and at least 0.
+            seconds_per_timestep: The step length, in s, finite and above 0.
+
+        Returns:
+            The number of whole steps.
+        """
         return math.floor(duration_in_seconds / seconds_per_timestep)
 
     @classmethod
@@ -747,27 +791,25 @@ class BurnerTimes(Subcomponent):
         )
 
     def times_shorter_than_a_step(self, *, seconds_per_timestep: float) -> List[str]:
-        """Return the names of the minimum times that are above 0 but shorter than one step, so have no effect.
+        """Return the names of the minimum times that are above 0 but shorter than one step.
 
-        The burner counts its minimum times in whole steps, rounded down, so a pellet burner's 30 minutes of minimum
-        firing time and 15 minutes of minimum pause hold nothing at hourly steps: the burner then lights and goes out
-        as asked. For example, ``BurnerTimes.of_fuel(lt.LoadTypes.PELLETS).times_shorter_than_a_step(seconds_per_timestep=3600.0)``
-        is ``["minimum firing time", "minimum pause"]``, and at 900 s it is empty. The boiler logs one warning per
-        name.
+        Such a time does not hold the burner from step to step: at hourly steps a pellet burner lights and goes out as
+        asked, whatever its 30 and 15 minutes. Above the part-load threshold it still sets the estimated number of
+        starts of a step (:class:`hisim.part_load.PartLoadRunTimeEstimator`). For example,
+        ``BurnerTimes.of_fuel(energy_carrier=lt.LoadTypes.PELLETS).times_shorter_than_a_step(seconds_per_timestep=3600.0)``
+        is ``["minimum firing time", "minimum pause"]``, and at 900 s it is empty.
 
         Args:
             seconds_per_timestep: The step length, in s.
 
         Returns:
-            The names of the times without effect, possibly none.
+            The names of these times, possibly none.
 
         Raises:
-            ValueError: If ``seconds_per_timestep`` is not above 0 s.
+            ValueError: If ``seconds_per_timestep`` is not finite or not above 0 s.
         """
-        if seconds_per_timestep <= 0.0:
-            raise ValueError(
-                f"BurnerTimes.times_shorter_than_a_step seconds_per_timestep must be above 0 s, got {seconds_per_timestep!r}."
-            )
+        if not 0.0 < seconds_per_timestep < math.inf:
+            raise ValueError(f"A burner's step length must be finite and above 0 s, got {seconds_per_timestep!r}.")
         return [
             name
             for name, seconds in (
@@ -777,39 +819,69 @@ class BurnerTimes(Subcomponent):
             if 0 < seconds < seconds_per_timestep
         ]
 
+    def limits_at_step_length(self, *, seconds_per_timestep: float) -> List[str]:
+        """Return a sentence for each limit of these times at a step length, which the boiler logs once when it is built.
+
+        A limit is a minimum time shorter than one step (:meth:`times_shorter_than_a_step`), or a pause for space
+        heating only that holds at least one step, since it is simplified (:class:`BurnerTimes`). For example, a gas
+        burner has one sentence at 60 s, on its simplified pause, and two at 900 s, one for each time that is shorter
+        than the step. A pellet burner has none at either.
+
+        Args:
+            seconds_per_timestep: The step length, in s.
+
+        Returns:
+            The sentences, possibly none.
+
+        Raises:
+            ValueError: If ``seconds_per_timestep`` is not finite or not above 0 s.
+        """
+        limits = [
+            f"the burner's {name} is shorter than one timestep of {seconds_per_timestep} s, so it does not hold the "
+            "burner from step to step; above the part-load threshold it still sets the estimated number of starts of a step."
+            for name in self.times_shorter_than_a_step(seconds_per_timestep=seconds_per_timestep)
+        ]
+        if not self.pause_holds_back_hot_water and self.minimum_pause_in_seconds >= seconds_per_timestep:
+            limits.append(
+                f"the burner's minimum pause of {self.minimum_pause_in_seconds:g} s is a simplification: it is as long at "
+                "every supply temperature and beside a buffer, where a real boiler shortens it or has none."
+            )
+        return limits
+
     def burner_is_lit(
         self,
         *,
+        committed: BurnerState,
         asked_to_burn: bool,
-        was_lit: bool,
-        time_in_state_in_seconds: float,
+        asked_for_hot_water: bool,
         seconds_per_timestep: float,
     ) -> bool:
         """Return whether the burner burns in this step: as asked, unless a minimum time holds it lit or out.
 
         A burner lit for less than its minimum firing time burns on although it is not asked to; a burner out for less
-        than its minimum pause stays out although it is asked to burn. For example, with 1800 s and 900 s at 900 s per
-        step, a burner lit for 900 s burns on, one lit for 1800 s stops when asked, and one out for 900 s lights when
-        asked; with 1800 s of pause it would stay out.
+        than its minimum pause stays out although it is asked to burn, except for hot water where the pause does not
+        hold it back (:attr:`pause_holds_back_hot_water`). For example, with a pellet burner's 1800 s and 900 s at
+        900 s per step, a burner lit for 900 s burns on, one lit for 1800 s stops when asked, and one out for 900 s
+        lights when asked. A gas burner out for 60 s lights for hot water and stays out for space heating.
 
         Args:
+            committed: The burner's state at the end of the previous step.
             asked_to_burn: Whether the controller's command would burn fuel in this step.
-            was_lit: Whether the burner was lit at the end of the previous step.
-            time_in_state_in_seconds: How long the burner had been in that state at the end of the previous step, in s.
-            seconds_per_timestep: The step length, in s.
+            asked_for_hot_water: Whether it would burn fuel for hot water, alone or beside space heating.
+            seconds_per_timestep: The step length, in s, finite and above 0; not checked here (:meth:`whole_steps`).
 
         Returns:
             Whether the burner burns in this step.
         """
-        if was_lit and time_in_state_in_seconds < self.whole_steps_in_seconds(
-            duration_in_seconds=self.minimum_firing_time_in_seconds, seconds_per_timestep=seconds_per_timestep
-        ):
+        if committed.is_lit:
+            return asked_to_burn or committed.seconds_in_state < self.whole_steps_in_seconds(
+                duration_in_seconds=self.minimum_firing_time_in_seconds, seconds_per_timestep=seconds_per_timestep
+            )
+        if asked_for_hot_water and not self.pause_holds_back_hot_water:
             return True
-        if not was_lit and time_in_state_in_seconds < self.whole_steps_in_seconds(
+        return asked_to_burn and committed.seconds_in_state >= self.whole_steps_in_seconds(
             duration_in_seconds=self.minimum_pause_in_seconds, seconds_per_timestep=seconds_per_timestep
-        ):
-            return False
-        return asked_to_burn
+        )
 
 
 class BoilerEfficiencySources:
@@ -830,48 +902,103 @@ class BoilerEfficiencySources:
     decade. A condensing boiler has no 1970s row and takes the 1980s one.
     """
 
+    #: ``g`` of a condensing gas (and hydrogen) boiler on the GCV, per K of return below 60 °C: BRE, SAP 10 Technical
+    #: Paper S10TP-12 issue 1.2 (2023), §4.5, theoretical maximum gross efficiency of a gas condensing boiler 97.3 %
+    #: at a 30 °C and 88.3 % at a 60 °C return, 9.0 points over 30 K. The paper's Fig. 2 gas curve gives the same,
+    #: 96.82 % and 87.54 %, 0.0031 per K.
     CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN: ClassVar[float] = 0.0030
+    #: ``g`` of a condensing oil boiler on the GCV, per K of return below 60 °C: BRE, SAP 10 Technical Paper
+    #: S10TP-12 issue 1.2 (2023), §4.1, Fig. 2 "Boiler efficiency - return water temperature relationship by fuel"
+    #: (p. 18), oil curve 96.74 % at a 30 °C and 90.83 % at a 60 °C return (GCV, read off the figure's vector data),
+    #: 5.9 points over 30 K, 0.00197 per K; linear between the two returns as for gas. Oil gains less than gas because
+    #: its flue gas carries less water vapour: the latent heat is about 6.2 % of its GCV against 9.8 % for natural
+    #: gas, and 0.0030 * 6.2 / 9.8 = 0.0019. Cross-check: Viessmann, Planungsanleitung Vitorondens 200-T /
+    #: Vitoladens 300-C / Vitoladens 300-T, document 5811441 DE (4/2025), technical data: the rated heat output at
+    #: 50/30 °C and at 80/60 °C for the same rated heat input gives 0.0022 per K (0.0018 to 0.0023 over 18 ratings).
     CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN: ClassVar[float] = 0.0020
 
+    #: Current condensing gas boiler: Viessmann Vitodens 200-W B2HF-11 (10 kW), product fiche to (EU) 811/2013 and
+    #: 813/2013, document 5593552-01: eta_4 = 87.7 % (full load, 80/60 °C), eta_1 = 97.8 % (30 % load, 30 °C
+    #: return), GCV.
     VITODENS_200W_B2HF_11: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.877, 0.978, lt.CalorificBasis.GROSS, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN
     )
+    #: Current condensing oil boiler: Buderus Logano plus GB125-22 (22 kW, article 7736604146), product fiche to
+    #: (EU) 811/2013 and 813/2013, document 6721825297 (2020/10): eta_4 = 91.0 %, eta_1 = 97.5 %, GCV.
     LOGANO_PLUS_GB125_22: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.910, 0.975, lt.CalorificBasis.GROSS, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN
     )
+    #: Current conventional (low-temperature) boiler: Buderus Logano G125-21 (21 kW oil low-temperature boiler),
+    #: Planungsunterlage Logano G125 (Ausgabe 08/2004), section 1.4, "Kennwerte zur Ermittlung der
+    #: Anlagen-Aufwandszahl nach DIN 4701-10": eta_100% = 93.7 %, eta_30% = 96.0 %, NCV. No Ecodesign fiche exists:
+    #: 813/2013 bars non-condensing boilers up to 400 kW from sale for space heating since 2015 (B1 boilers aside),
+    #: so this is the newest household low-temperature boiler data found. Used for gas as well, as IWU 2002 gives gas
+    #: and oil low-temperature boilers the same rows.
     LOGANO_G125_21: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.937, 0.960, lt.CalorificBasis.NET)
+    #: Pellet boiler: Froeling PE1 Pellet 15, "Produktdaten PE1 Pellet" T6390021_de, data to (EU) 2015/1189:
+    #: eta_n = 87.8 % (nominal load), eta_p = 84.5 % (30 % load), GCV.
     FROELING_PE1_PELLET_15: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.878, 0.845, lt.CalorificBasis.GROSS)
+    #: Wood-chip boiler: Hargassner Eco-HK 20 (6-20 kW), brochure "Hackgut" 2020, technical data, "Wirkungsgrad
+    #: Volllast / Teillast 93,9 / 91,4 %", NCV (its smallest load, 6 kW, is 30 %).
     HARGASSNER_ECO_HK_20: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.939, 0.914, lt.CalorificBasis.NET)
 
+    #: IWU 2002, "Gas-Niedertemperatur-/Brennwertkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3
+    #: "Gas-Brennwertkessel" eta_30% = 0.97 at 30 °C; NCV, 20 kW.
     IWU_GAS_CONDENSING_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.89, 0.97, lt.CalorificBasis.NET, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
+    #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 1.01; NCV, 20 kW.
     IWU_GAS_CONDENSING_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.92, 1.01, lt.CalorificBasis.NET, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
+    #: IWU 2002, "Oel-Niedertemperaturkessel/Brennwertkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3
+    #: "Oel-Brennwertkessel" eta_30% = 0.94 at 30 °C; NCV, 20 kW.
     IWU_OIL_CONDENSING_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.89, 0.94, lt.CalorificBasis.NET, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
+    #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 0.97; NCV, 20 kW.
     IWU_OIL_CONDENSING_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.92, 0.97, lt.CalorificBasis.NET, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
+    #: IWU 2002, "Gas-/Oel-Niedertemperaturkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3 eta_30% = 0.88 at
+    #: 40 °C; NCV, 20 kW (the gas and the oil rows are equal).
     IWU_LOW_TEMPERATURE_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.89, 0.88, lt.CalorificBasis.NET, follows_size_law=True
     )
+    #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 0.92 at 40 °C; NCV, 20 kW.
     IWU_LOW_TEMPERATURE_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.92, 0.92, lt.CalorificBasis.NET, follows_size_law=True
     )
+    #: IWU 2002, "Gas-Spezialkessel", 70er Jahre: Tab. 2 eta_k,70 = 0.85, Tab. 3 eta_30% = 0.80 at 50 °C; NCV, 20 kW.
     IWU_GAS_STANDARD_1970S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.85, 0.80, lt.CalorificBasis.NET, follows_size_law=True
     )
+    #: IWU 2002, "Oel-Spezialkessel", 70er Jahre: Tab. 2 eta_k,70 = 0.84, Tab. 3 eta_30% = 0.79 at 50 °C; NCV, 20 kW.
     IWU_OIL_STANDARD_1970S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
         0.84, 0.79, lt.CalorificBasis.NET, follows_size_law=True
     )
 
+    #: IWU 2002 eq. 2-1, ``eta_k,70 = eta_k,70,20kW - 0.0195 + 0.015 lg Q_n`` (Q_n in kW), constant term,
+    #: dimensionless. IWU applies it to eta_30% as well ("setze: eta_30% statt eta_K,70").
     SIZE_LAW_OFFSET: ClassVar[float] = -0.0195
+    #: IWU 2002 eq. 2-1, the coefficient of ``lg Q_n``, dimensionless per decade of kW.
     SIZE_LAW_SLOPE_PER_DECADE_OF_KILOWATT: ClassVar[float] = 0.015
+
+    #: Wood pellets, GCV over NCV, dimensionless: 18.89 / 17.52 MJ/kg, measured on the A1 test pellets of TUeV SUeD
+    #: report 2212100-1 (Froeling P1 Pellet 10 to EN 303-5). ``PhysicsConfig`` has only the NCV of pellets.
     PELLETS_GROSS_OVER_NET: ClassVar[float] = 18.89 / 17.52
+    #: Wood chips at 15 % water content (the basis of HiSim's UBA heating value), GCV over NCV, dimensionless, a
+    #: stated estimate: EN ISO 18125 Annex E, ``q_net,ar = (q_gr,d - 212.2 H_d - 0.8 (O_d + N_d)) (1 - M/100) -
+    #: 24.43 M`` (J/g, contents in % of dry mass), with q_gr,d = 20 000 J/g, H_d = 6.0 %, O_d + N_d = 43.2 % (stated
+    #: estimates for wood, not taken from a cited table) and M = 15: q_net = 15 522 J/g against q_gr = 17 000 J/g,
+    #: 1.095. The same inputs give UBA's 15.6 MJ/kg NCV within 0.5 %.
     WOOD_CHIPS_GROSS_OVER_NET: ClassVar[float] = 17000.0 / 15522.0
+
+    #: ``F(1)``, the correction for temperature controls that both regulations subtract from the active-mode
+    #: seasonal efficiency of a boiler, dimensionless: 3 %, Commission communication 2014/C 207/02, point 4.4(a)
+    #: (for 813/2013), and Regulation (EU) 2015/1189, Annex IV, point 4(a). The other corrections, auxiliary
+    #: electricity F(2), standby loss F(3) and ignition burner F(4), need product data HiSim does not model, and are
+    #: left out.
     TEMPERATURE_CONTROL_CORRECTION: ClassVar[float] = 0.03
 
     @classmethod
@@ -999,10 +1126,10 @@ class BoilerEfficiencySources:
 
     @staticmethod
     def require_finite_positive_power(maximal_power_in_watt: float) -> None:
-        """Refuse a boiler power the efficiency's size law cannot use: not finite, or not above 0 W.
+        """Refuse a boiler power that is not finite or not above 0 W.
 
-        The curve is built once per run, while the component is constructed, so this check runs at build time and
-        never in a simulated step.
+        The efficiency's size law and the burner (:class:`BurnerModulation`) both ask it. Both are built once per run,
+        with the component, so the check never runs in a simulated step.
 
         Args:
             maximal_power_in_watt: The boiler's maximal burner power, in W.

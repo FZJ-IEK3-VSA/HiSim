@@ -152,7 +152,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
     # Inputs -> window controller
     #: The share of the step the windows are open, from 0 to 1. Mandatory in a building whose occupants open windows
-    #: (``enable_opening_windows``); in every other one it stays unconnected and the windows shut.
+    #: (``enable_opening_windows``); in every other one it must stay unconnected and any wired source is refused.
     WindowOpenShareOfStep = "WindowOpenShareOfStep"
 
     # Inputs -> room thermostat. The building reads the room band of its RoomThermostat (L2); with the heating curve's
@@ -216,14 +216,13 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     TransmissionLossWindowsAndDoorsInWatt = "TransmissionLossWindowsAndDoorsInWatt"
     TransmissionLossOpaqueInWatt = "TransmissionLossOpaqueInWatt"
     GainsLostThroughWindowsInWatt = "GainsLostThroughWindowsInWatt"
-    #: The part of the envelope's sky radiation (ISO 13790 Eq. 44) that reaches the heated zone, in W:
-    #: (1 - H_tr_w / (h_ms A_t)) times Phi_sky, non-negative and constant over the run.
+    #: The heat the envelope's radiation to the sky takes out of the heated zone, in W, one number for the run
+    #: (:attr:`BuildingModelParameters.sky_radiation_loss_of_heated_zone_in_watt`).
     SkyRadiationLossInWatt = "SkyRadiationLossInWatt"
     ThermalMassStoredEnergyIncreaseInWattHour = "ThermalMassStoredEnergyIncreaseInWattHour"
 
-    #: The indoor air temperature above which a summer hour counts as overheating: the limit of
-    #: DIN 4108-2's summer climate region B, independent of any cooling setpoint.
-    OVERHEATING_THRESHOLD_IN_CELSIUS = 26.0
+    #: The indoor air temperature above which an hour counts as overheating, a part of the KPI's name.
+    OVERHEATING_THRESHOLD_IN_CELSIUS = ComfortKpiNames.OVERHEATING_THRESHOLD_IN_CELSIUS
     #: How far below its heating setpoint the room has to be before an hour counts as cold, a part of the KPI's name.
     UNDERHEATING_TOLERANCE_IN_KELVIN = ComfortKpiNames.UNDERHEATING_TOLERANCE_IN_KELVIN
     #: KPI names that stay the same whatever the setpoints are, for readers outside HiSim (the
@@ -324,8 +323,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         #: The inputs of the devices' heat, gathered at the first simulated step, once the wiring has grown them;
         #: see :meth:`i_simulate`.
         self.device_heat_inputs = DeviceHeatInputs()
-        #: What the output :attr:`RoomsHaveACoolingDevice` publishes, set with them.
-        self.rooms_have_a_cooling_device: float = 0.0
 
         self.build()
 
@@ -513,8 +510,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             lt.LoadTypes.HEATING,
             lt.Units.WATT,
             output_description=(
-                "The heat the heated zone receives, in W: the internal gains, the net solar gains (through the windows "
-                "and the opaque elements less the heat radiated to the sky) and the thermal power delivered."
+                "The internal gains, the net solar gains Phi_sol of ISO 13790 and the thermal power delivered, in W. Phi_sol is "
+                "the sun through the windows and the opaque elements less all the heat the envelope radiates to the sky, "
+                f"slightly more than {self.SkyRadiationLossInWatt}, the part the heated zone loses."
             ),
         )
         self.solar_gain_through_windows_channel: cp.ComponentOutput = self.add_output(
@@ -726,14 +724,15 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         )
         self.gains_lost_through_windows_channel = self.add_loss_output(
             self.GainsLostThroughWindowsInWatt,
-            "The share of the positive solar gains (windows and opaque elements) and of half the internal gains that "
-            "ISO 13790's gain split gives to no node, in W: gains on the window surfaces leaving through them, >= 0.",
+            "The gains on the window surfaces, which leave through the windows, in W: the share H_tr_w / (h_ms A_t), which "
+            "ISO 13790's gain split gives to no node, of the sun through the windows and the opaque elements and of half the "
+            "internal gains; negative only while cold devices take more heat out of the room than the other gains bring.",
         )
         self.sky_radiation_loss_channel = self.add_loss_output(
             self.SkyRadiationLossInWatt,
-            "The part of the envelope's radiation to a colder sky reaching the heated zone, in W: "
-            "(1 - H_tr_w / (h_ms A_t)) times F_r R_se U A h_r times the sky temperature difference summed over "
-            "the elements (ISO 13790 Eq. 44 and 47); non-negative and constant over the run.",
+            "The heat the envelope's radiation to a colder sky takes out of the heated zone, in W: (1 - H_tr_w / (h_ms A_t)), "
+            "for the share the gain split takes from no node, times the sum over the elements of F_r R_se U A h_r times the sky "
+            "temperature difference (ISO 13790 Eq. 44 and 47); never negative and constant over the run.",
         )
         self.thermal_mass_stored_energy_increase_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -922,7 +921,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             self.warn_about_unconnected_internal_heat_gains()
             # The wiring has grown every dynamic input by now.
             self.device_heat_inputs = DeviceHeatChannels.inputs_of(self)
-            self.rooms_have_a_cooling_device = float(bool(self.device_heat_inputs.cooling_room_air) or self.buildingconfig.heating_device_also_cools)
             self.internal_heat_gain_inputs_checked = True
 
         # Gets inputs
@@ -993,13 +991,14 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             open_windows_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin + self.airing_conductance_in_watt_per_kelvin)
         window_open_share_of_step = stsv.get_input_value(self.window_open_share_of_step_channel)
         airing_conductance_of_step_in_watt_per_kelvin = window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
+        if not self.buildingconfig.enable_opening_windows and (self.window_open_share_of_step_channel.source_output is not None or window_open_share_of_step != 0.0):
+            raise ValueError(
+                f"The windows of {self.component_name!r} are to be open for a share of {window_open_share_of_step} at step {timestep}, "
+                "or a window controller feeds them, while enable_opening_windows is False.")
         if window_open_share_of_step == 0.0:
             step_result = shut_windows_result
-        elif not (self.buildingconfig.enable_opening_windows and 0.0 < window_open_share_of_step <= 1.0):
-            raise ValueError(
-                f"The windows of {self.component_name!r} are to be open for a share of {window_open_share_of_step} of timestep {timestep}: "
-                "it lies between 0 and 1, and is 0 without enable_opening_windows."
-            )
+        elif not 0.0 < window_open_share_of_step <= 1.0:
+            raise ValueError(f"The windows of {self.component_name!r} are to be open for a share of {window_open_share_of_step} at step {timestep}: must be in [0, 1].")
         elif window_open_share_of_step == 1.0:
             step_result = open_windows_result
         else:
@@ -1032,7 +1031,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             thermal_mass_temperature_in_celsius=thermal_mass_average_bulk_temperature_in_celsius,
             outside_temperature_in_celsius=temperature_outside_in_celsius,
             internal_heat_gains_in_watt=internal_heat_gains_in_watt,
-            gross_solar_heat_gains_in_watt=solar_heat_gain_through_windows_in_watt + solar_heat_gain_through_opaque_elements_in_watt,
+            solar_heat_gains_in_watt=solar_heat_gains_in_watt,
             airing_conductance_in_watt_per_kelvin=airing_conductance_of_step_in_watt_per_kelvin,
         )
         thermal_mass_stored_energy_increase_in_watt_hour = (
@@ -1156,7 +1155,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         stsv.set_output_value(self.total_heat_flow_rates_thermal_mass_channel, total_thermal_mass_heat_flux_in_watt)
         stsv.set_output_value(self.air_temperature_with_shut_windows_channel, shut_windows_result[2])
         stsv.set_output_value(self.air_temperature_with_open_windows_channel, open_windows_result[2])
-        stsv.set_output_value(self.rooms_have_a_cooling_device_channel, self.rooms_have_a_cooling_device)
+        has_cooling = float(bool(self.device_heat_inputs.cooling_room_air) or self.buildingconfig.heating_device_also_cools)
+        stsv.set_output_value(self.rooms_have_a_cooling_device_channel, has_cooling)
         stsv.set_output_value(self.ventilation_loss_channel, heat_losses.ventilation_in_watt)
         stsv.set_output_value(self.airing_loss_channel, heat_losses.airing_in_watt)
         stsv.set_output_value(self.transmission_loss_windows_and_doors_channel, heat_losses.windows_and_doors_in_watt)
@@ -1296,13 +1296,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         self.airing_conductance_in_watt_per_kelvin = self.model_parameters.ventilation_conductance_in_watt_per_kelvin(
             self.AIRING_AIR_CHANGE_RATE_PER_HOUR
         )
-        #: The share of the solar gains and of the internal gains' half not given to the air that ISO 13790's gain
-        #: split (C.2, C.3) puts on no node, H_tr_w / (h_ms A_t), dimensionless: the gains on the window surfaces,
-        #: which leave through the windows. About 0.8 % in the household twins.
-        self.share_of_gains_lost_through_windows = self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin / (
-            self.model_parameters.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
-            * self.model_parameters.total_internal_surface_area_in_m2
-        )
+        self.share_of_gains_lost_through_windows = self.model_parameters.share_of_gains_lost_through_windows
+        self.sky_radiation_loss_of_heated_zone_in_watt = self.model_parameters.sky_radiation_loss_of_heated_zone_in_watt
 
         #: The area of all windows, added direction by direction, in m².
         self.total_scaled_windows_area = 0.0

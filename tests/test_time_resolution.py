@@ -279,7 +279,7 @@ class StorageHeatBalance:
             field_name: The output's field name.
 
         Returns:
-            The key of the output in the yearly-results CSV.
+            The key of the output among the collected run totals.
         """
         return f"{storage_name}|Heating|{field_name}"
 
@@ -288,7 +288,7 @@ class StorageHeatBalance:
         """Return whether a yearly-result key is a storage's stored-heat increase, which the ratio check skips.
 
         Args:
-            key: A key of the yearly-results CSV.
+            key: A key of the collected run totals.
 
         Returns:
             True for ``<storage>|Heating|ThermalEnergyIncreaseInStorage`` of either storage, else False.
@@ -428,7 +428,8 @@ def test_cluster_house_for_several_time_resolutions():
     ]
     # Track which invariant components were actually seen so the similarity
     # checks below cannot silently go dead (e.g. if a component is renamed and the
-    # substring match no longer hits any yearly-result key).
+    # substring match no longer hits any yearly-result key). A component counts as seen
+    # only with a value other than zero, since totals that are all zero are similar too.
     seen_invariant_yearly_components = set()
     for key, values in result_dict.items():
         # An output declaring the aggregation NONE (a sun angle, a controller mode) has no run value:
@@ -445,7 +446,8 @@ def test_cluster_house_for_several_time_resolutions():
         for component_name in invariant_yearly_component_names:
             if component_name in key:
                 is_invariant = True
-                seen_invariant_yearly_components.add(component_name)
+                if any(float(value) != 0.0 for value in values):
+                    seen_invariant_yearly_components.add(component_name)
                 assert values_are_similar(lst=values), f"{key}: {values} not all similar."
         if not values_are_similar(lst=values):
             print(key, values, "not all similar. ")
@@ -466,6 +468,14 @@ def test_cluster_house_for_several_time_resolutions():
     assert not missing_invariant_yearly_components, (
         f"Expected invariant yearly-result components {sorted(missing_invariant_yearly_components)} not found in "
         f"yearly results; available keys: {list(result_dict)}."
+    )
+    # The KPIs come from the file the post-processing wrote, the run totals from Simulator.get_run_totals: the residents'
+    # electricity must be in both, with the same energy, so neither half of the comparison above can be empty or zero.
+    electricity_in_kilowatt_hour = result_dict[f"Residents' total electricity consumption ({lpg_household_name})"]
+    mean_electric_power_in_watt = result_dict[f"{lpg_household_name}|Electricity|{lpg_household.LpgHousehold.ElectricalPowerConsumption}"]
+    assert len(electricity_in_kilowatt_hour) == 3 and min(electricity_in_kilowatt_hour) > 0
+    assert electricity_in_kilowatt_hour == pytest.approx(
+        [power_in_watt * StorageHeatBalance.RUN_DURATION_IN_HOURS / 1000 for power_in_watt in mean_electric_power_in_watt]
     )
     for storage_name in StorageHeatBalance.STORAGES:
         StorageHeatBalance.assert_balanced(result_dict, storage_name)

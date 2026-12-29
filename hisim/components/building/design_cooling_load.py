@@ -62,11 +62,8 @@ class DesignCoolingLoad(BuildingRcNetwork):
             self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin,
             self.thermal_conductance_by_ventilation_in_watt_per_kelvin,
         ) = self.get_conductances()
-        # The share the Building component loses too (GainsLostThroughWindowsInWatt).
-        self.share_of_gains_lost_through_windows = self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin / (
-            model_parameters.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
-            * model_parameters.total_internal_surface_area_in_m2
-        )
+        self.share_of_gains_lost_through_windows = model_parameters.share_of_gains_lost_through_windows
+        self.sky_radiation_loss_of_heated_zone_in_watt = model_parameters.sky_radiation_loss_of_heated_zone_in_watt
 
     @classmethod
     def in_watt(

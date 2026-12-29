@@ -154,8 +154,12 @@ def test_below_30_percent_load_the_burner_keeps_its_30_percent_value() -> None:
     """The standards measure no lower point; cycling losses below it are not modelled (hisim-boiler-cycling-below-30-percent-k5n8)."""
     curve = curve_of(lt.LoadTypes.PELLETS, BoilerType.CONVENTIONAL, None)
 
-    assert curve.efficiency_at(load_ratio=0.1, return_temperature_in_celsius=40.0) == curve.efficiency_at(load_ratio=0.3, return_temperature_in_celsius=40.0)
-    assert curve.efficiency_at(load_ratio=0.0, return_temperature_in_celsius=40.0) == curve.efficiency_at(load_ratio=0.3, return_temperature_in_celsius=40.0)
+    assert curve.efficiency_at(load_ratio=0.1, return_temperature_in_celsius=40.0) == curve.efficiency_at(
+        load_ratio=0.3, return_temperature_in_celsius=40.0
+    )
+    assert curve.efficiency_at(load_ratio=0.0, return_temperature_in_celsius=40.0) == curve.efficiency_at(
+        load_ratio=0.3, return_temperature_in_celsius=40.0
+    )
 
 
 @pytest.mark.base

@@ -388,7 +388,7 @@ def test_a_wire_into_a_retired_input_for_a_device_s_heat_is_told_about_the_chann
     assert failure.value.error_id.value == "EF-22"
     message = str(failure.value)
     assert "HeatRemovedByAirConditionerInWatt" in message
-    assert "heating_of_room_air (HEATING_OF_ROOM_AIR), cooling_of_room_air (COOLING_OF_ROOM_AIR)" in message
+    assert "'heating_of_room_air' (tags HEATING_OF_ROOM_AIR), 'cooling_of_room_air' (tags COOLING_OF_ROOM_AIR)" in message
 
 
 @pytest.mark.base
@@ -518,6 +518,7 @@ def test_a_mandatory_input_nothing_feeds_is_rejected(tmp_path: Path) -> None:
 
     assert failure.value.error_id.value == "EF-31"
     assert "hds_controller.HeatingSeason" in str(failure.value)
+    assert "a component of the class HeatingCurveController feeds it by default" in str(failure.value)
 
 
 @pytest.mark.base

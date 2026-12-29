@@ -20,7 +20,7 @@ from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.serialization import facts_from_json, facts_to_json
+from hisim.economics.serialization import InputCodecs
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.subsidies import (
@@ -275,11 +275,8 @@ class TestTheFlagTravels:
 
     @pytest.mark.parametrize("unpriced", [True, False])
     def test_the_flag_round_trips(self, unpriced) -> None:
-        """Written and read back unchanged; a file written before the flag reads as priced."""
-        assert facts_from_json(facts_to_json(_facts(unpriced))).price_is_unknown is unpriced
-        raw = facts_to_json(_facts(True))
-        raw.pop("price_is_unknown")
-        assert facts_from_json(raw).price_is_unknown is False
+        """Written and read back unchanged."""
+        assert InputCodecs.COST_FACTS.from_json(InputCodecs.COST_FACTS.as_json(_facts(unpriced))).price_is_unknown is unpriced
 
 
 def _unpriced_envelope_stage() -> Stage:

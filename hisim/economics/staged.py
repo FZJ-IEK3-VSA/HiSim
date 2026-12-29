@@ -678,10 +678,10 @@ class StagedEvaluator:
                 price_basis_year=effective_price_basis_year(parameters, self.database, plan_start_year),
             )
             basis_year_origin = EchoOrigin.PLAN_START_YEAR
+            clamped = "" if parameters.price_basis_year == plan_start_year else f" (moved up to the first year with device prices for {parameters.country})"
             log.warning(
                 f"No price basis year stated by the stages or the parameters; the plan is priced at "
-                f"{parameters.price_basis_year}, taken from plan_start_year {plan_start_year} or, if later, the "
-                f"first year with device prices for {parameters.country}."
+                f"{parameters.price_basis_year}, taken from plan_start_year {plan_start_year}{clamped}."
             )
         if parameters.price_basis_year is None:
             # Nothing states year 0, and the engine's default year is not a statement about this plan.

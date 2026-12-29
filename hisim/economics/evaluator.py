@@ -68,10 +68,10 @@ def effective_price_basis_year(parameters: EconomicParameters, database: CostDat
     """Return the price basis year used for every database lookup.
 
     The price basis year is the year whose prices the cost database is read at. A stated
-    `EconomicParameters.price_basis_year` wins, then a stated `plan_start_year`, moved up to the first year the
-    country has device prices for if it lies before that; without either it is
-    `EconomicParameters.DEFAULT_PRICE_BASIS_YEAR`. The simulated year plays no part. The bridge, the audit, the
-    re-pricing CLI and the staged evaluator all call this, so they derive the same year from the same file.
+    `EconomicParameters.price_basis_year` wins; otherwise the anchor is a stated `plan_start_year` or
+    `EconomicParameters.DEFAULT_PRICE_BASIS_YEAR`, moved up to the first year the country has device prices for
+    if the anchor lies before that. The simulated year plays no part. The bridge, the audit, the re-pricing CLI
+    and the staged evaluator all call this, so they derive the same year from the same file.
 
     Args:
         parameters: The assumptions; their `price_basis_year` wins when set.
@@ -84,10 +84,9 @@ def effective_price_basis_year(parameters: EconomicParameters, database: CostDat
     """
     if parameters.price_basis_year is not None:
         return parameters.price_basis_year
-    if plan_start_year is None:
-        return EconomicParameters.DEFAULT_PRICE_BASIS_YEAR
+    anchor = plan_start_year if plan_start_year is not None else EconomicParameters.DEFAULT_PRICE_BASIS_YEAR
     earliest = database.earliest_device_year(parameters.country)
-    return plan_start_year if earliest is None else max(plan_start_year, earliest)
+    return anchor if earliest is None else max(anchor, earliest)
 
 
 @dataclass

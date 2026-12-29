@@ -3459,7 +3459,7 @@ def economic_assumptions(results: Sequence[LifecycleCostResult]) -> List[Assumpt
                       AssumptionKinds.YEARS, "a"),
         AssumptionRow(AssumptionGroups.FRAME, "price basis year",
                       basis_year if basis_year is not None else "not stated",
-                      configuration,
+                      configuration if basis_year is not None else "not stated",
                       AssumptionKinds.YEAR if basis_year is not None else AssumptionKinds.PLAIN),
         AssumptionRow(AssumptionGroups.FRAME, "annuity factor",
                       params.annuity_factor(),

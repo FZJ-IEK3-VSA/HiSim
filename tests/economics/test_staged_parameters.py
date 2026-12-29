@@ -226,7 +226,7 @@ class TestThePriceBasisYear:
         assert parsed.parameters.price_basis_year == 2026
 
     def test_stages_that_state_no_basis_year_are_refused_rather_than_re_derived(self):
-        """Re-deriving it from the simulation year is the DE default in another costume.
+        """Supplying a default price basis year is guessing the price level in another costume.
 
         It would price the plan at a level none of its runs used, produce a complete-looking
         document and leave nothing downstream able to tell. The caller names the year instead.

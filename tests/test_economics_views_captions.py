@@ -442,3 +442,26 @@ class TestZeroSwingNotes:
             cube, self.billed_result(), {"central": 0.0, "co2=high": 0.0}
         )
         assert "central" not in notes
+
+
+class TestUnstatedPriceBasisYearDisplay:
+    """An absent price basis year renders honestly in both the assumptions table and the degenerate-band note."""
+
+    def test_unset_price_basis_year_is_not_labelled_configuration_or_none(self):
+        """Neither views.economic_assumptions nor summary._degenerate_note misreports None."""
+        from hisim.economics.reporting.summary import _degenerate_note
+
+        base = make_result([entry(0, 100.0, CostCategory.INVESTMENT)], interest=0.03)
+        unset = dataclasses.replace(
+            base,
+            parameters=dataclasses.replace(base.parameters, price_basis_year=None),
+            simulation_year=2024,
+        )
+        (basis_row,) = [row for row in views.economic_assumptions([unset]) if row.name == "price basis year"]
+        assert basis_row.value == "not stated"
+        assert basis_row.source == "not stated"
+        assert basis_row.kind is views.AssumptionKinds.PLAIN
+
+        note = _degenerate_note(EvaluationMatrix(results={"test": unset}))
+        assert "None" not in note
+        assert "No price basis year was recorded" in note

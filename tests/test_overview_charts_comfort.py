@@ -287,8 +287,15 @@ def test_the_chart_is_left_out_with_a_reason(tmp_path: Path, results: pd.DataFra
 
 @pytest.mark.parametrize(
     "fault",
-    [(House.AIR, np.nan), (House.SURFACE, np.inf), (House.OUTDOOR, np.nan), (House.SEASON, np.nan), (House.COOLING, np.nan)],
-    ids=["air", "surface", "outdoor", "season", "cooling"],
+    [
+        (House.AIR, np.nan),
+        (House.SURFACE, np.inf),
+        (House.OUTDOOR, np.nan),
+        (House.SEASON, np.nan),
+        (House.HAS_COOLING_DEVICE, np.nan),
+        (House.COOLING, np.nan),
+    ],
+    ids=["air", "surface", "outdoor", "season", "cooling_device", "cooling"],
 )
 def test_a_value_that_is_not_finite_is_an_error(tmp_path: Path, fault: Tuple[str, float]) -> None:
     """One such value would falsify the running mean or drop hours, so the message names the column with its component."""

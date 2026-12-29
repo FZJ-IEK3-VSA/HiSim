@@ -107,9 +107,9 @@ nothing is mirrored and no circuit changes owner.
 
 ### 3.5 Energy for KPIs, meters and the energy balance
 
-Because energy is derived, it is derived by one rule in one place. A `HydronicPort` (in `hisim/contracts/energy_ports.py`,
-next to `EnergyPort` on the energy-balance branch `feat/energy-balance`, #870/#871) names the three outputs of a
-circuit:
+Because energy is derived, it is derived by one rule in one place. A `HydronicPort` (originally in the deleted
+`hisim/energy_port.py` on `feat/energy-balance`, #870/#871; since superseded by `FluidLoop` and `FluidLoopChannel` in
+`hisim/contracts/energy_ports.py`) named the three outputs of a circuit:
 
 ```python
 @dataclass(frozen=True)
@@ -501,7 +501,7 @@ Controllers stay as on main: on/off, mode (SH/DHW/off), set temperatures and the
 decided from the node's start-of-step temperature `T0`, never from `T̄` or `T_end`, so they are constants of the
 iteration and freezing them under `force_convergence` changes nothing. There is no temperature forecast for
 on/off controllers and no `DhwChargeYield`; #864's `StorageForecast` and `DhwChargeYield` are dropped. DHW
-priority stays in `DiverterValve` (`dual_circuit_system.py:108-112`), one circuit per step (D6). Whether
+priority stays in `DiverterValve` (`hisim/subcomponents/valves.py`), one circuit per step (D6). Whether
 heat-pump buffers run dry and underheat at coarse steps once the vessels conserve energy (hisim-6ehm) is a
 validation item (§9.4); if it returns, it is solved then. The heat pump's hot-water controller ends a charge when
 `T0 ≥ t_max + raise − charge_end_below_target_in_kelvin`, with

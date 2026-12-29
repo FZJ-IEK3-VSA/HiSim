@@ -701,7 +701,10 @@ class HeatingOnlyLoopNeverCools(FluidLoopMemberRule):
 
     A loop may cool only if every member's ``FluidLoop`` declares ``may_cool=True``: a boiler, a district-heating
     substation and a hot-water tank declare ``False``. A buffer and a distribution system declare ``True``: they hold
-    water that can be warmer than the supply, and the distribution system refuses to cool the rooms itself. The heat of
+    water that can be warmer than the supply, and the distribution system cools the rooms only where
+    ``cooling_enabled`` allows it (refusing a cooling command otherwise). Because every member of a buffer-to-circuit
+    or cooling-capable heat-pump-to-circuit loop declares ``may_cool=True``, this check skips those loops and does not
+    detect backflow on them; it still catches backflow into any member that declares ``may_cool=False``. The heat of
     a loop is read from its supplier's columns, ``m c (T_sup - T_ret)``; a negative heat of at most 1 W is convergence
     noise, which the balance books on the loop's heating carrier, never as cooling
     (``DeclaredPorts.COOLING_NOISE_IN_WATT``). Any step beyond 1 W of cooling on a heating-only loop is a fault.
@@ -714,8 +717,9 @@ class HeatingOnlyLoopNeverCools(FluidLoopMemberRule):
     HeatPump removed heat from the fluid in 3 steps, first 120 W in step 1234 (2021-01-13T20:30:00), up to 209 W``.
 
     How to fix: find why the supplier sends fluid colder than what returns while it runs, such as a supply temperature
-    computed from a stale return or a generator in cooling mode on a circuit that only heats. A loop meant to cool
-    declares ``may_cool=True`` on every member.
+    computed from a stale return or a generator in cooling mode on a loop with a member declaring ``may_cool=False``. A
+    loop meant to cool declares ``may_cool=True`` on every member (and loops where every member declares ``True``, such
+    as buffer-to-distribution loops, are skipped by this rule).
     """
 
     CODE = "AR-11"

@@ -195,7 +195,7 @@ Contents:
 └─────────────┘             └────────┬──────────┘
                                      │
 ┌─────────────┐  measures   ┌────────▼──────────┐
-│  Meters      │───────────▶│  EnergyFlowFacts   │  (kWh bought/sold per carrier, simulated year)
+│  Meters      │───────────▶│  MeteredExchange   │  (outputs with the energy bought/sold per carrier)
 └─────────────┘             └────────┬──────────┘
                                      │
    cost_database/*.json   ──────────▶│◀───────── subsidy_catalog/*.json
@@ -321,27 +321,17 @@ weather, occupancy simply don't override the hook — whether that is *legitimat
 typical implementation shrinks from ~40 lines to ~6. Energy-consumption *attribution* for KPI display stays in
 `get_component_kpi_entries()` and is no longer entangled with billing.
 
-### 3.4 What meters provide: `EnergyFlowFacts`
+### 3.4 What meters provide: `metered_exchanges()`
 
-The meter components (`ElectricityMeter`, `GasMeter`, `FuelMeter`, `HeatingMeter`, EMS as district
-meter) implement:
+The meter components (`ElectricityMeter`, `GasMeter`, `FuelMeter`) declare in `metered_exchanges()` one
+`MeteredExchange` per carrier they count at the system boundary: the carrier, the output with the energy
+bought, the output with the energy sold where there is one, and the carrier it is billed as where that is not
+the usual purchase (gas out of an LPG tank). The energy balance reads the same declaration, so a bill and the
+balance show the same energy. Only what crosses the boundary is billed: `HeatingMeter` counts heat inside the
+house and declares no exchange.
 
-```python
-@dataclass
-class EnergyFlowFacts:
-    carrier: EnergyCarrier
-    energy_bought_in_kwh: float          # simulated-period total, integrated by the meter
-    energy_sold_in_kwh: float = 0.0
-    # Optional: cost already computed against a dynamic tariff during simulation; if set, used as the
-    # year-1 cost instead of energy * static price.
-    simulated_cost_in_euro: Optional[float] = None
-    simulated_revenue_in_euro: Optional[float] = None
-```
-
-If a simulation has no meter for a carrier that some component consumes, postprocessing emits a
-warning listing the unbilled outputs — the previously implicit double-counting rules become explicit
-and checkable. For time-of-use, dynamic, and capacity tariffs, `EnergyFlowFacts` is superseded by the
-richer `BillingDeterminants` (§8.4).
+A meter that declares no exchange, or an output the run does not have, stops the lifecycle costs by name.
+What an exchange is billed on, the peaks for a capacity charge included, is the `BillingDeterminants` (§8.4).
 
 ### 3.5 Cost database
 
@@ -463,11 +453,12 @@ triplets; every step below is evaluated in the three slots of §3.9):
    row states, because nothing of it wears out or is left at `T`. A staged plan applies the same rule to
    its spliced residual values.
 4. **Maintenance & fixed operation**: `(maintenance_rate · I_gross + fixed_operation_cost) · (1+r_gen)^t`.
-5. **Energy costs** per carrier: year-1 cost from `EnergyFlowFacts` (or the meter's simulated dynamic-
-   tariff cost), split into working price (escalated), standing charge (escalated with the general
+5. **Energy costs** per carrier: year-1 cost from the metered energy (with a dynamic tariff from the
+   integrated cost of §8.4, which no meter provides yet), split into working price (escalated), standing charge (escalated with the general
    rate), and CO2-price component (from the trajectory). Feed-in revenue as negative cost with its own
    escalation. If the simulated period is shorter than one year, flows are annualized by linear
-   extrapolation, explicitly and with a warning.
+   extrapolation, explicitly and with a warning. A simulated period of more than 366 days is refused:
+   there is no rule for a second simulated year. A leap year of 366 days counts as one year.
 6. **Financing** (only if the perspective's financing plan says so, §4.4): loan disbursement, interest
    and principal flows replace the year-0 outflow.
 
@@ -566,8 +557,9 @@ bands would (renovisorissues #95). Per-stage bills are not stated yet.
 #### Levelized cost of heat (heat costs only)
 
 `levelized_cost_of_heat_in_euro_per_kwh` is the net present value of the evaluation's heat costs alone
-(`heat_cost_npv_in_euro`), annualized with the VDI 2067-1 annuity factor and divided by the annual delivered
-heat (rooms plus hot water; for a staged plan the equivalent annual heat of its horizon). By owner decisions
+(`heat_cost_npv_in_euro`), annualized with the VDI 2067-1 annuity factor and divided by the annual heat: the
+`annual_heat_demand_in_kwh` the setup declares, else the heat delivered (rooms plus hot water); for a staged
+plan the equivalent annual heat of its horizon. By owner decisions
 of 2026-11-13, 2026-11-25 (`roadmap/economics_on_energy_ports_spec.md` D1–D3) and 2026-12-26 (Option B on
 `hisim-lcoh-heat-costs-only-9f07`, renovisorissues #107), it counts heat costs only and the former
 whole-household figure is dropped. The rule (`hisim/economics/calculators/heat_cost.py`,
@@ -578,21 +570,34 @@ whole-household figure is dropped. The rule (`hisim/economics/calculators/heat_c
    `DOMESTIC_HOT_WATER_HEAT`) or tags a fluid loop of a heat carrier (either end). Every cash flow of a pure
    heat subject counts in full (investment, planning, removal, replacements, maintenance, fixed operation,
    residual value, subsidies and the anyway credit). Over a staged plan, heat subjects are the union across
-   every stage starting within the horizon.
+   every stage starting within the horizon, and each cash flow counts with the shares of the stage that booked
+   it: a purchase, its subsidies and its residual value with those of the stage that bought, a year's
+   maintenance and energy bills with those of the stage running in that year. A component the booking stage no
+   longer simulates (a boiler it removes) counts with the shares of the last stage before it that did; a later
+   stage never decides. An enlargement takes the share of the device it enlarges.
 2. **Multi-output devices split by useful output (D3, 2026-11-25).** For a device with a second useful output
-   beside heat — a CHP producing electricity or a reversible heat pump / air conditioner providing cooling —
+   beside heat — a CHP producing electricity or a reversible heat pump / air conditioner providing cooling,
+   which is the heat it takes up (its `CONSUMPTION COOLING` ports) as far as that heat came out of the rooms —
    each step `t` gets the useful-output heat share `s_t = H_t / (H_t + O_t)` (with standby steps where
    `H_t + O_t = 0` using the stage share `H / (H + O)`, and an idle device with zero total useful output
    counting at 1.0). Its fuel and electricity consumption of step `t` enter the carrier heat share weighted by
    `s_t` (persisted per port in `economic_inputs.json`), and its own cash flows count by the stage share
-   `H / (H + O)`.
+   `H / (H + O)`. Heat a heat pump draws back out of the buffer to defrost is no cooling: a component that is
+   itself a heat subject passes on only what it took out of the rooms. **A device that did not run**: it counts at
+   1.0, except when it can cool (it declares a cooling port) and another component that makes the same heat is
+   there and either cannot cool or gave some out. Then it counts at 0: an unused air conditioner does not raise a
+   gas boiler's cost of heat, and a boiler idle in a simulated summer week still counts.
 3. **Priced carriers count by their port-derived heat share.** For each priced carrier `c`
-   (`EnergyPort.METERED_CARRIERS`), each component's net consumption is `consumption - production`, counting
-   only consumers (`net > 0`, so PV, CHPs and fuel cells are producers, a home battery counts its losses, and
-   an EV battery counts its charge). The carrier heat share of stage `k` is
+   (`EnergyPort.METERED_CARRIERS`), each component's net consumption is `consumption - production`, of which a
+   multi-output device contributes the part that `s_t` gives of what it took. Only consumers count (`net > 0`, so
+   PV, CHPs and fuel cells are producers, a home battery counts its losses, and an EV battery counts its charge).
+   The carrier heat share of stage `k` is
    `heat_consumers_kwh / total_consumers_kwh`, applied in every year stage `k` is active to the carrier's
-   working, standing, capacity and CO2-price charges. Fuels consumed only by heat subjects (gas, oil, pellets,
-   wood chips, district heat) therefore get share 1.0; carriers no heat subject consumes get share 0.0.
+   working, standing, capacity and CO2-price charges. LPG is burned at a port that declares natural gas and
+   takes that port's share. When nobody took a carrier in the simulated period, its standing charge has the
+   share of the components that declare to take it, if they agree on one (an idle gas boiler: 1.0). Fuels
+   consumed only by devices whose one useful output is heat (gas, oil, pellets, wood chips, district heat)
+   therefore get share 1.0; carriers no heat subject consumes get share 0.0.
 4. **Shared electricity, standing charge, PV and battery (Option B, owner decision 2026-12-26).** Net
    electricity purchase costs (after PV self-consumption) and the electricity standing charge (as well as
    capacity and CO2-price charges on grid import) are allocated proportionally by
@@ -604,10 +609,14 @@ whole-household figure is dropped. The rule (`hisim/economics/calculators/heat_c
 5. **Everything else is excluded**: appliances, EV charging, cooling-only devices, the building envelope (its
    effect enters the denominator through lower delivered heat), meters, loan flows, replacement reserve and
    macroeconomic CO2 damage.
-6. **Completeness and withholding.** If no port record is present or a priced-carrier meter disagrees with the
-   declared ports (an undeclared consumer or producer moved energy), the carrier heat share is unknown and
-   LCOH is `None` (and the bridge records an `UnresolvedSubject` for the disagreeing meter). Zero delivered
-   heat also yields `None`. In `economics_result.json` (schema version 15), an unpriced subject withholds LCOH
+6. **Completeness and withholding.** If a priced-carrier meter disagrees with the
+   declared ports (an undeclared consumer or producer moved energy), the heat shares cannot be known: the
+   bridge records an `UnresolvedSubject` for the meter and the cost run fails, and so does an evaluation of
+   stored inputs. The evaluation also fails with a `CostDataError` when a carrier is billed that nobody took and
+   that no component, or components of different shares, declare to take, and when a stored record does not state
+   what a multi-output device took for its heat (a file written before it was recorded, or by hand). LCOH is
+   `None` when the inputs hold no port record, nothing in the house makes heat, or the
+   annual heat is zero. In `economics_result.json` (schema version 15), an unpriced subject withholds LCOH
    only when it is a heat subject; unpriced envelope or PV measures leave LCOH stated.
 
 #### An unpriced purchase withholds every figure its investment enters
@@ -1146,6 +1155,9 @@ Input: the set of schemes whose eligibility passed, per measure. Rules:
 - Schemes sharing a `cumulation.group` stack additively, capped by `combined_rate_cap`.
 - `excludes` lists define mutual exclusivity across groups.
 - An optional country-level `overall_cap` (EU state-aid ceiling) bounds total support per measure.
+- A scheme marked `once_per_dwelling` goes to one measure of the dwelling: within one stage to the one with which all
+  measures together get the most, across the stages of a plan to the first that gets it. `cumulation.not_after` names
+  schemes after which a later stage is not paid this one.
 
 The solver enumerates admissible combinations (the sets are small — typically < 10 schemes per
 measure) and picks the NPV-maximizing one *for the applicant*. The decision is made on the BEST_ESTIMATE
@@ -1404,7 +1416,7 @@ column groups in CSV, §3.9):
 - `component_costs.json` / `component_costs.csv` — the per-component breakdown for frontend
   visualization (§7.4).
 - `cash_flow_timeline.csv` — long format: year, category, subject, payer, perspective, nominal,
-  discounted (each as min/best_estimate/max).
+  discounted (each as min/best_estimate/max), and the share of the amount the levelized cost of heat counts.
 - `cost_provenance.json` — the provenance ledger (§3.10); rows of the CSV exports carry their
   timeline-entry ids, so every exported number stays explainable offline from the archived result
   directory.
@@ -1556,7 +1568,7 @@ price-reactive operating mode is a separate (worthwhile) work item outside this 
 
 ### 8.4 Billing determinants: what the meter must measure
 
-Plain annual kWh is no longer a sufficient billing basis. `EnergyFlowFacts` (§3.4) is extended to:
+Plain annual kWh is no longer a sufficient billing basis. What a meter's exchanges (§3.4) are billed on is:
 
 ```python
 @dataclass
@@ -1575,9 +1587,9 @@ Rules:
 - **Peaks are billing-interval means** (typically 15 min), computed by resampling the meter's power
   series — never instantaneous timestep values. Validation: `seconds_per_timestep` must divide the
   billing interval, otherwise the run fails at pre-check (§9.3).
-- For `DYNAMIC` supply the meter integrates cost at native resolution during postprocessing
-  (load × price series), because annual kWh × average price is exactly the error dynamic tariffs
-  exist to exploit.
+- `DYNAMIC` supply needs the cost integrated at native resolution (load × price series), because annual
+  kWh × average price is exactly the error dynamic tariffs exist to exploit. No run computes it, nor the
+  energy per band of a time-of-use tariff, yet: a meter's exchanges give energy and peaks only.
 - The billing engine is one pure function, `apply_tariff(determinants, contract) -> year-1 costs by
   category`, with a new `CostCategory.ENERGY_CAPACITY_CHARGE`. It is property-tested (e.g. a flat
   contract must reproduce `kWh × price` exactly; capacity charge is monotone in every peak).
@@ -1677,12 +1689,14 @@ implementation silently drops a component from every cost result. Countermeasure
 
 - **Mandatory class-level declaration.** Every `Component` subclass sets
   `cost_relevance: ClassVar[CostRelevance]` with values `PRICED` (must return facts),
-  `FREE_OF_COST` (controllers, weather, idealized devices — must return `None`), or `METER`
-  (must provide `EnergyFlowFacts`). The base class default is `UNDECLARED`.
-- **Completeness check at simulation start, not end.** `Simulator.check_cost_declarations` runs at
-  the top of `run_all_timesteps`, before the result directory is prepared and before the first
-  timestep: when `COMPUTE_LIFECYCLE_COSTS` (or `LIFECYCLE_COST_REPORT`) was requested, any
-  `UNDECLARED` component aborts the run with a message naming the class and its module, so a
+  `FREE_OF_COST` (controllers, weather, idealized devices, a meter that counts inside the house as
+  `HeatingMeter` does — must return `None` and meter nothing at the system boundary), or `METER`
+  (must declare `metered_exchanges()`). The base class default is `UNDECLARED`.
+- **Completeness check at simulation start, not end.** The setup rules `CB-08`, `CB-09` and `CB-15`
+  (`hisim/setup_rules/components.py`) run at the top of `run_all_timesteps`, before the result directory
+  is prepared and before the first timestep: when `COMPUTE_LIFECYCLE_COSTS` (or `LIFECYCLE_COST_REPORT`)
+  was requested, any `UNDECLARED` component aborts the run with a message naming the class and its module,
+  and so does a `METER` without a metered exchange or a `FREE_OF_COST` component with one, so a
   year-long simulation cannot run for hours and then die in postprocessing. A `PRICED` component
   whose facts don't build cannot be judged without the cost database and is caught by the
   resolution check (§9.3) instead. There is no lenient mode and no `strict_cost_completeness`
@@ -1698,7 +1712,8 @@ implementation silently drops a component from every cost result. Countermeasure
   is what makes that true rather than aspirational. The classification rule for the fleet: real
   hardware is `PRICED` even when the cost database has no row for it yet (it then fails loudly
   until someone adds the row), and `FREE_OF_COST` is reserved for controllers, weather,
-  load-profile providers, price signals and idealized or pass-through helpers. Building envelope
+  load-profile providers, price signals, idealized or pass-through helpers and `HeatingMeter`, which
+  counts heat handed over inside the house. Building envelope
   measures are *not* declared on the `Building` component; they enter as
   `EconomicContext.extra_cost_facts` per element (§3.2b), which is why `Building` itself is
   `FREE_OF_COST`.
@@ -1922,7 +1937,7 @@ CO2KostAufG tier table, modernization levy), actor KPIs, zero-sum invariant test
 review before release.
 
 **Phase 6 — additive component adoption.**
-Components gain `get_cost_facts()` (+ `get_energy_flow_facts()` / `BillingDeterminants` on meters)
+Components gain `get_cost_facts()` (+ `metered_exchanges()` on meters)
 one (or a few) per PR, **next to the untouched legacy methods**, gated by the per-component parity
 harness (§9.7). The compatibility adapter shrinks as adoption grows; when the last component is
 adopted, the adapter is empty and every priced component is covered by shadow-mode parity.

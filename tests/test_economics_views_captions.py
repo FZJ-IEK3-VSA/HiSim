@@ -5,8 +5,9 @@ charts. `levelized_heat_cost_derivation` spells the heat-cost KPI out as its own
 `scenario_assumptions` says what each scenario row actually changed, and `zero_swing_notes`
 says why a row that did not move at all was inert. They belong together because all three exist
 for the same reason — a figure a reader cannot reconstruct is a figure they can only trust — and
-because all three refuse to guess: the derivation validates itself against the published KPI, and
-the zero-swing note states what it observed in the timeline or says it can name no cause.
+because all three refuse to guess: the derivation reads the same numerator and denominator that
+`LifecycleCostResult` divides to produce its published KPI, and the zero-swing note states what it
+observed in the timeline or says it can name no cause.
 
 The two scenario views return **plain data** — the changed value, the central case beside it
 and the kind of quantity both are — and the report decides the digits, so the assertions here
@@ -34,7 +35,7 @@ import pytest
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
-from hisim.economics.calculators.heat_cost import HeatCostBasis
+from hisim.economics.calculators.heat_cost import HeatCostBasis, StageHeatAttribution
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.reporting.assembly import _one_assumption_text
 from hisim.economics.result_records import LifecycleCo2Result
@@ -69,9 +70,9 @@ def make_result(
 
     The result derives every KPI from the timeline, i.e. through the engine's own pivot rather than
     through hand-written totals — **including the heat-cost figure**, which is why `heat_demand` is
-    part of the result's heat-cost basis rather than multiplied out here. The
-    derivation view checks itself against the published figure, and a fixture that published a
-    figure this file had computed would have been checking the test's arithmetic against itself.
+    given to the result rather than multiplied out here. The gas bill and the boiler are heat costs.
+    The result itself computes `levelized_cost_of_heat_in_euro_per_kwh` from those flows and
+    `heat_demand`, and the tests verify that the derivation's quotient equals that figure.
 
     Args:
         entries: The timeline entries; sign validation is on, as it is for engine timelines.
@@ -85,40 +86,35 @@ def make_result(
     parameters = EconomicParameters(observation_period_in_years=horizon, interest_rate=interest)
     timeline = CashFlowTimeline()
     timeline.extend(entries)
+    heat = HeatCostBasis(stages=(StageHeatAttribution(subject_weights={"GasBoiler": 1.0}, carrier_shares={"NATURAL_GAS": 1.0, "ELECTRICITY": 0.0}),))
     return LifecycleCostResult(
         perspective_id="test",
         parameters=parameters,
-        timeline=timeline,
+        timeline=heat.marked(timeline),
         lifecycle_co2_result=LifecycleCo2Result(),
         scope_payer=Actor.SYSTEM,
-        heat_cost_basis=HeatCostBasis(
-            annual_heat_demand_in_kwh=heat_demand,
-            subject_weights_by_year=({"HeatPump": 1.0},) * (horizon + 1),
-            carrier_shares_by_year=({"NATURAL_GAS": 1.0, "ELECTRICITY": 0.0},) * (horizon + 1),
-            fallback_subject_weights={"HeatPump": 1.0},
-        ),
+        annual_heat_demand_in_kwh=heat_demand,
+        heat_subjects=heat.heat_subjects,
     )
 
 
 class TestLevelizedHeatCostDerivation:
     """Q26 F6: the heat-cost KPI as a division a reader can redo, or a refusal."""
 
-    def heated_result(self, demand: float = 15000.0) -> LifecycleCostResult:
-        """Twenty years of gas, a heat carrier, priced per kWh of heat exactly as the engine does it.
+    def heated_result(self, demand: float = 15000.0, further_entries=()) -> LifecycleCostResult:
+        """Twenty years of gas, a heat carrier, and `further_entries`, priced per kWh of heat exactly as the engine does it.
 
-        The heat demand goes into the result's heat-cost basis, so the published figure is the engine's
-        own quotient and the reconciliation below is a real check rather than a restatement of a
-        number this file computed. The recorded demand on `assumptions` is the same one the
-        evaluator records, which is what the derivation divides by.
+        The heat demand goes into the result, so the published figure is the engine's
+        own quotient and not a number this file computed.
         """
-        result = make_result(
+        return make_result(
             [
                 entry(year, 1000.0, CostCategory.ENERGY_WORKING, subject="NATURAL_GAS", subject_kind=SubjectKind.CARRIER)
                 for year in range(1, 21)
-            ],
+            ]
+            + list(further_entries),
             heat_demand=demand,
         )
-        return dataclasses.replace(result, assumptions=EconomicAssumptions(annual_heat_demand_in_kwh=demand))
 
     def test_the_division_reproduces_the_published_figure(self):
         """Numerator, denominator and quotient are the published KPI, not a second calculation."""
@@ -149,19 +145,24 @@ class TestLevelizedHeatCostDerivation:
 
     def test_the_attribution_set_is_stated_truthfully(self):
         """The heat costs the numerator counts: the gas, not a photovoltaic array the perspective also books."""
-        result = self.heated_result()
-        result.timeline.extend(
-            [entry(0, 9000.0, CostCategory.INVESTMENT, subject="PhotovoltaicSystem")]
-        )
+        result = self.heated_result(further_entries=[entry(0, 9000.0, CostCategory.INVESTMENT, subject="PhotovoltaicSystem")])
         derivation = views.levelized_heat_cost_derivation(result)
         assert derivation is not None
         assert derivation.attributed_subjects == ("NATURAL_GAS",)
 
+    def test_a_result_cannot_lack_the_figure_without_a_word(self):
+        """A house that makes heat has a levelized cost of heat; a timeline nobody marked is refused where the result is made."""
+        result = self.heated_result()
+        with pytest.raises(CostDataError, match="No cash flow .*although GasBoiler makes heat"):
+            dataclasses.replace(result, timeline=HeatCostBasis(stages=None).marked(result.timeline))
+
     def test_a_result_without_a_heat_cost_numerator_publishes_no_derivation(self):
-        """A result with unknown port-derived heat attribution publishes no heat-cost derivation."""
-        result = dataclasses.replace(
-            self.heated_result(), heat_cost_basis=HeatCostBasis.unknown(annual_heat_demand_in_kwh=15000.0)
-        )
+        """The cash flows of a run without a port record state no heat-cost share, so there is nothing to divide."""
+        unknown = HeatCostBasis(stages=None)
+        result = self.heated_result()
+        result = dataclasses.replace(result, timeline=unknown.marked(result.timeline), heat_subjects=unknown.heat_subjects)
+        assert result.annual_heat_demand_in_kwh == 15000.0
+        assert result.levelized_cost_of_heat_in_euro_per_kwh is None
         assert views.levelized_heat_cost_derivation(result) is None
 
     def test_a_run_without_a_heat_demand_publishes_no_derivation(self):
@@ -170,29 +171,24 @@ class TestLevelizedHeatCostDerivation:
             make_result([entry(0, 100.0, CostCategory.INVESTMENT)])
         ) is None
 
-    def test_an_archived_result_without_the_recorded_demand_says_where_it_got_one(self):
-        """The demand is divided back out of the figure, and the record says so rather than not.
-
-        Reconciling that denominator against the figure it was derived from would check nothing,
-        so the check is skipped and the flag is set instead — the caption then states where the
-        denominator came from rather than presenting it as an independently known quantity.
-        """
-        result = dataclasses.replace(self.heated_result(), assumptions=None)
+    def test_figure_caption_and_assumptions_read_one_heat_demand(self):
+        """The three follow a change of the result's one annual heat together, also without the record of the assumptions."""
+        result = dataclasses.replace(self.heated_result(), annual_heat_demand_in_kwh=30000.0)
+        assert result.assumptions is None
         derivation = views.levelized_heat_cost_derivation(result)
-        assert derivation is not None
-        assert derivation.annual_heat_demand_in_kwh == pytest.approx(15000.0)
-        assert derivation.demand_inferred_from_published
-        recorded = views.levelized_heat_cost_derivation(self.heated_result())
-        assert recorded is not None and not recorded.demand_inferred_from_published
+        assert derivation is not None and derivation.annual_heat_demand_in_kwh == 30000.0
+        assert derivation.levelized_cost_in_euro_per_kwh == pytest.approx(derivation.equivalent_annual_heat_cost_in_euro / 30000.0)
+        rows = [row for row in views.economic_assumptions([result]) if row.name == "annual heat demand"]
+        assert [row.value for row in rows] == [30000.0]
 
     def test_a_perspective_that_books_nothing_states_no_subject_list(self):
-        """An empty scoped timeline books no subject, and the record says so with an empty tuple.
+        """A tenant who pays none of the costs books no subject, and the record says so with an empty tuple.
 
         The caption prints "namely <subjects>" after the attribution sentence; with nothing to
         name it must print no clause at all rather than "namely ." — which is what the empty
         tuple lets the renderer decide.
         """
-        result = dataclasses.replace(self.heated_result(), timeline=CashFlowTimeline())
+        result = dataclasses.replace(self.heated_result(), scope_payer=Actor.TENANT)
         derivation = views.levelized_heat_cost_derivation(result)
         assert derivation is not None
         assert derivation.attributed_subjects == ()
@@ -218,15 +214,6 @@ class TestLevelizedHeatCostDerivation:
             derivations["test"].stated_figures() == derivations["second"].stated_figures()
         )
         assert derivations["test"].perspective_id != derivations["second"].perspective_id
-
-    def test_a_figure_that_does_not_reconcile_raises(self):
-        """A caption describing a different figure from the KPI table is a defect, not a caption."""
-        result = dataclasses.replace(
-            self.heated_result(demand=15000.0),
-            assumptions=EconomicAssumptions(annual_heat_demand_in_kwh=9999.0),
-        )
-        with pytest.raises(CostDataError):
-            views.levelized_heat_cost_derivation(result)
 
 
 class _Scenario:
@@ -421,10 +408,10 @@ class TestZeroSwingNotes:
     def test_a_priced_carbon_axis_gets_no_note_at_all(self):
         """A run that does book a carbon price has a real, non-zero axis and nothing to explain."""
         result = self.billed_result()
-        result.timeline.extend(
-            [entry(1, 50.0, CostCategory.ENERGY_CO2_PRICE, subject="ELECTRICITY",
-                   subject_kind=SubjectKind.CARRIER)]
+        carbon = dataclasses.replace(
+            entry(1, 50.0, CostCategory.ENERGY_CO2_PRICE, subject="ELECTRICITY", subject_kind=SubjectKind.CARRIER), heat_cost_share=0.0
         )
+        result = dataclasses.replace(result, timeline=CashFlowTimeline(entries=[*result.timeline.entries, carbon]))
         cube = _Cube([_Scenario("co2=high", {"co2_price_scenario": "high"})])
         notes = views.zero_swing_notes(cube, result, {"co2=high": 0.0})
         assert notes == {"co2=high": views.ZeroSwingCauses.UNKNOWN}

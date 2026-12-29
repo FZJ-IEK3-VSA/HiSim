@@ -366,14 +366,12 @@ class SankeyDiagram:
     )
     #: The name of the explicit multi-carrier mobility view, beside the pure per-carrier filters.
     MOBILITY: ClassVar[str] = "mobility"
-    #: The carriers that only cars and their batteries give or take.
-    MOBILITY_CARRIERS: ClassVar[FrozenSet[str]] = frozenset(
-        {
-            lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY.value,
-            lt.EnergyBalanceCarrier.VEHICLE_DIESEL.value,
-            lt.EnergyBalanceCarrier.DRIVING.value,
-        }
+    #: The carriers a car runs on.
+    VEHICLE_CARRIERS: ClassVar[FrozenSet[str]] = frozenset(
+        {lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY.value, lt.EnergyBalanceCarrier.VEHICLE_DIESEL.value}
     )
+    #: The carriers that only cars and their batteries give or take.
+    MOBILITY_CARRIERS: ClassVar[FrozenSet[str]] = VEHICLE_CARRIERS | {lt.EnergyBalanceCarrier.DRIVING.value}
 
     @classmethod
     def link_colour(cls, carrier: Optional[str]) -> str:
@@ -521,8 +519,9 @@ class SankeyDiagram:
 
         The devices are the components a link of :attr:`MOBILITY_CARRIERS` touches, so a diesel car counts by its
         driving energy, and a generator that burns diesel does not count. The house's other electricity flows (grid,
-        PV, heat pump, stationary battery) are left out; a PV system that feeds a car battery directly shows with that
-        one link.
+        PV, heat pump, stationary battery) are left out. A partner that is no mobility device shows with its one link to
+        the car battery and not with its own balance: a PV system that feeds the battery directly, or the building
+        that a battery in the heated zone warms with its charging losses.
 
         Args:
             links: Every edge of the run, in view order.

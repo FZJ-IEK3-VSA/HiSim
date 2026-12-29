@@ -16,12 +16,23 @@ Example::
 from __future__ import annotations
 
 import enum
-import math
 from dataclasses import dataclass, replace
-from typing import Annotated, Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
+from types import MappingProxyType
+from typing import Annotated, Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Type, TypeVar, Union
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
-from pydantic_core import ErrorDetails, InitErrorDetails, PydanticCustomError
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PlainValidator,
+    ValidationError,
+    ValidationInfo,
+    create_model,
+    field_validator,
+    model_validator,
+)
 
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
@@ -114,9 +125,9 @@ class ParameterKeys:
     SUBSIDY_CATALOG: ClassVar[str] = "subsidy_catalog"
 
     #: The year of the weather the stages were simulated with (the ``weather_year`` of their
-    #: ``economic_inputs.json``, falling back to ``simulation_year`` when unset). Accepted and
-    #: ignored on input: it is a fact of the stages, not an assumption a caller may state. It dates
-    #: nothing in the document; the plan's calendar is :attr:`PLAN_START_YEAR`.
+    #: ``economic_inputs.json``), or null when it is not known. Accepted and ignored on input: it is a
+    #: fact of the stages, not an assumption a caller may state. It dates nothing in the document; the
+    #: plan's calendar is :attr:`PLAN_START_YEAR`.
     WEATHER_YEAR: ClassVar[str] = "weather_year"
 
     #: General price escalation, inside :attr:`ESCALATION`.
@@ -155,8 +166,20 @@ class ParameterKeys:
 
     #: Every key the top-level block accepts, in the order the document writes them.
     ACCEPTED: ClassVar[Tuple[str, ...]] = (
-        HORIZON_YEARS, INTEREST_RATE, COUNTRY, PRICE_BASIS_YEAR, PLAN_START_YEAR, WEATHER_YEAR, PERSPECTIVE_ID,
-        SUBSIDY_MODE, FINANCING, ESCALATION, ENERGY_PRICES, INVESTMENT_OVERRIDES, SUBSIDY_CATALOG, ORIGINS,
+        HORIZON_YEARS,
+        INTEREST_RATE,
+        COUNTRY,
+        PRICE_BASIS_YEAR,
+        PLAN_START_YEAR,
+        WEATHER_YEAR,
+        PERSPECTIVE_ID,
+        SUBSIDY_MODE,
+        FINANCING,
+        ESCALATION,
+        ENERGY_PRICES,
+        INVESTMENT_OVERRIDES,
+        SUBSIDY_CATALOG,
+        ORIGINS,
     )
 
     #: Former key names of the top-level block, with the sentence that says what became of each.
@@ -181,6 +204,18 @@ class ParameterKeys:
     #: Every key the :attr:`FINANCING` block accepts; the three loan fields are meaningless for a
     #: cash purchase and are refused there.
     ACCEPTED_FINANCING: ClassVar[Tuple[str, ...]] = (FINANCING_KIND, FINANCING_SHARE, FINANCING_INTEREST_RATE, FINANCING_TERM)
+
+    #: Where a key stands in the block -> the field of ``EconomicParameters`` it sets, for the assumptions the cost
+    #: ledger records with their origin. The country and the price basis year are the stages' and not among them.
+    ENGINE_FIELDS: ClassVar[Mapping[Tuple[str, ...], str]] = {
+        (HORIZON_YEARS,): "observation_period_in_years",
+        (INTEREST_RATE,): "interest_rate",
+        (ESCALATION, ESCALATION_GENERAL): "general_price_escalation_rate",
+        (ESCALATION, ESCALATION_INVESTMENT): "investment_price_escalation_rate",
+        (ESCALATION, ESCALATION_FEED_IN): "feed_in_escalation_rate",
+        (ESCALATION, ESCALATION_ENERGY): "energy_price_escalation_rates",
+        (ENERGY_PRICES,): "energy_prices",
+    }
 
     #: The dotted path the top-level block is reported under in ``problems.json``.
     ROOT_PATH: ClassVar[str] = "parameters"
@@ -443,25 +478,41 @@ class ParameterProblem:
         return row
 
 
-def _custom_error(err_type: str, message: str, accepted: Optional[Tuple[str, ...]] = None) -> PydanticCustomError:
-    """Build a `PydanticCustomError` carrying a formatted message and optional accepted-values tuple."""
-    ctx: Dict[str, object] = {"msg": message}
-    if accepted is not None:
-        ctx["accepted"] = accepted
-    return PydanticCustomError(err_type, "{msg}", ctx)
+class ParameterFault(ValueError):
+    """What a check of the input models raises: the message, the code template and what would have been accepted.
+
+    Pydantic keeps the exception and adds where the refused value stands, so a check names no path itself.
+
+    Example::
+
+        raise ParameterFault("a carrier states at least one price.", ParameterProblemCodes.MISSING)
+
+    Args:
+        message: One readable sentence, as `ParameterProblem.message`.
+        code: The `ParameterProblemCodes` template of the problem.
+        accepted: The values or keys that would have been accepted, or None when a list would not help.
+    """
+
+    def __init__(self, message: str, code: str = ParameterProblemCodes.INVALID, accepted: Optional[Tuple[str, ...]] = None) -> None:
+        """Store the code template and the accepted values beside the message."""
+        super().__init__(message)
+        self.code = code
+        self.accepted = accepted
 
 
-def _init_error(loc: Tuple[Union[int, str], ...], err_type: str, message: str, input_value: object, accepted: Optional[Tuple[str, ...]] = None) -> InitErrorDetails:
-    """Build one `InitErrorDetails` entry for multi-error `ValidationError.from_exception_data` collection."""
-    return InitErrorDetails(type=_custom_error(err_type, message, accepted), loc=loc, input=input_value)
+class _InputBlock(BaseModel):
+    """Base of the input models: no unknown key, no boolean or text read as a number, no NaN and no infinity."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True, allow_inf_nan=False)
 
 
-class Band(BaseModel):
-    """Pydantic value object for an ordered uncertainty band ``{"min", "best", "max"}`` or a bare number.
+class Band(_InputBlock):
+    """An amount as the document states it: a band `{min, best, max}`, or a bare number for an exact amount.
 
-    Accepts either a mapping with exact keys ``min``, ``best`` and ``max`` (ordered ``min <= best <= max``) or a bare
-    finite number, which expands to an exact band with all three slots equal. Booleans and non-numeric values are
-    refused. Converts to and from :class:`UncertainValue` so declarative codecs can share one band parser.
+    The three slots are finite and ordered `min <= best <= max`. The engine's `UncertainValue` checks both again for
+    every band it builds, but it accepts slots that rounding noise has put out of order, which a stated band does not
+    have. `model_copy` and `model_construct` check nothing, as in every Pydantic model; `to_uncertain_value` refuses
+    what they let through.
 
     Example::
 
@@ -469,41 +520,37 @@ class Band(BaseModel):
         Band.model_validate({"min": 0.28, "best": 0.31, "max": 0.35}).to_uncertain_value()
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid", strict=True, allow_inf_nan=False)
-
     min: float
     best: float
     max: float
 
-    @model_validator(mode="before")
+    @model_validator(mode="wrap")
     @classmethod
-    def _coerce_number_or_mapping(cls, value: object) -> object:
-        """Accept a bare number as an exact band and require exact band keys on a mapping."""
-        if isinstance(value, cls):
-            return value
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            try:
-                number = float(value)
-            except OverflowError:
-                number = math.inf  # a whole number no float can hold; refused like infinity
-            if not math.isfinite(number):
-                raise _custom_error("invalid", f"{value!r} is not a finite number.")
-            return {"min": number, "best": number, "max": number}
-        if isinstance(value, Mapping):
-            if set(value) != set(ParameterKeys.BAND_KEYS):
-                raise _custom_error("band_keys", f"{value!r} is not a band: a band states exactly min, best and max.", ParameterKeys.BAND_KEYS)
-            return dict(value)
-        raise _custom_error("invalid", f"{value!r} is not a number or a {{min, best, max}} band.")
+    def _read(cls, value: Any, handler: ModelWrapValidatorHandler["Band"]) -> "Band":
+        """Read a number or a band, and report everything wrong with it as one fault of the amount itself.
 
-    @model_validator(mode="after")
-    def _check_ordered(self) -> "Band":
-        """Refuse a band whose slots are not ordered ``min <= best <= max``."""
-        if not self.min <= self.best <= self.max:
-            raise _custom_error("band_order", f"band slots must be ordered min <= best <= max (got min={self.min}, best={self.best}, max={self.max}).")
-        return self
+        Pydantic alone would report each slot at a path of its own, e.g. `...working_price_in_euro_per_kwh.min`.
+        """
+        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if isinstance(value, dict) and set(value) != set(ParameterKeys.BAND_KEYS):
+            raise ParameterFault(f"{value!r} is not a band: a band states exactly min, best and max.", accepted=ParameterKeys.BAND_KEYS)
+        if not (is_number or isinstance(value, (dict, cls))):
+            raise ParameterFault(f"{value!r} is not a number or a {{min, best, max}} band.")
+        try:
+            band = handler(dict.fromkeys(ParameterKeys.BAND_KEYS, value) if is_number else value)
+        except ValidationError as exc:
+            faults = exc.errors()
+            slots = [PlainMessages.of(faults[0])] if is_number else [f"{fault['loc'][0]}: {PlainMessages.of(fault)}" for fault in faults]
+            raise ParameterFault(" ".join(slots)) from exc
+        if not band.min <= band.best <= band.max:
+            raise ParameterFault(f"{value!r} is not ordered min <= best <= max.")
+        return band
 
     def check_bounds(self, *, above: Optional[float] = None, at_least: Optional[float] = None, at_most: Optional[float] = None) -> "Band":
-        """Validate that every slot lies within the stated bounds and return self.
+        """Return the band when every slot lies within the stated bounds.
+
+        Each comparison asks whether the slot is within the bound, so a NaN as a bound refuses every band instead of
+        accepting it.
 
         Args:
             above: Exclusive lower bound, or None.
@@ -511,32 +558,27 @@ class Band(BaseModel):
             at_most: Inclusive upper bound, or None.
 
         Returns:
-            Self when every slot satisfies every bound.
+            The band itself.
 
         Raises:
-            PydanticCustomError: When any slot falls outside the stated bounds.
+            ParameterFault: When a slot lies outside a bound; the message names every such slot.
         """
         faults: List[str] = []
         slots = {"": self.best} if self.min == self.max else {"min: ": self.min, "best: ": self.best, "max: ": self.max}
-        for slot_name, slot_value in slots.items():
-            if above is not None and slot_value <= above:
-                faults.append(f"{slot_name}{slot_value!r} is not above {above}.")
-            elif at_least is not None and slot_value < at_least:
-                faults.append(f"{slot_name}{slot_value!r} is below the smallest accepted value {at_least}.")
-            elif at_most is not None and slot_value > at_most:
-                faults.append(f"{slot_name}{slot_value!r} is above the largest accepted value {at_most}.")
+        for name, amount in slots.items():
+            if above is not None and not amount > above:
+                faults.append(f"{name}{amount!r} is not above {above}.")
+            elif at_least is not None and not amount >= at_least:
+                faults.append(f"{name}{amount!r} is below the smallest accepted value {at_least}.")
+            elif at_most is not None and not amount <= at_most:
+                faults.append(f"{name}{amount!r} is above the largest accepted value {at_most}.")
         if faults:
-            raise _custom_error("invalid", " ".join(faults))
+            raise ParameterFault(" ".join(faults))
         return self
 
     def to_uncertain_value(self) -> UncertainValue:
-        """Return this band as an :class:`UncertainValue`."""
+        """Return this band as an `UncertainValue`."""
         return UncertainValue(best_estimate=self.best, minimum=self.min, maximum=self.max)
-
-    @classmethod
-    def from_uncertain_value(cls, value: UncertainValue) -> "Band":
-        """Return a :class:`Band` from an :class:`UncertainValue`."""
-        return cls(min=value.minimum, best=value.best_estimate, max=value.maximum)
 
 
 @dataclass(frozen=True)
@@ -570,207 +612,173 @@ class StatedQuote:
         }
 
 
-class _Omitted(enum.Enum):
-    """Sentinel distinguishing an omitted top-level key from an explicit ``null`` during Pydantic validation."""
-
-    VALUE = "OMITTED"
-
-
-class _ValidationVocabularies:
-    """Static accepted-value tuples and error templates shared by the Pydantic input models and error mapper."""
-
-    CARRIER_VALUES: ClassVar[Tuple[str, ...]] = tuple(member.value for member in EnergyCarrier)
-    FINANCING_KINDS: ClassVar[Tuple[str, ...]] = tuple(member.value for member in FinancingKindName)
-    SUBSIDY_MODES: ClassVar[Tuple[str, ...]] = tuple(member.value for member in SubsidyModeName)
-    EMPTY_PRICE_MESSAGE: ClassVar[str] = "a carrier in energy_prices states at least one price; leave the carrier out to price it from the database."
-    STRICT_CONFIG: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="forbid", strict=True, allow_inf_nan=False)
-
-
-def _forbid_none(value: object) -> object:
-    """Refuse an explicit ``null`` on keys that must be omitted rather than set to null."""
+def _refuse_null(value: object) -> object:
+    """Refuse a `null`: leaving the key out is how a file says "nothing stated"."""
     if value is None:
-        raise _custom_error("invalid", "null is not accepted; leave the key out to keep what the stages were priced under.")
+        raise ParameterFault("null is not accepted; leave the key out to keep what the stages were priced under.")
     return value
 
 
-def _forbid_feed_in_escalation(carrier: EnergyCarrier) -> EnergyCarrier:
-    """Refuse ``ELECTRICITY_FEED_IN`` inside ``escalation.energy`` because it has no per-carrier escalation rate."""
-    if carrier is EnergyCarrier.ELECTRICITY_FEED_IN:
-        raise _custom_error(
-            "feed_in_escalation",
-            "the feed-in remuneration has no per-carrier rate of its own: a fixed tariff is held fixed for its contract "
-            "period and then follows `escalation.feed_in`, and a market-linked rate (Ireland's Clean Export Guarantee) follows the ELECTRICITY rate.",
-        )
-    return carrier
+_T = TypeVar("_T")
+#: A key that may be left out, but not stated as null.
+_Stated = Annotated[Optional[_T], BeforeValidator(_refuse_null)]
+#: A yearly rate of change: at -100 % or below nothing is left to change, and at 100 % or above a percentage was written as a number.
+_Rate = Annotated[float, Field(gt=-1.0, lt=EconomicParameters.RATE_BELOW)]
 
 
-def _reemit_errors(exc: ValidationError, prefix: Tuple[Union[int, str], ...]) -> List[InitErrorDetails]:
-    """Re-wrap every error from a nested `ValidationError` under `prefix` so an outer model collects them all."""
-    return [
-        InitErrorDetails(
-            type=PydanticCustomError(err["type"], "{msg}", {**(err.get("ctx") or {}), "msg": PlainMessages.of(err)}),
-            loc=(*prefix, *err["loc"]),
-            input=err["input"],
-        )
-        for err in exc.errors()
-    ]
+class _FinancingInput(_InputBlock):
+    """The `financing` block: a cash purchase, or one annuity loan per buying stage.
 
+    The loan fields have the names of the `FinancingPlan` fields they set. The bounds are the plan's own, checked here
+    as well so that the problem names the key; the plan alone would raise a bare `ValueError`.
+    """
 
-def _materialize_mappings(value: object) -> object:
-    """Convert non-dict mappings recursively to plain dicts so strict Pydantic models accept any ``Mapping``."""
-    if isinstance(value, Mapping):
-        return {key: _materialize_mappings(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_materialize_mappings(item) for item in value]
-    return value
-
-
-_EnumT = TypeVar("_EnumT", bound=enum.Enum)
-
-
-def _parse_enum_spelling(value: object, enum_cls: type[_EnumT], noun: str, accepted: Tuple[str, ...]) -> _EnumT:
-    """Parse one string enum value strictly, reporting accepted spellings for unknown strings."""
-    if not isinstance(value, str):
-        raise _custom_error("invalid", f"{value!r} is not a string.")
-    try:
-        return enum_cls(value)
-    except ValueError as exc:
-        raise _custom_error("invalid", f"{value!r} is no {noun}.", accepted) from exc
-
-
-class _FinancingInput(BaseModel):
-    """Declarative Pydantic model for the ``financing`` block (cash purchase or annuity loan)."""
-
-    model_config = _ValidationVocabularies.STRICT_CONFIG
-
-    kind: FinancingKindName
-    financed_share: Optional[float] = Field(default=None, ge=0.0, le=1.0)
-    nominal_interest_rate: Optional[float] = Field(default=None, gt=-1.0)
-    term_in_years: Optional[int] = Field(default=None, ge=1)
-
-    @field_validator("kind", mode="before")
-    @classmethod
-    def _validate_kind(cls, value: object) -> FinancingKindName:
-        """Parse `kind` strictly from string, reporting accepted spellings for unknown strings."""
-        return _parse_enum_spelling(value, FinancingKindName, "financing kind", _ValidationVocabularies.FINANCING_KINDS)
+    kind: Annotated[FinancingKindName, Field(strict=False)]
+    financed_share: _Stated[float] = Field(default=None, ge=FinancingPlan.SMALLEST_FINANCED_SHARE, le=FinancingPlan.LARGEST_FINANCED_SHARE)
+    nominal_interest_rate: _Stated[_Rate] = None
+    term_in_years: _Stated[int] = Field(default=None, ge=FinancingPlan.SHORTEST_TERM_IN_YEARS)
 
     @field_validator("financed_share", "nominal_interest_rate", "term_in_years", mode="before")
     @classmethod
-    def _validate_loan_fields(cls, value: object, info: ValidationInfo) -> object:
-        """Refuse loan-only fields on a cash purchase and explicit nulls on a loan."""
-        if "kind" not in info.data:
-            return None
-        if info.data["kind"] is FinancingKindName.CASH:
-            raise _custom_error("invalid", f"{info.field_name!r} describes a loan, and this block buys for cash.")
-        return _forbid_none(value)
+    def _refuse_for_cash(cls, value: object, info: ValidationInfo) -> object:
+        """Refuse a loan field on a cash purchase: ignoring it would price a plan the caller did not describe.
+
+        When `kind` itself is refused, the field is still checked as a loan's, so both faults are reported at once.
+        """
+        if info.data.get("kind") is FinancingKindName.CASH:
+            raise ParameterFault(f"{info.field_name!r} describes a loan, and this block buys for cash.")
+        return value
 
     def to_plan(self) -> Optional[FinancingPlan]:
-        """Convert this validated block into a `FinancingPlan`, or None for a cash purchase."""
+        """Return the loan, with the engine's defaults for what the block leaves out, or None for a cash purchase."""
         if self.kind is FinancingKindName.CASH:
             return None
-        default = FinancingPlan()
-        return FinancingPlan(
-            financed_share=default.financed_share if self.financed_share is None else self.financed_share,
-            nominal_interest_rate=default.nominal_interest_rate if self.nominal_interest_rate is None else self.nominal_interest_rate,
-            term_in_years=default.term_in_years if self.term_in_years is None else self.term_in_years,
-        )
+        return FinancingPlan(**self.model_dump(exclude={"kind"}, exclude_none=True))
 
 
-class _EscalationInput(BaseModel):
-    """Declarative Pydantic model for the ``escalation`` block."""
+class _CarrierPriceInput(_InputBlock):
+    """The stated price terms of one bought carrier, each within `StatedPriceBounds`."""
 
-    model_config = _ValidationVocabularies.STRICT_CONFIG
+    #: The keys a block that states no price is told to state.
+    PRICE_KEYS: ClassVar[Tuple[str, ...]] = ParameterKeys.ACCEPTED_ENERGY_PRICE
 
-    general: Annotated[Optional[float], BeforeValidator(_forbid_none), Field(gt=-1.0)] = None
-    investment: Annotated[Optional[float], BeforeValidator(_forbid_none), Field(gt=-1.0)] = None
-    feed_in: Annotated[Optional[float], BeforeValidator(_forbid_none), Field(gt=-1.0)] = None
-    energy: Annotated[
-        Optional[Dict[Annotated[EnergyCarrier, Field(strict=False), AfterValidator(_forbid_feed_in_escalation)], Annotated[float, Field(gt=-1.0)]]],
-        BeforeValidator(_forbid_none),
-    ] = None
-
-
-class _CarrierPriceInput(BaseModel):
-    """Declarative Pydantic model for one non-feed-in carrier inside ``energy_prices``."""
-
-    model_config = _ValidationVocabularies.STRICT_CONFIG
-
-    working_price_in_euro_per_kwh: Annotated[Optional[Band], BeforeValidator(_forbid_none)] = None
-    standing_charge_in_euro_per_year: Annotated[Optional[Band], BeforeValidator(_forbid_none)] = None
+    working_price_in_euro_per_kwh: _Stated[Band] = None
+    standing_charge_in_euro_per_year: _Stated[Band] = None
 
     @field_validator("working_price_in_euro_per_kwh")
     @classmethod
-    def _check_working_bounds(cls, band: Optional[Band]) -> Optional[Band]:
-        """Ensure a stated working price lies inside `StatedPriceBounds`."""
-        if band is None:
-            return None
+    def _check_working_price(cls, band: Band) -> Band:
+        """Refuse a working price outside its bounds."""
         return band.check_bounds(above=StatedPriceBounds.WORKING_PRICE_ABOVE_IN_EURO_PER_KWH, at_most=StatedPriceBounds.WORKING_PRICE_MAXIMUM_IN_EURO_PER_KWH)
 
     @field_validator("standing_charge_in_euro_per_year")
     @classmethod
-    def _check_standing_bounds(cls, band: Optional[Band]) -> Optional[Band]:
-        """Ensure a stated standing charge lies inside `StatedPriceBounds`."""
-        if band is None:
-            return None
-        return band.check_bounds(at_least=StatedPriceBounds.STANDING_CHARGE_MINIMUM_IN_EURO_PER_YEAR, at_most=StatedPriceBounds.STANDING_CHARGE_MAXIMUM_IN_EURO_PER_YEAR)
+    def _check_standing_charge(cls, band: Band) -> Band:
+        """Refuse a standing charge outside its bounds."""
+        return band.check_bounds(
+            at_least=StatedPriceBounds.STANDING_CHARGE_MINIMUM_IN_EURO_PER_YEAR,
+            at_most=StatedPriceBounds.STANDING_CHARGE_MAXIMUM_IN_EURO_PER_YEAR,
+        )
 
     @model_validator(mode="after")
-    def _require_at_least_one_term(self) -> "_CarrierPriceInput":
-        """Refuse an empty carrier object that states neither working price nor standing charge."""
+    def _require_a_price(self) -> "_CarrierPriceInput":
+        """Refuse a carrier that states neither price."""
         if self.working_price_in_euro_per_kwh is None and self.standing_charge_in_euro_per_year is None:
-            raise _custom_error("missing", _ValidationVocabularies.EMPTY_PRICE_MESSAGE, ParameterKeys.ACCEPTED_ENERGY_PRICE)
+            raise ParameterFault(
+                "a carrier in energy_prices states at least one price; leave the carrier out to price it from the database.",
+                ParameterProblemCodes.MISSING,
+                self.PRICE_KEYS,
+            )
         return self
 
     def to_stated_price(self) -> StatedEnergyPrice:
-        """Convert this validated entry to a :class:`StatedEnergyPrice`."""
+        """Return the terms as the engine's record."""
+        working, standing = self.working_price_in_euro_per_kwh, self.standing_charge_in_euro_per_year
         return StatedEnergyPrice(
-            working_price_in_euro_per_kwh=self.working_price_in_euro_per_kwh.to_uncertain_value() if self.working_price_in_euro_per_kwh is not None else None,
-            standing_charge_in_euro_per_year=self.standing_charge_in_euro_per_year.to_uncertain_value() if self.standing_charge_in_euro_per_year is not None else None,
+            working_price_in_euro_per_kwh=working.to_uncertain_value() if working is not None else None,
+            standing_charge_in_euro_per_year=standing.to_uncertain_value() if standing is not None else None,
         )
 
 
-class _FeedInPriceInput(BaseModel):
-    """Declarative Pydantic model for ``ELECTRICITY_FEED_IN`` inside ``energy_prices``."""
+class _FeedInPriceInput(_CarrierPriceInput):
+    """The stated price of `ELECTRICITY_FEED_IN`: only a working price, the feed-in rate."""
 
-    model_config = _ValidationVocabularies.STRICT_CONFIG
-
-    working_price_in_euro_per_kwh: Annotated[Optional[Band], BeforeValidator(_forbid_none)] = None
-    standing_charge_in_euro_per_year: object = None
+    PRICE_KEYS: ClassVar[Tuple[str, ...]] = (ParameterKeys.PRICE_WORKING,)
 
     @field_validator("working_price_in_euro_per_kwh")
     @classmethod
-    def _check_feed_in_bounds(cls, band: Optional[Band]) -> Optional[Band]:
-        """Ensure a stated feed-in rate lies inside `StatedPriceBounds`."""
-        if band is None:
-            return None
+    def _check_working_price(cls, band: Band) -> Band:
+        """Refuse a feed-in rate outside its bounds, which are not those of a bought carrier."""
         return band.check_bounds(at_least=StatedPriceBounds.FEED_IN_MINIMUM_IN_EURO_PER_KWH, at_most=StatedPriceBounds.FEED_IN_MAXIMUM_IN_EURO_PER_KWH)
 
     @field_validator("standing_charge_in_euro_per_year", mode="before")
     @classmethod
-    def _forbid_standing_charge(cls, _value: object) -> object:
-        """Refuse any standing charge stated on the feed-in carrier."""
-        raise _custom_error(
-            "invalid",
-            "the feed-in carrier is a remuneration per kWh sold and has no standing charge; state it for ELECTRICITY, whose contract the feed-in rate belongs to.",
-        )
-
-    @model_validator(mode="after")
-    def _require_working_price(self) -> "_FeedInPriceInput":
-        """Refuse an empty ``ELECTRICITY_FEED_IN`` block."""
-        if self.working_price_in_euro_per_kwh is None:
-            raise _custom_error("missing", _ValidationVocabularies.EMPTY_PRICE_MESSAGE, (ParameterKeys.PRICE_WORKING,))
-        return self
-
-    def to_stated_price(self) -> StatedEnergyPrice:
-        """Convert this validated feed-in entry to a :class:`StatedEnergyPrice`."""
-        assert self.working_price_in_euro_per_kwh is not None
-        return StatedEnergyPrice(working_price_in_euro_per_kwh=self.working_price_in_euro_per_kwh.to_uncertain_value())
+    def _refuse_standing_charge(cls, _value: object) -> object:
+        """Refuse a standing charge, whatever its value."""
+        raise ParameterFault(f"{StatedEnergyPrice.NO_FEED_IN_STANDING_CHARGE}; state it for ELECTRICITY, whose contract the feed-in rate belongs to.")
 
 
-class _QuoteInput(BaseModel):
-    """Declarative Pydantic model for one entry of ``investment_overrides``."""
+def _refuse_feed_in_rate(_value: object) -> object:
+    """Refuse an escalation rate of `ELECTRICITY_FEED_IN`, which nothing would read."""
+    raise ParameterFault(
+        "the feed-in remuneration has no per-carrier rate of its own: a fixed tariff is held fixed for its contract period and then follows "
+        "`escalation.feed_in`, and a market-linked rate (Ireland's Clean Export Guarantee) follows the ELECTRICITY rate."
+    )
 
-    model_config = _ValidationVocabularies.STRICT_CONFIG
+
+def _model_by_carrier(name: str, *, bought: Any, feed_in: Any) -> Type[BaseModel]:
+    """Return an input model with one field per `EnergyCarrier`, which may be left out but not stated as null.
+
+    Args:
+        name: The name of the model.
+        bought: The type of the value of every carrier a household buys.
+        feed_in: The type of the value of `ELECTRICITY_FEED_IN`.
+    """
+    fields: Dict[str, Any] = {}
+    for carrier in EnergyCarrier:
+        value_type = feed_in if carrier is EnergyCarrier.ELECTRICITY_FEED_IN else bought
+        fields[carrier.value] = (Annotated[Optional[value_type], BeforeValidator(_refuse_null)], None)
+    return create_model(name, __base__=_InputBlock, **fields)
+
+
+class _ByCarrier:
+    """The two blocks keyed by carrier, each read by a model with one field per `EnergyCarrier`.
+
+    A model rather than a `Dict[EnergyCarrier, ...]`: the feed-in carrier has rules of its own, and Pydantic reports a
+    misspelled carrier like every other unknown key.
+    """
+
+    RATES: ClassVar[Type[BaseModel]] = _model_by_carrier("_RatesInput", bought=_Rate, feed_in=Annotated[object, BeforeValidator(_refuse_feed_in_rate)])
+    PRICES: ClassVar[Type[BaseModel]] = _model_by_carrier("_PricesInput", bought=_CarrierPriceInput, feed_in=_FeedInPriceInput)
+
+    @staticmethod
+    def rates(value: object) -> Mapping[EnergyCarrier, float]:
+        """Read `escalation.energy`.
+
+        An empty block states "no rate per carrier", so every carrier falls back to the country's defaults file and
+        then to the general rate.
+        """
+        stated = _ByCarrier.RATES.model_validate(value)
+        return MappingProxyType({EnergyCarrier(name): rate for name, rate in stated if rate is not None})
+
+    @staticmethod
+    def prices(value: object) -> Mapping[EnergyCarrier, StatedEnergyPrice]:
+        """Read `energy_prices`; a present block, also an empty one, replaces the stages' stated prices as a whole."""
+        stated = _ByCarrier.PRICES.model_validate(value)
+        return MappingProxyType({EnergyCarrier(name): price.to_stated_price() for name, price in stated if price is not None})
+
+
+class _EscalationInput(_InputBlock):
+    """The `escalation` block."""
+
+    general: _Stated[_Rate] = None
+    investment: _Stated[_Rate] = None
+    feed_in: _Stated[_Rate] = None
+    energy: Annotated[Optional[Mapping[EnergyCarrier, float]], PlainValidator(_ByCarrier.rates)] = None
+
+
+class _QuoteInput(_InputBlock):
+    """One entry of `investment_overrides`; a quote is exact, so its amount is a number and no band."""
 
     stage: int = Field(ge=0)
     measure_id: str
@@ -779,227 +787,216 @@ class _QuoteInput(BaseModel):
 
     @field_validator("source")
     @classmethod
-    def _require_non_blank_source(cls, value: str) -> str:
-        """Refuse a blank quote source because it is echoed beside the price it sets."""
+    def _require_a_source(cls, value: str) -> str:
+        """Refuse a blank source."""
         if not value.strip():
-            raise _custom_error("invalid", "a quote names where it comes from; the source is echoed beside the price it sets.")
+            raise ParameterFault("a quote names where it comes from; the source is echoed beside the price it sets.")
         return value
 
-    def to_stated_quote(self, position: int) -> StatedQuote:
-        """Convert this validated quote entry to a :class:`StatedQuote` at `position`."""
-        return StatedQuote(stage=self.stage, measure_id=self.measure_id, amount_in_euro=self.amount_in_euro, source=self.source, position=position)
+    @staticmethod
+    def quotes(value: object) -> Tuple[StatedQuote, ...]:
+        """Read the whole list, entry by entry, so that a second quote is found beside entries with faults of their own.
+
+        Whether the stages and measures exist is checked later by `StagedParameters.check_quotes`.
+
+        Args:
+            value: The list as the file states it.
+
+        Returns:
+            The quotes in file order.
+
+        Raises:
+            ParameterFault: When the value is no list.
+            ValidationError: With every fault of every entry, and one for each second quote of a measure in a stage.
+        """
+        if not isinstance(value, list):
+            raise ParameterFault(f"{value!r} is not a list of quotes; each quote is an object with {', '.join(ParameterKeys.ACCEPTED_OVERRIDE)}.")
+        faults: List[Any] = []
+        quotes: List[StatedQuote] = []
+        first_position: Dict[Tuple[int, str], int] = {}
+        for position, entry in enumerate(value):
+            try:
+                quote = StatedQuote(**dict(_QuoteInput.model_validate(entry)), position=position)
+            except ValidationError as exc:
+                faults.extend({**fault, "loc": (position, *fault["loc"])} for fault in exc.errors())
+                continue
+            first = first_position.setdefault((quote.stage, quote.measure_id), position)
+            if first != position:
+                second = ParameterFault(
+                    f"a second quote for {quote.measure_id!r} in stage {quote.stage} (the first is entry {first}); one measure of one stage has one quote.",
+                    ParameterProblemCodes.DUPLICATE,
+                )
+                faults.append({"type": "value_error", "loc": (position,), "input": entry, "ctx": {"error": second}})
+            quotes.append(quote)
+        if faults:
+            raise ValidationError.from_exception_data(ParameterKeys.INVESTMENT_OVERRIDES, faults)
+        return tuple(quotes)
 
 
-def _parse_energy_prices(value: object) -> Dict[EnergyCarrier, StatedEnergyPrice]:
-    """Validate the ``energy_prices`` mapping in one pass, dispatching feed-in vs. retail carrier models."""
-    if not isinstance(value, Mapping):
-        raise _custom_error("invalid", f"{value!r} is not an object. Leave the key out to keep what the stages were priced under.")
-    errors: List[InitErrorDetails] = []
-    stated: Dict[EnergyCarrier, StatedEnergyPrice] = {}
-    for spelling, raw_entry in value.items():
-        if not isinstance(spelling, str) or spelling not in _ValidationVocabularies.CARRIER_VALUES:
-            errors.append(_init_error((str(spelling),), "unknown_key", f"{spelling!r} is no energy carrier.", raw_entry, _ValidationVocabularies.CARRIER_VALUES))
-            continue
-        carrier = EnergyCarrier(spelling)
-        model_cls: Union[type[_FeedInPriceInput], type[_CarrierPriceInput]] = _FeedInPriceInput if carrier is EnergyCarrier.ELECTRICITY_FEED_IN else _CarrierPriceInput
-        try:
-            stated[carrier] = model_cls.model_validate(raw_entry).to_stated_price()
-        except ValidationError as exc:
-            errors.extend(_reemit_errors(exc, (spelling,)))
-    if errors:
-        raise ValidationError.from_exception_data(ParameterKeys.ENERGY_PRICES, errors)
-    return stated
+class _ParametersInput(_InputBlock):
+    """The whole `--parameters` object.
 
+    A field has the name of its key, which `ParameterKeys` states as well: Pydantic names a field by an identifier.
+    `test_staged_parameters.py` holds the two lists to each other. The bounds of the horizon and the interest rate are
+    the engine record's own, checked here as well so that the problem names the key; the record alone would raise a
+    bare `ValueError`.
 
-def _parse_investment_overrides(value: object) -> Tuple[StatedQuote, ...]:
-    """Validate the ``investment_overrides`` list in one pass, including duplicate ``(stage, measure_id)`` checks."""
-    if not isinstance(value, list):
-        raise _custom_error("invalid", f"{value!r} is not a list of quotes; each quote is an object with {', '.join(ParameterKeys.ACCEPTED_OVERRIDE)}.")
-    errors: List[InitErrorDetails] = []
-    quotes: List[StatedQuote] = []
-    seen: Dict[Tuple[int, str], int] = {}
-    for position, entry in enumerate(value):
-        if not isinstance(entry, Mapping):
-            msg = f"{entry!r} is not a quote; a quote is an object with {', '.join(ParameterKeys.ACCEPTED_OVERRIDE)}."
-            errors.append(_init_error((position,), "invalid", msg, entry, ParameterKeys.ACCEPTED_OVERRIDE))
-            continue
-        try:
-            quote = _QuoteInput.model_validate(entry).to_stated_quote(position)
-        except ValidationError as exc:
-            errors.extend(_reemit_errors(exc, (position,)))
-            continue
-        key = (quote.stage, quote.measure_id)
-        if key in seen:
-            msg = f"a second quote for {quote.measure_id!r} in stage {quote.stage} (the first is entry {seen[key]}); one measure of one stage has one quote."
-            errors.append(_init_error((position,), "duplicate", msg, entry))
-            continue
-        seen[key] = position
-        quotes.append(quote)
-    if errors:
-        raise ValidationError.from_exception_data(ParameterKeys.INVESTMENT_OVERRIDES, errors)
-    return tuple(quotes)
+    The country and the price basis year are those of the stages, which come in as Pydantic's validation context under
+    the same two keys. A file may repeat them but not change them: stored inputs cannot be priced again for another
+    country or price level without running them again.
+    """
 
-
-class _StagedParametersInput(BaseModel):
-    """Declarative Pydantic v2 schema for the top-level staged ``--parameters`` JSON object."""
-
-    model_config = _ValidationVocabularies.STRICT_CONFIG
-
-    horizon_years: Annotated[Optional[int], BeforeValidator(_forbid_none), Field(ge=1)] = None
-    interest_rate: Annotated[Optional[float], BeforeValidator(_forbid_none), Field(gt=-1.0)] = None
-    country: Union[str, _Omitted] = Field(default=_Omitted.VALUE, validate_default=True)
+    horizon_years: _Stated[int] = Field(default=None, ge=EconomicParameters.SHORTEST_OBSERVATION_PERIOD_IN_YEARS)
+    interest_rate: _Stated[float] = Field(default=None, gt=EconomicParameters.INTEREST_RATE_ABOVE, lt=EconomicParameters.RATE_BELOW)
+    country: str
     plan_start_year: Optional[int] = Field(default=None, ge=PlanYearBounds.MINIMUM, le=PlanYearBounds.MAXIMUM)
     price_basis_year: Optional[int] = Field(default=None, validate_default=True)
     weather_year: object = None
-    perspective_id: Annotated[Optional[str], BeforeValidator(_forbid_none)] = None
-    subsidy_mode: Optional[SubsidyModeName] = None
-    financing: Annotated[Optional[_FinancingInput], BeforeValidator(_forbid_none)] = None
-    escalation: Annotated[Optional[_EscalationInput], BeforeValidator(_forbid_none)] = None
-    energy_prices: Annotated[Optional[Dict[EnergyCarrier, StatedEnergyPrice]], BeforeValidator(_parse_energy_prices)] = None
-    investment_overrides: Annotated[Tuple[StatedQuote, ...], BeforeValidator(_parse_investment_overrides)] = ()
+    perspective_id: _Stated[str] = None
+    subsidy_mode: _Stated[Annotated[SubsidyModeName, Field(strict=False)]] = None
+    financing: _Stated[_FinancingInput] = None
+    escalation: _Stated[_EscalationInput] = None
+    energy_prices: Annotated[Optional[Mapping[EnergyCarrier, StatedEnergyPrice]], PlainValidator(_ByCarrier.prices)] = None
+    investment_overrides: Annotated[Tuple[StatedQuote, ...], PlainValidator(_QuoteInput.quotes)] = ()
     subsidy_catalog: object = None
     origins: object = None
 
-    @field_validator("country", mode="before")
+    @field_validator("country")
     @classmethod
-    def _validate_country(cls, value: object, info: ValidationInfo) -> str:
-        """Resolve and validate ``country`` against the stages' country, with no default."""
-        stored_country: Optional[str] = info.context.get("stored_country") if info.context else None
-        if value is _Omitted.VALUE:
-            if stored_country is None:
-                raise _custom_error(
-                    "missing",
-                    "no stage says which country it was priced for — neither its stored evaluation nor its stored inputs "
-                    "— and there is no default country: name `country` in the --parameters file.",
-                )
-            return stored_country
-        if not isinstance(value, str):
-            raise _custom_error("invalid", f"{value!r} is not a string.")
-        if not (len(value) == 2 and value.isalpha() and value.isupper()):
-            raise _custom_error("invalid", f"{value!r} is not an upper-case ISO-3166 alpha-2 country code.")
-        if stored_country is not None and value != stored_country:
-            raise _custom_error(
-                "mismatch",
-                f"the parameters name {value!r} but the stages were priced for {stored_country!r}; one plan is one country's price data, and the stages decide which.",
+    def _check_country(cls, country: str, info: ValidationInfo) -> str:
+        """Refuse what is no country code, and a country other than the stages'."""
+        if not (len(country) == 2 and country.isalpha() and country.isupper()):
+            raise ParameterFault(f"{country!r} is not an upper-case ISO-3166 alpha-2 country code.")
+        stages: Mapping[str, Any] = info.context or {}
+        stages_country = stages[ParameterKeys.COUNTRY]
+        if stages_country is not None and country != stages_country:
+            raise ParameterFault(
+                f"the parameters name {country!r} but the stages were priced for {stages_country!r}; one plan is one country's price data, "
+                "and the stages decide which.",
+                ParameterProblemCodes.MISMATCH,
             )
-        return value
+        return country
 
-    @field_validator("price_basis_year", mode="before")
+    @field_validator("price_basis_year")
     @classmethod
-    def _validate_price_basis_year(cls, value: object, info: ValidationInfo) -> Optional[int]:
-        """Resolve and validate ``price_basis_year`` against the stages and ``plan_start_year``."""
-        stored_year: Optional[int] = info.context.get("stored_price_basis_year") if info.context else None
-        plan_start_year: Optional[int] = info.data.get("plan_start_year")
-        if value is None:
-            if stored_year is None and plan_start_year is not None:
-                return None
-            if stored_year is None:
-                raise _custom_error(
-                    "missing",
+    def _resolve_price_basis_year(cls, year: Optional[int], info: ValidationInfo) -> Optional[int]:
+        """Return the stages' year when the file states none or a null, and refuse another year than theirs.
+
+        When neither states a year, a stated `plan_start_year` supplies it: the year stays None here, and the staged
+        evaluator resolves it from the start year with the one clamp every entry point shares. Without a start year
+        the plan is refused rather than priced at the simulation year, which says nothing about price levels.
+        """
+        stages: Mapping[str, Any] = info.context or {}
+        stages_year: Optional[int] = stages[ParameterKeys.PRICE_BASIS_YEAR]
+        if year is None:
+            if stages_year is None and info.data.get("plan_start_year") is None:
+                raise ParameterFault(
                     "no stage says which price basis year it was priced at — neither its stored evaluation nor its stored "
-                    "inputs — and re-deriving one from the weather year would price the plan at a level none of its runs "
+                    "inputs — and re-deriving one from the simulation year would price the plan at a level none of its runs "
                     "used: name `price_basis_year` or `plan_start_year` in the --parameters file, or re-run the jobs.",
+                    ParameterProblemCodes.MISSING,
                 )
-            return stored_year
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise _custom_error("invalid", f"{value!r} is not a whole number.")
-        if stored_year is not None and value != stored_year:
-            raise _custom_error(
-                "mismatch",
-                f"the parameters name {value} but the stages were priced at {stored_year}; the stored inputs cannot be re-based without re-running them.",
+            return stages_year
+        if stages_year is not None and year != stages_year:
+            raise ParameterFault(
+                f"the parameters name {year} but the stages were priced at {stages_year}; the stored inputs cannot be re-based without re-running them.",
+                ParameterProblemCodes.MISMATCH,
             )
-        return value
-
-    @field_validator("subsidy_mode", mode="before")
-    @classmethod
-    def _validate_subsidy_mode(cls, value: object) -> SubsidyModeName:
-        """Parse `subsidy_mode` strictly from string, reporting accepted spellings for unknown strings."""
-        return _parse_enum_spelling(value, SubsidyModeName, "subsidy mode", _ValidationVocabularies.SUBSIDY_MODES)
+        return year
 
 
-def _format_loc(loc: Tuple[Union[int, str], ...], *, include_indices: bool) -> str:
-    """Format a Pydantic error location tuple as a dotted ``parameters.*`` path."""
-    path = ParameterKeys.ROOT_PATH
-    for segment in loc:
-        if isinstance(segment, int):
-            if include_indices:
-                path = f"{path}[{segment}]"
-        else:
-            path = f"{path}.{segment}"
-    return path
+class _ProblemRows:
+    """Turns the errors of a Pydantic `ValidationError` into the rows of `problems.json`.
 
+    Pydantic says where a value stands as a tuple, e.g. `("investment_overrides", 1, "stage")`. The row's path names
+    the entry, `parameters.investment_overrides[1].stage`, and its code does not:
+    `parameters.investment_overrides.stage.invalid`.
+    """
 
-def _accepted_keys_for_parent(parent_loc: Tuple[Union[int, str], ...]) -> Optional[Tuple[str, ...]]:
-    """Return the accepted keys tuple for an ``extra_forbidden`` error under `parent_loc`."""
-    fixed: Dict[Tuple[Union[int, str], ...], Tuple[str, ...]] = {
+    #: Stands in the two tables below for any carrier and any entry of the list of quotes.
+    ANY: ClassVar[str] = "*"
+
+    #: Every carrier a block keyed by carrier accepts.
+    CARRIERS: ClassVar[Tuple[str, ...]] = tuple(carrier.value for carrier in EnergyCarrier)
+
+    #: Where a block stands -> the keys it accepts.
+    ACCEPTED_KEYS: ClassVar[Mapping[Tuple[Union[int, str], ...], Tuple[str, ...]]] = {
         (): ParameterKeys.ACCEPTED,
         (ParameterKeys.FINANCING,): ParameterKeys.ACCEPTED_FINANCING,
         (ParameterKeys.ESCALATION,): ParameterKeys.ACCEPTED_ESCALATION,
+        (ParameterKeys.ESCALATION, ParameterKeys.ESCALATION_ENERGY): CARRIERS,
+        (ParameterKeys.ENERGY_PRICES,): CARRIERS,
+        (ParameterKeys.ENERGY_PRICES, ANY): ParameterKeys.ACCEPTED_ENERGY_PRICE,
+        (ParameterKeys.INVESTMENT_OVERRIDES, ANY): ParameterKeys.ACCEPTED_OVERRIDE,
     }
-    if parent_loc in fixed:
-        return fixed[parent_loc]
-    if len(parent_loc) == 2 and parent_loc[0] == ParameterKeys.ENERGY_PRICES:
-        return ParameterKeys.ACCEPTED_ENERGY_PRICE
-    if len(parent_loc) == 2 and parent_loc[0] == ParameterKeys.INVESTMENT_OVERRIDES and isinstance(parent_loc[1], int):
-        return ParameterKeys.ACCEPTED_OVERRIDE
-    return None
 
+    #: Where a value of a fixed vocabulary stands -> its spellings.
+    ACCEPTED_VALUES: ClassVar[Mapping[Tuple[str, ...], Tuple[str, ...]]] = {
+        (ParameterKeys.SUBSIDY_MODE,): tuple(mode.value for mode in SubsidyModeName),
+        (ParameterKeys.FINANCING, ParameterKeys.FINANCING_KIND): tuple(kind.value for kind in FinancingKindName),
+    }
 
-def _map_single_error(loc: Tuple[Union[int, str], ...], err: ErrorDetails) -> ParameterProblem:
-    """Map one normalized Pydantic error onto a `ParameterProblem` preserving path, code and accepted."""
-    err_type, message = err["type"], PlainMessages.of(err)
-    accepted_raw = (err.get("ctx") or {}).get("accepted")
-    accepted: Optional[Tuple[Any, ...]] = tuple(accepted_raw) if isinstance(accepted_raw, (tuple, list)) else None
-    path = _format_loc(loc, include_indices=True)
+    #: What is said of a country neither the file nor the stages state.
+    NO_COUNTRY: ClassVar[str] = (
+        "no stage says which country it was priced for — neither its stored evaluation nor its stored inputs — and there is no default country: "
+        "name `country` in the --parameters file."
+    )
 
-    if err_type in ("extra_forbidden", "unknown_key"):
-        parent_loc = loc[:-1]
-        if err_type == "extra_forbidden":
-            accepted = _accepted_keys_for_parent(parent_loc)
-            if not parent_loc and loc and isinstance(loc[0], str) and loc[0] in ParameterKeys.RENAMED:
-                message = ParameterKeys.RENAMED[loc[0]]
-        code_path = _format_loc(parent_loc, include_indices=False)
-        return ParameterProblem(path=path, code=ParameterProblemCodes.UNKNOWN_KEY.format(path=code_path), message=message, accepted=accepted)
+    @classmethod
+    def of(cls, exc: ValidationError) -> Tuple[ParameterProblem, ...]:
+        """Return one row per error, in the order the document writes its top-level keys, unknown keys last.
 
-    code_path = _format_loc(loc, include_indices=False)
-    templates = {"missing": ParameterProblemCodes.MISSING, "mismatch": ParameterProblemCodes.MISMATCH, "duplicate": ParameterProblemCodes.DUPLICATE}
-    if err_type == "missing" and loc == (ParameterKeys.FINANCING, ParameterKeys.FINANCING_KIND) and accepted is None:
-        accepted = _ValidationVocabularies.FINANCING_KINDS
-    template = templates.get(err_type, ParameterProblemCodes.INVALID)
-    return ParameterProblem(path=path, code=template.format(path=code_path), message=message, accepted=accepted)
+        So the rows follow the document whatever order the file states its keys in.
+        """
+        order = ParameterKeys.ACCEPTED
+        return tuple(cls.row(err) for err in sorted(exc.errors(), key=lambda err: order.index(err["loc"][0]) if err["loc"][0] in order else len(order)))
 
+    @classmethod
+    def row(cls, err: Mapping[str, Any]) -> ParameterProblem:
+        """Return the row of one error of `ValidationError.errors()`."""
+        loc, kind, message = err["loc"], err["type"], PlainMessages.of(err)
+        code, code_loc = ParameterProblemCodes.INVALID, loc
+        accepted: Optional[Tuple[str, ...]] = None
+        if kind in ("extra_forbidden", "invalid_key"):  # the second is a key that is no string, which JSON cannot state
+            code, code_loc = ParameterProblemCodes.UNKNOWN_KEY, loc[:-1]
+            accepted = cls.accepted_keys(code_loc)
+            message = ParameterKeys.RENAMED.get(loc[0], message) if not code_loc else message
+        elif kind == "value_error":
+            fault: ParameterFault = err["ctx"]["error"]
+            code, accepted = fault.code, fault.accepted
+        elif kind == "missing":
+            code, accepted = ParameterProblemCodes.MISSING, cls.ACCEPTED_VALUES.get(loc)
+            message = cls.NO_COUNTRY if loc == (ParameterKeys.COUNTRY,) else message
+        elif kind == "enum" and isinstance(err["input"], str):
+            accepted = cls.ACCEPTED_VALUES[loc]
+        elif kind == "model_type" and loc[0] == ParameterKeys.INVESTMENT_OVERRIDES:
+            accepted = ParameterKeys.ACCEPTED_OVERRIDE
+        return ParameterProblem(path=cls.path(loc), code=code.format(path=cls.path(code_loc, names_entry=False)), message=message, accepted=accepted)
 
-def _problems_from_validation_error(exc: ValidationError) -> Tuple[ParameterProblem, ...]:
-    """Convert a Pydantic `ValidationError` into `ParameterProblem` rows with exact paths, codes and accepted sets."""
-    errors = exc.errors()
-    suppressed = {err["loc"][:-1] for err in errors if err["loc"] and err["loc"][-1] == "[key]"}
-    problems: List[ParameterProblem] = []
-    band_slot_messages: Dict[Tuple[Union[int, str], ...], List[str]] = {}
+    @classmethod
+    def accepted_keys(cls, block: Tuple[Union[int, str], ...]) -> Tuple[str, ...]:
+        """Return the keys the block at this place accepts, e.g. `("energy_prices", "PELLETS")` -> the two price terms.
 
-    for err in errors:
-        loc = err["loc"]
-        if loc and loc[-1] == "[key]":
-            key_loc = loc[:-1]
-            key_path = _format_loc(key_loc, include_indices=True)
-            if err["type"] == "feed_in_escalation":
-                code = ParameterProblemCodes.INVALID.format(path=_format_loc(key_loc, include_indices=False))
-                problems.append(ParameterProblem(path=key_path, code=code, message=err["msg"]))
-            else:
-                code = ParameterProblemCodes.UNKNOWN_KEY.format(path=_format_loc(key_loc[:-1], include_indices=False))
-                message = f"{key_loc[-1]!r} is no energy carrier."
-                problems.append(ParameterProblem(path=key_path, code=code, message=message, accepted=_ValidationVocabularies.CARRIER_VALUES))
-            continue
-        if loc in suppressed:
-            continue
-        if len(loc) == 4 and loc[0] == ParameterKeys.ENERGY_PRICES and isinstance(loc[3], str) and loc[3] in ParameterKeys.BAND_KEYS:
-            band_slot_messages.setdefault(loc[:3], []).append(f"{loc[3]}: {PlainMessages.of(err)}")
-            continue
-        problems.append(_map_single_error(loc, err))
+        Raises:
+            KeyError: When `ACCEPTED_KEYS` does not name the block.
+        """
+        return cls.ACCEPTED_KEYS[block if block in cls.ACCEPTED_KEYS else (*block[:-1], cls.ANY)]
 
-    for band_loc, messages in band_slot_messages.items():
-        code = ParameterProblemCodes.INVALID.format(path=_format_loc(band_loc, include_indices=False))
-        problems.append(ParameterProblem(path=_format_loc(band_loc, include_indices=True), code=code, message=" ".join(messages)))
-    return tuple(problems)
+    @staticmethod
+    def path(loc: Tuple[Union[int, str], ...], names_entry: bool = True) -> str:
+        """Return the dotted path of a place in the file; an empty key adds nothing to the path of its block.
+
+        Args:
+            loc: The place as Pydantic states it.
+            names_entry: Whether an entry of `investment_overrides`, the one list of the file, is named by its index.
+        """
+        path = ParameterKeys.ROOT_PATH
+        for depth, step in enumerate(loc):
+            if depth == 1 and loc[0] == ParameterKeys.INVESTMENT_OVERRIDES:
+                path += f"[{step}]" if names_entry else ""
+            elif step != "":
+                path += f".{step}"
+        return path
 
 
 @dataclass(frozen=True)
@@ -1011,6 +1008,9 @@ class StagedParameters:
     `problems.json` and exits 2. Three accepted keys are ignored when read: `weather_year` (a fact of the stages),
     `subsidy_catalog` (the catalogue actually used comes from the shipped directory or `--subsidy-catalog`) and
     `origins`. They are accepted so a document's own `parameters` block is a legal input file.
+
+    A refused file carries only its `problems` and its `perspective_id`, which the command still compares with
+    `--perspective`; the other fields then keep their defaults, whatever the file states.
 
     Example::
 
@@ -1026,7 +1026,7 @@ class StagedParameters:
         subsidy_mode: The subsidy mode the file asked for, or None.
         plan_start_year: The calendar year the plan starts in, or None, in which case the document dates nothing.
         investment_overrides: The reader's quotes, structurally checked; empty when none are stated.
-        problems: Every fault found, in the order found.
+        problems: Every fault found, in the order the document writes its top-level keys, with the unknown keys last.
     """
 
     #: The perspective a RenoVisor plan is priced under when neither the file nor ``--perspective``
@@ -1088,25 +1088,17 @@ class StagedParameters:
             )
             return cls(parameters=None, problems=(problem,))
 
-        resolved_country = stored_country if stored_country is not None else (stored.country if stored is not None else None)
-        resolved_basis_year = stored_price_basis_year if stored_price_basis_year is not None else (stored.price_basis_year if stored is not None else None)
+        stages_country = stored_country if stored_country is not None or stored is None else stored.country
+        stages_year = stored_price_basis_year if stored_price_basis_year is not None or stored is None else stored.price_basis_year
+        # The stages' country stands in for one the file leaves out; a file that states null is refused.
+        stated = dict(raw) if stages_country is None else {ParameterKeys.COUNTRY: stages_country, **raw}
         try:
-            validated = _StagedParametersInput.model_validate(
-                _materialize_mappings(raw),
-                context={"stored_country": resolved_country, "stored_price_basis_year": resolved_basis_year},
-            )
+            validated = _ParametersInput.model_validate(stated, context={ParameterKeys.COUNTRY: stages_country, ParameterKeys.PRICE_BASIS_YEAR: stages_year})
         except ValidationError as exc:
-            raw_perspective = raw.get(ParameterKeys.PERSPECTIVE_ID)
-            return cls(
-                parameters=None,
-                perspective_id=raw_perspective if isinstance(raw_perspective, str) else None,
-                problems=_problems_from_validation_error(exc),
-            )
+            perspective_id = raw.get(ParameterKeys.PERSPECTIVE_ID)
+            return cls(parameters=None, perspective_id=perspective_id if isinstance(perspective_id, str) else None, problems=_ProblemRows.of(exc))
 
         overrides = cls._engine_overrides(validated)
-        # With no stored parameters the record is built from the overrides alone, so no field
-        # default can stand in for a country: `_validate_country` has already refused a file that
-        # names none, and `country` is therefore always in `overrides` on this branch.
         parameters = EconomicParameters(**overrides) if stored is None else replace(stored, **overrides)
         return cls(
             parameters=parameters,
@@ -1119,22 +1111,23 @@ class StagedParameters:
         )
 
     @staticmethod
-    def _engine_overrides(validated: _StagedParametersInput) -> Dict[str, Any]:
-        """Collect the `EconomicParameters` field overrides from a validated staged-parameters model."""
-        assert isinstance(validated.country, str)
-        esc = validated.escalation
-        candidates: Tuple[Tuple[str, object], ...] = (
-            ("country", validated.country),
-            ("observation_period_in_years", validated.horizon_years),
-            ("interest_rate", validated.interest_rate),
-            ("price_basis_year", validated.price_basis_year),
-            ("general_price_escalation_rate", esc.general if esc is not None else None),
-            ("investment_price_escalation_rate", esc.investment if esc is not None else None),
-            ("feed_in_escalation_rate", esc.feed_in if esc is not None else None),
-            ("energy_price_escalation_rates", dict(esc.energy) if esc is not None and esc.energy is not None else None),
-            ("energy_prices", dict(validated.energy_prices) if validated.energy_prices is not None else None),
-        )
-        return {name: val for name, val in candidates if val is not None}
+    def _engine_overrides(validated: _ParametersInput) -> Dict[str, Any]:
+        """Return the `EconomicParameters` fields the block sets, with the country and the price basis year of the stages.
+
+        Both are written out although they usually equal the stored record's: without a stored record the parameters
+        are built from these overrides alone, and the field defaults would price every house in Germany ("DE") and
+        derive a price basis year again further on (None).
+        """
+        overrides: Dict[str, Any] = {"country": validated.country}
+        if validated.price_basis_year is not None:
+            overrides["price_basis_year"] = validated.price_basis_year
+        for path, field_name in ParameterKeys.ENGINE_FIELDS.items():
+            value: Any = validated
+            for key in path:
+                value = dict(value)[key] if value is not None else None
+            if value is not None:
+                overrides[field_name] = dict(value) if isinstance(value, Mapping) else value
+        return overrides
 
     @classmethod
     def check_quotes(
@@ -1364,9 +1357,7 @@ class StagedParameters:
                 ParameterKeys.ESCALATION_FEED_IN: parameters.feed_in_escalation_rate,
                 ParameterKeys.ESCALATION_ENERGY: {carrier.value: rate for carrier, (rate, _origin) in rates},
             },
-            ParameterKeys.ENERGY_PRICES: {
-                carrier.value: {key: value.per_slot().to_band() for key, value, _origin in price.fields()} for carrier, price in prices
-            },
+            ParameterKeys.ENERGY_PRICES: {carrier.value: {key: value.per_slot().to_band() for key, value, _origin in price.fields()} for carrier, price in prices},
             ParameterKeys.INVESTMENT_OVERRIDES: [dict(quote) for quote in investment_overrides],
             ParameterKeys.SUBSIDY_CATALOG: subsidy_catalog,
             ParameterKeys.ORIGINS: origins,

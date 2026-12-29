@@ -46,12 +46,8 @@ How the run is driven:
   and the window-opening branch the default configuration never takes. Between them the day covers heating, free float, overheating
   with a cooling demand, and airing through open windows.
 
-The solar-gain cache is redirected into a temporary directory for this module
-(``HISIM_CACHE_DIRECTORIES``, one entry), so that neither run writes into the working tree. It is a redirect
-rather than a neutralization: under the producer key scheme a hit is the same series as a
-miss by construction, because the key covers the producer's code, its libraries and every one
-of its inputs -- so a second run in the same working tree reading the entry the first one
-wrote is no longer a way for the snapshot to depend on execution order.
+The solar gains are computed afresh by the building's preparation step in every run and never read from the
+disk cache, so the snapshot cannot depend on what another run left there.
 
 Regeneration: run with ``HISIM_REGENERATE_BUILDING_GOLDENS=1``, e.g.::
 
@@ -70,7 +66,6 @@ import numpy as np
 import pytest
 
 from hisim import component as cp
-from hisim.caching import CacheSettings
 from hisim.components.building import Building, BuildingConfig
 from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.config import ComponentID, SizingContext
@@ -487,8 +482,7 @@ class OneDaySnapshot:
 
         The building's preparation step computes the gains from the prepared weather and its key. There is
         no weather here, so the harness plays its part: the same vectors it feeds into the value array, and
-        a key naming this synthetic day rather than a real weather digest -- which is all the cache needs it
-        to be, since it only has to distinguish these inputs from any other.
+        a key naming this synthetic day rather than a real weather digest.
         """
         cls.hand_over_weather(building, PreparedResult(key=cls.SYNTHETIC_WEATHER_ARTIFACT_KEY, result=SyntheticDayProfiles.weather_year()))
 
@@ -717,34 +711,14 @@ class OneDaySnapshot:
         return "\n".join(report_lines)
 
 
-@pytest.fixture(name="redirected_solar_gain_cache", scope="module")
-def fixture_redirected_solar_gain_cache(tmp_path_factory):
-    """Send the component's solar-gain cache into a temporary directory for this module.
-
-    ``Building`` produces its gains series through the cache client, which files the entry in
-    ``SimulationParameters.cache_dir_path`` -- inside the working tree -- unless
-    ``HISIM_CACHE_DIRECTORIES`` redirects it. Redirecting keeps the tree clean without making the cache inert: under the
-    producer key scheme (``roadmap/cache_service_spec.md`` §3) an entry is named after the
-    producer's code, its libraries and every one of its inputs, so reading one back is the same
-    series as computing it, and no other test can write an entry this one would read.
-    """
-    cache_directory = tmp_path_factory.mktemp("building_one_day_solar_cache")
-
-    patcher = pytest.MonkeyPatch()
-    patcher.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))
-    yield
-    patcher.undo()
-
-
 @pytest.fixture(name="one_day_simulation_results", scope="module")
-def fixture_one_day_simulation_results(redirected_solar_gain_cache) -> Dict[str, OneDaySimulationResult]:
+def fixture_one_day_simulation_results() -> Dict[str, OneDaySimulationResult]:
     """Run both configuration variants through the synthetic day exactly once.
 
     Both runs take a fraction of a second, but they are shared across the comparison tests
     anyway so that a failure report can distinguish "the outputs drifted" from "the state
     handling broke" without simulating twice for each.
     """
-    del redirected_solar_gain_cache
     return {variant_name: OneDaySnapshot.run(variant_name) for variant_name in OneDaySnapshot.variant_names()}
 
 

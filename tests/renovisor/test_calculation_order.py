@@ -29,7 +29,7 @@ import pytest
 import yaml
 
 from hisim import log
-from hisim.caching import CacheSettings
+from hisim.caching import CacheClient, CacheSettings
 from hisim.energy_system.audit import AuditWriter
 from hisim.energy_system.comments import AnnotatedEmitter
 from hisim.energy_system.executor import PARAMETERS_FILENAME, run_energy_system
@@ -84,16 +84,10 @@ VOLATILE_JSON_FIELDS: FrozenSet[str] = frozenset(
         "simulation_duration_in_seconds",
     }
 )
-#: Log lines that legitimately differ. The first four say whether a content-keyed disk cache entry
-#: was found, which depends on the order and on whether the cache is cold or warm; "took" is a
-#: measured wall time.
-VOLATILE_LOG_MARKERS: Tuple[str, ...] = (
-    "cache hit",
-    "cache miss",
-    "Get PV results from cache",
-    "cached at",
-    "took ",
-)
+#: Log lines that legitimately differ. One that names the file of a cache entry says whether the entry
+#: was there, which depends on the order and on whether the cache is cold or warm; "took" is a measured
+#: wall time.
+VOLATILE_LOG_MARKERS: Tuple[str, ...] = (CacheClient.SUFFIX, "took ")
 
 
 def request_document(country: str, generator: str | None, with_pv: bool, with_battery: bool) -> Dict[str, Any]:

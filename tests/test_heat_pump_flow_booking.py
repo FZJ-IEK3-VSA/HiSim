@@ -10,8 +10,9 @@ The unit tests step the component once in each mode; the run tests simulate ever
 winter day, and check every step.
 """
 
+import dataclasses
 from pathlib import Path
-from typing import ClassVar, Dict, List, Mapping, Tuple
+from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -24,8 +25,9 @@ from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod
 from hisim.components.more_advanced_heat_pump.carnot_cop import CompressorResult
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, MoreAdvancedHeatPumpHPLibState
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpMode, HeatPumpStepConditions, OperatingTrack
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, OperatingTrack
 from hisim.config import ComponentID
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.energy_system.executor import run_energy_system
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump
@@ -307,6 +309,7 @@ class SingleStep:
         cycling_mode: bool = False,
         heating_rod_rated_electrical_power_in_watt: float = 9000.0,
         maximal_space_heating_supply_temperature_in_celsius: float = 60.0,
+        compressor_control: CompressorControl = CompressorControl.INVERTER,
     ) -> MoreAdvancedHeatPumpHPLib:
         """A 10 kW generic air/water heat pump with hot-water preparation, running for ten minutes already.
 
@@ -318,12 +321,13 @@ class SingleStep:
             heating_rod_rated_electrical_power_in_watt: The backup heating rod's rated electrical power, in W.
             maximal_space_heating_supply_temperature_in_celsius: The compressor's supply limit in space heating, in °C;
                 60 °C rather than the preset's 75 °C, so that a test sees it act apart from the 75 °C hot-water limit.
+            compressor_control: How its compressor follows a load below its capacity.
         """
         config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
         config.set_thermal_output_power_in_watt = 10000.0
         config.heating_rod_rated_electrical_power_in_watt = heating_rod_rated_electrical_power_in_watt
         config.maximal_space_heating_supply_temperature_in_celsius = maximal_space_heating_supply_temperature_in_celsius
-        config.compressor_control = CompressorControl.INVERTER
+        config.compressor_control = compressor_control
         config.heating_reference_temperature_in_celsius = -7.0
         config.flow_temperature_in_celsius = 52.0
         config.cycling_mode = cycling_mode
@@ -352,6 +356,38 @@ class SingleStep:
             delta_t_primary_side=0,
         )
         return heat_pump
+
+    @staticmethod
+    def after_running(heat_pump: MoreAdvancedHeatPumpHPLib, on_off: int) -> MoreAdvancedHeatPumpHPLib:
+        """Return ``heat_pump`` with the state of a machine that has run in one mode for a day, long enough for a start-up to be over.
+
+        Args:
+            heat_pump: The heat pump.
+            on_off: The mode: 1 space heating, 2 hot water, -1 cooling, 0 off.
+        """
+        track = OperatingTrack(HeatPumpMode(on_off), 86400)
+        heat_pump.state = dataclasses.replace(heat_pump.state, control=track, published=track)
+        return heat_pump
+
+    @staticmethod
+    def assert_the_ports_close(outputs: Dict[str, float]) -> None:
+        """Assert that a step's electricity and heat from its source equal what its ports give out and lose."""
+        hp = MoreAdvancedHeatPumpHPLib
+        taken_in_watt = sum(
+            outputs[field]
+            for field in (
+                hp.ElectricalInputPowerSH, hp.ElectricalInputPowerDHW, hp.ElectricalInputPowerForCooling,
+                hp.ElectricalInputPowerBrinePump, hp.ElectricalInputPowerHeatingRod, hp.HeatFromAmbientInWatt,
+            )
+        )
+        given_in_watt = (
+            flow_thermal_power_in_watt(outputs, hp.MassFlowOutputSH, hp.TemperatureOutputSH, hp.TemperatureInputSH)
+            + flow_thermal_power_in_watt(outputs, hp.MassFlowOutputDHW, hp.TemperatureOutputDHW, hp.TemperatureInputDHW)
+            + sum(outputs[field] for field in (
+                hp.HeatToAmbientInWatt, hp.ElectricityLostInWatt, hp.StartUpLossPowerInWatt, hp.DefrostHeatToAmbientInWatt
+            ))
+        )
+        assert taken_in_watt == pytest.approx(given_in_watt, rel=1e-9, abs=1e-9)
 
     #: The hot-water set temperature a step uses unless the test names one, in °C: the 75 °C maximal hot-water supply
     #: itself, so that only the maximum limits the hot-water supply.
@@ -579,32 +615,30 @@ def test_the_series_mode_books_the_heat_of_the_nominal_flow(switches: Dict[str, 
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("lift_in_kelvin", "time_on_heating_in_seconds", "expected_heat_power_in_watt"),
+    ("lift_in_kelvin", "started_up_share", "expected_heat_power_in_watt"),
     [
-        (5.0, 1e9, 0.333 * 4180.0 * 5.0),
-        (5.0, 600.0, 0.333 * 4180.0 * 5.0 * (1.0 - 2.0 * np.exp(-5.0) * (1.0 - np.exp(-0.5)))),
-        (0.5, 1e9, 1800.0),
-        (0.0, 1e9, 1800.0),
-        (5.0, 0.0, 0.333 * 4180.0 * 5.0 * (1.0 - 2.0 * (1.0 - np.exp(-0.5)))),
+        (5.0, 1.0, 6959.7),
+        (0.5, 1.0, 1800.0),
+        (0.0, 1.0, 1800.0),
+        (5.0, 0.25, 1739.925),
+        (0.0, 0.25, 450.0),
     ],
-    ids=["running at the lift", "after ten minutes", "below the minimal power", "no lift", "just switched on"],
+    ids=["running at the lift", "below the minimal power", "no lift", "starting", "starting without a lift"],
 )
 def test_the_nominal_flow_operating_point_runs_the_nominal_flow_and_the_outlet_follows_the_started_up_power(
-    lift_in_kelvin: float, time_on_heating_in_seconds: float, expected_heat_power_in_watt: float
+    lift_in_kelvin: float, started_up_share: float, expected_heat_power_in_watt: float
 ) -> None:
-    """A step that ignored the minimal power, the start-up ramp or the nominal flow would set a wrong outlet.
+    """A step that ignored the minimal power, the start-up share or the nominal flow would set a wrong outlet.
 
     At 0.333 kg/s the heat pump aims at the power that flow carries over the lift, 6959.7 W over 5 K, at least its
-    1800 W minimum, and a 60 s step delivers the step's mean of ``1 - e^(-t / 120 s)`` of it: 21.3 % in the first
-    minute, 99.5 % after ten. The outlet is the return plus that power over ``m c``.
+    1800 W minimum, and delivers the started-up share of it. The outlet is the return plus that power over ``m c``.
     """
     point = MoreAdvancedHeatPumpHPLib.nominal_flow_operating_point(
         pump=ConstantFlowPump(design_mass_flow_in_kg_per_second=0.333),
         return_temperature_in_celsius=40.0,
         lift_in_kelvin=lift_in_kelvin,
         minimal_thermal_power_in_watt=1800.0,
-        time_on_heating_in_seconds=time_on_heating_in_seconds,
-        seconds_per_timestep=60,
+        started_up_share=started_up_share,
     )
     assert point.mass_flow_in_kg_per_second == 0.333
     assert not point.flow_is_clamped
@@ -620,9 +654,31 @@ def test_a_negative_lift_is_refused_by_the_nominal_flow_operating_point() -> Non
             return_temperature_in_celsius=40.0,
             lift_in_kelvin=-1.0,
             minimal_thermal_power_in_watt=1800.0,
-            time_on_heating_in_seconds=600.0,
-            seconds_per_timestep=60,
+            started_up_share=1.0,
         )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("started_up_share", [-0.1, 1.1, float("nan")])
+def test_a_share_outside_0_to_1_is_refused_by_the_nominal_flow_operating_point(started_up_share: float) -> None:
+    """A percentage or a NaN would scale the heat to an outlet no machine reaches."""
+    with pytest.raises(ValueError, match="from 0 to 1"):
+        MoreAdvancedHeatPumpHPLib.nominal_flow_operating_point(
+            pump=ConstantFlowPump(design_mass_flow_in_kg_per_second=0.333), return_temperature_in_celsius=40.0, lift_in_kelvin=5.0,
+            minimal_thermal_power_in_watt=1800.0, started_up_share=started_up_share,
+        )
+
+
+@pytest.mark.base
+def test_the_aimed_power_is_the_nominal_flow_over_the_lift_and_at_least_the_minimum() -> None:
+    """0.3723 kg/s carry 3112.4 W over 2 K; over 1 K the 1945 W minimum is more."""
+    pump = ConstantFlowPump(design_mass_flow_in_kg_per_second=0.3723)
+    aimed_in_watt = [
+        MoreAdvancedHeatPumpHPLib.aimed_thermal_power_in_watt(pump=pump, lift_in_kelvin=lift, minimal_thermal_power_in_watt=1945.0) for lift in (2.0, 1.0)
+    ]
+    assert aimed_in_watt == pytest.approx([3112.428, 1945.0])
+    with pytest.raises(ValueError, match="lift of 0 K or more"):
+        MoreAdvancedHeatPumpHPLib.aimed_thermal_power_in_watt(pump=pump, lift_in_kelvin=float("nan"), minimal_thermal_power_in_watt=1945.0)
 
 
 @pytest.mark.base
@@ -647,11 +703,11 @@ def test_a_nominal_mass_flow_that_is_not_positive_is_refused_when_the_heat_pump_
 
 @pytest.mark.base
 @pytest.mark.parametrize("field_name", ["minimum_running_time_in_seconds", "minimum_idle_time_in_seconds"])
-@pytest.mark.parametrize("seconds", [-900, float("nan"), float("inf")])
-def test_a_minimum_time_that_is_negative_or_not_finite_is_refused_when_the_heat_pump_is_built(
-    field_name: str, seconds: float
+@pytest.mark.parametrize("seconds", [-900, float("nan"), float("inf"), None])
+def test_a_minimum_time_that_is_missing_negative_or_not_finite_is_refused_when_the_heat_pump_is_built(
+    field_name: str, seconds: Optional[float]
 ) -> None:
-    """Catches a negative minimum time that would mean no minimum in cycling mode without a word."""
+    """Catches a missing or negative minimum time that would mean no minimum in cycling mode without a word."""
     config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
     config.set_thermal_output_power_in_watt = 10000.0
     config.heating_rod_rated_electrical_power_in_watt = 9000.0
@@ -666,10 +722,23 @@ def test_a_minimum_time_that_is_negative_or_not_finite_is_refused_when_the_heat_
 
 
 @pytest.mark.base
+def test_a_machine_that_does_not_cycle_needs_no_minimum_times() -> None:
+    """Without cycling both times may be missing; a cycling mode that is neither true nor false is refused."""
+    config = SingleStep.heat_pump(cycling_mode=False).config
+    assert isinstance(config, MoreAdvancedHeatPumpHPLibConfig)
+    config.minimum_running_time_in_seconds = config.minimum_idle_time_in_seconds = None
+    parameters = SimulationParameters.one_day_only(2021, 60)
+    MoreAdvancedHeatPumpHPLib(config=config, my_simulation_parameters=parameters)
+    config.cycling_mode = "yes"  # type: ignore[assignment]
+    with pytest.raises(ValueError, match="cycling_mode must be true or false"):
+        MoreAdvancedHeatPumpHPLib(config=config, my_simulation_parameters=parameters)
+
+
+@pytest.mark.base
 def test_active_cooling_books_the_heat_its_flow_draws_and_that_heat_over_the_eer() -> None:
-    """Cooling at 30 °C outside from a 22.04 °C return: a negative flow heat, electricity at the Carnot EER."""
+    """Cooling at 30 °C outside from a 22.04 °C return, past the start: a negative flow heat, electricity at the Carnot EER."""
     outputs = SingleStep.step(
-        SingleStep.heat_pump(),
+        SingleStep.after_running(SingleStep.heat_pump(), -1),
         {
             MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: -1,
             MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 30.0,
@@ -699,7 +768,7 @@ def test_the_run_check_holds_on_an_active_cooling_step() -> None:
     the heat drawn over its EER. The check also fails when that electricity is off, so it checks something.
     """
     outputs = SingleStep.step(
-        SingleStep.heat_pump(),
+        SingleStep.after_running(SingleStep.heat_pump(), -1),
         {
             MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: -1,
             MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 30.0,
@@ -823,6 +892,5 @@ def test_passive_cooling_books_the_heat_its_flow_draws_and_only_the_brine_pump_s
     assert outputs[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 1
     assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == 0.0
     assert outputs[MoreAdvancedHeatPumpHPLib.StartUpLossPowerInWatt] == 0.0
-    assert heat_pump.state.start_up_phase.total_energy.total_in_joule == 0.0
     assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling] == 0.0
     assert outputs[MoreAdvancedHeatPumpHPLib.COP] == 0.0

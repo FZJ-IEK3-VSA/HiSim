@@ -60,6 +60,11 @@ class FinancingPlan:
     repayment_grant_share: float = 0.0
     stated_origins: Dict[str, StatedProvenance] = field(default_factory=dict)
 
+    #: The bounds of the share and the term; the staged command's parameter block refuses a value outside them as well.
+    SMALLEST_FINANCED_SHARE: ClassVar[float] = 0.0
+    LARGEST_FINANCED_SHARE: ClassVar[float] = 1.0
+    SHORTEST_TERM_IN_YEARS: ClassVar[int] = 1
+
     #: The terms `stated_origins` may name: those the ledger records with a value.
     STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("financed_share", "nominal_interest_rate", "term_in_years", "type", "repayment_grant_share")
 
@@ -72,10 +77,10 @@ class FinancingPlan:
             ValueError: If `financed_share` is outside [0, 1], `term_in_years` is below 1, or `stated_origins` names a
                 field outside `STATABLE_FIELDS` or holds something other than a `StatedProvenance`.
         """
-        if not 0.0 <= self.financed_share <= 1.0:
-            raise ValueError("financed_share must be within [0, 1].")
-        if self.term_in_years < 1:
-            raise ValueError("term_in_years must be >= 1.")
+        if not self.SMALLEST_FINANCED_SHARE <= self.financed_share <= self.LARGEST_FINANCED_SHARE:
+            raise ValueError(f"financed_share must be within [{self.SMALLEST_FINANCED_SHARE:g}, {self.LARGEST_FINANCED_SHARE:g}].")
+        if self.term_in_years < self.SHORTEST_TERM_IN_YEARS:
+            raise ValueError(f"term_in_years must be >= {self.SHORTEST_TERM_IN_YEARS}.")
         unknown = sorted(set(self.stated_origins) - set(self.STATABLE_FIELDS))
         if unknown:
             raise ValueError(f"FinancingPlan.stated_origins names {unknown}; it may name {list(self.STATABLE_FIELDS)}.")
@@ -104,8 +109,8 @@ def loan_principal_in_euro(year0_net_investment: UncertainValue, financed_share:
     Raises:
         ValueError: If `financed_share` is outside [0, 1] (including NaN).
     """
-    if not 0.0 <= financed_share <= 1.0:
-        raise ValueError(f"financed_share must be within [0, 1], got {financed_share!r}.")
+    if not FinancingPlan.SMALLEST_FINANCED_SHARE <= financed_share <= FinancingPlan.LARGEST_FINANCED_SHARE:
+        raise ValueError(f"financed_share must be within [{FinancingPlan.SMALLEST_FINANCED_SHARE:g}, {FinancingPlan.LARGEST_FINANCED_SHARE:g}], got {financed_share!r}.")
     financed_basis = UncertainValue(
         best_estimate=max(0.0, year0_net_investment.best_estimate),
         minimum=max(0.0, year0_net_investment.minimum),

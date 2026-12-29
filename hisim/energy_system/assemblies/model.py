@@ -4,7 +4,8 @@ An assembly (``assemblies_spec.md`` §2.1, §13.1) holds ordinary component entr
 local to it, parameters with units, descriptions, defaults and ranges, ``exactly_one_of`` and
 ``all_or_none_of`` constraints, parameter-selected internal variants, an interface of ports and its test contract
 (§9.4). The models hold exactly what the file says and know nothing about component classes; a value
-a parameter supplies is kept as the raw ``{$param: <name>}`` mapping the file wrote.
+a parameter or the import instance supplies is kept as the raw ``{$param: <name>}`` or ``{$derived: <name>}``
+mapping the file wrote.
 """
 
 from __future__ import annotations
@@ -14,8 +15,9 @@ import enum
 import re
 from typing import Any, ClassVar, Dict, Mapping, Optional, Pattern, Tuple
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from hisim.config import NameSyntax
 from hisim.energy_system.imports_model import Port
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile
 
@@ -140,8 +142,8 @@ class MemberTemplate(BaseModel):
 
     Attributes:
         entry: The entry as written; its ``inputs`` and ``sizing_sources`` name other members, its
-            ``config`` and constructor arguments may hold ``{$param: …}`` values, and its
-            ``placeholders`` mark where the needs that lower into it land.
+            ``config`` and constructor arguments may hold ``{$param: …}`` and ``{$derived: …}`` values, and
+            its ``placeholders`` mark where the needs that lower into it land.
         preset_parameter: When the preset is written ``{$param: <name>}``, the parameter naming it.
         display: The English display template over the parameters (§2.4), or ``None``.
         source_path: The key path of the member's block in its file, for its line.
@@ -214,6 +216,9 @@ class MonotoneDeclaration(BaseModel):
     with ``applies_when: {scop_en14825_w55: [none]}`` runs only from the bases that state no W55 SCOP,
     because with a W55 rating held fixed the calibrated COP near the W55 line's outlet temperatures
     does not move with the W35 rating. An empty mapping applies the entry to every base.
+
+    An ``increasing`` or ``decreasing`` entry has to move its KPI from at least one of the regular starting points;
+    a ``constant`` one states that the KPI does not react to the parameter.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -223,6 +228,11 @@ class MonotoneDeclaration(BaseModel):
     member: Optional[str] = None
     direction: MonotoneDirection
     applies_when: Mapping[str, Tuple[Any, ...]] = Field(default_factory=dict)
+
+    @property
+    def statement(self) -> str:
+        """What the entry claims: ``area_in_m2 rises: Total thermal energy delivered of Collector increasing``."""
+        return f"{self.parameter} rises: {self.kpi} of {self.member or 'the building (derived)'} {self.direction.value}"
 
     def unmet_condition(self, values: Mapping[str, Any], parameters: Mapping[str, ParameterDeclaration]) -> Optional[str]:
         """Return the first ``applies_when`` condition a parameter set does not meet, as text, or ``None``.
@@ -261,15 +271,15 @@ class ExpectDeclaration(BaseModel):
 class TestContract(BaseModel):
     """The test contract an assembly carries in its own file (§9.4, D24).
 
-    Example: ``day: 2021-03-15`` runs a solar collector's test on a day whose sun starts its pump, which 1 January does not.
+    Example: ``day: "2021-03-15"`` runs a solar collector's test on a day whose sun starts its pump, which 1 January does not.
 
     Attributes:
-        day: The day the isolation run simulates, midnight to midnight.
-        partners: Test partners the isolation run holds besides those the ports need, by their names in the
-            library's ``test_partners.yaml``: a PV array and a heat pump beside an energy manager, which otherwise has
-            nothing to control.
+        day: The day the isolation run simulates, midnight to midnight: a day of 2021 (:attr:`DAY_PATTERN`).
+        partners: Test partners the isolation run holds besides those the ports need, each named once, by their names
+            in the library's ``test_partners.yaml``: a PV array and a heat pump beside an energy manager, which
+            otherwise has nothing to control. The isolation run refuses a name the library does not register.
         bounds: The outputs and KPIs that stay in a band on every sample.
-        monotone: The KPIs that move one way as a parameter rises.
+        monotone: The KPIs that rise, fall or stay constant as a parameter rises.
         expect: The KPIs that lie in a band at the defaults.
     """
 
@@ -287,11 +297,37 @@ class TestContract(BaseModel):
     #: The day of an assembly that names none.
     DEFAULT_DAY: ClassVar[datetime.date] = datetime.date(2021, 1, 1)
 
+    #: A day of 2021 written as YYYY-MM-DD, and nothing else: the reader and the JSON schema both use it. A run stays
+    #: within one calendar year, and 2021 is the year of the stored household profiles. The weather files have 365 days, so
+    #: that a leap year would read the weather of the wrong day from 29 February on.
+    DAY_PATTERN: ClassVar[Pattern[str]] = re.compile(
+        "^2021-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8]))$"
+    )
+
     day: datetime.date = DEFAULT_DAY
     partners: Tuple[str, ...] = ()
     bounds: Tuple[BoundsDeclaration, ...] = ()
     monotone: Tuple[MonotoneDeclaration, ...] = ()
     expect: Tuple[ExpectDeclaration, ...] = ()
+
+    @field_validator("day", mode="before")
+    @classmethod
+    def day_of_the_test_year(cls, value: Any) -> datetime.date:
+        """Return the day a text or a date names, such as ``2021-07-05``; refuse anything :attr:`DAY_PATTERN` does not match."""
+        # The text of a datetime, which is a date too, carries the time of day and is refused.
+        text = value.isoformat() if isinstance(value, datetime.date) else value
+        if not isinstance(text, str) or cls.DAY_PATTERN.fullmatch(text) is None:
+            raise ValueError("a day of 2021 written as YYYY-MM-DD, such as 2021-07-05")
+        return datetime.date.fromisoformat(text)
+
+    @field_validator("partners", mode="before")
+    @classmethod
+    def distinct_partners(cls, value: Any) -> Tuple[str, ...]:
+        """Return the names of a list such as ``[PVArray, HeatPump]``; refuse no list, a name twice and what is no name."""
+        names = tuple(value) if isinstance(value, (list, tuple)) else (None,)
+        if not all(NameSyntax.is_identifier(name) for name in names) or len(set(names)) < len(names):
+            raise ValueError("a list of the names of test partners, each once")
+        return names
 
 
 class AssemblyFile(BaseModel):

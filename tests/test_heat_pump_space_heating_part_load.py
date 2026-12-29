@@ -66,7 +66,9 @@ def space_heating_at(part_load_ratio: float) -> HeatPumpOperation:
         space_heating_set_temperature_without_raise_in_celsius=35.0,
         hot_water_supply_set_temperature_without_raise_in_celsius=None,
     )
-    return HeatPumpOperation.space_heating(conditions, heating=heating, electrical_power_brine_pump_in_watt=100.0, eer=0.0)
+    return HeatPumpOperation.space_heating(
+        conditions, heating=heating, compressor_running_share=part_load_ratio, electrical_power_brine_pump_in_watt=100.0, eer=0.0
+    )
 
 
 def test_a_part_loaded_step_carries_the_averaged_flow_at_the_full_load_outlet() -> None:
@@ -110,9 +112,9 @@ class HeatPumpStep:
 
     @staticmethod
     def outputs(**values: float) -> Dict[str, float]:
-        """Every output of one step with the space-heating inputs, overridden by field name."""
+        """Every output of one step with the space-heating inputs, overridden by field name, after a day of heating."""
         return SingleStep.step(
-            SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
+            SingleStep.after_running(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL), 1),
             {**HeatPumpStep.SPACE_HEATING, **values},
         )
 

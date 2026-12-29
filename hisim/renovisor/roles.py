@@ -102,6 +102,7 @@ class WriteRole(str, Enum):
     HEATING_SCOP_W55 = "heating.scop_en14825_w55"
     HEATING_BUFFER_VOLUME = "heating.buffer_volume_in_liter"
     HEATING_BACKUP_ROD_POWER = "heating.heating_rod_power_in_watt"
+    HEATING_REFRIGERANT = "heating.refrigerant"
     HEATING_INSTALLATION_YEAR = "heating.installation_year"
     HEATING_DOMESTIC_HOT_WATER = "heating.domestic_hot_water"
 
@@ -318,6 +319,7 @@ class ComposedRoleTable:
             WriteRole.HEATING_SCOP_W55: ImportParamTarget("heating", "scop_en14825_w55"),
             WriteRole.HEATING_BUFFER_VOLUME: ImportParamTarget("heating", "buffer_volume_in_liter"),
             WriteRole.HEATING_BACKUP_ROD_POWER: ImportParamTarget("heating", "heating_rod_power_in_watt"),
+            WriteRole.HEATING_REFRIGERANT: ImportParamTarget("heating", "refrigerant"),
             WriteRole.DHW_STORAGE_VOLUME: ImportParamTarget("dhw", "volume_in_liter"),
             WriteRole.DHW_HEAT_TRANSFER_COEFFICIENT: ImportParamTarget(
                 "dhw", "heat_transfer_coefficient_in_watt_per_m2_per_kelvin"

@@ -15,6 +15,21 @@ This test builds every component class of ``hisim.components`` from each configu
 (:class:`tests.component_sweep.ComponentSweep`), without a run, and refuses a class that is neither declared nor
 exempt, an exempt class that declares a port, and a reason stated where it does not belong. A new component class
 therefore states its ports or its reason in the change that adds it.
+
+The cost engine reads the household's electricity and the metered carriers from these declarations alone, so a flow no
+port describes would be missing from the electricity chart, the self-sufficiency and the bill. What catches one:
+
+* here, a component that publishes electricity and declares ports, but none of electricity, a component the meter bills
+  without a metered exchange, and a component with electricity ports that the household's electricity balance leaves out;
+* ``tests/test_energy_port_flag_agreement.py``, output by output: one flagged as electricity consumed, produced or
+  stored for the KPIs without the port that says the same;
+* in every run, the balance itself: a component whose ports do not close (``AR-03``), one that declares none
+  (``AR-10``), and a meter that read another amount than the ports it reads declare (``MT-01``), each of which refuses
+  the run.
+
+An output of electricity that restates a flow another output already carries (a total, an energy beside its power, a
+loss) has no port, since the balance would count it twice. So an unported output is no fault by itself, and which outputs
+those are is not listed.
 """
 
 import dataclasses
@@ -23,12 +38,16 @@ from typing import ClassVar, Dict, List, Mapping, Optional, Tuple, Type
 
 import pytest
 
+from hisim import loadtypes as lt
 from hisim.component import Component, ComponentKinds, L1ControllerComponent, L2ControllerComponent, MeterComponent
 from hisim.components.example_template import ComponentName
 from hisim.components.generic_car import Car
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleHotWaterStorage, SimpleWaterStorage
 from hisim.components.sumbuilder import SumBuilderForThreeInputs
 from hisim.components.weather.weather import Weather
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.port_energies import AnnualPortEnergies, AnnualPortEnergy
+from hisim.economics.electricity_balance import household_electricity
 from hisim.postprocessing.energy_balance.ports import Exemptions
 from hisim.simulationparameters import SimulationParameters
 from tests.component_sweep import BuiltComponent, ComponentSweep
@@ -61,13 +80,20 @@ class ClassChannels:
         ports: Every channel that carries an energy port, ``"<label>: <channel>"`` each.
         port_sets: Every fluid loop it declares, ``"<label>: <loop>"`` each.
         metered_carriers: Every carrier it meters, ``"<label>: <carrier>"`` each.
+        unported_electricity: Every output of electric power or energy without a port, ``"<label>: <channel>"`` each.
+        electricity_ports: Every channel that carries an electricity port, ``"<label>: <channel>"`` each.
     """
+
+    #: The units of an output that states an electric power or energy, not a price, a share or a signal.
+    POWER_AND_ENERGY_UNITS: ClassVar[Tuple[lt.Units, ...]] = (lt.Units.WATT, lt.Units.KILOWATT, lt.Units.WATT_HOUR, lt.Units.KWH)
 
     component_class: Type[Component]
     built_from: Tuple[str, ...]
     ports: Tuple[str, ...]
     port_sets: Tuple[str, ...]
     metered_carriers: Tuple[str, ...]
+    unported_electricity: Tuple[str, ...]
+    electricity_ports: Tuple[str, ...]
 
     @classmethod
     def of(cls, component_class: Type[Component], built: List[BuiltComponent]) -> "ClassChannels":
@@ -93,6 +119,18 @@ class ClassChannels:
             port_sets=tuple(f"{entry.label}: {port_set.loop.name}" for entry in mine for port_set in entry.component.port_sets()),
             metered_carriers=tuple(
                 f"{entry.label}: {exchange.carrier.name}" for entry in mine for exchange in entry.component.metered_exchanges()
+            ),
+            unported_electricity=tuple(
+                f"{entry.label}: {output.field_name}"
+                for entry in mine
+                for output in entry.component.outputs
+                if output.energy_port is None and output.load_type is lt.LoadTypes.ELECTRICITY and output.unit in cls.POWER_AND_ENERGY_UNITS
+            ),
+            electricity_ports=tuple(
+                f"{entry.label}: {channel.field_name}"
+                for entry in mine
+                for channel in list(entry.component.outputs) + list(entry.component.inputs)
+                if channel.energy_port is not None and channel.energy_port.carrier is lt.EnergyBalanceCarrier.ELECTRICITY
             ),
         )
 
@@ -194,6 +232,53 @@ def test_every_component_class_declares_ports_or_is_exempt(channels: Dict[Type[C
     assert not failures, "component classes neither declared nor exempt:\n" + "\n".join(failures)
 
 
+def test_a_class_that_publishes_electricity_declares_an_electricity_port(channels: Dict[Type[Component], ClassChannels]) -> None:
+    """Catches a component that declares its heat and forgets its electricity, also one that costs nothing."""
+    failures = [
+        f"{component_class.__name__} publishes {list(class_channels.unported_electricity)} and declares no electricity port"
+        for component_class, class_channels in channels.items()
+        if PortCoverage.verdict(class_channels) is Verdict.DECLARED
+        and ComponentKinds.of(component_class) is not MeterComponent
+        and class_channels.unported_electricity
+        and not class_channels.electricity_ports
+    ]
+    assert not failures, "electricity the balance cannot see:\n" + "\n".join(failures)
+
+
+def test_a_billed_meter_declares_what_it_meters(channels: Dict[Type[Component], ClassChannels]) -> None:
+    """Catches a class the cost engine bills as a meter that declares no metered exchange."""
+    billed = {component_class for component_class in channels if component_class.cost_relevance is CostRelevance.METER}
+    assert billed, "the sweep builds the electricity, gas and fuel meters"
+    silent = [component_class.__name__ for component_class in billed if not channels[component_class].metered_carriers]
+    assert not silent, f"billed meters without a metered exchange: {silent}"
+
+
+def test_every_component_with_electricity_ports_is_in_the_household_balance(built: List[BuiltComponent]) -> None:
+    """Catches a component whose declared electricity the cost report's electricity balance leaves out.
+
+    Every built component moves 100 kWh through each electricity port that consumes and 40 kWh through each that
+    produces, so one that only produces is a generator and one that does both and stores is a home battery.
+    """
+    energy_of_role = {lt.EnergyRole.CONSUMPTION: 100.0, lt.EnergyRole.PRODUCTION: 40.0}
+    ports = tuple(
+        AnnualPortEnergy(
+            subject=f"{entry.component_class.__name__} ({entry.label})",
+            port=channel.field_name,
+            role=channel.energy_port.role,
+            carrier=channel.energy_port.carrier,
+            energy_in_kwh_per_year=energy_of_role.get(channel.energy_port.role, 0.0),
+        )
+        for entry in built
+        for channel in list(entry.component.outputs) + list(entry.component.inputs)
+        if channel.energy_port is not None
+    )
+    moving = {port.subject for port in ports if port.carrier is lt.EnergyBalanceCarrier.ELECTRICITY and port.role in energy_of_role}
+    house = household_electricity(AnnualPortEnergies(ports=ports))
+    drawn = {device.subject for device in house.generators + house.batteries + house.heat_consumers + house.other_consumers}
+    assert moving, "the sweep builds PV systems, batteries and heat pumps"
+    assert drawn == moving
+
+
 def test_an_exempt_class_declares_no_port(channels: Dict[Type[Component], ClassChannels]) -> None:
     """Catches a controller, a meter or a stated exemption that declares a port, which the balance refuses in a run."""
     failures = []
@@ -237,7 +322,7 @@ def test_the_run_reads_each_built_component_as_the_verdict_says(
 ) -> None:
     """Catches a verdict of this test that the balance of a run would not reach, so the two never drift apart.
 
-    The run asks :meth:`Exemptions.reason` of every component that meters nothing: a class exempt by its reason
+    The run asks :meth:`Exemptions.reason` of the frozen record of every component that meters nothing: a class exempt by its reason
     gets that reason, a controller its kind's, a declared class none.
     """
     failures = []
@@ -245,12 +330,14 @@ def test_the_run_reads_each_built_component_as_the_verdict_says(
         if entry.component_class in PortCoverage.NEVER_BUILT or entry.component.metered_exchanges():
             continue
         verdict = PortCoverage.verdict(channels[entry.component_class])
-        reason = Exemptions.reason(entry.component)
+        reason = Exemptions.reason(entry.component.run_record())
+        if reason != Exemptions.reason(entry.component):
+            failures.append(f"{entry.component_class.__name__} ({entry.label}): its record gives {reason!r}, the component another reason")
         expected: Optional[str] = None
         if verdict is Verdict.EXEMPT_BY_REASON:
             expected = PortCoverage.stated_reason(entry.component_class)
         elif verdict is Verdict.EXEMPT_BY_KIND:
-            expected = Exemptions.REASON_OF_KIND[ComponentKinds.of(entry.component_class)]
+            expected = Exemptions.REASON_OF_KIND[ComponentKinds.kind_of(entry.component_class)]
         if reason != expected:
             failures.append(f"{entry.component_class.__name__} ({entry.label}, {verdict.value}): the run reads {reason!r}")
     assert not failures, "verdicts the run does not share:\n" + "\n".join(failures)

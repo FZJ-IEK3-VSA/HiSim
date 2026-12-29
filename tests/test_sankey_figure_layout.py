@@ -49,6 +49,22 @@ pytestmark = pytest.mark.base
 
 CONSTANTS = LayoutConstants()
 
+
+def diesel_car() -> SankeyInputs:
+    """Return a meter feeding a household, and beside it a diesel car, which no storage feeds."""
+    kinds = {"grid": "boundary", "diesel": "boundary", "drive": "boundary", "M": "meter", "H": "component", "H · L": "loss", "Car": "component"}
+    return SankeySystems.inputs(
+        kinds,
+        [
+            ("grid", "M", 10.0, "electricity", "meter_boundary", "M.in"),
+            ("M", "H", 10.0, "electricity", "metered", "H.in"),
+            ("H", "H · L", 10.0, "electricity", "loss", "H.L"),
+            ("diesel", "Car", 6.0, "vehicle_diesel", "boundary", "Car.in"),
+            ("Car", "drive", 6.0, "driving", "boundary", "Car.out"),
+        ],
+    )
+
+
 #: Every synthetic system with something to draw.
 SYSTEMS: List[Callable[[], SankeyInputs]] = [
     SankeySystems.heat_pump_house,
@@ -63,10 +79,15 @@ SYSTEMS: List[Callable[[], SankeyInputs]] = [
     SankeySystems.solar_collector_with_pump,
     SankeySystems.undeclared_with_gap,
     SankeySystems.car,
+    diesel_car,
     SankeySystems.summer_tank,
     SankeySystems.hot_water_only,
     SankeySystems.heat_inside_chain_tree,
     SankeySystems.heat_inside_chain_tree_below_a_line,
+    SankeySystems.air_conditioner_heating_and_cooling,
+    SankeySystems.worked_example_dhw_waste_heat,
+    SankeySystems.electric_heating_pv_solar_battery_waste_heat,
+    SankeySystems.district_heating_pv_solar_battery_undeclared_hds,
 ]
 
 
@@ -163,8 +184,29 @@ def test_rule_and_context_rules(house: DrawnGraph) -> None:
     stored = next(f for f in buffer.flows if f.kind is FlowKind.STORAGE)
     assert Orientation.rule(house, Role.BUFFER, loss, 0) == "N"
     assert Orientation.rule(house, Role.BUFFER, stored, 0) == "S"
-    assert Orientation.context_rule(Role.ELECTRIC_STORAGE, loss, 1) == "head"
-    assert Orientation.context_rule(Role.BUFFER, loss, 0) is None
+    assert Orientation.context_rule(house, Role.ELECTRIC_STORAGE, loss, 1) == "head"
+    assert Orientation.context_rule(house, Role.BUFFER, loss, 0) is None
+
+
+def test_waste_heat_leaves_and_enters_on_the_side_of_its_source() -> None:
+    """The heat of tank and buffer enters the building from the north, the PV system's and the household's from the south.
+
+    Catches a tank's or a buffer's heat led under the row to the south side, and a heat that leaves its device at the head.
+    """
+    graph = GraphBuilder.build(SankeySystems.worked_example_dhw_waste_heat())
+    entry = {f.label: Orientation.building_rule(graph, f, 0) for f in graph.node("Building").flows if f.is_input}
+    assert entry["Building.HeatToHeatedZoneInWattFromDHWStorage"] == entry["Building.HeatToHeatedZoneInWattFromBuffer"] == "N"
+    assert entry["Building.SolarGain"] == "N" and entry["Building.HeatReceivedInWatt"] == "tail"
+    assert entry["Building.HeatToHeatedZoneInWattFromPV"] is None and entry["Building.HeatingByDevices"] is None
+    loss = next(f for f in graph.node("Building").flows if f.kind is FlowKind.LOSS)
+    assert [Orientation.building_rule(graph, loss, rank) for rank in range(4)] == ["head", "N", "S", "head"]
+
+    def exit_side(drawn_graph: DrawnGraph, name: str) -> str:
+        output = next(f for f in drawn_graph.node(name).flows if not f.is_input and f.label.startswith("Building.HeatToHeatedZone"))
+        return Orientation.rule(drawn_graph, drawn_graph.roles[name], output, 0)
+
+    assert (exit_side(graph, "Buffer"), exit_side(graph, "DHWStorage"), exit_side(graph, "PV")) == ("N", "S", "S")
+    assert exit_side(GraphBuilder.build(SankeySystems.electric_heating_pv_solar_battery_waste_heat()), "Battery") == "E"
 
 
 def test_a_generator_off_the_chain_sends_space_heating_from_its_head() -> None:
@@ -369,6 +411,38 @@ def test_wanted_order(house: DrawnGraph, parameters: Parameters) -> None:
     assert ParameterBuilder.SLOT_RANK[Role.ELECTRIC_STORAGE] < ParameterBuilder.SLOT_RANK[Role.HOUSEHOLD]
 
 
+@pytest.mark.parametrize("system", [SankeySystems.electric_heating_pv_solar_battery_waste_heat, SankeySystems.district_heating_pv_solar_battery_undeclared_hds])
+def test_the_outermost_waste_heat_enters_the_building_nearest_the_trunk(system: Callable[[], SankeyInputs]) -> None:
+    """From below the PV system's heat enters first, then the battery's, then the household's, and no band has to be turned.
+
+    The meter hangs in the building's own tree in the first house and starts a tree of its own in the second. Catches the PV
+    system's heat placed farthest from the trunk, where the household's band closes its way.
+    """
+    layout = PlacementSearch.run(system())
+    building = layout.parameters.diagram("Building")
+    order = ParameterBuilder.wanted_order(layout.graph, layout.graph.node("Building"), building.flows, building.connect)
+    from_below = [flow_id.rsplit(".", 1)[1] for flow_id in order if building.flow(flow_id).orientation == -1 and building.flow(flow_id).value_kwh > 0]
+    assert from_below == ["HeatToHeatedZoneInWattFromPV", "HeatToHeatedZoneInWattFromBattery", "HeatingByResidents", "HeatingByDevices"]
+
+
+def test_the_heat_of_the_tank_enters_the_building_outside_the_buffers() -> None:
+    """The tank hangs above the heat pump, left of the buffer, so its band runs outside the buffer's, whichever is larger."""
+    inputs = SankeySystems.worked_example_dhw_waste_heat()
+    larger = {
+        "Building.HeatToHeatedZoneInWattFromDHWStorage": 22.0, "DHWStorage.loop": 83.9,
+        "Building.HeatToHeatedZoneInWattFromBuffer": 2.0, "Buffer.loop": 723.0,
+    }
+    changed = dataclasses.replace(inputs, links=tuple(dataclasses.replace(k, value_kwh=larger.get(k.label, k.value_kwh)) for k in inputs.links))
+    for system in (inputs, changed):
+        layout = PlacementSearch.run(system)
+        assert layout.graph.residual_kwh_of == {}
+        building = layout.parameters.diagram("Building")
+        order = ParameterBuilder.wanted_order(layout.graph, layout.graph.node("Building"), building.flows, building.connect)
+        tank, buffer = (f"Building|Building.HeatToHeatedZoneInWattFrom{name}" for name in ("DHWStorage", "Buffer"))
+        assert order.index(tank) < order.index(buffer) and building.flow(tank).orientation == building.flow(buffer).orientation == 1
+        assert not layout.faults and not layout.overlaps
+
+
 # search
 
 
@@ -442,10 +516,24 @@ def test_cornered_connectors_move_the_label(layout: Layout) -> None:
     discharge = next(c for c in layout.parameters.connectors if c.label == "Battery.DischargingPower")
     keep = list(layout.drawing.blind)
     layout.drawing.blind[:] = [discharge.link_id]
-    assert Repair.cornered(layout.parameters, layout.drawing, discharge.link_id)
+    assert Repair.cornered(layout.parameters, layout.drawing, discharge.link_id, Adjustments())
     layout.drawing.blind[:] = []
-    assert not Repair.cornered(layout.parameters, layout.drawing, discharge.link_id)
+    assert not Repair.cornered(layout.parameters, layout.drawing, discharge.link_id, Adjustments())
     layout.drawing.blind[:] = keep
+
+
+def test_a_connector_still_blind_after_its_tree_slid_is_cornered() -> None:
+    """The boiler's tree slides first; when that opens no way, the label at the connector's other end moves."""
+    layout = PlacementSearch.run(SankeySystems.several_generators())
+    assert layout.drawing is not None
+    (connector,) = layout.parameters.connectors
+    layout.drawing.blind[:] = [connector.link_id]
+    adjustments = Adjustments()
+    assert not Repair.cornered(layout.parameters, layout.drawing, connector.link_id, adjustments)
+    adjustments.shift("the root of another tree", 0.0, -CONSTANTS.route_slide)
+    assert not Repair.cornered(layout.parameters, layout.drawing, connector.link_id, adjustments)
+    adjustments.shift(TreePlacement.members(layout.parameters)[1][0], 0.0, -CONSTANTS.route_slide)
+    assert Repair.cornered(layout.parameters, layout.drawing, connector.link_id, adjustments)
 
 
 def test_facing() -> None:
@@ -480,12 +568,16 @@ def test_a_connector_inside_the_chain_tree_is_turned_twice_at_most() -> None:
         assert adjustments.sides == {heat.source_flow: side, heat.target_flow: side}
 
 
-def test_a_connector_inside_the_chain_tree_finds_a_route() -> None:
-    """The PV's heat to the building, both ends in the chain's tree, is routed over the chain after one turn.
+def test_a_connector_inside_the_chain_tree_finds_a_route(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The PV's heat to the building, both ends in the chain's tree, runs below the chain, or over it after one turn.
 
-    Without the turn its stub ends against the meter's tail and the building's south side is enclosed by the
-    household's heat: the route failed and no tree slide could help.
+    Placed nearest the trunk it finds its way below. Placed farthest from it, as a source without a rank, it is enclosed by
+    the household's heat, no tree slide can help, and only the turn of both ends to the north opens a way.
     """
+    direct = PlacementSearch.run(SankeySystems.heat_inside_chain_tree())
+    assert not direct.faults and not direct.overlaps
+    assert direct.parameters.diagram("PV").flow("PV|Building.HeatToHeatedZoneInWattFromPV").orientation == -1
+    monkeypatch.setattr(ParameterBuilder, "SLOT_RANK", {role: rank for role, rank in ParameterBuilder.SLOT_RANK.items() if role is not Role.PV})
     layout = PlacementSearch.run(SankeySystems.heat_inside_chain_tree())
     assert layout.drawing is not None and not layout.faults and not layout.overlaps
     heat = next(c for c in layout.parameters.connectors if c.label == "Building.HeatToHeatedZoneInWattFromPV")
@@ -495,12 +587,28 @@ def test_a_connector_inside_the_chain_tree_finds_a_route() -> None:
 
 
 def test_a_connector_blocked_on_the_first_side_runs_on_the_other() -> None:
-    """The PV's heat to the building runs south of the chain when the air conditioner's line closes the north side."""
+    """The PV's heat to the building runs south of the chain, where the air conditioner's line does not close the way."""
     layout = PlacementSearch.run(SankeySystems.heat_inside_chain_tree_below_a_line())
     assert layout.drawing is not None and not layout.faults and not layout.overlaps
     heat = next(c for c in layout.parameters.connectors if c.label == "Building.HeatToHeatedZoneInWattFromPV")
     assert layout.parameters.diagram("PV").flow(heat.source_flow).orientation == -1
     assert layout.parameters.diagram("Building").flow(heat.target_flow).orientation == -1
+
+
+def test_the_heat_a_cooler_takes_from_the_building_runs_back_above_the_row() -> None:
+    """The return from the building leaves the lower side to the household's and the PV system's heat; a defrost return stays below.
+
+    Catches the wide return led below the building, which closes the way of the body heat and of the PV system's heat.
+    """
+    layout = PlacementSearch.run(SankeySystems.air_conditioner_heating_and_cooling())
+    cooling = next(link for link in layout.graph.links if link.label == "AirConditioner.HeatDrawnForCoolingInWatt")
+    assert Orientation.returns_above(layout.graph) == Orientation.antiparallel_seconds(layout.graph) == {cooling.link_id}
+    building, conditioner = layout.parameters.diagram("Building"), layout.parameters.diagram("AirConditioner")
+    assert building.flow(f"Building|{cooling.label}").orientation == conditioner.flow(f"AirConditioner|{cooling.label}").orientation == 1
+    for heat in ("HeatingByDevices", "HeatingByResidents", "HeatToHeatedZoneInWattFromPV"):
+        assert building.flow(f"Building|Building.{heat}").orientation == -1
+    defrosting = GraphBuilder.build(SankeySystems.heat_pump_with_defrost_and_solar_thermal())
+    assert Orientation.antiparallel_seconds(defrosting) and not Orientation.returns_above(defrosting)
 
 
 def test_outer_sibling() -> None:
@@ -758,6 +866,25 @@ def test_every_synthetic_system_lays_out_cleanly(system: Callable[[], SankeyInpu
     layout = PlacementSearch.run(scaled(system(), factor))
     assert not layout.faults and not layout.overlaps and not layout.nothing_to_draw
     assert layout.rounds <= CONSTANTS.max_rounds
+
+
+def test_the_houses_with_waste_heat_close_their_balances() -> None:
+    """Only the heat distribution without ports leaves a rest; another one would add a flow no real house has."""
+    systems = (
+        SankeySystems.worked_example_dhw_waste_heat,
+        SankeySystems.electric_heating_pv_solar_battery_waste_heat,
+        SankeySystems.district_heating_pv_solar_battery_undeclared_hds,
+        SankeySystems.air_conditioner_heating_and_cooling,
+    )
+    rests = [GraphBuilder.build(system()).residual_kwh_of for system in systems]
+    assert rests == [{}, {}, {"undeclared: HDS": pytest.approx(-3.5)}, {}]
+
+
+def test_a_diesel_car_is_a_tree_of_its_own() -> None:
+    """The diesel car hangs from no other node, and its supply and its driving energy are drawn on it."""
+    graph = GraphBuilder.build(diesel_car())
+    assert graph.roles["Car"] is Role.VEHICLE
+    assert [tree.edges for tree in graph.trees if tree.root == "Car"] == [()]
 
 
 def test_nothing_to_draw() -> None:

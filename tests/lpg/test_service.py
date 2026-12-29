@@ -1,6 +1,7 @@
 """Tests for the pylpg service source (hisim/lpg/service.py) against a local stand-in; nothing here reaches the real service."""
 
 import contextlib
+import dataclasses
 import http.client
 import http.server
 import io
@@ -22,6 +23,7 @@ import pytest
 from pylpg import lpg_execution
 
 from hisim import log
+from hisim.components.lpg_household import LpgHouseholdConfig
 from hisim.loadtypes import LpgSourceKind
 from hisim.lpg import service as service_module
 from hisim.lpg.calcspec import LpgCalcSpec
@@ -31,12 +33,14 @@ from hisim.lpg.service import LpgServiceClient, LpgServiceError, PylpgServiceSou
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.step import FailedRequest
 from hisim.simulationparameters import SimulationParameters
 from scripts.compare_lpg_profiles import ProfileComparison
 from tests.lpg.service_stand_in import Disturbance, PylpgServiceStandIn, ScriptedJob
 from tests.lpg.test_calcspec import chr01_calcspec
 from tests.lpg.test_result_files import SyntheticResultFolder
+from tests.preparation.doubles import parameters_with_cache
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -570,7 +574,11 @@ def test_the_key_goes_with_every_https_request_and_nowhere_else(
     """Catches the key in the log, in the request's body, in a cache entry, its metadata or the count of new profiles."""
     service = PylpgServiceStandIn(tmp_path / "service")
     with service.install(monkeypatch) as source:
-        LpgProfileStore(str(tmp_path / "cache"), source).results_of(Batch.calcspecs(1, 2))
+        step = dataclasses.replace(
+            LpgHouseholdConfig.PREPARATION_STEPS[0],
+            produce_missing=lambda calcspecs, _parameters: LpgProfileStore(source).results_of(calcspecs, str(tmp_path / "cache")),
+        )
+        PreparedDiskCache.resolve(step, Batch.calcspecs(1, 2), parameters_with_cache(tmp_path / "cache"))
 
     printed = capfd.readouterr()
     assert set(service.keys) == {service.KEY}
@@ -705,10 +713,11 @@ def test_a_run_with_the_service_as_its_source_counts_what_the_service_computed_o
     service = PylpgServiceStandIn(tmp_path / "service")
     service.jobs = {2: ScriptedJob(cached=True)}
     parameters = ServiceRuns.parameters(tmp_path / "cache")
+    lpg_step = LpgHouseholdConfig.PREPARATION_STEPS[0]
     with service.install(monkeypatch):
-        cold = LpgProfileStore.produce_household_results(Batch.calcspecs(*ServiceRuns.SEEDS), parameters)
+        cold = PreparedDiskCache.resolve(lpg_step, Batch.calcspecs(*ServiceRuns.SEEDS), parameters)
     monkeypatch.delenv(LpgServiceClient.KEY_ENVIRONMENT_VARIABLE)
-    warm = LpgProfileStore.produce_household_results(Batch.calcspecs(*ServiceRuns.SEEDS), parameters)
+    warm = PreparedDiskCache.resolve(lpg_step, Batch.calcspecs(*ServiceRuns.SEEDS), parameters)
 
     assert warm == cold
     assert ServiceRuns.counted(tmp_path / "cache") == {1: True, 2: False}
@@ -722,13 +731,16 @@ def test_a_failure_of_the_service_is_answered_beside_its_own_guidance_and_the_ot
     monkeypatch.setattr(log, "error", told.append)
     service = PylpgServiceStandIn(tmp_path / "service")
     service.jobs = {1: ScriptedJob(error={"type": "simulation_error", "message": "no"})}
+    lpg_step = LpgHouseholdConfig.PREPARATION_STEPS[0]
     with service.install(monkeypatch):
-        failed, delivered = LpgProfileStore.produce_household_results(Batch.calcspecs(*ServiceRuns.SEEDS), ServiceRuns.parameters(tmp_path / "cache"))
+        failed, delivered = PreparedDiskCache.resolve(lpg_step, Batch.calcspecs(*ServiceRuns.SEEDS), ServiceRuns.parameters(tmp_path / "cache"))
 
     assert isinstance(failed, FailedRequest) and "(seed 1): LpgServiceError: simulation_error: no" in failed.message
     assert isinstance(delivered, LpgHouseholdResult)
-    assert told == [PylpgServiceSource.FAILURE_GUIDANCE]
-    assert "Nothing was computed locally instead" in told[0] and "lpg_source: LOCAL_PYLPG" in told[0]
+    assert len(told) == 1
+    line = told[0]
+    assert failed.message in line and PylpgServiceSource.FAILURE_GUIDANCE in line
+    assert "Nothing was computed locally instead" in line and "lpg_source: LOCAL_PYLPG" in line
     assert ServiceRuns.counted(tmp_path / "cache") == {2: True}
 
 

@@ -7,13 +7,15 @@ fill-level threshold.
 
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -52,12 +54,23 @@ class SimpleControllerConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
-class SimpleController(L1ControllerComponent):
+class SimpleControllerState(NamedTuple):
+    """The controller's whole memory: whether the gas heater is switched on."""
+
+    heater_is_on: bool = False
+
+
+class SimpleController(ExplicitStateController[SimpleControllerState], L1ControllerComponent):
     """Example L1 controller that toggles a gas heater via storage fill-level hysteresis.
 
     Reads a storage fill-level percentage input and sets a gas-heater power
     output to 1 (on) when the level drops below the low threshold and to 0
-    (off) when it exceeds the high threshold.
+    (off) when it exceeds the high threshold. In between the heater stays as it is.
+
+    It shows how a controller with a memory is written: the memory is one state,
+    :meth:`decide` returns the next one and :meth:`publish` writes its outputs.
+    :class:`~hisim.explicit_state_controller.ExplicitStateController` saves and restores
+    the state and holds the decision in forced passes.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -108,35 +121,32 @@ class SimpleController(L1ControllerComponent):
             lt.Units.PERCENT,
             output_description="Requested gas heater power level in percent (0 = off, 100 = full power).",
         )
-        self.heater_state: int = 0
-        self.previous_heater_state: int = self.heater_state
 
-    def i_save_state(self) -> None:
-        """Saves the state."""
-        self.previous_heater_state = self.heater_state
+    def i_prepare_simulation(self) -> None:
+        """Prepare nothing."""
 
-    def i_restore_state(self) -> None:
-        """Restores the state."""
-        self.heater_state = self.previous_heater_state
+    def initial_state(self) -> SimpleControllerState:
+        """Return the state before the first step: the heater is off."""
+        return SimpleControllerState()
 
-    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Simulate one time step: read fill level and set gas-heater power output.
-
-        When the storage fill level is below the low threshold the heater state
-        is set to 1 (on); when above the high threshold it is set to 0 (off).
-        The state is written to the gas-heater power output channel.
+    def decide(self, *, timestep: int, stsv: SingleTimeStepValues, state: SimpleControllerState) -> SimpleControllerState:
+        """Switch the heater on below the low threshold, off above the high one, and leave it in between.
 
         Args:
-            timestep: Current simulation time-step index.
-            stsv: Container for the current step's input and output values.
-            force_convergence: If True, skip computation and return immediately.
-        """
+            timestep: The step; not used.
+            stsv: The values of the pass, with the fill level.
+            state: The state at the start of the step.
 
-        if force_convergence:
-            return
+        Returns:
+            The state of this pass.
+        """
         fill_level = stsv.get_input_value(self.storage_fill_level_channel)
-        if fill_level < SimpleController.FILL_LEVEL_LOW_THRESHOLD:
-            self.heater_state = 1
-        if fill_level > SimpleController.FILL_LEVEL_HIGH_THRESHOLD:
-            self.heater_state = 0
-        stsv.set_output_value(self.gas_heater_power_channel, self.heater_state)
+        if fill_level < self.FILL_LEVEL_LOW_THRESHOLD:
+            return SimpleControllerState(heater_is_on=True)
+        if fill_level > self.FILL_LEVEL_HIGH_THRESHOLD:
+            return SimpleControllerState(heater_is_on=False)
+        return state
+
+    def publish(self, *, stsv: SingleTimeStepValues, state: SimpleControllerState) -> None:
+        """Write 1 while the heater is on, else 0."""
+        stsv.set_output_value(self.gas_heater_power_channel, 1 if state.heater_is_on else 0)

@@ -5,5 +5,6 @@ python_sources(
         "database.py": {"dependencies": ["hisim/cost_database:data"]},
         "input_labels.py": {"dependencies": [":json_data"]},
         "staged_document.py": {"dependencies": [":json_data"]},
+        "tariffs.py": {"dependencies": ["hisim/cost_database:data"]},
     },
 )

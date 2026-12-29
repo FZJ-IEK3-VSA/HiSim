@@ -44,9 +44,9 @@ from hisim.energy_system.comments import AnnotatedEmitter, CanonicalRepresenter,
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.errors import EnergySystemFormatError, EnergySystemRecordError
 from hisim.energy_system.executor import PARAMETERS_FILENAME, SimulationParametersReader, build_energy_system, run_energy_system, write_records
-from hisim.energy_system.loader import dump_energy_system, load_energy_system
+from hisim.energy_system.loader import EnergySystemReader, dump_energy_system, load_energy_system
 from hisim.energy_system.metadata import RunMetadata
-from hisim.energy_system.record import ConfigBlockWriter, realize
+from hisim.energy_system.record import ConfigBlockWriter, assert_no_sentinels, realize
 from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.energy_system.sizing_bridge import sizing_sources_bridge
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -275,6 +275,7 @@ components:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     preset: building_derived
     inputs:
+      - room_thermostat
       - building
       - heating_curve
   hds:
@@ -370,6 +371,15 @@ def chain_fixture(tmp_path_factory: pytest.TempPathFactory) -> List[Path]:
         )
         sources.append(directory / AnnotatedEmitter.RECORD_FILENAME)
     return directories
+
+
+@pytest.mark.base
+def test_a_record_that_still_asks_for_a_size_inside_a_list_is_refused_at_its_place() -> None:
+    """Catches an ``AUTO`` below the top level of a configuration passed on into a record, or a text that only holds the word."""
+    config = {"points": [{"power": 1, "label": "AUTO size"}, {"power": "AUTO"}]}
+    document = {"schema_version": 6, "name": "n", "setup_kind": "demo", "components": {"Unit": {"class": "x.Unit", "config": config}}}
+    with pytest.raises(EnergySystemRecordError, match=r"EF-60 at components\.Unit\.config\.points\.1\.power"):
+        assert_no_sentinels(EnergySystemReader.build(document, "file"))
 
 
 @pytest.mark.base
@@ -968,3 +978,33 @@ def test_recorded_class_path_stops_at_hisim_components_boundary(monkeypatch: pyt
 
     monkeypatch.setattr(hisim, "Building", Building, raising=False)
     assert recorded_class_path(Building) == "hisim.components.building.Building"
+
+
+@pytest.mark.base
+def test_realized_audit_emits_clean_sentence_beside_law_for_every_sized_field(chain: List[Path]) -> None:
+    """Every ``sized_fields`` entry in ``realized.audit.yaml`` carries a readable ``sentence`` beside ``law``.
+
+    Failure mode caught: ``sentence`` omitted from the serialized audit YAML, or leaking raw
+    ``Size.*`` / ``Self(...)`` spellings into the frontend-facing audit.
+    """
+    audit = yaml.safe_load((chain[0] / AuditWriter.AUDIT_FILENAME).read_text(encoding="utf-8"))
+    sized_entries = [
+        (component_name, entry)
+        for component_name, component in audit["components"].items()
+        for entry in component["sized_fields"]
+    ]
+    assert sized_entries, "expected sized fields in the realized audit of the minimal mockup"
+    for component_name, entry in sized_entries:
+        assert "sentence" in entry, f"{component_name}.{entry['field']} missing sentence key"
+        sentence = entry["sentence"]
+        assert isinstance(sentence, str) and sentence.strip()
+        assert "Size." not in sentence and "Self(" not in sentence and "<lambda>" not in sentence
+    building_fields = {
+        entry["field"]: entry for entry in audit["components"]["building"]["sized_fields"]
+    }
+    assert building_fields["heating_reference_temperature_in_celsius"]["law"] == (
+        "Size.HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS"
+    )
+    assert building_fields["heating_reference_temperature_in_celsius"]["sentence"] == (
+        "outside design temperature (°C)"
+    )

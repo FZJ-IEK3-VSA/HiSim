@@ -5,8 +5,9 @@ The format (``assemblies_spec.md`` §2, lean v1 of §13.1) lets a file import
 ``imports``, and gives every top-level component entry a ``ports`` block (what a site component
 needs from an import, §3) and the three binding verbs ``bind:``, ``optional-bind:`` and ``none:``
 (§3.1). Inside an entry's ``inputs`` a placeholder ``{$port: <port>}`` marks where the items a bound
-port lowers to land (dry run gap G3); inside a ``config`` block ``{$param: <name>}`` is the one value
-placeholder an assembly member may write.
+port lowers to land (dry run gap G3); inside a ``config`` or ``constructor`` block ``{$param: <name>}``
+and ``{$derived: <name>}`` are the value placeholders an assembly member may write, and ``{$param: <name>}``
+may stand for its ``preset`` too.
 
 The models are the faithful in-memory form of those blocks and are shared by the two files that
 write them: the energy-system file and the assembly file (:mod:`hisim.energy_system.assemblies.model`).
@@ -17,66 +18,115 @@ frozen, so an expanded file can never be mutated behind the back of the record t
 from __future__ import annotations
 
 import enum
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from hisim.energy_system.document import RawDocument
 
-class ParameterReference:
-    """The ``{$param: <name>}`` spelling of a value that an assembly parameter supplies.
 
-    ``$`` is outside the identifier grammar, so no configuration field or parameter can collide
-    with the key (``assemblies_spec.md`` §2.6). It is kept as the raw one-key mapping wherever it is
-    written and recognised here, in one place.
+class DerivedPlaceholder(str, enum.Enum):
+    """The values of an import instance that ``{$derived: <name>}`` can ask for."""
+
+    #: The position of the instance in its import, counted from 1 in the order the file writes them; 1 for an import
+    #: without ``instances:``. Every import counts for itself, so the position tells the instances of one import apart
+    #: and not those of two.
+    INSTANCE_INDEX = "instance_index"
+
+    #: The instance's key under ``instances:``, or the import's key where it has none.
+    INSTANCE_KEY = "instance_key"
+
+
+@dataclass(frozen=True)
+class ValuePlaceholder:
+    """A placeholder in a value tree, a mapping with one ``$`` key that the expansion replaces by a value.
+
+    ``{$param: <name>}`` stands for the value of an assembly parameter, ``{$derived: <name>}`` for a value of the
+    import instance being expanded (:class:`DerivedPlaceholder`). ``$`` is outside the identifier grammar, so no
+    configuration field can collide with a key. The placeholder stays the raw mapping wherever it is written; only this
+    class recognises it. For example, ``{"weight": {"$derived": "instance_index"}}`` holds one placeholder with the key
+    ``$derived``, the name ``instance_index`` and the path ``("weight",)``.
     """
 
-    #: The one key of a parameter reference.
-    KEY: ClassVar[str] = "$param"
+    #: The key of a reference to a parameter.
+    PARAMETER: ClassVar[str] = "$param"
 
-    #: The other ``$`` spellings of the design, which v1 does not have (D26): per-variant values live
+    #: The key of a reference to a value of the import instance.
+    DERIVED: ClassVar[str] = "$derived"
+
+    #: The other ``$`` spellings of the design, which v1 does not have: per-variant values live
     #: in the variant options, and a field that follows a fact gets a law in its class.
-    CUT_KEYS: ClassVar[Tuple[str, ...]] = ("$switch", "$fact", "$derived")
+    CUT_KEYS: ClassVar[Tuple[str, ...]] = ("$switch", "$fact")
+
+    key: str
+    #: The name written under the key; ``None`` when the mapping has a second key or the name is no text.
+    name: Optional[str]
+    path: Tuple[str, ...] = ()
 
     @classmethod
-    def name_of(cls, value: Any) -> Optional[str]:
-        """Returns the parameter a value refers to, or ``None`` for any other value."""
-        if isinstance(value, Mapping) and len(value) == 1 and cls.KEY in value:
-            name = value[cls.KEY]
-            return name if isinstance(name, str) else None
-        return None
-
-    @classmethod
-    def walk(cls, value: Any, path: Tuple[str, ...] = ()) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
-        """Every ``$`` key of a value tree with its key path: ``$param`` with the name, a cut key as itself.
+    def read(cls, value: Any, path: Tuple[str, ...] = ()) -> Optional[ValuePlaceholder]:
+        """Return the placeholder a value is, or ``None`` for any other value.
 
         Args:
-            value: A config block, a constructor's arguments, an import's parameters.
+            value: Any value of a document.
             path: The key path of ``value``.
 
         Returns:
-            ``(parameter name or cut key, path)`` in document order.
+            The placeholder, without a name when it is malformed.
         """
-        name = cls.name_of(value)
-        if name is not None:
-            return ((name, path),)
-        found: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
-        if isinstance(value, Mapping):
-            cut = tuple((key, path) for key in value if key in cls.CUT_KEYS or key == cls.KEY)
-            if cut:
-                return cut
-            for key, item in value.items():
-                found += cls.walk(item, path + (str(key),))
-        elif isinstance(value, (list, tuple)):
-            for index, item in enumerate(value):
-                found += cls.walk(item, path + (str(index),))
-        return found
+        if not isinstance(value, Mapping):
+            return None
+        key = next((key for key in value if key in (cls.PARAMETER, cls.DERIVED) + cls.CUT_KEYS), None)
+        if key is None:
+            return None
+        name = value[key]
+        return cls(key, name if len(value) == 1 and isinstance(name, str) else None, path)
 
     @classmethod
-    def substitute(cls, value: Any, values: Mapping[str, Any]) -> Any:
-        """Returns the tree with every ``{$param: …}`` replaced by its resolved value; the input is untouched."""
-        name = cls.name_of(value)
-        if name is not None:
-            return values[name]
+    def walk(cls, value: Any, path: Tuple[str, ...] = ()) -> Iterator[ValuePlaceholder]:
+        """Yield every placeholder of a value tree in the order of the document, one before those written inside it.
+
+        A mapping is one placeholder at most: with two ``$`` keys it is a malformed one under the first of them.
+
+        Args:
+            value: A whole document or a part of it.
+            path: The key path of ``value``.
+
+        Yields:
+            The placeholders, malformed ones and those written inside a malformed one included.
+        """
+        for inner_path, item in RawDocument.nested(value, path):
+            placeholder = cls.read(item, inner_path)
+            if placeholder is not None:
+                yield placeholder
+
+    @classmethod
+    def parameters(cls, value: Any) -> Iterator[Tuple[str, Tuple[str, ...]]]:
+        """Yield the name and the key path of every ``{$param: <name>}`` of a value tree, in the order of the document."""
+        for placeholder in cls.walk(value):
+            if placeholder.key == cls.PARAMETER and placeholder.name is not None:
+                yield placeholder.name, placeholder.path
+
+    @classmethod
+    def substitute(cls, value: Any, values: Mapping[str, Mapping[str, Any]]) -> Any:
+        """Return a value tree with every placeholder replaced by its value; the input stays as it is.
+
+        Args:
+            value: A config value or a constructor's arguments.
+            values: For each placeholder key the values by name, such as ``{"$derived": {"instance_index": 2}}``.
+
+        Returns:
+            The tree with the values in place of the placeholders.
+
+        Raises:
+            ValueError: If a placeholder is malformed or ``values`` has none for it; the check of the file refuses both.
+        """
+        placeholder = cls.read(value)
+        if placeholder is not None:
+            if placeholder.name is None or placeholder.name not in values.get(placeholder.key, {}):
+                raise ValueError(f"No value is known for the placeholder {value!r}.")
+            return values[placeholder.key][placeholder.name]
         if isinstance(value, Mapping):
             return {key: cls.substitute(item, values) for key, item in value.items()}
         if isinstance(value, (list, tuple)):

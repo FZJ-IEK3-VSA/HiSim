@@ -1,7 +1,7 @@
 # The test partners of the real assembly library (assemblies_spec.md §9.4): the site components the assembly test
 # contracts (tests/assemblies/test_library_contracts.py) place beside an assembly they run in isolation, one for every
 # port whose binding changes what the assembly computes and every sizing fact its members read from the site. Read by
-# hisim/energy_system/assemblies/testing/partners.py, which documents the format. Every partner is a site entry as an
+# tests/assemblies/partners.py, which documents the format. Every partner is a site entry as an
 # energy-system file writes it, with the twins' presets and values (household_heatpump_building_sizer,
 # household_gas_building_sizer, household_oil_building_sizer, household_pellets_building_sizer,
 # household_wood_chips_building_sizer, household_hydrogen_boiler_building_sizer,
@@ -40,8 +40,8 @@ partners:
     # are 0 here, where the house's TABULA row puts its technical room in an unheated cellar.
     # It reads the heating season of the heating curve, as every building does: its demand heats only in the heating
     # season and cools only outside it. Its windows stay closed, the preset's default, so that an air
-    # conditioner's test sees the cooling alone. It reads its room band from the room thermostat, as every building does. Its `cooling` port reads the
-    # air conditioner beside it, if there is one.
+    # conditioner's test sees the cooling alone. It reads its room band from the room thermostat, as every building does. The two other flows
+    # of its selector find the heat a device beside it gives to the room air or takes from it, such as an air conditioner's.
     serves: [{partner: Building}, {fact: heating_load_in_watt}, {fact: number_of_apartments}, {fact: roof_area_in_m2},
              {fact: technical_room_location}]
     requires: [Weather, Household, RoomThermostat, HeatingCurveController]
@@ -50,19 +50,21 @@ partners:
       preset: german_single_family_home
       config:
         number_of_apartments: 1.0
-      inputs: [Weather, RoomThermostat, Household, HeatingCurveController, {$port: heating}, {$port: cooling}]
+      inputs: [Weather, RoomThermostat, Household, HeatingCurveController, {$port: heating}]
       ports:
         heating: {partner: [HeatDistribution, ElectricHeating], optional: true}   # ThermalPowerDelivered
-        cooling: {partner: AirConditioner, optional: true}                  # HeatRemovedByAirConditionerInWatt
-      observes: [{flow: HEAT_TO_BUILDING}]                                       # HeatToHeatedZoneInWatt
+      observes: [{flow: [HEAT_TO_BUILDING, HEATING_OF_ROOM_AIR, COOLING_OF_ROOM_AIR]}]
   RoomThermostat:
     # The room thermostat: the house's room band, 20 °C heating and 25 °C cooling, which the building and the heating
-    # curve read, and the heating set point every member sized for the room reads as a fact. It reads no energy
-    # manager here: the energy manager's raise reaches it only in a composed file.
+    # curve read, and the heating set point every member sized for the room reads as a fact. It reads the raise
+    # of the energy manager, if the system holds one, as in the composed files; the manager raises only for a heat pump.
     serves: [{partner: RoomThermostat}, {fact: set_heating_temperature_in_celsius}]
     component:
       class: hisim.components.room_thermostat.RoomThermostat
       preset: reference_band
+      inputs: [{$port: temperature_modifier}]
+      ports:
+        temperature_modifier: {partner: L2GenericEnergyManagementSystem, optional: true}
   HeatingCurveController:
     # The heating curve: the supply temperature set point and the heating season every space-heating L1 controller
     # reads. It is drawn for the emitters of the system it stands in (partners.py, `beside`): beside the heat
@@ -88,7 +90,7 @@ partners:
         inputs: [Weather, RoomThermostat]
   HeatDistributionController:
     serves: [{partner: HeatDistributionController}, {fact: heat_distribution_system_type}]
-    requires: [Building, HeatingCurveController]
+    requires: [Building, RoomThermostat, HeatingCurveController]
     component:
       class: hisim.components.heat_distribution_system.HeatDistributionController
       preset: building_derived
@@ -96,13 +98,13 @@ partners:
       # Both are optional ports: the buffer sits in the subject of a heating assembly, among the partners of a
       # hot-water or supply assembly and nowhere beside district heating, so the harness writes their verbs per
       # isolation system (isolation.py, bind_optional_partner_ports).
-      inputs: [Building, HeatingCurveController, {$port: distribution}, {$port: buffer}]
+      inputs: [Building, RoomThermostat, HeatingCurveController, {$port: distribution}, {$port: buffer}]
       ports:
         distribution: {partner: HeatDistribution, optional: true}
-        buffer: {partner: SimpleHotWaterStorage, optional: true}
+        buffer: {partner: [SimpleHotWaterStorage, StratifiedHotWaterStorage], optional: true}
   HeatDistributionSystem:
     # The other end of a heating assembly's space_heating circuit: it pumps and owns the return leg.
-    serves: {circuit: space_heating, other_end: [SimpleHotWaterStorage]}
+    serves: [{circuit: space_heating, other_end: [SimpleHotWaterStorage]}, {circuit: space_heating, other_end: [StratifiedHotWaterStorage]}]
     requires: [Building, HeatDistributionController]
     component:
       class: hisim.components.heat_distribution_system.HeatDistribution
@@ -158,7 +160,7 @@ partners:
     # The other end of a DHW cylinder's optional solar_dhw circuit: the collector of the solar twins, whose controller
     # reads the cylinder it charges through the port below. It reads the cylinder's secondary-coil return through the
     # circuit's bare name; the cylinder reads the collector's supply. Without a back-up generator, as SolarCylinder.
-    serves: {circuit: solar_dhw, other_end: [SimpleDHWStorage]}
+    serves: [{circuit: solar_dhw, other_end: [SimpleDHWStorage]}, {circuit: solar_dhw, other_end: [StratifiedDHWStorage]}]
     requires: [Weather, SolarThermalSystemController]
     component:
       class: hisim.components.solar_thermal_system.SolarThermalSystem
@@ -173,12 +175,12 @@ partners:
       preset: standard
       inputs: [SolarThermalSystem, {$port: cylinder_temperature}]
       ports:
-        cylinder_temperature: {partner: SimpleDHWStorage}
+        cylinder_temperature: {partner: [SimpleDHWStorage, StratifiedDHWStorage]}
 
   # ------------------------------------------------------------------- the heat pump of a cylinder
   HeatPump:
     # The other end of a cylinder's dhw circuit: the twin's heat pump with its controllers and its buffer.
-    serves: {circuit: dhw, other_end: [SimpleDHWStorage]}
+    serves: [{circuit: dhw, other_end: [SimpleDHWStorage]}, {circuit: dhw, other_end: [StratifiedDHWStorage]}]
     requires: [HeatPumpControllerDHW, HeatPumpControllerSH, Buffer, Weather]
     component:
       class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib
@@ -207,7 +209,7 @@ partners:
       preset: standard
       inputs: [HeatPump, {$port: cylinder}, HeatPumpControllerSH]
       ports:
-        cylinder: {partner: SimpleDHWStorage}
+        cylinder: {partner: [SimpleDHWStorage, StratifiedDHWStorage]}
   HeatPumpControllerSH:
     # Reads the heat pump, whose delivered heat and minimum output its starts estimate takes, and the heat pump's
     # buffer; both join with the heat pump, so it reads them without requiring them.

@@ -15,18 +15,16 @@ import io
 import json
 import re
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Dict, List
 
 import pytest
 
-from hisim.calculation_progress import ProgressLine, ProgressWriter
+from hisim.calculation_progress import ProgressEvent, ProgressLine, ProgressWriter, SimulationProgress
 from hisim.economics.staged_record import EconomicsStageRecord
 from hisim.renovisor.__main__ import RenovisorCommandLine
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.run import Calculation, ExitCode, LifecycleCosts, Outputs
 from hisim.renovisor.simulation import SimulationParameters
-from hisim.simulator import ProgressEvent, SimulationProgress
 
 
 class SilentRunner:
@@ -49,7 +47,7 @@ class CostlessRunner:
 
 
 class FailingCostEngineRunner:
-    """A simulation whose postprocessing runs the real lifecycle-cost step against an engine that raises."""
+    """A simulation whose end-of-run step invokes ``Simulator.compute_lifecycle_costs`` against an engine that raises."""
 
     #: The #66 error, as the engine raised it.
     ENGINE_ERROR: str = (
@@ -58,25 +56,27 @@ class FailingCostEngineRunner:
     )
 
     def run(self, _energy_system_path: Path, parameters: SimulationParameters, _record_directory: Path) -> None:
-        """Hand the calculation's own parameters to ``PostProcessor.compute_lifecycle_costs``."""
+        """Hand the calculation's own parameters to ``Simulator.compute_lifecycle_costs``."""
         from unittest import mock
 
-        from hisim.contracts.port_energies import PortEnergies
-        from hisim.postprocessing.postprocessing_main import PostProcessor
+        import pandas as pd
 
-        ppdt = SimpleNamespace(
-            wrapped_components=[],
-            all_outputs=[],
-            results=None,
-            simulation_parameters=parameters,
-            post_processing_options=list(parameters.post_processing_options),
+        from hisim.contracts.economics_input import EconomicsInput
+        from hisim.contracts.port_energies import PortEnergies
+        from hisim.contracts.run_record import RunParameters
+        from hisim.simulator import Simulator
+
+        economics_input = EconomicsInput(
+            results=pd.DataFrame(),
+            outputs=(),
+            components=(),
+            run_parameters=RunParameters.from_simulation_parameters(parameters),
+            port_energies=PortEnergies(),
         )
         with mock.patch(
             "hisim.economics.bridge.compute_lifecycle_costs", side_effect=ValueError(self.ENGINE_ERROR)
         ):
-            # the balance of a run in which nothing declares a port
-            energy_balance = SimpleNamespace(port_energies=PortEnergies)
-            PostProcessor().compute_lifecycle_costs(ppdt, energy_balance)  # type: ignore[arg-type]
+            Simulator.compute_lifecycle_costs(economics_input)
 
 
 class CrashingRunner:
@@ -161,6 +161,8 @@ class TestExitZero:
             "replaces_subjects",
             # The acted-on measures whose effect on energy use HiSim does not simulate.
             "energy_effect_not_simulated",
+            # Per-subject device identities (heat generator type, battery capacity/power, PV array face records).
+            "devices",
             # The same economics keys, the stage's measures and the measure tables, as the plain
             # record ``python -m hisim.economics staged`` reads (``EconomicsStageRecord``).
             "economics_stage",
@@ -466,22 +468,27 @@ class TestAPlainSimulationKeepsItsLeniency:
     """Outside RenoVisor a failing cost engine stays a log line: the legacy outputs are unaffected."""
 
     def test_an_unrequired_engine_failure_does_not_raise(self) -> None:
-        """Same postprocessing step, parameters that did not require the costs: no exception."""
+        """Same lifecycle-cost step, parameters that did not require the costs: no exception."""
         from unittest import mock
 
+        import pandas as pd
+
+        from hisim.contracts.economics_input import EconomicsInput
         from hisim.contracts.port_energies import PortEnergies
-        from hisim.postprocessing.postprocessing_main import PostProcessor
+        from hisim.contracts.run_record import RunParameters
+        from hisim.simulator import Simulator
 
         parameters = SimulationParameters.full_year(year=2021, seconds_per_timestep=900)
         assert parameters.lifecycle_costs_required is False
-        ppdt = SimpleNamespace(
-            wrapped_components=[], all_outputs=[], results=None, simulation_parameters=parameters,
-            post_processing_options=[],
+        economics_input = EconomicsInput(
+            results=pd.DataFrame(),
+            outputs=(),
+            components=(),
+            run_parameters=RunParameters.from_simulation_parameters(parameters),
+            port_energies=PortEnergies(),
         )
         with mock.patch("hisim.economics.bridge.compute_lifecycle_costs", side_effect=ValueError("boom")):
-            # the balance of a run in which nothing declares a port
-            energy_balance = SimpleNamespace(port_energies=PortEnergies)
-            PostProcessor().compute_lifecycle_costs(ppdt, energy_balance)  # type: ignore[arg-type]
+            Simulator.compute_lifecycle_costs(economics_input)
 
 
 @pytest.mark.base

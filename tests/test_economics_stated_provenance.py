@@ -14,34 +14,34 @@ from dataclasses import replace
 
 import pytest
 
-from hisim.economics.actors import TenancyFact
-from hisim.economics.bridge import EconomicContext, _merge_context
-from hisim.economics.calculators.contract_terms import ContractTerm, ContractTermRecords
-from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.catalog_entries import FeedInKind
-from hisim.economics.database import CostDatabase
-from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
-from hisim.economics.facts import ComponentCostFacts
-from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, StatedProvenance
-from hisim.economics.serialization import facts_from_json, facts_to_json, inputs_from_json, inputs_to_json
-from hisim.economics.sources import Authorship, EvidenceStatement
-from hisim.economics.tariffs import (
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
+from hisim.contracts.tariffs import (
     CapacityCharge,
     CapacityChargeKind,
     ControllabilityDiscount,
     ControllabilityKind,
     FeedIn,
+    FeedInKind,
     SupplyKind,
     TariffContract,
     TariffSupply,
     TimeOfUseBand,
-    contract_to_json,
-    load_tariff_contract,
 )
+from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.actors import TenancyFact
+from hisim.economics.bridge import EconomicContext, _merge_context
+from hisim.economics.calculators.contract_terms import ContractTerm, ContractTermRecords
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.database import CostDatabase
+from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
+from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
+from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry
+from hisim.economics.serialization import facts_from_json, facts_to_json, inputs_from_json, inputs_to_json
+from hisim.economics.sources import Authorship, EvidenceStatement
+from hisim.economics.tariffs import contract_from_json, contract_to_json, load_tariff_contract
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 
@@ -439,12 +439,12 @@ class TestTheContractsEvidenceStatement:
         contract = load_tariff_contract("DE_DYNAMIC_SYNTHETIC_2024")
         written = contract_to_json(contract)
         assert (written["evidence_class"], written["author"]) == ("judgement", "human") and "band_basis" not in written
-        assert TariffContract.from_json(json.loads(json.dumps(written))) == contract
+        assert contract_from_json(json.loads(json.dumps(written))) == contract
 
     def test_a_contract_without_one_writes_none(self):
         """An in-memory contract states no class, so none is invented for it."""
         written = contract_to_json(_flat_contract())
-        assert "evidence_class" not in written and TariffContract.from_json(written).evidence is None
+        assert "evidence_class" not in written and contract_from_json(written).evidence is None
 
     def test_the_statement_round_trips_with_a_check_a_band_basis_and_a_derivation(self):
         """`EvidenceStatement.to_json` is the inverse of its reader."""

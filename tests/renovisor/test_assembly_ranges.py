@@ -66,6 +66,7 @@ PAIRS: Dict[str, List[Tuple[str, str]]] = {
     ],
     "hot_water_system.storage_volume_in_liter": [
         ("dhw/indirect_cylinder", "volume_in_liter"),
+        ("dhw/stratified_cylinder", "volume_in_liter"),
     ],
     "photovoltaic_system.faces.power_in_watt": [
         ("pv/array", "power_in_watt"),
@@ -116,7 +117,7 @@ def test_every_request_bound_fits_an_assembly_parameter_range() -> None:
             )
             checked.append((assembly_path, parameter))
     assert len(checked) == sum(len(targets) for targets in PAIRS.values())
-    assert len(checked) == 36
+    assert len(checked) == 37
 
 
 def _range(resolver: AssemblyResolver, assembly_path: str, parameter: str) -> Tuple[float, float]:

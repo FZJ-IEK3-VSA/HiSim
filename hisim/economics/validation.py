@@ -15,13 +15,15 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Dict, List, Optional, Set, Tuple, Union
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.contracts.provenance import ParameterProvenance
+from hisim.contracts.tariffs import ResolvedTariff, SupplyKind
 from hisim.economics.actors import DE2024Ruleset
-from hisim.economics.catalog_entries import CostDataError, DeviceEntry, EnergyPriceEntry
+from hisim.economics.catalog_entries import DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase, SourceRegistry
 from hisim.economics.estimate_batches import BatchEstimate, CommittedEstimates, EstimateBatch
 from hisim.economics.estimate_rulings import EstimateCorrection, OwnerDecision
-from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
-from hisim.economics.provenance import ParameterProvenance
 from hisim.economics.sources import FieldEvidence, RowEvidence
 from hisim.economics.subsidies import (
     PerUnitBenefit,
@@ -33,7 +35,7 @@ from hisim.economics.subsidies import (
     question_targets,
     scheme_context_fields,
 )
-from hisim.economics.tariffs import TariffContract
+from hisim.economics.tariffs import DEFAULT_TARIFFS_PATH, contract_from_json, load_spot_series
 
 
 class ValidationConstants:
@@ -321,14 +323,14 @@ def validate_tariff_contracts(
 ) -> ValidationReport:
     """Check that every shipped tariff contract parses, matches its file name and cites registry sources.
 
-    Per file: the JSON parses through `TariffContract.from_json` (catalog schema, mandatory source ids) and states its
+    Per file: the JSON parses through `contract_from_json` (catalog schema, mandatory source ids) and states its
     evidence (`sources.RowEvidence`), the contract id equals the file name (contracts are looked up by file name), a
-    DYNAMIC contract's `spot_series` exists, and every source id resolves against the registry and can back the
-    file's evidence class. ``inline:<citation>`` sources are an error in a file; they are allowed
-    only for contracts built in memory (see `tariffs.py`).
+    DYNAMIC contract's `spot_series` exists and is one year of hourly EUR/kWh (`ResolvedTariff`), and every source id
+    resolves against the registry and can back the file's evidence class. ``inline:<citation>`` sources are an error in
+    a file; they are allowed only for contracts built in memory (see `tariffs.py`).
     """
     report = ValidationReport()
-    path = base_path or TariffContract.DEFAULT_PATH
+    path = base_path or DEFAULT_TARIFFS_PATH
     if not os.path.isdir(path):
         report.errors.append(f"Tariff directory {path} does not exist.")
         return report
@@ -339,7 +341,7 @@ def validate_tariff_contracts(
         try:
             with open(full_path, encoding="utf-8") as file:
                 raw = json.load(file)
-            contract = TariffContract.from_json(raw)
+            contract = contract_from_json(raw)
             evidence = RowEvidence.from_row(raw, f"Tariff contract {file_name}")
         # Catching broadly is the point: every load error is a CI error.
         except Exception as err:  # pylint: disable=broad-except
@@ -357,6 +359,11 @@ def validate_tariff_contracts(
                 f"Tariff contract {contract.id}: references spot series "
                 f"{contract.supply.spot_series!r}, which does not exist in {series_path}."
             )
+        elif contract.supply.kind == SupplyKind.DYNAMIC and contract.supply.spot_series:
+            try:
+                ResolvedTariff(contract, tuple(load_spot_series(contract.supply.spot_series, series_path)))
+            except CostDataError as err:
+                report.errors.append(f"Tariff contract {contract.id}: {err}")
         inline = [source_id for source_id in contract.source_ids if source_id.startswith("inline:")]
         registry_ids = tuple(
             source_id for source_id in contract.source_ids if not source_id.startswith("inline:")
@@ -458,6 +465,11 @@ def validate_subsidy_catalog(
                 report.errors.append(
                     f"Subsidy catalog {country}: scheme {scheme.id!r} excludes unknown scheme id "
                     f"{excluded!r} — the exclusion can never fire."
+                )
+        for earlier in scheme.not_after:
+            if earlier not in seen:
+                report.errors.append(
+                    f"Subsidy catalog {country}: scheme {scheme.id!r} is not paid after unknown scheme id {earlier!r} — the rule can never fire."
                 )
         benefit = scheme.benefit
         if cost_database is not None and isinstance(benefit, (PerUnitBenefit, TieredPerUnitBenefit)):

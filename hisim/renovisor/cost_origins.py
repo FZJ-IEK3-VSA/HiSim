@@ -3,7 +3,7 @@
 The cost engine records every value it prices with in its provenance ledger (``cost_provenance.json``), and only the
 translator knows where the values of the economic context come from: a floor area, an element's area and a price band
 the request states are REQUEST values, an area the Building scales from its TABULA row is a simulation output. This
-module states those origins (`hisim.economics.provenance.StatedProvenance`) and reads the request's per-measure price
+module states those origins (`hisim.contracts.provenance.StatedProvenance`) and reads the request's per-measure price
 band with the `source` the contract requires beside it, which the ledger records as the band's source text (cost
 provenance spec §4.5, D13: a value HiSim did not source shows its origin and the source text the request carries). A
 REQUEST value read from one field of the request also states that field's JSON Pointer (`StatedProvenance.request_pointer`),
@@ -16,10 +16,10 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, ClassVar, Dict, Iterable, Mapping, Optional, Tuple, TypedDict
 
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import RegisterStatement
 from hisim.economics.facts import InstallationYearOrigin
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
-from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import ThermalElement

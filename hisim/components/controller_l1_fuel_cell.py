@@ -1,15 +1,61 @@
-"""Controller L1 for the fuel cell."""
+"""L1 controller of the generic PEM fuel cell: switches it between off, standby and on, and waits out its start-up."""
 
+from __future__ import annotations
+
+import math
 from dataclasses import dataclass
-from typing import List
+from enum import Enum, IntEnum, unique
+from typing import ClassVar, List, Mapping, NamedTuple, assert_never
 
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
+
+
+@unique
+class FuelCellMode(IntEnum):
+    """What a demand asks of the cell, and the signal the controller publishes as ``CurrentMode``."""
+
+    #: Asked for by a demand below ``standby_load``.
+    OFF = -1
+    #: Asked for by a demand from ``standby_load`` to below ``min_output``.
+    STANDBY = 0
+    #: Asked for by a demand of ``min_output`` or more.
+    ON = 1
+
+
+@unique
+class FuelCellPhase(Enum):
+    """What the cell is doing during a step."""
+
+    OFF = "off"
+    STANDBY = "standby"
+    #: Starting from off; it delivers nothing yet.
+    COLD_START = "cold start"
+    #: Starting from standby; it stays at the standby load meanwhile.
+    WARM_START = "warm start"
+    ON = "on"
+
+
+class FuelCellControllerState(NamedTuple):
+    """The controller's whole memory: the phase and power it decided for a step, and its counters at the end of it."""
+
+    phase: FuelCellPhase = FuelCellPhase.OFF
+    #: What is left of a cold or warm start at the end of the step, in s; 0 in every other phase.
+    remaining_start_time_in_seconds: float = 0.0
+    #: The power the cell is asked for, in kW.
+    power_target_in_kilowatt: float = 0.0
+    #: How often the cell was switched from on to off.
+    off_count: int = 0
+    #: How often the cell was switched from on to standby.
+    standby_count: int = 0
+    #: The demand above the power target, summed over all steps, in kWh.
+    energy_not_provided_in_kilowatt_hour: float = 0.0
 
 
 @dataclass_json
@@ -17,10 +63,10 @@ from hisim.simulationparameters import SimulationParameters
 class FuelCellControllerConfig(ConfigBase):
     """Output band and start-up times the L1 controller drives one fuel cell within.
 
-    The controller asks the cell for the demand it is handed, clipped into the band
-    ``min_output`` … ``max_output``, holds it at ``standby_load`` when the demand falls short
-    and counts the warm or cold start time off before it lets the cell produce again. The
-    machine it is sized to is :meth:`preset_pem`'s::
+    The controller asks the cell for the demand it is handed, up to ``max_output``, holds a cell
+    that has run at ``standby_load`` when the demand falls below ``min_output``, and waits out
+    the warm or cold start before it lets the cell produce again. The machine it is sized to is
+    :meth:`preset_pem`'s::
 
         FuelCellControllerConfig.preset_pem("FuelCellController")
     """
@@ -34,13 +80,37 @@ class FuelCellControllerConfig(ConfigBase):
     min_output: float = 10.0
     #: Highest output the controller asks for, in kW; anything above it is not provided.
     max_output: float = 110.0
-    #: Output the cell is held at while it is idle but not switched off, in kW.
+    #: Output the cell is held at while it is idle but not switched off, in kW; a demand below it switches the cell
+    #: off. Equal to ``min_output``, it leaves no demand that asks for standby.
     standby_load: float = 10.0
-    #: Seconds a warm cell needs before it produces again.
+    #: Seconds a warm cell needs to reach its nominal output; see ``cold_start_time``.
     warm_start_time: float = 70.0
-    #: Seconds a cold cell needs before it produces again.
+    #: Seconds a cold cell needs to reach its nominal output. The output is taken to rise evenly, so the cell reaches
+    #: ``min_output``, and with it the end of the start-up, after the share ``min_output / nom_output`` of this time:
+    #: 1800 s to 100 kW are 180 s to 10 kW.
     cold_start_time: float = 1800.0
-    # control_strategy_deactivation: str <-- 'standby' or 'off'
+
+    def __post_init__(self) -> None:
+        """Refuse an output band or a start time no cell can have.
+
+        Raises:
+            ValueError: Unless ``0 < standby_load <= min_output <= max_output``, ``min_output <= nom_output`` and both
+                start times are at least 0, all of them finite.
+        """
+        if not (
+            0.0 < self.standby_load <= self.min_output <= self.max_output < math.inf
+            and self.min_output <= self.nom_output < math.inf
+        ):
+            raise ValueError(
+                f"{self.component_id.name}: the outputs must be 0 < standby_load <= min_output <= max_output and min_output <= nom_output, "
+                f"got standby_load {self.standby_load}, min_output {self.min_output}, max_output {self.max_output} and "
+                f"nom_output {self.nom_output} kW."
+            )
+        if not (0.0 <= self.warm_start_time < math.inf and 0.0 <= self.cold_start_time < math.inf):
+            raise ValueError(
+                f"{self.component_id.name}: the start times must be at least 0 s and finite, got warm_start_time {self.warm_start_time} "
+                f"and cold_start_time {self.cold_start_time} s."
+            )
 
     @preset(note="the 100 kW PEM cell of generic_fuel_cell")
     @classmethod
@@ -48,9 +118,10 @@ class FuelCellControllerConfig(ConfigBase):
         """The controller of the 100 kW PEM cell, running between 10 and 110 kW.
 
         The field defaults match :meth:`FuelCellConfig.preset_pem` band for band, with a 10 kW
-        standby output and start times of 70 s warm and 1800 s cold. The preset is named after
-        that machine rather than ``standard``: the band is the cell's, and the two are meant to
-        be read together.
+        standby output and start times of 70 s warm and 1800 s cold. As the standby output is the
+        minimum output, this machine never goes to standby: below 10 kW it is switched off. The
+        preset is named after that machine rather than ``standard``: the band is the cell's, and
+        the two are meant to be read together.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -61,10 +132,62 @@ class FuelCellControllerConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
-class FuelCellController(L1ControllerComponent):
-    """Fuel Cell Controller class."""
+class FuelCellController(ExplicitStateController[FuelCellControllerState], L1ControllerComponent):
+    """Switches one fuel cell between off, standby and on so that it follows the electrical demand.
+
+    The demand of the present pass asks for a mode (:class:`FuelCellMode`), :attr:`NEXT_PHASE` gives the phase that
+    follows, and :meth:`next_state` adds the start-up time, the power target and the counters. The lifecycle belongs
+    to :class:`hisim.explicit_state_controller.ExplicitStateController`.
+
+    A cell that is off stays off until the demand reaches ``min_output``: it is not started only to stand by. A
+    start-up lasts the whole steps that cover its time, so the cell never produces too early. For example, the 180 s
+    of :meth:`FuelCellControllerConfig.preset_pem` are three steps of 60 s, but one whole step of 900 s; a start-up of
+    0 s takes no step. A demand that falls below ``min_output`` ends the start-up, and the next one begins anew.
+
+    ``PowerNotProvided`` is the demand above ``PowerTarget``. What the cell then delivers, for example while its
+    output still rises, is the cell's to publish.
+    """
 
     cost_relevance = CostRelevance.FREE_OF_COST
+
+    #: Seconds per hour, to turn a power in kW over a step into an energy in kWh.
+    SECONDS_PER_HOUR: ClassVar[float] = 3600.0
+    #: The phase that follows each phase for each mode the demand asks for. A start-up becomes ``ON`` when its time is up.
+    NEXT_PHASE: ClassVar[Mapping[FuelCellPhase, Mapping[FuelCellMode, FuelCellPhase]]] = {
+        FuelCellPhase.OFF: {
+            FuelCellMode.OFF: FuelCellPhase.OFF,
+            FuelCellMode.STANDBY: FuelCellPhase.OFF,
+            FuelCellMode.ON: FuelCellPhase.COLD_START,
+        },
+        FuelCellPhase.COLD_START: {
+            FuelCellMode.OFF: FuelCellPhase.OFF,
+            FuelCellMode.STANDBY: FuelCellPhase.OFF,
+            FuelCellMode.ON: FuelCellPhase.COLD_START,
+        },
+        FuelCellPhase.STANDBY: {
+            FuelCellMode.OFF: FuelCellPhase.OFF,
+            FuelCellMode.STANDBY: FuelCellPhase.STANDBY,
+            FuelCellMode.ON: FuelCellPhase.WARM_START,
+        },
+        FuelCellPhase.WARM_START: {
+            FuelCellMode.OFF: FuelCellPhase.OFF,
+            FuelCellMode.STANDBY: FuelCellPhase.STANDBY,
+            FuelCellMode.ON: FuelCellPhase.WARM_START,
+        },
+        FuelCellPhase.ON: {
+            FuelCellMode.OFF: FuelCellPhase.OFF,
+            FuelCellMode.STANDBY: FuelCellPhase.STANDBY,
+            FuelCellMode.ON: FuelCellPhase.ON,
+        },
+    }
+    #: The signal published in each phase: a starting cell keeps the signal of the phase it starts from.
+    MODE_OF_PHASE: ClassVar[Mapping[FuelCellPhase, FuelCellMode]] = {
+        FuelCellPhase.OFF: FuelCellMode.OFF,
+        FuelCellPhase.COLD_START: FuelCellMode.OFF,
+        FuelCellPhase.STANDBY: FuelCellMode.STANDBY,
+        FuelCellPhase.WARM_START: FuelCellMode.STANDBY,
+        FuelCellPhase.ON: FuelCellMode.ON,
+    }
 
     # Inputs
     DemandProfile = "DemandProfile"
@@ -72,7 +195,6 @@ class FuelCellController(L1ControllerComponent):
     # Outputs
     CurrentMode = "CurrentMode"
     PowerTarget = "PowerTarget"
-    ShutdownCount = "ShutdownCount"
     StandbyCount = "StandbyCount"
     PowerNotProvided = "PowerNotProvided"
     OffCount = "OffCount"
@@ -83,19 +205,15 @@ class FuelCellController(L1ControllerComponent):
         config: FuelCellControllerConfig,
         my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
-        """Initialize the class."""
-        self.controllerconfig = config
+        """Build the controller, which starts with the cell off, and declare its input and outputs.
 
-        self.nom_output = config.nom_output
-        self.min_output = config.min_output
-        self.max_output = config.max_output
-        self.standby_load = config.standby_load
-        self.warm_start_time = config.warm_start_time
-        self.cold_start_time = config.cold_start_time
-        self.curtailed_load_count = 0
-
+        Args:
+            my_simulation_parameters: The simulation parameters, for the step length.
+            config: The output band and start-up times of the controlled cell.
+            my_display_config: How the component is presented in postprocessing.
+        """
         self.my_simulation_parameters = my_simulation_parameters
-        self.config = config
+        self.config: FuelCellControllerConfig = config
         component_name = self.get_component_name()
         super().__init__(
             name=component_name,
@@ -104,20 +222,13 @@ class FuelCellController(L1ControllerComponent):
             my_display_config=my_display_config,
         )
 
-        # =================================================================================================================================
-        # Input channels
-
-        # Getting the load input
         self.demand_profile: ComponentInput = self.add_input(
             self.component_name,
             FuelCellController.DemandProfile,
             lt.LoadTypes.ELECTRICITY,
-            lt.Units.KILOWATT,  # KILOWATT
+            lt.Units.KILOWATT,
             True,
         )
-
-        # =================================================================================================================================
-        # Output channels
 
         self.power_target: ComponentOutput = self.add_output(
             self.component_name,
@@ -136,21 +247,12 @@ class FuelCellController(L1ControllerComponent):
             aggregation=lt.OutputAggregation.NONE,
         )
 
-        self.shut_down_count: ComponentOutput = self.add_output(
-            self.component_name,
-            FuelCellController.ShutdownCount,
-            lt.LoadTypes.ANY,
-            lt.Units.ANY,
-            output_description="Counts the shut down cycles",
-            aggregation=lt.OutputAggregation.LAST,
-        )
-
         self.standby: ComponentOutput = self.add_output(
             self.component_name,
             FuelCellController.StandbyCount,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
-            output_description="Counts the standby cycles",
+            output_description="How often the cell was switched from on to standby",
             aggregation=lt.OutputAggregation.LAST,
         )
 
@@ -159,7 +261,7 @@ class FuelCellController(L1ControllerComponent):
             FuelCellController.PowerNotProvided,
             lt.LoadTypes.ELECTRICITY,
             lt.Units.KWH,
-            output_description="Sums up the energy which can not be provided from the system",
+            output_description="The demand above the power target, summed up from the first step",
             aggregation=lt.OutputAggregation.LAST,
         )
 
@@ -168,184 +270,99 @@ class FuelCellController(L1ControllerComponent):
             FuelCellController.OffCount,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
-            output_description="Total count of switching off",
+            output_description="How often the cell was switched from on to off",
             aggregation=lt.OutputAggregation.LAST,
         )
 
-        # =================================================================================================================================
-        # Initialize variables
+    @staticmethod
+    def next_state(
+        *,
+        state: FuelCellControllerState,
+        demand_in_kilowatt: float,
+        config: FuelCellControllerConfig,
+        seconds_per_timestep: float,
+    ) -> FuelCellControllerState:
+        """Return the state of a step from the state at its start and the demand.
 
-        self.standby_count = 0.0
-        self.current_state = "OFF"  # standby
-        self.power_not_provided_count = 0.0
-        self.off_count = 0.0
-        self.activation_runtime = 0.0
+        For example, a cell that is off, with a 180 s cold start and a demand of 50 kW, is in its cold start during a step
+        of 60 s: 120 s are left at the end of the step, the power target is 0 kW and 50 kW for 60 s are not provided.
 
-        self.standby_count_previous = self.standby_count
-        self.current_state_previous = self.current_state
-        self.power_not_provided_count_previous = self.power_not_provided_count
-        self.off_count_previous = self.off_count
-        self.activation_runtime_previous = self.activation_runtime
+        Args:
+            state: The state at the start of the step.
+            demand_in_kilowatt: The electrical demand, at least 0 kW.
+            config: The output band and start-up times.
+            seconds_per_timestep: The step length, in s.
 
-    def load_check(self, current_demand, min_output, max_output, standby_load):
-        """Make a load check.
-
-        ``power_not_provided_count`` accumulates the *energy* (in kWh) that the
-        fuel cell cannot deliver.  Each per-timestep power deficit in kW is
-        therefore scaled by the timestep duration ``dt`` (in hours) before being
-        added, so the total is independent of the simulation resolution.
+        Returns:
+            The state of the step.
         """
-        dt = self.my_simulation_parameters.seconds_per_timestep / 3600.0
-
-        if current_demand > max_output:
-            current_demand_to_system = max_output
-            self.power_not_provided_count += (current_demand - max_output) * dt
-            state = "ON"
-
-        elif min_output <= current_demand <= max_output:
-            current_demand_to_system = current_demand
-            self.power_not_provided_count += 0.0
-            state = "ON"
-
-        elif standby_load <= current_demand < min_output:
-            current_demand_to_system = standby_load
-            self.power_not_provided_count += (current_demand - standby_load) * dt
-            state = "STANDBY"
-
+        if demand_in_kilowatt >= config.min_output:
+            requested_mode = FuelCellMode.ON
+        elif demand_in_kilowatt >= config.standby_load:
+            requested_mode = FuelCellMode.STANDBY
         else:
-            current_demand_to_system = 0.0
-            self.power_not_provided_count += current_demand * dt
-            state = "OFF"
+            requested_mode = FuelCellMode.OFF
+        phase = FuelCellController.NEXT_PHASE[state.phase][requested_mode]
 
-        return current_demand_to_system, state, self.power_not_provided_count
-
-    def state_check(self, target_state, cold_start_time_to_min, warm_start_time_to_min):
-        """Make a state check."""
-
-        if target_state == "OFF":
-            # System switches OFF
-            if self.current_state == "ON":
-                self.current_state = "Switching OFF"
-                self.off_count += 1
+        remaining_start_time_in_seconds = 0.0
+        if phase in (FuelCellPhase.COLD_START, FuelCellPhase.WARM_START):
+            if phase is state.phase:
+                start_time_in_seconds = state.remaining_start_time_in_seconds
             else:
-                self.current_state = "OFF"
+                full_start_time_in_seconds = config.cold_start_time if phase is FuelCellPhase.COLD_START else config.warm_start_time
+                start_time_in_seconds = full_start_time_in_seconds * config.min_output / config.nom_output
+            if start_time_in_seconds <= 0.0:
+                phase = FuelCellPhase.ON
+            remaining_start_time_in_seconds = max(start_time_in_seconds - seconds_per_timestep, 0.0)
 
-        elif target_state == "STANDBY":
-            # System switches STANDY
-            if self.current_state in ("OFF", "StartingfromOFF"):
-                self.current_state = "OFF"
-            if self.current_state == "ON":
-                self.current_state = "Switching STANDBY"
-                self.standby_count += 1
-            else:
-                self.current_state = "STANDBY"
+        match phase:
+            case FuelCellPhase.OFF | FuelCellPhase.COLD_START:
+                power_target_in_kilowatt = 0.0
+            case FuelCellPhase.STANDBY | FuelCellPhase.WARM_START:
+                power_target_in_kilowatt = config.standby_load
+            case FuelCellPhase.ON:
+                power_target_in_kilowatt = min(demand_in_kilowatt, config.max_output)
+            case _:
+                assert_never(phase)
 
-        # Test start
-        elif self.current_state in ["Starting from OFF", "Starting from STANDBY"]:
-            # pdb.set_trace()
-            if self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
-                self.current_state = "Starting to min"
-                # pdb.set_trace()
-            else:
-                self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-                # pdb.set_trace()
-                # self.current_state = self.current_state
-                # starting to min auch unten aufnehmen um so min_load zu verteilen. "Starting to min" kann verwendet werden,
-                # da wenn wir wir durch die else: bedingungen da wieder raus kommen (theoretisch ;))
-
-        # Test end
-        elif self.current_state == "OFF":
-            self.current_state = "Starting from OFF"
-            self.activation_runtime = cold_start_time_to_min
-        elif self.current_state == "STANDBY":
-            self.current_state = "Starting from STANDBY"
-            self.activation_runtime = warm_start_time_to_min
-        elif self.activation_runtime > self.my_simulation_parameters.seconds_per_timestep:
-            self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-            # self.current_state = self.current_state
-        # elif self.activation_runtime <= self.my_simulation_parameters.seconds_per_timestep:
-        #    self.activation_runtime -= self.my_simulation_parameters.seconds_per_timestep
-        #    self.current_state = self.current_state
-        # elif self.activation_runtime <= 0.0:
-        else:
-            self.activation_runtime = 0.0
-            self.current_state = "ON"
-
-        return self.current_state, self.activation_runtime
-
-    def i_prepare_simulation(self) -> None:
-        """Prepare the simulation."""
-        pass
-
-    def i_save_state(self) -> None:
-        """Saves the state."""
-        self.standby_count_previous = self.standby_count
-        self.current_state_previous = self.current_state
-        self.power_not_provided_count_previous = self.power_not_provided_count
-        self.off_count_previous = self.off_count
-        self.activation_runtime_previous = self.activation_runtime
-
-    def i_restore_state(self) -> None:
-        """Restores the state."""
-        self.standby_count = self.standby_count_previous
-        self.current_state = self.current_state_previous
-        self.power_not_provided_count = self.power_not_provided_count_previous
-        self.off_count = self.off_count_previous
-        self.activation_runtime = self.activation_runtime_previous
-
-    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Simulate the component."""
-        if force_convergence:
-            return
-
-        # current_demand = stsv.get_input_value(self.demand_profile)
-        """
-        self.nom_output = config.nom_output
-        self.min_output = config.min_output
-        self.max_output = config.max_output
-        self.warm_start_time = config.warm_start_time
-        self.cold_start_time = config.cold_start_time
-        """
-        warm_start_time_to_min = self.warm_start_time * (self.min_output / self.nom_output)
-        cold_start_time_to_min = self.cold_start_time * (self.min_output / self.nom_output)
-
-        (current_load_to_system, state, self.curtailed_load_count) = self.load_check(
-            (abs(stsv.get_input_value(self.demand_profile))),
-            self.min_output,
-            self.max_output,
-            self.standby_load,
-        )  # change standby time
-        # pdb.set_trace()
-        (self.current_state, self.activation_runtime) = self.state_check(
-            state, cold_start_time_to_min, warm_start_time_to_min
+        was_on = state.phase is FuelCellPhase.ON
+        power_not_provided_in_kilowatt = demand_in_kilowatt - power_target_in_kilowatt
+        return FuelCellControllerState(
+            phase=phase,
+            remaining_start_time_in_seconds=remaining_start_time_in_seconds,
+            power_target_in_kilowatt=power_target_in_kilowatt,
+            off_count=state.off_count + (was_on and phase is FuelCellPhase.OFF),
+            standby_count=state.standby_count + (was_on and phase is FuelCellPhase.STANDBY),
+            energy_not_provided_in_kilowatt_hour=state.energy_not_provided_in_kilowatt_hour
+            + power_not_provided_in_kilowatt * seconds_per_timestep / FuelCellController.SECONDS_PER_HOUR,
         )
 
-        # pdb.set_trace
-        if self.current_state in ["OFF", "Starting from OFF", "Switching OFF"]:
-            stsv.set_output_value(self.power_target, 0.0)
-            stsv.set_output_value(self.current_mode_fuel_cell, -1)
-        elif self.current_state in [
-            "STANDBY",
-            "Starting from STANDBY",
-            "Switching STANDBY",
-        ]:
-            stsv.set_output_value(self.power_target, self.standby_load)
-            stsv.set_output_value(self.current_mode_fuel_cell, 0)
-        elif self.current_state == "Starting to min":
-            # pdb.set_trace()
-            stsv.set_output_value(self.power_target, self.min_output)
-            stsv.set_output_value(self.current_mode_fuel_cell, 1)
+    def initial_state(self) -> FuelCellControllerState:
+        """Return the state before the first step: off, with every counter at 0."""
+        return FuelCellControllerState()
 
-        else:
-            stsv.set_output_value(self.power_target, current_load_to_system)
-            stsv.set_output_value(self.current_mode_fuel_cell, 1)
+    def decide(
+        self, *, timestep: int, stsv: SingleTimeStepValues, state: FuelCellControllerState
+    ) -> FuelCellControllerState:
+        """Return the state of the step for the demand of this pass; the demand counts by its size, whatever its sign."""
+        return self.next_state(
+            state=state,
+            demand_in_kilowatt=abs(stsv.get_input_value(self.demand_profile)),
+            config=self.config,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+        )
 
-        stsv.set_output_value(self.power_not_provided, self.power_not_provided_count)
-        stsv.set_output_value(self.total_off_count, self.off_count)
-        stsv.set_output_value(self.standby, self.standby_count)
+    def publish(self, *, stsv: SingleTimeStepValues, state: FuelCellControllerState) -> None:
+        """Write the power target, the mode and the counters of the state."""
+        stsv.set_output_value(self.power_target, state.power_target_in_kilowatt)
+        stsv.set_output_value(self.current_mode_fuel_cell, self.MODE_OF_PHASE[state.phase])
+        stsv.set_output_value(self.power_not_provided, state.energy_not_provided_in_kilowatt_hour)
+        stsv.set_output_value(self.total_off_count, state.off_count)
+        stsv.set_output_value(self.standby, state.standby_count)
+
+    def i_prepare_simulation(self) -> None:
+        """Prepare nothing."""
 
     def write_to_report(self) -> List[str]:
-        """Writes a report."""
-        lines = []
-        lines.append("Controller: " + self.component_name)
-        return lines
+        """Return the controller's line of the report."""
+        return [f"Controller: {self.component_name}"]

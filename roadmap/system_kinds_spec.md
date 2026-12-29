@@ -24,7 +24,7 @@ batteries, two fuel-cell CHPs, an energy management system, an electricity and a
 test fixture `tests/energy_systems/two_pv_arrays.energy_system.yaml` (the same shape, two PV arrays), a dispatch
 test, an assembly-crossing test, and the isolation runs of the assembly harness that place the occupancy partner
 beside an energy manager or a grid meter without the building partner
-(`hisim/energy_system/assemblies/testing/isolation.py`; the `Building` partner requires `UTSPConnector`, not the
+(`tests/assemblies/isolation.py`; the `Building` partner requires `UTSPConnector`, not the
 other way round, `energy_systems/assemblies/test_partners.yaml`). PR #1211 would refuse all of them, so the owner
 held it (2026-11-06) until a setup can say what it is and a rule can say where it applies.
 
@@ -34,7 +34,7 @@ contracts, and 14 check a recording against its run. Twenty-one of them encode a
 thirteen any heated building), and none of them says so. Examples: a heat distribution system has mandatory
 inputs only a `Building` can feed (`HeatDistribution.__init__`, `hisim/components/heat_distribution_system.py`),
 the assembly contract `check_room_heated` requires the day-mean room air of every building within 1 K of its
-heating set point (`hisim/energy_system/assemblies/testing/checks.py`), the assembly binding EF-7L requires exactly
+heating set point (`tests/assemblies/checks.py`), the assembly binding EF-7L requires exactly
 one provider per carrier (one site, one supply), the sizing vocabulary is the house's (`SizingContext`,
 `hisim/config/context.py`: heating load, apartments, residents, roof area), and the recorder refuses a component
 whose identity names a building or a unit (EF-R2), so a district cannot be recorded at all. Every new rule faces
@@ -54,7 +54,8 @@ lines, which also hold the post-run collection), the loop walk in `hisim/fluid_l
 checks in `hisim/energy_system/wiring_checks.py`, the document rules in `hisim/energy_system/validation.py`, the
 meter check in `energy_balance/meters.py`. Whether a check refuses or logs is decided inside each one: the meter
 balance and the unmetered-port check fail the run only while the run has no undeclared component (Q-H), computed
-per run in `MeterCheck.__init__`; unlinked ports and undeclared components never fail; evaluation-order cycles
+per run in `MeterCheck.__init__`; unlinked ports and undeclared components never fail (since then `AR-09` and
+`AR-10` refuse them in every run but a demo's); evaluation-order cycles
 warn. No environment variable or parameter switches any of it. The owner's second requirement of 2026-11-06: the
 rules are modular, each in its own unit in its own package, with the hooks in the loader, the simulator and the
 post-processing only calling a registry.
@@ -250,7 +251,11 @@ hisim/setup_rules/
   rule.py            SetupRule (the base class), Fault, RuleStage, SetupRuleViolation (the error)
   kinds.py           SetupKind (D5); nothing else
   registry.py        SetupRuleRegistry: collect(), rules_for(stage, kind), run(stage, subject, kind)
-  inventory.py       RuleRecord, Inventory.RECORDS: every rule id with its family, stage, nature and where it lives
+  inventory.py       Inventory.RECORDS: every rule id with its family, stage, nature and where it lives
+  rule_record.py     RuleRecord and RuleNature, what the inventory writes down about one check
+  document_records.py  the records of the checks of an energy-system file
+  system_records.py  the records of the checks of the components, connections, results, costs, run and house
+  gate_records.py    the records of the checks of the CI
   subjects.py        the subject of each stage: LoadedDocument, BuiltSystem, RunResults
   document.py        the structural rules on a loaded document (EF-05, EF-06, EF-08, EF-11, ..., EF-57)
   bindings.py        classes, presets, constructors, config fields (EF-10, EF-13, ..., EF-1B, EF-43)
@@ -372,7 +377,9 @@ checks that import no component today (`hisim/energy_system/validation.py` keeps
 
 **The registry.** `SetupRuleRegistry.collect()` walks the package's modules (`pkgutil.iter_modules` over `hisim.setup_rules`)
 and gathers every `SetupRule` subclass that declares a `CODE`; it returns a registry object the caller keeps for the
-calculation. Nothing is cached at module level (`coding_style.md` §4: no mutable module state); the simulator
+calculation. The rules of an energy-system file are in `hisim/energy_system/rules/`; a hook that reads such a file
+builds its registry from `ALL_RULES`, which holds the rules of both packages.
+Nothing is cached at module level (`coding_style.md` §4: no mutable module state); the simulator
 holds the registry it built, as it holds its components. `registry.run(stage, subject, kind)` refuses a subject
 whose kind is not declared (D7), picks the rules of the stage, drops those whose `WAIVED_FOR` names the kind,
 runs each, and raises one `SetupRuleViolation` listing every fault of the enforced rules and every skip, logging
@@ -443,7 +450,8 @@ prints one rule's docstring (the four headings of D13) and declarations; `hisim 
 without simulating (building it as `hisim energy-system facts` does) and prints the faults and skips, as text or
 as the JSON of D15, exiting non-zero on an enforced fault.
 The commands live beside `hisim energy-system describe` (`hisim/cli.py`, `hisim/cli_render.py`) and read nothing
-but `SetupRuleRegistry.collect()`, so they cannot disagree with the code. No overview page is committed: a committed
+but the registry of every rule (`ALL_RULES`, `hisim/energy_system/rules/`), so they cannot disagree with the code.
+No overview page is committed: a committed
 page would be the central table under another name, and the inventory of §6 is a design record of this spec's
 date, not a page the code keeps in step. The test of §9 runs `hisim setup-rules list` on the registry and checks that
 every rule and every waiver appears once with its reason, which is the same check a committed page would need,
@@ -505,7 +513,7 @@ not a rule: a rule is what the kind decides to run, so it cannot be the thing th
   once with the new key.
 - **Fixtures and the harness**: the test fixtures state their kind in the file; the assembly harness declares
   `demo` for every isolation system it builds (`isolation_document`,
-  `hisim/energy_system/assemblies/testing/isolation.py`), since an isolation system is a rig by construction; its
+  `tests/assemblies/isolation.py`), since an isolation system is a rig by construction; its
   own contracts (`check_room_heated`, `check_heat_delivered`) keep running, they are the harness's, not the
   registry's. The composed twins and `uc1.realized` state `residential`.
 - **RenoVisor**: the translator writes `setup_kind: residential` into every file it builds (its bases are the
@@ -575,8 +583,8 @@ one (§4.2); a row without one applies to every kind. The id column writes `<fam
 one, else allocated by the family's PR in the row order of the scheme of §4.1 (D13). Paths are relative to the
 repository root; `es/` is `hisim/energy_system/`, `eb/` is
 `hisim/postprocessing/energy_balance/`, `cmp/` is `hisim/components/`. Since PR 1 the records live as data in
-`hisim/setup_rules/inventory.py` (`Inventory.RECORDS`, one `RuleRecord` per row below, the paths written out), which
-is their source from then on: a family PR updates the records it moves there, not these tables.
+`hisim/setup_rules/document_records.py`, `system_records.py` and `gate_records.py` (joined as `Inventory.RECORDS` in
+`inventory.py`, one `RuleRecord` per row below, the paths written out), which are their source from then on: a family PR updates the records it moves there, not these tables.
 
 ### 6.1 Reading the document (declarative mode, stage LOAD)
 
@@ -679,7 +687,7 @@ run when HiSim is imported, concern the code and not a setup, and stay (L, not m
 | `assemblies.library_valid` (EF-75) | the assembly file passes the library check (the 45 problems `LibraryChecker.check` lists: name equals path, members load, parameters described with defaults, units and ranges, constraints consistent, variants cover the selector, ports and placeholders name members, a `tests:` contract with bounds, monotone and expect entries) | `es/assemblies/library.py:LibraryChecker.check`, `require_valid` | build; CI `tests/assemblies/test_assembly_library.py` | E | L | `assemblies.py` (the checker moves whole; its problems are one rule with 45 messages) |
 | `assemblies.parameter_valid` (EF-76) | an import parameter has the type, value and range its declaration states | `es/assemblies/parameters.py:select` | build | E | L | `assemblies.py` |
 | `assemblies.constraint_holds` (EF-77) | `exactly_one_of` / `all_or_none_of` hold | same | build | E | L | `assemblies.py` |
-| `assemblies.parameter_unit` (EF-78, EF-79) | a parameter's unit equals its field's; a fed field has a unit | `es/assemblies/library.py:LibraryChecker._unit` | build / CI | E | L | `assemblies.py` |
+| `assemblies.parameter_unit` (EF-78, EF-79) | a parameter's unit equals its field's; a fed field has a unit; the position of an instance feeds only a whole number without a unit | `es/assemblies/library.py:LibraryChecker._unit` | build / CI | E | L | `assemblies.py` |
 | `assemblies.port_has_a_partner` (EF-7A) | a required port finds a candidate; a many-fact port a provider | `es/assemblies/binding.py:PortBinder.decide` | build | E | L | `assemblies.py` |
 | `assemblies.port_unambiguous` (EF-7B) | several candidates need a verb | same | build | E | L | `assemblies.py` |
 | `assemblies.required_port_not_declined` (EF-7C) | no `none:` on a required port | same | build | E | L | `assemblies.py` |
@@ -758,9 +766,9 @@ by the declaration; it is noted for the commercial use, not scoped.
 | `results.no_port_on_a_node` | an exempt component or a meter declares no port | `eb/ports.py:DeclaredPorts.refuse_a_port_of_a_node_that_moves_nothing` | after the run | E | L | `results.py` |
 | `meters.meter_balance` | per meter and carrier, import − export equals the ports it reads, within tolerance; enforced only while nothing is undeclared (Q-H) | `eb/meters.py:MeterBalance.of`, `MeterCheck.failing` | after the run | E (conditional) | L | `meters.py` |
 | `meters.metered_port_has_a_meter` | a metered port's peer is a meter or a component; enforced only while nothing is undeclared | `eb/ports.py:DeclaredPorts.unmetered`; `eb/meters.py:MeterCheck.failing_unmetered` | after the run | E (conditional) | **D**, waived for `demo` | `meters.py` |
-| `results.port_linked` | a non-idle port has a peer | `eb/ports.py:DeclaredPorts.unlinked` | after the run | L (the acceptance PR makes it E) | D, waived for `demo` | `results.py` |
-| `results.component_declared` | a component declares ports or is exempt with a reason | `eb/ports.py:DeclaredPorts.collect` | after the run | L (CI makes it E, §6.9) | L | `results.py` |
-| `costs.lifecycle_engine` | the cost engine finished; `CostDataError` always propagates, other errors fail only with `require_lifecycle_costs` | `hisim/postprocessing/postprocessing_main.py:PostProcessor.compute_lifecycle_costs` | post-processing | E / L | L | stays (the engine's own policy) |
+| `results.port_linked` | a non-idle port has a peer | `eb/ports.py:DeclaredPorts.unlinked` | after the run | E | D, waived for `demo` | `results.py` |
+| `results.component_declared` | a component declares ports or is exempt with a reason | `eb/ports.py:DeclaredPorts.collect` | after the run | E | L, waived for `demo` | `results.py` |
+| `costs.lifecycle_engine` | the cost engine finished; `CostDataError` always propagates, other errors fail only with `require_lifecycle_costs` | `hisim/simulator.py:Simulator.compute_lifecycle_costs` | post-processing | E / L | L | stays (the engine's own policy) |
 | write guard | no write outside the calculation's directories; one result directory per calculation; not under `hisim/inputs` | `hisim/write_guard.py:WriteGuard._hook`, `CalculationDirectories` | every write | E | L | stays (not a rule on a system) |
 | simulation window | the step divides a day, the span is whole days in one year, the start is midnight; `weather_year`, `part_load_above_seconds`, `cache_directories` valid | `hisim/simulationparameters.py:SimulationParameters.validated_window` and siblings | load | E | L | stays (parameters, not the system) |
 | convergence | a step converges within max(100, 100·s/60) passes; after 10 it is forced | `Simulator.process_one_timestep` | per step | E | L | stays (the loop) |
@@ -768,7 +776,7 @@ by the declaration; it is noted for the commercial use, not scoped.
 | KPI consistency | self-sufficiency, relative demand, self-consumption ≤ 100 %; batteries publish their stored-energy increase; KPI entries have a source, a tag, a unique address | `hisim/postprocessing/kpi_computation/kpi_preparation.py`, `kpi_structure.py`, `kpi_address.py` | post-processing | E | L (the HTW Berlin definitions are a prosumer household's, noted) | stays |
 | building-sizer KPI JSON | a building object has a positive conditioned floor area | was `PostProcessor.write_kpis_to_json_for_building_sizer` | post-processing | E | B | gone with the file, which HiSim no longer writes |
 | scenario KPIs read `BUI1` | `write_kpis_in_dict` reads the default building label | `PostProcessor.write_kpis_in_dict` | post-processing | E (KeyError) | R-shaped (one house) | stays; a district bead |
-| economics | `DeviceEnergySpecs` rows for every electricity publisher; useful-heat sources are `Building.TheoreticalHeatingEnergyDemand` and `SimpleDHWStorage.ThermalEnergyConsumptionDHW`; `EconomicContext` (tenancy, envelope), perspectives (owner-occupier, landlord, tenant), the subsidy context (dwelling units, household size) | `hisim/economics/bridge.py`, `adapter.py`, `perspectives.py`, `subsidies/context.py` | post-processing | E | **R** (the cost engine is a household's) | stays; scoped when the engine runs for a commercial case |
+| economics | declared energy ports and metered exchanges for electricity balance and delivered heat; `EconomicContext` (tenancy, envelope), perspectives (owner-occupier, landlord, tenant), the subsidy context (dwelling units, household size) | `hisim/economics/bridge.py`, `adapter.py`, `perspectives.py`, `subsidies/context.py` | post-processing | E | **R** (the cost engine is a household's) | stays; scoped when the engine runs for a commercial case |
 
 ### 6.7 Recording (the twin, not the run)
 
@@ -787,7 +795,7 @@ waivers of §4.2 are written against them.
 
 | Rule | What | Lives today | When | Class | Note |
 |---|---|---|---|---|---|
-| a heat distribution system needs a building | mandatory inputs `TheoreticalThermalBuildingDemand`, `ResidenceTemperatureIndoorAir` only a `Building` feeds | `cmp/heat_distribution_system.py:HeatDistribution.__init__`, `HeatDistributionController.__init__` | build (EF-31) | B | right for any heated building |
+| a heat distribution system needs a building | mandatory inputs only a `Building` feeds: `ResidenceTemperatureIndoorAir` of the system, `TemperatureIndoorAir` of its controller | `cmp/heat_distribution_system.py:HeatDistribution.__init__`, `HeatDistributionController.__init__` | build (EF-31) | B | right for any heated building |
 | room-temperature controllers need a building | mandatory indoor temperature: `AirConditionerController`, `SimpleAirConditioner`, `L1CHPController`, `IdealizedElectricHeaterController` | `cmp/air_conditioner.py`, `simple_air_conditioner.py`, `generic_chp/controller.py`, `idealized_electric_heater.py` | build (EF-31) | B | same |
 | heating-season input | boiler, district heating, electric heating, heat-pump space heating and HDS controllers read `HeatingSeason` from the heating curve, which decides it from the weather's three-day past mean at the configured heating limit (default 15 °C) | `cmp/generic_boiler.py`, `generic_district_heating.py`, `generic_electric_heating.py`, `more_advanced_heat_pump/controller_space_heating.py`, `heating_curve.py:HeatingCurveController.is_heating_season`, `weather/calculation.py:calculate_previous_three_days_average_outside_temperature` | build | B | a process-heat boiler has no season; a commercial building has one |
 | a building without residents warns | `HeatingByResidents` and `HeatingByDevices` optional; 0 W when unconnected | `cmp/building/building.py:Building.warn_about_unconnected_internal_heat_gains` | first step | R | D11 adds residents to the one setup that lacks them |
@@ -798,7 +806,7 @@ waivers of §4.2 are written against them.
 | rooftop PV needs a roof area; a buffer needs the generator's power | `cmp/generic_pv_system/config.py:_rooftop_power_in_watt`; `simple_water_storage.py:_buffer_volume_in_liter` | build | B / L | |
 | domestic hot water | tap 45 °C, fresh water 10 °C, 2,000 kWh/a per household | `cmp/configuration.py:HouseholdWarmWaterDemandConfig` | per step | R | per use for commercial |
 | heating-curve design day | the reference temperature is below the set point; the load fraction ≥ 0 | `cmp/heating_curve.py:HeatingCurveController.__init__` | build / step | B | |
-| comfort bands | heating set < cooling set, finite, positive hysteresis | `cmp/air_conditioner.py:AirConditionerController.__init__` | build | B | the band's values by use |
+| comfort bands | the building's two set points may overlap, because it heats only in the heating season and cools only outside it; with `both_set_points_every_step` heating ≤ cooling | `cmp/building/building.py:Building.set_temperature_held_in_celsius` | build / step | B | the band's values by use |
 | cooling through the emitter needs floor heating; HDS cooling needs `cooling_enabled` | `cmp/more_advanced_heat_pump/controller_space_heating.py`; `heat_distribution_system.py` | build / step | B | |
 | a household occupancy | one household per connector (more through the LPG); a predefined profile exists; a car's profile is published by exactly one occupancy; a car runs on electricity or diesel | `cmp/loadprofilegenerator_utsp_connector.py`; `lpg_car_information.py`; `generic_car.py:CarConfig.for_household` | build | R | |
 | substation DHW share | in parallel mode the DHW load is below the connected load | `cmp/generic_district_heating.py`; `generic_electric_heating.py` | per step | B | |
@@ -829,10 +837,10 @@ LPG and car profile resolution; the meters' carriers; the `NaN` fall-through bra
 | DHW and buffer twins | every file with a tank closes it; both loop ends agree; the forced-step share is bounded | `tests/test_dhw_chain_twins.py`, `test_space_heating_buffer_twins.py`, `test_part_load_twins.py` | B (files with a tank) |
 | sizing scalability | components scale ×5 with the floor area | `tests/test_sizing_energy_systems.py` | R |
 | assembly library | EF-75 on every library file | `tests/assemblies/test_assembly_library.py` | L |
-| assembly contracts: run, balance, finite, bounds, expect, monotone, member contract | per sample | `tests/assemblies/test_library_contracts.py`; `es/assemblies/testing/checks.py` | L |
+| assembly contracts: run, balance, finite, bounds, expect, monotone, member contract | per sample | `tests/assemblies/test_library_contracts.py`; `tests/assemblies/checks.py` | L |
 | assembly contract: heat delivered | no `HEATING` input left unconnected when a default connection serves it | `checks.py:HeatDelivery.lost`, `check_heat_delivered` | B |
 | assembly contract: room heated | every heated building's day-mean air within 1 K (`Building.UNDERHEATING_TOLERANCE_IN_KELVIN`) of its set point | `checks.py:check_room_heated` | B (a heated building) |
-| isolation harness | every carrier moved through a metered port gets a meter partner; a port with no partner refuses the build | `es/assemblies/testing/isolation.py`, `partners.py` | the isolation system is `demo` |
+| isolation harness | every carrier moved through a metered port gets a meter partner; a port with no partner refuses the build | `tests/assemblies/isolation.py`, `partners.py` | the isolation system is `demo` |
 | composed-twin gates | every composed file equals its twin outside the neutral swaps | `tests/assemblies/test_twin_gates.py`, `test_composed_twins.py` | every kind |
 | layering lints | nothing outside `hisim/renovisor` imports it; subcomponents import only the kernel; a component imports no file format | `tests/test_renovisor_import_lint.py`, `test_subcomponent_import_lint.py`, `test_energy_system_layering.py` | L; the rules package joins the layering test (imports no component) |
 | semgrep | no file write outside the allowlist; no `print` | `.semgrep/file_writes.yml`, `no_print.yml`; `quality.yml` | L |
@@ -874,10 +882,11 @@ engine's household framing with `write_kpis_in_dict`'s `BUI1`, and `ComponentSwe
 90 °C, the loop carriers). None of them moves (D10) and none is waived on day one: a plant has no building for the
 B rows to fire on, a demo with a building is checked like a house, and a commercial setup runs a TABULA house (§4.3).
 
-Of the rules that are moved, two are waived on day one (`energy_ports.room_heat_needs_receiver` for `demo` and
-`plant`, `meters.metered_port_has_a_meter` for `demo`), four are log-only domain rules (`wiring.unconsumed_source`,
-`wiring.unmetered_output_of_a_need`, `sizing.unconsumed_fact`, `results.port_linked`), three are log-only laws
-(`components.no_physics_cycle`, `components.no_l2_cycle`, `results.component_declared`), and one encodes one site
+Of the rules that are moved, two were waived on day one (`energy_ports.room_heat_needs_receiver` for `demo` and
+`plant`, `meters.metered_port_has_a_meter` for `demo`), four were log-only domain rules (`wiring.unconsumed_source`,
+`wiring.unmetered_output_of_a_need`, `sizing.unconsumed_fact`, `results.port_linked`), three were log-only laws
+(`components.no_physics_cycle`, `components.no_l2_cycle`, `results.component_declared`; the last one and
+`results.port_linked` refuse by now, waived for `demo`), and one encodes one site
 (`assemblies.one_provider_per_carrier`); every other moved rule is a law of the model or a consistency of the code,
 and applies to every kind until a waiver with a reason says otherwise.
 

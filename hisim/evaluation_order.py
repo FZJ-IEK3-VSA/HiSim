@@ -1,6 +1,7 @@
-"""The order of the components within one kind of a pass: the L2 controllers and the physics.
+"""The order a pass evaluates the components in: kind by kind, and within the L2 controllers and the physics by the wiring.
 
-The simulator evaluates a pass kind by kind (data sources, L2 controllers, L1 controllers, physics, meters). Within two
+The simulator evaluates a pass kind by kind, in the order of :attr:`EvaluationOrder.KINDS` (data sources, L2 controllers,
+L1 controllers, physics, meters); :func:`evaluation_order_of` gives the order of all components. Within two
 kinds the order matters too. An L2 controller that reads another L2 controller's signal, such as the heating curve
 applying the energy manager's raise, gets the signal of the same pass only if the other is evaluated first:
 :class:`L2Order` orders the L2 kind so. An L1 controller that decides from what its device reports and from the answer
@@ -11,9 +12,9 @@ a kind base class of :mod:`hisim.component`, such as :class:`~hisim.component.Ph
 """
 
 from dataclasses import dataclass
-from typing import AbstractSet, Dict, FrozenSet, List, Sequence, Set, Tuple, Type
+from typing import AbstractSet, ClassVar, Dict, FrozenSet, List, Sequence, Set, Tuple, Type
 
-from hisim.component import Component, L1ControllerComponent, L2ControllerComponent, PhysicsComponent
+from hisim.component import Component, ComponentKinds, DataSourceComponent, L1ControllerComponent, L2ControllerComponent, MeterComponent, PhysicsComponent
 
 
 @dataclass(frozen=True)
@@ -23,9 +24,21 @@ class EvaluationOrder:
     A position is a component's index in the order the components were added. For example, a boiler added at
     position 1 and a tank added at position 0, with the boiler's controller at position 2, give the positions
     (2, 1, 0): the controller, the boiler, the tank. The same type holds the order of all components of a pass
-    (:meth:`hisim.simulator.Simulator.evaluation_positions`) and the order of one kind alone
+    (:func:`evaluation_positions`) and the order of one kind alone
     (:meth:`PhysicsOrder.ordered`, :meth:`L2Order.ordered`).
     """
+
+    #: The order in which the kinds of components are evaluated within a pass (:func:`evaluation_positions`): what
+    #: reads nothing first, then the controllers from the coordinating level down, so that a command reaches its
+    #: device in the same pass, then the devices, and the meters, which nothing reads, last. Each kind is a kind base
+    #: class of :mod:`hisim.component` (:class:`hisim.component.ComponentKinds`).
+    KINDS: ClassVar[Tuple[Type[Component], ...]] = (
+        DataSourceComponent,
+        L2ControllerComponent,
+        L1ControllerComponent,
+        PhysicsComponent,
+        MeterComponent,
+    )
 
     #: The positions of the components the order covers, in the order a pass evaluates them: all components for a
     #: pass, the physics or L2 positions alone for the order of one kind.
@@ -238,3 +251,92 @@ class L2Order:
         }
         positions, cycles = ConstraintGraph.ordered(predecessors)
         return EvaluationOrder(positions=positions, physics_cycles=(), l2_cycles=cycles)
+
+
+def evaluation_positions(
+    kinds: Sequence[Type[Component]], sources: Sequence[AbstractSet[int]]
+) -> EvaluationOrder:
+    """Return the positions of components in the order a pass evaluates them, from their kinds and their wiring.
+
+    The components are evaluated kind by kind, in :attr:`EvaluationOrder.KINDS`. Components of one kind keep
+    the order they were added in, with two exceptions. An L2 controller that reads another L2 controller's output
+    comes after it (:class:`L2Order`). Among the physics, every device an L1 controller commands goes before the
+    other physics the controller reads (:class:`PhysicsOrder`). For example, the kinds (physics, L1 controller,
+    data source, physics) without wiring give the positions (2, 1, 0, 3): the data source, the controller, then
+    the two devices in their order. If the controller at 1 commands the device at 3 and reads the one at 0, the
+    positions are (2, 1, 3, 0). The kinds (L2, L2) where the first reads the second give (1, 0).
+
+    Why: a controller evaluated after its device would pair the device's answer to its previous command with its
+    newer one, and one whose store is evaluated before its device pairs the device's report with the store's
+    answer of the pass before; an iteration that pairs them so can circle its fixed point instead of settling. An
+    L2 signal read by another L2 controller, such as the energy manager's raise the heating curve applies, reaches
+    the reader, and through it the L1 controllers, in the same pass.
+
+    Args:
+        kinds: The kind base class of every component (:meth:`hisim.component.ComponentKinds.of`), in the order
+            the components were added.
+        sources: For every component, the positions of the components whose outputs feed its inputs.
+
+    Returns:
+        The positions into ``kinds`` in evaluation order, the physics positions whose constraints form a cycle
+        and the L2 positions that read one another in a cycle, both of which keep the order they were added in.
+
+    Every kind must be one of :attr:`EvaluationOrder.KINDS`; a run refuses a component of another kind before
+    its first step (the setup rule ``CB-11``, ``hisim/setup_rules/components.py``).
+
+    Raises:
+        ValueError: If ``kinds`` and ``sources`` differ in length.
+    """
+    rank_of_kind = {kind: rank for rank, kind in enumerate(EvaluationOrder.KINDS)}
+    by_kind = sorted(range(len(kinds)), key=lambda position: rank_of_kind[kinds[position]])
+    l2 = L2Order.ordered(kinds, sources)
+    ordered_l2 = iter(l2.positions)
+    physics = PhysicsOrder.ordered(kinds, sources)
+    reordered_physics = iter(physics.positions)
+    positions: List[int] = []
+    for position in by_kind:
+        if kinds[position] is L2ControllerComponent:
+            positions.append(next(ordered_l2))
+        elif kinds[position] is PhysicsComponent:
+            positions.append(next(reordered_physics))
+        else:
+            positions.append(position)
+    return EvaluationOrder(
+        positions=tuple(positions),
+        physics_cycles=physics.physics_cycles,
+        l2_cycles=l2.l2_cycles,
+    )
+
+
+def evaluation_order_of(components: Sequence[Component]) -> EvaluationOrder:
+    """Return the positions of the components in the order a pass evaluates them, from their kinds and their wiring.
+
+    The kinds are looked up with :meth:`hisim.component.ComponentKinds.of`; a component's sources are the positions
+    of the components whose outputs its inputs resolved to, so an input that stayed unconnected (an optional one,
+    or one the parameters allow to stay unconnected) adds no ordering constraint, and neither does an input that
+    resolved to an output no component of the list owns (the setup rule ``CB-10`` refuses such an input before
+    the first step). For example, a hot-water tank, its boiler and the boiler's controller, added in that order and
+    wired, give the positions (2, 1, 0). Both the plan of a run and the setup rules of the evaluation order read
+    it, so that the order a run uses and the cycles the rules report cannot disagree.
+
+    Args:
+        components: The components, in the order they were added.
+
+    Returns:
+        The evaluation order of :func:`evaluation_positions`, with the physics and L2 cycles.
+
+    Raises:
+        ComponentKindNotDeclaredError: If a component's class inherits no kind base class, or more than one.
+    """
+    # An output is keyed by the object itself: an input resolves to the very output its component registered.
+    position_of_output = {output: position for position, component in enumerate(components) for output in component.outputs}
+    kinds = [ComponentKinds.of(type(component)) for component in components]
+    sources: List[FrozenSet[int]] = [
+        frozenset(
+            position_of_output[component_input.source_output]
+            for component_input in component.inputs
+            if component_input.source_output is not None and component_input.source_output in position_of_output
+        )
+        for component in components
+    ]
+    return evaluation_positions(kinds, sources)

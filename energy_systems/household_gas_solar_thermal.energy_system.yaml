@@ -34,6 +34,7 @@ components:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     preset: building_derived
     inputs:
+      - RoomThermostat
       - HeatDistributionSystem
       - HeatingCurveController
       - Building
@@ -48,7 +49,7 @@ components:
       - Weather
       - RoomThermostat
   DHWStorage:
-    class: hisim.components.simple_water_storage.SimpleDHWStorage
+    class: hisim.components.stratified_dhw_storage.StratifiedDHWStorage
     preset: standard
     inputs:
       - Building

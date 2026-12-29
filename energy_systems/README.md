@@ -101,6 +101,23 @@ hisim kpis list results/<run directory> --tag "Electricity Meter"
 The filters are `--building`, `--tag`, `--name`, `--source` (the source's runtime name), `--import`
 and `--instance`.
 
+### Energy balance and the matplotlib Sankey figure
+
+Every simulation checks its energy balance automatically; `EXPORT_ENERGY_BALANCE` writes
+`balance_report.json` (schema `hisim.energy_balance/7`, including flow-weighted fluid-loop
+statistics and device state statistics) and `energy_sankeys/energy_sankey.json` plus per-carrier
+interactive plotly HTML views (`electricity.html`, `space_heating_heat.html`, etc.).
+
+Adding `PLOT_SANKEY` (together with `COMPUTE_KPIS`) renders the connected all-carrier matplotlib
+Sankey figure into `energy_sankeys/` as `overall.png`, `overall.pdf`, `overall.svg` and
+`overall.layout.json`, including component metrics, plausibility warnings, loop temperatures,
+unmet hot-water stubs and the data panel below the diagram (`roadmap/sankey_matplotlib_layout_spec.md`).
+To re-render a finished result directory (optionally with a hand-tuned pin file), run:
+
+```bash
+hisim energy-system sankey results/<run directory>
+```
+
 ## Finding out what to write
 
 ```bash
@@ -133,7 +150,8 @@ The record of a run keeps the spelling of the file it ran.
 ### Stating a size instead of letting the system size it
 
 A preset that leaves a sizable field `AUTO` sizes the device from the system around it: the heat
-pump `MoreAdvancedHeatPumpHPLib` from the building's heating load, the battery `Battery` from the
+pump `MoreAdvancedHeatPumpHPLib` from the building's heating load, with a margin for defrosting on an air/water machine
+(7 % at -7 °C outside and 52 °C water), the battery `Battery` from the
 household's yearly electricity consumption and the photovoltaic peak power: its capacity is
 `max(min(2.0 * mean daily household consumption, 1.5 kWh/kWp * PV peak power), 10 kWh)` rounded to
 0.5 kWh (the floor wins over the PV cap), and its inverter power follows that rounded capacity at
@@ -199,9 +217,9 @@ A house with more than one array — an east and a west roof, or a garage beside
   array, summing their peak power (`Sum(Many(...))`); a
   `sizing_sources: {pv_peak_power_in_watt: [PVSouth.pv_peak_power_in_watt]}` line sizes it to the
   arrays it names instead;
-- each array is a cost subject of its own, priced at its own power, and the lifecycle cost engine
-  attributes to each array its own generation (`component_breakdowns` and
-  `annual_energy_attribution_by_subject_in_kwh` in `lifecycle_costs.json`);
+- each array is a cost subject of its own, priced at its own power (`component_breakdowns` in
+  `lifecycle_costs.json`), and its generation per year stands on its energy ports (`annual_port_energies`
+  in the same file);
 - the General KPIs (`PV production`, self-consumption, grid injection) are the building's totals
   over all arrays; an array's own generation is in its result columns `ElectricityOutput` (power, W)
   and `ElectricityEnergyOutput` (energy per step, Wh).
@@ -271,7 +289,7 @@ unstatement; one stating two is refused, `EF-77`), `all_or_none_of` constraints 
 or none, as the battery's `capacity_in_kwh` and `power_in_watt`; an import stating some members and
 leaving others at `AUTO` or `none` is refused, `EF-77`, and nothing is filled in for it),
 internal variants a parameter selects (`selected_by`, `when:`), an interface of ports, and its test contract (`tests:` with `bounds`, `monotone` and `expect` at the
-defaults). A file imports assemblies under `imports:`, once or as named
+defaults, and optionally the `day` and further `partners` of its runs). A file imports assemblies under `imports:`, once or as named
 instances:
 
 ```yaml
@@ -402,6 +420,8 @@ runs it; nothing is written per assembly in Python:
 
 ```yaml
 tests:
+  day: "2021-03-15"    # optional: the day every run simulates; 2021-01-01 without it
+  partners: [HeatPump] # optional: partners of test_partners.yaml, each once, that join besides those the ports need
   bounds:     # an output in its unit, or a KPI of a member (without a member: the derived KPI of that name)
     - {output: PVSystem.ElectricityOutput, unit: WATT, min: 0, max: 20000}
     - {kpi: PV production, member: PVSystem, min: 0}
@@ -422,7 +442,8 @@ constraint unstated holds the others at their companion values — and runs each
 sample once in isolation: the assembly as one import beside a test partner for every active port whose
 binding changes what the assembly computes (optional ports included; a providing port gets none, except
 a consumer for a fuel it provides), and beside the provider of every sizing fact its members read from
-the site without a fact port (the engine's bare-fact rule, as in the importing system, D29), one day at 900 s, the energy balance and `i_doublecheck` on. One
+the site without a fact port (the engine's bare-fact rule, as in the importing system, D29), one day at 900 s (`day`, a day of 2021 written as
+YYYY-MM-DD, or 1 January 2021), the energy balance and `i_doublecheck` on. One
 test per check kind reads that run: the run raised nothing (a failure names the innermost raising
 `file.py:line`), the balance closed, every result column is finite, the member contract holds (every
 energy or temperature output of a member has a `bounds` entry in its unit, every KPI named is one the
@@ -434,7 +455,10 @@ point set, within the golden gate's tolerance; an int parameter takes the neares
 so its sweep yields up to four distinct values across the range. An entry with `applies_when` (a
 conjunctive `{parameter: [values]}`, like a port's `required_when`; `none` and `AUTO` name an unstated
 parameter) sweeps only from the bases that meet it; from any other base its test is skipped, naming the
-unmet condition: the heat pumps sweep the W35 SCOP with `applies_when: {scop_en14825_w55: [none]}`. A failure is named by assembly,
+unmet condition: the heat pumps sweep the W35 SCOP with `applies_when: {scop_en14825_w55: [none]}`. An `increasing` or
+`decreasing` entry whose KPI stays the same from every deterministic sample fails, as it tests nothing: name a day or
+partners with which the parameter moves the KPI. An entry whose points a member refuses from every deterministic sample fails
+too. A failure is named by assembly,
 sample, check and subject:
 `pv/array sample s003 bounds PVSystem.ElectricityOutput [WATT] in [-100, 33000]: …`. A run's directory (under pytest's `tmp_path`) holds its `isolation.energy_system.yaml` and
 parameters while its sample's checks run, and is deleted with the run once they are done.
@@ -455,16 +479,20 @@ the workflow `assemblies-nightly.yml`, daily at 02:00 UTC (`--samples`, default 
 default 20261003). `--assembly-library DIR` tests another library: its assemblies and the
 `test_partners.yaml` beside them, which names the site entry standing in for each partner class,
 circuit end, carrier provider or consumer, fact provider, observed component and controller
-(`hisim/energy_system/assemblies/testing/partners.py` documents the format;
+(`tests/assemblies/partners.py` documents the format;
 `energy_systems/assemblies/test_partners.yaml` is the complete example). A port no partner serves fails its sample's tests, naming the class it needs.
 
 **Not in v1** (owner, 2026-10-06, D26): nesting (inner `imports`, `from:` re-exports, `internal:`
 ports), `order:` paths and `order:` on an instance or an assembly member, presets inside
-assemblies, `$switch`/`$fact`/`$derived` (`$param` is the one value placeholder),
+assemblies, `$switch`/`$fact` (the value placeholders are `$param` and `$derived`, see below),
 `at_most_one_of`/`requires`, fact exports and the scoped-provider rule, `priorities`, `actuates` and
 `feed:`/`required:` on selectors. Each is refused by name (`EF-73`): assemblies are flat, which the
 first real assemblies need, and a cut feature returns as its own change when a real assembly needs
-it. The spec is `roadmap/declarative_energy_systems/assemblies_spec.md` (§13.1). The tests run on the
+it. A member's `config` and `constructor` may hold `{$param: <parameter>}` and `{$derived: <name>}`: `instance_index` is
+the position of the instance in its import, counted from 1 in the order the file writes the instances, and
+`instance_key` its key. The position tells the instances of one import apart, not those of two: every import counts from 1.
+It feeds only a whole field or argument that takes a whole number and declares no unit (`EF-78`). Anywhere else they are refused (`EF-70`); only a `preset` may be a `$param` too.
+The spec is `roadmap/declarative_energy_systems/assemblies_spec.md` (§13.1). The tests run on the
 real library; the mock library, `tests/assemblies/mock_assemblies/library/`, keeps only the shapes the
 real one cannot show (§9.3).
 
@@ -475,11 +503,13 @@ real one cannot show (§9.3).
 `heating/hydrogen_boiler` (one assembly per fuel and boiler type, D21's amendment), `heating/district_heating`,
 `heating/electric_resistive`, `heating/solar_thermal` (the collectors and their pump controller, charging a
 cylinder's solar coil),
-`dhw/indirect_cylinder`, `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
+`dhw/indirect_cylinder` (one water temperature), `dhw/stratified_cylinder` (ten water layers, in the houses with a collector),
+`pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
-wallbox) and `cooling/air_conditioner` (a split unit and its controller). 
+wallbox; the battery stands outdoors, and `location: HEATED_ZONE` puts it into an integral garage, where its charging
+losses heat the building) and `cooling/air_conditioner` (a split unit and its controller).
 **The composed houses.** Thirteen houses of this directory are composed of these assemblies and have golden references.
 `household_heatpump_building_sizer.composed.energy_system.yaml` is a site plus six imports: the heat pump with hot
 water, the cylinder, the array, the battery, the energy manager and the grid. The gas, oil, pellet, wood-chip and
@@ -493,12 +523,13 @@ generator charges the cylinder's primary coil, the collector its solar coil.
 `household_heatpump_car_building_sizer.composed.energy_system.yaml` is the heat-pump house with an electric car: the
 site names the car's driving in a `CarDriving` entry, and the energy manager charges the car on the surplus before the
 home battery. Two imported cars beside the imported `control/ems_self_consumption` are refused (`EF-7V`), with a home
-battery and without one: the second car would get weight 6, the battery's. An import has no place for a weight. A house
+battery and without one: the second car would get weight 6, the battery's. An import cannot state the weight of a device's feed to the manager. A house
 whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
 feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
 `air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
-plus the air conditioner and the grid. An air conditioner can also stand beside a heating assembly: the building reads the
-heat it draws from the rooms at an input of its own, `HeatRemovedByAirConditionerInWatt`. With `enable_opening_windows: true`
+plus the air conditioner and the grid. An air conditioner can also stand beside a heating assembly, and a house may import
+several: the building's `observes:` finds the heat every device gives to the room air or takes from it by the tags
+`HEATING_OF_ROOM_AIR` and `COOLING_OF_ROOM_AIR`, and adds it up. With `enable_opening_windows: true`
 the occupants of such a house air on the days of the heating season and leave the cooling to the unit on the others. A house
 that is cooled by its heat distribution system or by a reversible heat pump states `heating_device_also_cools: true` for that.
 

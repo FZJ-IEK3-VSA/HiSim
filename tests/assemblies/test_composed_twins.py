@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_structure import KpiAddressStep, KpiSource
 from hisim.energy_system.assemblies.twins import (
     COMPOSED_TWINS,
     METERED_DIRECTLY_DROPPED_ASSEMBLIES,
@@ -17,8 +19,6 @@ from hisim.energy_system.assemblies.twins import (
 )
 from hisim.energy_system.loader import load_energy_system
 from hisim.energy_system.model import Group, Variant, VariantOption
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep, KpiSource
 
 ENERGY_SYSTEMS = Path(__file__).resolve().parents[2] / "energy_systems"
 HEATPUMP = COMPOSED_TWINS["household_heatpump_building_sizer"]

@@ -17,12 +17,39 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import List, Optional, Protocol, Sequence, Tuple
 
 import pandas as pd
 
-from hisim.component import ComponentOutput
 from hisim.loadtypes import OutputAggregation, Units
+
+
+class _ChartOutputLike(Protocol):
+    """Structural view of an output record read by chart selection and plotters."""
+
+    @property
+    def component_name(self) -> str:
+        """Owning component's runtime name."""
+
+    @property
+    def field_name(self) -> str:
+        """Output field name."""
+
+    @property
+    def full_name(self) -> str:
+        """Combined component and field name."""
+
+    @property
+    def unit(self) -> Units:
+        """Physical unit of the output."""
+
+    @property
+    def aggregation(self) -> OutputAggregation:
+        """Declared time-series aggregation."""
+
+    @property
+    def output_description(self) -> Optional[str]:
+        """Human-readable description of the output."""
 
 
 @dataclass(frozen=True)
@@ -70,7 +97,7 @@ class ChartSelection:
 
     def __init__(
         self,
-        charted_outputs: List[Tuple[int, ComponentOutput]],
+        charted_outputs: List[Tuple[int, _ChartOutputLike]],
         outputs_without_charts: List[OutputWithoutCharts],
     ) -> None:
         """Hold the selection.
@@ -79,7 +106,7 @@ class ChartSelection:
             charted_outputs: The outputs that get charts, each with its column index in the result table.
             outputs_without_charts: The other outputs, in the order of the result table.
         """
-        self.charted_outputs: List[Tuple[int, ComponentOutput]] = charted_outputs
+        self.charted_outputs: List[Tuple[int, _ChartOutputLike]] = charted_outputs
         self.outputs_without_charts: List[OutputWithoutCharts] = outputs_without_charts
 
     def note_on_the_rest(self) -> str:
@@ -97,7 +124,7 @@ class ChartSelection:
         return f"No charts for {len(named)} outputs: {', '.join(named)}"
 
     @classmethod
-    def of_results(cls, all_outputs: List[ComponentOutput], results: pd.DataFrame) -> "ChartSelection":
+    def of_results(cls, all_outputs: Sequence[_ChartOutputLike], results: pd.DataFrame) -> "ChartSelection":
         """Sort the outputs of a run into those that get charts and those that do not.
 
         An output is constant when its smallest and largest value over the run are equal. A
@@ -112,7 +139,7 @@ class ChartSelection:
         Returns:
             The selection.
         """
-        charted_outputs: List[Tuple[int, ComponentOutput]] = []
+        charted_outputs: List[Tuple[int, _ChartOutputLike]] = []
         outputs_without_charts: List[OutputWithoutCharts] = []
         for index, output in enumerate(all_outputs):
             column = results.iloc[:, index]

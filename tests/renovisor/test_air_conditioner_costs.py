@@ -4,8 +4,8 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
+from hisim.contracts.provenance import ParameterOrigin
 from hisim.economics.facts import InstallationYearOrigin
-from hisim.economics.provenance import ParameterOrigin
 from hisim.loadtypes import AirConditionerType, ComponentType
 from hisim.renovisor.air_conditioner_costs import AirConditionerCosts
 from hisim.renovisor.cooling_unit import CoolingUnit

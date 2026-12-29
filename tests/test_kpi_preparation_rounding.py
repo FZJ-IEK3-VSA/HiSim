@@ -7,9 +7,9 @@ import pytest
 
 from hisim.component import ComponentOutput
 from hisim.config import ComponentID
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.loadtypes import ComponentType, InandOutputType, LoadTypes, Units
 from hisim.postprocessing.kpi_computation.kpi_preparation import KpiPreparation
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 from tests.test_kpi_preparation import _bare_preparation
 
@@ -58,8 +58,8 @@ class TestElectricityKpisKeepTheirUnroundedEnergy:
     def test_the_relative_grid_demand_divides_the_unrounded_energies(self) -> None:
         """Catches rounding both sides to 0.1 kWh before dividing, which reported 99.07 % for 10.7 of 10.824 kWh.
 
-        It also catches a tiny floating-point excess of a meter reading equal to the consumption being refused, and
-        keeps a real excess above 100 % refused.
+        It also catches a tiny floating-point excess of a meter reading equal to the consumption being refused instead of
+        giving a self-sufficiency of 0 %, and keeps a real excess above 100 % refused.
         """
         preparation = _bare_preparation("BUI1")
 
@@ -78,6 +78,10 @@ class TestElectricityKpisKeepTheirUnroundedEnergy:
             kpi_tag=KpiTagEnumClass.GENERAL,
         )
         assert equal == 100.0
+        preparation.compute_self_sufficiency_according_to_solar_htw_berlin(
+            relative_electricity_demand_in_percent=equal, building_objects_in_district="BUI1", kpi_tag=KpiTagEnumClass.GENERAL
+        )
+        assert preparation.kpi_collection_dict_unsorted["BUI1"]["Self-sufficiency rate according to solar htw berlin"]["value"] == 0.0
 
         with pytest.raises(ValueError, match="should not be over 100 %"):
             preparation.compute_relative_electricity_demand(
@@ -123,55 +127,6 @@ class TestElectricityKpisKeepTheirUnroundedEnergy:
                 building_objects_in_district="BUI1",
                 kpi_tag=KpiTagEnumClass.GENERAL,
             )
-
-    @pytest.mark.base
-    def test_a_self_consumption_beyond_the_consumption_is_refused(self) -> None:
-        """Catches the bound hiding a self-consumption that exceeds the consumption by even 0.01 kWh."""
-        preparation = _bare_preparation("BUI1")
-        preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-        frame = pd.DataFrame(
-            {
-                "total_production": [10000.0],
-                "total_consumption": [10000.0],
-                "battery_charge": [0.0],
-                "battery_discharge": [0.0],
-            }
-        )
-
-        with pytest.raises(ValueError, match="should not be over 100 %"):
-            preparation.compute_self_consumption_injection_self_sufficiency(
-                result_dataframe=frame,
-                electricity_production_in_kilowatt_hour=10.0,
-                electricity_consumption_in_kilowatt_hour=9.99,
-                building_objects_in_district="BUI1",
-                kpi_tag=KpiTagEnumClass.GENERAL,
-            )
-
-    @pytest.mark.base
-    def test_a_self_sufficiency_rate_within_float_noise_of_100_percent_is_100_percent(self) -> None:
-        """Catches a fully self-sufficient run failing on a few ULPs of summation noise above 100 %."""
-        preparation = _bare_preparation("BUI1")
-        preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-        frame = pd.DataFrame(
-            {
-                "total_production": [10000.0],
-                "total_consumption": [10000.0],
-                "battery_charge": [0.0],
-                "battery_discharge": [0.0],
-            }
-        )
-
-        preparation.compute_self_consumption_injection_self_sufficiency(
-            result_dataframe=frame,
-            electricity_production_in_kilowatt_hour=10.0,
-            electricity_consumption_in_kilowatt_hour=10.0 * (1 - 1e-15),
-            building_objects_in_district="BUI1",
-            kpi_tag=KpiTagEnumClass.GENERAL,
-        )
-
-        assert preparation.kpi_collection_dict_unsorted["BUI1"]["Self-sufficiency rate of electricity"][
-            "value"
-        ] == 100.0
 
     @pytest.mark.base
     def test_a_sub_tenth_kwh_balance_is_not_treated_as_zero(self) -> None:
@@ -283,10 +238,20 @@ class TestANegativeProductionIsConsumption:
             building_objects_in_district=building,
             kpi_tag=KpiTagEnumClass.GENERAL,
         )
-        preparation.compute_self_consumption_injection_self_sufficiency(
+        preparation.compute_self_consumption_and_injection(
             result_dataframe=filtered,
             electricity_production_in_kilowatt_hour=total_production_kwh,
-            electricity_consumption_in_kilowatt_hour=total_consumption_kwh,
+            building_objects_in_district=building,
+            kpi_tag=KpiTagEnumClass.GENERAL,
+        )
+        relative_demand = preparation.compute_relative_electricity_demand(
+            total_electricity_consumption_in_kilowatt_hour=total_consumption_kwh,
+            electricity_from_grid_in_kilowatt_hour=0.0,
+            building_objects_in_district=building,
+            kpi_tag=KpiTagEnumClass.GENERAL,
+        )
+        preparation.compute_self_sufficiency_according_to_solar_htw_berlin(
+            relative_electricity_demand_in_percent=relative_demand,
             building_objects_in_district=building,
             kpi_tag=KpiTagEnumClass.GENERAL,
         )
@@ -294,7 +259,8 @@ class TestANegativeProductionIsConsumption:
         collected = preparation.kpi_collection_dict_unsorted[building]
         assert collected["Total electricity consumption"]["value"] == pytest.approx(4.15, abs=1e-9)
         assert collected["Grid injection of electricity"]["value"] == pytest.approx(8.0, abs=1e-9)
-        assert collected["Self-sufficiency rate of electricity"]["value"] == pytest.approx(100.0, abs=1e-9)
+        assert collected["Self-consumption of electricity"]["value"] == pytest.approx(4.15, abs=1e-9)
+        assert collected["Self-sufficiency rate according to solar htw berlin"]["value"] == pytest.approx(100.0, abs=1e-9)
 
     @pytest.mark.base
     def test_negative_building_production_also_counts_in_building_consumption(self) -> None:

@@ -14,10 +14,11 @@ from hisim import component as cp, dynamic_component, loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility, ResolvedDynamicConnection
+from hisim.contracts.carriers import EnergyCarrier
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.dynamic_component import DynamicComponent, DynamicConnectionInput, DynamicConnectionOutput
-from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort, MeteredExchange
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -193,6 +194,13 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         if self.gas_loadtype not in [lt.LoadTypes.GAS, lt.LoadTypes.GREEN_HYDROGEN]:
             raise ValueError(f"GasMeter {self.component_name} has invalid gas loadtype: {self.gas_loadtype}. "
                              f"Either use {lt.LoadTypes.GAS} or {lt.LoadTypes.GREEN_HYDROGEN} or add new gas_type")
+        try:
+            #: Where the gas comes from, as the member also where the configuration states its text.
+            self.gas_supply = lt.GasSupply(self.config.gas_supply)
+            # The exchange itself refuses a gas that is not bought this way, such as hydrogen out of an LPG tank.
+            self.metered_exchanges()
+        except ValueError as err:
+            raise ValueError(f"GasMeter {self.component_name} cannot count {self.gas_loadtype.value} as its gas_supply says: {err}") from err
 
         self.production_inputs: List[ComponentInput] = []
         self.consumption_uncontrolled_inputs: List[ComponentInput] = []
@@ -360,17 +368,25 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         return dynamic_connections
 
     def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
-        """The gas this meter publishes as bought and as passed out, in Wh: natural gas or hydrogen, as configured (spec §4.4).
+        """The gas this meter publishes as bought and as passed out, in Wh: natural gas, hydrogen or LPG.
 
-        The energy balance draws the meter between the gas's supply node, its export node ("hydrogen export") and the
-        burners and producers whose ports it reads, and checks per step that ``GasFromGrid`` minus
-        ``GasToGridInWattHour`` equals what they burn minus what they produce.
+        The energy balance draws the meter between the gas's supply node, its export node ("natural gas export" or
+        "hydrogen export") and the burners and producers whose ports it reads, and checks per step that ``GasFromGrid`` minus
+        ``GasToGridInWattHour`` equals what they burn minus what they produce. A natural-gas meter supplied from an
+        LPG tank (``GasSupply.LPG_TANK``) counts ``NATURAL_GAS`` too, as the boiler's port states it, and is billed at
+        the price and the emission factor of LPG. Gas passed out appears in the bill as energy sold; it brings no
+        revenue unless a contract for the gas pays for it.
 
         Returns:
             The one exchange of the configured gas.
         """
         return (
-            MeteredExchange(EnergyPort.carrier_of_fuel(self.gas_loadtype), self.GasFromGrid, self.GasToGridInWattHour),
+            MeteredExchange(
+                EnergyPort.carrier_of_fuel(self.gas_loadtype),
+                self.GasFromGrid,
+                self.GasToGridInWattHour,
+                billing_carrier=EnergyCarrier.LPG if self.gas_supply == lt.GasSupply.LPG_TANK else None,
+            ),
         )
 
     def sort_inputs_by_channel(self) -> None:

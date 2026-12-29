@@ -19,19 +19,19 @@ import pandas as pd
 import pytest
 
 from hisim import component as cp, loadtypes as lt
-from hisim.components.configuration import PhysicsConfig
+from hisim.component_system import BuiltSystem
 from hisim.config import ComponentID
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, LoopQuantity, MeteredExchange
+from hisim.physics_constants import PhysicsConfig
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.check import RoleTotals
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts, LoopColumns, Peer, PeerKind, Wiring
 from hisim.postprocessing.energy_balance.sankey import SankeyDiagram
-from hisim.postprocessing.postprocessing_main import PostProcessor
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.setup_rules.energy_ports import EnergyPortWiringError, InputPortPairs
-from hisim.setup_rules.kinds import SetupKind
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.setup_rules.results import EnergyBalanceError
-from hisim.setup_rules.subjects import BuiltSystem
 from tests import functions_for_testing as fft
 
 CONSUMPTION, PRODUCTION, LOSS, STORED = lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION, lt.EnergyRole.LOSS, lt.EnergyRole.STORED_CHANGE
@@ -98,7 +98,7 @@ def stand_in(
 ) -> Any:
     """A component stand-in carrying its name, wiring and outputs; of ``component_class`` when one is given."""
     if component_class is None:
-        return SimpleNamespace(component_name=name, inputs=component_inputs, outputs=outputs)
+        return SimpleNamespace(component_name=name, inputs=component_inputs, outputs=outputs, port_sets=tuple, metered_exchanges=tuple)
     component: Any = object.__new__(component_class)
     component.component_name = name
     component.inputs = component_inputs
@@ -152,7 +152,7 @@ def loop_report(
 
     The boiler publishes the flow and the supply, the tank the return. The tank's receiving end may declare the floor
     heating's design supply limit; the boiler's end never does. With ``receiver_books_ports`` false the tank declares
-    its end but books no ports in the balance, as a heat distribution system without a buffer does (hisim-pnw7).
+    its end but books no ports in the balance, as a component may that overrides ``port_sets_in_the_energy_balance``.
     """
     columns: List[Column] = [
         ("Boiler", "Flow", lt.Units.KG_PER_SEC, None, mass_flow_in_kg_per_second),
@@ -165,7 +165,7 @@ def loop_report(
         np.array([values for *_, values in columns], dtype=float).T.reshape(steps, len(columns)),
         index=pd.date_range("2021-01-01", periods=steps, freq=f"{seconds_per_timestep}s"),
     )
-    source = None if design_supply_temperature_in_celsius is None else "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    source = None if design_supply_temperature_in_celsius is None else "FLOORHEATING design point 35.0/28.0 °C"
     boiler_loop = FluidLoop("space_heating", carrier=SH, fluid=LoopFluid.WATER, supplies=True, may_cool=False, pumps=True)
     tank_loop = FluidLoop(
         "generator",
@@ -196,7 +196,7 @@ def loop_report(
             component_name=name,
             inputs=inputs[name],
             outputs=[channel for channel in outputs if channel.component_name == name],
-            port_sets=lambda end=end: (end,),
+            port_sets=lambda end=end: (end,), metered_exchanges=tuple,
             port_sets_in_the_energy_balance=lambda end=end, books=books: (end,) if books else (),
         )
         for name, end, books in (("Boiler", boiler_end, True), ("Tank", tank_end, receiver_books_ports))
@@ -299,10 +299,10 @@ def test_a_loss_goes_to_unconverted_sunlight_when_it_is_sunlight_and_to_heat_los
 @pytest.mark.parametrize(
     ("role", "carrier", "environment", "refusal"),
     [
-        (CONSUMPTION, ELECTRICITY, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "is metered and names no environment"),
-        (PRODUCTION, ELECTRICITY, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "is metered and names no environment"),
-        (CONSUMPTION, GAS, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "is metered and names no environment"),
-        (CONSUMPTION, lt.EnergyBalanceCarrier.DISTRICT_HEAT, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "is metered and names no environment"),
+        (CONSUMPTION, ELECTRICITY, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "{port} names no environment"),
+        (PRODUCTION, ELECTRICITY, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "{port} names no environment"),
+        (CONSUMPTION, GAS, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "{port} names no environment"),
+        (CONSUMPTION, lt.EnergyBalanceCarrier.DISTRICT_HEAT, lt.EnvironmentNode.HEAT_LOSS_TO_OUTDOORS, "{port} names no environment"),
         (CONSUMPTION, ELECTRICITY, lt.EnvironmentNode.GRID_IMPORT, "cannot name 'grid import'"),
         (LOSS, ELECTRICITY, lt.EnvironmentNode.GRID_EXPORT, "cannot name 'grid export'"),
         (PRODUCTION, SH, lt.EnvironmentNode.GRID_EXPORT, "cannot name 'grid export'"),
@@ -315,7 +315,7 @@ def test_a_port_cannot_name_an_environment_that_takes_its_flow_past_every_meter(
 
     A loss of electricity may still name its boundary, and a heat port any node but the grid.
     """
-    with pytest.raises(ValueError, match=refusal):
+    with pytest.raises(ValueError, match=refusal.format(port=f"A {role.value} port of {carrier.value}")):
         EnergyPort(role, carrier, environment=environment)
     assert EnergyPort(LOSS, ELECTRICITY, environment=lt.EnvironmentNode.AMBIENT_HEAT_SINK).default_boundary() == "ambient heat sink"
     assert not EnergyPort(LOSS, ELECTRICITY).is_metered and EnergyPort(CONSUMPTION, GAS).is_metered
@@ -452,7 +452,7 @@ def test_a_fuel_s_mass_flow_converts_by_the_lower_heating_value_physics_config_s
 @pytest.mark.base
 @pytest.mark.parametrize("carrier", [ELECTRICITY, SH, lt.EnergyBalanceCarrier.DIESEL, lt.EnergyBalanceCarrier.DISTRICT_HEAT])
 def test_a_mass_flow_of_a_carrier_without_a_stated_heating_value_is_refused(carrier: lt.EnergyBalanceCarrier) -> None:
-    """Only a fuel with a lower heating value in PhysicsConfig is counted in kg/s; diesel has none yet."""
+    """Only a fuel with a lower heating value in PhysicsConfig is counted in kg/s; diesel has one per litre, none per kilogram."""
     with pytest.raises(ValueError, match=f"mass flow .* not <Units.KG_PER_SEC: 'kg/s'> for {carrier.value}"):
         EnergyPort.validate_unit(lt.Units.KG_PER_SEC, carrier)
     with pytest.raises(ValueError, match="no stated lower heating value"):
@@ -580,7 +580,7 @@ def test_a_balance_that_does_not_close_fails_the_run_naming_what_and_where(tmp_p
     """The report is written first when asked; the error names component, carrier, residual and worst step."""
     leaking = report(vessel(4000.0, 300.0, 200.0, 150.0))
     with pytest.raises(EnergyBalanceError) as raised:
-        PostProcessor.judge_the_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(leaking))
+        RuleHooks.judge_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(leaking))
     message = str(raised.value)
     assert "component Tank" in message
     assert "residual 0.5 kWh (50 % of 1 kWh throughput)" in message
@@ -594,7 +594,7 @@ def test_a_balance_that_does_not_close_fails_the_run_naming_what_and_where(tmp_p
 def test_without_a_result_directory_nothing_is_written_and_the_run_still_fails(tmp_path: Path) -> None:
     """The check is independent of the files: no directory, no report, the same error."""
     with pytest.raises(EnergyBalanceError, match="Tank"):
-        PostProcessor.judge_the_results(
+        RuleHooks.judge_results(
             fft.AfterRunRules.post_processing(str(tmp_path), export=False), fft.AfterRunRules.subject(report(vessel(4000.0, 300.0, 200.0, 150.0)))
         )
     closing = report(vessel(4000.0, 700.0, 200.0, 250.0))
@@ -624,7 +624,7 @@ def test_the_post_processor_fails_the_run_whatever_the_options(tmp_path: Path) -
         directory.mkdir()
         ppdt = fft.AfterRunRules.post_processing(str(directory), export=bool(options))
         with pytest.raises(EnergyBalanceError, match="Tank"):
-            PostProcessor.judge_the_results(ppdt, fft.AfterRunRules.subject(report(vessel(4000.0, 300.0, 200.0, 150.0))))
+            RuleHooks.judge_results(ppdt, fft.AfterRunRules.subject(report(vessel(4000.0, 300.0, 200.0, 150.0))))
         assert (directory / "balance_report.json").exists() is written
 
 
@@ -639,7 +639,7 @@ def test_a_port_that_is_not_finite_fails_the_run_naming_the_port_and_its_first_s
         ("Pipe", "Out", lt.Units.KWH, EnergyPort(PRODUCTION, SH), [1.0, 1.0, 1.0]),
     ]
     with pytest.raises(EnergyBalanceError) as raised:
-        PostProcessor.judge_the_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(report(columns)))
+        RuleHooks.judge_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(report(columns)))
     assert "energy port Pipe.In (consumption, space_heating_heat)" in str(raised.value)
     assert "at step 1 (2021-01-01T00:15:00), in 2 steps in all" in str(raised.value)
     assert "Pipe.Out" not in str(raised.value)
@@ -647,8 +647,8 @@ def test_a_port_that_is_not_finite_fails_the_run_naming_the_port_and_its_first_s
 
 
 @pytest.mark.base
-def test_a_component_without_ports_is_undeclared_never_failing(tmp_path: Path) -> None:
-    """A component with no declared port is listed as undeclared; the run passes."""
+def test_a_component_without_ports_is_undeclared_and_a_demo_may_run_with_it(tmp_path: Path) -> None:
+    """A component with no declared port is listed as undeclared; a demo passes with it."""
     balance_report = report(
         [("Tank", "Temperature", lt.Units.CELSIUS, None, [40.0]), *vessel(4000.0, 700.0, 200.0, 250.0)],
         extra_components=["Weather"],
@@ -665,10 +665,11 @@ def test_a_component_without_ports_is_undeclared_never_failing(tmp_path: Path) -
 
 
 @pytest.mark.base
-def test_a_run_in_which_nothing_declares_a_port_passes_and_says_so(tmp_path: Path) -> None:
-    """No port anywhere: not an error; the report's verdict is nothing_declared."""
+def test_a_demo_in_which_nothing_declares_a_port_passes_and_says_so(tmp_path: Path) -> None:
+    """No port anywhere: no error in a demo; the report's verdict is nothing_declared."""
     balance_report = report([("Tank", "Temperature", lt.Units.CELSIUS, None, [40.0])], extra_components=["Weather"])
-    fft.AfterRunRules.refuse(balance_report)
+    # only a demo may hold an undeclared component
+    fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
     written = json.loads(report_path.read_text())
@@ -773,13 +774,14 @@ def test_the_sankey_draws_each_transfer_once_and_only_residuals_beyond_the_toler
 
 @pytest.mark.base
 def test_the_sankey_files_are_written_into_the_result_directory(tmp_path: Path) -> None:
-    """The JSON and one HTML per view, the connected graph first, sharing one plotly.min.js."""
+    """The JSON keeps every view (overall first); per-carrier HTMLs share one plotly.min.js (overall.html retired per D13)."""
     chain().write(str(tmp_path))
 
     written = json.loads((tmp_path / "energy_sankeys" / "energy_sankey.json").read_text())
     assert list(written) == ["overall", "electricity", "space_heating_heat"]
-    for name in written:
-        assert (tmp_path / "energy_sankeys" / f"{name}.html").stat().st_size > 0
+    assert not (tmp_path / "energy_sankeys" / "overall.html").exists() and all(
+        (tmp_path / "energy_sankeys" / f"{n}.html").stat().st_size > 0 for n in ("electricity", "space_heating_heat")
+    )
     assert (tmp_path / "energy_sankeys" / "plotly.min.js").exists()
 
 
@@ -801,7 +803,8 @@ def test_a_view_with_nothing_to_draw_stays_in_the_json_and_gets_no_html(tmp_path
     written = json.loads((tmp_path / "energy_sankeys" / "energy_sankey.json").read_text())
     assert set(written) == {"overall", "electricity", "cooling", "cooling_subsystem"}
     assert written["cooling"]["links"][0]["value_kwh"] == pytest.approx(0.0005)
-    assert {path.name for path in (tmp_path / "energy_sankeys").glob("*.html")} == {"overall.html", "electricity.html"}
+    # Plotly overall.html is retired (spec D13); per-carrier HTMLs remain for views with flows above 1 Wh.
+    assert {path.name for path in (tmp_path / "energy_sankeys").glob("*.html")} == {"electricity.html"}
 
 
 @pytest.mark.base
@@ -879,7 +882,7 @@ def test_a_booking_only_the_receiver_declares_fails_the_run_naming_both_the_carr
     (link,) = balance_report.failing_links
     assert (link.sender, link.receiver, link.carrier, link.sent) == ("Tank", "Loop", "space_heating_heat", None)
     with pytest.raises(EnergyBalanceError) as raised:
-        PostProcessor.judge_the_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(balance_report))
+        RuleHooks.judge_results(fft.AfterRunRules.post_processing(str(tmp_path), export=True), fft.AfterRunRules.subject(balance_report))
     assert (
         "link Tank -> Loop (space_heating_heat): Loop books 0.7 kWh of space_heating_heat from Tank, "
         "but Tank declares nothing sent to Loop"
@@ -911,7 +914,7 @@ def test_a_booking_only_the_sender_declares_fails_the_run_naming_both_the_carrie
 
 @pytest.mark.base
 def test_a_one_sided_booking_toward_a_component_without_ports_passes(tmp_path: Path) -> None:
-    """The tank books heat from an undeclared boiler and to an undeclared building: no link, the run passes."""
+    """The tank books heat from an undeclared boiler and to an undeclared building: no link, a demo passes."""
     columns: List[Column] = [
         ("Tank", "HeatOut", lt.Units.KWH, EnergyPort(PRODUCTION, SH), [0.7]),
         ("Boiler", "Flow", lt.Units.KWH, None, [0.7]),
@@ -921,7 +924,8 @@ def test_a_one_sided_booking_toward_a_component_without_ports_passes(tmp_path: P
         "Building": [wired_input("HeatFromTank", "Tank", "HeatOut")],
     }
     balance_report = report(columns, inputs=inputs, extra_components=["Building"])
-    fft.AfterRunRules.refuse(balance_report)
+    # only a demo may hold an undeclared component
+    fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
     written = json.loads(report_path.read_text())
@@ -1352,8 +1356,8 @@ def test_grid_import_and_export_are_what_the_meter_publishes_and_the_meter_node_
     assert kinds["Meter"] == "meter" and kinds["grid import"] == "boundary"
 
     written = json.loads(balance_report.write(str(tmp_path), with_html=False).read_text())
-    assert written["schema"] == "hisim.energy_balance/6" and "buses" not in written
-    assert written["statistics"] == {"loops": {}}
+    assert written["schema"] == "hisim.energy_balance/8" and "buses" not in written
+    assert written["statistics"] == {"loops": {}, "states": {}, "site": {}}
     (entry,) = written["meters"]
     assert entry["meter"] == "Meter" and entry["carrier"] == "electricity"
     assert entry["published_import_kwh"] == pytest.approx(0.6) and entry["published_export_kwh"] == pytest.approx(0.6)
@@ -1419,9 +1423,10 @@ def test_a_meter_gap_within_the_tolerance_is_listed_but_not_drawn(tmp_path: Path
 def test_a_meter_that_publishes_other_than_it_reads_is_reported_while_a_component_is_undeclared(
     tmp_path: Path,
 ) -> None:
-    """With the occupancy undeclared, the meter may read flows no port declares: the gap is reported, not failed."""
+    """With the occupancy undeclared, the meter may read flows no port declares: a demo reports the gap and passes."""
     balance_report = house(metered_import_watt=(4000.0, 0.0, 0.0), extra_components=["Occupancy"])
-    fft.AfterRunRules.refuse(balance_report)
+    # only a demo may hold an undeclared component
+    fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
     (entry,) = json.loads(report_path.read_text())["meters"]
@@ -1470,13 +1475,14 @@ def test_a_fuel_port_its_gas_meter_reads_comes_from_the_supply_through_the_meter
 
 @pytest.mark.base
 def test_a_bought_carrier_port_no_meter_reads_is_unmetered_reported_then_failing(tmp_path: Path) -> None:
-    """Without a meter the gas comes straight from its supply: reported while a component is undeclared, else fails.
+    """Without a meter the gas comes straight from its supply: a demo with an undeclared component reports it.
 
     A meter that declares no metered exchange counts nothing the balance can check: it is exempt, never a peer.
     """
     balance_report = boiler(metered=False, extra_components=["Occupancy"])
     assert flows(balance_report.sankeys()["overall"])[("natural gas supply", "Boiler")] == pytest.approx(1.0)
-    fft.AfterRunRules.refuse(balance_report)
+    # only a demo may hold an undeclared component
+    fft.AfterRunRules.refuse(balance_report, SetupKind.DEMO)
     report_path = balance_report.conclude(str(tmp_path), with_html=False)
     assert report_path is not None
     written = json.loads(report_path.read_text())
@@ -1675,7 +1681,7 @@ def test_links_are_coloured_by_carrier_and_every_carrier_has_a_colour() -> None:
 
 
 @pytest.mark.base
-def test_the_report_pins_schema_six_and_every_loop_statistic_key(tmp_path: Path) -> None:
+def test_the_report_pins_its_schema_and_every_loop_statistic_key(tmp_path: Path) -> None:
     """A hand-built loop reports all thirteen keys, the weighted numbers and the hours above its 35 °C limit.
 
     Two flowing steps lie above the limit and one below it, so a reversed comparison would report 0.25 h, not 0.5 h.
@@ -1687,7 +1693,7 @@ def test_the_report_pins_schema_six_and_every_loop_statistic_key(tmp_path: Path)
         design_supply_temperature_in_celsius=35.0,
     )
     written = json.loads(balance_report.write(str(tmp_path), with_html=False).read_text())
-    assert written["schema"] == "hisim.energy_balance/6"
+    assert written["schema"] == "hisim.energy_balance/8"
     loops = written["statistics"]["loops"]
     assert set(loops) == {"loop Boiler.Flow"}
     entry = loops["loop Boiler.Flow"]
@@ -1718,7 +1724,7 @@ def test_the_report_pins_schema_six_and_every_loop_statistic_key(tmp_path: Path)
     assert entry["supply_p99_flow_weighted_in_celsius"] == pytest.approx(40.0 + (0.99 - 0.4) / 0.6 * 10.0)
     assert entry["supply_mean_time_average_in_celsius"] == pytest.approx(35.0)
     assert entry["design_supply_limit_in_celsius"] == 35.0
-    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    assert entry["design_limit_source"] == "FLOORHEATING design point 35.0/28.0 °C"
     assert entry["hours_above_design_supply"] == pytest.approx(0.5)
 
 
@@ -1753,7 +1759,7 @@ class LoopRecords:
     #: The key the balance keeps a loop's values under: its columns and its fluid's specific heat, in J/(kg K).
     KEY: ClassVar[Tuple[LoopColumns, float]] = (COLUMNS, LoopFluid.WATER.specific_heat_j_per_kg_k)
     #: The receiving end's design supply limit, in °C, and its source.
-    LIMIT: ClassVar[Tuple[float, str]] = (35.0, "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)")
+    LIMIT: ClassVar[Tuple[float, str]] = (35.0, "FLOORHEATING design point 35.0/28.0 °C")
 
     @classmethod
     def boiler_end(cls) -> cp.FluidLoopPortSet:
@@ -1790,7 +1796,7 @@ class LoopRecords:
             {cls.KEY: np.array([0.5, 0.0])},
             {cls.KEY: values},
             {cls.KEY: ends},
-            {cls.COLUMNS.key: cls.LIMIT} if with_limit else {},
+            {cls.COLUMNS.key: cls.LIMIT} if with_limit else {}, 0.0,
         )
 
 
@@ -1809,8 +1815,8 @@ def test_a_resolved_loop_record_names_both_ends_and_takes_the_limit_declared_at_
 ) -> None:
     """Catches a record that names an unbooked end "unlinked" although the wiring knows it, or loses its limit.
 
-    The supplier alone is the boiler house without a buffer: the distribution system books no ports, but the wiring
-    names it as the boiler's peer and its declared limit reaches the record. A supplier with no peer has no receiver.
+    The supplier alone stands for a receiver that books no ports: the wiring still names it as the boiler's peer and its
+    declared limit reaches the record. A supplier with no peer has no receiver.
     """
     ends: Dict[str, List[Tuple[str, cp.FluidLoopPortSet, Optional[str]]]] = {
         "both": [("Boiler", LoopRecords.boiler_end(), "Tank"), ("Tank", LoopRecords.tank_end(), "Boiler")],
@@ -1835,17 +1841,17 @@ def test_a_loop_whose_heat_was_refused_gets_no_record() -> None:
         {LoopRecords.KEY: None},
         {LoopRecords.KEY: (np.array([-0.1]), np.array([40.0]), np.array([30.0]))},
         {LoopRecords.KEY: [("Boiler", LoopRecords.boiler_end(), "Tank")]},
-        {LoopRecords.COLUMNS.key: LoopRecords.LIMIT},
+        {LoopRecords.COLUMNS.key: LoopRecords.LIMIT}, 0.0,
     )
     assert not records
 
 
 @pytest.mark.base
 def test_the_design_limit_reaches_the_report_when_the_receiving_end_books_no_ports() -> None:
-    """Catches a limit read only from the booked ends: a distribution system without a buffer books none (hisim-pnw7).
+    """Catches a limit read only from the booked ends.
 
-    The tank stand-in declares its end through ``port_sets`` but books none in the balance, as the distribution system
-    without a buffer does; the boiler's end alone resolves the loop, and the tank's declared limit is still reported.
+    The tank stand-in declares its end through ``port_sets`` but books none in the balance; the boiler's end alone
+    resolves the loop, and the tank's declared limit is still reported.
     """
     balance_report = loop_report(
         [0.1, 0.1], [40.0, 30.0], [30.0, 25.0], design_supply_temperature_in_celsius=35.0, receiver_books_ports=False
@@ -1853,5 +1859,5 @@ def test_the_design_limit_reaches_the_report_when_the_receiving_end_books_no_por
     entry = balance_report.report()["statistics"]["loops"]["loop Boiler.Flow"]
     assert (entry["supplier"], entry["receiver"]) == ("Boiler", "Tank")
     assert entry["design_supply_limit_in_celsius"] == 35.0
-    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    assert entry["design_limit_source"] == "FLOORHEATING design point 35.0/28.0 °C"
     assert entry["hours_above_design_supply"] == pytest.approx(0.25)

@@ -6,13 +6,15 @@ retired code, another family's prefix, a docstring that breaks the template, or 
 """
 
 from types import MappingProxyType
-from typing import ClassVar, FrozenSet, Sequence
+from typing import Any, ClassVar, FrozenSet, Sequence, Type
 
 import pytest
 
-from hisim.setup_rules.kinds import SetupKind
+from hisim.component_system import BuiltSystem
+from hisim.contracts.setup_kind import SetupKind
+from hisim.energy_system.rules.subjects import LoadedDocument
 from hisim.setup_rules.rule import Fault, RuleCodes, RuleDocstring, RuleStage, RuleSubject, SetupRule, SetupRuleViolation
-from hisim.setup_rules.subjects import BuiltSystem, LoadedDocument, RunResults
+from hisim.setup_rules.subjects import RunResults
 from tests.rules.sample_rules import SampleRules
 
 pytestmark = pytest.mark.base
@@ -100,8 +102,10 @@ class TestCodesAndNames:
     def test_the_family_of_a_module(self) -> None:
         """Catches a test's rule held to a family's prefix, or a package module not recognised as a family."""
         assert RuleCodes.family_of("hisim.setup_rules.meters") == "meters"
+        assert RuleCodes.family_of("hisim.energy_system.rules.document") == "document"
         assert RuleCodes.family_of("tests.rules.test_rule_base") is None
         assert RuleCodes.family_of("hisim.setup_rules") is None
+        assert RuleCodes.family_of("hisim.energy_system.rules") is None
 
     @pytest.mark.parametrize("name, good", [("room-heat-needs-receiver", True), ("finite", True), ("a2-b", True),
                                             ("RoomHeat", False), ("room_heat", False), ("-room", False), ("room-", False)])
@@ -187,19 +191,27 @@ class TestSubject:
                 STAGE = RuleStage.BUILD
                 ENFORCED = True
 
-    def test_a_subject_of_another_stage_fails(self) -> None:
+    @pytest.mark.parametrize(
+        ("read", "declared", "message"),
+        [
+            (RunResults, RuleStage.BUILD, "its subject RunResults belongs to the stage after_run, not build"),
+            (BuiltSystem, RuleStage.LOAD, "its subject BuiltSystem belongs to the stage build, not load"),
+        ],
+    )
+    def test_a_subject_of_another_stage_fails(self, read: Type[Any], declared: RuleStage, message: str) -> None:
         """Catches a rule declared for one stage that reads the subject of another, and so would run at neither."""
-        with pytest.raises(TypeError, match="its subject RunResults belongs to the stage after_run, not build"):
+        with pytest.raises(TypeError, match=message):
 
-            class Mismatched(SetupRule[RunResults]):  # pylint: disable=unused-variable  # its creation is the test
+            class Mismatched(SetupRule[read]):  # type: ignore[valid-type]  # pylint: disable=unused-variable  # its creation is the test
                 __doc__ = SampleRules.DOCSTRING
                 CODE = "EP-01"
                 NAME = "mismatched"
-                STAGE = RuleStage.BUILD
+                STAGE = declared
                 ENFORCED = True
 
-                def check(self, subject: RunResults) -> Sequence[Fault]:
+                def check(self, subject: Any) -> Sequence[Fault]:
                     """Find nothing."""
+                    del subject  # the class is refused before it reads anything
                     return ()
 
     def test_the_stages_are_ordered_as_a_calculation_runs(self) -> None:

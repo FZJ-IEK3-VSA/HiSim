@@ -12,55 +12,32 @@ exponential (the development machine of 2026-11-28 has no AVX, and there ``np.ex
 """
 
 import math
-from typing import Callable, List, Tuple
 
 import numpy as np
 import pytest
 
-from hisim.components import heat_distribution_system
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from hisim.loadtypes import HeatDistributionSystemType
-from hisim.simulationparameters import SimulationParameters
-from hisim.subcomponents.pumps import ConstantFlowPump, PumpedWater
+from hisim.components.more_advanced_heat_pump.cycling import StartUpProfile
+from hisim.components.pipe_water_node import PipeWaterNode
+from hisim.hydronics import Water
 
 
 class ExpGuard:
 
-    """Makes ``np.exp`` raise and records every ``math.exp`` call while a test runs."""
+    """Makes ``np.exp`` and ``np.expm1`` raise while a test runs."""
 
     @staticmethod
     def forbid_numpy_exp(monkeypatch: pytest.MonkeyPatch) -> None:
-        """Replace ``np.exp`` with a function that raises, so a call to it fails the test on every CPU.
+        """Replace ``np.exp`` and ``np.expm1`` with a function that raises, so a call to one fails the test on every CPU.
 
         Args:
-            monkeypatch: The test's monkeypatch fixture; it restores ``np.exp`` after the test.
+            monkeypatch: The test's monkeypatch fixture; it restores both after the test.
         """
 
         def refuse(*args: object, **kwargs: object) -> None:
-            raise AssertionError("np.exp was called on the time-step path; use math.exp, whose result does not depend on the CPU")
+            raise AssertionError("np.exp or np.expm1 was called on the time-step path; use the math module, whose result does not depend on the CPU")
 
         monkeypatch.setattr(np, "exp", refuse)
-
-    @staticmethod
-    def record_math_exp(monkeypatch: pytest.MonkeyPatch) -> List[Tuple[float, float]]:
-        """Wrap ``math.exp`` so that every call is recorded as ``(argument, result)``.
-
-        Args:
-            monkeypatch: The test's monkeypatch fixture; it restores ``math.exp`` after the test.
-
-        Returns:
-            The list the calls are appended to, in call order.
-        """
-        calls: List[Tuple[float, float]] = []
-        real_exp: Callable[[float], float] = math.exp
-
-        def recording_exp(argument: float) -> float:
-            result = real_exp(argument)
-            calls.append((argument, result))
-            return result
-
-        monkeypatch.setattr(math, "exp", recording_exp)
-        return calls
+        monkeypatch.setattr(np, "expm1", refuse)
 
 
 @pytest.mark.base
@@ -69,82 +46,24 @@ class ExpGuard:
 def test_the_heat_pump_start_up_ramp_is_math_exp(
     monkeypatch: pytest.MonkeyPatch, time_on_heating_in_seconds: float, seconds_per_timestep: float
 ) -> None:
-    """The nominal-flow start-up ramp delivers the step mean ``1 - (tau / dt) e^(-t0 / tau) (1 - e^(-dt / tau))``, bit for bit.
-
-    At 0.333 kg/s over 5 K the target is 6959.7 W, above the 1800 W minimum; the outlet is the return plus the
-    ramped power over ``m c``. The expected value is computed with ``math.exp``.
-    """
+    """The start-up ramp is the step mean ``1 - (tau / dt) e^(-t0 / tau) (1 - e^(-dt / tau))`` of ``math.exp``, bit for bit."""
     ExpGuard.forbid_numpy_exp(monkeypatch)
-    pump = ConstantFlowPump(design_mass_flow_in_kg_per_second=0.333)
-    point = MoreAdvancedHeatPumpHPLib.nominal_flow_operating_point(
-        pump=pump,
-        return_temperature_in_celsius=40.0,
-        lift_in_kelvin=5.0,
-        minimal_thermal_power_in_watt=1800.0,
-        time_on_heating_in_seconds=time_on_heating_in_seconds,
-        seconds_per_timestep=seconds_per_timestep,
-    )
-    time_constant_in_seconds = MoreAdvancedHeatPumpHPLib.START_UP_TIME_CONSTANT_IN_SECONDS
-    target_power_in_watt = 0.333 * PumpedWater.SPECIFIC_HEAT_IN_JOULE_PER_KG_PER_KELVIN * 5.0
-    started_up_share = 1.0 - (time_constant_in_seconds / seconds_per_timestep) * math.exp(
-        -time_on_heating_in_seconds / time_constant_in_seconds
-    ) * (1.0 - math.exp(-seconds_per_timestep / time_constant_in_seconds))
-    assert point.supply_temperature_in_celsius == PumpedWater.supply_temperature_in_celsius(
-        heat_power_in_watt=target_power_in_watt * started_up_share, return_temperature_in_celsius=40.0, mass_flow_in_kg_per_second=0.333
-    )
+    assert StartUpProfile.thermal_ramp_share(
+        elapsed_seconds=time_on_heating_in_seconds, duration_in_seconds=seconds_per_timestep
+    ) == 1.0 - (120.0 / seconds_per_timestep) * math.exp(-time_on_heating_in_seconds / 120.0) * (1.0 - math.exp(-seconds_per_timestep / 120.0))
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
-@pytest.mark.parametrize(
-    ("water_input_temperature_in_celsius", "water_output_temperature_in_celsius", "thermal_power_delivered_in_watt"),
-    [(35.0, 28.5, 4200.0), (21.3, 20.7, 117.25)],
-)
-def test_the_heat_distribution_thermal_lag_is_math_exp(
-    monkeypatch: pytest.MonkeyPatch,
-    seconds_per_timestep: int,
-    water_input_temperature_in_celsius: float,
-    water_output_temperature_in_celsius: float,
-    thermal_power_delivered_in_watt: float,
-) -> None:
-    """Without flow the circuit's water and power decay towards the room by the factor ``math.exp(-dt / tau)``.
+@pytest.mark.parametrize("seconds_per_timestep", [60.0, 900.0, 3600.0])
+def test_the_pipe_water_closes_in_on_its_equilibrium_by_math_expm1(monkeypatch: pytest.MonkeyPatch, seconds_per_timestep: float) -> None:
+    """The step mean of the water in the heating pipes is ``T_inf + (T_0 - T_inf) (1 - e^(-a)) / a``, bit for bit.
 
-    The three quantities decay by the same factor, ``math.exp`` of the same argument; each result is pinned to the
-    room temperature plus the previous step's difference times that factor (the power: the previous power times it).
+    0.27 kg/s at 35 °C enter water at 21 °C whose emitters give 7900 W; ``a = m c dt / C`` with 889,207 J/K.
     """
     ExpGuard.forbid_numpy_exp(monkeypatch)
-    config = heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem")
-    config.water_mass_flow_rate_in_kg_per_second = 0.2
-    config.absolute_conditioned_floor_area_in_m2 = 140.0
-    config.emitter_design_load_in_watt = 8800.0
-    config.emitter_design_supply_temperature_in_celsius = 35.0
-    config.emitter_design_return_temperature_in_celsius = 28.0
-    config.cooling_enabled = False
-    config.heating_system = HeatDistributionSystemType.FLOORHEATING
-    my_heat_distribution_system = heat_distribution_system.HeatDistribution(
-        config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep)
-    )
-    my_heat_distribution_system.state.water_input_temperature_in_celsius = water_input_temperature_in_celsius
-    my_heat_distribution_system.state.water_output_temperature_in_celsius = water_output_temperature_in_celsius
-    my_heat_distribution_system.state.thermal_power_delivered_in_watt = thermal_power_delivered_in_watt
-    residence_temperature_in_celsius = 20.0
-
-    calls = ExpGuard.record_math_exp(monkeypatch)
-    inlet_in_celsius, outlet_in_celsius, power_in_watt = (
-        my_heat_distribution_system.determine_water_temperature_input_output_effective_thermal_power_without_mass_flow(
-            residence_temperature_in_celsius=residence_temperature_in_celsius
-        )
-    )
-
-    assert len(calls) == 3
-    assert len(set(calls)) == 1
-    argument, decay_factor = calls[0]
-    assert argument < 0
-    assert decay_factor == math.exp(argument)
-    assert inlet_in_celsius == residence_temperature_in_celsius + (
-        (water_input_temperature_in_celsius - residence_temperature_in_celsius) * decay_factor
-    )
-    assert outlet_in_celsius == residence_temperature_in_celsius + (
-        (water_output_temperature_in_celsius - residence_temperature_in_celsius) * decay_factor
-    )
-    assert power_in_watt == thermal_power_delivered_in_watt * decay_factor
+    node = PipeWaterNode(heat_capacity_j_per_k=889_207.0, standing_conductance_w_per_k=0.0)
+    step = node.step(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, dt_s=seconds_per_timestep)
+    heat_capacity_flow_in_watt_per_kelvin = 0.27 * Water.SPECIFIC_HEAT_J_PER_KG_K
+    exponent = heat_capacity_flow_in_watt_per_kelvin * seconds_per_timestep / 889_207.0
+    equilibrium_in_celsius = 35.0 - 7900.0 / heat_capacity_flow_in_watt_per_kelvin
+    assert step.t_mean_c == equilibrium_in_celsius + (21.0 - equilibrium_in_celsius) * (-math.expm1(-exponent) / exponent)

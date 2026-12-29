@@ -10,15 +10,16 @@ looks the finished series up. What is left here is the component around that ser
 system and the Building take their part of the series in the preparation phase too, not from this component.
 """
 
-from typing import Any, ClassVar, FrozenSet, Optional
+from typing import Any, ClassVar, FrozenSet, Optional, Tuple
 
 from hisim import loadtypes as lt, log, utils
 from hisim.component import ComponentOutput, DataSourceComponent, SingleTimeStepValues
 from hisim.components.weather.calculation import WeatherSourceFiles
 from hisim.components.weather.config import WeatherConfig
-from hisim.components.weather.preparation import WeatherYearNotImplementedError, WeatherYearSeries
+from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.config import DisplayConfig
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.energy_port import StatisticTag
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
 
@@ -94,7 +95,6 @@ class Weather(DataSourceComponent):
         """
         if my_simulation_parameters is None:
             raise ValueError("my_simulation_parameters was None")
-        WeatherYearNotImplementedError.refuse(my_simulation_parameters)
         if my_display_config is None:
             my_display_config = DisplayConfig()
         self.last_timestep_with_update = -1
@@ -117,6 +117,7 @@ class Weather(DataSourceComponent):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=f"here a description for {self.TemperatureOutside} will follow.",
+            statistic=StatisticTag(lt.StatisticRole.OUTDOOR_AIR_TEMPERATURE),
         )
 
         self.dni_output: ComponentOutput = self.add_output(
@@ -230,6 +231,10 @@ class Weather(DataSourceComponent):
         #: The row of the series the run's timestep 0 reads; 0 for a run starting on 1 January.
         #: Timestep ``t`` reads row ``window_offset_in_timesteps + t``. Set in i_prepare_simulation.
         self.window_offset_in_timesteps: int = 0
+        #: The calendar years of the weather data in ascending order: the selected ``weather_year``, else every year the
+        #: data file declares; empty when the data belongs to no calendar year or its year cannot be read. Set in
+        #: i_prepare_simulation.
+        self.weather_years: Tuple[int, ...]
 
     def write_to_report(self):
         """Write configuration to the report."""
@@ -292,22 +297,34 @@ class Weather(DataSourceComponent):
         self.window_offset_in_timesteps = self.year_series.run_window_offset(self.my_simulation_parameters)
         self.note_the_weather_year()
 
-    def note_the_weather_year(self) -> None:
-        """Say at INFO when the weather file's own year is not the run's calendar year.
+    def get_weather_years(self) -> Tuple[int, ...]:
+        """Return the calendar years of the weather data the run was simulated with, as the preparation noted them."""
+        return self.weather_years
 
-        The readers lay the file's rows onto the calendar year by position and read no year from it
-        (``roadmap/weather_year.md``). A file whose rows declare years the calendar year is not among is how
-        every run so far has worked, and not a fault. A run that sets ``weather_year`` never gets here
-        (:class:`~hisim.components.weather.preparation.WeatherYearNotImplementedError`).
+    def note_the_weather_year(self) -> None:
+        """Record the years of the weather data and log at INFO when they differ from the run's calendar year.
+
+        When ``weather_year`` is set, the producer selected that year's rows and remapped them onto the
+        calendar year by same date; a mismatch is noted as a date remapping. When ``weather_year`` is
+        unset, the readers lay the file's rows onto the calendar year by position and a mismatch between
+        the file's declared years and the calendar year is noted at INFO (never a warning). The years are
+        kept for :meth:`get_weather_years`, so nothing opens the file again after the run.
         """
         calendar_year = self.my_simulation_parameters.year
+        weather_year = self.my_simulation_parameters.weather_year
+        if weather_year is not None:
+            self.weather_years = (weather_year,)
+            if weather_year != calendar_year:
+                log.information(f"weather of {weather_year} remapped onto {calendar_year} by date")
+            return
         try:
             declared = WeatherSourceFiles.data_years(self.weather_config.data_source, self.weather_config.source_path)
-        except (ValueError, UnicodeDecodeError) as error:
+        except (ValueError, OverflowError) as error:
             # Unset, the year is only reported, never used: a file whose year cannot be read runs as it
             # always has, with its year unknown.
             log.information(f"the weather data file declares no readable year ({error}); its year is unknown")
             declared = None
+        self.weather_years = tuple(sorted(declared or ()))
         if declared is not None and calendar_year not in declared:
             log.information(self.positional_weather_note(declared, calendar_year))
 
@@ -323,10 +340,7 @@ class Weather(DataSourceComponent):
             str: the note.
         """
         years = ", ".join(str(year) for year in sorted(declared))
-        return (
-            f"weather of {years} laid onto {calendar_year} by position; set weather_year to select a year "
-            "(hisim-weather-year-wps1.3)"
-        )
+        return f"weather of {years} laid onto {calendar_year} by position; set weather_year to select a year"
 
     def calc_sun_position2(self, hoy: Any) -> Any:
         """Calculates the sun position."""

@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 
 import pytest
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EconomicEvaluator
@@ -28,7 +29,6 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_parameters import StagedParameters
 from hisim.economics.subsidies import BenefitKind, LumpSumBenefit, PayoutKind
 from hisim.economics.timeline import CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_catalog,

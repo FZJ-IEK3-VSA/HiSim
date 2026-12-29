@@ -8,10 +8,12 @@ from typing import Any, List, Optional
 
 import pytest
 
+from hisim.components.lpg_household import LpgHouseholdConfig
 from hisim.loadtypes import LpgSourceKind
 from hisim.lpg.service import LpgServiceClient, LpgServiceError, PylpgServiceSource, ServiceJob
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.step import FailedRequest
 from hisim.simulationparameters import SimulationParameters
 from scripts.ci_lpg_profile_cap import ProfileCap
@@ -59,7 +61,7 @@ def test_a_local_computation_is_refused_with_the_test_and_the_household(tmp_path
     parameters.lpg_source = LpgSourceKind.LOCAL_PYLPG
     parameters.cache_directories = [str(tmp_path)]
 
-    [answer] = LpgProfileStore.produce_household_results([chr01_calcspec(1)], parameters)
+    [answer] = PreparedDiskCache.resolve(LpgHouseholdConfig.PREPARATION_STEPS[0], [chr01_calcspec(1)], parameters)
 
     assert isinstance(answer, FailedRequest) and isinstance(answer.error, LocalComputationRefusedError), "the preparation phase stops the run with it"
     assert re.search(r"test_lpg_session.py::test_a_local_computation.* would compute CHR01 Couple both at Work \(seed 1\)", answer.message)

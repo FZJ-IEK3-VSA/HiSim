@@ -1,7 +1,7 @@
 """Static asset-class lookup tables mapping RenoVisor vocabulary to HiSim cost-database classes."""
 
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Collection, Dict, Mapping, Optional, Tuple
 
 from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
@@ -327,21 +327,77 @@ class TwinEquipment:
             dated_by: The ``house`` block whose ``installation_year`` it shares when the request
                 states one, or ``None`` when no block dates it; either way an unstated year is the
                 :class:`UnknownAge` mid-life year.
+            additional_component_classes: Other component classes that do the same job in some twins, e.g.
+                ``StratifiedDHWStorage`` beside ``SimpleDHWStorage``.
+            additional_measure_ids: Further measures that replace it. They come before ``measure_id`` when a package has both,
+                e.g. ``solar_thermal_system`` installs a cylinder with two coils, so ``hot_water_system`` buys none.
         """
 
         component_class: str
         measure_id: Optional[str]
         dated_by: Optional[str]
+        additional_component_classes: Tuple[str, ...] = ()
+        additional_measure_ids: Tuple[str, ...] = ()
+
+        def all_component_classes(self) -> Tuple[str, ...]:
+            """Return every component class that does this job in some twin."""
+            return (self.component_class, *self.additional_component_classes)
+
+        def all_measure_ids(self) -> Tuple[str, ...]:
+            """Return every measure that replaces the equipment. The first one a package has buys it, wherever it stands in the package."""
+            return self.additional_measure_ids if self.measure_id is None else (*self.additional_measure_ids, self.measure_id)
+
+        def replacing_measure(self, measure_ids: Collection[str]) -> Optional[str]:
+            """Return the measure of a package that replaces the equipment, or None when the package keeps it."""
+            return next((measure_id for measure_id in self.all_measure_ids() if measure_id in measure_ids), None)
 
     #: Every row, in the order the register lists them.
     ALL: ClassVar[Tuple["TwinEquipment.Equipment", ...]] = (
-        Equipment(component_class="SimpleHotWaterStorage", measure_id="heating_system", dated_by="heating"),
-        Equipment(component_class="SimpleDHWStorage", measure_id="hot_water_system", dated_by="heating"),
+        Equipment(
+            component_class="SimpleHotWaterStorage",
+            measure_id="heating_system",
+            dated_by="heating",
+            additional_component_classes=("StratifiedHotWaterStorage",),
+        ),
+        Equipment(
+            component_class="SimpleDHWStorage",
+            measure_id="hot_water_system",
+            dated_by="heating",
+            additional_component_classes=("StratifiedDHWStorage",),
+            additional_measure_ids=("solar_thermal_system",),
+        ),
         Equipment(component_class="HeatDistribution", measure_id="heat_distribution_system", dated_by="heating"),
         Equipment(component_class="ElectricityMeter", measure_id=None, dated_by=None),
         Equipment(component_class="GasMeter", measure_id=None, dated_by=None),
         Equipment(component_class=EnergyManagement.COMPONENT_CLASS, measure_id=EnergyManagement.MEASURE, dated_by=None),
     )
+
+    #: Why a measure buys nothing when another one of the package buys the same equipment, by (that measure, the other one). Every
+    #: two measures of one row need an entry.
+    SUPERSEDED_MEASURE_NOTES: ClassVar[Dict[Tuple[str, str], str]] = {
+        ("hot_water_system", "solar_thermal_system"): (
+            "the package also carries solar_thermal_system, which installs the bivalent stratified "
+            "hot-water cylinder; hot_water_system buys no second cylinder"
+        ),
+    }
+
+    @classmethod
+    def superseded_measures(cls, twin: Any, measure_ids: Collection[str]) -> Dict[str, str]:
+        """Return the measures of a package that buy nothing because another one buys the same equipment, each with its note.
+
+        Example: a package with ``solar_thermal_system`` and ``hot_water_system`` buys one cylinder, that of the solar system.
+
+        Args:
+            twin: The realized twin of the calculation, or None in a test without twins, which has no such measure.
+            measure_ids: The measures of the package.
+        """
+        notes: Dict[str, str] = {}
+        for equipment in cls.ALL if twin is not None else ():
+            buyer = equipment.replacing_measure(measure_ids)
+            others = [measure_id for measure_id in equipment.all_measure_ids() if measure_id in measure_ids and measure_id != buyer]
+            if buyer is not None and others and twin.cost_facts(equipment.all_component_classes()) is not None:
+                notes.update({measure_id: cls.SUPERSEDED_MEASURE_NOTES[(measure_id, buyer)] for measure_id in others})
+        return notes
 
     @staticmethod
     def owner_of(equipment: Equipment, house: Mapping[str, Any], controls: Optional[Mapping[str, Any]]) -> Optional[EnergyManagerOwner]:
@@ -372,7 +428,7 @@ class TwinEquipment:
         parts: Dict[str, CostlessPart] = {}
         for equipment in cls.ALL if twin is not None else ():
             owner = cls.owner_of(equipment, house, controls)
-            installed = None if owner is None else twin.cost_facts(equipment.component_class)
+            installed = None if owner is None else twin.cost_facts(equipment.all_component_classes())
             if owner is not None and installed is not None:
                 parts[installed[0]] = CostlessPart(reason=owner.note, lifetime_of_asset_class=owner.asset_class)
         return parts

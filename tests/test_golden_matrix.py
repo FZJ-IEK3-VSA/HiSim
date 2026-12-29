@@ -23,7 +23,6 @@ from scripts.golden_matrix import (
     build_matrix,
     build_runs,
     build_shards,
-    composed_setups,
     main,
     pair_seconds,
 )
@@ -376,14 +375,11 @@ def test_zero_shards_is_refused() -> None:
 def test_the_shipped_config_shards_into_the_workflows_jobs() -> None:
     """The workflows' own calls: 47 week pairs (60 s and 900 s) in four shards, 46 full-year pairs in five.
 
-    golden-check cuts the week into four shards with the YAML twins and the composed files
-    counted (``--with-yaml --with-composed``), the year into five shards with the composed files
-    counted. Catches a shard holding no pair, which would start a runner for nothing.
+    Catches a shard holding no pair, which would start a runner for nothing.
     """
     config = json.loads(REAL_CONFIG.read_text())
-    composed = composed_setups(config, REPO_ROOT)
-    week = build_shards(config, 4, horizon="week", with_yaml=True, composed=composed)["include"]
-    year = build_shards(config, 5, horizon="year", composed=composed)["include"]
+    week = build_shards(config, 4, horizon="week")["include"]
+    year = build_shards(config, 5, horizon="year")["include"]
     assert len(week) == 4 and sum(cell["count"] for cell in week) == 47
     assert len(year) == 5 and sum(cell["count"] for cell in year) == 46
     assert all(cell["count"] > 0 for cell in [*week, *year])
@@ -392,7 +388,7 @@ def test_the_shipped_config_shards_into_the_workflows_jobs() -> None:
 def test_the_shipped_config_gives_the_bless_a_job_per_year_pair_and_four_week_shards() -> None:
     """The bless's call (golden-update.yml, ``--shards 4 --one-pair-per-job year``): 23 + 4 + 4 + 4 + 4 jobs.
 
-    Every Python pair of the four horizons is blessed exactly once: each 60 s full-year pair in a job
+    Every pair of the four horizons is blessed exactly once: each 60 s full-year pair in a job
     of its own running only it (``jobs`` 1), the 900 s full-year pairs in the four shards their
     ``pack_into_shards`` names, the January week pairs of both step lengths in four shards, the July
     week pairs and the October week pairs in four shards each. Catches a pair the bless would no longer regenerate, which
@@ -425,13 +421,13 @@ def test_one_pair_per_job_gives_each_pair_of_the_horizon_a_cell_first_and_shards
     would make one upload overwrite another's file), and the other horizons' shards changing.
     """
     config = _weighted_config()
-    cells = build_shards(config, 2, one_pair_per_job=frozenset({"year"}), composed=frozenset({"heavy"}))["include"]
+    cells = build_shards(config, 2, one_pair_per_job=frozenset({"year"}))["include"]
     assert [(cell["horizon"], cell["pairs"], cell["jobs"], cell["seconds"]) for cell in cells[:2]] == [
-        ("year", "heavy:full_year_60s", 2, 470),
+        ("year", "heavy:full_year_60s", 1, 470),
         ("year", "big:full_year_60s", 1, DEFAULT_PAIR_SECONDS),
     ]
     assert all(cell["count"] == 1 for cell in cells[:2])
-    week = build_shards(config, 2, horizon="week", composed=frozenset({"heavy"}))["include"]
+    week = build_shards(config, 2, horizon="week")["include"]
     assert cells[2:] == week
     assert len({cell["name"] for cell in cells}) == len(cells)
 
@@ -444,50 +440,45 @@ def test_one_pair_per_job_refuses_an_unknown_horizon_and_a_call_without_shards()
         main(["--runs", "--one-pair-per-job", "year"])
 
 
-def test_runs_give_every_run_a_cell_of_its_own_heaviest_first() -> None:
-    """golden-year's matrix: one cell per (pair, mode), each pair's Python run and its composed run where it has one.
+def test_runs_give_every_pair_a_cell_of_its_own_heaviest_first() -> None:
+    """golden-year's matrix: one cell per pair, heaviest first.
 
     Catches a run dropped or doubled (a gate covering less, or paying a runner twice) and an order that would queue
     the longest run last.
     """
     config = _weighted_config()
-    cells = build_runs(config, horizon="year", composed=frozenset({"heavy"}))["include"]
-    assert [(cell["setup"], cell["mode"], cell["seconds"]) for cell in cells] == [
-        ("heavy", "python", 470),
-        ("heavy", "composed", 470),
-        ("big", "python", DEFAULT_PAIR_SECONDS),
+    cells = build_runs(config, horizon="year")["include"]
+    assert [(cell["setup"], cell["param"], cell["seconds"]) for cell in cells] == [
+        ("heavy", "full_year_60s", 470),
+        ("big", "full_year_60s", DEFAULT_PAIR_SECONDS),
     ]
     assert all(cell["pair"] == f"{cell['setup']}:{cell['param']}" for cell in cells)
     assert len({cell["name"] for cell in cells}) == len(cells)
-    week = build_runs(config, horizon="week", with_yaml=True)["include"]
+    week = build_runs(config, horizon="week")["include"]
     week_pairs = build_matrix(config, horizon="week")["include"]
-    expected = sorted((pair["setup"], mode) for pair in week_pairs for mode in ("python", "yaml"))
-    assert sorted((cell["setup"], cell["mode"]) for cell in week) == expected
+    assert sorted(cell["setup"] for cell in week) == sorted(pair["setup"] for pair in week_pairs)
     assert [cell["seconds"] for cell in week] == sorted((cell["seconds"] for cell in week), reverse=True)
 
 
 def test_the_shipped_config_gives_golden_year_one_job_per_run() -> None:
-    """The year tier's call: a job per 60 s full-year run, Python and composed, and the 900 s years packed into four shards.
+    """The year tier's call: a job per 60 s full-year pair and the 900 s years packed into four shards.
 
-    Catches a 60 s run dropped or doubled, a 900 s pair missing from the shards or in two of them, and a shard that
-    would not run the composed files of its pairs. 23 run jobs and 4 shards: 27 jobs.
+    Catches a 60 s pair dropped or doubled, or a 900 s pair missing from the shards or in two of them.
+    23 run jobs and 4 shards: 27 jobs.
     """
     config = json.loads(REAL_CONFIG.read_text())
-    composed = composed_setups(config, REPO_ROOT)
     year_setups = sorted(setup["id"] for setup in config["setups"] if setup["id"] not in ShippedConfig.RESTRICTED_SETUPS)
-    cells = build_runs(config, horizon="year", composed=composed)["include"]
-    runs = [cell for cell in cells if "mode" in cell]
-    shards = [cell for cell in cells if "mode" not in cell]
+    cells = build_runs(config, horizon="year")["include"]
+    runs = [cell for cell in cells if "setup" in cell]
+    shards = [cell for cell in cells if "setup" not in cell]
 
-    assert sorted(cell["setup"] for cell in runs if cell["mode"] == "python") == year_setups
-    assert {cell["setup"] for cell in runs if cell["mode"] == "composed"} == set(composed)
+    assert sorted(cell["setup"] for cell in runs) == year_setups
     assert all(cell["param"] == "full_year_60s" and cell["jobs"] == 1 for cell in runs)
     assert len(shards) == 4
-    expected_shard_modes = "python composed" if composed else "python"
-    assert all(cell["modes"] == expected_shard_modes and cell["jobs"] == PAIRS_AT_ONCE["year"] for cell in shards)
+    assert all(cell["jobs"] == PAIRS_AT_ONCE["year"] for cell in shards)
     in_shards = sorted(pair for cell in shards for pair in _pairs_of(cell))
     assert in_shards == [(setup, "full_year_900s") for setup in year_setups]
-    assert len(cells) == 23 + len(composed) + 4
+    assert len(cells) == 23 + 4
 
 
 def test_the_shipped_config_packs_the_900_s_years_and_nothing_else() -> None:
@@ -524,15 +515,15 @@ def test_weighted_sorts_heaviest_first_and_keeps_ties_in_order() -> None:
 def test_pack_puts_every_pair_in_one_shard_and_names_them_after_the_set() -> None:
     """Five pairs into two shards of two lanes: each pair once, no empty shard, the busiest lane as the shard's seconds.
 
-    The 300 s pair and its second run fill both lanes of one shard; the four others share the other shard's lanes.
+    The 300 s pair fills one shard; the four 50 s pairs share the other shard's two lanes.
     """
     weighted = [(300.0, 0, {"setup": "big", "param": "y"})] + [(50.0, i, {"setup": f"s{i}", "param": "y"}) for i in range(1, 5)]
-    cells = _pack("year-y", "year", weighted, 2, 2, lambda pair: 2 if pair["setup"] == "big" else 1)
+    cells = _pack("year-y", "year", weighted, 2, 2)
 
     assert [cell["name"] for cell in cells] == ["year-y-1", "year-y-2"]
     assert sorted(pair for cell in cells for pair in _pairs_of(cell)) == sorted(("big" if i == 0 else f"s{i}", "y") for i in range(5))
     assert [(cell["count"], cell["seconds"], cell["jobs"], cell["horizon"]) for cell in cells] == [(1, 300, 2, "year"), (4, 100, 2, "year")]
-    assert len(_pack("year-y", "year", weighted[:1], 4, 2, lambda pair: 1)) == 1
+    assert len(_pack("year-y", "year", weighted[:1], 4, 2)) == 1
 
 
 def _packed_config() -> dict:
@@ -543,23 +534,20 @@ def _packed_config() -> dict:
     return config
 
 
-def test_runs_pack_a_packed_set_into_shards_running_every_mode_of_their_pairs() -> None:
-    """golden-year's matrix: the packed set's pairs leave their run cells for one shard that runs their composed files too.
+def test_runs_pack_a_packed_set_into_shards() -> None:
+    """golden-year's matrix: the packed set's pairs leave their run cells for one shard.
 
-    Catches a packed pair keeping a run cell (run twice), a shard dropping the composed mode of a pair that has one, and
-    the unpacked set losing its run cells.
+    Catches a packed pair keeping a run cell (run twice) and the unpacked set losing its run cells.
     """
-    cells = build_runs(_packed_config(), horizon="year", composed=frozenset({"heavy"}))["include"]
-    shard = [cell for cell in cells if "mode" not in cell]
+    cells = build_runs(_packed_config(), horizon="year")["include"]
+    shard = [cell for cell in cells if "setup" not in cell]
 
-    assert [(cell["param"], cell["mode"]) for cell in cells if "mode" in cell] == [
-        ("full_year_60s", "python"), ("full_year_60s", "composed"), ("full_year_60s", "python"),
+    assert [(cell["setup"], cell["param"]) for cell in cells if "setup" in cell] == [
+        ("heavy", "full_year_60s"), ("big", "full_year_60s"),
     ]
-    assert [(cell["name"], cell["modes"], cell["jobs"], cell["pairs"]) for cell in shard] == [
-        ("year-full_year_900s-1", "python composed", PAIRS_AT_ONCE["year"], "big:full_year_900s heavy:full_year_900s"),
+    assert [(cell["name"], cell["jobs"], cell["pairs"]) for cell in shard] == [
+        ("year-full_year_900s-1", PAIRS_AT_ONCE["year"], "big:full_year_900s heavy:full_year_900s"),
     ]
-    without_composed = build_runs(_packed_config(), horizon="year")["include"]
-    assert [cell["modes"] for cell in without_composed if "mode" not in cell] == ["python"]
 
 
 def test_one_pair_per_job_packs_a_packed_set_and_gives_the_rest_a_job_each() -> None:
@@ -603,45 +591,11 @@ def test_the_cli_takes_several_horizons(capsys: pytest.CaptureFixture[str]) -> N
     assert sum(cell["count"] for cell in cells) == 47 + 23 + 46
 
 
-def test_with_yaml_counts_each_pair_twice_on_two_lanes() -> None:
-    """golden-check runs each pair's YAML twin beside it: the shard's lanes carry both runs.
-
-    Catches the balance ignoring the twins, which would pack a shard as if it had half the work.
-    With two shards of four lanes, the 250 s pair takes two lanes of one shard and the 240 s pair
-    two of the other; the rest fill in without lengthening either.
-    """
-    config = _weighted_config()
-    single = [c for c in build_shards(config, 2)["include"] if c["horizon"] == "week"]
-    double = [c for c in build_shards(config, 2, with_yaml=True)["include"] if c["horizon"] == "week"]
-
-    assert sorted(c["seconds"] for c in double) == [240, 250]
-    assert sum(c["count"] for c in double) == sum(c["count"] for c in single) == 6
-    assert {_pairs_of(c)[0][0] for c in double} == {"heavy", "big"}
-    one_lane_year = build_shards(config, 1, horizon="year", with_yaml=True)["include"]
-    # Two year pairs (470 s, and 120 s unmeasured) with their twins on the year's two lanes: 590 each.
-    assert one_lane_year[0]["seconds"] == 470 + DEFAULT_PAIR_SECONDS
-
-
-def test_with_composed_counts_a_third_run_for_a_setup_with_a_composed_file() -> None:
-    """golden-check runs a pair's composed file beside its Python run and its twin: one more lane of its weight.
-
-    Catches the balance ignoring the composed runs. With one shard of four lanes, the 250 s pair takes three lanes
-    and the 240 s pair, two runs, cannot share a lane with it without ending at 490 s.
-    """
-    config = _weighted_config()
-    one_shard = build_shards(config, 1, horizon="week", with_yaml=True, composed=frozenset({"heavy"}))["include"]
-    assert one_shard[0]["seconds"] > build_shards(config, 1, horizon="week", with_yaml=True)["include"][0]["seconds"]
-    year = build_shards(config, 1, horizon="year", composed=frozenset({"heavy"}))["include"]
-    # The 470 s year pair and its composed file on the year's two lanes, the unmeasured pair after the shorter one.
-    assert year[0]["seconds"] == 470 + DEFAULT_PAIR_SECONDS
-
-
-def test_the_composed_setups_are_the_ones_with_a_composed_file_beside_the_config() -> None:
-    """Every row of COMPOSED_TWINS is a canonical composed setup in ``golden_config.json`` with no duplicate composed run."""
+def test_every_composed_twin_is_a_canonical_setup_in_golden_config() -> None:
+    """Every row of COMPOSED_TWINS is a canonical composed setup in ``golden_config.json``."""
     config = json.loads(REAL_CONFIG.read_text())
     canonical_composed = {
         setup["id"] for setup in config["setups"] if setup["path"].endswith(".composed.energy_system.yaml")
     }
     assert canonical_composed == set(COMPOSED_TWINS)
     assert "household_heatpump_building_sizer" in canonical_composed
-    assert composed_setups(config, REPO_ROOT) == frozenset()

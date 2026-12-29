@@ -14,11 +14,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import DeviceCosting
 from hisim.economics.calculators.escalation import RecordedRate, escalate
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
-from hisim.economics.uncertainty import UncertainValue
 
 
 class InvestmentDating:

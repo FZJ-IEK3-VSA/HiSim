@@ -2,8 +2,8 @@
 # the site's own components plus the imports. Its golden references keep the plain component names of
 # hisim/energy_system/assemblies/twins.py.
 #
-# A site entry has a `ports:` block only where an import binds to it, and `{$port: <port>}` in its inputs marks where the
-# bound port's items land. `order:` is the evaluation order within a time step.
+# The Building finds the unit's heat by its tags (`observes:`), so a second unit is one more import and no change here.
+# `order:` is the evaluation order within a time step.
 # It has no heating, no hot water, no PV system and no battery.
 
 schema_version: 6
@@ -21,12 +21,9 @@ components:
     inputs:
       - Weather
       - RoomThermostat
-      - {$port: cooling}
       - Household
       - HeatingCurveController
-    ports:
-      cooling: {partner: AirConditioner}
-    observes: [{flow: HEAT_TO_BUILDING}]
+    observes: [{flow: [HEAT_TO_BUILDING, HEATING_OF_ROOM_AIR, COOLING_OF_ROOM_AIR]}]   # the heat devices give to the heated zone or take from it
   Household:
     order: 2
     class: hisim.components.lpg_household.LpgHousehold

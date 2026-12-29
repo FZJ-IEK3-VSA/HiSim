@@ -15,7 +15,7 @@ from dataclasses_json import dataclass_json
 from hisim import loadtypes as lt
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues, StatelessComponent
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, SizingContext, preset
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -63,7 +63,7 @@ class RoomThermostatConfig(ConfigBase):
 
     #: The sizing fact this config contributes: the heating set point, which the room thermostat alone provides.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(facts=("set_heating_temperature_in_celsius",), compute=sizing_facts),
+        FactContribution.with_provenance({"set_heating_temperature_in_celsius": ("set_heating_temperature_in_celsius",)}, compute=sizing_facts),
     )
 
     @preset

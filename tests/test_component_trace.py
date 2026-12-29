@@ -302,7 +302,10 @@ def test_an_untraced_run_never_imports_the_recorder() -> None:
     script = (
         "import sys, tempfile\n"
         "from pathlib import Path\n"
+        "from hisim.setup_rules.hooks import RuleHooks\n"
+        "from hisim.simulator import Simulator\n"
         "from tests.test_simulator_pass_limit import slow_loop_simulator\n"
+        "Simulator.default_hooks = staticmethod(RuleHooks.default)\n"
         "with tempfile.TemporaryDirectory() as directory:\n"
         "    simulator, _ = slow_loop_simulator(Path(directory), seconds_per_timestep=3600)\n"
         "    assert simulator.simulation_parameters.component_trace is None\n"
@@ -498,6 +501,46 @@ def test_the_replay_leaves_unconnected_the_inputs_the_run_left_unconnected(tmp_p
     assert trace.replay(path, trace.PythonReplayTarget(WiringSensitive())).passed
     fed = trace.replay(path, trace.PythonReplayTarget(WiringSensitive(), unconnected_inputs=[]))
     assert [(mismatch.what, mismatch.expected, mismatch.got) for mismatch in fed.mismatches] == [("output Out", 1.0, 0.0)]
+
+
+class AddsToItsLastOutput:  # pylint: disable=too-few-public-methods
+    """A step that adds its input to the value its own output holds from the pass before, and reads the sum back."""
+
+    def __init__(self) -> None:
+        """One input, ``In``, on a fake output, and one output, ``Sum``."""
+        self.component_name = "A"
+        self.source = cp.ComponentOutput("Source", "In", lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Source"))
+        self.inputs = [cp.ComponentInput("A", "In", lt.LoadTypes.ANY, lt.Units.ANY, mandatory=True)]
+        self.inputs[0].source_output = self.source
+        self.outputs = [cp.ComponentOutput("A", "Sum", lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("A"))]
+        self.source.global_index, self.outputs[0].global_index = 0, 1
+
+    def i_simulate(self, timestep: int, stsv: Any, force_convergence: bool) -> None:  # pylint: disable=unused-argument
+        """Add the input to the last sum; the read after the write returns this pass's own value."""
+        total = stsv.get_output_value(self.outputs[0]) + stsv.get_input_value(self.inputs[0])
+        stsv.set_output_value(self.outputs[0], total)
+        assert stsv.get_output_value(self.outputs[0]) == total
+
+
+@pytest.mark.base
+def test_the_replay_sets_the_outputs_a_call_read_from_the_pass_before(tmp_path: Path) -> None:
+    """Catches a trace that starts after step 0, or is replayed shuffled, and adds to 0 or to a foreign sum instead."""
+    component = AddsToItsLastOutput()
+    wrapper = types.SimpleNamespace(my_component=component, calculate_component=component.i_simulate, save_state=lambda: None,
+                                    restore_state=lambda: None)
+    recorder = trace.TraceRecorder(wrapper, ComponentTraceSettings(("A",), first_timestep=1), tmp_path, {})
+    values = cp.SingleTimeStepValues(2)
+    for timestep, step_input in enumerate([1.0, 2.0, 4.0, 8.0]):
+        values.set_output_value(component.source, step_input)
+        wrapper.calculate_component(timestep, values, False)
+    recorder.close()
+    calls = [record for record in trace.read(recorder.path) if record["event"] == "call"]
+    assert [(record["previous_outputs"], record["outputs"]) for record in calls] == [
+        ({"Sum": 1.0}, {"Sum": 3.0}), ({"Sum": 3.0}, {"Sum": 7.0}), ({"Sum": 7.0}, {"Sum": 15.0})
+    ]
+    for shuffle_seed in (None, 7):
+        result = trace.replay(recorder.path, trace.PythonReplayTarget(AddsToItsLastOutput()), keys=[], shuffle_seed=shuffle_seed)
+        assert result.passed and result.calls == 3, result.mismatches
 
 
 @pytest.mark.extendedbase

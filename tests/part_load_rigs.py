@@ -120,10 +120,10 @@ class TankRig:
         """Iterate one tank step with :class:`PartLoadRule` commanding a heater's fraction, as the simulator would.
 
         Each pass restores the tank to the step start, applies the rule to the ratio the heater ran in the previous
-        pass and the tank's end temperature for it, and steps the tank with the averaged flow at the new ratio:
-        controller, device and tank in that order. The first pass starts from the whole step, as a heater that ran
-        nothing before does under the rule. Nothing but the actual ratio and the end temperature carries from one pass to
-        the next, as in the simulator.
+        pass and the two end temperatures the tank published for it, with and without the heater, and steps the tank with
+        the averaged flow at the new ratio: controller, device and tank in that order. The first pass starts from the whole
+        step, as a heater that ran nothing before does under the rule. Nothing but the actual ratio and the end temperatures
+        carries from one pass to the next, as in the simulator.
 
         Args:
             seconds_per_timestep: The step length, in s.
@@ -141,7 +141,7 @@ class TankRig:
         tank.i_save_state()
         stsv.set_output_value(fakes[0], draw_in_liter_per_step)
         stsv.set_output_value(fakes[1], supply_temperature_in_celsius)
-        end_temperature_in_celsius = start_temperature_in_celsius
+        end_temperature_in_celsius = end_without_heater_in_celsius = start_temperature_in_celsius
         actual_ratio = 0.0
         ratios: List[float] = []
         for _ in range(passes):
@@ -150,12 +150,14 @@ class TankRig:
                 actual_ratio=actual_ratio,
                 start_temperature_in_celsius=start_temperature_in_celsius,
                 end_temperature_in_celsius=end_temperature_in_celsius,
+                end_temperature_without_circuit_in_celsius=end_without_heater_in_celsius,
                 target_temperature_in_celsius=target_temperature_in_celsius,
             )
             ratios.append(actual_ratio)
             stsv.set_output_value(fakes[2], actual_ratio * full_load_mass_flow_in_kg_per_second)
             tank.i_simulate(0, stsv, False)
             end_temperature_in_celsius = Rig.output(stsv, tank.water_temperature_at_end_of_step_in_celsius_channel)
+            end_without_heater_in_celsius = Rig.output(stsv, tank.water_temperature_at_end_of_step_without_heat_generator_channel)
         return ratios, end_temperature_in_celsius
 
 
@@ -270,6 +272,11 @@ class BoilerControllerRig:
                 lt.LoadTypes.TEMPERATURE,
                 lt.Units.CELSIUS,
             ),
+            "tank_end_without_boiler_c": (
+                controller.dhw_part_load.end_temperature_without_circuit_channel,
+                lt.LoadTypes.TEMPERATURE,
+                lt.Units.CELSIUS,
+            ),
             "actual_ratio": (controller.dhw_part_load.actual_ratio_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             "flow_set_c": (controller.supply_temperature_set_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
             "heating_season": (controller.heating_season_channel, lt.LoadTypes.ANY, lt.Units.ANY),
@@ -279,7 +286,13 @@ class BoilerControllerRig:
 
     @staticmethod
     def set_inputs(
-        stsv: Any, fakes: Dict[str, Any], *, tank_start_c: float, tank_end_c: float, actual_ratio: float = 1.0
+        stsv: Any,
+        fakes: Dict[str, Any],
+        *,
+        tank_start_c: float,
+        tank_end_c: float,
+        actual_ratio: float = 1.0,
+        tank_end_without_boiler_c: Optional[float] = None,
     ) -> None:
         """Write a heating-season step with a warm buffer, the given tank temperatures and the boiler's actual ratio.
 
@@ -289,11 +302,13 @@ class BoilerControllerRig:
             tank_start_c: The tank's start-of-step temperature, °C.
             tank_end_c: The tank's end-of-step temperature, °C.
             actual_ratio: The part-load ratio the boiler reports it ran with, from 0 to 1.
+            tank_end_without_boiler_c: The tank's end-of-step temperature without the boiler, °C; ``tank_start_c`` when omitted.
         """
         for name, value in (
             ("buffer_c", 60.0),
             ("tank_start_c", tank_start_c),
             ("tank_end_c", tank_end_c),
+            ("tank_end_without_boiler_c", tank_start_c if tank_end_without_boiler_c is None else tank_end_without_boiler_c),
             ("actual_ratio", actual_ratio),
             ("flow_set_c", 40.0),
             ("heating_season", 1.0),
@@ -366,7 +381,65 @@ class AllInputsRig:
 
 
 class CollectorRig:
-    """A flat-plate collector on a hot-water tank at noon, one step on fake inputs."""
+    """A flat-plate collector on a hot-water tank at noon, on fake inputs."""
+
+    @staticmethod
+    def build(
+        seconds_per_timestep: int,
+        *,
+        name: str = "SolarThermalSystem",
+        initial_collector_temperature_in_celsius: Optional[float] = 65.0,
+    ) -> Any:
+        """Return the preset's collector for one apartment, not yet wired.
+
+        Args:
+            seconds_per_timestep: The step length, s.
+            name: The component's name.
+            initial_collector_temperature_in_celsius: Saved start-of-step collector temperature, °C; ``None`` starts at
+                the outside air temperature.
+
+        Returns:
+            The collector.
+        """
+        config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate(name).resolve(
+            SizingContext(number_of_apartments=1)
+        )
+        collector = solar_thermal_system.SolarThermalSystem(
+            config=config, my_simulation_parameters=Parameters.one_day(seconds_per_timestep)
+        )
+        collector.previous_state = solar_thermal_system.SolarThermalSystemState(
+            collector_temperature_in_celsius=initial_collector_temperature_in_celsius
+        )
+        return collector
+
+    @staticmethod
+    def sunny_inputs(
+        *, control_signal: float, requested_ratio: float, inlet_at_start_of_step_c: float = 45.0
+    ) -> Dict[str, float]:
+        """Return the inputs of a noon step at a 45 °C tank mean, 800 W/m² global and 100 W/m² diffuse irradiance.
+
+        The sun stands 30° from the zenith due south (no weather file, no cache); the air is at 20 °C.
+
+        Args:
+            control_signal: The controller's pump signal, 1 for running.
+            requested_ratio: The requested part-load ratio the controller commands.
+            inlet_at_start_of_step_c: The tank's start-of-step temperature, the collector inlet's, °C.
+
+        Returns:
+            The values by input field name.
+        """
+        system = solar_thermal_system.SolarThermalSystem
+        return {
+            system.ControlSignal: control_signal,
+            system.GlobalHorizontalIrradianceWM2: 800.0,
+            system.DiffuseHorizontalIrradianceWM2: 100.0,
+            system.TemperatureOutsideDegC: 20.0,
+            system.ApparentZenith: 30.0,
+            system.Azimuth: 180.0,
+            system.TemperatureCollectorInletDegC: 45.0,
+            system.TemperatureCollectorInletAtStartOfStepInCelsius: inlet_at_start_of_step_c,
+            system.RequestedPartLoadRatio: requested_ratio,
+        }
 
     @staticmethod
     def charge(
@@ -375,11 +448,12 @@ class CollectorRig:
         control_signal: float = 1.0,
         *,
         inlet_at_start_of_step_c: float = 45.0,
-        pump_ran_in_previous_step: bool = False,
+        initial_collector_temperature_in_celsius: Optional[float] = 65.0,
     ) -> Dict[str, float]:
-        """Return every output of one step at a 45 °C tank mean, 800 W/m² global and 100 W/m² diffuse irradiance.
+        """Return every output of one step on :meth:`sunny_inputs`.
 
-        The sun stands 30° from the zenith due south (no weather file, no cache); the air is at 20 °C.
+        By default the collector starts at its 65 °C steady-state outlet temperature (45 °C inlet plus the 20 K target
+        lift).
 
         Args:
             seconds_per_timestep: The step length, s.
@@ -387,32 +461,21 @@ class CollectorRig:
             control_signal: The controller's pump signal, 1 for running.
             inlet_at_start_of_step_c: The tank's start-of-step temperature, the collector inlet's, °C; by default the
                 step mean.
-            pump_ran_in_previous_step: Whether the collector's pump ran in the previous step, its saved state.
+            initial_collector_temperature_in_celsius: Saved start-of-step collector temperature, °C; ``None`` starts at
+                the outside air temperature.
 
         Returns:
             The collector's outputs by field name.
         """
-        config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem").resolve(
-            SizingContext(number_of_apartments=1)
-        )
-        collector = solar_thermal_system.SolarThermalSystem(
-            config=config, my_simulation_parameters=Parameters.one_day(seconds_per_timestep)
-        )
-        collector.previous_state = solar_thermal_system.SolarThermalSystemState(pump_ran=pump_ran_in_previous_step)
-        system = solar_thermal_system.SolarThermalSystem
         return AllInputsRig.step_once(
-            collector,
-            {
-                system.ControlSignal: control_signal,
-                system.GlobalHorizontalIrradianceWM2: 800.0,
-                system.DiffuseHorizontalIrradianceWM2: 100.0,
-                system.TemperatureOutsideDegC: 20.0,
-                system.ApparentZenith: 30.0,
-                system.Azimuth: 180.0,
-                system.TemperatureCollectorInletDegC: 45.0,
-                system.TemperatureCollectorInletAtStartOfStepInCelsius: inlet_at_start_of_step_c,
-                system.RequestedPartLoadRatio: requested_ratio,
-            },
+            CollectorRig.build(
+                seconds_per_timestep, initial_collector_temperature_in_celsius=initial_collector_temperature_in_celsius
+            ),
+            CollectorRig.sunny_inputs(
+                control_signal=control_signal,
+                requested_ratio=requested_ratio,
+                inlet_at_start_of_step_c=inlet_at_start_of_step_c,
+            ),
         )
 
 
@@ -444,6 +507,7 @@ class SolarControllerRig:
         end_c: Optional[float] = None,
         actual_ratio: float = 1.0,
         collector_above_storage_in_kelvin: float = 20.0,
+        end_without_collector_c: Optional[float] = None,
     ) -> Dict[str, float]:
         """Return the controller's inputs: the storage's temperatures, the collector's sensor and the pump's actual ratio.
 
@@ -455,6 +519,7 @@ class SolarControllerRig:
             end_c: The storage's end-of-step temperature, °C; ``start_c`` when omitted.
             actual_ratio: The part-load ratio the collector reports its pump ran with.
             collector_above_storage_in_kelvin: How far the collector's sensor reads above ``start_c``, K.
+            end_without_collector_c: The storage's end-of-step temperature without the collector, °C; ``start_c`` when omitted.
 
         Returns:
             The input values by field name.
@@ -462,7 +527,11 @@ class SolarControllerRig:
         controller_class = solar_thermal_system.SolarThermalSystemController
         return {
             controller_class.StorageTemperatureAtStartOfStepInCelsius: start_c,
+            controller_class.UpperStorageTemperatureAtStartOfStepInCelsius: start_c,
             controller_class.StorageTemperatureAtEndOfStepInCelsius: start_c if end_c is None else end_c,
+            controller_class.StorageTemperatureAtEndOfStepWithoutCollectorInCelsius: (
+                start_c if end_without_collector_c is None else end_without_collector_c
+            ),
             controller_class.CollectorSensorTemperatureAtStartOfStepInCelsius: start_c
             + collector_above_storage_in_kelvin,
             controller_class.ActualPartLoadRatio: actual_ratio,

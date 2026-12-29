@@ -12,11 +12,13 @@ from typing import List, Optional, Tuple
 import numpy_financial as npf
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.actors import DE2024Ruleset
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants
 from hisim.economics.financing import FinancingPlan, loan_flows
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
@@ -33,7 +35,6 @@ from hisim.economics.subsidies import (
     TaxCreditBenefit,
 )
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base

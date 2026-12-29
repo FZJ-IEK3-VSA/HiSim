@@ -17,11 +17,12 @@ from dataclasses import is_dataclass
 from types import MappingProxyType
 from typing import Any, ClassVar, List, Mapping, Optional, Tuple, Union
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.economics.calculators.annualization import SimulatedEnergyRecords
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.engine_defaults import EngineDefaults
-from hisim.economics.facts import ComponentCostFacts
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.subsidies import BenefitKind, SubsidyContext, SubsidyScheme, question_targets, scheme_context_fields
 
 
@@ -69,6 +70,7 @@ class SubsidyInputRecords:
         "building.construction_year": ParameterProvenance.CALENDAR_YEAR_UNIT,
         "building.existing_heating.installation_year": ParameterProvenance.CALENDAR_YEAR_UNIT,
         "building.existing_heating.stated_age_in_years": "a",
+        "building.existing_heating.stated_service_life_in_years": "a",
         "building.existing_heating.anyway_share": "1",
         "building.existing_heating.removal_cost_in_euro": "EUR",
         "building.existing_heating.replacement_cost_override_in_euro": "EUR",

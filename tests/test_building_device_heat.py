@@ -24,7 +24,9 @@ from dataclasses_json import dataclass_json
 
 from hisim import component as cp, loadtypes as lt, simulator as sim
 from hisim.caching import CacheSettings
+from hisim.component_system import BuiltSystem
 from hisim.components.building import Building
+from hisim.components.building.device_channels import DeviceHeatChannels
 from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.energy_port import EnergyPort
@@ -32,7 +34,6 @@ from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import Peer, PeerKind
 from hisim.setup_rules.energy_ports import RoomHeatNeedsReceiver
-from hisim.setup_rules.subjects import BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles
@@ -188,7 +189,7 @@ class HeatedZoneDay:
     def balance_report(self, table: pd.DataFrame) -> EnergyBalanceReport:
         """Return the energy balance of the day: the building, the heater and the synthetic source without ports."""
         synthetic_source = SimpleNamespace(
-            component_name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME, inputs=[], outputs=list(self.source_outputs.values())
+            component_name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME, inputs=[], outputs=list(self.source_outputs.values()), port_sets=tuple, metered_exchanges=tuple
         )
         components: List[Any] = [synthetic_source, *self.components]
         return EnergyBalanceReport(table, self.all_outputs, components, SyntheticDayProfiles.SECONDS_PER_TIMESTEP)
@@ -279,12 +280,12 @@ def test_the_building_reads_a_room_heat_port_by_default_connection_on_an_input_w
     day = HeatedZoneDay(with_heater=True, replaced_inputs={})
     (connection,) = day.building.default_connections_for(day.heater)
     assert connection.source_component_field_name == RoomHeater.HeatReleasedInWatt
-    dynamic_inputs = day.building.get_channel_inputs(Building.DEVICE_HEAT_CHANNEL)
+    dynamic_inputs = day.building.get_channel_inputs(DeviceHeatChannels.RELEASED)
     assert [(item.src_object_name, item.src_field_name) for item in dynamic_inputs] == [
         ("RoomHeater", RoomHeater.HeatReleasedInWatt)
     ]
     assert dynamic_inputs[0].energy_port == EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT)
-    assert day.building.default_connections_for(day.building) == []
+    assert len(day.building.default_connections_for(day.building)) == 0
 
 
 @pytest.mark.base
@@ -303,7 +304,7 @@ def test_a_file_s_bare_item_grows_the_same_input_with_the_same_port(redirected_s
     assert len(wires) == 1
     wire = wires[0]
     assert (wire.source_name, wire.source_output) == ("RoomHeater", RoomHeater.HeatReleasedInWatt)
-    (created,) = day.building.get_channel_inputs(Building.DEVICE_HEAT_CHANNEL)
+    (created,) = day.building.get_channel_inputs(DeviceHeatChannels.RELEASED)
     assert created.field_name == wire.target_input
     assert created.energy_port == EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT)
     assert not resolver.default_feeds_of(day.building, day.building)
@@ -393,7 +394,7 @@ def test_the_occupancy_s_room_heat_is_read_once_by_name_when_connected_automatic
     simulator.add_component(occupancy)
     simulator.add_component(heater)
     simulator.add_component(building, connect_automatically=True)
-    assert building.default_connections_for(occupancy) == []
+    assert len(building.default_connections_for(occupancy)) == 0
     simulator.connect_everything_automatically([occupancy, heater, building], building)
     reads: List[Tuple[str, str, str]] = [
         (item.field_name, item.src_object_name or "", item.src_field_name or "")

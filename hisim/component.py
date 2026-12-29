@@ -17,14 +17,16 @@ import json
 import os
 import typing
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Type, Union
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Type, Union
 
 import pandas as pd
 
 from hisim import config as cfg, loadtypes as lt, log
-from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
-from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.energy_ports import ComponentKind, FluidLoopEnd, FluidLoopPortSetRecord, LoopChannelRef
+from hisim.contracts.kpi_structure import KpiEntry, KpiSource
+from hisim.contracts.run_record import ComponentInputRecord, ComponentOutputRecord, ComponentRunRecord
+from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange, StatisticTag
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
 
@@ -60,6 +62,7 @@ class ComponentOutput:
         may_be_non_finite: bool = False,
         aggregation: Optional[lt.OutputAggregation] = None,
         fluid_loop: Optional[FluidLoopChannel] = None,
+        statistic: Optional[StatisticTag] = None,
     ):
         """Defines a component output.
 
@@ -87,7 +90,7 @@ class ComponentOutput:
         :meth:`Component.add_output` and the dynamic components' output builders. With
         ``component_id`` it is what lets a component that reports a KPI on behalf of the
         component feeding one of its inputs (the energy management system) name that component's
-        :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiSource` exactly as the
+        :class:`~hisim.contracts.kpi_structure.KpiSource` exactly as the
         component names it itself. ``None`` only on an output built by hand, outside a component.
 
         ``may_be_non_finite`` declares that the output may hold NaN or infinite values, for example a quantity that
@@ -100,13 +103,17 @@ class ComponentOutput:
         the unit: a power in W is averaged, an energy in Wh summed. A component declares it where
         that is wrong, e.g. ``LAST`` for a running total in Wh, whose monthly sum means nothing.
 
+        ``statistic`` names what the output represents for the statistics of the balance report, for example a
+        battery's state of charge (:class:`~hisim.energy_port.StatisticTag`).
+
         Raises:
             ValueError: If ``field_name`` or ``object_name`` is not a well-formed identifier.
                 The prefix is normally the already-validated component name, but a direct
                 construction can pass anything, and an unusable prefix would defeat the rule
                 on the very column name it exists for. Also if ``energy_port`` is given for an
                 output that is neither a power nor an energy nor a fuel's mass flow
-                (:meth:`hisim.energy_port.EnergyPort.validate_unit`).
+                (:meth:`hisim.energy_port.EnergyPort.validate_unit`), or if the unit does not fit ``statistic``
+                (:meth:`hisim.energy_port.StatisticTag.check_fits`).
             FluidLoopError: If ``fluid_loop`` does not fit the output: a quantity of an input, a
                 unit other than its quantity's, or an ``energy_port`` beside it.
         """
@@ -116,6 +123,8 @@ class ComponentOutput:
             EnergyPort.validate_unit(unit, energy_port.carrier)
         if fluid_loop is not None:
             fluid_loop.check_fits(object_name, field_name, unit, is_input=False, energy_port=energy_port)
+        if statistic is not None:
+            statistic.check_fits(object_name, field_name, unit)
         self.full_name: str = object_name + " # " + field_name
         self.component_name: str = object_name
         self.field_name: str = field_name
@@ -130,6 +139,8 @@ class ComponentOutput:
         self.energy_port: Optional[EnergyPort] = energy_port
         #: The fluid loop this output is a leg of, and which quantity, or None.
         self.fluid_loop: Optional[FluidLoopChannel] = fluid_loop
+        #: The balance-report statistic role and rating/capacity metadata of this output, or None.
+        self.statistic: Optional[StatisticTag] = statistic
         self.output_description: Optional[str] = output_description
         self.source_component_class: Optional[str] = source_component_class
         self.component_id: cfg.ComponentID = component_id
@@ -151,7 +162,26 @@ class ComponentOutput:
 
     def get_pretty_name(self) -> str:
         """Gets a pretty name for a component output."""
-        return self.component_name + " - " + self.display_name + " [" + self.load_type + " - " + self.unit + "]"
+        return ComponentOutputRecord.column_header(self.component_name, self.display_name, self.load_type, self.unit)
+
+    def to_record(self) -> ComponentOutputRecord:
+        """Return a frozen plain-data snapshot of this output for post-processing."""
+        return ComponentOutputRecord(
+            component_name=self.component_name,
+            field_name=self.field_name,
+            full_name=self.full_name,
+            display_name=self.display_name,
+            load_type=self.load_type,
+            unit=self.unit,
+            component_id=self.component_id,
+            aggregation=self.aggregation,
+            output_description=self.output_description,
+            postprocessing_flag=tuple(self.postprocessing_flag) if self.postprocessing_flag is not None else None,
+            energy_port=self.energy_port,
+            fluid_loop=self.fluid_loop,
+            statistic=self.statistic,
+            may_be_non_finite=self.may_be_non_finite,
+        )
 
 
 class ComponentInput:
@@ -225,17 +255,47 @@ class ComponentInput:
         #: What the energy arriving on this input is in the component's balance, or None.
         self.energy_port: Optional[EnergyPort] = energy_port
 
+    def to_record(
+        self, output_records: Optional[Mapping[int, ComponentOutputRecord]] = None
+    ) -> ComponentInputRecord:
+        """Return a frozen plain-data snapshot of this input and its resolved source wiring.
+
+        Args:
+            output_records: The records made already, by the ``id`` of their live output, so that the input shares its
+                source's record; a source that is not in it gets a record of its own.
+
+        Returns:
+            The record; its ``source_output`` is None when nothing is connected.
+        """
+        source_record: Optional[ComponentOutputRecord] = None
+        if self.source_output is not None:
+            if output_records is not None and id(self.source_output) in output_records:
+                source_record = output_records[id(self.source_output)]
+            else:
+                source_record = self.source_output.to_record()
+        return ComponentInputRecord(
+            component_name=self.component_name,
+            field_name=self.field_name,
+            load_type=self.loadtype,
+            unit=self.unit,
+            src_object_name=self.src_object_name,
+            src_field_name=self.src_field_name,
+            source_output=source_record,
+            energy_port=self.energy_port,
+            fluid_loop=self.fluid_loop,
+        )
+
 
 @dataclass(frozen=True)
-class FluidLoopPortSet:
+class FluidLoopPortSet(FluidLoopEnd):
     """One component's channels of one fluid loop, keyed by the quantity each carries.
 
     The build groups a component's tagged channels by the :class:`~hisim.energy_port.FluidLoop` their tags name
-    (:meth:`group`); one group is a port set, with one channel of each of the four quantities (D1 of
-    ``roadmap/fluid_loops_spec.md``). For example, a buffer's ``generator`` set holds its inputs
-    ``WaterMassFlowRateFromHeatGenerator`` (``FLOW_IN``) and ``WaterTemperatureFromHeatGenerator``
-    (``TEMPERATURE_IN``) and its outputs ``WaterMassFlowRateToHeatGenerator`` (``FLOW_OUT``) and
-    ``WaterTemperatureToHeatGenerator`` (``TEMPERATURE_OUT``).
+    (:meth:`group`); one group is a port set, with one channel of each of the fluid's four quantities (D1 of
+    ``roadmap/fluid_loops_spec.md``) and, where the member tags it, the output with the heat it books. For example, a
+    buffer's ``generator`` set holds its inputs ``WaterMassFlowRateFromHeatGenerator`` (``FLOW_IN``) and
+    ``WaterTemperatureFromHeatGenerator`` (``TEMPERATURE_IN``) and its outputs ``WaterMassFlowRateToHeatGenerator``
+    (``FLOW_OUT``) and ``WaterTemperatureToHeatGenerator`` (``TEMPERATURE_OUT``).
 
     Attributes:
         component_name: The component the channels belong to.
@@ -243,24 +303,15 @@ class FluidLoopPortSet:
         channels: The channel of each quantity the component tags on the loop.
     """
 
-    component_name: str
-    loop: FluidLoop
-    channels: Dict[LoopQuantity, Union[ComponentInput, ComponentOutput]]
+    channels: Mapping[LoopQuantity, Union[ComponentInput, ComponentOutput]]
 
-    @property
-    def pumped_flow_quantity(self) -> LoopQuantity:
-        """The channel through which the member sees the flow the pump owner moves.
-
-        The pump owner publishes it as its ``FLOW_OUT``; a member that passes the flow on reads it through its
-        ``FLOW_IN``. For example, a boiler that pumps its space-heating loop has ``FLOW_OUT``, the buffer it charges
-        ``FLOW_IN``.
-        """
-        return LoopQuantity.FLOW_OUT if self.loop.pumps else LoopQuantity.FLOW_IN
-
-    @property
-    def label(self) -> str:
-        """The set as messages name it, ``component.loop``, for example ``"CondensingGasBoiler.space_heating"``."""
-        return f"{self.component_name}.{self.loop.name}"
+    def to_record(self) -> FluidLoopPortSetRecord:
+        """Return a frozen plain-data snapshot of this fluid-loop port set."""
+        return FluidLoopPortSetRecord(
+            component_name=self.component_name,
+            loop=self.loop,
+            channels={quantity: LoopChannelRef(channel.field_name) for quantity, channel in self.channels.items()},
+        )
 
     @staticmethod
     def tagged_channels(
@@ -288,7 +339,7 @@ class FluidLoopPortSet:
 
     @staticmethod
     def half_tagged(component_name: str, channels: Sequence[Union[ComponentInput, ComponentOutput]]) -> List[str]:
-        """Return one sentence for every loop a component tags by half, without all four quantities; empty when there is none.
+        """Return one sentence for every loop a component tags by half, without all four of the fluid's quantities; empty when there is none.
 
         Rule 0 of §3.3 of ``roadmap/fluid_loops_spec.md``: a member of a loop has a flow in, a flow out, a temperature
         in and a temperature out. For example, a tank that tags its flow in and both temperatures of its loop
@@ -306,7 +357,7 @@ class FluidLoopPortSet:
         """
         sentences: List[str] = []
         for loop, by_quantity in FluidLoopPortSet.tagged_channels(channels).items():
-            missing = [quantity.value for quantity in LoopQuantity if quantity not in by_quantity]
+            missing = [quantity.value for quantity in FluidLoopPortSet.missing_quantities(by_quantity)]
             if missing:
                 tagged = ", ".join(f"{channel.field_name} ({quantity.value})" for quantity, channel in by_quantity.items())
                 sentences.append(
@@ -382,6 +433,15 @@ class SingleTimeStepValues:
             return 0.0
         return self.values[component_input.source_output.global_index]
 
+    def get_output_value(self, output: ComponentOutput) -> float:
+        """Return what one of the component's own outputs holds: the previous pass's value until it is set in this pass.
+
+        In the first pass of a step that is the value the step before ended with. A component reads only its own outputs
+        here; another component's value reaches it through an input. The read does not count for
+        :attr:`ComponentOutput.is_read`, so an output read here has to be set in every pass.
+        """
+        return self.values[output.global_index]
+
     def set_output_value(self, output: ComponentOutput, value: float) -> None:
         """Set an output's value in this pass, as a float (``float(value)``; the class docstring says why)."""
         self.values[output.global_index] = float(value)
@@ -427,11 +487,11 @@ class Component:
 
     # Cost role declaration for the lifecycle cost engine (roadmap/cost_spec.md §9.2). PRICED
     # components must return facts from `get_cost_facts()` or have an adapter table entry,
-    # FREE_OF_COST components must return None, METER components provide
-    # `get_energy_flow_facts()`. Every subclass must override this in its own class body:
-    # UNDECLARED is only the loadable default, and a component that still carries it aborts any
-    # lifecycle-cost run it appears in — at simulation start via
-    # the setup rules CB-08 and CB-09 (hisim/setup_rules/components.py), and again in the postprocessing bridge under D7.
+    # FREE_OF_COST components must return None, METER components must declare
+    # `metered_exchanges()`, from which they are billed. Every subclass must override this in its own class body:
+    # UNDECLARED is only the loadable default. A component that still carries it, or does not do what its
+    # role demands, aborts any lifecycle-cost run it appears in — at simulation start via
+    # the setup rules CB-08, CB-09 and CB-15 (hisim/setup_rules/components.py), and again in the postprocessing bridge under D7.
     cost_relevance: ClassVar[CostRelevance] = CostRelevance.UNDECLARED
 
     #: Why this component declares no energy port although it is neither a controller nor a meter, or None.
@@ -442,6 +502,9 @@ class Component:
     #: (:class:`hisim.postprocessing.energy_balance.ports.Exemptions`).
     ENERGY_PORTS_EXEMPT_BECAUSE: ClassVar[Optional[str]] = None
 
+    #: The kind of the component as a plain value, which each kind base class sets; a class without a kind has none.
+    COMPONENT_KIND: ClassVar[ComponentKind]
+
     def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
         """What this component publishes as the exchange of a carrier at the system boundary; empty for most.
 
@@ -450,6 +513,11 @@ class Component:
         and checks per step that what it publishes equals what it reads (owner decision Q-J of the complete Sankey
         spec, :class:`hisim.energy_port.MeteredExchange`). It is a method, not a class attribute, because a meter's
         carrier may be its configuration's: a gas meter counts natural gas in one house and hydrogen in the next.
+
+        The lifecycle cost engine bills what is declared here and nothing else: the import at the carrier's price, the
+        export at the feed-in terms of its contract, which by default only electricity has. A device's own consumption
+        is not priced, so no energy is billed twice. No energy manager of HiSim declares an exchange; its house needs an
+        electricity meter to be billed.
 
         Returns:
             One exchange per carrier the component meters; the default, for a component that meters nothing, is empty.
@@ -503,8 +571,6 @@ class Component:
         self.component_name: str = name
         self.inputs: List[ComponentInput] = []
         self.outputs: List[ComponentOutput] = []
-        self.outputs_initialized: bool = False
-        self.inputs_initialized: bool = False
         self.my_simulation_parameters: SimulationParameters = my_simulation_parameters
         if my_simulation_parameters is None:
             raise ValueError("My Simulation parameters was None.")
@@ -647,6 +713,7 @@ class Component:
         may_be_non_finite: bool = False,
         aggregation: Optional[lt.OutputAggregation] = None,
         fluid_loop: Optional[FluidLoopChannel] = None,
+        statistic: Optional[StatisticTag] = None,
     ) -> ComponentOutput:
         """Adds an output definition; ``energy_port`` declares its role in the energy balance.
 
@@ -655,11 +722,11 @@ class Component:
         infinity in any other. ``aggregation`` declares how its time steps are combined into monthly values and a
         run total; left out, the unit decides (:meth:`hisim.loadtypes.OutputAggregation.of_unit`). ``fluid_loop``
         tags the output as a leg of one of the component's fluid loops; an output takes it or ``energy_port``, never
-        both.
+        both. ``statistic`` asks for the output's statistics in the balance report (:class:`~hisim.energy_port.StatisticTag`).
 
         Raises:
             ComponentNameMismatchError: If ``object_name`` is not this component's name (:meth:`refuse_a_foreign_object_name`).
-            ValueError: If ``output_description`` is missing.
+            ValueError: If ``output_description`` is missing, or the output's unit does not fit ``statistic``.
             FluidLoopError: If the tag does not fit the output (:meth:`hisim.energy_port.FluidLoopChannel.check_fits`)
                 or repeats one of the component's (:meth:`refuse_a_repeated_fluid_loop_tag`).
         """
@@ -680,6 +747,7 @@ class Component:
             may_be_non_finite=may_be_non_finite,
             aggregation=aggregation,
             fluid_loop=fluid_loop,
+            statistic=statistic,
         )
         if fluid_loop is not None:
             self.refuse_a_repeated_fluid_loop_tag(fluid_loop, field_name)
@@ -762,9 +830,8 @@ class Component:
         """Return the port sets the energy balance books: all of :meth:`port_sets`, unless the component says otherwise.
 
         The build's loop walk reads :meth:`port_sets`, every loop the component is a member of. The balance reads
-        these. The one component that books fewer is the heat distribution system without a buffer, whose outputs
-        lag one step behind its loop, so that its balance would not close (bead hisim-pnw7); it books none until
-        stage 3 of ``roadmap/fluid_loops_spec.md`` and is drawn as undeclared, as before.
+        these. A component whose balance cannot close books fewer by overriding this method, and is then drawn as
+        undeclared; no component of HiSim does.
 
         Raises:
             FluidLoopError: If a loop is tagged by half (:meth:`FluidLoopPortSet.group`), which the build refuses
@@ -912,39 +979,16 @@ class Component:
         """
         return None
 
-    def get_energy_flow_facts(
-        self,
-        all_outputs: List,  # pylint: disable=unused-argument
-        postprocessing_results: pd.DataFrame,  # pylint: disable=unused-argument
-    ) -> Optional[EnergyFlowFacts]:
-        """Return the carrier flows a meter measured, or None for non-meters (roadmap/cost_spec.md §3.4).
+    def get_weather_years(self) -> Optional[Tuple[int, ...]]:
+        """Return the calendar years of the weather data this component gives the run, or None if it gives none.
 
-        The billing counterpart of `get_cost_facts`: only components sitting at a carrier boundary
-        (the electricity/gas/fuel/heating meters) override it, and they report the energy that
-        actually crossed that boundary over the simulated period. Billing energy exclusively at
-        those boundaries is what makes double counting impossible by construction — a device's own
-        consumption is never priced a second time.
-
-        Unlike `get_cost_facts` this hook needs the results frame, because the answer is an
-        integral over the whole run rather than a property of the configuration.
-
-        It is the *first* thing `hisim.economics.bridge` asks a component about its flows, exactly
-        as `get_cost_facts` is asked before the adapter's cost table (§9.1); only a component that
-        returns None here falls back to the class-name `adapter.get_meter_spec` table. One
-        determinant of the richer `BillingDeterminants` of §8.4 cannot be expressed in this record
-        — the capacity-charge peaks — and it keeps coming from the `MeterSpec` of a component that
-        also has a table entry. The energy itself is always kWh, whatever the carrier; fuels the
-        market quotes per ton or per liter are converted on the price side (D26), so a meter never
-        has to report anything but kWh. A meter with no table entry is billed without capacity
-        charges, and it must declare `cost_relevance = METER` itself, since the relevance
-        inference cannot call a hook that needs the results frame.
-
-        Args:
-            all_outputs: All component outputs, positionally aligned with the result columns.
-            postprocessing_results: The simulation results frame.
+        Only a weather source overrides this. For example, a weather that read a file of 2019 answers ``(2019,)``, also
+        in a run of the calendar year 2026. The lifecycle costs record the year, so that stages simulated with
+        different weather are not compared.
 
         Returns:
-            The measured flows for one carrier, or None if this component is not a meter.
+            The years in ascending order; ``()`` for weather without a known calendar year, such as a test reference
+            year; None for a component that is no weather source.
         """
         return None
 
@@ -1023,6 +1067,61 @@ class Component:
         """
         return KpiSource.for_component(self.component_id, self.my_display_config)
 
+    def run_record(
+        self,
+        *,
+        all_outputs: Optional[Sequence[ComponentOutput]] = None,
+        postprocessing_results: Optional[pd.DataFrame] = None,
+        include_kpis: bool = False,
+        output_records: Optional[Mapping[int, ComponentOutputRecord]] = None,
+    ) -> ComponentRunRecord:
+        """Freeze this component's metadata, ports, wiring, and optional KPIs into a plain :class:`ComponentRunRecord`.
+
+        Args:
+            all_outputs: Every output of the run, in column order; read only with ``include_kpis``.
+            postprocessing_results: The result table of the run; read only with ``include_kpis``.
+            include_kpis: Whether to calculate the component's KPI entries; without it ``kpi_entries`` is None.
+            output_records: The records made already, by the ``id`` of their live output, so that one output has one
+                record in the whole run; an output that is not in it gets a new record.
+
+        Returns:
+            The record.
+
+        Raises:
+            ValueError: If ``include_kpis`` is set without the outputs or the results.
+            ComponentKindNotDeclaredError: If the class inherits more than one kind base class.
+        """
+        frozen_outputs = tuple(
+            output_records[id(output)]
+            if output_records is not None and id(output) in output_records
+            else output.to_record()
+            for output in self.outputs
+        )
+        frozen_inputs = tuple(component_input.to_record(output_records) for component_input in self.inputs)
+        stated_exemption = getattr(type(self), "ENERGY_PORTS_EXEMPT_BECAUSE", None)
+        kpi_entries: Optional[Tuple[KpiEntry, ...]] = None
+        if include_kpis:
+            if all_outputs is None or postprocessing_results is None:
+                raise ValueError(
+                    f"Component.run_record(include_kpis=True) for '{self.component_name}' requires all_outputs and postprocessing_results."
+                )
+            kpi_entries = tuple(
+                self.component_kpi_entries(all_outputs=list(all_outputs), postprocessing_results=postprocessing_results)
+            )
+        return ComponentRunRecord(
+            component_name=self.component_name,
+            component_id=self.component_id,
+            class_name=self.get_classname(),
+            component_kind=ComponentKinds.optional_kind_of(type(self)),
+            energy_ports_exempt_because=stated_exemption if isinstance(stated_exemption, str) else None,
+            outputs=frozen_outputs,
+            inputs=frozen_inputs,
+            metered_exchanges=MeteredExchange.declared_by(self),
+            port_sets=tuple(port_set.to_record() for port_set in self.port_sets()),
+            balance_port_sets=tuple(port_set.to_record() for port_set in self.port_sets_in_the_energy_balance()),
+            kpi_entries=kpi_entries,
+        )
+
     def i_save_state(self) -> None:
         """Abstract. Gets called at the beginning of a timestep to save the state."""
         raise NotImplementedError()
@@ -1077,11 +1176,13 @@ class DataSourceComponent(Component):
     LoadProfileGenerator or a CSV time series. Its outputs for a time step are the same in every pass of that step.
     For example, ``class Weather(DataSourceComponent)``. The simulator evaluates the data sources first in every
     pass, so every other component reads this step's values
-    (:attr:`hisim.simulator.Simulator.EVALUATION_ORDER_OF_KINDS`).
+    (:attr:`hisim.evaluation_order.EvaluationOrder.KINDS`).
 
-    The class adds no attribute and no method: inheriting it is the declaration of the kind, which
+    The class adds no behaviour: inheriting it is the declaration of the kind, which
     :meth:`ComponentKinds.of` reads. The contract is in ``system_docs/component_design_principles.md`` §A.
     """
+
+    COMPONENT_KIND: ClassVar[ComponentKind] = ComponentKind.DATA_SOURCE
 
 
 class L2ControllerComponent(Component):
@@ -1093,9 +1194,11 @@ class L2ControllerComponent(Component):
     L2 controllers after the data sources and before the L1 controllers, so a signal reaches the L1 controllers in
     the same pass, and each L2 controller after the L2 controllers it reads (:class:`hisim.evaluation_order.L2Order`).
 
-    The class adds no attribute and no method: inheriting it is the declaration of the kind, which
+    The class adds no behaviour: inheriting it is the declaration of the kind, which
     :meth:`ComponentKinds.of` reads. The contract is in ``system_docs/component_design_principles.md`` §A.
     """
+
+    COMPONENT_KIND: ClassVar[ComponentKind] = ComponentKind.L2_CONTROLLER
 
 
 class L1ControllerComponent(Component):
@@ -1110,9 +1213,11 @@ class L1ControllerComponent(Component):
     charge controller, which is one such class. The simulator evaluates the L1 controllers after the L2 controllers
     and before the physics, so a command reaches its device in the same pass.
 
-    The class adds no attribute and no method: inheriting it is the declaration of the kind, which
+    The class adds no behaviour: inheriting it is the declaration of the kind, which
     :meth:`ComponentKinds.of` reads. The contract is in ``system_docs/component_design_principles.md`` §A.
     """
+
+    COMPONENT_KIND: ClassVar[ComponentKind] = ComponentKind.L1_CONTROLLER
 
 
 class PhysicsComponent(Component):
@@ -1124,9 +1229,11 @@ class PhysicsComponent(Component):
     physics after the controllers; within the physics, every device an L1 controller commands goes before the other
     physics that controller reads (:class:`hisim.evaluation_order.PhysicsOrder`).
 
-    The class adds no attribute and no method: inheriting it is the declaration of the kind, which
+    The class adds no behaviour: inheriting it is the declaration of the kind, which
     :meth:`ComponentKinds.of` reads. The contract is in ``system_docs/component_design_principles.md`` §A.
     """
+
+    COMPONENT_KIND: ClassVar[ComponentKind] = ComponentKind.PHYSICS
 
 
 class MeterComponent(Component):
@@ -1139,9 +1246,11 @@ class MeterComponent(Component):
     hisim-repo-cleanup-o6a.22, so no other component waits for it; such an exception reads the meter's value of the pass before,
     which costs passes but not the converged value.
 
-    The class adds no attribute and no method: inheriting it is the declaration of the kind, which
+    The class adds no behaviour: inheriting it is the declaration of the kind, which
     :meth:`ComponentKinds.of` reads. The contract is in ``system_docs/component_design_principles.md`` §A.
     """
+
+    COMPONENT_KIND: ClassVar[ComponentKind] = ComponentKind.METER
 
 
 class ComponentKindNotDeclaredError(TypeError):
@@ -1165,8 +1274,8 @@ class ComponentKinds:
     kind is looked up there and not checked when a class is defined.
     """
 
-    #: The kind base classes. Their order here is not the evaluation order; that is
-    #: :attr:`hisim.simulator.Simulator.EVALUATION_ORDER_OF_KINDS`.
+    #: The kind base classes. Their order here has no meaning; the evaluation order is stated by
+    #: :attr:`hisim.evaluation_order.EvaluationOrder.KINDS`.
     BASES: ClassVar[Tuple[Type[Component], ...]] = (
         DataSourceComponent,
         L2ControllerComponent,
@@ -1222,6 +1331,36 @@ class ComponentKinds:
         if problem is not None:
             raise ComponentKindNotDeclaredError(problem)
         return next(base for base in component_class.__mro__ if base in cls.BASES)
+
+    @classmethod
+    def kind_of(cls, component_class: Type[Component]) -> ComponentKind:
+        """Return the kind of ``component_class`` as a plain value, for example ``ComponentKind.DATA_SOURCE`` for ``Weather``.
+
+        Args:
+            component_class: The component class to look up.
+
+        Returns:
+            The kind its one kind base class sets.
+
+        Raises:
+            ComponentKindNotDeclaredError: If the class inherits no kind base class, or more than one (:meth:`of`).
+        """
+        return cls.of(component_class).COMPONENT_KIND
+
+    @classmethod
+    def optional_kind_of(cls, component_class: Type[Component]) -> Optional[ComponentKind]:
+        """Return the kind of ``component_class`` (:meth:`kind_of`), or None for a class without any, as a test double.
+
+        Args:
+            component_class: The component class to look up.
+
+        Returns:
+            The kind, or None.
+
+        Raises:
+            ComponentKindNotDeclaredError: If the class inherits more than one kind base class.
+        """
+        return cls.kind_of(component_class) if any(base in cls.BASES for base in component_class.__mro__) else None
 
 
 @dataclass

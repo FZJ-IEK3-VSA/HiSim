@@ -76,7 +76,7 @@ class PumpedWater:
     def check_mass_flow_bounds(*, minimal_mass_flow_in_kg_per_second: float, maximal_mass_flow_in_kg_per_second: float, pump_name: str) -> None:
         """Refuse bounds a pump cannot keep its flow between: ``0 <= m_min <= m_max``, ``m_max > 0``, both in kg/s.
 
-        For example, 5 to 40 kg/(m² h) on 4 m² (0.0056 to 0.0444 kg/s) is accepted; a smallest flow of -0.1 kg/s, a
+        For example, 10 to 40 kg/(m² h) on 4 m² (0.0111 to 0.0444 kg/s) is accepted; a smallest flow of -0.1 kg/s, a
         largest of 0 kg/s or a smallest above the largest is refused. A largest flow of infinity is a pump without an
         upper bound.
 
@@ -339,8 +339,9 @@ class TargetSupplyTemperaturePump(Subcomponent):
     """A pump that brings the device's own return up to a supply set temperature, within a smallest and a largest flow.
 
     ``m = Q / (c (T_set - T_ret))``, supply ``T_set``. Unlike :class:`ControllerLiftPump`, the lift is computed from
-    the return the device sees in the pass, not from a temperature the controller read. No recorded system uses it
-    yet; bead hisim-hydronics-fxix.29 tries it in the boiler, the electric heater and district heating. For example,
+    the return the device sees in the pass, not from a temperature the controller read. No device uses it
+    yet: in a trial the boiler and district heating needed more forced steps with it at 900 s than with their own pumps,
+    because the return from the hot-water cylinder moves in every pass. For example,
     ``TargetSupplyTemperaturePump(maximal_mass_flow_in_kg_per_second=0.5)`` runs 0.1 kg/s for 8360 W from 40 °C to
     60 °C.
 

@@ -153,6 +153,7 @@ class EnergySystemCommands:
     @classmethod
     def run(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Runs one energy-system file over one simulation period."""
+        from hisim.economics.tariffs import DatabaseTariffResolver  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.executor import run_energy_system  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         del error_stream  # every command shares one signature; failures propagate as exceptions
@@ -161,6 +162,7 @@ class EnergySystemCommands:
             arguments.simulation_parameters,
             result_directory=arguments.result_dir,
             rerun=arguments.rerun,
+            tariff_resolver=DatabaseTariffResolver(),
         )
         directory = built.simulator.get_simulation_parameters().result_directory
         log.console(f"Results of '{built.model.name}' are in {directory}.", stream=out)
@@ -176,22 +178,22 @@ class SankeyCommand:
 
         With ``--pins`` the figure is drawn from that pin file; with ``--graph`` only the drawn graph is printed
         (every node with its role and parent, the chain, the residuals). Returns 0 when the layout has no fault, 4 when
-        it has faults (``overall.layout_error.json`` lists them), 2 when the directory lacks an input.
+        it has faults (``overall.layout_error.json`` lists them), 2 when the directory lacks an input or one lacks a value.
         """
         from hisim.postprocessing.energy_balance.figure import FigureFiles, GraphBuilder, SankeyInputError, SankeyInputs, draw_overall  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         directory = Path(arguments.result_directory)
+        target = Path(arguments.out) if arguments.out else directory / FigureFiles.SUBDIRECTORY
         try:
             inputs = SankeyInputs.from_result_directory(directory)
+            if arguments.graph:
+                for line in cls.graph_lines(GraphBuilder.build(inputs)):
+                    log.console(line, stream=out)
+                return ExitCodes.OK
+            layout, written = draw_overall(inputs, target, Path(arguments.pins) if arguments.pins else None)
         except SankeyInputError as error:
             log.console(str(error), stream=error_stream)
             return ExitCodes.USAGE
-        if arguments.graph:
-            for line in cls.graph_lines(GraphBuilder.build(inputs)):
-                log.console(line, stream=out)
-            return ExitCodes.OK
-        target = Path(arguments.out) if arguments.out else directory / FigureFiles.SUBDIRECTORY
-        layout, written = draw_overall(inputs, target, Path(arguments.pins) if arguments.pins else None)
         if layout.nothing_to_draw:
             log.console(f"{directory}: the overall view has no component to draw; no figure written.", stream=out)
             return ExitCodes.OK

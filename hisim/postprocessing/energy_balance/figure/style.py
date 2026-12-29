@@ -22,6 +22,11 @@ class NodeStyle:
     title: str
     color: str
 
+    @property
+    def title_in_one_line(self) -> str:
+        """The title without its line breaks, for a running text or a row of the data panel."""
+        return self.title.replace("\n", " ")
+
 
 @dataclass(frozen=True)
 class SankeyStyle:
@@ -69,15 +74,17 @@ class SankeyStyle:
         titles = {str(k): str(v) for k, v in (document.get("role_titles") or {}).items()}
         return SankeyStyle(kinds, names, colors, titles)
 
-    def node_style(self, name: str, class_name: str, role: Role) -> NodeStyle:
+    def node_style(self, name: str, class_name: str, role: Optional[Role]) -> NodeStyle:
         """Return a node's title and colour: by class, then by node name (meters), else by its role.
 
         Without an entry the colour is the role's and the title the role's title where the style has one (a meter of
-        a composed file, whose name is prefixed), else the node's name.
+        a composed file, whose name is prefixed), else the node's name. A component that is not drawn has no role.
         """
         entry = self.kinds.get(class_name) or self.kinds.get(name)
         if entry is not None:
             return entry
+        if role is None:
+            return NodeStyle(name, SankeyStyle.FALLBACK_COLOR)
         return NodeStyle(self.role_titles.get(role.value, name), self.role_colors.get(role.value, SankeyStyle.FALLBACK_COLOR))
 
     def flow_name(self, flow: Flow, owner_class: str = "", source_class: str = "") -> str:

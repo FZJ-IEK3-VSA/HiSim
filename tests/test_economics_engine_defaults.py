@@ -14,6 +14,10 @@ from dataclasses import replace
 
 import pytest
 
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.tariffs import SupplyKind, TariffContract, TariffSupply
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
 from hisim.economics.calculators.energy import build_energy_flows, priced_contract
 from hisim.economics.calculators.escalation import EscalationRecords, RecordedRate
@@ -23,15 +27,12 @@ from hisim.economics.catalog_entries import Co2PricePath
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.evaluator import EconomicEvaluator
-from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult
-from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply
 from hisim.economics.timeline import CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 
@@ -46,8 +47,7 @@ def fixture_database() -> CostDatabase:
 
 def _gas_result(database: CostDatabase, parameters: EconomicParameters) -> LifecycleCostResult:
     """Evaluate the report fixture (a heat pump and windows replacing registered assets) with a gas bill added."""
-    inputs = make_inputs()
-    inputs.billing.append(BillingDeterminants(carrier=EnergyCarrier.NATURAL_GAS, energy_bought_in_kwh=12000.0))
+    inputs = make_inputs(gas_in_kwh=12000.0)
     perspective = Perspective(id="brownfield", installation_context=InstallationContext.BROWNFIELD, subsidy_mode=SubsidyMode.none())
     return EconomicEvaluator(database, parameters).evaluate(inputs, perspective)
 

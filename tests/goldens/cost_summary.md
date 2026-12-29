@@ -20,7 +20,7 @@ Simulation year 2026, country DE, horizon 20 a, interest 3.0%, price basis 2026.
 | OK | subsidies <= eligible basis (landlord) | 14,736 vs 38,960 EUR | support below its cost basis |
 | OK | effective ELECTRICITY price (year 1) | 0.361 EUR/kWh | 0.1 - 0.6 EUR/kWh |
 | OK | equivalent annual cost per m2 (brownfield_gross) | 14.463 EUR/m2a | 5 - 80 EUR/m2a |
-| OK | system cost per unit of heat | 0.145 EUR/kWh | 0.05 - 0.5 EUR/kWh |
+| OK | levelized cost of heat | 0.128 EUR/kWh | 0.05 - 0.5 EUR/kWh |
 | OK | maintenance / investment NPV ratio (brownfield_gross) | 0.081  | 0.02 - 0.8  |
 | WARN(!) | uncertainty band width (max-min)/gross costs (brownfield_gross) | 1.309 x | 0 - 1.1 x |
 
@@ -28,13 +28,13 @@ Simulation year 2026, country DE, horizon 20 a, interest 3.0%, price basis 2026.
 
 ## Perspectives
 
-| Perspective | NPV | Equivalent annual cost | Monthly (year 1) | System cost/kWh heat |
+| Perspective | NPV | Equivalent annual cost | Monthly (year 1) | LCOH |
 |---|---|---|---|---|
-| brownfield_gross | 32,277 [-23,021 | 94,624] EUR | 2,169 [-1,547 | 6,360] EUR/a | -1,178 [-1,792 | -630] EUR/mo | 0.14 [-0.10 | 0.42] EUR/kWh |
-| brownfield_net | 17,541 [-43,944 | 83,766] EUR | 1,179 [-2,954 | 5,630] EUR/a | -1,312 [-2,021 | -708] EUR/mo | 0.08 [-0.20 | 0.38] EUR/kWh |
-| financed_net | 18,056 [-67,091 | 108k] EUR | 1,214 [-4,510 | 7,264] EUR/a | -1,164 [-1,955 | -441] EUR/mo | 0.08 [-0.30 | 0.48] EUR/kWh |
-| landlord | -31,800 [-122k | 35,514] EUR | -2,137 [-8,207 | 2,387] EUR/a | -1,557 [-2,435 | -935] EUR/mo | -0.14 [-0.55 | 0.16] EUR/kWh |
-| tenant | 49,340 [26,603 | 99,800] EUR | 3,316 [1,788 | 6,708] EUR/a | 245 [125 | 516] EUR/mo | 0.22 [0.12 | 0.45] EUR/kWh |
+| brownfield_gross | 32,277 [-23,021 | 94,624] EUR | 2,169 [-1,547 | 6,360] EUR/a | -1,178 [-1,792 | -630] EUR/mo | 0.13 [0.03 | 0.24] EUR/kWh |
+| brownfield_net | 17,541 [-43,944 | 83,766] EUR | 1,179 [-2,954 | 5,630] EUR/a | -1,312 [-2,021 | -708] EUR/mo | 0.08 [-0.03 | 0.20] EUR/kWh |
+| financed_net | 18,056 [-67,091 | 108k] EUR | 1,214 [-4,510 | 7,264] EUR/a | -1,164 [-1,955 | -441] EUR/mo | 0.08 [-0.03 | 0.20] EUR/kWh |
+| landlord | -31,800 [-122k | 35,514] EUR | -2,137 [-8,207 | 2,387] EUR/a | -1,557 [-2,435 | -935] EUR/mo | -0.03 [-0.12 | 0.06] EUR/kWh |
+| tenant | 49,340 [26,603 | 99,800] EUR | 3,316 [1,788 | 6,708] EUR/a | 245 [125 | 516] EUR/mo | 0.11 [0.08 | 0.14] EUR/kWh |
 
 ## Cost structure (brownfield_gross)
 

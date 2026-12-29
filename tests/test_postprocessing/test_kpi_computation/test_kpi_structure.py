@@ -2,7 +2,7 @@
 
 Covers :meth:`compute_total_energy_from_power_timeseries` and
 :meth:`compute_mean_max_min_values` in
-``hisim.postprocessing.kpi_computation.kpi_structure``. Both methods are
+``hisim.contracts.kpi_structure``. Both methods are
 deterministic, side-effect-free and depend only on their arguments, so they can
 be tested as pure functions without any simulation setup.
 """
@@ -10,7 +10,7 @@ be tested as pure functions without any simulation setup.
 import pandas as pd
 import pytest
 
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiHelperClass
+from hisim.contracts.kpi_structure import KpiHelperClass
 
 
 @pytest.mark.base

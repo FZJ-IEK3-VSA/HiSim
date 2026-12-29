@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import dataclasses
+import enum
+import numbers
+from typing import Any, List, Optional, Tuple
+
 import hisim.component as cp
 import hisim.loadtypes as lt
 from hisim import log
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.economics_input import ComponentEconomicsRecord
+from hisim.contracts.energy_ports import MeteredExchange
+from hisim.units import Quantity
 
 
 class ComponentWrapper:
@@ -41,6 +51,81 @@ class ComponentWrapper:
         del self.my_component
         del self.component_inputs
         del self.component_outputs
+
+    @staticmethod
+    def _freeze_config_scalars(config: Any) -> Tuple[Tuple[str, Any], ...]:
+        """Return the plain values of a resolved configuration as ``(name, value)`` pairs, without keeping the configuration.
+
+        Its fields and its public properties count where their value is a number, a text, a truth value, an enum member or
+        ``None``; a quantity gives its number. A property counts because it can hold what a unit is priced by. For example,
+        an air conditioner states its rating points, and the size it is sold by is the property
+        ``nominal_cooling_power_in_watt``.
+
+        Args:
+            config: The configuration of a component, or ``None``.
+
+        Returns:
+            The pairs, the fields in their order and then the properties by name.
+        """
+        if config is None:
+            return ()
+        raw_items = ((field.name, getattr(config, field.name)) for field in dataclasses.fields(config))
+        properties = sorted(
+            {name for cls in type(config).__mro__ for name, attribute in vars(cls).items() if isinstance(attribute, property)}
+        )
+        frozen: List[Tuple[str, Any]] = []
+        for name, value in (*raw_items, *((name, getattr(config, name)) for name in properties if not name.startswith("_"))):
+            if name.startswith("_"):
+                continue
+            if isinstance(value, (bool, int, float, str, type(None), enum.Enum)):
+                frozen.append((name, value))
+            elif isinstance(value, numbers.Real):
+                frozen.append((name, float(value)))
+            elif isinstance(value, Quantity):
+                frozen.append((name, float(value.value)))
+        return tuple(frozen)
+
+    def economics_record(self) -> ComponentEconomicsRecord:
+        """Freeze this wrapped component's economics declarations and scalars into :class:`ComponentEconomicsRecord`."""
+        component = self.my_component
+        component_class = type(component)
+        relevance = CostRelevance.declared_by(component_class)
+        declared_cost_facts: Optional[ComponentCostFacts] = None
+        declared_cost_facts_error: Optional[str] = None
+        if relevance not in (CostRelevance.UNDECLARED, CostRelevance.FREE_OF_COST):
+            cost_getter = getattr(component, "get_cost_facts", None)
+            if cost_getter is not None:
+                try:
+                    declared_cost_facts = cost_getter()
+                except NotImplementedError:
+                    declared_cost_facts = None
+                except CostDataError as err:
+                    declared_cost_facts_error = str(err)
+        metered_exchanges: Tuple[MeteredExchange, ...] = ()
+        metered_exchanges_error: Optional[str] = None
+        try:
+            metered_exchanges = MeteredExchange.declared_by(component)
+        except ValueError as err:
+            metered_exchanges_error = str(err)
+        contract = getattr(component, "contract", None)
+        capacity_charge = getattr(contract, "capacity_charge", None)
+        carrier = getattr(contract, "carrier", None)
+        minutes = getattr(capacity_charge, "billing_interval_in_minutes", None)
+        billing_interval = (carrier, int(minutes)) if carrier is not None and minutes is not None else None
+        return ComponentEconomicsRecord(
+            component_name=component.component_name,
+            class_name=component_class.__name__,
+            class_module=component_class.__module__,
+            cost_relevance=relevance,
+            kpi_source=component.kpi_source(),
+            declared_cost_facts=declared_cost_facts,
+            declared_cost_facts_error=declared_cost_facts_error,
+            metered_exchanges=metered_exchanges,
+            metered_exchanges_error=metered_exchanges_error,
+            config_scalars=self._freeze_config_scalars(getattr(component, "config", None)),
+            capacity_billing_interval=billing_interval,
+            weather_years=component.get_weather_years(),
+        )
 
     def register_component_outputs(
         self, all_outputs: list[cp.ComponentOutput], wrapped_components_so_far: list[ComponentWrapper]

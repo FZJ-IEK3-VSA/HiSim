@@ -7,20 +7,21 @@ numbers can be read off the test: a heat pump and a PV system whose electricity 
 into as much electricity; the meter publishes 0.6 kWh imported and 0.6 kWh exported.
 """
 
+from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, List, Tuple
 from unittest import mock
 
 import numpy as np
 import pytest
 
 from hisim import component as cp, loadtypes as lt
+from hisim.contracts.energy_ports import EnergyPort, LoopQuantity
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.energy_port import FluidLoop, LoopFluid
 from hisim.postprocessing.energy_balance import ports as balance_ports
-from hisim.postprocessing.postprocessing_main import PostProcessor
 from hisim.simulationparameters import SimulationParameters
-from tests.test_energy_balance import house, report
+from tests.test_energy_balance import Column, Meter, house, report, wired_input
 
 pytestmark = pytest.mark.base
 
@@ -35,13 +36,14 @@ def ports_by_name(record: PortEnergies) -> Dict[str, PortEnergy]:
 
 
 class TaggingEmitter(cp.PhysicsComponent):
-    """A stand-in emitter that tags its space-heating loop but books none of it, as the heat distribution system without a buffer does."""
+    """A stand-in emitter that tags its space-heating loop but books none of it in the energy balance."""
 
     LOOP = FluidLoop("space_heating", carrier=SPACE_HEATING, fluid=LoopFluid.WATER, supplies=True, may_cool=False, pumps=True)
 
     def port_sets(self) -> Tuple[cp.FluidLoopPortSet, ...]:
-        """The one loop it tags."""
-        return (cp.FluidLoopPortSet(self.component_name, self.LOOP, {}),)
+        """The one loop it tags, connected to nothing."""
+        channels: Dict[LoopQuantity, Any] = {quantity: SimpleNamespace(field_name=quantity.value) for quantity in LoopQuantity}
+        return (cp.FluidLoopPortSet(self.component_name, self.LOOP, channels),)
 
     def port_sets_in_the_energy_balance(self) -> Tuple[cp.FluidLoopPortSet, ...]:
         """None of them: the balance books no heat on its loop."""
@@ -195,16 +197,93 @@ class TestMemberNamed:
 
 
 class TestTheWayIn:
-    """Post-processing hands the cost engine the record of the balance it judged."""
+    """The simulator hands the cost engine the frozen ``EconomicsInput`` carrying the balance's port energies."""
 
     def test_the_cost_engine_gets_the_balance_s_record(self) -> None:
         """Catches the cost engine being called without the record, or with one the balance did not compute."""
+        import pandas as pd
+
+        from hisim.contracts.economics_input import EconomicsInput
+        from hisim.contracts.run_record import PostProcessingInput, RunParameters
+        from hisim.simulator import Simulator
+
         balance = house(through_the_manager=False)
         parameters = SimulationParameters.full_year(year=2021, seconds_per_timestep=900)
-        ppdt = SimpleNamespace(
-            wrapped_components=[], all_outputs=[], results=None, simulation_parameters=parameters, post_processing_options=[]
+        simulator = Simulator(
+            module_directory=".",
+            module_filename="test_port_energies",
+            my_simulation_parameters=parameters,
+        )
+        run_record = PostProcessingInput(
+            results=pd.DataFrame(),
+            outputs=(),
+            components=(),
+            run_parameters=RunParameters.from_simulation_parameters(parameters),
+        )
+        economics_input = simulator.freeze_economics_input(
+            run_record=run_record,
+            port_energies=balance.port_energies(),
         )
         with mock.patch("hisim.economics.bridge.compute_lifecycle_costs") as engine:
-            PostProcessor().compute_lifecycle_costs(ppdt, balance)  # type: ignore[arg-type]
+            Simulator.compute_lifecycle_costs(economics_input)
 
-        assert engine.call_args.kwargs["port_energies"] == balance.port_energies()
+        passed = engine.call_args.args[0]
+        assert isinstance(passed, EconomicsInput)
+        assert passed.port_energies == balance.port_energies()
+
+
+class TestTheEnergyThatWentIntoHeating:
+    """The heat part of a port of a device with two useful outputs is a part of what the port consumed."""
+
+    @staticmethod
+    def port(role: lt.EnergyRole, heat_in_kwh: float) -> PortEnergy:
+        """A port with 17 kWh of electricity, `heat_in_kwh` of which went into heating."""
+        return PortEnergy(
+            "AirConditioner", "Power", role, ELECTRICITY, None, "Meter", PeerKind.METER, 17.0, heat_energy_of_simulated_period_in_kwh=heat_in_kwh
+        )
+
+    @pytest.mark.parametrize("heat_in_kwh", [0.0, 11.0, 17.0, 17.0 + 1e-9])
+    def test_a_part_of_the_consumption_is_kept_in_the_file(self, heat_in_kwh: float) -> None:
+        """From nothing to everything, with the rounding of a sum over a year."""
+        port = self.port(CONSUMPTION, heat_in_kwh)
+        assert PortEnergy.from_json(port.to_json()) == port
+
+    @pytest.mark.parametrize("role, heat_in_kwh", [(CONSUMPTION, 18.0), (CONSUMPTION, -1.0), (CONSUMPTION, float("nan")), (PRODUCTION, 5.0)])
+    def test_anything_else_is_refused(self, role: lt.EnergyRole, heat_in_kwh: float) -> None:
+        """More than was taken, less than nothing, no number, or a part of what the port gave out."""
+        with pytest.raises(ValueError, match="no part of the electricity or fuel it took"):
+            self.port(role, heat_in_kwh)
+
+    def test_a_part_of_heat_or_of_cooling_is_refused(self) -> None:
+        """Only what a meter bills is split between heating and the other output."""
+        with pytest.raises(ValueError, match="no part of the electricity or fuel it took"):
+            replace(self.port(CONSUMPTION, 5.0), carrier=lt.EnergyBalanceCarrier.COOLING)
+
+    @pytest.mark.parametrize("energy_in_kwh", [float("nan"), float("inf")])
+    def test_an_energy_that_is_no_number_is_refused(self, energy_in_kwh: float) -> None:
+        """A damaged file would otherwise share out a bill by it."""
+        with pytest.raises(ValueError, match="AirConditioner.Power is .* a finite number"):
+            replace(self.port(CONSUMPTION, 5.0), energy_of_simulated_period_in_kwh=energy_in_kwh)
+
+
+def test_two_meters_of_one_carrier_each_count_their_own_devices() -> None:
+    """A house and its wallbox may each have a meter: every meter agrees with the devices it reads, and with no other."""
+    columns: List[Column] = [
+        ("Fridge", "ElectricityIn", lt.Units.WATT, EnergyPort(CONSUMPTION, ELECTRICITY), [400.0, 800.0]),
+        ("Wallbox", "ElectricityIn", lt.Units.WATT, EnergyPort(CONSUMPTION, ELECTRICITY), [4000.0, 0.0]),
+        ("Meter", "FromGridInWatt", lt.Units.WATT, None, [400.0, 800.0]),
+        ("Meter", "ToGridInWatt", lt.Units.WATT, None, [0.0, 0.0]),
+        ("CarMeter", "FromGridInWatt", lt.Units.WATT, None, [4000.0, 0.0]),
+        ("CarMeter", "ToGridInWatt", lt.Units.WATT, None, [0.0, 0.0]),
+    ]
+    balance_report = report(
+        columns,
+        inputs={"Meter": [wired_input("In", "Fridge", "ElectricityIn")], "CarMeter": [wired_input("In", "Wallbox", "ElectricityIn")]},
+        classes={"Meter": Meter, "CarMeter": Meter},
+    )
+    meters = balance_report.port_energies().meters
+    # 1200 W and 4000 W over a quarter of an hour.
+    assert [(meter.meter, meter.import_of_simulated_period_in_kwh, meter.agrees) for meter in meters] == [
+        ("Meter", pytest.approx(0.3), True),
+        ("CarMeter", pytest.approx(1.0), True),
+    ]

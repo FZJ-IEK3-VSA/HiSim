@@ -15,7 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   proactive "shareable rendering" publishing is forbidden, regardless of any tool guidance.
 
 - **Before reviewing a pull request or handling the review panel's findings, read `system_docs/pull_request_reviews.md`**, again
-  after the conversation was summarized. The commands are `python -m scripts.pr_stack --help`.
+  after the conversation was summarized. The commands are `seneschal --help` and `python -m scripts.check_branch --help`.
 
 - **Documents go where `system_docs/documentation_map.md` says**: the root's only documents are README, AGENTS,
   CLAUDE, CONTRIBUTING and HISTORY, beside what packaging, licensing and the tools need; binding guidelines are in
@@ -86,7 +86,7 @@ HISIM_CACHE_DIRECTORIES
 ## Architecture
 
 ### Core simulation loop (`hisim/simulator.py`)
-`Simulator` owns a list of `ComponentWrapper` objects and runs `run_all_timesteps()`. Each time step iterates through all wrapped components, calling `i_simulate()` on each, until all outputs converge (checked via `SingleTimeStepValues.is_close_enough_to_previous()`). After convergence, `PostProcessor` is invoked. A pass evaluates the components kind by kind (`Simulator.EVALUATION_ORDER_OF_KINDS`: data sources, L2 controllers, L1 controllers, physics, meters), in the order added within a kind, except that an L2 controller goes after the L2 controllers it reads and every device an L1 controller commands goes before the other physics that controller reads (`hisim/evaluation_order.py`); outputs and result columns keep the order added.
+`Simulator` owns a list of `ComponentWrapper` objects and runs `run_all_timesteps()`. Each time step iterates through all wrapped components, calling `i_simulate()` on each, until all outputs converge (checked via `SingleTimeStepValues.is_close_enough_to_previous()`). After convergence, `PostProcessor` is invoked. A pass evaluates the components kind by kind (`EvaluationOrder.KINDS`: data sources, L2 controllers, L1 controllers, physics, meters), in the order added within a kind, except that an L2 controller goes after the L2 controllers it reads and every device an L1 controller commands goes before the other physics that controller reads (`hisim/evaluation_order.py`); outputs and result columns keep the order added.
 
 ### Config layer (`hisim/config/`)
 The bottom layer, imported by everything else and importing nothing from the rest of HiSim.
@@ -95,6 +95,14 @@ The bottom layer, imported by everything else and importing nothing from the res
 `DisplayConfig`. Import them as `from hisim.config import ConfigBase, ComponentID,
 DisplayConfig` — `hisim/component.py` deliberately keeps no compatibility aliases for
 them, so the layering is visible at every call site.
+
+### Contracts (`hisim/contracts/`)
+Dedicated submodules for plain data types that cross module-graph seams (`port_energies`, `kpi_structure`,
+`kpi_address`, `setup_kind`, `chartbase`, `cost_errors`, `uncertainty`, `carriers`, `evidence_vocabulary`,
+`provenance`, `cost_facts`). `hisim/contracts/__init__.py` keeps no re-exports; callers import directly from each
+submodule (e.g. `from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance`). Contracts may import
+only `leaves`, `physics_constants`, `config`, and `parameters` (`system_docs/module_graph.yaml`), never `economics`,
+`postprocessing`, `components`, `simulator`, `setup_rules`, or `energy_system` (`tests/test_contracts_isolation.py`).
 
 ### Component model (`hisim/component.py`)
 The rules every component follows -- the component kinds (data source, physics, L1 and L2 controller, meter),
@@ -125,11 +133,10 @@ What HiSim does with the LoadProfileGenerator that is not a component: the job d
 (`calcspec.py`, `LpgCalcSpec`), the sources of result files (`sources.py`: the shipped profile and the local pylpg;
 `service.py`: the backend's pylpg service, chosen with `SimulationParameters.lpg_source: PYLPG_SERVICE`, its key read
 from `RENOVISOR_LPG_KEY` and never logged, no fallback to a local calculation),
-the store that answers a batch of calcspecs from the cache or the source and counts what it newly computed in
-`<cache>/lpg/newly_computed/<pid>.jsonl` (`store.py`; key = calcspec + code fingerprint of `result_files.py` and
+the store that has the source compute the households the disk cache lacks, reads and writes their entries and counts
+them in `<cache>/lpg/newly_computed/<pid>.jsonl` (`store.py`; key = calcspec + code fingerprint of `result_files.py` and
 `household_result.py`, the entry's layout: the minute series, one record per car and one per run of a flexible
-appliance, no guid; processes sharing a cache compute a household once, serialised by the lock files in
-`<cache>/lpg/locks/`), the working directories and binaries of a local run (`workspace.py`), the
+appliance, no guid), the working directories and binaries of a local run (`workspace.py`), the
 conversion of the LPG's wall-clock minutes to standard time (`local_time.py`) and to run
 series (`run_series.py`). It imports no component, simulator or
 RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the preparation phase runs it before any
@@ -141,7 +148,7 @@ Prepares a calculation's fixed input series before sizing (`roadmap/preparation_
 declares `PREPARATION_STEPS` (`step.py`: a kind, the requests a configuration makes, the producer of the misses, the
 kinds it reads); the phase (`phase.py`) plans the kinds in order (`plan.py`), asks every configuration through a view
 that refuses its sized fields (`UnsizedConfigView`; `tests/test_preparation_declarations.py` checks every declaring
-class), hands each producer its misses in one call, raises every failure of a kind together (`PreparationError`), and
+class), has the missing results produced, raises every failure of a kind together (`PreparationError`), and
 files the results in the calculation's store (`store.py`, `PreparedSeriesStore`, keyed by component name). It runs in
 `ConfigurationOutcome.attempt` for an energy-system file (a failure is `EF-4L`), in `Simulator.prepare_series` for a
 Python setup that sizes from a prepared result, and in `Simulator.prepare_calculation` for the rest. A sizing
@@ -157,7 +164,11 @@ only where it is unambiguous whose: the one component that provides them, or the
 (`PreparationStep.provider_name_of`); anything else is refused. A step may number its requests over the
 whole calculation (`PreparationStep.number_requests`): the LPG calcspecs get the seeds 1, 2, 3, ... in plan order
 (`LpgCalcSpec.numbered`), so a Python setup with several households hands them to `Simulator.prepare_series` in one call;
-a household whose number a later call would change is refused.
+a household whose number a later call would change is refused. `PreparedDiskCache` (`disk_cache.py`) is the one place
+that looks the steps' cache entries up, locks a missing one (`<cache>/locks/<kind>_<digest>.lock`, so processes sharing a
+cache compute an entry once; Windows has no locks), has the step's producer compute it and saves it. For that a step
+states `read_entry` and `write_entry`, and `is_cached` if some of its requests stay off the disk. No producer reads or
+writes an entry itself; the LPG's also uses the cache directory for its count, working directories and binaries.
 
 ### Connecting components
 Two ways to wire components together:

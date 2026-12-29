@@ -27,13 +27,13 @@ Four concrete classes derive from it, one per lifecycle stage that can reject a 
 caller tell "this file is wrong" from "these classes are not ready yet" without reading the
 message. The last is raised by the wiring rules of the setup rules from the :class:`WiringRefusal`
 records the wiring writes, every fault of a build at once.
-The structural rules of a file (``hisim/setup_rules/document.py``) report every fault of a
+The structural rules of a file (``hisim/energy_system/rules/document.py``) report every fault of a
 document at once as :class:`EnergySystemStructureError`, a format error that is also a setup-rule
-violation. The binding rules and the sizing rules of the setup rules (``hisim/setup_rules/bindings.py``,
+violation. The binding rules and the sizing rules of the setup rules (``hisim/energy_system/rules/bindings.py``,
 ``sizing.py``) likewise raise every fault of a file at once, as :class:`EnergySystemClassBindingError`, a
 binding error, and as :class:`EnergySystemSizingError`. All three derive from :class:`CatalogueViolation`,
 which reads the identifier and the location of the first fault, as does :class:`EnergySystemImportsError`,
-an assembly error that the assembly rules (``hisim/setup_rules/assemblies.py``) raise with every fault of a
+an assembly error that the assembly rules (``hisim/energy_system/rules/assemblies.py``) raise with every fault of a
 file's imports. The rules refuse what the stages recorded as :class:`CatalogueRefusal` records:
 :class:`WiringRefusal` from the wiring, :class:`ImportRefusal` from the expansion of imports.
 """
@@ -43,13 +43,14 @@ from __future__ import annotations
 import difflib
 import enum
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, Iterable, Optional, Pattern, Sequence, Tuple, Type, TypeVar, Union
+from typing import TYPE_CHECKING, ClassVar, Iterable, Iterator, Optional, Pattern, Sequence, Tuple, Type, TypeVar, Union
 
 from hisim.setup_rules.rule import SetupRuleViolation
 
 if TYPE_CHECKING:
-    from hisim.setup_rules.kinds import SetupKind
+    from hisim.contracts.setup_kind import SetupKind
     from hisim.setup_rules.rule import Fault, RuleStage, Skip
 
 #: The catalogue error a refusal is raised as (:meth:`CatalogueRefusal.error`).
@@ -98,7 +99,7 @@ class EnergySystemErrorId(enum.Enum):
     for a consuming output named that its meter's class declares no feed or more than one feed for
     (D30), ``EF-7S`` for an observer's selection, ``EF-7T`` for a flow counted twice, ``EF-7U`` for an
     actuation and ``EF-7V`` for a derived weight that reaches another kind's base weight. Each is a setup
-    rule now (``hisim/setup_rules/assemblies.py``, ``wiring.py``), except ``EF-70`` and ``EF-73``, which the
+    rule now (``hisim/energy_system/rules/assemblies.py``, ``wiring.py``), except ``EF-70`` and ``EF-73``, which the
     readers raise. The letters ``I`` and ``O`` are skipped, as they read like a one and a zero.
 
     ``EF-R1`` to ``EF-R14`` were errors of retired tools and are not given to another one.
@@ -440,7 +441,7 @@ class EnergySystemFormatError(EnergySystemCatalogueError):
 class EnergySystemStructureError(CatalogueViolation, EnergySystemFormatError):  # pylint: disable=too-many-ancestors  # a catalogue error and a rule violation
     """Every fault the structural rules of an energy-system file found, raised together.
 
-    The structural rules (``hisim/setup_rules/document.py``) check what is decidable from the document without its
+    The structural rules (``hisim/energy_system/rules/document.py``) check what is decidable from the document without its
     classes: unique names, group and variant membership, a closed reference graph, a stated configuration origin,
     consistent input lists, no absolute path. Each fault's message is the catalogue message ``EF-nn at <location>:
     <problem>`` the structural validator raised before the rules moved, followed by the pointer to the rule; the
@@ -468,7 +469,7 @@ class EnergySystemBindingError(EnergySystemCatalogueError):
     class and only this class, so a caller can distinguish "the file is wrong" from "the
     classes are not ready yet".
 
-    The checks of a whole file are the binding rules of the setup rules (``hisim/setup_rules/bindings.py``),
+    The checks of a whole file are the binding rules of the setup rules (``hisim/energy_system/rules/bindings.py``),
     which raise every fault at once as :class:`EnergySystemClassBindingError`, a subclass. This class itself is
     raised where one value or one class is resolved alone: by the value codec for a value that does not fit its
     field, and by ``ClassBinder.config_class_of`` for a class path that names no configurable component.
@@ -478,7 +479,7 @@ class EnergySystemBindingError(EnergySystemCatalogueError):
 class EnergySystemClassBindingError(CatalogueViolation, EnergySystemBindingError):  # pylint: disable=too-many-ancestors  # a catalogue error and a rule violation
     """Every fault the binding rules found in a file, raised together: the classes, presets, constructors and values it names.
 
-    The binding rules (``hisim/setup_rules/bindings.py``) check a file's entries against the classes they name: a
+    The binding rules (``hisim/energy_system/rules/bindings.py``) check a file's entries against the classes they name: a
     class path that imports a configurable component, a declared preset or constructor, the constructor's
     arguments, the ``config`` keys, ``AUTO`` only on a sized field, the ``sizing_sources`` facts, and, once the
     configurations are built, the values that decode and the path variables that resolve. Each fault keeps the
@@ -503,7 +504,7 @@ class EnergySystemWiringError(EnergySystemError, SetupRuleViolation):
     both ends of the offending connection and, where the set is closed, the ports or channels
     that were available instead.
 
-    The checks are the wiring rules of the setup rules (``hisim/setup_rules/wiring.py``): the
+    The checks are the wiring rules of the setup rules (``hisim/energy_system/rules/wiring.py``): the
     wiring records what it cannot do as :class:`WiringRefusal` records and the registry of the
     setup rules raises this error with every fault of the stage at once, each one the catalogue
     message ``EF-nn at <location>: <problem>`` it always was, followed by the pointer to the rule.
@@ -598,7 +599,7 @@ class WiringRefusal(CatalogueRefusal):
     The wiring of a file — building the components, expanding bare items, decoding and resolving
     feeds — goes on past a connection it cannot make, so that a build reports every fault at once;
     what it could not do it records here, and the wiring rules of the setup rules
-    (``hisim/setup_rules/wiring.py``) refuse it. Example: ``WiringRefusal(EnergySystemErrorId.NOT_AN_AGGREGATOR,
+    (``hisim/energy_system/rules/wiring.py``) refuse it. Example: ``WiringRefusal(EnergySystemErrorId.NOT_AN_AGGREGATOR,
     "components.building.inputs", "'building' (...) is not an aggregator ...")``. ``cause`` holds the
     exception a component's constructor raised, for ``EF-33``. The selection of an observer's feeds
     records its refusals (``EF-7S``, ``EF-7U``, ``EF-7V``) here too, as it runs inside the wiring; the
@@ -620,7 +621,7 @@ class EnergySystemSizingError(CatalogueViolation, EnergySystemCatalogueError):
     the kernel cannot know, namely which entry of which file the failing config came from.
 
     The sizing bridge records the kernel's refusal and the sizing rules of the setup rules
-    (``hisim/setup_rules/sizing.py``) classify it, so this error is raised by the registry of the
+    (``hisim/energy_system/rules/sizing.py``) classify it, so this error is raised by the registry of the
     setup rules: a :class:`CatalogueViolation`, and with it a ``ValueError``, whose ``error_id`` and
     ``location`` are those of its fault.
     """
@@ -645,7 +646,7 @@ class EnergySystemAssemblyError(EnergySystemCatalogueError):
     (§3.3). Every message names the import (and instance) and the port, and the binding refusals
     that decide among candidates list them and end in a paste-ready verb line.
 
-    The conditions the assembly rules judge (``hisim/setup_rules/assemblies.py``) are raised together as the
+    The conditions the assembly rules judge (``hisim/energy_system/rules/assemblies.py``) are raised together as the
     subclass :class:`EnergySystemImportsError`; this class itself is still raised by the checks that stay where they
     fire: a library directory that does not exist, a lookup of one assembly by a tool, an import named like a
     component, a sizing source naming a member the variants left out.
@@ -655,7 +656,7 @@ class EnergySystemAssemblyError(EnergySystemCatalogueError):
 class EnergySystemImportsError(CatalogueViolation, EnergySystemAssemblyError):  # pylint: disable=too-many-ancestors  # a catalogue error and a rule violation
     """Every fault the assembly rules found in a file's imports, raised together.
 
-    The assembly rules (``hisim/setup_rules/assemblies.py``) refuse what the expansion of imports recorded instead of
+    The assembly rules (``hisim/energy_system/rules/assemblies.py``) refuse what the expansion of imports recorded instead of
     raising -- an assembly found nowhere or twice, a library check that fails, a parameter or constraint an import
     breaks, a port that cannot be bound, two blocks of one evaluation order -- and what the selection of the
     observers' feeds recorded during the wiring. Each fault's message is the catalogue message ``EF-7x at <location>:
@@ -692,6 +693,53 @@ class ImportRefusal(CatalogueRefusal):
     def component(self) -> Optional[str]:
         """The import or component the refusal belongs to, as the file names it: ``tank`` for a refusal of the import ``tank``."""
         return self.owner
+
+
+class EnergySystemRuleError(EnergySystemError, SetupRuleViolation):
+    """Faults of one stage that belong to more than one family of the energy-system rules, raised together.
+
+    When every fault of a stage comes from one family, the registry of the setup rules raises that family's own
+    error, each of them an :class:`EnergySystemError`: :class:`EnergySystemStructureError`,
+    :class:`EnergySystemClassBindingError`, :class:`EnergySystemSizingError`, :class:`EnergySystemWiringError` or
+    :class:`EnergySystemImportsError`. Faults of two families, or of a rule that names no error of its own, it
+    raises as a plain :class:`SetupRuleViolation`. :meth:`wrapping_violations` turns that into this class, so a
+    caller that loads or builds a file catches every refusal of it as an :class:`EnergySystemError` and need not
+    import ``hisim.setup_rules``; it stays a :class:`SetupRuleViolation`, and with it a ``ValueError``. It has no
+    single ``error_id``: each of its ``faults`` carries the code of its rule.
+
+    It covers the rules that read the file. The rules the simulator runs on the components and on the finished run
+    raise their own errors, for example ``EnergyPortWiringError`` or ``EnergyBalanceError``, for a Python setup and
+    for an energy-system file alike; those are no :class:`EnergySystemError`.
+    """
+
+    @classmethod
+    @contextmanager
+    def wrapping_violations(cls, cause: Optional[BaseException] = None) -> Iterator[None]:
+        """Run the setup rules of a file inside this block, and every refusal leaves it as an :class:`EnergySystemError`.
+
+        A refusal that is one already leaves unchanged; any other leaves as this class, with the same stage, kind,
+        faults, skipped rules, findings and message. Example::
+
+            with EnergySystemRuleError.wrapping_violations(cause=outcome.cause()):
+                SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.BUILD, subject, model.setup_kind)
+
+        Args:
+            cause: The exception behind the recorded faults, for example the ``ImportError`` of a class path; the
+                refusal is raised from it. Without one, a wrapped refusal is raised from the violation it wraps.
+
+        Raises:
+            EnergySystemError: The refusal of the rules, also a :class:`SetupRuleViolation`.
+        """
+        try:
+            yield
+        except SetupRuleViolation as violation:
+            if isinstance(violation, EnergySystemError):
+                if cause is None:
+                    raise
+                raise violation from cause
+            wrapped = cls(violation.stage, violation.kind, violation.faults, violation.skipped)
+            wrapped.findings = violation.findings
+            raise wrapped from (cause if cause is not None else violation)
 
 
 class EnergySystemRecordError(EnergySystemCatalogueError):

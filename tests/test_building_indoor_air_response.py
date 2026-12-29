@@ -1,4 +1,4 @@
-"""How far one watt of an air conditioner moves the building's indoor air: the closed form against two solved steps."""
+"""How far one watt moves the building's indoor air: the closed form against two solved steps."""
 
 import pytest
 
@@ -16,7 +16,7 @@ def fixture_redirected_solar_gain_cache(tmp_path, monkeypatch: pytest.MonkeyPatc
 @pytest.mark.parametrize("extra_conductance_in_watt_per_kelvin", [0.0, 300.0])
 def test_the_response_is_the_derivative_of_the_solved_step(extra_conductance_in_watt_per_kelvin: float) -> None:
     """The closed form equals the difference of two solved steps 1000 W apart, with the building's ventilation and with 300 W/K more."""
-    building = AiredBuilding(AiredBuilding.config(), 26.0, 26.0, has_air_conditioner=True).building
+    building = AiredBuilding(AiredBuilding.config(), 26.0, 26.0).building
     conductance = building.thermal_conductance_by_ventilation_in_watt_per_kelvin + extra_conductance_in_watt_per_kelvin
 
     def air_in_celsius(heat_in_watt: float) -> float:

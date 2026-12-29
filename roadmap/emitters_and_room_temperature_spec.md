@@ -167,6 +167,16 @@ Until then the building reads the thermostat's band and the heating curve's `Hea
 `component_design_principles.md`; bead hisim-building-band-exception-b896 closes the exception when D8 is revisited for
 PR 3 and uws3 has landed.
 
+*Decided and built at PR 3 (owner, 2026-12-25):* `TheoreticalThermalBuildingDemand` / `TheoreticalHeatingDemand` stay as
+report-only diagnostic outputs on `Building` (no live hydronic component reads them; `HeatDistribution` publishes
+`EmitterCapacityAtFullFlowInWatt` and computes its emitter-shortfall KPIs in postprocessing). `HeatDistributionController`
+runs the PI room-thermostat valve (`hisim/subcomponents/pi_thermostat.py`: 2 K centred band, `T_i = 1 h` updated once
+per step with anti-windup, bracketed secant step on `[0, 1]`, `1e-4` hold rule) for heating in the heating season and
+symmetrically against `EffectiveSetCoolingTemperatureInCelsius` when `cooling_enabled=True` outside the heating season;
+`HeatDistribution` delivers EN 442 heat at the valve-throttled flow into the building's air node. Migrating direct
+electric heating (`ElectricHeating` and `IdealizedElectricHeaterController`) off `Building`'s theoretical demand outputs
+before closing `hisim-building-band-exception-b896` is tracked in follow-up bead `hisim-direct-electric-thermostat-4g9e`.
+
 **D9 — the low-temperature radiator's cost row is added and the translator's substitution (written as floor heating)
 dropped, after the sizing** (owner, 2026-11-03, bead hisim-renovisor-translator-epc.1, P2). With emitter sizing the
 substitution distorts more: a package with low-temperature radiators would run at floor heating's 35 °C instead of
@@ -287,7 +297,7 @@ and priced at 12 kW.
 - **Emitter**: the radiators or the floor heating that hand the circuit's heat to the room. Three types
   (`HeatDistributionSystemType`): radiator, low-temperature radiator, floor heating.
 - **Design point**: the supply and return temperature of an emitter type on the design day at a 20 °C room, and its
-  exponent n (`EmitterDesign.for_type`, `hisim/components/heating_curve.py`): floor heating 35/28 °C, n = 1.1;
+  exponent n (`EmitterDesign.for_type`, `hisim/subcomponents/emitters.py`): floor heating 35/28 °C, n = 1.1;
   low-temperature radiator 55/45 °C, n = 1.2; radiator 70/55 °C, n = 1.3. *Amended 2026-12-10 (D11):* the type's and
   the generator's design-supply class's, the table under D11 (`EmitterDesign.for_type_and_class`, §4.8.2); the
   exponent stays the type's.
@@ -301,7 +311,7 @@ and priced at 12 kW.
 - **Emitter design load, Q_n** (W): the emitter's rating at its design point. A sized field of
   `HeatDistributionControllerConfig`, by default the building's heating load. *Amended 2026-11-07:* by default
   1.1 × the building's heating load (a new emitter, D3); a kept emitter has the Q_n the translator writes (D2).
-- **Emitter sizing margin** (dimensionless), 1.1, `EmitterDesign.EMITTER_SIZING_MARGIN` (`hisim/components/heating_curve.py`):
+- **Emitter sizing margin** (dimensionless), 1.1, `EmitterDesign.EMITTER_SIZING_MARGIN` (`hisim/subcomponents/emitters.py`):
   the installer's margin, on the size of a new emitter (D3, amended 2026-11-07) and on the heating curve (D5).
 - **New emitter**: one sized to its house by the sized field's rule (the field `AUTO`): the translator's with the emitter
   measure, the sizer twins', every setup's that writes no Q_n. **Kept emitter**: one with a written Q_n, the base-case
@@ -325,7 +335,8 @@ and priced at 12 kW.
 - **Number of transfer units, u**: ln(θ_sup / θ_ret), the form the law is solved in (§4.2).
 - **Ideal demand** (W): `TheoreticalThermalBuildingDemand`, the heat that holds the air node at the set point
   (ISO 13790 C.4); positive for heating, negative for cooling.
-- **Capped delivery**: the ideal demand, limited by the EN 442 law at full flow (D4).
+- **Capped delivery**: the ideal demand, limited by the EN 442 law at full flow (D4); until PR 3, which delivers what the
+  law gives at the flow the thermostat's valve lets through.
 - **Heating curve**: the supply set point over the day's mean outside temperature (`HeatingCurveController`, an L2
   controller); **load fraction x** = (T_room − T_out,day) / (T_room − T_ref).
 - **Heating season**: the days whose mean outside temperature is at or below the curve's threshold.
@@ -336,7 +347,8 @@ and priced at 12 kW.
   raise) in the heating season.
 - **Heating rod**: the heat pump's electric backup (`BackupHeatingRod`). The compressor heats up to its maximal
   outlet, and the rod adds the lift above it at COP 1, up to min(9 kW, rated power); it heats alone only when the
-  circuit's return is already at or above that outlet. There is no rod-only switch (§4.5 (a)).
+  circuit's return is already at or above that outlet. While the space-heating controller releases it
+  (`BackupRodReleased`), it also adds what the compressor's capacity falls short of. There is no rod-only switch (§4.5 (a)).
 - **Compressor maximal outlet, T_max** (°C): the heat pump's setting
   `maximal_space_heating_supply_temperature_in_celsius`, 75 °C by default at every outside temperature. The
   measurements of Appendix A.4 were made before the setting existed, with hplib's COP-1 line as the limit
@@ -365,7 +377,7 @@ carries the emitters' heat in the house's own room (below).
 *Amendment (owner, 2026-11-07, D3 amended):* the rule of `emitter_design_load_in_watt` is
 `EmitterDesign.EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT` (a law scaled by a constant, `hisim/config/laws.py`),
 so an emitter left `AUTO` is sized at Q_n = 1.1 · L, as an installer sizes a new emitter. The constant
-`EMITTER_SIZING_MARGIN = 1.1` lives on `EmitterDesign` (`hisim/components/heating_curve.py`), the subcomponent both the
+`EMITTER_SIZING_MARGIN = 1.1` lives on `EmitterDesign` (`hisim/subcomponents/emitters.py`), the subcomponent both the
 heat-distribution controller (the design flow) and the heating curve already read; the sizing rule and the curve's scale
 (§4.3) read the same name, and the `#:` comment of the constant cites D3 and D5 with the amendment of 2026-11-07. Which
 emitters the 1.1 sizes: every emitter whose field stays `AUTO` — the translator's with the emitter measure (§4.6), the
@@ -392,9 +404,9 @@ reducing to the previous rule at 20 °C:
   `HeatDistributionControllerConfig.emitter_design_load_for` over its own load, set temperature and emitter type:
   Q_n = 1.1 · L · (ΔT_lm,n(20 °C) / ΔT_lm,n(T_set))^n, so new emitters give 1.1 · L in their own room at the type's
   design supply and return, as an installer sizes them for the design room temperature. A written Q_n stays as stated:
-  an EN 442 catalogue value at 20 °C. `describe` prints the law as `1.1 * Self("heating_load_of_building_in_watt") *
-  (ΔT_lm,n at 20 °C / ΔT_lm,n at Self("set_heating_temperature_for_building_in_celsius")) ** n of
-  Self("heating_system")`.
+  an EN 442 catalogue value at 20 °C. `describe` prints the law as `1.1 * heating_load_of_building_in_watt *
+  (ΔT_lm,n at 20 °C / ΔT_lm,n at set_heating_temperature_for_building_in_celsius) ** n of heating_system at its
+  design point under emitter_design_supply_class`.
 - **(a) The curve's scale** divides by the heat in the room, L / Q_n,set · 1.1 (§4.3), for every emitter, sized or
   written: a new emitter gets the scale 1 and the type's design supply at any set point; kept radiators in a warmer
   house get a larger scale and a hotter supply.
@@ -404,7 +416,7 @@ reducing to the previous rule at 20 °C:
 
 Together, new emitters of every type give 1.1 · L on the design day at 20, 21, 22 and 24 °C (`TestEmitterSizing` in
 `tests/test_heat_distribution_system.py`, at the controller's unrounded flow). The conversion Q_n ↔ Q_n,set is one
-function, `EmitterDesign.rating_for_room_in_watt` (`hisim/components/heating_curve.py`, beside
+function, `EmitterDesign.rating_for_room_in_watt` (`hisim/subcomponents/emitters.py`, beside
 `EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS` = 20 °C and `EmitterDesign.log_mean_excess_in_kelvin`), which the
 rating law, the curve and the controller's flow call; it lives on `EmitterDesign` rather than on the law's subcomponent
 because the curve's module cannot import the heat-distribution module. Between equal rooms it returns its input
@@ -430,6 +442,9 @@ Example with the emitter measure (amended): 02.002 with new 55/45 °C radiators:
 6,633 / (4180 · 10) = 0.159 kg/s, L / Q_n = 0.91, 55.0 °C on the design day.
 
 ### 4.2 Delivery: the ideal demand capped by the EN 442 law (D4)
+
+*Replaced at PR 3:* the thermostat's valve sets the flow, and the heat is what the law gives at that flow; the ideal demand is
+no input any more. The law itself, steps 1 and 3 below, stays.
 
 `HeatDistribution.i_simulate` keeps its inputs (the demand, the supply temperature, the valve state, the room's
 start-of-step temperature) and its outputs. While the valve is open for heating and water flows at m_d:
@@ -557,12 +572,16 @@ share 16 %, 40–60 % in January; the room is no colder than with gas, because t
 space-heating outlet limit, bead 2vq7). On main since 2026-11-30 the compressor heats up to its maximal outlet and the
 rod adds the lift above it at COP 1, up to min(9 kW, rated power): a machine of at most 9 kW still delivers its rated
 power at any supply, a larger one up to T_max + 5 K · 9 kW / P_rated (59.5 °C at −7 °C for 16.27 kW); the capacity
-shortfall between the rating point and the line is not filled by the rod (owner decision 2026-11-26).
+shortfall between the rating point and the line is not filled by the rod (owner decision 2026-11-26) until the buffer
+has stayed below the unraised switch-on point for the heat pump's minimum running time, 600 s where it states none
+(`BackupRodReleased`, `roadmap/heat_pump_modulation_spec.md` D11).
 
 *Amendment (owner, 2026-12-24), flag (a):* the heat pump's reachable supply is its setting
 `maximal_space_heating_supply_temperature_in_celsius`, 75 °C by default at every outside temperature, read from the
-realized record. A house with a T_dd between 60 and 75 °C is not flagged, and its rod does not run. A default by
-refrigerant or unit is bead hisim-heat-pump-limit-by-refrigerant-h7qx.
+realized record. A house with a T_dd between 60 and 75 °C is not flagged, and its rod runs only while the space-heating
+controller releases it for a shortfall of capacity. An existing heat pump with a stated installation year takes the
+limit of that year's typical refrigerant: 55 °C before 2019 (R410A), 60 °C from 2019 to 2022 (R32), 75 °C from 2023 on
+(R290; bead hisim-heat-pump-limit-by-refrigerant-h7qx), and is flagged above it.
 
 *Amendment (owner, 2026-11-07), flag (a):* with the new emitters sized at 1.1 L (D3 amended) T_dd is the type's design
 supply: a heat pump on new 55/45 °C radiators has T_dd = 55.0 °C < 56.72 °C and is not flagged, and on new floor heating
@@ -803,7 +822,7 @@ which replaces `for_type`; the exponent stays the type's. The controller resolve
 it onward as two facts beside the four it declares today: `emitter_design_supply_temperature_in_celsius` and
 `emitter_design_return_temperature_in_celsius` (two new `SizingContext` fields and `Size` terms). `HeatingCurveControllerConfig`
 and `HeatDistributionConfig` read them as sized fields and build their `EmitterDesign` from the type's exponent and the
-two temperatures (`EmitterDesign.at(type, supply, return)`), so neither the curve nor the physics learns why the
+two temperatures (`EmitterDesign.at`, which takes the type, the supply and the return by name), so neither the curve nor the physics learns why the
 design point is what it is, and a later override (Q2 of §9) changes the controller alone. The curve's
 `preset_direct_room_heating`, which pins the type for a house without a controller, pins the type's `CONVENTIONAL`
 design point.
@@ -1207,9 +1226,9 @@ Carnot COP at the line is 2.18 at −7 °C (fpqz.2), so the line is hplib's fit 
 it the compressor heats up to the line and the rod adds the lift above it at COP 1, up to min(9 kW, rated power)
 (`BackupHeatingRod`); the rod heats alone only when the return is at or above the line; there is no rod-only switch.
 The compressor alone delivers the rated power up to the rating point, 52.0 °C at −7 °C; between 52.0 °C and the
-line it runs short (75 % of the rated power at the line) and the rod does not fill that gap (owner decision
-2026-11-26); just above the line the full power is back, for a machine of at most 9 kW at any outlet, for 16.27 kW
-up to 59.48 °C at −7 °C.
+line it runs short (75 % of the rated power at the line) and the rod did not fill that gap (owner decision
+2026-11-26; since the amendment to D11 it does once the space-heating controller releases it); just above the line
+the full power is back, for a machine of at most 9 kW at any outlet, for 16.27 kW up to 59.48 °C at −7 °C.
 
 ### A.5 Case A: refurbished houses, full year at 900 s
 

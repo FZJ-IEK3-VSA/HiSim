@@ -176,7 +176,8 @@ class TestExplicitSizes:
 
         heating_loads = PinnedTwin.facts_read(configured, PinnedTwin.HEAT_PUMP, "heating_load_in_watt")
         assert len(heating_loads) == 1
-        assert configured.config_of(PinnedTwin.HEAT_PUMP).set_thermal_output_power_in_watt == heating_loads[0]
+        # The heating load times the defrost margin of -7 °C outside and 52 °C water.
+        assert configured.config_of(PinnedTwin.HEAT_PUMP).set_thermal_output_power_in_watt == pytest.approx(1.067255 * heating_loads[0], rel=1e-6)
         # The battery's capacity reads the shipped CHR01 consumption (2,972 kWh/a -> 16.28 kWh -> 16.5 kWh)
         # and sums every array's peak power (22.27 kWp -> 33.4 kWh cap); consumption drives it here.
         consumption = PinnedTwin.facts_read(

@@ -19,9 +19,9 @@ from hisim.components.room_thermostat import RoomThermostat, RoomThermostatConfi
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.loader import load_energy_system
+from hisim.evaluation_order import evaluation_order_of, evaluation_positions
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.simulationparameters import SimulationParameters
-from hisim.simulator import Simulator
 
 
 class ThermostatRig:
@@ -188,7 +188,7 @@ def test_the_l2_order_puts_the_thermostat_after_both_signals_and_the_curve_after
                     if output.component_name == component_input.src_object_name
                     and output.field_name == component_input.src_field_name
                 )
-    order = [components[position].component_name for position in Simulator.evaluation_order_of(components).positions]
+    order = [components[position].component_name for position in evaluation_order_of(components).positions]
     assert order.index("RoomThermostat") > order.index("EMS")
     assert order.index("RoomThermostat") > order.index("NightSetbackController")
     assert order.index("HeatingCurveController") > order.index("RoomThermostat")
@@ -227,7 +227,7 @@ class GasBoilerHousehold:
             The physics components' names in evaluation order.
         """
         kinds = [cp.ComponentKinds.of(type(component)) for component in components]
-        order = Simulator.evaluation_positions(kinds, sources)
+        order = evaluation_positions(kinds, sources)
         return [components[position].component_name for position in order.positions if kinds[position] is cp.PhysicsComponent]
 
 

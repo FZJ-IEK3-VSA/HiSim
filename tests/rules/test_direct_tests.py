@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from hisim.energy_system.rules import ALL_RULES
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleCodes
 
@@ -17,7 +18,7 @@ def test_every_rule_appears_in_the_test_module_of_its_family() -> None:
     builds a subject with the fault and one without is what a review checks.
     """
     directory = Path(__file__).resolve().parent
-    for rule in SetupRuleRegistry.collect().rules:
+    for rule in SetupRuleRegistry.from_catalogue(ALL_RULES).rules:
         module = directory / f"test_{RuleCodes.family_of(rule.__module__)}.py"
         assert module.is_file(), f"{rule.CODE} has no test module {module.name}"
         assert rule.__name__ in module.read_text(encoding="utf-8"), f"{module.name} does not test {rule.__name__}"

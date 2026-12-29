@@ -12,6 +12,10 @@ from dataclasses import replace
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.actors import AllocationContext, Co2CostSplitTier, DE2024Ruleset, OwnerOccupierRuleset, TenancyFact, get_ruleset, split_between_tenant_and_landlord
 from hisim.economics.calculators.context_resolution import CostingInput, RegisterStatement, _anyway_rule_record_ids, resolve_device
 from hisim.economics.calculators.energy import default_contract, year_one_co2_price_per_kwh
@@ -20,17 +24,15 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.subsidies import BenefitKind, Condition, EligibleCostSpec, LumpSumBenefit, PayoutKind, ShareBenefit, SubsidyAward
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.test_economics_report_goldens import PARAMETERS, make_inputs
 from tests.test_economics_subsidy_solver import make_catalog, make_scheme
@@ -78,9 +80,7 @@ def _asset(**fields) -> ExistingAsset:
 
 def _gas_inputs() -> EvaluationInputs:
     """The report fixture with a gas bill of 12 MWh, so a carrier with a CO2 price exposure is billed."""
-    inputs = make_inputs()
-    inputs.billing.append(BillingDeterminants(carrier=EnergyCarrier.NATURAL_GAS, energy_bought_in_kwh=12000.0))
-    return inputs
+    return make_inputs(gas_in_kwh=12000.0)
 
 
 def _resolve(database: CostDatabase, facts: ComponentCostFacts, context=InstallationContext.GREENFIELD, register=None, parameters=PARAMETERS):
@@ -210,6 +210,12 @@ class TestRegisterStatement:
         """A staged plan ages a subject an earlier stage bought by its stated age, which is what must be cited."""
         record = RegisterStatement.age_record(_asset(stated_age_in_years=3, installation_year_origin=InstallationYearOrigin.STAGE))
         assert (record.parameter, record.value, record.unit) == ("existing_assets.GAS_HEATER.stated_age_in_years", 3.0, "a")
+
+    @pytest.mark.parametrize("replaced_by, said", [([], "at the plan's year 0"), ([ComponentType.HEAT_PUMP], "in the year it is replaced")])
+    def test_a_stated_age_says_in_which_year_it_is_counted(self, replaced_by, said):
+        """A kept part is that old at the start of the plan, a replaced one when it leaves."""
+        record = RegisterStatement.age_record(_asset(stated_age_in_years=3, replaced_by_asset_classes=replaced_by))
+        assert said in (record.detail or "")
 
     def test_the_size_is_recorded_in_the_register_unit(self):
         """The like-for-like price is the row's price at this size."""

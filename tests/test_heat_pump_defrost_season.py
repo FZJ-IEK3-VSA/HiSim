@@ -123,6 +123,7 @@ class Season:
         space_heating_heat, _ = MoreAdvancedHeatPumpHPLib.space_heating_and_cooling_energies_in_kilowatt_hour(
             space_heating_thermal_power_in_watt=cls.column(frame, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH).to_numpy(dtype=float),
             on_off_state=mode,
+            cooling_power_drawn_in_watt=cls.column(frame, MoreAdvancedHeatPumpHPLib.ThermalPowerDrawnForCooling).to_numpy(dtype=float),
             seconds_per_timestep=seconds_per_timestep,
         )
         space_heating_electricity = cls.energy_in_kilowatt_hour(frame, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH, seconds_per_timestep)

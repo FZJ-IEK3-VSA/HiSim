@@ -12,12 +12,12 @@ import os
 from dataclasses import dataclass
 from typing import ClassVar, Dict, List, Optional, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
 from hisim.economics.plausibility import CheckIds, CheckStatus, PlausibilityFinding, PlausibilityReport
 from hisim.economics.presentation_style import PresentationStyle, group_name
 from hisim.economics.report_prose import format_euro
 from hisim.economics.results import EvaluationMatrix, HeatCostNaming, LifecycleCostResult, VariantComparison
-from hisim.economics.uncertainty import UncertainValue
 
 
 class ReportFileNames:
@@ -202,7 +202,7 @@ class _CheckHints:
             "(controller signal or price series inverted?)"
         ),
         CheckIds.CHECK_USEFUL_HEAT_WITHOUT_HOT_WATER: (
-            "no hot-water source the cost engine recognizes, so the system cost per unit of heat "
+            f"no hot-water source the cost engine recognizes, so the {HeatCostNaming.CHECK_LABEL} "
             "divides by the rooms' heat only and reads too high by the hot water's share (hisim-4wlu)"
         ),
     }

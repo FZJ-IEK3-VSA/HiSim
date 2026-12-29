@@ -24,12 +24,17 @@ from hisim.config import (
     ComponentID,
     ConfigBase,
     ConfigSizingError,
+    Many,
     Min,
     NothingToSizeError,
+    Self,
     Sizable,
     Size,
     SizingContext,
     SizingError,
+    SizingLaw,
+    SizingLawFormatter,
+    Sum,
     law,
     sized_field,
     sizing,
@@ -369,23 +374,38 @@ def test_the_batch_one_facts_are_in_the_shared_vocabulary():
 
 
 @pytest.mark.base
-def test_for_building_snapshots_the_derived_building_facts():
-    """for_building runs the TABULA lookup once and fills the building-scope facts."""
+def test_building_sizing_context_snapshots_the_derived_building_facts():
+    """BuildingConfig.sizing_context carries every fact the building contributes, and none that others do."""
     from hisim.components.building import BuildingConfig
+    from hisim.loadtypes import InstallationLocation
 
     # The design temperature the lookup runs against is the weather's (D-21). There is no weather
-    # here, so the test states it on the building; ``for_building`` snapshots the facts the
-    # building itself derives and no longer passes that one on.
+    # here, so the test states it on the building; ``sizing_context`` snapshots the facts the
+    # building itself derives and does not pass that one on.
     default_building = BuildingConfig.preset_german_single_family_home("Building")
     default_building.heating_reference_temperature_in_celsius = -7.0
-    ctx = SizingContext.for_building(default_building)
+    ctx = default_building.sizing_context()
+    contributed = {fact for contribution in BuildingConfig.SIZING_CONTRIBUTIONS for fact in contribution.facts}
+    assert {each.name for each in dataclasses.fields(ctx) if getattr(ctx, each.name) is not None} == contributed
     assert ctx.one("heating_load_in_watt") is not None and ctx.one("heating_load_in_watt") > 0
     assert ctx.heating_reference_temperature_in_celsius is None
     assert ctx.number_of_apartments == 1
     assert ctx.conditioned_floor_area_in_m2 == pytest.approx(121.2)
+    assert ctx.one("roof_area_in_m2") > 0
+    assert isinstance(ctx.technical_room_location, InstallationLocation)
     enriched = ctx.with_facts(water_mass_flow_rate_in_kg_per_second=0.27)
     assert enriched.water_mass_flow_rate_in_kg_per_second == 0.27
     assert ctx.water_mass_flow_rate_in_kg_per_second is None
+
+
+@pytest.mark.base
+def test_building_sizing_context_names_the_design_temperature_it_lacks():
+    """Without a weather a preset's design temperature is AUTO, and the refusal has to say which field to state."""
+    from hisim.components.building import BuildingConfig
+
+    building_config = BuildingConfig.preset_german_single_family_home("Building")
+    with pytest.raises(ConfigSizingError, match="heating_reference_temperature_in_celsius"):
+        building_config.sizing_context()
 
 
 @pytest.mark.base
@@ -605,3 +625,102 @@ def test_a_string_typed_sizable_field_left_out_of_a_dict_is_still_auto():
     assert spelled.upstream_identity is AUTO
     assert concrete.upstream_identity == "Aachen/DWD_TRY/aachen_center"
     assert sizing.auto_fields(absent) == ("upstream_identity",)
+
+
+@pytest.mark.base
+def test_sizing_law_formatter_renders_every_ast_node_without_leaking_tokens() -> None:
+    """Every AST operator renders deterministically into clean developer English, and unknown nodes fail fast."""
+    assert SizingLawFormatter.format(Size.HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS) == (
+        "outside design temperature (°C)"
+    )
+    assert SizingLawFormatter.format(Self("maximal_thermal_power_in_watt")) == "maximal_thermal_power_in_watt"
+    assert SizingLawFormatter.format(1.1 * Size.HEATING_LOAD_IN_WATT) == "1.1 * building heating load (W)"
+    assert SizingLawFormatter.format(Size.NUMBER_OF_APARTMENTS.at_least(1) * 250.0) == (
+        "250 * (number of apartments, at least 1)"
+    )
+    assert SizingLawFormatter.format(Self("set_thermal_output_power_in_watt").at_most(9000.0)) == (
+        "set_thermal_output_power_in_watt, at most 9000"
+    )
+    assert SizingLawFormatter.format(Size.HEATING_LOAD_IN_WATT.at_least(1000.0).at_most(5000.0)) == (
+        "building heating load (W), at least 1000, at most 5000"
+    )
+    assert SizingLawFormatter.format(Size.HEATING_LOAD_IN_WATT.rounded(1)) == (
+        "building heating load (W), rounded to 1 decimal"
+    )
+    assert SizingLawFormatter.format(Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)) == (
+        "design water mass flow rate (kg/s), rounded to 2 decimals"
+    )
+    assert SizingLawFormatter.format(Sum(Many(Size.PV_PEAK_POWER_IN_WATT))) == (
+        "sum of PV peak power (W) across providers"
+    )
+    battery_law = (
+        Min(
+            2.0 * (1 / 365 * Size.HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR),
+            1.5 * (0.001 * Sum(Many(Size.PV_PEAK_POWER_IN_WATT))),
+        )
+        .at_least(10.0)
+        .rounded_to(0.5)
+    )
+    assert SizingLawFormatter.format(battery_law) == (
+        "min(2 * (0.00273973 * annual household electricity consumption (kWh/yr)), "
+        "1.5 * (0.001 * (sum of PV peak power (W) across providers))), at least 10, rounded to nearest 0.5"
+    )
+    assert SizingLawFormatter.format(law(0.0)) == "constant 0"
+    assert SizingLawFormatter.format(law(HeatDistributionSystemType.FLOORHEATING)) == "constant FLOORHEATING"
+    assert SizingLawFormatter.format(law(True)) == "constant True"
+    assert SizingLawFormatter.format(law(None)) == "constant None"
+    assert SizingLawFormatter.format(law("fixed")) == "constant 'fixed'"
+    fn_law = law(
+        lambda ctx: ctx.heating_load_in_watt,
+        reads=(Size.HEATING_LOAD_IN_WATT,),
+        description="copies the building heating load",
+    )
+    assert SizingLawFormatter.format(fn_law) == "copies the building heating load"
+
+    class _UnknownLaw(SizingLaw):
+        """Synthetic law subclass unknown to SizingLawFormatter."""
+
+        def evaluate(self, ctx, own=None):
+            return 0.0
+
+        def describe(self) -> str:
+            return "unknown"
+
+    with pytest.raises(SizingError, match="_UnknownLaw"):
+        SizingLawFormatter.format(_UnknownLaw())
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("rule", "sentence"),
+    [
+        ((1.1 * Size.HEATING_LOAD_IN_WATT).at_least(5000.0), "(1.1 * building heating load (W)), at least 5000"),
+        (1.1 * Size.HEATING_LOAD_IN_WATT.at_least(5000.0), "1.1 * (building heating load (W), at least 5000)"),
+        ((2.0 * Size.HEATING_LOAD_IN_WATT).rounded(2), "(2 * building heating load (W)), rounded to 2 decimals"),
+        (2.0 * Size.HEATING_LOAD_IN_WATT.rounded(2), "2 * (building heating load (W), rounded to 2 decimals)"),
+        ((2.0 * Size.HEATING_LOAD_IN_WATT).rounded_to(0.5), "(2 * building heating load (W)), rounded to nearest 0.5"),
+        (2.0 * Size.HEATING_LOAD_IN_WATT.rounded_to(0.5), "2 * (building heating load (W), rounded to nearest 0.5)"),
+        (
+            Min(Size.HEATING_LOAD_IN_WATT.at_least(5000.0), Size.MAXIMAL_THERMAL_POWER_IN_WATT),
+            "min((building heating load (W), at least 5000), generator maximal thermal power (W))",
+        ),
+        (
+            2.0 * law(lambda ctx: 1.0, reads=(), description="the load, times 1.1 for a boiler"),
+            "2 * (the load, times 1.1 for a boiler)",
+        ),
+    ],
+)
+def test_the_sentence_brackets_what_a_factor_a_bound_or_a_rounding_applies_to(rule: SizingLaw, sentence: str) -> None:
+    """Catches a sentence that reads as another formula: 1.1 * max(load, 5000) is not max(1.1 * load, 5000)."""
+    assert SizingLawFormatter.format(rule) == sentence
+
+
+@pytest.mark.base
+def test_resolve_populates_readable_sentence_in_sizing_record() -> None:
+    """``resolve`` stores the formatted sentence beside ``law`` in every ``SizingRecordEntry``."""
+    resolved = _fixture_config().resolve(SizingContext(heating_load_in_watt=10_000.0))
+    entries = {entry.field: entry for entry in resolved.sizing_record}
+    assert entries["power_in_watt"].law == "1.1 * Size.HEATING_LOAD_IN_WATT"
+    assert entries["power_in_watt"].sentence == "1.1 * building heating load (W)"
+    assert entries["floor_value_in_watt"].law == "0.0"
+    assert entries["floor_value_in_watt"].sentence == "constant 0"

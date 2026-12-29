@@ -16,7 +16,7 @@ every member or none: an import stating some of its members and leaving others u
 nothing is filled in for it.
 
 :func:`resolve_selection` records every value that does not fit and every violated constraint of one
-import for the assembly rules (``hisim/setup_rules/assemblies.py``, ``EF-76``, ``EF-77``) instead of
+import for the assembly rules (``hisim/energy_system/rules/assemblies.py``, ``EF-76``, ``EF-77``) instead of
 raising the first; :func:`select` raises the first, for a caller that selects one import alone.
 """
 
@@ -30,7 +30,7 @@ from hisim.config.presets import presets_of
 from hisim.config.sizing import AutoSize, sizable_fields
 from hisim.energy_system.assemblies.model import AssemblyFile, MemberTemplate, ParameterDeclaration, ParameterType
 from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
-from hisim.energy_system.imports_model import ParameterReference, Port, PortState
+from hisim.energy_system.imports_model import Port, PortState, ValuePlaceholder
 
 
 class ParameterChecks:
@@ -97,7 +97,7 @@ class ParameterChecks:
 
     @classmethod
     def carries_value(cls, value: Any) -> bool:
-        """Whether a resolved value is one a field takes, neither ``none`` nor ``AUTO`` (G9: those write no line)."""
+        """Whether a parameter's resolved value is one a field takes, neither ``none`` nor ``AUTO`` (G9: those write no line)."""
         return value is not None and value != cls.AUTO_SPELLING
 
     @classmethod
@@ -259,7 +259,7 @@ def _unstated_parameter_refusals(
     configs: Dict[str, type] = {}
     refusals: List[ImportRefusal] = []
     for member in members:
-        for parameter, path in ParameterReference.walk(member.entry.config):
+        for parameter, path in ValuePlaceholder.parameters(member.entry.config):
             declaration = assembly.parameters.get(parameter)
             if parameter not in unstated or declaration is None or not declaration.type.is_numeric:
                 continue

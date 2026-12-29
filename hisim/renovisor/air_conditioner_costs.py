@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import StatedProvenance
 from hisim.economics.bridge import SubjectCostOverride
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset
-from hisim.economics.provenance import StatedProvenance
+from hisim.economics.facts import ExistingAsset
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.cooling_unit import CoolingUnit
 from hisim.renovisor.cost_origins import RequestCostOrigins

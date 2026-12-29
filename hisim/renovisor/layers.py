@@ -31,7 +31,8 @@ from enum import Enum
 from functools import partial
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.renovisor.apply_types import AddedLayer
 from hisim.renovisor.cost_origins import RequestCostOrigins
 from hisim.renovisor.envelope import UValueComposer

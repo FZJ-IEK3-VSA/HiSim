@@ -6,17 +6,17 @@ https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiede
 
 import math
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pandas as pd
 
 from hisim import log
-from hisim.component import ComponentOutput
-from hisim.component_wrapper import ComponentWrapper
-from hisim.components.electricity_meter import ElectricityMeter
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_names import ElectricityRateKpiNames
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
+from hisim.contracts.run_record import ComponentRunRecord
 from hisim.loadtypes import ComponentType, DistrictNames, InandOutputType, Units
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress, KpiFinder
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass
+from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 
 
@@ -32,9 +32,7 @@ class KpiPreparation:
     #: How far a part may exceed the consumption it is a part of and still count as all of it: relative, and in kWh.
     SHARE_TOLERANCE: ClassVar[float] = 1e-9
 
-    def __init__(
-        self, post_processing_data_transfer: PostProcessingDataTransfer, building_objects_in_district_list: list
-    ):
+    def __init__(self, post_processing_data_transfer: PostProcessingDataTransfer, building_objects_in_district_list: list):
         """Initialize further variables."""
         self.post_processing_data_transfer = post_processing_data_transfer
         self.building_objects_in_district_list = building_objects_in_district_list
@@ -46,12 +44,12 @@ class KpiPreparation:
         #: :attr:`finder` only when ``kpi_collection_dict_sorted`` is reassigned.
         self._finder: Optional[KpiFinder] = None
         self._finder_collection: Optional[Dict[str, Dict[Any, Dict[str, Any]]]] = None
-        # get important variables
-        self.wrapped_components = self.post_processing_data_transfer.wrapped_components
-        self.results = self.post_processing_data_transfer.results
-        self.all_outputs = self.post_processing_data_transfer.all_outputs
-        self.simulation_parameters = self.post_processing_data_transfer.simulation_parameters
-        self.get_all_component_kpis(wrapped_components=self.wrapped_components)
+        # get important variables from the frozen run record
+        run_record = self.post_processing_data_transfer.run_record
+        self.results = run_record.results
+        self.all_outputs = list(run_record.outputs)
+        self.simulation_parameters: Any = run_record.run_parameters
+        self.get_all_component_kpis(component_records=run_record.components)
 
     @property
     def finder(self) -> KpiFinder:
@@ -115,7 +113,7 @@ class KpiPreparation:
         buildings_consumption_ids = []
 
         index: int
-        output: ComponentOutput
+        output: Any
 
         for index, output in enumerate(all_outputs):
             # Each output knows the structured identity of the component that produced it, so the
@@ -490,15 +488,18 @@ class KpiPreparation:
             return None
         return min(100.0, part_in_kilowatt_hour / consumption_in_kilowatt_hour * 100)
 
-    def compute_self_consumption_injection_self_sufficiency(
+    def compute_self_consumption_and_injection(
         self,
         result_dataframe: pd.DataFrame,
         electricity_production_in_kilowatt_hour: float,
-        electricity_consumption_in_kilowatt_hour: float,
         building_objects_in_district: str,
         kpi_tag: KpiTagEnumClass,
     ) -> pd.DataFrame:
-        """Computes the self consumption, grid injection, self-sufficiency and battery losses if electricity production is bigger than zero."""
+        """Compute self-consumption, self-consumption rate, and grid injection when electricity production is positive.
+
+        The self-sufficiency is not among them: :meth:`compute_self_sufficiency_according_to_solar_htw_berlin` derives
+        it from the grid import, because the self-consumption leaves out the battery losses that the consumption holds.
+        """
 
         if electricity_production_in_kilowatt_hour > 0:
             # account for battery
@@ -508,7 +509,7 @@ class KpiPreparation:
             # evaluate injection and sum over time
             grid_injection_series_in_watt: pd.Series = production_with_battery - consumption_with_battery
 
-            # evaluate self consumption and immidiately sum over time
+            # evaluate self consumption and immediately sum over time
             # battery is charged (counting to consumption) and discharged (counting to production)
             # -> only one direction can be counted, otherwise the self-consumption can be greater than 100.
             # Here the production side is counted (battery_discharge).
@@ -535,18 +536,8 @@ class KpiPreparation:
                 timeresolution=self.simulation_parameters.seconds_per_timestep,
             )
 
-            # compute self consumption rate and autarkie rate. A system can produce without
-            # consuming anything -- a bare generation chain feeding a converter, like the
-            # electrolyzer setup -- and a rate over zero consumption would raise a
-            # ZeroDivisionError; it is reported as zero, matching the no-production branch below.
             self_consumption_rate_in_percent = 100 * (
                 self_consumption_in_kilowatt_hour / electricity_production_in_kilowatt_hour
-            )
-            self_sufficiency_rate_in_percent = (
-                self.share_of_consumption_in_percent(
-                    self_consumption_in_kilowatt_hour, electricity_consumption_in_kilowatt_hour, name="self-sufficiency rate"
-                )
-                or 0
             )
 
         else:
@@ -555,7 +546,6 @@ class KpiPreparation:
             self_consumption_in_kilowatt_hour = 0
             grid_injection_in_kilowatt_hour = 0
             self_consumption_rate_in_percent = 0
-            self_sufficiency_rate_in_percent = 0
 
         # add injection and self-consumption timeseries to result dataframe
         result_dataframe["self_consumption_in_watt"] = self_consumption_series_in_watt
@@ -569,10 +559,7 @@ class KpiPreparation:
             name="Self-consumption of electricity", unit="kWh", value=self_consumption_in_kilowatt_hour, tag=kpi_tag
         )
         self_consumption_rate_entry = KpiEntry(
-            name="Self-consumption rate of electricity", unit="%", value=self_consumption_rate_in_percent, tag=kpi_tag
-        )
-        self_sufficiency_rate_entry = KpiEntry(
-            name="Self-sufficiency rate of electricity", unit="%", value=self_sufficiency_rate_in_percent, tag=kpi_tag
+            name=ElectricityRateKpiNames.SELF_CONSUMPTION_RATE, unit="%", value=self_consumption_rate_in_percent, tag=kpi_tag
         )
 
         # update kpi collection dict
@@ -581,7 +568,6 @@ class KpiPreparation:
                 grid_injection_entry.name: grid_injection_entry.to_dict(),
                 self_consumption_entry.name: self_consumption_entry.to_dict(),
                 self_consumption_rate_entry.name: self_consumption_rate_entry.to_dict(),
-                self_sufficiency_rate_entry.name: self_sufficiency_rate_entry.to_dict(),
             }
         )
         return result_dataframe
@@ -635,23 +621,20 @@ class KpiPreparation:
         self,
         building_objects_in_district: str,
     ) -> Tuple[Optional[float], Optional[float]]:
-        """Get electricity to and from grid from electricity meter."""
+        """Return what the electricity meters of a building or district bought from and fed into the grid, in kWh.
 
-        total_energy_from_grid_in_kwh: Optional[float] = None
-        total_energy_to_grid_in_kwh: Optional[float] = None
+        A meter is found by the tag of its KPIs, not by its name, which the energy system chooses freely: ``meter`` is
+        read like ``ElectricityMeter``. Several meters are added up, as in
+        :meth:`compute_purchased_energy_and_self_sufficiency`.
+
+        Returns:
+            The import and the export, each ``None`` if no electricity meter reports it.
+        """
+        totals_in_kwh: Dict[str, float] = {}
         for kpi_entry in self.kpi_collection_dict_unsorted[building_objects_in_district].values():
-            if (
-                isinstance(kpi_entry["description"], str)
-                and ElectricityMeter.get_classname() in kpi_entry["description"]
-            ):
-                if kpi_entry["name"] == "Total energy from grid" and kpi_entry["unit"] == "kWh":
-                    total_energy_from_grid_in_kwh = kpi_entry["value"]
-                elif kpi_entry["name"] == "Total energy to grid" and kpi_entry["unit"] == "kWh":
-                    total_energy_to_grid_in_kwh = kpi_entry["value"]
-            else:
-                continue
-
-        return total_energy_from_grid_in_kwh, total_energy_to_grid_in_kwh
+            if kpi_entry["tag"] == KpiTagEnumClass.ELECTRICITY_METER.value:
+                totals_in_kwh[kpi_entry["name"]] = totals_in_kwh.get(kpi_entry["name"], 0.0) + kpi_entry["value"]
+        return totals_in_kwh.get("Total energy from grid"), totals_in_kwh.get("Total energy to grid")
 
     def compute_relative_electricity_demand(
         self,
@@ -697,11 +680,18 @@ class KpiPreparation:
         relative_electricity_demand_in_percent: Optional[float],
         building_objects_in_district: str,
         kpi_tag: KpiTagEnumClass,
-        name: str = "Self-sufficiency rate according to solar htw berlin",
+        name: str = ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE,
     ) -> None:
-        """Return the self-sufficiency rate according to solar htw berlin.
+        """Write the self-sufficiency rate according to solar htw berlin into the KPI collection.
+
+        The rate is 100 % minus the relative electricity demand, both of the total consumption with the battery losses.
+        Example: 5 kWh bought of 10 kWh consumed are a relative demand of 50 % and a self-sufficiency of 50 %. Without a
+        relative demand (:meth:`compute_relative_electricity_demand`) the entry is written with no value.
 
         https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiedener-Kennzahlen-zur-Bewertung-von-PV-Batteriesystemen.pdf.
+
+        Raises:
+            ValueError: If the relative demand is negative, which would be a self-sufficiency over 100 %.
         """
         if relative_electricity_demand_in_percent is None:
             self_sufficiency_rate_in_percent = None
@@ -729,7 +719,7 @@ class KpiPreparation:
         kpi_tag: KpiTagEnumClass,
         name: str = "Self-consumption rate according to solar htw berlin",
     ) -> None:
-        """Return self-consumption according to solar htw berlin.
+        """Write the self-consumption rate according to solar htw berlin into the KPI collection.
 
         https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiedener-Kennzahlen-zur-Bewertung-von-PV-Batteriesystemen.pdf.
         https://academy.dualsun.com/hc/en-us/articles/360018456939-How-is-the-self-consumption-rate-calculated-on-MyDualSun.
@@ -811,20 +801,16 @@ class KpiPreparation:
     ) -> Optional[float]:
         """Calculate self-sufficiency including all energy consumptions for all loadtypes.
 
-        Please note that the fuel meter has a self-sufficiency of 0% (all energy is pruchased).
+        It is the mean of the self-sufficiencies of electricity, gas and other fuels, weighted by their consumption;
+        other fuels are always bought, so theirs is 0 %. A system that consumes no electricity has no electricity rate,
+        with or without a meter, but the rate then weighs nothing: of 100 kWh of gas with 50 kWh of it bought, the
+        total self-sufficiency is 50 %.
 
-        Two of the three inputs can legitimately be absent, and this used to assume neither was.
-        The electricity rate is ``None`` for a system with no electricity meter, because the grid
-        exchange is then unknown -- the two functions that produce it say so deliberately -- and
-        multiplying that ``None`` was the TypeError that stopped every meterless setup in
-        post-processing. The total consumption is zero for a system that consumes no energy at all,
-        and dividing by it is the ZeroDivisionError beside it.
-
-        Both cases mean the same thing: the figure is undefined rather than zero, and the entry is
-        emitted without a value. A system whose electricity balance is unknown does not have a
-        known total-energy self-sufficiency, and reporting one would be inventing it.
+        Returns:
+            The rate in %, or ``None`` if it is undefined: electricity is consumed and its rate is ``None``, because
+            without an electricity meter nobody knows how much of it was bought, or nothing is consumed at all.
         """
-        if self_sufficency_rate_for_electricity_in_percent is None:
+        if self_sufficency_rate_for_electricity_in_percent is None and total_electricity_consumption_in_kwh > 0:
             return None
         total_energy_consumption_in_kwh = (
             total_electricity_consumption_in_kwh + total_gas_consumption_in_kwh + other_fuel_consumption_in_kwh
@@ -836,11 +822,11 @@ class KpiPreparation:
         )
         self_suffciency_other_fuels_in_percent = 0
         total_self_sufficient_energy_consumption_in_kwh = (
-            self_sufficency_rate_for_electricity_in_percent * total_electricity_consumption_in_kwh
+            (self_sufficency_rate_for_electricity_in_percent or 0.0) * total_electricity_consumption_in_kwh
             + self_sufficiency_gas_in_percent * total_gas_consumption_in_kwh
             + self_suffciency_other_fuels_in_percent * other_fuel_consumption_in_kwh
         )
-        if total_energy_consumption_in_kwh == 0:
+        if total_energy_consumption_in_kwh <= 0:
             return None
         total_energy_self_sufficiency_in_percent = (
             total_self_sufficient_energy_consumption_in_kwh / total_energy_consumption_in_kwh
@@ -883,7 +869,7 @@ class KpiPreparation:
         # calculate total energy self-sufficiency for gas, heat and electricity
         total_energy_self_sufficiency_in_percent = self.get_total_energy_self_sufficiency(
             self_sufficency_rate_for_electricity_in_percent=self.kpi_collection_dict_unsorted[building_object][
-                "Self-sufficiency rate according to solar htw berlin"
+                ElectricityRateKpiNames.SELF_SUFFICIENCY_RATE
             ]["value"],
             total_electricity_consumption_in_kwh=self.kpi_collection_dict_unsorted[building_object][
                 "Total electricity consumption"
@@ -913,12 +899,15 @@ class KpiPreparation:
             }
         )
 
-    def create_overall_district_kpi_collection(self, district_name: str) -> Tuple[
-        float,
-        float,
-        float,
-    ]:
-        """Overall kpis for districts."""
+    def create_overall_district_kpi_collection(self, district_name: str) -> Tuple[float, float]:
+        """Write the summed energies of a district into the KPI collection.
+
+        Args:
+            district_name: The district the entries are collected under.
+
+        Returns:
+            The electricity production and the electricity consumption of the whole district, in kWh.
+        """
         electricity_consumption_all_single_buildings_in_kilowatt_hour = 0.0
         electricity_produktion_all_single_buildings_in_kilowatt_hour = 0.0
         self_consumption_all_single_buildings_in_kilowatt_hour = 0.0
@@ -1044,41 +1033,39 @@ class KpiPreparation:
         return (
             overall_production_district_in_kilowatt_hour,
             overall_consumption_district_in_kilowatt_hour,
-            overall_self_consumption_district_in_kilowatt_hour,
         )
 
-    def get_all_component_kpis(self, wrapped_components: List[ComponentWrapper]) -> None:
-        """Go through all components and get their KPIs if implemented.
+    def get_all_component_kpis(self, component_records: Sequence[ComponentRunRecord]) -> None:
+        """Collect each component's frozen KPI entries and key them per building.
 
         One building's entries are collected first and keyed together at the end, rather than
         inserted one by one, because the key is what tells two components of one class apart:
         keying incrementally by bare name is exactly what made a second same-class instance
         silently overwrite the first (see :meth:`keyed_component_entries`).
-        """
-        my_component_kpi_entry_list: List[KpiEntry]
 
+        Args:
+            component_records: The components of the run, each with its KPI entries; an empty tuple for one that reports none.
+
+        Raises:
+            ValueError: If the entries of a component were never calculated (``kpi_entries`` is None), which is not the
+                same as a component without KPIs (:meth:`hisim.simulator.Simulator.freeze_component_kpis`).
+        """
         entries_per_building: Dict[str, List[KpiEntry]] = {
             building_objects: [] for building_objects in self.building_objects_in_district_list
         }
 
-        for wrapped_component in wrapped_components:
-            my_component = wrapped_component.my_component
-            # get KPIs of respective component; the base-class method is the one that fills in
-            # each entry's source component, which is what the keying tells instances apart by.
-            my_component_kpi_entry_list = my_component.component_kpi_entries(
-                all_outputs=self.all_outputs, postprocessing_results=self.results
-            )
-
-            if my_component_kpi_entry_list != []:
-                # The component's building comes from its structured identity rather than
-                # from taking its runtime name apart.
-                building_label = my_component.component_id.building_label
-                if building_label in entries_per_building:
-                    entries_per_building[building_label].extend(my_component_kpi_entry_list)
+        for component_record in component_records:
+            if component_record.kpi_entries is None:
+                raise ValueError(
+                    f"The KPI entries of {component_record.component_name} were never calculated: call Simulator.freeze_component_kpis first."
+                )
+            if component_record.kpi_entries:
+                if component_record.building_label in entries_per_building:
+                    entries_per_building[component_record.building_label].extend(component_record.kpi_entries)
             else:
                 log.debug(
                     "KPI generation for "
-                    + my_component.component_name
+                    + component_record.component_name
                     + " was not successful. KPI method is maybe not implemented yet."
                 )
 

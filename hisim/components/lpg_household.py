@@ -12,11 +12,11 @@ from pylpg.lpgdata import ChargingStationSets, EnergyIntensityType, Households, 
 from pylpg.lpgpythonbindings import JsonReference
 
 from hisim import component as cp, loadtypes as lt, log, utils
-from hisim.components.configuration import PhysicsConfig
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, constructor, preset
-from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.lpg import result_files, run_series
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
 from hisim.lpg.household_result import LpgHouseholdResult
@@ -25,7 +25,7 @@ from hisim.lpg.run_series import HouseholdRunSeries, HouseholdRunSeriesRequest, 
 from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.physics_constants import PhysicsConfig
 from hisim.preparation.step import PreparationStep, PreparedKind
 from hisim.preparation.store import SeriesNotPreparedError
 from hisim.simulationparameters import SimulationParameters
@@ -210,6 +210,9 @@ class LpgHouseholdConfig(ConfigBase):
             produce_missing=LpgProfileStore.produce_household_results,
             key_module=result_files,
             number_requests=LpgCalcSpec.numbered,
+            read_entry=LpgProfileStore.read_entry,
+            write_entry=LpgProfileStore.write_entry,
+            is_cached=LpgProfileStore.is_cached,
         ),
         PreparationStep(
             kind=PreparedKind.HOUSEHOLD_RUN_SERIES,
@@ -220,6 +223,18 @@ class LpgHouseholdConfig(ConfigBase):
         ),
     )
 
+    @staticmethod
+    def household_electricity_provenance(config: "LpgHouseholdConfig") -> Dict[str, Tuple[str, ...]]:
+        """Names what the household's yearly electricity comes from: the fields that choose its profile, and the year.
+
+        The profile is the one :meth:`lpg_requests_of` asks for, so the fields are those it reads for a shipped profile
+        or for one the LoadProfileGenerator computes.
+        """
+        profile: Tuple[str, ...] = ("household", "energy_intensity", "travel_route_set", "transportation_device_set", "charging_station_set")
+        if config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
+            profile = ("name_of_predefined_loadprofile", "predefined_loadprofile_filepaths")
+        return {"household_electricity_consumption_in_kwh_per_year": ("data_acquisition_mode", *profile, "simulation_year")}
+
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(
             facts=("household_electricity_consumption_in_kwh_per_year",),
@@ -227,6 +242,7 @@ class LpgHouseholdConfig(ConfigBase):
             reads=("simulation_year",),
             prepared=(PreparedKind.LPG_HOUSEHOLD_RESULT,),
             on_demand=True,
+            provenance=household_electricity_provenance,
         ),
     )
 
@@ -535,6 +551,7 @@ class LpgHousehold(cp.DataSourceComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Number of people at home.",
+            statistic=StatisticTag(lt.StatisticRole.OCCUPANTS),
         )
         self.heating_by_residents_channel: cp.ComponentOutput = self.add_output(
             self.component_name,

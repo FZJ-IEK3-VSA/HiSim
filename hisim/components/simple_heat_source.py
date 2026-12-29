@@ -14,10 +14,10 @@ from pygfunction.media import Fluid
 from hisim import component as cp, loadtypes as lt
 from hisim.component import ComponentConnection, ComponentInput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.loadtypes import Units
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
 
 

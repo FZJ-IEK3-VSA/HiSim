@@ -22,7 +22,8 @@ from typing import Any, ClassVar, Dict, List, Set, Tuple
 
 import pytest
 
-from hisim.config import Cardinality, FactContribution, SizingLaw, constructors_of, presets_of, sizable_fields
+from hisim.config import Cardinality, FactContribution, Size, SizingLaw, SizingLawFormatter, constructors_of, presets_of, sizable_fields
+from hisim.config.laws import _FunctionLaw
 from hisim.config.sizing import _resolution_order  # the kernel's intra-config ordering check
 
 
@@ -57,14 +58,9 @@ class ComponentConfigScan:
     #: Rule 2's one sanctioned exception, as ``"<ConfigClass>.<preset>"``: a preset named
     #: after a real catalogue device carries that device's designation, digits and all, and
     #: no rating suffix can spell it. ``vitocal_300_a`` is Viessmann's Vitocal 300-A, the one
-    #: machine the generic heat pump's device database is keyed to in the fleet, and
-    #: ``samsung_ac120`` is Samsung's AC120HBHFKH/SA - AC120HCAFKH/SA out of the smart-devices
-    #: catalogue. Listing the exemption here is what keeps rule 2 strict: a number that is a
+    #: machine the generic heat pump's device database is keyed to in the fleet. Listing the exemption here is what keeps rule 2 strict: a number that is a
     #: *value* still fails, because it will not be in this tuple.
-    CATALOGUE_DEVICE_PRESETS: Tuple[str, ...] = (
-        "GenericHeatPumpConfig.vitocal_300_a",
-        "AirConditionerConfig.samsung_ac120",
-    )
+    CATALOGUE_DEVICE_PRESETS: Tuple[str, ...] = ("GenericHeatPumpConfig.vitocal_300_a",)
 
     #: Rule 5 (with amendment A1 of the naming supplement): ``standard`` is reserved for a
     #: class with exactly one defensible preset, and survives a second one only when that
@@ -153,6 +149,10 @@ class InterchangeableProviders:
             "MoreAdvancedHeatPumpHPLibConfig",
             "DistrictHeatingConfig",
         },
+        "storage_heat_capacity_in_joule_per_kelvin": {
+            "SimpleHotWaterStorageConfig",
+            "StratifiedHotWaterStorageConfig",
+        },
     }
 
 
@@ -193,7 +193,9 @@ class PilotWireFormat:
         "FuelMeterConfig": ("standard",),
         "HeatingMeterConfig": ("standard",),
         "SimpleDHWStorageConfig": ("standard",),
+        "StratifiedDHWStorageConfig": ("standard",),
         "SimpleHotWaterStorageConfig": ("buffer",),
+        "StratifiedHotWaterStorageConfig": ("buffer",),
         "MoreAdvancedHeatPumpHPLibConfig": ("air_water",),
         "ElectricHeatingConfig": ("resistive",),
         "DistrictHeatingConfig": ("standard",),
@@ -203,7 +205,7 @@ class PilotWireFormat:
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig": ("standard",),
         "MoreAdvancedHeatPumpHPLibControllerDHWConfig": ("standard",),
         "DistrictHeatingControllerConfig": ("standard",),
-        "AirConditionerConfig": ("samsung_ac120", "cooling_only_split"),
+        "AirConditionerConfig": ("generic_split",),
         "AirConditionerControllerConfig": ("standard",),
         "SolarThermalSystemConfig": ("flat_plate",),
         "SolarThermalSystemControllerConfig": ("standard",),
@@ -259,7 +261,9 @@ class PilotWireFormat:
         "FuelMeterConfig": (),
         "HeatingMeterConfig": (),
         "SimpleDHWStorageConfig": (),
+        "StratifiedDHWStorageConfig": (),
         "SimpleHotWaterStorageConfig": (),
+        "StratifiedHotWaterStorageConfig": (),
         "MoreAdvancedHeatPumpHPLibConfig": (),
         "ElectricHeatingConfig": (),
         "DistrictHeatingConfig": (),
@@ -269,7 +273,7 @@ class PilotWireFormat:
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig": (),
         "MoreAdvancedHeatPumpHPLibControllerDHWConfig": (),
         "DistrictHeatingControllerConfig": (),
-        "AirConditionerConfig": ("for_device", "for_building_load"),
+        "AirConditionerConfig": ("for_generic_split", "for_device"),
         "AirConditionerControllerConfig": (),
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
@@ -364,7 +368,9 @@ class PilotWireFormat:
         "FuelMeterConfig": (),
         "HeatingMeterConfig": (),
         "SimpleDHWStorageConfig": (),
+        "StratifiedDHWStorageConfig": (),
         "SimpleHotWaterStorageConfig": ("storage_heat_capacity_in_joule_per_kelvin",),
+        "StratifiedHotWaterStorageConfig": ("storage_heat_capacity_in_joule_per_kelvin",),
         "WeatherConfig": ("heating_reference_temperature_in_celsius",),
         "LpgHouseholdConfig": ("household_electricity_consumption_in_kwh_per_year",),
         "ElectricityMeterConfig": (),
@@ -454,7 +460,9 @@ def test_the_scan_finds_the_converted_classes(scan):
         "FuelMeterConfig",
         "HeatingMeterConfig",
         "SimpleDHWStorageConfig",
+        "StratifiedDHWStorageConfig",
         "SimpleHotWaterStorageConfig",
+        "StratifiedHotWaterStorageConfig",
     } <= names
 
 
@@ -720,6 +728,8 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     from hisim.components.simple_heat_source import SimpleHeatSourceConfig
     from hisim.components.simple_water_storage import SimpleDHWStorageConfig, SimpleHotWaterStorageConfig
     from hisim.components.solar_thermal_system import SolarThermalSystemConfig, SolarThermalSystemControllerConfig
+    from hisim.components.stratified_dhw_storage.storage import StratifiedDHWStorageConfig
+    from hisim.components.stratified_hot_water_storage.storage import StratifiedHotWaterStorageConfig
     from hisim.components.sumbuilder import SumBuilderConfig
     from hisim.components.transformer_rectifier import TransformerConfig
     from hisim.components.weather import WeatherConfig
@@ -740,7 +750,9 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "FuelMeterConfig": FuelMeterConfig,
         "HeatingMeterConfig": HeatingMeterConfig,
         "SimpleDHWStorageConfig": SimpleDHWStorageConfig,
+        "StratifiedDHWStorageConfig": StratifiedDHWStorageConfig,
         "SimpleHotWaterStorageConfig": SimpleHotWaterStorageConfig,
+        "StratifiedHotWaterStorageConfig": StratifiedHotWaterStorageConfig,
         "MoreAdvancedHeatPumpHPLibConfig": MoreAdvancedHeatPumpHPLibConfig,
         "ElectricHeatingConfig": ElectricHeatingConfig,
         "DistrictHeatingConfig": DistrictHeatingConfig,
@@ -838,3 +850,38 @@ def test_no_hisim_module_outside_config_imports_a_private_config_name() -> None:
                 if alias.name.startswith("_") and not alias.name.startswith("__"):
                     offenders.append(f"{relative}:{node.lineno} imports {alias.name}")
     assert not offenders
+
+
+@pytest.mark.base
+def test_every_size_term_and_sizing_law_renders_a_clean_readable_sentence(scan) -> None:
+    """Every ``Size.*`` term has a clean label and every sizing law renders without raw AST tokens.
+
+    Failure mode caught: a new ``Size`` fact added without a reader-facing label, a function law
+    declared without plain-English wording, or a law rendering ``Size.*``, ``Self(...)`` or
+    ``<lambda>`` into ``realized.audit.yaml``.
+    """
+    forbidden_tokens = ("Size.", "Self(", "<lambda>")
+    size_terms = {name: getattr(Size, name) for name in vars(Size) if name.isupper()}
+    assert size_terms, "expected at least one Size.* term"
+    for name, term in sorted(size_terms.items()):
+        assert term.label and term.label.strip(), f"Size.{name} has no clean label"
+        assert term.label not in (name, term.field_name), f"Size.{name} label must not be its raw name"
+        formatted = SizingLawFormatter.format(term)
+        assert formatted == term.label
+        for token in forbidden_tokens:
+            assert token not in formatted, f"Size.{name} rendered with forbidden token {token!r}: {formatted!r}"
+
+    checked = 0
+    for config_class in scan[0]:
+        for field_name, sizing_law in ComponentConfigScan.laws_of(config_class).items():
+            location = f"{config_class.__name__}.{field_name}"
+            if isinstance(sizing_law, _FunctionLaw):
+                assert sizing_law.description and sizing_law.description.strip(), (
+                    f"{location} is a function law without a declared description"
+                )
+            sentence = SizingLawFormatter.format(sizing_law)
+            assert sentence and sentence.strip(), f"{location} rendered an empty sentence"
+            for token in forbidden_tokens:
+                assert token not in sentence, f"{location} leaked {token!r} in sentence: {sentence!r}"
+            checked += 1
+    assert checked > 0

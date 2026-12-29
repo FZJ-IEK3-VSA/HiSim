@@ -7,7 +7,7 @@ separated). A path found in two places is refused rather than shadowed: which of
 never depend on the order of a variable. Every resolved assembly carries the sha256 of its file's
 bytes, which the import record keeps (§9.1, D4). The expansion of imports looks each assembly up with
 :meth:`AssemblyResolver.find`, which records a path found nowhere or twice for the assembly rules
-(``hisim/setup_rules/assemblies.py``, ``EF-71``, ``EF-72``); a tool that looks up one assembly calls
+(``hisim/energy_system/rules/assemblies.py``, ``EF-71``, ``EF-72``); a tool that looks up one assembly calls
 :meth:`AssemblyResolver.resolve`, which raises it.
 """
 

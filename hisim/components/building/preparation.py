@@ -12,16 +12,11 @@ moves no cache key.
 """
 
 import dataclasses
-from typing import Any, ClassVar, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 
-from hisim import log
-from hisim.caching import CacheClient, CacheKey
-
-# The module object itself is what the cache key is fingerprinted from (``CacheKey.for_producer``), the window optics
-# included.
 from hisim.components.building import solar_gains
 from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.solar_gains import SolarGainsInputs
@@ -132,39 +127,61 @@ class SolarGainsStep:
         ]
 
     @classmethod
-    def produce_missing(cls, requests: Sequence[SolarGainsInputs], simulation_parameters: SimulationParameters) -> List[SolarGainSeries]:
-        """Return the series of each request, from the cache or, on a miss, from the producer, which files them there.
+    def produce_missing(
+        cls, requests: Sequence[SolarGainsInputs], simulation_parameters: SimulationParameters
+    ) -> Iterator[SolarGainSeries]:
+        """Yield the computed solar-gain series for each request missing from the disk cache, one by one.
 
         Args:
-            requests: the requests the calculation's store does not hold.
-            simulation_parameters: the run's parameters, for its cache directories.
+            requests: the requests missing from the shared disk cache.
+            simulation_parameters: unused; the requests carry every input the producer reads.
 
-        Returns:
-            One result per request, in their order.
+        Yields:
+            SolarGainSeries: one result per request, in their order.
         """
-        return [cls.series_of(request, simulation_parameters) for request in requests]
+        del simulation_parameters
+        for request in requests:
+            yield cls.series_of(request)
 
-    @classmethod
-    def series_of(cls, request: SolarGainsInputs, simulation_parameters: SimulationParameters) -> SolarGainSeries:
-        """Return the series of one request, computing and filing it if no cache directory holds it.
-
-        The entry's key is the cache service's producer key, whose digest is also the
-        prepared key. It holds the weather's key, so an edit to the weather's calculation or data file moves it too.
+    @staticmethod
+    def series_of(request: SolarGainsInputs) -> SolarGainSeries:
+        """Compute the solar-gain series of one request via the solar-gains producer.
 
         Args:
             request: the request.
-            simulation_parameters: the run's parameters, for its cache directories.
 
         Returns:
-            SolarGainSeries: the series.
+            SolarGainSeries: the computed series.
         """
-        key = CacheKey.for_producer(solar_gains.ARTIFACT_KIND, solar_gains, request)
-        entry = CacheClient.from_environment().lookup_producer(key, simulation_parameters.cache_locations())
-        if entry.exists:
-            log.information(f"Building solar gains cache hit: {entry.path}")
-            return SolarGainSeries.of_frame(pd.read_csv(entry.path, sep=",", decimal="."), request.timesteps, str(entry.path))
-        log.information(f"Building solar gains cache miss: computing them and filing them at {entry.path}")
         frame = solar_gains.produce_solar_gains(request)
-        with entry.writing() as temporary_cache_filepath:
-            frame.to_csv(temporary_cache_filepath, sep=",", decimal=".", index=False)
         return SolarGainSeries.of_frame(frame, request.timesteps, "the solar-gains producer")
+
+    @staticmethod
+    def read_entry(path: str, request: SolarGainsInputs) -> SolarGainSeries:
+        """Read one solar-gain series from a validated CSV cache entry.
+
+        Args:
+            path: the cache entry's file path.
+            request: the request, for the expected timestep count.
+
+        Returns:
+            SolarGainSeries: the series read from disk.
+        """
+        return SolarGainSeries.of_frame(pd.read_csv(path, sep=",", decimal="."), request.timesteps, path)
+
+    @staticmethod
+    def write_entry(path: str, series: SolarGainSeries) -> None:
+        """Write one solar-gain series to ``path`` as CSV for the shared disk cache.
+
+        Args:
+            path: the temporary file the disk cache then moves into place.
+            series: the computed series.
+        """
+        frame = pd.DataFrame(
+            {
+                solar_gains.SeriesColumn.THROUGH_WINDOWS.value: series.solar_gain_through_windows_in_watt,
+                solar_gains.SeriesColumn.THROUGH_OPAQUE_ELEMENTS.value: series.solar_gain_through_opaque_elements_in_watt,
+            },
+            copy=False,
+        )
+        frame.to_csv(path, sep=",", decimal=".", index=False)

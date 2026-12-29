@@ -1,4 +1,4 @@
-"""Tests for the site Building's ``HEAT_TO_BUILDING`` tag selector (D39)."""
+"""Tests for the site Building's tag selector of the heat devices give to its heated zone or take from it (D39)."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ import pytest
 import yaml
 
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
-from hisim.energy_system.assemblies.testing.isolation import isolation_document
-from hisim.energy_system.assemblies.testing.partners import TestPartnerRegistry
-from hisim.energy_system.assemblies.testing.samples import ParameterSpace
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.model import AggregatorFeed
-from tests.assemblies.helpers import Real, build_text, site
+from tests.assemblies.helpers import Real, build_text, expand_text, site
+from tests.assemblies.isolation import isolation_document
+from tests.assemblies.partners import TestPartnerRegistry
+from tests.assemblies.samples import ParameterSpace
 
 
 def selected_heat_sources(
@@ -47,13 +47,14 @@ def test_the_test_building_reads_the_heat_every_located_device_beside_it_release
     for path, expected in (
         ("heating/gas_condensing_boiler", {"subject-Buffer", "DHWStorage"}),
         ("dhw/indirect_cylinder", {"Buffer", "subject-DHWStorage"}),
+        ("dhw/stratified_cylinder", {"Buffer", "subject-DHWStorage"}),
         ("heating/district_heating", {"DHWStorage"}),
         ("storage/battery", {"PVArray", "subject-Battery"}),
         ("pv/array", {"subject-PVSystem"}),
     ):
         assembly = resolver.resolve(path, "test")
         document = isolation_document(assembly, ParameterSpace(assembly.model).defaults(), registry)
-        assert document["components"]["Building"]["observes"] == [{"flow": "HEAT_TO_BUILDING"}], path
+        assert document["components"]["Building"]["observes"] == [{"flow": ["HEAT_TO_BUILDING", "HEATING_OF_ROOM_AIR", "COOLING_OF_ROOM_AIR"]}], path
         assert not {
             port
             for port in (document["components"]["Building"].get("optional-bind") or {})
@@ -88,7 +89,7 @@ def test_the_test_building_observes_as_every_composed_building_does() -> None:
     registry = TestPartnerRegistry.from_directories([Real.LIBRARY])
     partner = dict(registry.partners["Building"].component)
     obsolete = {"pv_heat", "battery_heat", "cylinder_heat", "buffer_heat"}
-    assert partner["observes"] == [{"flow": "HEAT_TO_BUILDING"}]
+    assert partner["observes"] == [{"flow": ["HEAT_TO_BUILDING", "HEATING_OF_ROOM_AIR", "COOLING_OF_ROOM_AIR"]}]
     assert not obsolete & set(partner.get("ports") or {})
     assert not any(isinstance(item, Mapping) and item.get("$port") in obsolete for item in partner.get("inputs") or [])
     composed = sorted(Real.ENERGY_SYSTEMS.glob("*.composed.energy_system.yaml"))
@@ -121,7 +122,7 @@ def test_building_heat_selector_allows_zero_heat_releasing_devices(tmp_path: Pat
 def test_building_heat_selector_still_refuses_unmatched_non_empty_selector(tmp_path: Path) -> None:
     """Catches allow_empty masking a typo or wrong flow selector on Building instead of raising EF-7S."""
     bad_building = Real.BUILDING.replace(
-        "observes: [{flow: HEAT_TO_BUILDING}]",
+        "observes: [{flow: [HEAT_TO_BUILDING, HEATING_OF_ROOM_AIR, COOLING_OF_ROOM_AIR]}]",
         "observes: [{flow: ELECTRICITY_CONSUMPTION_UNCONTROLLED}]",
     )
     text = site(
@@ -133,3 +134,22 @@ def test_building_heat_selector_still_refuses_unmatched_non_empty_selector(tmp_p
     )
     with pytest.raises(EnergySystemError, match="EF-7S"):
         build_text(text, tmp_path)
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize(
+    ("parameters", "expected"),
+    [({}, {}), ({"location": "HEATED_ZONE"}, {"installation_location": "HEATED_ZONE"})],
+)
+def test_a_composed_house_states_where_its_car_battery_stands(
+    parameters: Dict[str, str], expected: Dict[str, str]
+) -> None:
+    """Catches a car assembly that drops the location an import states, or whose default is not the class's own.
+
+    The expansion writes no value that equals the class's default, so the car battery's entry stays empty without one.
+    """
+    path = Real.ENERGY_SYSTEMS / "household_heatpump_car_building_sizer.composed.energy_system.yaml"
+    document: Dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    document["imports"]["car"]["parameters"] = parameters
+    flat, _ = expand_text(str(yaml.safe_dump(document, sort_keys=False)))
+    assert flat.components["car-CarBattery"].config == expected

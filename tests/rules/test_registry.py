@@ -8,25 +8,30 @@ registry's own functions on sample rules.
 
 import subprocess
 import sys
+from types import ModuleType
 
 import pytest
 
-from hisim.setup_rules.inventory import Inventory
-from hisim.setup_rules.kinds import SetupKind
-from hisim.setup_rules.registry import SetupRuleRegistry
+import hisim.energy_system.rules
+from hisim.component_system import BuiltSystem
+from hisim.contracts.setup_kind import SetupKind
+from hisim.energy_system.rules import ALL_RULES, DOCUMENT_RULES
+from hisim.energy_system.rules.subjects import BuiltDocument, LoadedDocument
+from hisim.setup_rules.catalogue import CORE_RULES
+from hisim.setup_rules.registry import RuleCatalogue, SetupRuleRegistry
 from hisim.setup_rules.rule import RuleCodes, RuleStage, UndeclaredSetupKindError
-from hisim.setup_rules.subjects import BuiltDocument, BuiltSystem, LoadedDocument, RunResults
+from hisim.setup_rules.subjects import RunResults
 from tests.rules.sample_rules import Finding, SampleRules
 
 pytestmark = pytest.mark.base
 
 
 class TestThePackage:
-    """Every rule ``SetupRuleRegistry.collect()`` finds in ``hisim/setup_rules/``."""
+    """Every rule ``ALL_RULES`` combines across ``hisim/setup_rules/`` and ``hisim/energy_system/rules/``."""
 
     def test_every_rule_declares_a_code_of_its_family_a_kebab_name_a_stage_and_an_enforcement(self) -> None:
         """Catches a rule whose declarations the base let through, for example one defined outside a family module."""
-        for rule in SetupRuleRegistry.collect().rules:
+        for rule in SetupRuleRegistry.from_catalogue(ALL_RULES).rules:
             family = RuleCodes.family_of(rule.__module__)
             assert family is not None and family in RuleCodes.PREFIX_BY_FAMILY, rule
             assert rule.CODE.startswith(RuleCodes.PREFIX_BY_FAMILY[family] + "-"), rule
@@ -35,7 +40,7 @@ class TestThePackage:
 
     def test_no_two_rules_share_a_code_or_a_name_and_no_live_code_is_retired(self) -> None:
         """Catches a copied rule that kept its template's code, or a retired code brought back."""
-        rules = SetupRuleRegistry.collect().rules
+        rules = SetupRuleRegistry.from_catalogue(ALL_RULES).rules
         codes = [rule.CODE for rule in rules]
         names = [rule.NAME for rule in rules]
 
@@ -44,18 +49,9 @@ class TestThePackage:
 
     def test_every_requirement_names_a_live_rule_of_the_same_or_an_earlier_stage_without_a_cycle(self) -> None:
         """Catches a requirement on a removed rule, on a rule that runs later, or a cycle that would skip both rules."""
-        rules = SetupRuleRegistry.collect().rules
+        rules = SetupRuleRegistry.from_catalogue(ALL_RULES).rules
 
         assert not SetupRuleRegistry.registry_problems(rules)
-
-    def test_the_registry_collects_exactly_the_rules_the_inventory_places_in_the_package(self) -> None:
-        """Catches a moved rule whose record still names its old place, or a record that claims a rule nobody wrote."""
-        collected = {
-            f"{RuleCodes.family_of(rule.__module__)}.{rule.NAME.replace('-', '_')}" for rule in SetupRuleRegistry.collect().rules
-        }
-        recorded = {record.rule_id for record in Inventory.RECORDS if record.in_package}
-
-        assert collected == recorded
 
     def test_discovery_finds_only_classes_that_declare_a_code(self) -> None:
         """Catches a shared base of a family, or a rule imported into another module, collected as a rule of its own."""
@@ -63,15 +59,37 @@ class TestThePackage:
 
         assert all("CODE" in rule.__dict__ for rule in discovered)
         assert len(set(discovered)) == len(discovered)
+        assert discovered == CORE_RULES.rules
+
+    def test_the_document_catalogue_misses_no_rule_module(self) -> None:
+        """Catches a rule module of the energy-system files that ``DOCUMENT_RULES`` does not list, whose rules would never run."""
+        assert SetupRuleRegistry.discover(hisim.energy_system.rules) == DOCUMENT_RULES.rules
+
+    def test_the_whole_catalogue_is_in_code_order(self) -> None:
+        """Catches two catalogues added one after the other, so that a reader of ``ALL_RULES`` meets the codes out of order."""
+        codes = [rule.CODE for rule in ALL_RULES.rules]
+
+        assert codes == sorted(codes)
+
+    def test_a_catalogue_takes_a_rule_only_from_the_module_that_defines_it(self) -> None:
+        """Catches a rule collected twice because a second rule module imports it."""
+        rule = SampleRules.rule("EP-01", "sample")
+        home, importer = ModuleType(rule.__module__), ModuleType("tests.rules.importer")
+        for module in (home, importer):
+            vars(module)["Sample"] = rule
+
+        assert RuleCatalogue.from_modules(importer, home).rules == (rule,)
 
     def test_the_package_imports_no_component(self) -> None:
         """Catches a rule importing a component module: the rules read their subject and nothing else.
 
-        A fresh interpreter collects the registry and lists what that loaded; ``hisim.components`` must not be
+        A fresh interpreter collects the full catalogue and lists what that loaded; ``hisim.components`` must not be
         among it, so the schema exporter and the editor-side checks can import the rules without the component tree.
         """
         program = (
-            "import sys; from hisim.setup_rules.registry import SetupRuleRegistry; SetupRuleRegistry.collect(); "
+            "import sys; from hisim.energy_system.rules import ALL_RULES; "
+            "from hisim.setup_rules.registry import SetupRuleRegistry; "
+            "SetupRuleRegistry.from_catalogue(ALL_RULES); "
             "print('\\n'.join(sorted(sys.modules)))"
         )
         finished = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, check=False)
@@ -172,6 +190,11 @@ class TestPrecondition:
         """Catches a hook that hands the results to the build rules."""
         with pytest.raises(TypeError, match="BuiltSystem is the subject of the stage build, not after_run"):
             SetupRuleRegistry([]).run(RuleStage.AFTER_RUN, BuiltSystem(components=()), SetupKind.DEMO)
+
+    def test_an_object_that_is_no_subject_is_refused(self) -> None:
+        """Catches a hook that hands over an object no rule reads, which would pass without a check."""
+        with pytest.raises(TypeError, match="a str is not a setup-rule subject"):
+            SetupRuleRegistry([]).run(RuleStage.BUILD, "the system", SetupKind.DEMO)
 
     def test_a_stage_without_faults_returns_its_findings(self) -> None:
         """Catches a hook that fails a clean system."""

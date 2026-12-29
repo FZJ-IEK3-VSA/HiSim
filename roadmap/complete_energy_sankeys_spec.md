@@ -1,11 +1,11 @@
 # Spec: one connected energy Sankey shows the whole house, from the grid, the fuels and the environment to every end use and loss
 
-Status: draft, D1 to D4 decided (owner, 2026-10-19), D1 revised for meters by Q-J (2026-10-20), D4 amended for the
-drawing (2026-11-06, §4.8), open questions in §8. Nothing of §4 is built: today only the
-five heat generators declare energy ports, and the Sankeys are one diagram per carrier. Owner: Noah Pflugradt. Epic:
-hisim-energy-sankeys-9uoo, acceptance bead hisim-mzft. Builds on: #870 and #871 (the energy-port contract, the balance check, the
-per-carrier Sankeys), `roadmap/hydronic_coupling_spec.md` (stages B to D built, stage E is part of §9),
-#1019 (the Sankeys carry their numbers).
+Status: implemented (D1 to D4 decided 2026-10-19; D1 revised for meters by Q-J 2026-10-20; D4 amended for readable
+HTML drawings 2026-11-06; D4/D13 amended 2026-12-25 for the matplotlib overall Sankey renderer in
+`roadmap/sankey_matplotlib_layout_spec.md`, retiring plotly `overall.html` while keeping `energy_sankey.json` and
+per-carrier plotly HTMLs; Q-R, a car's diesel, decided 2026-12-26). Owner: Noah Pflugradt. Epic:
+hisim-energy-sankeys-9uoo, acceptance bead hisim-mzft. Builds on: #870 and #871 (the energy-port contract, the balance
+check, the per-carrier Sankeys), `roadmap/hydronic_coupling_spec.md`, #1019 (the Sankeys carry their numbers).
 
 All code citations are against `origin/main` at 4ae6eb82.
 
@@ -79,6 +79,17 @@ per sink, and labels are one line, "name · 1,234 kWh", with display names. `ene
 every edge, unmerged: it is what tests and tools read, so it stays the whole graph, and a drawing step can change
 without touching a number. Q-D stands for the graph: the PV starts at the sun in the JSON and in the `solar` view.
 
+**D4 / D13 amendment — matplotlib renders `overall`; plotly `overall.html` is retired** (owner Noah Pflugradt,
+2026-12-25, `roadmap/sankey_matplotlib_layout_spec.md`, bead hisim-sankey-mpl-report-integration-2d7a). The
+arrow-style `matplotlib.sankey` renderer (`hisim/postprocessing/energy_balance/figure/`) now draws the connected
+`overall` view as `overall.png`, `overall.pdf`, `overall.svg` and `overall.layout.json` under `PLOT_SANKEY` (including
+schema-7 state statistics, plausibility ranges, warnings box, loop temperatures, unmet hot-water stubs and data panel),
+and runs in both weekly and full-year golden checks. Plotly `overall.html` is retired (decision D13); `energy_sankey.json`
+retains every view including `overall`, and the per-carrier plotly HTML views (`electricity.html`,
+`space_heating_heat.html`, `domestic_hot_water_heat.html`, `cooling_subsystem.html`, etc.) remain alongside the
+matplotlib figure. Because the PDF report was retired (`hisim-retire-pdf-report-be23`), `hisim-4hed` and
+`hisim-energy-sankeys-9uoo.19` and `hisim-sankey-layout-48b8` are closed as superseded.
+
 **Cooling-subsystem view (owner decision, 2026-12-17, bead hisim-i7yq).** The existing `cooling` key stays the
 pure `COOLING`-carrier filter of §4.5. When a run has a `COOLING` link, `SankeyDiagram.views()` adds a separate
 `cooling_subsystem` view (and `cooling_subsystem.html`) under its own key. It keeps every `COOLING` link, each cooling
@@ -112,13 +123,16 @@ The epic's earlier decisions stand: the tolerance (decision 6 of hisim-energy-sa
   (`Component.metered_exchanges`, a `MeteredExchange`: carrier, import output, optional export output). Drawn under
   its own name (`ElectricityMeter`, `GasMeter`, `FuelMeter`) between its boundary node and the devices it reads
   (§4.4).
-- **Metered port**: an `IN` or `OUT` port of electricity or of a bought carrier (`EnergyPort.is_metered`). Its flow
-  must pass a meter; a metered port whose peer is no meter and no component is **unmetered** (§4.4).
+- **Metered port**: an `IN` or `OUT` port of electricity or of a bought carrier other than vehicle diesel
+  (`EnergyPort.is_metered`). Its flow must pass a meter; a metered port whose peer is no meter and no component is
+  **unmetered** (§4.4).
 - **Vehicle electricity**: the carrier `VEHICLE_ELECTRICITY`, the electricity a car battery gives its car's drive
   (Q-K). It flows from one component straight into the other, past every meter, so it is a carrier of its own: no
   meter reads it and no port of it is metered. The battery takes its charge as `ELECTRICITY` through the meter.
+- **Vehicle diesel**: the carrier `VEHICLE_DIESEL`, the diesel a car burns, bought at a filling station past every
+  meter of the house (Q-R). No port of it is metered; it enters at the boundary node `diesel supply`.
 - **Driving energy**: the carrier `DRIVING`, the energy a car's drive takes to move the car, whatever it runs on
-  (Q-L). It leaves the system at the boundary node `driving`.
+  (Q-L), so the losses of the motor or the engine are part of it. It leaves the system at the boundary node `driving`.
 - **Wind electricity**: the carrier `WIND_ELECTRICITY`, the electricity of a wind turbine that the run does not model,
   read from a series (Q-Q). It enters at the boundary node `wind turbine`, which the port of the component that reads
   the series names, as the sun enters a PV system; no meter reads it, and that component turns it into `ELECTRICITY`.
@@ -219,6 +233,7 @@ preferring declared readers. Three changes make D1 and Q-J hold:
 | `SOLAR` | `sun` (today `solar`) | none: an error | unconverted sunlight |
 | heat carriers (`SPACE_HEATING_HEAT`, `DOMESTIC_HOT_WATER_HEAT`, `COOLING`, `ROOM_HEAT`) | none: names a component, a circuit or an environment node | same | heat loss to outdoors |
 | `VEHICLE_ELECTRICITY` (Q-K) | none: the car's input port names the car battery it reads | none: the car reads it | heat loss to outdoors |
+| `VEHICLE_DIESEL` (Q-R) | `diesel supply` boundary, never metered | none: an error | heat loss to outdoors |
 | `DRIVING` (Q-L) | none: an error | none: the car's port names `driving` | heat loss to outdoors |
 | `WIND_ELECTRICITY` (Q-Q) | none: the reader's port names `wind turbine` | none: an error | heat loss to outdoors |
 
@@ -271,7 +286,8 @@ There is no bus and no derived residual anywhere. A meter is a node, formed from
   residual, within the tolerance too); it is never absorbed into the import or the export. A gap means the meter reads a
   flow no declared port carries (an undeclared device, or a device the energy manager sums but whose port is
   wrong), or a port linked to it that the meter does not count.
-- **Every bought carrier passes a meter.** A metered port whose peer is neither a meter nor a component (a boiler's
+- **Every bought carrier passes a meter**, except a car's diesel, which no meter of the house could read (Q-R). A
+  metered port whose peer is neither a meter nor a component (a boiler's
   gas port that no meter reads comes straight from `natural gas supply`; an electricity port nothing reads is
   unlinked) is **unmetered**, listed under `unmetered` in the report. A metered port whose peer is a component hands
   its flow on, and that component's ports are checked in turn.
@@ -289,7 +305,12 @@ The one connected graph is `overall`. A per-carrier view keeps the edges of one 
 only one side, which is expected, and the view draws no residual for it (today's `single_carrier` rule). The
 storyline of D2 is the connected graph; the filters are for reading one carrier's flows. Beside them,
 `cooling_subsystem` is the explicit multi-carrier cooling-subsystem view of the decision in §2 (bead hisim-i7yq),
-while `cooling` remains the pure `COOLING` filter.
+while `cooling` remains the pure `COOLING` filter. In the same way, a run with hydrogen or a combined heat and power
+unit (CHP) gets `hydrogen_subsystem` (bead hisim-svh4) beside the `hydrogen` filter: every `HYDROGEN` link and every
+link of a hydrogen or CHP device, with its losses and its residual, so the efficiency of each stage can be read from
+the widths. A run with a car gets `mobility` (bead hisim-cw22): every link of the car and its battery.
+A partner that is no mobility device, such as the building that a car battery in the heated zone warms, shows with that
+one link, so its node does not balance in this view.
 
 ### 4.6 Signs
 
@@ -316,8 +337,9 @@ through the wire that carries the fuel (owner, 2026-10-28):
   (`EnergyPort.MASS_FLOW_FUELS`): hydrogen, natural gas, heating oil, pellets and wood chips. The balance converts the
   column with that value, `kg/s × dt × LHV`, read from `PhysicsConfig.get_properties_for_energy_carrier`, the one
   source; no component keeps a constant of its own for it. Any other carrier in kg/s is refused when the channel is
-  declared (`EnergyPort.validate_unit`, which names the rule). Diesel has no stated value yet; a fuel joins with a
-  `PhysicsConfig` entry that names its source and a line in `MASS_FLOW_FUELS`.
+  declared (`EnergyPort.validate_unit`, which names the rule). Diesel has a value per litre only, so a car's diesel
+  is booked in W (Q-R); a fuel joins with a `PhysicsConfig` entry that gives its value per kilogram and names its source,
+  and a line in `MASS_FLOW_FUELS`.
 - **Inputs of a bought carrier.** A metered carrier is booked on the output its meter reads (Q-J), so an input port
   of one is refused, except on a mass flow (`EnergyPort.check_fits_an_input`): a fuel handed over between two
   components passes no meter. The receiver's input port has the sender as its peer; the sender's output port, which
@@ -511,7 +533,7 @@ Crank-Nicolson (`calc_crank_nicolson`): the air and surface nodes have no heat c
 | `ROOM_HEAT` | `LOSS` | **new** `VentilationLossInWatt` = `H_ve (θ_air − θ_e)` | heat loss to outdoors |
 | `ROOM_HEAT` | `LOSS` | **new** `TransmissionLossWindowsAndDoorsInWatt` = `H_tr_w (θ_s − θ_e)` | heat loss to outdoors |
 | `ROOM_HEAT` | `LOSS` | **new** `TransmissionLossOpaqueInWatt` = `H_tr_em (θ_m − θ_e)` | heat loss to outdoors |
-| `ROOM_HEAT` | `LOSS` | **new** `GainsLostThroughWindowsInWatt` = `H_tr_w / (9.1 A_t) · (0.5 Φ_int + Φ_sol)` | heat loss to outdoors |
+| `ROOM_HEAT` | `LOSS` | **new** `GainsLostThroughWindowsInWatt` = `H_tr_w / (9.1 A_t) · (0.5 Φ_int + Φ_sol)`, Φ_sol the sun's gains without the radiation to the sky | heat loss to outdoors |
 | `ROOM_HEAT` | `STORED_CHANGE` | **new** `ThermalMassStoredEnergyIncreaseInWattHour` = `C_m (θ_m,end − θ_m,start)` of the state | storage node |
 
 Notes:
@@ -546,7 +568,7 @@ has ports after this epic; "exempt" means it is never a node.
 | Component (module) | Kind | Verdict | Carriers (in / out / loss / stored) or reason | PR |
 |---|---|---|---|---|
 | `Battery` (advanced_battery_bslib) | physics | declares | §5.3 | 2 |
-| `CarBattery` (advanced_ev_battery_bslib) | physics | declares | el in from its meter (`AcBatteryChargingPower`, which also takes the KPI consumption flag from the charge controller's copy), vehicle electricity out to the car (`AcBatteryDischargingPower`, carrier `VEHICLE_ELECTRICITY`, Q-K: the car reads it, no meter does), new `InverterLossInWatt` and `CellLossInWatt` (el), new `StoredEnergyIncreaseInWattHour` (el) (built in 5b) | 5b |
+| `CarBattery` (advanced_ev_battery_bslib) | physics | declares | el in from its meter (`AcBatteryChargingPower`, which also takes the KPI consumption flag from the charge controller's copy), vehicle electricity out to the car (`AcBatteryDischargingPower`, carrier `VEHICLE_ELECTRICITY`, Q-K: the car reads it, no meter does), new `StoredEnergyIncreaseInWattHour` (el) (built in 5b); the inverter and cell losses as `HeatToHeatedZoneInWatt` (`ROOM_HEAT`, to the building) or `HeatLossInWatt` (el, loss) by its installation location (`roadmap/device_location_spec.md`, D-h); `InverterLossInWatt` and `CellLossInWatt` tell the split without a port | 5b |
 | `CHP` (advanced_fuel_cell) | physics | declares | hydrogen or natural gas in (`GasDemandReal` in kg/s, by the fuel's lower heating value, §4.7; PR 5c's `FuelConsumptionInWatt` went with Q-P), el out (`ElectricityOutput`), SH heat out (`ThermalOutputPower`, an `EnergyPort`: its water circuit is wired in no setup, hisim-hydrogen-transfer-links-m4tx), new `ConversionLossInWatt` (fuel) (built in 5c) | 5c |
 | `AirConditioner` (air_conditioner) | physics | declares | el in (`ElectricalPowerConsumption`, to its meter; since hisim-i7yq its cooling share is the unported `ElectricalPowerConsumptionForCoolingInWatt`); heating: new `HeatFromAmbientInWatt` (ambient, from `ambient heat source`) in, new `HeatDeliveredInWatt` (SH heat) out to the building; cooling: new `HeatDrawnForCoolingInWatt` (`COOLING`) in from the building, new `HeatToAmbientInWatt` (ambient, the drawn heat plus the electricity, to `ambient heat sink`, Q-M) out; the signed `ThermalPowerDelivered` carries no port (D20) (built in 5a) | 5a |
 | `AirConditionerController` | L1 | exempt (kind) | controller | – |
@@ -562,7 +584,7 @@ has ports after this epic; "exempt" means it is never a node.
 | `ComponentName` (example_template) | physics | declares | el in (`OutputWithoutState`, with its consumption flag), new `ConversionLossInWatt` (el): the template teaches the pattern (`CLAUDE.md`, "Adding a new component") | 5d |
 | `CalculateOperation`, `SumBuilderForTwoInputs`, `SumBuilderForThreeInputs` (sumbuilder) | physics | exempt (reason) | arithmetic helpers; summing energy is not moving it | 5 |
 | `GenericBoiler`, `MoreAdvancedHeatPumpHPLib`, `DistrictHeating`, `ElectricHeating`, `SolarThermalSystem` | physics | declare (built) | §5.2 | 1, 3 |
-| `Car` (generic_car) | physics | declares | electric: vehicle electricity in from the car battery (the new input `ElectricityFromCarBatteryInWatt`, wired to the battery's discharge, carries the `CONSUMPTION` port of `VEHICLE_ELECTRICITY`, an input port under D9 of `roadmap/fluid_loops_spec.md`), driving energy out (`ElectricityOutput`, new carrier `DRIVING`) to the new boundary `driving` (Q-L) (built in 5b); fuel: `DIESEL` in from `diesel supply`, driving out (not built: its fuel is published in litres) | 5b |
+| `Car` (generic_car) | physics | declares | electric: vehicle electricity in from the car battery (the new input `ElectricityFromCarBatteryInWatt`, wired to the battery's discharge, carries the `CONSUMPTION` port of `VEHICLE_ELECTRICITY`, an input port under D9 of `roadmap/fluid_loops_spec.md`), driving energy out (`ElectricityOutput`, new carrier `DRIVING`) to the new boundary `driving` (Q-L) (built in 5b); diesel: `VEHICLE_DIESEL` in from `diesel supply` (`DieselPowerInWatt`, the litres of `FuelConsumption` times the lower heating value of diesel), driving energy out (`DrivingPowerInWatt`) to `driving` (Q-R) (built in hisim-diesel-car-ports-q3v8) | 5b |
 | `SimpleCHP` (generic_chp) | physics | declares | natural gas or hydrogen in (`FuelDelivered`, `CONSUMPTION`, the configured `p_fuel` while on: hydrogen in kg/s converted by the fuel's lower heating value, natural gas in Wh per step; PR 5c's `FuelConsumptionInWatt` went with hisim-simple-chp-hydrogen-heating-value-hobt, B11), el out, SH heat out (`ThermalPowerOutputBuilding`), DHW heat out (`ThermalPowerOutputDHW`), new `ConversionLossInWatt` (fuel) (built in 5c) | 5c |
 | `AdvancedElectrolyzer`, `Electrolyzer` | physics | declare | el in (`ElectricityRealNeeded`, `CurrentLoad`); hydrogen out: the advanced one on `HydrogenOutput` in kg/s (§4.7), which a tank's `ChargingHydrogenAmount` reads, `Electrolyzer` on `CurrentHydrogenFlowRate` in kg/s since Q-Q (its hydrogen, oxygen and water flows published in kg/s, B11; the W copy `HydrogenProductionInWatt` went), which its hydrogen meter reads; `CurrentLoad` carries the consumption flag since Q-Q; loss: `EnergyLosses` (advanced, does not close: B6), new `ConversionLossInWatt` (el) (built in 5c) | 5c |
 | `HydrogenStorage` | physics | declares | hydrogen in on its input `ChargingHydrogenAmount` (kg/s, §4.7: the offered flow it reads, its peer the component that hands it over), new `HydrogenReleasedInWatt` out (what it releases from its fill plus what is offered and asked for in the same step and passes straight through; a W output, because the consumer's wire to it, `DischargingHydrogenAmountTarget`, carries a request answered on `HydrogenNotReleased`), `HydrogenLossInWatt` loss, `StoredEnergyIncreaseInWattHour` stored (from the fill carried into the next step; `HydrogenLosses` and `StorageDelta` are in kg and kg/s); el in (`HydrogenStorageEnergyDemand`) and new `CompressionLossInWatt` (el) (built in 5c; B7) | 5c |
@@ -578,7 +600,7 @@ has ports after this epic; "exempt" means it is never a node.
 | `SimpleWaterStorage` | physics | n/a | abstract base of the two storages, never instantiated | – |
 | `Transformer` (transformer_rectifier) | physics | declares | in: `ElectricityReceivedInWatt` of its configured `received_carrier`: electricity (metered, so booked on an output) or, in `electrolyzer_with_renewables`, wind electricity from `wind turbine` (Q-Q); el out `ElectricityDeliveredInWatt`, at most its rating; `ConversionLossInWatt` (el); the input beyond its rating is curtailed, `CurtailedInputInWatt`, no port (built in 5c, W and the rating since Q-Q) | 5c, Q-Q |
 
-Not components (helpers, no verdict): `configuration`, `dual_circuit_system`, `generic_car_profile`,
+Not components (helpers, no verdict): `configuration`, `generic_car_profile`,
 `lpg_car_information`, `lpg_local_time`, `pylpg_workspace`, the
 `calculation`/`config`/`hplib_operation`/`information`/`seasonal_cop`/`solar_gains`/`window` modules of the packages.
 
@@ -607,6 +629,9 @@ Not components (helpers, no verdict): `configuration`, `dual_circuit_system`, `g
 - PR 5b: `lt.EnergyBalanceCarrier.DRIVING` and `lt.EnvironmentNode.DRIVING` ("driving"), the energy a car's drive
   takes (Q-L), and `lt.EnergyBalanceCarrier.VEHICLE_ELECTRICITY` ("vehicle_electricity"), the electricity a car
   battery gives its car past every meter (Q-K). The energy-system and assembly schemas list both carriers.
+- hisim-diesel-car-ports-q3v8: `lt.EnergyBalanceCarrier.VEHICLE_DIESEL` ("vehicle_diesel"), the diesel a car burns
+  (Q-R), which the assembly schema lists too, and the outputs `DieselPowerInWatt` and `DrivingPowerInWatt` of a
+  diesel `Car`.
 - PR 5c: hydrogen and the CHPs' fuel are counted by their lower heating value
   (`PhysicsConfig.get_properties_for_energy_carrier`); every hydrogen and fuel port was a new output in W, since a
   port was a power or an energy and the components exchange hydrogen in kg/s. No new carrier and no new node.
@@ -736,7 +761,8 @@ reads in every step once the electricity devices declare their ports.
 | Q-I static Sankey images for the PDF report (2026-10-20) | a P3 bead: PNG/SVG export of the connected diagram, after PR 6 and preferably with the arrow renderer (hisim-energy-sankeys-9uoo.19) |
 | Q-J no bus; meters are nodes and follow their wiring (2026-10-20) | "HiSim explicitly does not use buses as a concept, since they bring a whole host of problems." The house electricity bus of the first D1 is removed with its derived residual: it closed by construction, so electricity a port got wrong or missed vanished into grid import or export. And: "verifying if all the electricity is metered is a really good check", so D1 is revised for meters: every meter is a node under its own name, between its boundary node and the devices whose flows it reads through explicit connections, traced through exempt controllers (§4.3); grid import and export are the meter's published outputs; per step what a meter publishes equals what it reads, a gap is a red `unaccounted` flow at the meter and a failing entry; every metered port passes a meter, or it is an `unmetered` finding. Both findings follow Q-H. Controllers stay exempt and are never nodes. Built in PR 1 (#1086). Follow-up answers the same day: a meter keeps its component name as its label; a residual (component, meter or transfer) is drawn only beyond the tolerance and always listed in the report; the setups that buy a carrier without a meter get one in hisim-meter-bought-carriers-lyfl, not in PR 1 |
 | Q-K the car battery's electricity to the car (2026-10-27) | "a separate carrier instead" of a flag on the port that would exempt it from the meter: the electricity that flows from the car battery into the car, past every meter, is booked under the carrier `VEHICLE_ELECTRICITY`, which the electricity meter never reads (it reads only `ELECTRICITY`). The battery's discharge is its `PRODUCTION` port, the car's battery input its `CONSUMPTION` port (an input port, D9 of `roadmap/fluid_loops_spec.md`). Built in PR 5b |
-| Q-L the energy a car drives with (2026-10-27) | kept as built in PR 5b: the carrier `DRIVING` and the boundary node `lt.EnvironmentNode.DRIVING` ("driving"); the electric car's `ElectricityOutput` is its `PRODUCTION` port to that node, and a diesel car will declare the same port (hisim-diesel-car-ports-q3v8) |
+| Q-L the energy a car drives with (2026-10-27) | kept as built in PR 5b: the carrier `DRIVING` and the boundary node `lt.EnvironmentNode.DRIVING` ("driving"); the electric car's `ElectricityOutput` is its `PRODUCTION` port to that node, and a diesel car's `DrivingPowerInWatt` is the same port (hisim-diesel-car-ports-q3v8) |
+| Q-R a car's diesel (2026-12-26, hisim-diesel-car-ports-q3v8) | option (a), a carrier of its own that no meter reads, as the car battery's electricity to the car (Q-K): a car's diesel is bought at a filling station, so it is booked under `VEHICLE_DIESEL` and comes from `diesel supply`; a setup with a diesel car needs no `FuelMeter` for it. Not taken: (b) a `FuelMeter` in every setup with a diesel car |
 | Q-M the outside air as a device's source and sink (2026-10-28) | "Separate source and sink nodes": heat a device takes from the outside air while heating comes from the boundary node `ambient heat source` (`lt.EnvironmentNode.AMBIENT_HEAT_SOURCE`, the former `ambient heat`), heat it rejects to the outside air while cooling goes to `ambient heat sink` (`AMBIENT_HEAT_SINK`), so the Sankey draws the one left and the other right. `EnergyPort.default_boundary` gives an ambient-heat `CONSUMPTION` port the source and a `PRODUCTION` port the sink: the `HeatFromAmbientInWatt` and `HeatToAmbientInWatt` of `GenericHeatPump`, `AirConditioner`, `SimpleAirConditioner` and `IdealizedElectricHeater`, and `MoreAdvancedHeatPumpHPLib.ThermalPowerFromEnvironment` (#871), which booked the heat it rejects while cooling as negative intake from the source until hisim-hplib-cooling-rejection-node-q4m7 split it into `HeatFromAmbientInWatt`, `HeatToAmbientInWatt` and `ElectricityLostInWatt`. Built in PR 5a; no number changes (bead hisim-heat-cooling-port-choices-w2nj) |
 | Q-N the idealized electric heater's electricity (2026-10-28) | "Keep electricity = heat": it heats with as much electricity (`ElectricityConsumptionInWatt`, a resistance heater without losses) and cools without electricity, as built in PR 5a; no meter reads it in the tests that run it, which PR 6 has to settle when it enforces unmetered ports |
 | Q-Q `electrolyzer_with_renewables`' wind and surplus (2026-10-28, hisim-component-physics-4g9.69) | option (b), "grid-connected": the transformer and rectifier delivers up to its rating; what the electrolyzer does not take is exported to the grid through an electricity meter, which reads the transformer's delivery and the electrolyzer's draw by their roles. Built with these choices of the implementing change: the series is a wind turbine's electricity, the new carrier `WIND_ELECTRICITY` from the new boundary node `wind turbine`, booked on the transformer's received port (`TransformerConfig.received_carrier`); the wind beyond what the transformer can carry at its rating is curtailed (published as `CurtailedInputInWatt`, no port: never generated); the transformer publishes in W; the electrolyzer's hydrogen leaves through a hydrogen `GasMeter` with an export output (`GasToGridInWattHour`, node "hydrogen export"), on its mass flow in kg/s (the electrolyzer's half of B11). Rating (2026-10-28, "Rate transformer at 5 MW"): the setup rates the transformer at the wind turbine's 5,000 kW, the peak of its series, instead of the electrolyzer's 1,028 kW maximum load, so no wind is curtailed and all of it reaches the grid connection; the curtailment stays in the transformer for an undersized unit. Its investment cost and embodied CO2 scale with the rating, about 4.9 times (150 EUR/kW: 750,000 EUR instead of 154,234 EUR). Year 2021 at 900 s: wind 10,847,997 kWh, received 10,847,997, curtailed 0 (in every step), delivered 10,305,597, transformer loss 542,400, electrolyzer 5,272,972 (its loss 2,067,061), exported 5,033,067, imported 442, hydrogen 3,205,911 kWh (96,211 kg) |
@@ -802,8 +828,8 @@ beads in its own branch.
 
 Order: PR 1 first, because every later PR's links resolve through it. PR 2 before PR 4, because the building's
 internal gains come from the occupancy. PR 3 before PR 4, because the building's heat comes from the HDS. The
-special views (hisim-svh4 hydrogen, hisim-cw22 car) are filters of the connected graph after PRs 5a to 5c;
-hisim-i7yq's `cooling_subsystem` is the explicit multi-carrier view beside the `cooling` filter (§2). The arrow renderer (hisim-energy-sankeys-9uoo.19, D4) comes after PR 6.
+special views `cooling_subsystem` (hisim-i7yq), `hydrogen_subsystem` (hisim-svh4) and `mobility` (hisim-cw22) are
+explicit multi-carrier views beside the carrier filters (§4.5). The arrow renderer (hisim-energy-sankeys-9uoo.19, D4) comes after PR 6.
 
 **Foundation beads already built** (checked on 4ae6eb82):
 

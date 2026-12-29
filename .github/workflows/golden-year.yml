@@ -17,7 +17,7 @@
 # alone: the heat-pump house without an energy manager has no full-year pair.
 #
 # ONE RUN PER JOB AT 60 S. Every 60 s run is a matrix job of its own (golden_matrix.py --runs,
-# golden_check.py --jobs 1 --pairs <pair> --mode <mode>): each full-year pair, 23 jobs. The tier's wall time is then its slowest single run
+# golden_check.py --jobs 1 --pairs <pair>): each full-year pair, 23 jobs. The tier's wall time is then its slowest single run
 # (the heat pump with the car or with solar thermal, about 10 minutes) plus a job's fixed minute or
 # so, instead of the busiest of five shards that each ran two runs at once (12 to 16 minutes
 # measured on #1002); owner decision 2026-10-15. The matrix comes heaviest first, so when the 32
@@ -27,10 +27,10 @@
 # THE 900 S YEARS IN FOUR SHARDS. full_year_900s carries "pack_into_shards": 4 in golden_config.json,
 # so its 23 pairs do not get a job each: golden_matrix.py packs them into
 # four shards, by the packer that cuts golden-check's week shards, each running two runs at once
-# (golden_check.py --mode python composed --jobs 2 --pairs <its pairs>). A 900 s year runs in about
+# (golden_check.py --jobs 2 --pairs <its pairs>). A 900 s year runs in about
 # a minute, so a job of its own would spend more on its container, checkout and install than on the
 # simulation (owner decision 2026-10-26). 27 jobs in all. Every job reads what to run from its cell:
-# MODES, JOBS and PAIRS.
+# JOBS and PAIRS.
 #
 # TIMEOUTS. A hung simulation must not hold a runner until GitHub's six-hour default. A run job
 # runs its one pair in-process (--jobs 1), so the job's own limit is the guard: 30 minutes, about
@@ -105,10 +105,10 @@ jobs:
         id: gen
         run: |
           if [ "${{ steps.filter.outputs.run_goldens }}" != "true" ]; then
-            echo 'matrix={"include":[{"name":"skipped","pairs":"","modes":"","jobs":1}]}' >> "$GITHUB_OUTPUT"
+            echo 'matrix={"include":[{"name":"skipped","pairs":"","jobs":1}]}' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          matrix="$(python3 scripts/golden_matrix.py --horizon year --runs --with-composed)"
+          matrix="$(python3 scripts/golden_matrix.py --horizon year --runs)"
           echo "$matrix" | python3 -m json.tool
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       # Kept on failure too: a job killed for running out of memory is the one
@@ -136,11 +136,10 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
     env:
-      # A run cell: one setup:param token, one mode, one job. A shard cell of a packed parameter set:
-      # its space-separated tokens, its modes, and how many runs at once. Passed through the
+      # A run cell: one setup:param token and one job. A shard cell of a packed parameter set:
+      # its space-separated tokens and how many runs at once. Passed through the
       # environment rather than interpolated into the script, and split on purpose where used.
       PAIRS: ${{ matrix.pairs }}
-      MODES: ${{ matrix.modes }}
       JOBS: ${{ matrix.jobs }}
     steps:
       - uses: actions/checkout@v7
@@ -173,16 +172,16 @@ jobs:
         env:
           RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
         run: |
-          # shellcheck disable=SC2086  # MODES and PAIRS are split into arguments on purpose
-          python scripts/golden_check.py --lpg-source PYLPG_SERVICE --mode $MODES --jobs "$JOBS" --pairs $PAIRS
+          # shellcheck disable=SC2086  # PAIRS is split into arguments on purpose
+          python scripts/golden_check.py --lpg-source PYLPG_SERVICE --jobs "$JOBS" --pairs $PAIRS
       - name: Upload deviation report
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: golden-year-report-${{ matrix.name }}
           path: |
-            results/golden-ref-check*/report.*
-            results/golden-ref-check*/_children/*.log
+            results/golden-ref-check/report.*
+            results/golden-ref-check/_children/*.log
           if-no-files-found: warn
       # What the closing job lpg-profile-cap adds up.
       - name: Upload which LoadProfileGenerator households were computed for this job

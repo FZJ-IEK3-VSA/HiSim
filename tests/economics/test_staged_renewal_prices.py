@@ -11,20 +11,20 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.__main__ import main
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.serialization import facts_from_json, facts_to_json, write_inputs
 from hisim.economics.staged import InvestmentOverride, Stage, StagedEvaluator, StagedResult
 from hisim.economics.staged_cli import StageMapping
 from hisim.economics.staged_record import StageCatalogue
 from hisim.economics.staged_renewal_prices import PriceStatement, RenewalPrices, SuccessorPrice
 from hisim.economics.timeline import CashFlowTimeline, CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.economics.synthetic_stages import StageReports, SyntheticPlan, brownfield_perspective, device_facts, state_inputs, write_database
 

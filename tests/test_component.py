@@ -790,11 +790,11 @@ def test_component_input_allow_unconnected_mandatory_default() -> None:
 @pytest.mark.base
 def test_connect_inputs_raises_for_unconnected_mandatory() -> None:
     """Test that the build refuses an unconnected mandatory input with a ValueError (the setup rule CB-06)."""
+    from hisim.component_system import BuiltSystem
     from hisim.component_wrapper import ComponentWrapper
+    from hisim.contracts.setup_kind import SetupKind
     from hisim.setup_rules.components import MandatoryInputConnected
-    from hisim.setup_rules.kinds import SetupKind
     from hisim.setup_rules.rule import RuleStage
-    from hisim.setup_rules.subjects import BuiltSystem
 
     sim_params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     config = fft.sized_example_component_config()

@@ -10,17 +10,22 @@ translator states, inside that report under the key `economics_stage`, one plain
   subjects each measure subject replaces (`replaces_subjects`);
 * which of the measures change energy use without HiSim simulating it (`energy_effect_not_simulated`), so that
   effect is missing from every figure the energy enters (schema version 2);
+* for every device whose subject name and asset class alone do not distinguish two installations (the heat generator,
+  the battery, each solar array), which device the stage carries (`devices`, schema version 3), so `staged` compares
+  consecutive stages and books a new purchase where a later stage exchanges the device for another one of the same class.
+  A solar array or a battery without an entry is refused;
 * the translator's tables a reader's price quote is checked against (`catalogue`): every catalogue measure id, the
   measures that cost nothing, and per measure the rule that names the subject a quote prices.
 
 Example::
 
-    {"schema_version": 2,
+    {"schema_version": 3,
      "measures": ["heating_system", "hydraulic_balancing"],
      "subjects": {"HeatPump": "heating_system", "GenericBoiler": null, "hydraulic_balancing": "hydraulic_balancing"},
      "unpriced_subjects": ["hydraulic_balancing"], "costless_subjects": [], "subject_notes": {},
      "replaces_subjects": {"HeatPump": ["GenericBoiler"]},
      "energy_effect_not_simulated": ["hydraulic_balancing"],
+     "devices": {"HeatPump": {"kind": "heat_generator", "type_of_system": "air_source_heat_pump"}},
      "catalogue": {"measure_ids": ["heating_system", "..."],
                    "costless_measure_ids": ["temperature_setpoints"],
                    "main_subjects": {"heating_system": {"rule": "asset_class", "asset_classes": ["HeatPump"]}}}}
@@ -32,9 +37,13 @@ directory.
 """
 
 import enum
-from dataclasses import dataclass
-from typing import Any, ClassVar, Container, Dict, FrozenSet, List, Mapping, Optional, Tuple
+import math
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any, ClassVar, Container, Dict, FrozenSet, List, Mapping, Optional, Tuple, Type, Union
 
+from hisim.economics.quantities import Quantities
+from hisim.economics.solar_faces import FaceChange, SolarFaceRecords
 from hisim.loadtypes import ComponentType
 
 
@@ -322,6 +331,259 @@ class StageRecordFields:
             raise StageRecordError(f"{path} is not an object.")
         return {str(key): list(cls.strings(value, f"{path}.{key}")) for key, value in raw.items()}
 
+    @staticmethod
+    def finite_number(raw: Any, path: str) -> float:
+        """Return a finite number as a float, refusing booleans, strings, NaN and infinity.
+
+        An integer with more digits than a float can hold, such as ``10**400``, is refused like infinity.
+
+        Raises:
+            StageRecordError: If the value is not a finite number.
+        """
+        try:
+            number = math.nan if isinstance(raw, bool) or not isinstance(raw, (int, float)) else float(raw)
+        except OverflowError:
+            number = math.inf
+        if not math.isfinite(number):
+            raise StageRecordError(f"{path} is {raw!r}, not a finite number.")
+        return number
+
+    @classmethod
+    def positive_number(cls, raw: Any, path: str) -> float:
+        """Return a finite number above zero as a float.
+
+        Raises:
+            StageRecordError: If the value is not a finite number (`finite_number`), or is zero or negative.
+        """
+        number = cls.finite_number(raw, path)
+        if number <= 0.0:
+            raise StageRecordError(f"{path} is {raw!r}, not a positive number.")
+        return number
+
+    @staticmethod
+    def non_empty_string(raw: Any, path: str) -> str:
+        """Return a non-empty string.
+
+        Raises:
+            StageRecordError: If the value is not a non-empty string.
+        """
+        if not isinstance(raw, str) or not raw:
+            raise StageRecordError(f"{path} is {raw!r}, not a non-empty string.")
+        return raw
+
+
+class DeviceKind(str, enum.Enum):
+    """Which family of device identity one entry of `EconomicsStageRecord.devices` describes."""
+
+    HEAT_GENERATOR = "heat_generator"
+    BATTERY = "battery"
+    PV_ARRAY = "pv_array"
+
+
+@dataclass(frozen=True)
+class HeatGeneratorDevice:
+    """Which heat generator one stage has: its type.
+
+    Tells apart generators that share one component name and asset class, e.g. an air-source heat pump and a
+    ground-source heat pump (both `HEAT_PUMP` at `heating-HeatPump`), or a conventional and condensing gas boiler. The
+    size is no part of it: a generator of the same type and another size counts as the same one, so a larger one pays for
+    the added kilowatts and a smaller one for nothing.
+
+    Args:
+        type_of_system: The generator type as the request spells it, e.g. ``"air_source_heat_pump"``.
+
+    Raises:
+        StageRecordError: If the type is not a non-empty string.
+    """
+
+    type_of_system: str
+
+    KIND: ClassVar[DeviceKind] = DeviceKind.HEAT_GENERATOR
+    TYPE_KEY: ClassVar[str] = "type_of_system"
+
+    def __post_init__(self) -> None:
+        """Refuse a generator without a type."""
+        StageRecordFields.non_empty_string(self.type_of_system, self.TYPE_KEY)
+
+    def continued_by(self, other: "StageDevice") -> bool:
+        """Return whether `other` is a heat generator of the same type."""
+        return isinstance(other, HeatGeneratorDevice) and self.type_of_system == other.type_of_system
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return the device identity as plain JSON."""
+        return {StageDevices.KIND_KEY: self.KIND.value, self.TYPE_KEY: self.type_of_system}
+
+    @classmethod
+    def from_json(cls, raw: Any) -> "HeatGeneratorDevice":
+        """Read one heat-generator identity back from `to_json`'s shape; the constructor checks the values."""
+        return cls(type_of_system=raw.get(cls.TYPE_KEY))
+
+
+@dataclass(frozen=True, kw_only=True)
+class BatteryDevice:
+    """Which battery one stage has: its rated capacity in kWh and its charging and discharging power in W.
+
+    Example: 5 kWh with 2,500 W and 5 kWh with 5,000 W are two batteries, although they share one asset class
+    (`BATTERY`) and one size (5 kWh). The two numbers are given by name, so none is taken for the other.
+
+    Args:
+        capacity_in_kwh: The battery's rated capacity, in kWh.
+        power_in_watt: The battery's charging and discharging power, in W.
+
+    Raises:
+        StageRecordError: If one of them is not a positive finite number.
+    """
+
+    capacity_in_kwh: float
+    power_in_watt: float
+
+    KIND: ClassVar[DeviceKind] = DeviceKind.BATTERY
+    CAPACITY_KEY: ClassVar[str] = "capacity_in_kwh"
+    POWER_KEY: ClassVar[str] = "power_in_watt"
+
+    def __post_init__(self) -> None:
+        """Refuse a capacity or a power that no battery has, and store both as floats."""
+        for key in (self.CAPACITY_KEY, self.POWER_KEY):
+            object.__setattr__(self, key, StageRecordFields.positive_number(getattr(self, key), key))
+
+    def continued_by(self, other: "StageDevice") -> bool:
+        """Return whether `other` is this battery, unchanged or with capacity added to it.
+
+        A larger capacity with a power that is not smaller adds to the battery: 5 kWh with 2,500 W and then 10 kWh with
+        5,000 W pays for 5 kWh. The same capacity with another power is another battery, and so is one with less of either.
+        Both are compared up to a rounding error (`Quantities`).
+        """
+        if not isinstance(other, BatteryDevice):
+            return False
+        if Quantities.are_equal(self.capacity_in_kwh, other.capacity_in_kwh):
+            return Quantities.are_equal(self.power_in_watt, other.power_in_watt)
+        return other.capacity_in_kwh > self.capacity_in_kwh and not Quantities.exceeds(larger=self.power_in_watt, smaller=other.power_in_watt)
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return the battery identity as plain JSON."""
+        return {
+            StageDevices.KIND_KEY: self.KIND.value,
+            self.CAPACITY_KEY: self.capacity_in_kwh,
+            self.POWER_KEY: self.power_in_watt,
+        }
+
+    @classmethod
+    def from_json(cls, raw: Any) -> "BatteryDevice":
+        """Read one battery identity back from `to_json`'s shape; the constructor checks the values."""
+        return cls(capacity_in_kwh=raw.get(cls.CAPACITY_KEY), power_in_watt=raw.get(cls.POWER_KEY))
+
+
+@dataclass(frozen=True)
+class PvArrayDevice:
+    """Which solar array one stage has on a roof face: the fields of its face record that the request states.
+
+    Two records of one face describe the same array, an extension of it or other modules as `SolarFaceRecords.change`
+    says, the rule the translator compares a plan with the building by.
+
+    Args:
+        face: The stated fields of the array's face record, copied and then read-only; empty for an installation without
+            records. A null states nothing, so it is no value here.
+
+    Raises:
+        StageRecordError: If the face is no object, states no power, or a field has a value it cannot have: a power or a
+            share that is not a positive number, an angle, a year or a remaining performance that is no finite number,
+            anything else that is neither a finite number nor a word.
+    """
+
+    face: Mapping[str, Any] = field(hash=False)
+
+    KIND: ClassVar[DeviceKind] = DeviceKind.PV_ARRAY
+    FACE_KEY: ClassVar[str] = "face"
+    #: The fields above zero, and the other ones that are always numbers.
+    POSITIVE_FIELDS: ClassVar[Tuple[str, ...]] = (SolarFaceRecords.POWER, SolarFaceRecords.SHARE)
+    NUMBER_FIELDS: ClassVar[Tuple[str, ...]] = (*SolarFaceRecords.ORIENTATION, SolarFaceRecords.YEAR, SolarFaceRecords.PERFORMANCE)
+
+    def __post_init__(self) -> None:
+        """Check every field of the face record and keep a read-only copy of it."""
+        if not isinstance(self.face, Mapping):
+            raise StageRecordError(f"{self.FACE_KEY} is {self.face!r}, not an object.")
+        for name, value in self.face.items():
+            path = f"{self.FACE_KEY}.{name}"
+            if name in self.POSITIVE_FIELDS:
+                StageRecordFields.positive_number(value, path)
+            elif name in self.NUMBER_FIELDS or not isinstance(value, str):
+                StageRecordFields.finite_number(value, path)
+            else:
+                StageRecordFields.non_empty_string(value, path)
+        if self.face and SolarFaceRecords.POWER not in self.face:
+            raise StageRecordError(f"{self.FACE_KEY}.{SolarFaceRecords.POWER} is missing, which every described array states.")
+        object.__setattr__(self, "face", MappingProxyType(dict(self.face)))
+
+    def continued_by(self, other: "StageDevice") -> bool:
+        """Return whether `other` keeps or extends this array rather than exchanging its modules."""
+        return isinstance(other, PvArrayDevice) and SolarFaceRecords.change(before=self.face, now=other.face) is not FaceChange.EXCHANGED
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return the PV-array identity as plain JSON, face keys sorted."""
+        return {StageDevices.KIND_KEY: self.KIND.value, self.FACE_KEY: {name: self.face[name] for name in sorted(self.face)}}
+
+    @classmethod
+    def from_json(cls, raw: Any) -> "PvArrayDevice":
+        """Read one PV-array identity back from `to_json`'s shape; the constructor checks the values."""
+        return cls(face=raw.get(cls.FACE_KEY))
+
+
+StageDevice = Union[HeatGeneratorDevice, BatteryDevice, PvArrayDevice]
+
+
+class StageDevices:
+    """Reads and writes `EconomicsStageRecord.devices`, and says which parts must have an entry there."""
+
+    KIND_KEY: ClassVar[str] = "kind"
+
+    #: The class that reads each kind; a kind missing here cannot be read.
+    BY_KIND: ClassVar[Mapping[DeviceKind, Type[StageDevice]]] = {
+        device.KIND: device for device in (HeatGeneratorDevice, BatteryDevice, PvArrayDevice)
+    }
+
+    #: The asset classes whose every part has an entry, with the kind it has. A heat generator has one as well, but its
+    #: asset class does not tell it from another heater of the house.
+    BY_ASSET_CLASS: ClassVar[Mapping[ComponentType, Type[StageDevice]]] = {
+        ComponentType.BATTERY: BatteryDevice, ComponentType.PV: PvArrayDevice,
+    }
+
+    @classmethod
+    def from_json(cls, raw: Any, path: str) -> StageDevice:
+        """Read one `StageDevice` back from its plain JSON object.
+
+        Raises:
+            StageRecordError: If `raw` is not an object, has an unknown `kind`, or its device refuses the values.
+        """
+        if not isinstance(raw, dict):
+            raise StageRecordError(f"{path} is not an object.")
+        try:
+            kind = DeviceKind(raw.get(cls.KIND_KEY))
+        except ValueError:
+            raise StageRecordError(
+                f"{path}.{cls.KIND_KEY} is {raw.get(cls.KIND_KEY)!r}, not one of "
+                f"{', '.join(member.value for member in DeviceKind)}."
+            ) from None
+        try:
+            return cls.BY_KIND[kind].from_json(raw)
+        except StageRecordError as error:
+            raise StageRecordError(f"{path}.{error}") from None
+
+    @classmethod
+    def map_from_json(cls, raw: Any, path: str) -> Dict[str, StageDevice]:
+        """Read a subject -> `StageDevice` mapping from its plain JSON object.
+
+        Raises:
+            StageRecordError: If `raw` is not an object or any entry is malformed.
+        """
+        if not isinstance(raw, dict):
+            raise StageRecordError(f"{path} is not an object.")
+        return {str(subject): cls.from_json(entry, f"{path}.{subject}") for subject, entry in raw.items()}
+
+    @staticmethod
+    def map_to_json(devices: Mapping[str, StageDevice]) -> Dict[str, Dict[str, Any]]:
+        """Serialize a subject -> `StageDevice` mapping as plain JSON sorted by subject."""
+        return {subject: devices[subject].to_json() for subject in sorted(devices)}
+
 
 @dataclass(frozen=True)
 class EconomicsStageRecord:
@@ -340,6 +602,9 @@ class EconomicsStageRecord:
         energy_effect_not_simulated: The measures of `measures` that change energy use without HiSim simulating it:
             their cost is counted and that effect is not.
         catalogue: The translator's measure tables.
+        devices: Cost subject -> device identity (`StageDevice`) for every device whose subject name and asset class
+            alone do not tell two installations apart (heat generator, battery, solar PV arrays). Empty for a stage that
+            has none of them.
     """
 
     measures: Tuple[str, ...]
@@ -350,13 +615,14 @@ class EconomicsStageRecord:
     replaces_subjects: Mapping[str, List[str]]
     energy_effect_not_simulated: Tuple[str, ...]
     catalogue: StageCatalogue
+    devices: Mapping[str, StageDevice]
 
     #: The key of the record inside the mapping report.
     KEY: ClassVar[str] = "economics_stage"
 
     #: The one version of the record this engine reads and the translator writes. Version 2 added
-    #: `energy_effect_not_simulated`, which a version-1 record cannot state.
-    SCHEMA_VERSION: ClassVar[int] = 2
+    #: `energy_effect_not_simulated`; version 3 added `devices` so `staged` detects exchanged devices of the same class.
+    SCHEMA_VERSION: ClassVar[int] = 3
 
     #: The JSON keys of the record.
     SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
@@ -367,6 +633,7 @@ class EconomicsStageRecord:
     SUBJECT_NOTES_KEY: ClassVar[str] = "subject_notes"
     REPLACES_SUBJECTS_KEY: ClassVar[str] = "replaces_subjects"
     ENERGY_EFFECT_NOT_SIMULATED_KEY: ClassVar[str] = "energy_effect_not_simulated"
+    DEVICES_KEY: ClassVar[str] = "devices"
     CATALOGUE_KEY: ClassVar[str] = "catalogue"
 
     #: What a mapping report without a record is refused with.
@@ -408,6 +675,7 @@ class EconomicsStageRecord:
                 subject: list(self.replaces_subjects[subject]) for subject in sorted(self.replaces_subjects)
             },
             self.ENERGY_EFFECT_NOT_SIMULATED_KEY: list(self.energy_effect_not_simulated),
+            self.DEVICES_KEY: StageDevices.map_to_json(self.devices),
             self.CATALOGUE_KEY: self.catalogue.to_json(),
         }
 
@@ -452,6 +720,7 @@ class EconomicsStageRecord:
                 raw.get(cls.ENERGY_EFFECT_NOT_SIMULATED_KEY), cls._path(cls.ENERGY_EFFECT_NOT_SIMULATED_KEY)
             ),
             catalogue=StageCatalogue.from_json(raw.get(cls.CATALOGUE_KEY), cls._path(cls.CATALOGUE_KEY)),
+            devices=StageDevices.map_from_json(raw.get(cls.DEVICES_KEY), cls._path(cls.DEVICES_KEY)),
         )
 
     @classmethod

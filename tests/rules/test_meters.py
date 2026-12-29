@@ -11,7 +11,7 @@ from types import MappingProxyType
 
 import pytest
 
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.meters import MeterBalanceAgrees, MeteredPortHasAMeter
 from hisim.setup_rules.results import EnergyBalanceError
 from tests import functions_for_testing as fft
@@ -33,11 +33,11 @@ class TestMeterBalanceAgrees:
         assert not MeterBalanceAgrees().check(fft.AfterRunRules.subject(house()))
 
     def test_while_a_component_is_undeclared_a_gap_is_only_reported(self) -> None:
-        """Catches the Q-H switch lost in the move: a meter may read a flow no port declares while a component is undeclared."""
+        """Catches the Q-H switch lost in the move: MT-01 finds nothing while a component is undeclared, so a demo runs with the gap."""
         balance = house(metered_import_watt=(4000.0, 0.0, 0.0), extra_components=["Occupancy"])
 
         assert not MeterBalanceAgrees().check(fft.AfterRunRules.subject(balance))
-        fft.AfterRunRules.refuse(balance)
+        fft.AfterRunRules.refuse(balance, SetupKind.DEMO)
 
     def test_its_fault_refuses_the_run_as_energy_balance_error(self) -> None:
         """Catches a meter fault an ``except EnergyBalanceError`` would miss."""

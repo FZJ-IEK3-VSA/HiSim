@@ -1,11 +1,11 @@
-"""The registry of the setup rules: it collects every rule of the package, and runs the rules of a stage.
+"""The registry of the setup rules: it holds the rules of a catalogue, and runs the rules of a stage.
 
-``SetupRuleRegistry.collect()`` finds every rule class in the modules of ``hisim/setup_rules/`` and checks the
-rules against each other: no two share a code or a name, and every required code is a rule of the same or an
-earlier stage, with no cycle. ``run(stage, subject, kind)`` runs every rule of the stage that reads the subject and
-that the kind does not waive, and raises one ``SetupRuleViolation`` with every fault of the enforced rules; the
-faults of the other rules are logged. The registry is built on demand and kept by its caller, never stored in a
-module.
+``SetupRuleRegistry.from_catalogue(ALL_RULES)`` holds every rule, ``SetupRuleRegistry.collect()`` only those of
+``hisim/setup_rules/``, without the rules of an energy-system file. Building a registry checks the rules against
+each other: no two share a code or a name, and every required code is a rule of the same or an earlier stage, with
+no cycle. ``run(stage, subject, kind)`` runs every rule of the stage that reads the subject and that the kind does
+not waive, and raises one ``SetupRuleViolation`` with every fault of the enforced rules; the faults of the other
+rules are logged. The registry is built on demand and kept by its caller, never stored in a module.
 """
 
 from __future__ import annotations
@@ -14,15 +14,52 @@ import heapq
 import importlib
 import pkgutil
 from dataclasses import dataclass
-from typing import Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Type
+from types import ModuleType
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Type
 
 import hisim.setup_rules
 from hisim import log
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import Fault, RuleStage, RuleSubject, SetupRule, SetupRuleViolation, Skip, UndeclaredSetupKindError
 
 #: A rule class of any subject; the registry holds the rules of every subject together.
-RuleClass = Type[SetupRule]
+RuleClass = Type[SetupRule[Any]]
+
+
+@dataclass(frozen=True)
+class RuleCatalogue:
+    """An explicit, immutable collection of setup rules with no module-level registration state.
+
+    Drivers and tools assemble rule sets explicitly by combining catalogues with ``+`` (for example
+    ``CORE_RULES + DOCUMENT_RULES``) and passing the result to :meth:`SetupRuleRegistry.from_catalogue`.
+    """
+
+    rules: Tuple[RuleClass, ...]
+
+    @classmethod
+    def from_modules(cls, *modules: ModuleType) -> RuleCatalogue:
+        """Collect every concrete ``SetupRule`` subclass defined in ``modules``, in code order.
+
+        A class counts when it is a ``SetupRule`` subclass defined in that module (not imported from elsewhere)
+        and declares its own ``CODE``; a shared family base declares none.
+        """
+        found: List[RuleClass] = []
+        for module in modules:
+            found.extend(
+                value
+                for value in vars(module).values()
+                if isinstance(value, type)
+                and issubclass(value, SetupRule)
+                and value.__module__ == module.__name__
+                and "CODE" in value.__dict__
+            )
+        return cls(rules=tuple(sorted(found, key=lambda rule: rule.CODE)))
+
+    def __add__(self, other: RuleCatalogue) -> RuleCatalogue:
+        """Return a new catalogue holding the rules of both catalogues, in code order."""
+        if not isinstance(other, RuleCatalogue):
+            return NotImplemented
+        return RuleCatalogue(rules=tuple(sorted(self.rules + other.rules, key=lambda rule: rule.CODE)))
 
 
 @dataclass(frozen=True)
@@ -65,7 +102,8 @@ class StageFindings:
 class SetupRuleRegistry:
     """Every setup rule of one calculation, in code order, and the one place that runs them.
 
-    A hook builds the registry with :meth:`collect` and calls :meth:`run` on its subject; a calculation calls it
+    A hook builds the registry with :meth:`from_catalogue` or :meth:`collect` and calls :meth:`run` on its subject; a
+    calculation calls it
     from several hooks and, for the ``BUILD`` stage, on several subjects. A test or a tool may build one from chosen
     rule classes instead; the same checks apply.
     """
@@ -86,31 +124,28 @@ class SetupRuleRegistry:
             raise TypeError("the setup rules do not fit together: " + "; ".join(problems))
 
     @classmethod
+    def from_catalogue(cls, catalogue: RuleCatalogue) -> SetupRuleRegistry:
+        """Return a registry built from an explicit :class:`RuleCatalogue`."""
+        return cls(catalogue.rules)
+
+    @classmethod
     def collect(cls) -> SetupRuleRegistry:
-        """Return the registry of every rule the modules of ``hisim/setup_rules/`` define."""
+        """Return the registry of the core rules: those of ``hisim/setup_rules/``, without the rules of an energy-system file."""
         return cls(cls.discover())
 
     @staticmethod
-    def discover() -> Tuple[RuleClass, ...]:
-        """Return every rule class defined in a module of the rules package, in code order.
+    def discover(package: ModuleType = hisim.setup_rules) -> Tuple[RuleClass, ...]:
+        """Return every rule class defined in a module of a rules package, in code order.
 
         Every module of the package is imported, which is what makes a new rule module take part without a list to
-        extend. A class counts when it is a ``SetupRule`` subclass defined in that module and declares its own
-        ``CODE``; a shared base of a family's rules declares none.
+        extend. What counts as a rule is :meth:`RuleCatalogue.from_modules`'s decision.
+
+        Args:
+            package: The package to search; the core rules' own by default.
         """
-        found: List[RuleClass] = []
-        for module_info in pkgutil.iter_modules(hisim.setup_rules.__path__):
-            # Discovery by module name is the registry's purpose: a rule module joins by existing.
-            module = importlib.import_module(f"{hisim.setup_rules.__name__}.{module_info.name}")
-            found.extend(
-                value
-                for value in vars(module).values()
-                if isinstance(value, type)
-                and issubclass(value, SetupRule)
-                and value.__module__ == module.__name__
-                and "CODE" in value.__dict__
-            )
-        return tuple(sorted(found, key=lambda rule: rule.CODE))
+        # Discovery by module name is the registry's purpose: a rule module joins by existing.
+        modules = [importlib.import_module(f"{package.__name__}.{module_info.name}") for module_info in pkgutil.iter_modules(package.__path__)]
+        return RuleCatalogue.from_modules(*modules).rules
 
     @staticmethod
     def registry_problems(rules: Sequence[RuleClass]) -> List[str]:
@@ -214,11 +249,12 @@ class SetupRuleRegistry:
 
     @staticmethod
     def violation_type(rules: Sequence[RuleClass]) -> Type[SetupRuleViolation]:
-        """Return the error to raise for the faults of these rules: their common ``VIOLATION``, or the base class.
+        """Return the most specific common ``VIOLATION`` class of these rules, or ``SetupRuleViolation`` when none.
 
-        Example: faults of the energy-port rules alone raise their ``EnergyPortWiringError``, so an ``except`` of the
-        error the checks raised before they moved keeps working; faults of rules with two different errors, or of no
-        rule, raise ``SetupRuleViolation``, which both errors derive from.
+        Example: faults of the energy-port rules alone raise ``EnergyPortWiringError``; faults of the fluid-loop
+        conservation rules alone raise ``FluidLoopConservationError``; faults mixing ``FluidLoopConservationError``
+        and its parent ``EnergyBalanceError`` raise ``EnergyBalanceError``; faults of unrelated families, or of no
+        rule, raise ``SetupRuleViolation``.
 
         Args:
             rules: The enforced rules that found faults.
@@ -226,8 +262,15 @@ class SetupRuleRegistry:
         Returns:
             The error class.
         """
-        types = {rule.VIOLATION for rule in rules}
-        return types.pop() if len(types) == 1 else SetupRuleViolation
+        types = [rule.VIOLATION for rule in rules]
+        if not types:
+            return SetupRuleViolation
+        # Some errors also derive from a family that is no SetupRuleViolation (EnergySystemError), which is passed over
+        return next(
+            candidate
+            for candidate in types[0].__mro__
+            if issubclass(candidate, SetupRuleViolation) and all(issubclass(error_type, candidate) for error_type in types)
+        )
 
     def rule(self, code_or_name: str) -> Optional[RuleClass]:
         """Return the rule with this code (``EP-06``) or this name (``room-heat-needs-receiver``), or ``None``."""
@@ -237,7 +280,7 @@ class SetupRuleRegistry:
         """Return the rules of a stage that the kind does not waive, in code order."""
         return tuple(rule for rule in self.rules if rule.STAGE == stage and kind not in rule.WAIVED_FOR)
 
-    def findings(self, stage: RuleStage, subject: RuleSubject, kind: Optional[SetupKind]) -> StageFindings:
+    def findings(self, stage: RuleStage, subject: Any, kind: Optional[SetupKind]) -> StageFindings:
         """Run every rule of the stage that reads this subject and that the kind does not waive, and return what they found.
 
         The rules run in :meth:`execution_order`. A rule whose ``REQUIRES`` names a rule that found faults, or that
@@ -255,12 +298,15 @@ class SetupRuleRegistry:
 
         Raises:
             UndeclaredSetupKindError: If the setup declares no kind.
-            TypeError: If the subject belongs to another stage.
+            TypeError: If the object is no setup-rule subject, or the subject of another stage.
         """
         if kind is None:
             raise UndeclaredSetupKindError()
-        if subject.STAGE != stage:
-            raise TypeError(f"a {type(subject).__name__} is the subject of the stage {subject.STAGE.value}, not {stage.value}")
+        subject_stage = RuleSubject.stage_of(type(subject))
+        if subject_stage is None:
+            raise TypeError(f"a {type(subject).__name__} is not a setup-rule subject")
+        if subject_stage != stage:
+            raise TypeError(f"a {type(subject).__name__} is the subject of the stage {subject_stage.value}, not {stage.value}")
         applicable = [rule for rule in self.rules_for(stage, kind) if rule.subject_type() is type(subject)]
         failed: Set[str] = set()
         faults: List[Fault] = []
@@ -294,14 +340,14 @@ class SetupRuleRegistry:
             violation_type=self.violation_type(refusing),
         )
 
-    def run(self, stage: RuleStage, subject: RuleSubject, kind: Optional[SetupKind]) -> StageFindings:
+    def run(self, stage: RuleStage, subject: Any, kind: Optional[SetupKind]) -> StageFindings:
         """Run the rules of a stage on a subject: log the faults of the rules that only log, and refuse the enforced ones.
 
         Each hook calls this on its subject: the loader and the declarative build on the loaded document
         (``LoadedDocument``); the expansion of imports on ``ImportedAssemblies`` and ``ExpandedImports``; the
         declarative build on ``BoundDocument``, ``ConfiguredDocument`` and ``BuiltDocument``; the simulator
         on the components as added (``AddedSystem``) and after connection (``BuiltSystem``), before the
-        first step; and the post-processing on the run's results (``RunResults``).
+        first step, and on the run's results (``RunResults``) after the last, before the post-processing.
 
         Args:
             stage: The stage to run.
@@ -314,6 +360,7 @@ class SetupRuleRegistry:
         Raises:
             SetupRuleViolation: Listing every fault of the enforced rules and every skip, when there is a fault.
             UndeclaredSetupKindError: If the setup declares no kind.
+            TypeError: If the object is no setup-rule subject, or the subject of another stage.
         """
         findings = self.findings(stage, subject, kind)
         for fault in findings.logged:

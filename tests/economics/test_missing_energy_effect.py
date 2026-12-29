@@ -16,10 +16,10 @@ from typing import Any, ClassVar, Dict, List, Sequence, Set, Tuple
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EvaluationInputs
-from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective
 from hisim.economics.staged import Stage, StagedEvaluator, StagedResult
@@ -28,7 +28,7 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_energy_effect import MissingEnergyEffect
 from hisim.economics.staged_inputs import StagedInputs
 from hisim.economics.staged_record import EconomicsStageRecord, StageRecordError
-from tests.economics.synthetic_stages import StageReports, SyntheticPlan, baseline_stage, brownfield_perspective, envelope_stage, heat_pump_stage
+from tests.economics.synthetic_stages import StageReports, SyntheticPlan, baseline_stage, brownfield_perspective, burning, envelope_stage, heat_pump_stage
 
 pytestmark = pytest.mark.base
 
@@ -85,7 +85,7 @@ class LetHome:
                 stage.inputs, cost_facts=cost_facts, living_area_in_m2=100.0, annual_heat_demand_in_kwh=None, useful_heat_of_simulated_period_in_kwh=9000.0
             )
             if stage.from_year < 4:
-                inputs = replace(inputs, billing=[replace(row, carrier=EnergyCarrier.NATURAL_GAS) for row in inputs.billing])
+                inputs = burning(inputs, {EnergyCarrier.NATURAL_GAS: sum(row.energy_bought_in_kwh for row in inputs.billing)})
             priced.append(replace(stage, inputs=cls.scaled(inputs, factor)))
         return priced
 
@@ -294,7 +294,7 @@ class TestTheHelpers:
 
 
 class TestTheStageRecord:
-    """The economics stage record carries the measures (version 2), and the staged command keeps them per stage."""
+    """The economics stage record carries the measures whose effect on energy is missing, and the staged command keeps them per stage."""
 
     def test_the_record_reads_back_what_the_report_lists(self, tmp_path: Path) -> None:
         """The list survives the way into a mapping report and out of it."""
@@ -303,7 +303,6 @@ class TestTheStageRecord:
         record = EconomicsStageRecord.from_report(json.loads((tmp_path / StagedCli.MAPPING_REPORT_FILE_NAME).read_text(encoding="utf-8")))
 
         assert record.energy_effect_not_simulated == ("hydraulic_balancing",)
-        assert EconomicsStageRecord.SCHEMA_VERSION == 2
 
     def test_a_measure_the_stage_does_not_carry_out_is_refused(self, tmp_path: Path) -> None:
         """A record naming a missing effect of a measure outside its own `measures` is a translator defect."""
@@ -311,7 +310,7 @@ class TestTheStageRecord:
             StageReports.write(tmp_path, measures=[], energy_effect_not_simulated=["hydraulic_balancing"])
 
     def test_a_record_without_the_list_is_refused_by_name(self, tmp_path: Path) -> None:
-        """A version-2 record must state the list, empty or not."""
+        """A record must state the list, empty or not."""
         StageReports.write(tmp_path)
         path = tmp_path / StagedCli.MAPPING_REPORT_FILE_NAME
         report = json.loads(path.read_text(encoding="utf-8"))
@@ -332,6 +331,6 @@ class TestTheStageRecord:
             energy_effect_not_simulated=["window_shading", "hydraulic_balancing"],
         )
 
-        mapping = StagedCli.read_mapping([str(first), str(second)])
+        mapping = StagedCli.read_mapping([str(first), str(second)], [StagedCli.read_record(str(path), index, str(path)) for index, path in enumerate((first, second))])
 
         assert mapping.energy_effect_not_simulated == [("hydraulic_balancing",), ("window_shading", "hydraulic_balancing")]

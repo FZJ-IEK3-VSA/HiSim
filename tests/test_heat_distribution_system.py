@@ -13,80 +13,68 @@ from hisim import component as cp, loadtypes as lt
 from hisim.components import building, heat_distribution_system, heating_curve
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete
+from hisim.hydronics import Water
 from hisim.simulationparameters import SimulationParameters
+from hisim.subcomponents.emitters import EmitterDesign
 from tests.part_load_rigs import AllInputsRig
 
 
 @pytest.mark.base
 def test_hds() -> None:
-    """Catches a circuit that delivers more than its emitters can give, or a return outside supply and room.
-
-    Over heating, cooling and zero demands and a range of supply temperatures, the circuit gives the building its
-    demand capped by the emitter law at the circuit's flow (EN 442-2), nothing when the water is on the wrong side of
-    the room, and returns ``T_sup - Q / (m c)``, which stays between the supply and the room.
-    """
-    theoretical_thermal_building_demands_in_watt = [0, -10, +10, -8000, +3000, +1000000]
+    """Catches a circuit that delivers heat outside EN 442-2 at the valve's throttled flow, or a return outside supply and room."""
+    valve_commands = [(0, 0.0), (1, 0.5), (1, 1.0), (-1, 0.5), (-1, 1.0)]
     water_input_temperatures_in_celsius = [10, 15, 20, 25, 30, 40, 50]
     residence_temperature_in_celsius = 19.0
 
-    for demand in theoretical_thermal_building_demands_in_watt:
+    for valve_state, opening in valve_commands:
         for water_input_temperature in water_input_temperatures_in_celsius:
-            hds, water_output_temperature, delivered_in_watt = simulate_hds_for_a_given_theoretical_heating_demand_from_building(
-                theoretical_building_demand_in_watt=demand,
+            hds, water_output_temperature, delivered_in_watt = simulate_hds_for_valve_command(
+                valve_state=valve_state,
+                valve_opening=opening,
                 water_input_temperature_in_celsius=water_input_temperature,
                 residence_temperature_in_celsius=residence_temperature_in_celsius,
             )
-            heat_capacity_flow_in_watt_per_kelvin = (
+            if valve_state == 0 or opening <= 0.0:
+                assert delivered_in_watt == 0.0
+                assert water_output_temperature == water_input_temperature
+                continue
+            is_heating = valve_state == 1
+            heat_capacity_flow = (
                 hds.heating_distribution_system_water_mass_flow_rate_in_kg_per_second
-                * hds.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius
+                * opening
+                * Water.SPECIFIC_HEAT_J_PER_KG_K
             )
-            excess_in_kelvin = (
+            excess = (
                 water_input_temperature - residence_temperature_in_celsius
-                if demand >= 0
+                if is_heating
                 else residence_temperature_in_celsius - water_input_temperature
             )
-            capacity_in_watt = heat_distribution_system.EmitterLaw.heat_in_watt(
-                excess_temperature_in_kelvin=excess_in_kelvin,
-                heat_capacity_flow_in_watt_per_kelvin=heat_capacity_flow_in_watt_per_kelvin,
+            capacity = heat_distribution_system.EmitterLaw.heat_in_watt(
+                excess_temperature_in_kelvin=excess,
+                heat_capacity_flow_in_watt_per_kelvin=heat_capacity_flow,
                 coefficient_in_watt_per_kelvin_to_the_exponent=hds.emitter_law.coefficient_in_watt_per_kelvin_to_the_exponent,
                 exponent=hds.emitter_law.emitter_design.exponent,
             )
-            expected_in_watt = math.copysign(min(abs(demand), capacity_in_watt), demand) if demand != 0 else 0.0
-            assert delivered_in_watt == pytest.approx(expected_in_watt, rel=1e-12, abs=1e-9)
-            assert water_output_temperature == pytest.approx(
-                water_input_temperature - delivered_in_watt / heat_capacity_flow_in_watt_per_kelvin, rel=1e-12
-            )
-            if excess_in_kelvin <= 0 or demand == 0:
-                assert delivered_in_watt == 0
+            expected = capacity if is_heating else -capacity
+            assert delivered_in_watt == pytest.approx(expected, rel=1e-12, abs=1e-9)
+            assert water_output_temperature == pytest.approx(water_input_temperature - delivered_in_watt / heat_capacity_flow, rel=1e-12)
+            if excess <= 0:
+                assert delivered_in_watt == 0.0
                 assert water_output_temperature == water_input_temperature
             else:
                 low, high = sorted((water_input_temperature, residence_temperature_in_celsius))
                 assert low <= water_output_temperature <= high
 
 
-def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
-    theoretical_building_demand_in_watt: float,
+def simulate_hds_for_valve_command(
+    valve_state: int,
+    valve_opening: float,
     water_input_temperature_in_celsius: float,
     residence_temperature_in_celsius: float,
 ) -> Tuple[heat_distribution_system.HeatDistribution, float, float]:
-    """Simulate one step of a heat distribution system on fake inputs, for a building demand and a supply temperature.
-
-    The system heats the standard single-family house behind a buffer, with radiators sized by the controller's
-    sizing law (1.1 times the house's heating load) and cooling enabled.
-
-    Args:
-        theoretical_building_demand_in_watt: The building's ideal demand, in W; positive for heating.
-        water_input_temperature_in_celsius: The supply temperature, in °C.
-        residence_temperature_in_celsius: The room's temperature, in °C.
-
-    Returns:
-        The system, the return temperature it computed, in °C, and the heat it delivered, in W.
-    """
+    """Simulate one step of a heat distribution system on fake inputs, for a valve state, opening and supply temperature."""
     seconds_per_timestep = 60
     my_simulation_parameters = SimulationParameters.one_day_only(2017, seconds_per_timestep)
-
-    # The design outside temperature is the weather's, not the building's: the building reads
-    # it as a sized field (D-21), and this test builds no weather, so it states the number.
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
     my_building_config.heating_reference_temperature_in_celsius = -7.0
     my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
@@ -126,9 +114,9 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
         stsv,
         fakes,
         {
-            heat_distribution_system.HeatDistribution.State: 1 if theoretical_building_demand_in_watt >= 0 else -1,
+            heat_distribution_system.HeatDistribution.State: valve_state,
+            heat_distribution_system.HeatDistribution.ValveOpening: valve_opening,
             heat_distribution_system.HeatDistribution.WaterTemperatureInput: water_input_temperature_in_celsius,
-            heat_distribution_system.HeatDistribution.TheoreticalThermalBuildingDemand: theoretical_building_demand_in_watt,
             heat_distribution_system.HeatDistribution.ResidenceTemperatureIndoorAir: residence_temperature_in_celsius,
             heat_distribution_system.HeatDistribution.RequestedPartLoadRatio: 1.0,
         },
@@ -140,102 +128,12 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
     )
 
 
-class TestHeatDistributionValve:
-
-    """The heat-distribution controller's valve: its transitions on the building's demand and its published state."""
-
-    Mode = heat_distribution_system.HeatDistributionValveMode
-
-    #: The valve's transition table: the mode before the pass, the building's theoretical demand in W, whether cooling
-    #: is enabled, the next mode. A valve open for cooling while cooling is not enabled cannot occur and is refused
-    #: (:meth:`test_a_cooling_valve_without_the_cooling_option_is_refused`).
-    TRANSITIONS: ClassVar = [
-        (Mode.OFF, 300.0, True, Mode.HEATING),
-        (Mode.OFF, -300.0, True, Mode.COOLING),
-        (Mode.OFF, 0.0, True, Mode.OFF),
-        (Mode.HEATING, 300.0, True, Mode.HEATING),
-        (Mode.HEATING, -300.0, True, Mode.HEATING),
-        (Mode.HEATING, 0.0, True, Mode.OFF),
-        (Mode.COOLING, -300.0, True, Mode.COOLING),
-        (Mode.COOLING, 300.0, True, Mode.COOLING),
-        (Mode.COOLING, 0.0, True, Mode.OFF),
-        (Mode.OFF, 300.0, False, Mode.HEATING),
-        (Mode.OFF, -300.0, False, Mode.OFF),
-        (Mode.OFF, 0.0, False, Mode.OFF),
-        (Mode.HEATING, 300.0, False, Mode.HEATING),
-        (Mode.HEATING, -300.0, False, Mode.HEATING),
-        (Mode.HEATING, 0.0, False, Mode.OFF),
-    ]
-
-    @pytest.mark.base
-    @pytest.mark.parametrize(("mode", "demand_in_watt", "cooling_enabled", "expected"), TRANSITIONS)
-    def test_every_transition_of_the_valve(
-        self,
-        mode: heat_distribution_system.HeatDistributionValveMode,
-        demand_in_watt: float,
-        cooling_enabled: bool,
-        expected: heat_distribution_system.HeatDistributionValveMode,
-    ) -> None:
-        """Catches a valve that opens without a demand, or for cooling the configuration does not enable.
-
-        It also catches a valve that closes while the building still needs heat.
-        """
-        assert (
-            heat_distribution_system.HeatDistributionController.next_valve_mode(
-                mode, demand_in_watt, cooling_enabled=cooling_enabled
-            )
-            is expected
-        )
-
-    @pytest.mark.base
-    @pytest.mark.parametrize("demand_in_watt", [-300.0, 0.0, 300.0])
-    def test_a_cooling_valve_without_the_cooling_option_is_refused(self, demand_in_watt: float) -> None:
-        """Catches a valve rule that keeps a cooling valve open, or closes it silently, while cooling is not enabled.
-
-        The controller starts closed and opens for cooling only where cooling is enabled, so a cooling valve without
-        the option means its state was corrupted.
-        """
-        with pytest.raises(ValueError, match="cooling is not enabled"):
-            heat_distribution_system.HeatDistributionController.next_valve_mode(
-                self.Mode.COOLING, demand_in_watt, cooling_enabled=False
-            )
-
-    @pytest.mark.base
-    @pytest.mark.parametrize(
-        ("mode", "is_heating_season", "expected_state"),
-        [
-            (Mode.HEATING, True, 1),
-            (Mode.HEATING, False, 0),
-            (Mode.COOLING, True, -1),
-            (Mode.COOLING, False, -1),
-            (Mode.OFF, True, 0),
-            (Mode.OFF, False, 0),
-        ],
-    )
-    def test_the_valve_heats_only_in_the_heating_season(
-        self, mode: heat_distribution_system.HeatDistributionValveMode, is_heating_season: bool, expected_state: int
-    ) -> None:
-        """Catches a valve that passes heat outside the heating season the heating curve publishes."""
-        assert (
-            heat_distribution_system.HeatDistributionController.valve_state(mode, is_heating_season=is_heating_season)
-            == expected_state
-        )
-
-
 class TestValveState:
-
-    """The heat-distribution controller's valve mode advances only between steps, not between the passes of one step."""
+    """The heat-distribution PI controller's state transitions, season gate, cooling option and forced passes."""
 
     @staticmethod
     def controller_with_inputs(*, cooling_enabled: bool) -> tuple:
-        """Build the controller with its two inputs wired to stand-in outputs.
-
-        Args:
-            cooling_enabled: Whether the controller may open the valve for cooling.
-
-        Returns:
-            The controller, the demand output and the step values.
-        """
+        """Build the controller with its room temperature, thermostat band and season inputs wired to stand-ins."""
         config = heat_distribution_system.HeatDistributionControllerConfig(
             component_id=ComponentID(name="HeatDistributionController"),
             heating_load_of_building_in_watt=8000.0,
@@ -245,110 +143,85 @@ class TestValveState:
             cooling_enabled=cooling_enabled,
         )
         controller = heat_distribution_system.HeatDistributionController(
-            my_simulation_parameters=SimulationParameters.one_day_only(2021, 60), config=config
+            my_simulation_parameters=SimulationParameters.one_day_only(2021, 900), config=config
         )
-        demand = cp.ComponentOutput(
-            "Building", "Demand", lt.LoadTypes.HEATING, lt.Units.WATT, component_id=ComponentID("Building")
-        )
-        season = cp.ComponentOutput(
-            "Curve", "Season", lt.LoadTypes.ANY, lt.Units.BINARY, component_id=ComponentID("Curve")
-        )
-        controller.theoretical_thermal_building_demand_channel.source_output = demand
-        controller.heating_season_channel.source_output = season
-        outputs = [demand, season, *controller.outputs]
-        for index, output in enumerate(outputs):
-            output.global_index = index
-        stsv = cp.SingleTimeStepValues(len(outputs))
-        stsv.set_output_value(season, 1.0)
-        return controller, demand, stsv
+        stsv, fakes = AllInputsRig.build(controller)
+        return controller, stsv, fakes
 
     @staticmethod
-    def published_state(
+    def step(
         controller: heat_distribution_system.HeatDistributionController,
-        demand: cp.ComponentOutput,
         stsv: cp.SingleTimeStepValues,
-        demand_in_watt: float,
-    ) -> float:
-        """Run one pass of the controller with this building demand and return the state it publishes.
-
-        Args:
-            controller: The controller.
-            demand: The stand-in output of the building's theoretical demand.
-            stsv: The step values.
-            demand_in_watt: The building's theoretical demand of the pass, in W.
-
-        Returns:
-            The published valve state: 1 heating, -1 cooling, 0 closed.
-        """
-        stsv.set_output_value(demand, demand_in_watt)
-        controller.i_restore_state()
-        controller.i_simulate(0, stsv, False)
-        return stsv.values[controller.state_channel.global_index]
-
-    @pytest.mark.base
-    def test_a_pass_starts_from_the_mode_the_last_step_converged_to(self) -> None:
-        """Catches a valve mode that advances inside ``i_simulate``, which would make a pass depend on the pass before.
-
-        A closed valve opens for heating on a positive demand in one pass; a later pass of the same step with a
-        negative demand starts again from the closed valve and opens it for cooling, as a fresh step would.
-        """
-        controller, demand, stsv = self.controller_with_inputs(cooling_enabled=True)
-        controller.i_save_state()
-        assert self.published_state(controller, demand, stsv, 300.0) == 1
-        assert self.published_state(controller, demand, stsv, -300.0) == -1
-        assert self.published_state(controller, demand, stsv, 300.0) == 1
-        controller.i_save_state()
-        assert self.published_state(controller, demand, stsv, -300.0) == 1  # an open heating valve stays open
+        fakes: Dict[str, cp.ComponentOutput],
+        *,
+        room_temp: float,
+        is_heating_season: bool = True,
+        timestep: int = 0,
+        force: bool = False,
+    ) -> Tuple[float, float]:
+        """Run one pass and return (State, ValveOpening)."""
+        AllInputsRig.step(
+            controller,
+            stsv,
+            fakes,
+            {
+                controller.TemperatureIndoorAir: room_temp,
+                controller.EffectiveSetHeatingTemperatureInCelsius: 20.0,
+                controller.EffectiveSetCoolingTemperatureInCelsius: 25.0,
+                controller.HeatingSeason: 1.0 if is_heating_season else 0.0,
+            },
+            timestep=timestep,
+            force_convergence=force,
+        )
+        return (
+            float(stsv.values[controller.state_channel.global_index]),
+            float(stsv.values[controller.valve_opening_channel.global_index]),
+        )
 
     @pytest.mark.base
-    def test_a_forced_pass_keeps_the_mode_of_the_last_free_pass(self) -> None:
-        """Catches a valve mode that moves while the simulator forces a step to converge.
+    def test_the_valve_opens_for_heating_only_in_the_heating_season_and_cools_only_when_enabled(self) -> None:
+        """Catches heating outside the season or cooling when cooling_enabled is False."""
+        controller, stsv, fakes = self.controller_with_inputs(cooling_enabled=False)
+        state, opening = self.step(controller, stsv, fakes, room_temp=19.0, is_heating_season=True)
+        assert state == 1.0 and opening > 0.0
+        state_off, opening_off = self.step(controller, stsv, fakes, room_temp=19.0, is_heating_season=False, timestep=1)
+        assert (state_off, opening_off) == (0.0, 0.0)
+        state_hot, opening_hot = self.step(controller, stsv, fakes, room_temp=27.0, is_heating_season=False, timestep=2)
+        assert (state_hot, opening_hot) == (0.0, 0.0)
 
-        A free pass opens the closed valve for heating. A forced pass with a cooling demand leaves both the published
-        state and the mode the step ends with untouched, so the next step starts from the open heating valve.
-        """
-        controller, demand, stsv = self.controller_with_inputs(cooling_enabled=True)
-        controller.i_save_state()
-        assert self.published_state(controller, demand, stsv, 300.0) == 1
-        stsv.set_output_value(demand, -300.0)
-        controller.i_restore_state()
-        controller.i_simulate(0, stsv, True)
-        assert stsv.values[controller.state_channel.global_index] == 1
-        heating = heat_distribution_system.HeatDistributionValveMode.HEATING
-        assert controller.state_of_last_free_pass.valve_mode == heating
-        controller.i_save_state()
-        assert self.published_state(controller, demand, stsv, -300.0) == 1  # the open heating valve stays open
+        cool_ctrl, cool_stsv, cool_fakes = self.controller_with_inputs(cooling_enabled=True)
+        cool_state, cool_opening = self.step(cool_ctrl, cool_stsv, cool_fakes, room_temp=26.0, is_heating_season=False)
+        assert cool_state == -1.0 and cool_opening > 0.0
+        in_season = self.step(cool_ctrl, cool_stsv, cool_fakes, room_temp=27.0, is_heating_season=True, timestep=1)
+        assert in_season == (0.0, 0.0)
 
     @pytest.mark.base
-    def test_a_forced_pass_reads_its_held_state_not_the_step_values(self) -> None:
-        """Catches a forced pass that reads the valve's state back from the step's value vector (bead 4g9.74).
+    def test_the_controllers_integral_goes_on_from_step_to_step_and_not_from_pass_to_pass(self) -> None:
+        """Catches an integral that adds up over the passes of a step or is lost between two steps.
 
-        A free pass opens the valve for heating. A forced pass on step values whose ``State`` holds NaN, as a replay
-        of the step from the controller's state and inputs gives it, publishes the held state 1; reading the value
-        vector raised ``cannot convert float NaN to integer``.
+        In a room at its set point plus 0.5 K the valve is a quarter open at first, 0.5 K over the 2 K band below one half; an hour
+        at 900 s takes a quarter of the error over the band, 0.0625 per step, off the integral.
         """
-        controller, demand, stsv = self.controller_with_inputs(cooling_enabled=False)
-        controller.i_save_state()
-        assert self.published_state(controller, demand, stsv, 300.0) == 1
+        controller, stsv, fakes = self.controller_with_inputs(cooling_enabled=False)
+        for timestep in range(3):
+            controller.i_restore_state()
+            for _ in range(6):
+                self.step(controller, stsv, fakes, room_temp=20.5, timestep=timestep)
+            controller.i_save_state()
+            assert controller.state_at_step_start.integral_heating == pytest.approx(-0.0625 * (timestep + 1))
+            assert controller.state_at_step_start.opening == pytest.approx(0.25 - 0.0625 * timestep, abs=1e-3)
+
+    @pytest.mark.base
+    def test_a_forced_pass_holds_the_last_free_pass_state_and_opening(self) -> None:
+        """Catches a forced pass moving the valve or reading NaN from stsv."""
+        controller, stsv, fakes = self.controller_with_inputs(cooling_enabled=False)
+        state, opening = self.step(controller, stsv, fakes, room_temp=19.0, is_heating_season=True, timestep=0)
+        assert state == 1.0 and opening > 0.0
         stsv.values[controller.state_channel.global_index] = math.nan
-        controller.i_restore_state()
-        controller.i_simulate(0, stsv, True)
-        assert stsv.values[controller.state_channel.global_index] == 1
-
-    @pytest.mark.base
-    def test_without_the_cooling_option_a_cooling_demand_leaves_the_valve_closed(self) -> None:
-        """Catches a controller that commands cooling although its configuration, as in every preset, does not enable it.
-
-        A closed valve stays closed on a negative demand in every pass and every step, and opens for heating as soon as
-        the building needs heat.
-        """
-        controller, demand, stsv = self.controller_with_inputs(cooling_enabled=False)
-        controller.i_save_state()
-        assert self.published_state(controller, demand, stsv, -300.0) == 0
-        controller.i_save_state()
-        assert self.published_state(controller, demand, stsv, -300.0) == 0
-        assert controller.state_of_last_free_pass.valve_mode == heat_distribution_system.HeatDistributionValveMode.OFF
-        assert self.published_state(controller, demand, stsv, 300.0) == 1
+        stsv.values[controller.valve_opening_channel.global_index] = math.nan
+        forced_state, forced_opening = self.step(controller, stsv, fakes, room_temp=25.0, is_heating_season=True, timestep=0, force=True)
+        assert forced_state == state
+        assert forced_opening == opening
 
 
 class TestEmitterLaw:
@@ -366,7 +239,9 @@ class TestEmitterLaw:
         """Return the law of an emitter type at its test rating."""
         return heat_distribution_system.EmitterLaw(
             emitter_design_load_in_watt=TestEmitterLaw.RATINGS_IN_WATT[emitter],
-            emitter_design=heat_distribution_system.EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL),
+            emitter_design=EmitterDesign.for_type_and_class(
+                heat_distribution_system_type=emitter, design_supply_class=lt.DesignSupplyClass.CONVENTIONAL
+            ),
         )
 
     @staticmethod
@@ -458,8 +333,9 @@ class TestEmitterLaw:
         with pytest.raises(ValueError, match="above 0 W"):
             heat_distribution_system.EmitterLaw(
                 emitter_design_load_in_watt=rating_in_watt,
-                emitter_design=heat_distribution_system.EmitterDesign.for_type_and_class(
-                    lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
+                emitter_design=EmitterDesign.for_type_and_class(
+                    heat_distribution_system_type=lt.HeatDistributionSystemType.RADIATOR,
+                    design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
                 ),
             )
 
@@ -470,7 +346,7 @@ class TestEmitterLaw:
         with pytest.raises(ValueError, match="design return"):
             heat_distribution_system.EmitterLaw(
                 emitter_design_load_in_watt=5000.0,
-                emitter_design=heat_distribution_system.EmitterDesign(
+                emitter_design=EmitterDesign(
                     maximal_supply_temperature_in_celsius=supply_in_celsius,
                     maximal_return_temperature_in_celsius=return_in_celsius,
                     exponent=1.1,
@@ -478,31 +354,24 @@ class TestEmitterLaw:
             )
 
     @pytest.mark.base
-    @pytest.mark.parametrize(
-        ("demand_in_watt", "expected_delivered_in_watt", "expected_shortfall_in_watt"),
-        [(6000.0, 6000.0, 0.0), (7000.0, 6297.757936677493, 702.2420633225074), (0.0, 0.0, 0.0)],
-    )
-    def test_the_circuit_delivers_the_demand_capped_by_the_law(
-        self, demand_in_watt: float, expected_delivered_in_watt: float, expected_shortfall_in_watt: float
-    ) -> None:
-        """Catches a delivery above the emitters' capacity, a missing shortfall, or a return the two ends book apart."""
+    def test_the_circuit_delivers_by_the_en442_law(self) -> None:
+        """Catches a delivery that disagrees with EN 442-2 or a return the two ends book apart."""
         law = self.law_of(lt.HeatDistributionSystemType.RADIATOR)
         exchange = heat_distribution_system.HeatDistribution.exchange_with_the_building(
             emitter_law=law,
             supply_temperature_in_celsius=43.3,
             room_temperature_in_celsius=20.0,
             mass_flow_in_kg_per_second=0.26,
-            ideal_demand_in_watt=demand_in_watt,
+            is_heating=True,
         )
-        assert exchange.thermal_power_delivered_in_watt == pytest.approx(expected_delivered_in_watt, rel=1e-12)
-        assert exchange.shortfall_in_watt == pytest.approx(expected_shortfall_in_watt, rel=1e-12, abs=1e-12)
+        assert exchange.thermal_power_delivered_in_watt == pytest.approx(6297.757936677493, rel=1e-12)
         assert exchange.return_temperature_in_celsius == pytest.approx(
             43.3 - exchange.thermal_power_delivered_in_watt / (0.26 * 4180.0), rel=1e-14
         )
 
     @pytest.mark.base
-    def test_cooling_is_capped_by_the_law_with_the_excess_reversed(self) -> None:
-        """Catches unlimited cooling through the emitters, a shortfall booked for a cooling demand, or a wrong sign."""
+    def test_cooling_uses_the_law_with_the_excess_reversed(self) -> None:
+        """Catches unlimited cooling through the emitters or a wrong sign."""
         law = self.law_of(lt.HeatDistributionSystemType.RADIATOR)
         capacity_in_watt = self.heat_in_watt(law, 10.0, 0.26)
         exchange = heat_distribution_system.HeatDistribution.exchange_with_the_building(
@@ -510,24 +379,22 @@ class TestEmitterLaw:
             supply_temperature_in_celsius=16.0,
             room_temperature_in_celsius=26.0,
             mass_flow_in_kg_per_second=0.26,
-            ideal_demand_in_watt=-3000.0,
+            is_heating=False,
         )
-        assert capacity_in_watt < 3000.0
         assert exchange.thermal_power_delivered_in_watt == pytest.approx(-capacity_in_watt, rel=1e-14)
-        assert exchange.shortfall_in_watt == 0.0
         assert 16.0 < exchange.return_temperature_in_celsius < 26.0
 
     @pytest.mark.base
     def test_water_on_the_wrong_side_of_the_room_exchanges_nothing(self) -> None:
-        """Catches heat from water colder than the room while heating: the dead zone leaves the whole demand short."""
+        """Catches heat from water colder than the room while heating."""
         exchange = heat_distribution_system.HeatDistribution.exchange_with_the_building(
             emitter_law=self.law_of(lt.HeatDistributionSystemType.FLOORHEATING),
             supply_temperature_in_celsius=18.0,
             room_temperature_in_celsius=20.0,
             mass_flow_in_kg_per_second=0.2,
-            ideal_demand_in_watt=1500.0,
+            is_heating=True,
         )
-        assert exchange == (18.0, 0.0, 1500.0)
+        assert exchange == (18.0, 0.0)
 
 
 class TestDesignPointByGenerator:
@@ -642,7 +509,9 @@ class TestDesignPointByGenerator:
         """Catches a curve or an emitter law that rates the emitters at another design point than the controller."""
         config = self.resolved(emitter, generator_design_supply_class)
         facts = heat_distribution_system.HeatDistributionControllerConfig.sizing_facts(config, SizingContext())
-        expected = heat_distribution_system.EmitterDesign.for_type_and_class(emitter, generator_design_supply_class)
+        expected = EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=emitter, design_supply_class=generator_design_supply_class
+        )
         simulation_parameters = SimulationParameters.one_day_only(2021, 60)
         curve_config = heating_curve.HeatingCurveControllerConfig.preset_building_derived("HeatingCurveController").resolve(
             SizingContext(
@@ -723,10 +592,12 @@ class TestEmitterSizing:
         assert config.emitter_design_load_in_watt == pytest.approx(1.1 * 6030.0, rel=1e-15)
         information = heat_distribution_system.HeatDistributionControllerInformation(config=config)
         assert information.water_mass_flow_rate_in_kg_per_second == pytest.approx(
-            1.1 * heat_distribution_system.HeatDistributionControllerInformation.water_mass_flow_rate_for(
+            1.1
+            * heat_distribution_system.HeatDistributionControllerInformation.water_mass_flow_rate_for(
                 heating_load_in_watt=6030.0,
-                emitter_design=heat_distribution_system.EmitterDesign.for_type_and_class(
-                    lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
+                emitter_design=EmitterDesign.for_type_and_class(
+                    heat_distribution_system_type=lt.HeatDistributionSystemType.RADIATOR,
+                    design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
                 ),
             ),
             rel=1e-14,
@@ -772,9 +643,9 @@ class TestEmitterSizing:
     def test_the_law_reads_as_the_margin_times_the_load_converted_from_the_room_to_20_celsius(self) -> None:
         """Catches a sizing law that describe would print differently from the one the controller applies."""
         assert heat_distribution_system.HeatDistributionControllerConfig.EMITTER_DESIGN_LOAD_LAW.describe() == (
-            '1.1 * Self("heating_load_of_building_in_watt") * (ΔT_lm,n at 20 °C / ΔT_lm,n at '
-            'Self("set_heating_temperature_for_building_in_celsius")) ** n of Self("heating_system") at its design '
-            'point under Self("emitter_design_supply_class")'
+            "1.1 * heating_load_of_building_in_watt * (ΔT_lm,n at 20 °C / ΔT_lm,n at "
+            "set_heating_temperature_for_building_in_celsius) ** n of heating_system at its design "
+            "point under emitter_design_supply_class"
         )
 
     @pytest.mark.base
@@ -820,7 +691,9 @@ class TestEmitterSizing:
         the controller's unrounded design flow, since the distribution system's configured flow is rounded to two
         decimals (``Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)``) and would miss 1e-6 by that alone.
         """
-        emitter_design = heat_distribution_system.EmitterDesign.for_type_and_class(config.heating_system, lt.DesignSupplyClass.CONVENTIONAL)
+        emitter_design = EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=config.heating_system, design_supply_class=lt.DesignSupplyClass.CONVENTIONAL
+        )
         set_point_in_celsius = concrete(config.set_heating_temperature_for_building_in_celsius)
         law = heat_distribution_system.EmitterLaw(
             emitter_design_load_in_watt=concrete(config.emitter_design_load_in_watt), emitter_design=emitter_design
@@ -863,12 +736,14 @@ class TestEmitterSizing:
     ) -> None:
         """Catches a conversion that moves anything at 20 °C, where every twin and golden stands."""
         config = self.resolved_at(emitter, 20.0)
-        emitter_design = heat_distribution_system.EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL)
-        assert config.emitter_design_load_in_watt == 6030.0 * heat_distribution_system.EmitterDesign.EMITTER_SIZING_MARGIN
+        emitter_design = EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=emitter, design_supply_class=lt.DesignSupplyClass.CONVENTIONAL
+        )
+        assert config.emitter_design_load_in_watt == 6030.0 * EmitterDesign.EMITTER_SIZING_MARGIN
         assert heat_distribution_system.HeatDistributionControllerInformation(
             config=config
         ).water_mass_flow_rate_in_kg_per_second == heat_distribution_system.HeatDistributionControllerInformation.water_mass_flow_rate_for(
-            heating_load_in_watt=6030.0 * heat_distribution_system.EmitterDesign.EMITTER_SIZING_MARGIN, emitter_design=emitter_design
+            heating_load_in_watt=6030.0 * EmitterDesign.EMITTER_SIZING_MARGIN, emitter_design=emitter_design
         )
 
     @pytest.mark.base
@@ -886,10 +761,18 @@ class TestEmitterSizing:
         6030 / 15260 x 1.1 and the design flow carries 15,260 W at the 15 K spread.
         """
         config = self.resolved_at(lt.HeatDistributionSystemType.RADIATOR, 22.0, 16270.0)
-        radiator = heat_distribution_system.EmitterDesign.for_type_and_class(
-            lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
+        radiator = EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=lt.HeatDistributionSystemType.RADIATOR,
+            design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
         )
-        heat_in_the_room_in_watt = 16270.0 * (radiator.log_mean_excess_in_kelvin(22.0) / radiator.log_mean_excess_in_kelvin(20.0)) ** 1.3
+        heat_in_the_room_in_watt = (
+            16270.0
+            * (
+                radiator.log_mean_excess_in_kelvin(room_temperature_in_celsius=22.0)
+                / radiator.log_mean_excess_in_kelvin(room_temperature_in_celsius=20.0)
+            )
+            ** 1.3
+        )
         assert heat_in_the_room_in_watt == pytest.approx(15260.3, abs=0.05)
         assert HeatingCurveController.emitter_load_scale(
             building_heating_load_in_watt=6030.0,
@@ -931,7 +814,8 @@ class TestEmitterKpis:
         hds = heat_distribution_system.HeatDistribution
         outputs = [
             cp.ComponentOutput("HDS", hds.WaterTemperatureInlet, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, component_id=ComponentID("HDS")),
-            cp.ComponentOutput("HDS", hds.EmitterShortfallInWatt, lt.LoadTypes.HEATING, lt.Units.WATT, component_id=ComponentID("HDS")),
+            cp.ComponentOutput("HDS", hds.EmitterCapacityAtFullFlowInWatt, lt.LoadTypes.HEATING, lt.Units.WATT, component_id=ComponentID("HDS")),
+            cp.ComponentOutput("Building", "TheoreticalHeatingDemand", lt.LoadTypes.HEATING, lt.Units.WATT, component_id=ComponentID("Building")),
         ]
         if with_curve:
             outputs += [
@@ -950,23 +834,21 @@ class TestEmitterKpis:
     def run_results() -> pd.DataFrame:
         """Return five quarter-hour steps, the last outside the heating season, against a curve of 40 °C.
 
-        The supply is 37.5, 38.5, 40, 30 and 30 °C, so the first and the fourth step lie more than 2 K below the curve
-        in the season; the emitters fall short by 100 W in the second step and 200 W in the fourth.
+        Demand exceeds full-flow emitter capacity by 100 W in step 1 and 200 W in step 3.
         """
         return pd.DataFrame(
-            {0: [37.5, 38.5, 40.0, 30.0, 30.0], 1: [0.0, 100.0, 0.0, 200.0, 0.0], 2: [1.0, 1.0, 1.0, 1.0, 0.0], 3: [40.0] * 5}
+            {
+                0: [37.5, 38.5, 40.0, 30.0, 30.0],
+                1: [500.0, 400.0, 500.0, 300.0, 500.0],
+                2: [400.0, 500.0, 500.0, 500.0, 0.0],
+                3: [1.0, 1.0, 1.0, 1.0, 0.0],
+                4: [40.0] * 5,
+            }
         )
 
     @classmethod
     def emitter_kpis(cls, *, with_curve: bool) -> Dict[str, Tuple[str, Optional[float]]]:
-        """Return the emitter KPIs of :meth:`run_results`, by name, from a stand-in heat distribution system.
-
-        Args:
-            with_curve: Whether the building has a heating curve.
-
-        Returns:
-            The unit and the value of every entry, by name.
-        """
+        """Return the emitter KPIs of :meth:`run_results`, by name, from a stand-in heat distribution system."""
         results = cls.run_results()
         stand_in = SimpleNamespace(
             component_id=ComponentID("HDS"),
@@ -981,9 +863,9 @@ class TestEmitterKpis:
         entries = heat_distribution_system.HeatDistribution.emitter_kpi_entries(
             stand_in,
             all_outputs=cls.run_outputs(with_curve=with_curve),
-            postprocessing_results=results if with_curve else results.iloc[:, :2],
+            postprocessing_results=results if with_curve else results.iloc[:, :3],
             supply_temperatures_in_celsius=results[0],
-            emitter_shortfall_in_watt=results[1],
+            emitter_capacity_at_full_flow_in_watt=results[1],
         )
         return {entry.name: (entry.unit, entry.value) for entry in entries}
 
@@ -999,6 +881,20 @@ class TestEmitterKpis:
             "Hours of emitter heat below the building's ideal heating demand": ("h", pytest.approx(0.5)),
             "Energy of emitter heat below the building's ideal heating demand": ("kWh", pytest.approx(0.075)),
         }
+
+    @pytest.mark.base
+    def test_a_run_without_the_buildings_demand_is_refused(self) -> None:
+        """Catches a shortfall of 0 reported because the building's demand was not found."""
+        system = heat_distribution_system.HeatDistribution
+        assert system.BUILDING_HEATING_DEMAND_OUTPUT == building.Building.TheoreticalHeatingDemand
+        with pytest.raises(ValueError, match="needs one output 'TheoreticalHeatingDemand' of the building 'BUI1', but there are 0"):
+            system.emitter_shortfall_series_in_watt(
+                all_outputs=self.run_outputs(with_curve=False)[:2],
+                postprocessing_results=self.run_results(),
+                emitter_capacity_at_full_flow_in_watt=self.run_results()[1],
+                building_label="BUI1",
+                heating_season=None,
+            )
 
     @pytest.mark.base
     def test_without_a_heating_curve_only_the_emitter_shortfall_is_published(self) -> None:

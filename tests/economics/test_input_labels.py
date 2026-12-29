@@ -17,6 +17,9 @@ from typing import List, Optional, Set, Union
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.actors import DE2024Ruleset, TenancyFact
 from hisim.economics.calculators.aggregation import DeliveredHeatRecords
 from hisim.economics.calculators.context_resolution import RegisterCostField, RegisterStatement
@@ -28,15 +31,13 @@ from hisim.economics.catalog_entries import DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineParameter
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset
+from hisim.economics.facts import ExistingAsset
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.input_labels import InputLabelError, InputLabels, InputNames, LabelTemplate, NameTable, SubjectNaming
 from hisim.economics.perspectives import Accounting, InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.subsidies.assessment import SubsidyContext
 from hisim.economics.tariffs import load_tariff_contract
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.test_economics_report_goldens import PARAMETERS, PERSPECTIVES
 from tests.test_economics_stated_provenance import _flat_contract
@@ -354,11 +355,11 @@ class TestEveryNameTheShippedDataNeedsExists:
         assert self._missing(names, NameTable.ECONOMIC_CONTEXT, context) == []
 
     def test_every_field_of_an_existing_asset_is_named(self, names):
-        """The register's stated prices, its age, installation year and size all have a text."""
+        """The register's stated prices, its age, installation year, service life and size all have a text."""
         asset = ExistingAsset(
             asset_class=ComponentType.GAS_HEATER, size=18.0, size_unit=Units.KILOWATT, installation_year=2009, stated_age_in_years=15
         )
-        records = [RegisterStatement.age_record(asset), RegisterStatement.size_record(asset)]
+        records = [RegisterStatement.age_record(asset), RegisterStatement.size_record(asset), RegisterStatement.service_life_record(asset, 25.0)]
         records += [field.record(asset, UncertainValue.exact(100.0)) for field in RegisterCostField]
         labels = _labels(names)
         assert all(labels.label(record) for record in records)

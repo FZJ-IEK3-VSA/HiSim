@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from hisim.contracts.uncertainty import PerSlot, Slot
 from hisim.economics import views
 from hisim.economics.presentation_style import PresentationStyle, SequentialRamp, group_of
 
@@ -39,7 +40,6 @@ from hisim.economics.reporting.scaffold import ReportSections, _ChapterContext, 
 from hisim.economics.reporting.summary import _band_str, _fmt
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, PaybackEnvelope, VariantComparison
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import PerSlot, Slot
 
 # The refusal type of the view layer, reached through `views`, the surface presentation may
 # import (`tests/test_economics_import_lint.py`).
@@ -1324,42 +1324,30 @@ def _energy_balance_section_html(result: LifecycleCostResult, context: _ChapterC
         context: The chapter this section is being rendered into.
 
     Returns:
-        The section, or the empty string when the result carries fewer than two device flows.
+        The section, or the empty string when the result carries fewer than two devices with electricity flows.
     """
     if not views.has_energy_balance(result):
         return context.skip(
             ReportSections.ENERGY_BALANCE,
-            f"Perspective {result.perspective_id!r} carries fewer than two device energy flows "
-            "(a run from before the field existed, or a component set whose classes the adapter "
-            "does not know); the meter's own grid import and export are not device flows.",
+            f"Perspective {result.perspective_id!r} carries fewer than two devices with electricity flows "
+            "in `annual_port_energies` (a run from before port energies were recorded, or a record "
+            "missing one side of the balance); the meter's own grid import and export count as no device.",
         )
     flows = views.energy_balance_flows(result)
     house = "house"
     ribbons: List[Tuple[str, str, float, str, bool]] = [
-        (f"src:{node.label}", house, node.quantity_in_kwh, "var(--g5)", False)
-        for node in flows.sources
+        (_energy_balance_key("src", node), house, node.quantity_in_kwh, "var(--g5)", False) for node in flows.sources
     ]
-    ribbons += [
-        (house, f"snk:{node.label}", node.quantity_in_kwh, "var(--g5)", False)
-        for node in flows.sinks
-    ]
-    labels = {
-        house: (
-            f"{views.EnergyBalanceLayout.HOUSE_ELECTRICITY_LABEL} "
-            f"({flows.house_electricity_total_in_kwh:,.0f} kWh/a)"
-        )
-    }
-    for prefix, nodes in (("src", flows.sources), ("snk", flows.sinks)):
+    ribbons += [(house, _energy_balance_key("snk", node), node.quantity_in_kwh, "var(--g5)", False) for node in flows.sinks]
+    labels = {house: f"{views.EnergyBalanceLayout.HOUSE_ELECTRICITY_LABEL} ({flows.house_electricity_total_in_kwh:,.0f} kWh/a)"}
+    for side, nodes in (("src", flows.sources), ("snk", flows.sinks)):
         for node in nodes:
-            money = (
-                f" = {_fmt(node.annotation_in_euro)} EUR"
-                if node.annotation_in_euro is not None else ""
-            )
-            labels[f"{prefix}:{node.label}"] = f"{node.label} {node.quantity_in_kwh:,.0f} kWh/a{money}"
+            money = "" if node.annotation_in_euro is None else f" = {_fmt(node.annotation_in_euro)} EUR"
+            labels[_energy_balance_key(side, node)] = f"{node.label} {node.quantity_in_kwh:,.0f} kWh/a{money}"
     columns = [
-        [f"src:{node.label}" for node in flows.sources],
+        [_energy_balance_key("src", node) for node in flows.sources],
         [house],
-        [f"snk:{node.label}" for node in flows.sinks],
+        [_energy_balance_key("snk", node) for node in flows.sinks],
     ]
     return (
         _section_open(ReportSections.ENERGY_BALANCE, context, result.perspective_id)
@@ -1369,11 +1357,16 @@ def _energy_balance_section_html(result: LifecycleCostResult, context: _ChapterC
     )
 
 
-def _energy_balance_caption(flows: views.EnergyBalanceFlows) -> str:
-    """Return the derived figures of the energy balance and everything the diagram could not place.
+def _energy_balance_key(side: str, node: views.EnergyBalanceNode) -> str:
+    """Return the diagram's key of a terminal on one side (`src` or `snk`): kind and label, so a battery has one on each side."""
+    return f"{side}:{node.kind.value}:{node.label}"
 
-    States self-consumption, self-sufficiency and the battery's round-trip loss, the residual terminal, and the energy
-    in `unattributed_roles_in_kwh` whose role name has no side of the balance and is therefore not drawn.
+
+def _energy_balance_caption(flows: views.EnergyBalanceFlows) -> str:
+    """Return the derived figures of the energy balance and any meter residual terminal.
+
+    States self-consumption, self-sufficiency, why one of them is below zero, the battery's round-trip loss, and the
+    residual terminal when the two sides disagree.
 
     Args:
         flows: The balance `views.energy_balance_flows` returned.
@@ -1381,34 +1374,37 @@ def _energy_balance_caption(flows: views.EnergyBalanceFlows) -> str:
     Returns:
         The caption paragraph, or the empty string when there is nothing to state.
     """
-    shares = []
-    if flows.self_consumption_share is not None:
-        shares.append(f"self-consumption {flows.self_consumption_share:.0%} of the PV generation")
-    if flows.self_sufficiency_share is not None:
-        shares.append(f"self-sufficiency {flows.self_sufficiency_share:.0%} of what the house used")
+    # Rounded to whole percents first: a house without generation is 0 %, not "-0%" by the rounding of its sums.
+    shares = {
+        name: (round(share, 2) + 0.0, base)
+        for name, share, base in (
+            ("self-consumption", flows.self_consumption_share, "own generation"),
+            ("self-sufficiency", flows.self_sufficiency_share, "what the house used"),
+        )
+        if share is not None
+    }
+    below_zero = (
+        " A share below 0 % means that a battery moved electricity the house neither generated nor used: it exported "
+        "what it had taken from the grid or held before the simulated period, or it still holds what it took from the grid."
+        if any(share < 0.0 for share, _ in shares.values()) else ""
+    )
+    loss_in_kwh = flows.battery_round_trip_loss_in_kwh or 0.0
     battery = (
-        f" The battery is a pass-through: {_fmt(flows.battery_round_trip_loss_in_kwh)} kWh/a of "
-        "what went in did not come back out, which is its round-trip loss."
-        if flows.battery_round_trip_loss_in_kwh else ""
+        f" The battery is a pass-through: it lost {_fmt(loss_in_kwh)} kWh/a between charging and discharging; "
+        "what it holds more at the end than at the start is no loss."
+        if loss_in_kwh > 0.0 else ""
     )
     residual = next(
         (node for node in flows.sources + flows.sinks
-         if node.label == views.EnergyBalanceLayout.RESIDUAL_LABEL), None
+         if node.kind is views.EnergyBalanceNodeKind.RESIDUAL), None
     )
     residual_prose = (
         f" {residual.quantity_in_kwh:,.0f} kWh/a are not attributed to any of the devices above "
         "and are shown as their own node rather than quietly balanced away."
         if residual is not None else ""
     )
-    unplaced = flows.unattributed_roles_in_kwh
-    unplaced_prose = (
-        f" A further {sum(unplaced.values()):,.0f} kWh/a carry role name(s) this balance has no "
-        f"side for ({', '.join(sorted(unplaced))}) and are outside the diagram altogether, not "
-        "inside the node above."
-        if unplaced else ""
-    )
-    stated = "; ".join(shares)
-    text = (f"{stated}." if stated else "") + battery + residual_prose + unplaced_prose
+    stated = "; ".join(f"{name} {share:.0%} of {base}" for name, (share, base) in shares.items())
+    text = (f"{stated}." if stated else "") + below_zero + battery + residual_prose
     return f"<p class='sub'>{_esc(text.lstrip())}</p>" if text.strip() else ""
 
 

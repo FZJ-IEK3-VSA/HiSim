@@ -1,8 +1,9 @@
 """Tests for the weather's preparation step (hisim/components/weather/preparation.py) and what the component does with its result."""
 
+import dataclasses
 import datetime
 import pathlib
-from typing import ClassVar, List, Tuple
+from typing import Any, ClassVar, List, Tuple
 
 import numpy as np
 import pandas as pd
@@ -13,9 +14,10 @@ from hisim.caching.keys import CanonicalJson
 from hisim.component import SingleTimeStepValues
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig, WeatherDataSourceEnum, calculation
 from hisim.components.weather.calculation import WeatherSeriesInputs
-from hisim.components.weather.preparation import WeatherSeriesStep, WeatherYearNotImplementedError, WeatherYearSeries
+from hisim.components.weather.preparation import WeatherSeriesStep, WeatherYearSeries
 from hisim.energy_system.configure import ConfigurationOutcome
 from hisim.energy_system.errors import EnergySystemPreparationError
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.step import PreparationStep, PreparedKind
 from hisim.preparation.store import PreparedSeriesStore, SeriesNotPreparedError
 from hisim.simulationparameters import SimulationParameters
@@ -99,17 +101,42 @@ def test_the_request_names_the_station_the_year_and_the_timestep() -> None:
     assert request.source_path == config.source_path
 
 
-def test_a_run_with_a_weather_year_is_refused_by_the_step_and_by_the_component() -> None:
-    """Catches the weather of another year filed for a run that sets ``weather_year``."""
-    parameters = SimulationParameters.one_day_only(year=2021)
-    WeatherYearNotImplementedError.refuse(parameters)
-    parameters.weather_year = 2019
-    config = WeatherConfig.preset_aachen("Weather")
+def test_the_request_carries_the_weather_year_and_separates_its_cache_key() -> None:
+    """Catches a weather_year dropped between SimulationParameters and WeatherSeriesInputs."""
+    config = WeatherConfig.for_location("Weather", LocationEnum.DE, -10.0)
+    unset_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+    set_parameters = SimulationParameters(
+        datetime.datetime(2021, 1, 1), datetime.datetime(2021, 1, 2), 3600, weather_year=2019
+    )
 
-    with pytest.raises(WeatherYearNotImplementedError, match="weather_year=2019"):
-        WeatherSeriesStep.requests_of(config, parameters, {})
-    with pytest.raises(WeatherYearNotImplementedError, match="weather_year=2019"):
-        Weather(my_simulation_parameters=parameters, config=config)
+    [unset_request] = WeatherSeriesStep.requests_of(config, unset_parameters, {})
+    [set_request] = WeatherSeriesStep.requests_of(config, set_parameters, {})
+    [step] = PreparationStep.steps_of(WeatherConfig)
+
+    assert unset_request.weather_year is None
+    assert set_request.weather_year == 2019
+    assert "weather_year" not in CanonicalJson.dumps(unset_request)
+    assert f'"{unset_request.source_content_hash} weather_year=2019"' in CanonicalJson.dumps(set_request)
+    assert dataclasses.replace(set_request, seconds_per_timestep=3600) == set_request
+    assert step.key_of(unset_request) != step.key_of(set_request)
+
+
+def test_a_request_whose_hash_does_not_name_its_weather_year_is_refused() -> None:
+    """Catches the series of one weather year filed under the key of another or of an unset run, also when a request is copied."""
+    config = WeatherConfig.for_location("Weather", LocationEnum.DE, -10.0)
+    [unset] = WeatherSeriesStep.requests_of(config, SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600), {})
+    content_hash = unset.source_content_hash
+    year_as_text: Any = "2019"
+    of_2019 = dataclasses.replace(unset, weather_year=2019, source_content_hash=WeatherSeriesInputs.hash_of_rows(content_hash, 2019))
+
+    assert of_2019.source_content_hash == f"{content_hash} weather_year=2019"
+    assert WeatherSeriesInputs.hash_of_rows(content_hash, None) == content_hash
+    assert dataclasses.replace(of_2019, weather_year=None, source_content_hash=content_hash) == unset
+    for request, weather_year in ((unset, 2019), (of_2019, 2020), (of_2019, None)):
+        with pytest.raises(ValueError, match=f"does not belong to weather_year={weather_year}"):
+            dataclasses.replace(request, weather_year=weather_year)
+    with pytest.raises(ValueError, match="has to be an int such as 2019, not '2019'"):
+        dataclasses.replace(of_2019, weather_year=year_as_text)
 
 
 def test_the_series_of_a_miss_are_computed_once_and_a_hit_gives_the_same_bits(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -123,10 +150,11 @@ def test_the_series_of_a_miss_are_computed_once_and_a_hit_gives_the_same_bits(tm
 
     monkeypatch.setattr(calculation, "produce_weather_series", produce)
     parameters = Given.day(tmp_path)
+    [step] = PreparationStep.steps_of(WeatherConfig)
     [request] = WeatherSeriesStep.requests_of(WeatherConfig.preset_aachen("Weather"), parameters, {})
 
-    cold = WeatherSeriesStep.series_of(request, parameters)
-    [warm] = WeatherSeriesStep.produce_missing([request], parameters)
+    [cold] = PreparedDiskCache.resolve(step, [request], parameters)
+    [warm] = PreparedDiskCache.resolve(step, [request], parameters)
 
     assert computed == [request]
     assert list(cold.standard_time_labels) == list(warm.standard_time_labels)
@@ -137,9 +165,9 @@ def test_the_series_of_a_miss_are_computed_once_and_a_hit_gives_the_same_bits(tm
 
 def test_produce_missing_answers_the_requests_in_their_order(monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches two weathers of one calculation given each other's series."""
-    monkeypatch.setattr(WeatherSeriesStep, "series_of", lambda request, _parameters: request)
+    monkeypatch.setattr(WeatherSeriesStep, "series_of", lambda request: request)
 
-    assert WeatherSeriesStep.produce_missing(["b", "a"], SimulationParameters.one_day_only(year=2021)) == ["b", "a"]  # type: ignore[list-item, comparison-overlap]
+    assert list(WeatherSeriesStep.produce_missing(["b", "a"], SimulationParameters.one_day_only(year=2021))) == ["b", "a"]  # type: ignore[list-item, comparison-overlap]
 
 
 def test_the_series_are_read_only_views_and_a_foreign_frame_is_refused() -> None:
@@ -202,6 +230,18 @@ def test_a_broken_weather_file_is_refused_at_its_entry_before_sizing(tmp_path: p
 
     assert refusal.value.error_id.value == "EF-4L"
     assert refusal.value.location == "components.outside"
+
+
+@pytest.mark.parametrize("weather_year", [2019, 2021])
+@pytest.mark.parametrize("location", [LocationEnum.AACHEN, LocationEnum.DENVER_INTL_AP])
+def test_a_weather_year_over_a_source_without_one_is_refused_before_sizing(tmp_path: pathlib.Path, location: LocationEnum, weather_year: int) -> None:
+    """Catches a run whose typical year is simulated although it asked for the weather of a year."""
+    parameters = Given.day(tmp_path / "cache")
+    parameters.weather_year = weather_year
+    config = WeatherConfig.for_location("Weather", location, -10.0)
+
+    with pytest.raises(EnergySystemPreparationError, match="declares no calendar data year"):
+        ConfigurationOutcome.prepare([config], ["outside"], parameters, PreparedSeriesStore())
 
 
 def test_two_calculations_in_one_process_never_see_each_others_weather(tmp_path: pathlib.Path) -> None:

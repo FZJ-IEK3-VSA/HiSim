@@ -12,11 +12,11 @@ from __future__ import annotations
 
 from typing import List, Sequence, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.timeline import CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import UncertainValue
 
 
 class ReserveConstants:

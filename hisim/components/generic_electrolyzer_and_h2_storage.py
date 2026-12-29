@@ -7,10 +7,10 @@ from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt, log
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
-from hisim.components.configuration import PhysicsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.energy_port import EnergyPort
+from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 
 

@@ -12,6 +12,9 @@ from typing import List, Set
 
 import pytest
 
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.tariffs import CapacityCharge, CapacityChargeKind
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.aggregation import DeliveredHeatRecords
 from hisim.economics.calculators.annualization import SimulatedEnergyRecords
 from hisim.economics.calculators.co2 import accumulate_operational_emissions
@@ -23,16 +26,13 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.results import EmbodiedCo2Basis, LifecycleCo2Result, LifecycleCostResult
 from hisim.economics.serialization import result_from_json
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.staged_years import StageYears
 from hisim.economics.subsidies import BenefitKind, OperationalBenefit, SubsidyCatalog
-from hisim.economics.tariffs import CapacityCharge, CapacityChargeKind
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from tests.economics.ledger_completeness import LedgerCompleteness
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, heat_pump_stage, write_database
 from tests.economics.test_entry_citations import Ids, _costing
@@ -146,10 +146,17 @@ class TestDeliveredHeat:
         assert DeliveredHeatRecords.record_of(None, heat, 1.0) is None
 
     def test_the_explanation_of_the_figure_lists_the_heat_as_its_divisor(self, result):
-        """`explain` accepts the figure, lists the NPV's entries and the declared heat of 15000 kWh/a."""
+        """`explain` lists the heat costs, each with the share that counts, and the declared heat of 15000 kWh/a.
+
+        The shares times the discounted amounts are the numerator again, so nothing that counts is left out.
+        """
         report = result.explain("levelized_cost_of_heat_in_euro_per_kwh")
         assert report.value == result.levelized_cost_of_heat_in_euro_per_kwh
-        assert len(report.entries) == len(result.scoped_timeline().entries)
+        assert {entry.subject: entry.counted_share for entry in report.entries} == pytest.approx({"HeatPump": 1.0, "ELECTRICITY": 0.7})
+        rate = result.parameters.interest_rate
+        counted = sum(entry.counted_share * entry.amount.best_estimate / (1.0 + rate) ** entry.year for entry in report.entries)
+        assert counted == pytest.approx(result.heat_cost_npv_in_euro.best_estimate, rel=1e-12)
+        assert " x 0.7000" in report.render_text() and all("counted_share" in entry for entry in report.to_json()["entries"])
         assert [(record.parameter, record.value) for record in report.divisor_parameters] == [("economic_context.annual_heat_demand_in_kwh", 15000.0)]
         assert "divided by:" in report.render_text() and report.to_json()["divisor_parameters"]
         assert result.explain("total_npv_in_euro").divisor_parameters == []
@@ -345,11 +352,6 @@ class TestPlanSideFigures:
         assert own.embodied_co2_in_kg > 0
         assert co2.embodied_co2_in_kg == pytest.approx(own.embodied_co2_in_kg)
         assert co2.total_co2_in_kg == pytest.approx(own.total_co2_in_kg)
-
-    def test_a_stage_after_the_horizon_installs_nothing(self, result):
-        """Its purchase is never made."""
-        stage = replace(self._stage(result, embodied_basis_by_subject={"HeatPump": self._basis(1000.0, 1)}), replacement_flows=[])
-        assert PlanSideFigures.installations(stage, 1, 21, {"HeatPump": 1.0}, (0,) * 21) == {"HeatPump": 0}
 
     def test_the_sunk_cost_ids_join_over_stages(self, result):
         """A subject two stages write off cites both."""

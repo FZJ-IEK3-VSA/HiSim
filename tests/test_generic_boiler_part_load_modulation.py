@@ -5,7 +5,7 @@ from typing import Callable
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components import generic_boiler
+from hisim.components import generic_boiler, generic_boiler_burner
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
 from hisim.config import DisplayConfig, SizingContext
 from hisim.loadtypes import HeatingMode
@@ -132,7 +132,9 @@ def test_a_burner_cycles_at_its_minimal_power_when_the_part_load_ratio_lies_belo
     burner = generic_boiler.BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(
+            efficiency_at_full_load=0.877, efficiency_at_part_load=0.978, condensing_gain_per_kelvin=0.0030
+        ),
     )
     assert burner.part_load_power_in_watt(commanded_power_in_watt=20000.0, part_load_ratio=0.25) == 5000.0
     assert burner.part_load_power_in_watt(commanded_power_in_watt=20000.0, part_load_ratio=0.05) == 2000.0
@@ -259,9 +261,13 @@ def test_every_boiler_preset_burns_the_same_fuel_at_60_900_and_3600_s_within_1_p
         _, _, full_heat, _ = BurnerSequence.fuel_burnt_per_step(
             preset, 3600, [full_command], is_modulating=True
         )
-        commanded_power = boiler_60.burner.commanded_power_in_watt(0.5)
+        commanded_power = boiler_60.burner.commanded_power_in_watt(control_signal=0.5)
         assert all(power == pytest.approx(commanded_power, rel=1e-12) for power in fuel_60)
-        ratio = fuel_60[0] * boiler_60.burner.efficiency_at(commanded_power, 35.0) / full_heat[0]
+        ratio = (
+            fuel_60[0]
+            * boiler_60.burner.efficiency_at(burner_power_in_watt=commanded_power, return_temperature_in_celsius=35.0)
+            / full_heat[0]
+        )
         reference_fuel = fuel_60[0]
     else:
         commands_60 = [BurnerSequence.ASK_TO_BURN] * 60 + [BurnerSequence.ASK_TO_STOP] * 60
@@ -411,15 +417,14 @@ def test_a_cycling_modulating_hot_water_charge_runs_the_remainder_in_the_time_it
         (0.0, 0.25),
     ],
 )
-def test_a_throttled_boiler_on_the_distribution_flow_at_part_load_burns_at_its_part_load_efficiency(
+def test_a_boiler_on_the_distribution_flow_at_part_load_burns_the_ratio_of_its_whole_step_fuel(
     is_modulating: float, requested_ratio: float
 ) -> None:
-    """A throttled boiler keeps its commanded-power efficiency: the throttle already cycles the burner.
+    """Catches a part-load ratio that lowers the power the burner fires at instead of the time it fires.
 
-    On a 70 °C return the 80 °C supply limit throttles the 20 kW burner's whole-step heat to 0.27 * 4180 * 10 =
-    11286 W, a mean burner power of 11286 / 0.877 = 12868.9 W. The burner already cycles at its commanded 20 kW, so
-    scaling that firing by the requested ratio does not lower the firing power: both the modulating and the on/off
-    rows burn heat / 0.877, not at ``requested_ratio * 20 kW`` (hisim-ef6u).
+    On a 70 °C return the 80 °C supply limit holds the whole-step heat at 0.27 * 4180 * 10 = 11286 W. An on/off burner
+    gives it cycling at 20 kW and an efficiency of 0.877, a modulating one at 12786.2 W and 0.882668. During the
+    requested ratio of the step the burner fires as it would over the whole step, so the efficiency stays.
     """
     full_boiler, full = BoilerStep.run(
         space_heating_flow_in_kg_per_second=DistributionFlowCase.MASS_FLOW_IN_KG_PER_SECOND,
@@ -445,7 +450,5 @@ def test_a_throttled_boiler_on_the_distribution_flow_at_part_load_burns_at_its_p
     assert heat_in_watt == pytest.approx(
         requested_ratio * full(full_boiler.thermal_output_power_sh_channel), rel=1e-12
     )
-    whole_step_efficiency = 0.877
-    assert part(boiler.total_fuel_input_power_channel) == pytest.approx(
-        heat_in_watt / whole_step_efficiency, rel=1e-12
-    )
+    whole_step_efficiency = 0.882668 if is_modulating else 0.877
+    assert part(boiler.total_fuel_input_power_channel) == pytest.approx(heat_in_watt / whole_step_efficiency, rel=1e-6)

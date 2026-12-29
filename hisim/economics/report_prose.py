@@ -16,6 +16,7 @@ from typing import ClassVar, Dict, List, Optional, Tuple
 # The view layer, for the two shared captions at the foot of this module. `views` is on the
 # presentation layer's allowed surface (`tests/test_economics_import_lint.py`).
 from hisim.economics import views
+from hisim.economics.results import HeatCostNaming
 
 
 @dataclass(frozen=True)
@@ -804,9 +805,9 @@ class ReportProse:
             ),
             calculation=(
                 (
-                    "The flows come from the simulation's component outputs, aggregated to annual sums; flow "
-                    "conservation holds at every node. The diagram keeps one scale for every ribbon — thickness"
-                    " is kilowatt hours everywhere — which is why euros are annotations here rather than "
+                    "The flows come from the energy ports the components declare and from the electricity meter, scaled "
+                    "to one year; what the two disagree on is drawn as a node of its own, so flow conservation holds at every "
+                    "node. The diagram keeps one scale for every ribbon — thickness is kilowatt hours everywhere — which is why euros are annotations here rather than "
                     "ribbons: a diagram that changed units midway would have no honest widths."
                 ),
             ),
@@ -1401,8 +1402,8 @@ class ReportProse:
         ),
         "KPIs": SectionProse(
             shows=(
-                "The published key figures in one table — NPV, equivalent annual cost, monthly cost, the system "
-                "cost per unit of heat, CO2, subsidies per program — each as average with its band. This table "
+                "The published key figures in one table — NPV, equivalent annual cost, monthly cost, the levelized "
+                "cost of heat (LCOH), CO2, subsidies per program — each as average with its band. This table "
                 "is what the machine-readable export contains."
             ),
             adds=(
@@ -1415,14 +1416,10 @@ class ReportProse:
                      "a headline figure chosen to summarize the evaluation; each has a fixed name and recipe so"
                      " results are comparable across runs."
                  )),
-                ("System cost per unit of heat",
+                ("Levelized cost of heat (LCOH)",
                  (
-                     "this evaluation's entire cost (everything in the perspective: heating, PV, battery, "
-                     "revenues) divided by the heat delivered. Deliberately **not** called a levelized cost of "
-                     "heat: an LCOH in the literature counts heating costs only, and this system has no "
-                     "heating-only attribution — so this figure runs high whenever the system contains more "
-                     "than heating, and it is comparable between variants of the same system, not against "
-                     "published LCOH values."
+                     "the annualized net present value of the heat costs only, divided by the annual heat: the "
+                     f"stated demand, else the heat delivered (rooms plus hot water). {HeatCostNaming.COUNTED}."
                  )),
                 ("Machine-readable export",
                  (
@@ -1434,10 +1431,10 @@ class ReportProse:
             ),
             calculation=(
                 (
-                    "Each KPI names its recipe: the system cost per unit of heat, for example, is the "
-                    "equivalent annual cost divided by the annual heat demand — equivalently the NPV divided "
-                    "by the discounted heat sum. Every KPI is an aggregation of the same timeline as every "
-                    "chart, so table and charts cannot disagree."
+                    "Each KPI names its recipe: the levelized cost of heat, for example, is the equivalent "
+                    "annual heat cost divided by the annual heat — equivalently the heat-cost NPV "
+                    "divided by the discounted heat sum. Every KPI is an aggregation of the same timeline as "
+                    "every chart, so table and charts cannot disagree."
                 ),
             ),
         ),

@@ -17,14 +17,15 @@ from typing import ClassVar, Dict, Tuple
 import pytest
 
 from hisim.config import SizingContext
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.adapter import FactsExtractors
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import EnergyPriceEntry
 from hisim.economics.database import CostDatabase
-from hisim.economics.facts import ComponentCostFacts, CostRelevance
-from hisim.economics.uncertainty import UncertainValue
 from hisim.economics.validation import validate_all, validate_cost_database
 from hisim.loadtypes import ComponentType, InstallationLocation, LoadTypes, Units
+from hisim.physics_constants import PhysicsConfig
 from tests.economics.synthetic_stages import human_judgement_provenance
 
 pytestmark = pytest.mark.base
@@ -195,7 +196,8 @@ class TestResolvedEntries:
 
     def test_resolving_a_device_entry_records_its_provenance(self):
         """The database layer records; the caller only names the fields it prices from."""
-        from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+        from hisim.contracts.provenance import ParameterOrigin
+        from hisim.economics.provenance import ProvenanceLedger
 
         database = CostDatabase()
         ledger = ProvenanceLedger()
@@ -258,8 +260,9 @@ class TestResolvedEntries:
         a rehydrated ledger duplicated an existing datapoint under a new id — which would silently
         renumber the ids that exported cash-flow rows already point at.
         """
-        from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
-        from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+        from hisim.contracts.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+        from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+        from hisim.economics.provenance import ProvenanceLedger
 
         original = ProvenanceLedger()
         first = ParameterProvenance(
@@ -383,8 +386,6 @@ class TestEuroPerKilowattHourBasis:
         kWh/t). The divisor is read from PhysicsConfig rather than written down, so a heating value that drifts
         from the one the rows were converted with fails here.
         """
-        from hisim.components.configuration import PhysicsConfig  # deferred: no top-level component imports here
-
         physics = PhysicsConfig.get_properties_for_energy_carrier(LoadTypes.WOOD_CHIPS)
         kwh_per_ton = physics.lower_heating_value_in_joule_per_kg * 1000.0 / 3.6e6
         rows = [
@@ -475,6 +476,18 @@ class TestEuroPerKilowattHourBasis:
         assert "5000 kWh/t" in record.detail
         assert "PhysicsConfig PELLETS" in record.detail
         assert "0.083886 EUR/kWh" in record.detail
+
+    def test_a_diesel_quote_per_litre_names_the_constant_it_is_divided_by(self):
+        """Catches a provenance sentence that sends its reader to a heating value that is not where it says."""
+        database, shipped = self._shipped_entry(EnergyCarrier.DIESEL)
+        content = database.energy_content_of(dataclasses.replace(shipped, quantity_unit="liter"))
+        assert (content.quantity_unit, content.unit_symbol) == ("liter", "l")
+        owner, constant = content.source_label.split(".")
+        assert owner == PhysicsConfig.__name__ and getattr(PhysicsConfig, constant) == content.kwh_per_quantity_unit
+        detail = database.conversion_detail(
+            dataclasses.replace(shipped, converted_from=content), "working_price_in_euro_per_kwh"
+        )
+        assert "9.8 kWh/l" in detail and content.source_label in detail
 
     def test_a_kwh_quoted_carrier_records_no_conversion_detail(self):
         """Nothing was divided, so there is nothing to explain (and no misleading sentence)."""

@@ -204,6 +204,8 @@ class TestTheResultPayload:
         assert (payload["weather_basis"]["dataset"], payload["weather_basis"]["year"]) == ("OPEN_METEO", 2019)
         assert payload["weather_basis"]["attribution"].startswith("Weather data by Open-Meteo.com")
         assert payload["period"]["start"].startswith("2019-01-01")
+        realized_parameters = (tmp_path / "baseline" / "realized.simulation.yaml").read_text(encoding="utf-8")
+        assert "weather_year: 2019\n" in realized_parameters
 
     def test_a_heat_pump_on_the_unrenovated_houses_radiators_runs_and_is_flagged(self, tmp_path: Path) -> None:
         """Emitter spec D6 and bead dwm9: the run never refuses, and flag (a) says the supply is out of reach."""

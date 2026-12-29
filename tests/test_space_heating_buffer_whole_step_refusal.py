@@ -1,6 +1,6 @@
 """The space-heating buffer refuses to iterate as a mixed node over steps above 600 s when it is built.
 
-The buffer with its heat exchanger is a two-mode buffer (``roadmap/two_mode_buffer_spec.md``): an iterated mixed node
+The buffer is a two-mode buffer (``roadmap/two_mode_buffer_spec.md``): an iterated mixed node
 at and below the run's part-load threshold, ``SimulationParameters.part_load_above_seconds``, whose circuits all run
 whole steps, and a start-of-step node above it, whose generators and heat distribution system run a fraction of the
 step. A step above 600 s with a threshold at or above that step would iterate the mixed node above its range: it
@@ -13,8 +13,7 @@ These tests check the rule on the buffer itself and on recorded twins built at 9
 
 * refused: 900 s steps with the threshold at 900 s (and above it);
 * accepted: 900 s with the default 600 s threshold, 600 s with any threshold;
-* never refused: a buffer without its heat exchanger (neither node), and a system without a
-  space-heating buffer (the district-heating twin, ``gas_boiler_household``).
+* never refused: a system without a space-heating buffer (the district-heating twin, ``gas_boiler_household``).
 """
 
 import dataclasses
@@ -42,14 +41,12 @@ class BufferBuild:
 
     @classmethod
     def buffer(
-        cls, seconds_per_timestep: int, *, heat_exchanger_is_present: bool = True, **extra: float
+        cls, seconds_per_timestep: int, **extra: float
     ) -> SimpleHotWaterStorage:
         """Build the fleet's space-heating buffer for one day of 2021 at a step length.
 
         Args:
             seconds_per_timestep: The step length, s.
-            heat_exchanger_is_present: Whether the buffer has its heat exchanger, which makes it the two-mode buffer
-                (a mixed node at and below the threshold, a start-of-step node above it) that the refusal guards.
             **extra: Further arguments of the simulation parameters, such as ``part_load_above_seconds``.
 
         Returns:
@@ -58,7 +55,6 @@ class BufferBuild:
         config = dataclasses.replace(
             SimpleHotWaterStorageConfig.preset_buffer("Buffer"),
             volume_heating_water_storage_in_liter=cls.VOLUME_IN_LITER,
-            heat_exchanger_is_present=heat_exchanger_is_present,
             installation_location=lt.InstallationLocation.UNHEATED_SPACE,
         )
         buffer: SimpleHotWaterStorage = SimpleHotWaterStorage(Parameters.one_day(seconds_per_timestep, **extra), config)
@@ -137,15 +133,6 @@ def test_a_buffer_accepts_any_threshold_at_and_below_600_s(
     threshold iterates the mixed node with whole steps, measured safe: at most 35 passes, 2021).
     """
     BufferBuild.buffer(seconds_per_timestep, part_load_above_seconds=part_load_above_seconds)
-
-
-@pytest.mark.base
-def test_a_buffer_without_its_heat_exchanger_is_never_refused() -> None:
-    """Without its heat exchanger the buffer mixes masses and is neither node, so the rule does not apply.
-
-    Fails if the refusal were made for every space-heating buffer instead of the one with its heat exchanger.
-    """
-    BufferBuild.buffer(900, heat_exchanger_is_present=False, part_load_above_seconds=900)
 
 
 @pytest.mark.base

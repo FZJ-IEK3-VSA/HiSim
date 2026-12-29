@@ -1,4 +1,4 @@
-"""Direct tests of the structural rules (``hisim/setup_rules/document.py``): each finds its fault and accepts a good document.
+"""Direct tests of the structural rules (``hisim/energy_system/rules/document.py``): each finds its fault and accepts a good document.
 
 Each rule is run on the smallest document that breaks it and on the skeleton that does not; the helpers of the
 family (the walks, the path scan, the spelling of an input item) are tested on their own. The tests of the hooks show
@@ -10,10 +10,11 @@ from typing import ClassVar, List, Optional, Type
 
 import pytest
 
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError, EnergySystemStructureError
 from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.loader import load_energy_system, parse_energy_system
-from hisim.setup_rules.document import (
+from hisim.energy_system.rules.document import (
     ConfigurationStated,
     DocumentRule,
     KnownSizingSource,
@@ -30,9 +31,8 @@ from hisim.setup_rules.document import (
     SizingSourceNamesItsFact,
     ValidName,
 )
-from hisim.setup_rules.kinds import SetupKind
+from hisim.energy_system.rules.subjects import LoadedDocument
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import LoadedDocument
 from hisim.simulationparameters import SimulationParameters
 from tests.assemblies.helpers import Mocks, both_libraries
 from tests.functions_for_testing import DocumentRules

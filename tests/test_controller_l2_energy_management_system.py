@@ -39,11 +39,11 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import ComponentID, DisplayConfig, SizingContext, concrete
+from hisim.contracts.kpi_structure import KpiSource
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.schema_export import build_schema
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.setup_rules.kinds import SetupKind
 from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake
@@ -428,7 +428,6 @@ def test_house(
     print("battery charging energy ", battery_charging_energy_in_kilowatt_hour)
     print("battery discharging energy ", battery_discharging_energy_in_kilowatt_hour)
     print("battery losses ", battery_losses_in_kilowatt_hour)
-    print("\n")
 
     # Get total consumptions of components
     residents_total_consumption_kpi_in_kilowatt_hour = finder.value(
@@ -451,7 +450,6 @@ def test_house(
     print("sh hp total consumption ", space_heating_heatpump_total_consumption_kpi_in_kilowatt_hour)
     print("dhw hp total consumption ", domestic_hot_water_heatpump_total_consumption_kpi_in_kilowatt_hour)
     print("sum of components' total consumptions ", sum_component_total_consumptions_in_kilowatt_hour)
-    print("\n")
 
     # Get grid consumptions of components
     residents_grid_consumption_kpi_in_kilowatt_hour = finder.value(
@@ -475,7 +473,6 @@ def test_house(
     print("sh hp grid consumption ", space_heating_heatpump_grid_consumption_kpi_in_kilowatt_hour)
     print("dhw hp grid consumption ", domestic_hot_water_heatpump_grid_consumption_kpi_in_kilowatt_hour)
     print("sum of components' grid consumptions ", sum_component_grid_consumptions_in_kilowatt_hour)
-    print("\n")
 
     # Get EMS output TotalElectricityConsumption
     simulation_results_ems_total_consumption_in_watt = my_sim.results_data_frame[
@@ -484,6 +481,11 @@ def test_house(
 
     ems_total_consumption_in_kilowatt_hour = (
         simulation_results_ems_total_consumption_in_watt.sum() * seconds_per_timestep / 3.6e6
+    )
+    # The EMS has no input for the heat pump's backup rod, while the meter's total counts it.
+    rod_consumption_in_kilowatt_hour = (
+        my_sim.results_data_frame["MoreAdvancedHeatPumpHPLib - ElectricalInputPowerHeatingRod [Electricity - W]"].sum()
+        * seconds_per_timestep / 3.6e6
     )
 
     # Get EMS output ElectricityToOrFromGrid -> get grid consumption by filterig only values < 0
@@ -511,9 +513,8 @@ def test_house(
     print("ems total consumption ", ems_total_consumption_in_kilowatt_hour)
     print("kpi total consumption ", total_consumption_kpi_in_kilowatt_hour)
     print("sum of components' total consumptions ", sum_component_total_consumptions_in_kilowatt_hour)
-    print("\n")
     np.testing.assert_allclose(
-        ems_total_consumption_in_kilowatt_hour,
+        ems_total_consumption_in_kilowatt_hour + rod_consumption_in_kilowatt_hour,
         total_consumption_kpi_in_kilowatt_hour,
         rtol=0.05,
     )
@@ -527,7 +528,6 @@ def test_house(
     print("ems grid consumption ", ems_grid_consumption_in_kilowatt_hour)
     print("em grid consumption ", electricity_from_grid_kpi_in_kilowatt_hour)
     print("sum of components' grid consumptions ", sum_component_grid_consumptions_in_kilowatt_hour)
-    print("\n")
     np.testing.assert_allclose(
         ems_grid_consumption_in_kilowatt_hour,
         electricity_from_grid_kpi_in_kilowatt_hour,
@@ -544,7 +544,6 @@ def test_house(
     print("em grid injection ", electricity_to_grid_kpi_in_kilowatt_hour)
     print("other kpi grid injection ", other_kpi_grid_injection_in_kilowatt_hour)
 
-    print("\n")
     np.testing.assert_allclose(
         ems_grid_injection_in_kilowatt_hour,
         electricity_to_grid_kpi_in_kilowatt_hour,
@@ -855,14 +854,12 @@ def _heat_pump(
     config.minimum_thermal_output_power_in_watt = 1800.0
     config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     config.heating_reference_temperature_in_celsius = -7.0
+    config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     config.with_domestic_hot_water_preparation = with_domestic_hot_water_preparation
-    heat_pump: MoreAdvancedHeatPumpHPLib = (
-        MoreAdvancedHeatPumpHPLib(
-            my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15),
-            config=config,
-        )
+    return MoreAdvancedHeatPumpHPLib(
+        my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15),
+        config=config,
     )
-    return heat_pump
 
 
 def _simulator(result_directory: str) -> sim.Simulator:

@@ -4,8 +4,9 @@ import dataclasses
 import math
 from dataclasses import dataclass
 from enum import Enum, unique
+from functools import partial
 from types import MappingProxyType
-from typing import Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypeVar
+from typing import Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypeVar
 
 import numpy as np
 import pandas as pd
@@ -14,7 +15,6 @@ from dataclasses_json import dataclass_json
 import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.configuration import PhysicsConfig
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import (
     ComponentID,
@@ -32,9 +32,9 @@ from hisim.config import (
     preset,
     sized_field,
 )
-from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.simulationparameters import SimulationParameters
 
 #: The result type of a bracketed fixed-point solve (:meth:`SimpleDHWStorage.solve_bracketed_fixed_point`).
@@ -53,7 +53,7 @@ class MixedNodeStepTooLongError(ValueError):
 
 
 class CoilWiredByHalfError(ValueError):
-    """A storage whose secondary charging circuit has only one of its two inputs wired: its flow or its supply temperature.
+    """A storage with a charging circuit of which only one of the two inputs is wired: its flow or its supply temperature.
 
     A charging circuit (a coil) brings heat into a storage as its mass flow times water's specific heat times the
     difference between its supply temperature and the storage's return. With the supply temperature wired and the
@@ -61,21 +61,6 @@ class CoilWiredByHalfError(ValueError):
     wired and the temperature not, the storage mixes in water at 0 °C. Raised by :class:`SimpleHotWaterStorage` and
     :class:`SimpleDHWStorage` when they are prepared, before the first step
     (:meth:`SimpleWaterStorage.refuse_a_coil_wired_by_half`).
-    """
-
-
-class ValveTemperatureOrderError(hydronics.HydronicsError):
-    """A mixing valve's warm temperature is not above its cold one.
-
-    The valve blends tank water with mains water to reach the warm temperature, which is only possible when the
-    warm temperature lies above the mains temperature.
-    """
-
-
-class NegativeDemandError(hydronics.HydronicsError):
-    """A hot-water demand is negative.
-
-    A demand is the warm water the household asks for, which is never negative.
     """
 
 
@@ -207,8 +192,8 @@ class SimpleHotWaterStorageConfig(ConfigBase):
         reads=(Size.MAXIMAL_THERMAL_POWER_IN_WATT,),
         fields=("sizing_option",),
         description=(
-            "Size.MAXIMAL_THERMAL_POWER_IN_WATT in kilowatt, times the litres per kilowatt of"
-            ' Self("sizing_option"), rounded to 2 decimals'
+            f"{Size.MAXIMAL_THERMAL_POWER_IN_WATT.label} in kilowatt, times the litres per kilowatt of"
+            " sizing_option, rounded to 2 decimals"
         ),
     )
 
@@ -220,10 +205,6 @@ class SimpleHotWaterStorageConfig(ConfigBase):
     heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = dataclasses.field(
         default=2.0, metadata={"unit": lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN}
     )
-    #: With the exchanger the outlet temperature is the vessel's mean; without it the vessel
-    #: stratifies and a mixing factor is computed instead. The stratified mode still causes
-    #: problems, which is why the exchanger is the default.
-    heat_exchanger_is_present: bool = True
     #: Where the vessel sits, which decides its wiring: only ``PARALLEL_TO_HEAT_SOURCE`` gives
     #: the component its four heat-generator inputs.
     position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup = (
@@ -294,7 +275,7 @@ class SimpleHotWaterStorageConfig(ConfigBase):
 
     #: Sizing facts this config contributes: the buffer's heat capacity, its water mass times water's specific heat.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(facts=("storage_heat_capacity_in_joule_per_kelvin",), compute=sizing_facts),
+        FactContribution.with_provenance({"storage_heat_capacity_in_joule_per_kelvin": ("volume_heating_water_storage_in_liter",)}, compute=sizing_facts),
     )
 
     @preset
@@ -303,7 +284,7 @@ class SimpleHotWaterStorageConfig(ConfigBase):
         """The fleet's space-heating buffer vessel, scaled to the generator it buffers.
 
         The field defaults are this vessel: a tank losing 2.0 watt per square metre and kelvin,
-        standing parallel to the heat source and fitted with a heat exchanger, buffering a
+        standing parallel to the heat source, buffering a
         generator of no particular kind (``SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM``, 20 l/kW).
         What the preset does not fix is how large the tank is:
         ``volume_heating_water_storage_in_liter`` stays ``AUTO`` so that :data:`VOLUME_LAW`
@@ -383,23 +364,17 @@ class SimpleDHWStorageConfig(ConfigBase):
 
 @dataclass
 class SimpleWaterStorageState:
-    """The space-heating buffer's state between steps: its mean water temperature and its last standby loss.
+    """The space-heating buffer's state between steps: its mean water temperature.
 
     The mean water temperature has no default: the buffer states its start value once, as
     :attr:`SimpleHotWaterStorage.INITIAL_TEMPERATURE_IN_CELSIUS`, and builds its first state from it.
     """
 
     mean_water_temperature_in_celsius: float
-    temperature_loss_in_celsius_per_timestep: float = 0.0
-    heat_loss_in_watt: float = 0.0
 
     def self_copy(self):
         """Copy the Simple Hot Water Storage State."""
-        return SimpleWaterStorageState(
-            self.mean_water_temperature_in_celsius,
-            self.temperature_loss_in_celsius_per_timestep,
-            self.heat_loss_in_watt,
-        )
+        return SimpleWaterStorageState(self.mean_water_temperature_in_celsius)
 
 
 class SimpleWaterStorage(cp.PhysicsComponent):
@@ -626,8 +601,8 @@ class SimpleWaterStorage(cp.PhysicsComponent):
 
     def standby_heat_loss_kpi_value_in_kilowatt_hour(
         self, all_outputs: List, postprocessing_results: pd.DataFrame
-    ) -> Optional[float]:
-        """Return the tank's standby heat loss over the run, in kWh, from its two columns; None without them.
+    ) -> float:
+        """Return the tank's standby heat loss over the run, in kWh, from its two columns.
 
         Args:
             all_outputs: Every output of the run, in the order of the result columns.
@@ -635,6 +610,9 @@ class SimpleWaterStorage(cp.PhysicsComponent):
 
         Returns:
             :meth:`standby_heat_loss_in_kilowatt_hour` of the tank's two released-heat columns.
+
+        Raises:
+            KeyError: If one of the two columns, which every tank declares, is missing.
         """
         columns = {
             output.field_name: index
@@ -643,8 +621,6 @@ class SimpleWaterStorage(cp.PhysicsComponent):
             and output.field_name in (self.HeatToHeatedZoneInWatt, self.HeatLossInWatt)
             and output.unit == lt.Units.WATT
         }
-        if len(columns) != 2:
-            return None
         return self.standby_heat_loss_in_kilowatt_hour(
             heat_to_heated_zone_in_watt=postprocessing_results.iloc[:, columns[self.HeatToHeatedZoneInWatt]],
             heat_loss_in_watt=postprocessing_results.iloc[:, columns[self.HeatLossInWatt]],
@@ -663,10 +639,10 @@ class SimpleWaterStorage(cp.PhysicsComponent):
         input with a 70 K lift, the boiler adds it to the storage's real 60 degC, and one hour of
         that 130 degC flow mixes the vessel to above 90 degC in an iterate the next iteration
         discards (hisim-component-physics-4g9.11). A converged value outside the range still fails, one timestep
-        earlier than before and with the same message.
+        earlier than before and with the same message. NaN lies outside every range and fails too.
         """
         lowest, highest = self.PLAUSIBLE_MEAN_WATER_TEMPERATURE_RANGE_IN_CELSIUS
-        if mean_water_temperature_in_celsius > highest or mean_water_temperature_in_celsius < lowest:
+        if not lowest <= mean_water_temperature_in_celsius <= highest:
             raise ValueError(
                 f"The water temperature in the {storage_label} is with {mean_water_temperature_in_celsius}°C"
                 " way too high or too low."
@@ -709,139 +685,6 @@ class SimpleWaterStorage(cp.PhysicsComponent):
             f"'{unwired.field_name}' to the same generator's matching output, or wire neither."
         )
 
-    def calculate_masses_of_water_flows(
-        self,
-        water_mass_flow_rate_from_heat_generator_in_kg_per_second: float,
-        water_mass_flow_rate_of_secondary_side_in_kg_per_second: float,
-        seconds_per_timestep: float,
-    ) -> Any:
-        """ "Calculate masses of the water flows in kg."""
-
-        mass_of_input_water_flows_from_heat_generator_in_kg = (
-            water_mass_flow_rate_from_heat_generator_in_kg_per_second * seconds_per_timestep
-        )
-        mass_of_input_water_flows_from_secondary_side_in_kg = (
-            water_mass_flow_rate_of_secondary_side_in_kg_per_second * seconds_per_timestep
-        )
-
-        return (
-            mass_of_input_water_flows_from_heat_generator_in_kg,
-            mass_of_input_water_flows_from_secondary_side_in_kg,
-        )
-
-    def calculate_mean_water_temperature_in_water_storage(
-        self,
-        water_temperature_input_of_secondary_side_in_celsius: float,
-        water_temperature_from_heat_generator_in_celsius: float,
-        mass_of_input_water_flows_from_heat_generator_in_kg: float,
-        mass_of_input_water_flows_of_secondary_side_in_kg: float,
-        water_mass_in_storage_in_kg: float,
-        previous_mean_water_temperature_in_water_storage_in_celsius: float,
-        water_temperature_from_secondary_heat_generator_in_celsius: float = 0,
-        mass_of_input_water_flows_from_secondary_heat_generator_in_kg: float = 0,
-    ) -> float:
-        """Calculate the mean temperature of the water in the water boiler."""
-
-        mean_water_temperature_in_water_storage_in_celsius = (
-            water_mass_in_storage_in_kg * previous_mean_water_temperature_in_water_storage_in_celsius
-            + mass_of_input_water_flows_from_heat_generator_in_kg * water_temperature_from_heat_generator_in_celsius
-            + mass_of_input_water_flows_from_secondary_heat_generator_in_kg * water_temperature_from_secondary_heat_generator_in_celsius
-            + mass_of_input_water_flows_of_secondary_side_in_kg * water_temperature_input_of_secondary_side_in_celsius
-        ) / (
-            water_mass_in_storage_in_kg
-            + mass_of_input_water_flows_from_heat_generator_in_kg
-            + mass_of_input_water_flows_from_secondary_heat_generator_in_kg
-            + mass_of_input_water_flows_of_secondary_side_in_kg
-        )
-
-        return mean_water_temperature_in_water_storage_in_celsius
-
-    def calculate_mixing_factor_for_water_temperature_outputs(self) -> Any:
-        """Calculate mixing factor for water outputs."""
-
-        # mixing factor depends on seconds per timestep
-        # if one timestep = 1h (3600s) or more, the factor for the water storage portion is one
-
-        if 0 <= self.seconds_per_timestep <= 3600:
-            factor_for_water_storage_portion = self.seconds_per_timestep / 3600
-            factor_for_water_input_portion = 1 - factor_for_water_storage_portion
-
-        elif self.seconds_per_timestep > 3600:
-            factor_for_water_storage_portion = 1
-            factor_for_water_input_portion = 0
-
-        else:
-            raise ValueError("unknown value for seconds per timestep")
-
-        return factor_for_water_storage_portion, factor_for_water_input_portion
-
-    def calculate_water_output_temperature(
-        self,
-        mean_water_temperature_in_water_storage_in_celsius: float,
-        mixing_factor_water_storage_portion: float,
-        mixing_factor_water_input_portion: float,
-        water_input_temperature_in_celsius: float,
-    ) -> float:
-        """Calculate the water output temperature of the water storage."""
-
-        water_temperature_output_in_celsius = (
-            mixing_factor_water_input_portion * water_input_temperature_in_celsius
-            + mixing_factor_water_storage_portion * mean_water_temperature_in_water_storage_in_celsius
-        )
-
-        return water_temperature_output_in_celsius
-
-    def calculate_heat_loss_and_temperature_loss(
-        self,
-        storage_surface_in_m2: float,
-        mean_water_temperature_in_water_storage_in_celsius: float,
-        heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float,
-        ambient_temperature_in_celsius: float,
-        mass_in_storage_in_kg: float,
-    ) -> Tuple[float, float]:
-        """Calculate heat energy loss in W and temperature loss in K/s.
-
-        Calculate the heat energy loss in W and the temperature loss in K/s of the water storage
-        based on surface area, heat transfer coefficient, inner and outer temperature and water
-        mass in storage.
-        """
-        heat_loss_in_watt = self.calculate_heat_loss_in_watt(
-            mean_temperature_in_storage_in_celsius=mean_water_temperature_in_water_storage_in_celsius,
-            storage_surface_in_m2=storage_surface_in_m2,
-            heat_transfer_coefficient_in_watt_per_m2_per_kelvin=heat_transfer_coefficient_in_watt_per_m2_per_kelvin,
-            ambient_temperature_in_celsius=ambient_temperature_in_celsius,
-        )
-
-        # basis here: Q = m * cw * delta temperature, temperature loss is another term for delta temperature here
-        temperature_loss_of_water_in_kelvin_per_s = heat_loss_in_watt / (
-            PhysicsConfig.get_properties_for_energy_carrier(
-                energy_carrier=lt.LoadTypes.WATER
-            ).specific_heat_capacity_in_joule_per_kg_per_kelvin
-            * mass_in_storage_in_kg
-        )
-
-        return heat_loss_in_watt, temperature_loss_of_water_in_kelvin_per_s
-
-    def calculate_heat_loss_in_watt(
-        self,
-        storage_surface_in_m2: float,
-        mean_temperature_in_storage_in_celsius: float,
-        heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float,
-        ambient_temperature_in_celsius: float,
-    ) -> float:
-        """Calculate the current heat loss.
-
-        It is dependent on storage surface area and current water temperature as well as heat transfer coefficient and ambient temperature.
-        """
-
-        # loss = heat coeff * surface * delta temperature
-        heat_loss_in_watt = (
-            heat_transfer_coefficient_in_watt_per_m2_per_kelvin
-            * storage_surface_in_m2
-            * (mean_temperature_in_storage_in_celsius - ambient_temperature_in_celsius)
-        )
-        return heat_loss_in_watt
-
     def calculate_surface_area_of_storage(self, storage_volume_in_liter: float) -> float:
         """Calculate the surface area of the storage which is assumed to be a cylinder."""
 
@@ -859,74 +702,6 @@ class SimpleWaterStorage(cp.PhysicsComponent):
         storage_surface_in_m2 = lateral_surface_in_m2 + 2 * circle_surface_in_m2
 
         return float(storage_surface_in_m2)
-
-    #########################################################################################################################################################
-
-    def calculate_thermal_energy_in_storage(
-        self,
-        mean_water_temperature_in_storage_in_celsius: float,
-        mass_in_storage_in_kg: float,
-    ) -> float:
-        """Calculate thermal energy with respect to 0°C temperature."""
-        # Q = c * m * (Tout - Tin)
-
-        thermal_energy_in_storage_in_joule = (
-            PhysicsConfig.get_properties_for_energy_carrier(
-                energy_carrier=lt.LoadTypes.WATER
-            ).specific_heat_capacity_in_joule_per_kg_per_kelvin
-            * mass_in_storage_in_kg
-            * (mean_water_temperature_in_storage_in_celsius)
-        )  # T_mean - 0°C
-        # 1Wh = J / 3600
-        thermal_energy_in_storage_in_watt_hour = thermal_energy_in_storage_in_joule / 3600
-
-        return thermal_energy_in_storage_in_watt_hour
-
-    def calculate_thermal_energy_of_water_flow(
-        self, water_mass_in_kg: float, water_temperature_difference_in_kelvin: float
-    ) -> float:
-        """Calculate thermal energy of the water flow with respect to 0°C temperature."""
-        # Q = c * m * (Tout - Tin)
-        thermal_energy_of_input_water_flow_in_watt_hour = (
-            (1 / 3600)
-            * PhysicsConfig.get_properties_for_energy_carrier(
-                energy_carrier=lt.LoadTypes.WATER
-            ).specific_heat_capacity_in_joule_per_kg_per_kelvin
-            * water_mass_in_kg
-            * water_temperature_difference_in_kelvin
-        )
-
-        return thermal_energy_of_input_water_flow_in_watt_hour
-
-    def calculate_thermal_energy_increase_or_decrease_in_storage(
-        self,
-        current_thermal_energy_in_storage_in_watt_hour: float,
-        previous_thermal_energy_in_storage_in_watt_hour: float,
-    ) -> float:
-        """Calculate thermal energy difference of current and previous state."""
-        thermal_energy_difference_in_watt_hour = (
-            current_thermal_energy_in_storage_in_watt_hour - previous_thermal_energy_in_storage_in_watt_hour
-        )
-
-        return thermal_energy_difference_in_watt_hour
-
-    def calculate_thermal_power_of_water_flow(
-        self,
-        water_mass_flow_in_kg_per_s: float,
-        water_temperature_cold_in_celsius: float,
-        water_temperature_hot_in_celsius: float,
-    ) -> float:
-        """Calculate thermal energy of the water flow with respect to 0°C temperature."""
-
-        thermal_power_of_input_water_flow_in_watt = (
-            PhysicsConfig.get_properties_for_energy_carrier(
-                energy_carrier=lt.LoadTypes.WATER
-            ).specific_heat_capacity_in_joule_per_kg_per_kelvin
-            * water_mass_flow_in_kg_per_s
-            * (water_temperature_hot_in_celsius - water_temperature_cold_in_celsius)
-        )
-
-        return thermal_power_of_input_water_flow_in_watt
 
 
 @dataclass(frozen=True)
@@ -952,7 +727,7 @@ class StartOfStepNodeStep:
 class SimpleHotWaterStorage(SimpleWaterStorage):
     """The space-heating buffer: a node between its heat generators and the heat distribution system.
 
-    With its heat exchanger (the default) the buffer is a two-mode buffer (``roadmap/two_mode_buffer_spec.md``). It
+    The buffer is a two-mode buffer (``roadmap/two_mode_buffer_spec.md``). It
     chooses its model once, when it is built, from the run's step length against the part-load threshold
     (``SimulationParameters.part_load_above_seconds``, 600 s by default; :meth:`SimulationParameters.runs_part_load`):
 
@@ -979,9 +754,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     example, 170 kg at 40 °C charged by 5.6 kW while the distribution takes 5.6 kW stay at 40 °C, less the loss.
     Generators, controllers and the distribution system never ask which model runs: they read the same ports.
 
-    Without the heat exchanger the buffer keeps the earlier mass-mixing law (:meth:`simulate_stratification_path`);
-    it too publishes ``T0`` on ``WaterTemperatureAtStartOfStepInCelsius``.
-
     In the energy balance (complete Sankey spec §5.1, hydronic stage E) the buffer tags its circuits as fluid loops
     (:class:`~hisim.energy_port.FluidLoop`): the heat each generator's loop brings, which the generator supplies, and
     the heat the distribution system's loop takes, which the buffer supplies; its standby loss and the change of the
@@ -993,8 +765,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     ``ROOM_HEAT``), in the heated zone, and :attr:`HeatLossInWatt`, a ``LOSS`` that leaves the house, elsewhere; the
     other is 0. The balance derives
     each circuit's heat from the flow and the two temperatures both ends read, so it checks that the buffer's node
-    step books what its circuits carry. The mass-mixing path declares the same ports; it is not energy-consistent
-    (hydronic coupling spec §4.5), so a run with it fails the balance and names the buffer.
+    step books what its circuits carry.
     """
 
     cost_relevance = CostRelevance.PRICED
@@ -1025,19 +796,20 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     WaterMassFlowRateFromSecondaryHeatGenerator = "WaterMassFlowRateFromSecondaryHeatGenerator"
     WaterMassFlowRateFromHeatGenerator = "WaterMassFlowRateFromHeatGenerator"
     WaterMassFlowRateFromHeatDistributionSystem = "WaterMassFlowRateFromHeatDistributionSystem"
-    State = "State"
 
     # Output
 
     WaterTemperatureToHeatGenerator = "WaterTemperatureToHeatGenerator"
     WaterTemperatureToSecondaryHeatGenerator = "WaterTemperatureToSecondaryHeatGenerator"
+    #: Return temperature of the heat distribution circuit entering the buffer, in °C (buffer temperature when idle).
+    HeatDistributionReturnTemperatureInCelsius = "HeatDistributionReturnTemperatureInCelsius"
     #: The flow of each loop, in kg/s, passed back to the member that pumps it, unchanged: a buffer moves no water.
     WaterMassFlowRateToHeatGenerator = "WaterMassFlowRateToHeatGenerator"
     WaterMassFlowRateToSecondaryHeatGenerator = "WaterMassFlowRateToSecondaryHeatGenerator"
     WaterMassFlowRateToHeatDistributionSystem = "WaterMassFlowRateToHeatDistributionSystem"
     WaterMeanTemperatureInStorage = "WaterMeanTemperatureInStorage"
     #: The buffer's temperature at the start of the step, the sensor value its generators' controllers decide on. It
-    #: is the start temperature in every path, the stratification path included (owner decision 2026-10-19).
+    #: is the start temperature in both buffer modes.
     WaterTemperatureAtStartOfStepInCelsius = "WaterTemperatureAtStartOfStepInCelsius"
     #: The buffer's temperature at the end of the step, the next step's start temperature.
     WaterTemperatureAtEndOfStepInCelsius = "WaterTemperatureAtEndOfStepInCelsius"
@@ -1093,25 +865,23 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         self.mean_water_temperature_in_water_storage_in_celsius: float = self.INITIAL_TEMPERATURE_IN_CELSIUS
 
         self.position_hot_water_storage_in_system = self.waterstorageconfig.position_hot_water_storage_in_system
-        self.build(heat_exchanger_is_present=self.waterstorageconfig.heat_exchanger_is_present)
+        self.build()
         #: Whether the buffer runs as a start-of-step node (steps above the part-load threshold) instead of an
         #: iterated mixed node; chosen once per run, as the part-load controls choose for themselves.
         self.runs_start_of_step_node: bool = my_simulation_parameters.runs_part_load()
-        if self.heat_exchanger_is_present:
-            self.check_mixed_node_step_is_safe(
-                buffer_name=self.component_name,
-                seconds_per_timestep=my_simulation_parameters.seconds_per_timestep,
-                part_load_above_seconds=my_simulation_parameters.part_load_above_seconds,
-            )
-            hydronics.MixedNode.check_constants(
-                ua_w_per_k=self.heat_loss_coefficient_in_watt_per_kelvin,
-                dt_s=self.seconds_per_timestep,
-                heat_capacity_j_per_k=self.heat_capacity_in_joule_per_kelvin,
-            )
+        self.check_mixed_node_step_is_safe(
+            buffer_name=self.component_name,
+            seconds_per_timestep=my_simulation_parameters.seconds_per_timestep,
+            part_load_above_seconds=my_simulation_parameters.part_load_above_seconds,
+        )
+        hydronics.MixedNode.check_constants(
+            ua_w_per_k=self.heat_loss_coefficient_in_watt_per_kelvin,
+            dt_s=self.seconds_per_timestep,
+            heat_capacity_j_per_k=self.heat_capacity_in_joule_per_kelvin,
+        )
 
         self.state: SimpleWaterStorageState = SimpleWaterStorageState(
             mean_water_temperature_in_celsius=self.mean_water_temperature_in_water_storage_in_celsius,
-            temperature_loss_in_celsius_per_timestep=0,
         )
         self.previous_state = self.state.self_copy()
 
@@ -1188,9 +958,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
                 fluid_loop=self.secondary_generator_loop.flow_in,
             )
 
-        self.state_channel: cp.ComponentInput = self.add_input(
-            self.component_name, self.State, lt.LoadTypes.ANY, lt.Units.ANY, False
-        )
         #: Where the buffer stands, which decides the temperature it loses its standby heat to and where that heat goes.
         self.installation_location: lt.InstallationLocation = concrete(self.waterstorageconfig.installation_location)
         self.surrounding_temperature_channel: ComponentInput = self.add_surrounding_temperature_inputs(
@@ -1200,30 +967,24 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         # Output channels
 
         self.water_temperature_heat_distribution_system_output_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureToHeatDistribution,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureToHeatDistribution, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description=f"here a description for {self.WaterTemperatureToHeatDistribution} will follow.",
             fluid_loop=self.distribution_loop.temperature_out,
         )
-
         self.water_temperature_heat_generator_output_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureToHeatGenerator,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureToHeatGenerator, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description=f"here a description for {self.WaterTemperatureToHeatGenerator} will follow.",
             fluid_loop=self.generator_loop.temperature_out if parallel else None,
         )
-
         self.water_temperature_secondary_heat_generator_output_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureToSecondaryHeatGenerator,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureToSecondaryHeatGenerator, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description=f"here a description for {self.WaterTemperatureToSecondaryHeatGenerator} will follow.",
             fluid_loop=self.secondary_generator_loop.temperature_out if parallel else None,
+        )
+        self.heat_distribution_return_temperature_channel: ComponentOutput = self.add_output(
+            object_name=self.component_name, field_name=self.HeatDistributionReturnTemperatureInCelsius,
+            load_type=lt.LoadTypes.TEMPERATURE, unit=lt.Units.CELSIUS,
+            output_description="Return temperature of the heat distribution circuit entering the buffer, in °C (buffer circuit temperature when distribution flow is 0).",
         )
         # The fourth channel of each loop: the flow passed back unchanged. In series with its heat source the buffer
         # has no generator loops of its own and publishes no generator flow (0 kg/s).
@@ -1261,11 +1022,9 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         )
 
         self.water_temperature_mean_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterMeanTemperatureInStorage,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterMeanTemperatureInStorage, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description=f"here a description for {self.WaterMeanTemperatureInStorage} will follow.",
+            statistic=StatisticTag(lt.StatisticRole.STORAGE_TEMPERATURE),
         )
 
         self.water_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
@@ -1536,18 +1295,14 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
         """Simulate the buffer in the model chosen when it was built.
 
-        With the heat exchanger the buffer is an iterated mixed node at and below the part-load threshold
-        (:meth:`simulate_mixed_node`) and a start-of-step node above it (:meth:`simulate_start_of_step_node`); its
-        balance closes on every step in both. Without it the buffer keeps its earlier mass-mixing law and its
-        mixing-factor outlets (:meth:`simulate_stratification_path`), which is not energy-consistent and which no
-        recorded energy system uses.
+        The buffer is an iterated mixed node at and below the part-load threshold (:meth:`simulate_mixed_node`) and a
+        start-of-step node above it (:meth:`simulate_start_of_step_node`); its balance closes on every step in both.
 
-        In every model the buffer first passes each loop's flow on unchanged (:meth:`pass_the_flows_on`).
+        In both modes the buffer first passes each loop's flow on unchanged (:meth:`pass_the_flows_on`).
         """
+        del timestep, force_convergence
         self.pass_the_flows_on(stsv)
-        if not self.heat_exchanger_is_present:
-            self.simulate_stratification_path(timestep, stsv, force_convergence)
-        elif self.runs_start_of_step_node:
+        if self.runs_start_of_step_node:
             self.simulate_start_of_step_node(stsv)
         else:
             self.simulate_mixed_node(stsv)
@@ -1628,9 +1383,10 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             stsv: The step's values, read for the inflows and written with every output.
         """
         start_temperature_in_celsius = self.state.mean_water_temperature_in_celsius
+        inflows = self.circuit_inflows(stsv)
         node = hydronics.MixedNode.step(
             t0_c=start_temperature_in_celsius,
-            inflows=self.circuit_inflows(stsv),
+            inflows=inflows,
             ua_w_per_k=self.heat_loss_coefficient_in_watt_per_kelvin,
             t_amb_c=stsv.get_input_value(self.surrounding_temperature_channel),
             dt_s=self.seconds_per_timestep,
@@ -1644,6 +1400,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             end_temperatures_without_circuit_in_celsius=(node.t_end_c, node.t_end_c, node.t_end_c),
             heats_in_joule=node.heat_in_j_per_inflow,
             loss_in_joule=node.loss_j,
+            distribution=inflows[2],
         )
 
     @staticmethod
@@ -1733,9 +1490,10 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             stsv: The step's values.
         """
         start_temperature_in_celsius = self.state.mean_water_temperature_in_celsius
+        inflows = self.circuit_inflows(stsv)
         node = self.start_of_step_node_step(
             t0_c=start_temperature_in_celsius,
-            inflows=self.circuit_inflows(stsv),
+            inflows=inflows,
             ua_w_per_k=self.heat_loss_coefficient_in_watt_per_kelvin,
             t_amb_c=stsv.get_input_value(self.surrounding_temperature_channel),
             dt_s=self.seconds_per_timestep,
@@ -1752,6 +1510,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             ),
             heats_in_joule=node.heat_in_j_per_inflow,
             loss_in_joule=node.loss_j,
+            distribution=inflows[2],
         )
 
     def publish_node_step(
@@ -1764,6 +1523,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         end_temperatures_without_circuit_in_celsius: Tuple[float, ...],
         heats_in_joule: Tuple[float, ...],
         loss_in_joule: float,
+        distribution: hydronics.Inflow,
     ) -> None:
         """Publish one node step of the buffer, in either model, and end the buffer's step at its end temperature.
 
@@ -1784,6 +1544,8 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             heats_in_joule: The heat each circuit brought over the step, in J, in the same order; the distribution's
                 is negative while it heats.
             loss_in_joule: The standby loss over the step, in J.
+            distribution: The heat distribution's return stream, whose temperature is passed on; while it stands still, the
+                temperature on the circuit ports.
         """
         heat_primary_in_joule, heat_secondary_in_joule, heat_distribution_in_joule = heats_in_joule
         joules_per_watt_hour = hydronics.UnitConversion.JOULES_PER_WATT_HOUR
@@ -1794,23 +1556,20 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             self.water_temperature_secondary_heat_generator_output_channel,
         ):
             stsv.set_output_value(channel, circuit_temperature_in_celsius)
+        stsv.set_output_value(self.heat_distribution_return_temperature_channel, distribution.temperature_or_idle_c(circuit_temperature_in_celsius))
         stsv.set_output_value(self.water_temperature_mean_channel, start_temperature_in_celsius)
         stsv.set_output_value(self.water_temperature_at_start_of_step_channel, start_temperature_in_celsius)
         stsv.set_output_value(self.water_temperature_at_end_of_step_channel, end_temperature_in_celsius)
         for channel, end_without_in_celsius in zip(
-            self.water_temperature_at_end_of_step_without_circuit_channels, end_temperatures_without_circuit_in_celsius
-        , strict=True):
+            self.water_temperature_at_end_of_step_without_circuit_channels, end_temperatures_without_circuit_in_celsius, strict=True
+        ):
             stsv.set_output_value(channel, end_without_in_celsius)
         stsv.set_output_value(
             self.thermal_energy_in_storage_channel,
             self.heat_capacity_in_joule_per_kelvin * end_temperature_in_celsius / joules_per_watt_hour,
         )
-        stsv.set_output_value(
-            self.thermal_energy_from_heat_generator_channel, heat_primary_in_joule / joules_per_watt_hour
-        )
-        stsv.set_output_value(
-            self.thermal_energy_from_secondary_heat_generator_channel, heat_secondary_in_joule / joules_per_watt_hour
-        )
+        stsv.set_output_value(self.thermal_energy_from_heat_generator_channel, heat_primary_in_joule / joules_per_watt_hour)
+        stsv.set_output_value(self.thermal_energy_from_secondary_heat_generator_channel, heat_secondary_in_joule / joules_per_watt_hour)
         stsv.set_output_value(
             self.thermal_energy_input_heat_distribution_system_channel,
             heat_distribution_in_joule / joules_per_watt_hour,
@@ -1834,308 +1593,12 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         )
         self.mean_water_temperature_in_water_storage_in_celsius = end_temperature_in_celsius
         self.state.mean_water_temperature_in_celsius = end_temperature_in_celsius
-        self.state.heat_loss_in_watt = loss_in_joule / dt_in_seconds
-        self.state.temperature_loss_in_celsius_per_timestep = loss_in_joule / self.heat_capacity_in_joule_per_kelvin
 
-    def simulate_stratification_path(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Simulate a buffer without a heat exchanger: the earlier mass-mixing law with mixing-factor outlets.
-
-        The inflows are mixed into the buffer's water by mass, the outlets follow from a mixing factor of the step
-        length, and the standby loss is subtracted afterwards. This path does not conserve the heat its circuits
-        book; it is kept unchanged until a stratified tank replaces it, and no recorded energy system uses it.
-        """
-        del timestep, force_convergence
-        # the start temperature, which the controllers' sensor carries; the mixing law below moves the state
-        start_temperature_in_celsius = self.state.mean_water_temperature_in_celsius
-        # Get inputs --------------------------------------------------------------------------------------------------------
-
-        state_controller = stsv.get_input_value(self.state_channel)
-
-        water_temperature_from_heat_distribution_system_in_celsius = stsv.get_input_value(
-            self.water_temperature_heat_distribution_system_input_channel
-        )
-
-        water_mass_flow_rate_from_hds_in_kg_per_second = stsv.get_input_value(
-            self.water_mass_flow_rate_heat_distribution_system_input_channel
-        )
-
-        if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL_TO_HEAT_SOURCE:
-            water_temperature_from_heat_generator_in_celsius = stsv.get_input_value(
-                self.water_temperature_heat_generator_input_channel
-            )
-            water_temperature_from_secondary_heat_generator_in_celsius = stsv.get_input_value(
-                self.water_temperature_secondary_heat_generator_input_channel
-            )
-
-            water_mass_flow_rate_from_heat_generator_in_kg_per_second = stsv.get_input_value(
-                self.water_mass_flow_rate_heat_generator_input_channel
-            )
-            water_mass_flow_rate_from_secondary_heat_generator_in_kg_per_second = stsv.get_input_value(
-                self.water_mass_flow_rate_secondary_heat_generator_input_channel
-            )
-        else:
-            water_temperature_from_heat_generator_in_celsius = 0
-            water_mass_flow_rate_from_heat_generator_in_kg_per_second = 0
-            water_temperature_from_secondary_heat_generator_in_celsius = 0
-            water_mass_flow_rate_from_secondary_heat_generator_in_kg_per_second = 0
-
-        # Calculations ------------------------------------------------------------------------------------------------------
-
-        # calc water masses
-        # ------------------------------
-        (
-            water_mass_from_heat_generator_in_kg,
-            water_mass_from_heat_distribution_system_in_kg,
-        ) = self.calculate_masses_of_water_flows(
-            water_mass_flow_rate_from_heat_generator_in_kg_per_second=water_mass_flow_rate_from_heat_generator_in_kg_per_second,
-            water_mass_flow_rate_of_secondary_side_in_kg_per_second=water_mass_flow_rate_from_hds_in_kg_per_second,
-            seconds_per_timestep=self.seconds_per_timestep,
-        )
-
-        # Secondary
-        (
-            water_mass_from_secondary_heat_generator_in_kg,
-            _,
-        ) = self.calculate_masses_of_water_flows(
-            water_mass_flow_rate_from_heat_generator_in_kg_per_second=water_mass_flow_rate_from_secondary_heat_generator_in_kg_per_second,
-            water_mass_flow_rate_of_secondary_side_in_kg_per_second=water_mass_flow_rate_from_hds_in_kg_per_second,
-            seconds_per_timestep=self.seconds_per_timestep,
-        )
-
-        # calc water temperatures
-        # ------------------------------
-        # mean temperature in storage when all water flows are mixed with previous mean water storage temp
-        self.mean_water_temperature_in_water_storage_in_celsius = self.calculate_mean_water_temperature_in_water_storage(
-            water_temperature_input_of_secondary_side_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
-            water_temperature_from_heat_generator_in_celsius=water_temperature_from_heat_generator_in_celsius,
-            water_mass_in_storage_in_kg=self.water_mass_in_storage_in_kg,
-            mass_of_input_water_flows_from_heat_generator_in_kg=water_mass_from_heat_generator_in_kg,
-            water_temperature_from_secondary_heat_generator_in_celsius=water_temperature_from_secondary_heat_generator_in_celsius,
-            mass_of_input_water_flows_from_secondary_heat_generator_in_kg=water_mass_from_secondary_heat_generator_in_kg,
-            mass_of_input_water_flows_of_secondary_side_in_kg=water_mass_from_heat_distribution_system_in_kg,
-            previous_mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-        )
-
-        # calc thermal energies
-        # ------------------------------
-
-        previous_thermal_energy_in_storage_in_watt_hour = self.calculate_thermal_energy_in_storage(
-            mean_water_temperature_in_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-            mass_in_storage_in_kg=self.water_mass_in_storage_in_kg,
-        )
-        current_thermal_energy_in_storage_in_watt_hour = self.calculate_thermal_energy_in_storage(
-            mean_water_temperature_in_storage_in_celsius=self.mean_water_temperature_in_water_storage_in_celsius,
-            mass_in_storage_in_kg=self.water_mass_in_storage_in_kg,
-        )
-        thermal_energy_increase_current_vs_previous_mean_temperature_in_watt_hour = (
-            self.calculate_thermal_energy_increase_or_decrease_in_storage(
-                current_thermal_energy_in_storage_in_watt_hour=current_thermal_energy_in_storage_in_watt_hour,
-                previous_thermal_energy_in_storage_in_watt_hour=previous_thermal_energy_in_storage_in_watt_hour,
-            )
-        )
-
-        thermal_energy_input_from_heat_generator_in_watt_hour = self.calculate_thermal_energy_of_water_flow(
-            water_mass_in_kg=water_mass_from_heat_generator_in_kg,
-            water_temperature_difference_in_kelvin=water_temperature_from_heat_generator_in_celsius
-            - self.state.mean_water_temperature_in_celsius,
-        )
-        thermal_energy_input_from_heat_distribution_system_in_watt_hour = self.calculate_thermal_energy_of_water_flow(
-            water_mass_in_kg=water_mass_from_heat_distribution_system_in_kg,
-            water_temperature_difference_in_kelvin=water_temperature_from_heat_distribution_system_in_celsius
-            - self.state.mean_water_temperature_in_celsius,
-        )
-        # Secondary heat generator
-        thermal_energy_input_from_secondary_heat_generator_in_watt_hour = self.calculate_thermal_energy_of_water_flow(
-            water_mass_in_kg=water_mass_from_secondary_heat_generator_in_kg,
-            water_temperature_difference_in_kelvin=water_temperature_from_secondary_heat_generator_in_celsius
-            - self.state.mean_water_temperature_in_celsius,
-        )
-
-        # with heat exchanger in water storage perfect heat exchange is possible
-        if self.heat_exchanger_is_present is True:
-            water_temperature_to_heat_distribution_system_in_celsius = self.state.mean_water_temperature_in_celsius
-            water_temperature_to_heat_generator_in_celsius = self.state.mean_water_temperature_in_celsius
-            water_temperature_to_secondary_heat_generator_in_celsius = self.state.mean_water_temperature_in_celsius
-
-        # otherwise the water in the water storage is more stratified, which demands some more calculations
-        # state controller is 1 if the heat generator delivers a mass flow rate input
-        elif state_controller == 1:
-            # hds gets water from heat generator (if heat generator is not off, mass flow is not zero)
-            water_temperature_to_heat_distribution_system_in_celsius = self.calculate_water_output_temperature(
-                mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-                mixing_factor_water_input_portion=self.factor_for_water_input_portion,
-                mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
-                water_input_temperature_in_celsius=water_temperature_from_heat_generator_in_celsius,
-            )
-            # heat generator gets water from hds (if heat generator is not off, mass flow is not zero)
-            water_temperature_to_heat_generator_in_celsius = self.calculate_water_output_temperature(
-                mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-                mixing_factor_water_input_portion=self.factor_for_water_input_portion,
-                mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
-                water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
-            )
-            water_temperature_to_secondary_heat_generator_in_celsius = self.calculate_water_output_temperature(
-                mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-                mixing_factor_water_input_portion=self.factor_for_water_input_portion,
-                mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
-                water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
-            )
-
-        # no water coming from heat generator, hds gets mean water and heat generator gets still water from hds
-        elif state_controller == 0:
-            water_temperature_to_heat_distribution_system_in_celsius = self.state.mean_water_temperature_in_celsius
-
-            water_temperature_to_heat_generator_in_celsius = self.calculate_water_output_temperature(
-                mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-                mixing_factor_water_input_portion=self.factor_for_water_input_portion,
-                mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
-                water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
-            )
-
-            water_temperature_to_secondary_heat_generator_in_celsius = self.calculate_water_output_temperature(
-                mean_water_temperature_in_water_storage_in_celsius=self.state.mean_water_temperature_in_celsius,
-                mixing_factor_water_input_portion=self.factor_for_water_input_portion,
-                mixing_factor_water_storage_portion=self.factor_for_water_storage_portion,
-                water_input_temperature_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
-            )
-
-        else:
-            raise ValueError("unknown storage controller state.")
-
-        # calc thermal power
-        # ------------------------------
-        thermal_power_from_heat_generator_in_watt = self.calculate_thermal_power_of_water_flow(
-            water_mass_flow_in_kg_per_s=water_mass_flow_rate_from_heat_generator_in_kg_per_second,
-            water_temperature_cold_in_celsius=self.state.mean_water_temperature_in_celsius,
-            water_temperature_hot_in_celsius=water_temperature_from_heat_generator_in_celsius,
-        )
-        thermal_power_heat_distribution_in_watt = self.calculate_thermal_power_of_water_flow(
-            water_mass_flow_in_kg_per_s=water_mass_flow_rate_from_hds_in_kg_per_second,
-            water_temperature_cold_in_celsius=water_temperature_from_heat_distribution_system_in_celsius,
-            water_temperature_hot_in_celsius=self.state.mean_water_temperature_in_celsius,
-        )
-        # secondary
-        thermal_power_from_secondary_heat_generator_in_watt = self.calculate_thermal_power_of_water_flow(
-            water_mass_flow_in_kg_per_s=water_mass_flow_rate_from_secondary_heat_generator_in_kg_per_second,
-            water_temperature_cold_in_celsius=self.state.mean_water_temperature_in_celsius,
-            water_temperature_hot_in_celsius=water_temperature_from_secondary_heat_generator_in_celsius,
-        )
-
-        # Set outputs -------------------------------------------------------------------------------------------------------
-        if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL_TO_HEAT_SOURCE:
-
-            stsv.set_output_value(
-                self.water_temperature_heat_distribution_system_output_channel,
-                water_temperature_to_heat_distribution_system_in_celsius,
-            )
-
-        stsv.set_output_value(
-            self.water_temperature_heat_generator_output_channel,
-            water_temperature_to_heat_generator_in_celsius,
-        )
-
-        stsv.set_output_value(
-            self.water_temperature_secondary_heat_generator_output_channel,
-            water_temperature_to_secondary_heat_generator_in_celsius,
-        )
-
-        stsv.set_output_value(
-            self.water_temperature_mean_channel,
-            self.state.mean_water_temperature_in_celsius,
-        )
-
-        stsv.set_output_value(
-            self.thermal_energy_in_storage_channel,
-            current_thermal_energy_in_storage_in_watt_hour,
-        )
-
-        stsv.set_output_value(
-            self.thermal_energy_from_heat_generator_channel,
-            thermal_energy_input_from_heat_generator_in_watt_hour,
-        )
-        stsv.set_output_value(
-            self.thermal_energy_from_secondary_heat_generator_channel,
-            thermal_energy_input_from_secondary_heat_generator_in_watt_hour,
-        )
-        stsv.set_output_value(
-            self.thermal_energy_input_heat_distribution_system_channel,
-            thermal_energy_input_from_heat_distribution_system_in_watt_hour,
-        )
-
-        stsv.set_output_value(
-            self.thermal_energy_increase_in_storage_channel,
-            thermal_energy_increase_current_vs_previous_mean_temperature_in_watt_hour,
-        )
-
-        self.publish_surroundings(
-            stsv,
-            self.installation_location,
-            stsv.get_input_value(self.surrounding_temperature_channel),
-            self.state.heat_loss_in_watt,
-        )
-
-        stsv.set_output_value(
-            self.thermal_power_heat_distribution_channel,
-            thermal_power_heat_distribution_in_watt,
-        )
-
-        stsv.set_output_value(
-            self.thermal_power_from_heat_generator_channel,
-            thermal_power_from_heat_generator_in_watt,
-        )
-
-        stsv.set_output_value(
-            self.thermal_power_from_secondary_heat_generator_channel,
-            thermal_power_from_secondary_heat_generator_in_watt,
-        )
-        # Set state -------------------------------------------------------------------------------------------------------
-
-        # calc heat loss in W and the temperature loss
-        self.state.heat_loss_in_watt, t_loss = self.calculate_heat_loss_and_temperature_loss(
-            storage_surface_in_m2=self.storage_surface_in_m2,
-            mean_water_temperature_in_water_storage_in_celsius=self.mean_water_temperature_in_water_storage_in_celsius,
-            heat_transfer_coefficient_in_watt_per_m2_per_kelvin=self.heat_transfer_coefficient_in_watt_per_m2_per_kelvin,
-            mass_in_storage_in_kg=self.water_mass_in_storage_in_kg,
-            ambient_temperature_in_celsius=stsv.get_input_value(self.surrounding_temperature_channel),
-        )
-
-        self.state.temperature_loss_in_celsius_per_timestep = t_loss * self.seconds_per_timestep
-
-        self.state.mean_water_temperature_in_celsius = (
-            self.mean_water_temperature_in_water_storage_in_celsius
-            - self.state.temperature_loss_in_celsius_per_timestep
-        )
-        # the sensor carries the start temperature, as in the other two models, so the controllers decide on a value
-        # no pass moves (owner decision 2026-10-19); the mixing law has no circuit-wise end temperatures, so it
-        # publishes its end temperature for each of them
-        stsv.set_output_value(self.water_temperature_at_start_of_step_channel, start_temperature_in_celsius)
-        for channel in (self.water_temperature_at_end_of_step_channel,) + (
-            self.water_temperature_at_end_of_step_without_circuit_channels
-        ):
-            stsv.set_output_value(channel, self.state.mean_water_temperature_in_celsius)
-
-    def build(self, heat_exchanger_is_present: bool) -> None:
+    def build(self) -> None:
         """Build function.
 
-        The function sets important constants an parameters for the calculations.
+        The function sets important constants and parameters for the calculations.
         """
-        self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius = (
-            PhysicsConfig.get_properties_for_energy_carrier(
-                energy_carrier=lt.LoadTypes.WATER
-            ).specific_heat_capacity_in_joule_per_kg_per_kelvin
-        )
-        self.specific_heat_capacity_of_water_in_watthour_per_kilogram_per_celsius = (
-            PhysicsConfig.get_properties_for_energy_carrier(
-                energy_carrier=lt.LoadTypes.WATER
-            ).specific_heat_capacity_in_watthour_per_kg_per_kelvin
-        )
-        self.density_water_at_40_degree_celsius_in_kg_per_liter = hydronics.Water.DENSITY_KG_PER_LITER
-
-        # physical parameters of storage
-        self.water_mass_in_storage_in_kg = (
-            self.density_water_at_40_degree_celsius_in_kg_per_liter
-            * concrete(self.waterstorageconfig.volume_heating_water_storage_in_liter)
-        )
         self.heat_transfer_coefficient_in_watt_per_m2_per_kelvin = (
             self.config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin
         )
@@ -2152,21 +1615,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             self.heat_transfer_coefficient_in_watt_per_m2_per_kelvin * self.storage_surface_in_m2
         )
 
-        self.heat_exchanger_is_present = heat_exchanger_is_present
-        # if heat exchanger is present, the heat is perfectly exchanged so the water output temperature corresponds to the mean temperature
-        if self.heat_exchanger_is_present is True:
-            (
-                self.factor_for_water_storage_portion,
-                self.factor_for_water_input_portion,
-            ) = (1, 0)
-        # if heat exchanger is not present, the water temperatures in the storage are more stratified
-        # here a mixing factor is calcualted
-        else:
-            (
-                self.factor_for_water_storage_portion,
-                self.factor_for_water_input_portion,
-            ) = self.calculate_mixing_factor_for_water_temperature_outputs()
-
     def get_component_kpi_entries(
         self,
         all_outputs: List,
@@ -2175,33 +1623,16 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         """Calculates KPIs for the respective component and return all KPI entries as list."""
         list_of_kpi_entries: List[KpiEntry] = []
         heat_loss_in_kilowatt_hour = self.standby_heat_loss_kpi_value_in_kilowatt_hour(all_outputs, postprocessing_results)
-        if heat_loss_in_kilowatt_hour is not None:
-            list_of_kpi_entries.append(
-                KpiEntry(
-                    name="Standby heat loss of Hot water storage",
-                    unit="kWh",
-                    value=heat_loss_in_kilowatt_hour,
-                    tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
-                    description=self.component_name,
-                )
+        list_of_kpi_entries.append(
+            KpiEntry(
+                name="Standby heat loss of Hot water storage",
+                unit="kWh",
+                value=heat_loss_in_kilowatt_hour,
+                tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
+                description=self.component_name,
             )
+        )
         return list_of_kpi_entries
-
-
-@dataclass(frozen=True)
-class ValveDraw:
-
-    """What a thermostatic tap valve lets out of a tank for one hot-water demand.
-
-    ``hot_water_kg_per_s`` is the tank water the valve lets out, which the same mass of mains water refills;
-    ``unmet_fraction`` is the share of the demand's heat the valve cannot deliver because the tank is too cold. A
-    value object, so the flow and the fraction cannot be swapped by position.
-    """
-
-    #: The tank water the valve lets out, in kg/s, between 0 and the demand.
-    hot_water_kg_per_s: float
-    #: The share of the demand's heat left unmet, dimensionless, between 0 and 1.
-    unmet_fraction: float
 
 
 @dataclass(frozen=True)
@@ -2269,7 +1700,7 @@ class DhwTankStep:
     of each charging circuit, in the order the tank lists them, and last the mains water that refilled the tank for
     the hot water the tap valve let out. ``hot_water_mass_flow_in_kg_per_second`` is that hot water, ``m_hot``, and
     ``unmet_fraction`` the share of the household's hot-water heat demand the tank could not cover, ``0`` while the
-    step mean is above the tap temperature (:meth:`SimpleDHWStorage.mixing_valve_draw`).
+    step mean is above the tap temperature (:func:`hisim.hydronics.mixing_valve_draw`).
     """
 
     #: The tank's node step, the mains refill as its last inflow.
@@ -2349,12 +1780,14 @@ class SimpleDHWStorage(SimpleWaterStorage):
     ``m c (T_sup - T̄) dt``, is the same number for the generator and for the tank, and the tank's balance
     ``sum of circuits - tap - loss = C (T_end - T0)`` closes on every step. ``T0`` is published as
     ``WaterTemperatureAtStartOfStepInCelsius``: generator controllers decide on it, a value that stays constant while
-    the step iterates. ``T_end`` is ``WaterTemperatureAtEndOfStepInCelsius``, the next step's ``T0``.
+    the step iterates. ``T_end`` is ``WaterTemperatureAtEndOfStepInCelsius``, the next step's ``T0``. Above the part-load
+    threshold the tank also publishes, per charging circuit, the ``T_end`` it would have without that circuit
+    (:meth:`end_temperature_without_circuit_in_celsius`), which that circuit's controller sets its part-load ratio by.
 
     The step mean depends on the supplies the generators send back in answer to it, so it is a fixed point the
     simulator iterates to; the tank computes it from its inputs and its saved state only.
 
-    The tap is a thermostatic mixing valve (:meth:`SimpleDHWStorage.mixing_valve_draw`): the household asks for
+    The tap is a thermostatic mixing valve (:func:`hisim.hydronics.mixing_valve_draw`): the household asks for
     ``m_d`` of warm water at ``T_warm`` (40 °C); above it the valve lets out only ``m_hot = m_d (T_warm - T_cold) /
     (T̄ - T_cold)`` of tank water, and the same mass of mains water at ``T_cold`` (10 °C) refills the tank. Because
     ``m_hot`` depends on ``T̄``, the tank solves the valve on its own step mean inside one call
@@ -2411,6 +1844,22 @@ class SimpleDHWStorage(SimpleWaterStorage):
     #: The tank's temperature at the start of the step, the sensor value its generators' controllers decide on.
     WaterTemperatureAtStartOfStepInCelsius = "WaterTemperatureAtStartOfStepInCelsius"
     WaterTemperatureAtEndOfStepInCelsius = "WaterTemperatureAtEndOfStepInCelsius"
+    #: The lower sensor pocket's start-of-step temperature; on the mixed cylinder it repeats ``T0``.
+    LowerSensorWaterTemperatureAtStartOfStepInCelsius = "LowerSensorWaterTemperatureAtStartOfStepInCelsius"
+    #: The lower sensor pocket's end-of-step temperature; on the mixed cylinder it repeats ``T_end``.
+    LowerSensorWaterTemperatureAtEndOfStepInCelsius = "LowerSensorWaterTemperatureAtEndOfStepInCelsius"
+    #: The temperature by which a backup ends its charge inside a long step, and along which a heat pump's COP follows the
+    #: tank: at the start of the step, at its end, and at its end had the primary charging circuit brought nothing. The mixed
+    #: cylinder has one temperature, so here the three repeat ``T0``, ``T_end`` and ``T_end`` without the primary circuit.
+    ChargeControlTemperatureAtStartOfStepInCelsius = "ChargeControlTemperatureAtStartOfStepInCelsius"
+    ChargeControlTemperatureAtEndOfStepInCelsius = "ChargeControlTemperatureAtEndOfStepInCelsius"
+    ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
+    #: The tank's end temperature had the primary charging circuit brought nothing in this step, for a control wired to the sensor
+    #: itself; the backups' controllers read ``ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius`` by default.
+    WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
+    #: The tank's end temperature had the secondary charging circuit brought nothing in this step. At and below the part-load
+    #: threshold, where no controller reads them, both carry the end temperature itself.
+    WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius = "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius"
     StandbyTemperatureLoss = "StandbyTemperatureLoss"
     ThermalEnergyInStorage = "ThermalEnergyInStorage"
     ThermalEnergyFromHeatGenerator = "ThermalEnergyFromHeatGenerator"
@@ -2529,114 +1978,92 @@ class SimpleDHWStorage(SimpleWaterStorage):
         # Output channels
 
         self.water_temperature_to_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.StepMeanWaterTemperatureToHeatGeneratorInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.StepMeanWaterTemperatureToHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description=(
-                "The tank's step mean temperature T̄, the return temperature of the primary charging circuit: the "
-                "mean of the tank temperature over the step, which makes m c (T_sup - T̄) the heat the circuit brings."
+                "The exact step mean temperature T̄ of the single mixed node over the step, the return temperature "
+                "of the primary charging circuit: it makes m c (T_sup - T̄) dt the heat the circuit brings."
             ),
             fluid_loop=self.generator_loop.temperature_out,
         )
-
         self.water_temperature_secondary_heat_generator_output_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description=(
-                "The tank's step mean temperature T̄, the return temperature of the secondary charging circuit."
+                "The exact step mean temperature T̄ of the single mixed node over the step, the return temperature "
+                "of the secondary charging circuit: it makes m c (T_sup - T̄) dt the heat the circuit brings."
             ),
             fluid_loop=self.secondary_generator_loop.temperature_out,
         )
         # The fourth channel of each coil's loop: the flow passed back to its generator unchanged.
         self.water_mass_flow_rate_to_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterMassFlowRateToHeatGenerator,
-            lt.LoadTypes.WARM_WATER,
-            lt.Units.KG_PER_SEC,
-            output_description=(
-                "The primary charging circuit's flow, kg/s, passed back to its generator unchanged: the tank pumps "
-                "nothing."
-            ),
+            self.component_name, self.WaterMassFlowRateToHeatGenerator, lt.LoadTypes.WARM_WATER, lt.Units.KG_PER_SEC,
+            output_description="The primary charging circuit's flow, kg/s, passed back to its generator unchanged: the tank pumps nothing.",
             fluid_loop=self.generator_loop.flow_out,
         )
         self.water_mass_flow_rate_to_secondary_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterMassFlowRateToSecondaryHeatGenerator,
-            lt.LoadTypes.WARM_WATER,
-            lt.Units.KG_PER_SEC,
-            output_description=(
-                "The secondary charging circuit's flow, kg/s, passed back to its generator unchanged: the tank pumps "
-                "nothing."
-            ),
+            self.component_name, self.WaterMassFlowRateToSecondaryHeatGenerator, lt.LoadTypes.WARM_WATER, lt.Units.KG_PER_SEC,
+            output_description="The secondary charging circuit's flow, kg/s, passed back to its generator unchanged: the tank pumps nothing.",
             fluid_loop=self.secondary_generator_loop.flow_out,
         )
-
         self.water_temperature_from_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureFromHeatGeneratorOutput,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureFromHeatGeneratorOutput, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="Supply temperature [°C] of the primary charging circuit, as the tank received it.",
         )
-
         self.water_temperature_from_secondary_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureFromSecondaryHeatGeneratorOutput,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureFromSecondaryHeatGeneratorOutput, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="Water temperature [°C] from secondary DHW heat generator",
         )
-
         self.water_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureAtStartOfStepInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
-            output_description=(
-                "The tank's temperature at the start of the step, T0, the end temperature of the step before. "
-                "Generator controllers decide on it, since it does not change while the step iterates."
-            ),
+            self.component_name, self.WaterTemperatureAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The tank's temperature at the start of the step, T0, the end temperature of the step before. It does not change while the step iterates.",
         )
-
         self.water_temperature_at_end_of_step_in_celsius_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.WaterTemperatureAtEndOfStepInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.WaterTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="The tank's temperature at the end of the step, T_end: the next step's T0.",
+            statistic=StatisticTag(lt.StatisticRole.STORAGE_TEMPERATURE),
         )
-
+        self.lower_sensor_water_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.LowerSensorWaterTemperatureAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The lower sensor pocket's temperature at the start of the step, T0; here the same as WaterTemperatureAtStartOfStepInCelsius.",
+        )
+        self.lower_sensor_water_temperature_at_end_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.LowerSensorWaterTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The lower sensor pocket's temperature at the end of the step, T_end; here the same as WaterTemperatureAtEndOfStepInCelsius.",
+        )
+        self.charge_control_temperature_at_start_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.ChargeControlTemperatureAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="Smooth charge-control temperature at the start of the step, T0; here the same as WaterTemperatureAtStartOfStepInCelsius.",
+        )
+        self.charge_control_temperature_at_end_of_step_channel: ComponentOutput = self.add_output(
+            self.component_name, self.ChargeControlTemperatureAtEndOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="Smooth charge-control temperature at the end of the step, T_end; here the same as WaterTemperatureAtEndOfStepInCelsius.",
+        )
+        self.charge_control_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name, self.ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="As above, without the primary charging circuit, in °C; here the same as WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius.",
+        )
+        self.water_temperature_at_end_of_step_without_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name, self.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The tank's end-of-step temperature with the primary charging circuit at 0 flow, °C; the end temperature itself without part load.",
+        )
+        self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name, self.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            output_description="The tank's end-of-step temperature with the secondary charging circuit at 0 flow, °C; the end temperature itself without part load.",
+        )
         self.temperature_loss_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.StandbyTemperatureLoss,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            self.component_name, self.StandbyTemperatureLoss, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description="The standby heat loss of the step divided by the tank's heat capacity, in kelvin.",
         )
-
         self.thermal_energy_in_storage_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.ThermalEnergyInStorage,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT_HOUR,
+            self.component_name, self.ThermalEnergyInStorage, lt.LoadTypes.HEATING, lt.Units.WATT_HOUR,
             output_description="The heat the tank holds at the end of the step, counted from 0 °C: C T_end.",
             aggregation=lt.OutputAggregation.MEAN,
         )
         self.thermal_energy_from_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.ThermalEnergyFromHeatGenerator,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT_HOUR,
+            self.component_name, self.ThermalEnergyFromHeatGenerator, lt.LoadTypes.HEATING, lt.Units.WATT_HOUR,
             output_description="The heat the primary charging circuit brought over the step, m c (T_sup - T̄) dt.",
         )
         self.thermal_energy_from_secondary_heat_generator_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.ThermalEnergyFromSecondaryHeatGenerator,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT_HOUR,
+            self.component_name, self.ThermalEnergyFromSecondaryHeatGenerator, lt.LoadTypes.HEATING, lt.Units.WATT_HOUR,
             output_description="The heat the secondary charging circuit brought over the step, m c (T_sup - T̄) dt.",
         )
         self.thermal_energy_dhw_channel: ComponentOutput = self.add_output(
@@ -2727,71 +2154,25 @@ class SimpleDHWStorage(SimpleWaterStorage):
         self.add_default_connections(self.get_default_connections_from_solar_thermal_system())
         self.add_default_connections(self.get_default_connections_from_electric_heating())
 
-    def get_default_connections_from_more_advanced_heat_pump(
-        self,
-    ) -> List[cp.ComponentConnection]:
-        """Get advanced het pump default connections."""
+    def get_default_connections_from_more_advanced_heat_pump(self) -> List[cp.ComponentConnection]:
+        """Get advanced heat pump default connections."""
+        return [
+            cp.ComponentConnection(SimpleDHWStorage.WaterTemperatureFromHeatGenerator, "MoreAdvancedHeatPumpHPLib", "TemperatureOutputDHW"),
+            cp.ComponentConnection(SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator, "MoreAdvancedHeatPumpHPLib", "MassFlowOutputDHW"),
+        ]
 
-        connections = []
-        hp_classname = "MoreAdvancedHeatPumpHPLib"
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
-                hp_classname,
-                "TemperatureOutputDHW",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
-                hp_classname,
-                "MassFlowOutputDHW",
-            )
-        )
-        return connections
+    def get_default_connections_from_lpg_household(self) -> List[cp.ComponentConnection]:
+        """Get household default connections."""
+        return [cp.ComponentConnection(SimpleDHWStorage.WaterConsumption, "LpgHousehold", "WaterConsumption")]
 
-    def get_default_connections_from_lpg_household(
-        self,
-    ) -> List[cp.ComponentConnection]:
-        """Get advanced het pump default connections."""
-
-        connections = []
-        household_classname = "LpgHousehold"
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterConsumption,
-                household_classname,
-                "WaterConsumption",
-            )
-        )
-        return connections
-
-    def get_default_connections_from_generic_dhw_boiler(
-        self,
-    ) -> List[cp.ComponentConnection]:
+    def get_default_connections_from_generic_dhw_boiler(self) -> List[cp.ComponentConnection]:
         """Get generic dhw boiler default connections."""
+        return [
+            cp.ComponentConnection(SimpleDHWStorage.WaterTemperatureFromHeatGenerator, "GenericBoiler", "WaterOutputTemperatureDhw"),
+            cp.ComponentConnection(SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator, "GenericBoiler", "WaterOutputMassFlowDhw"),
+        ]
 
-        connections = []
-        dhw_boiler_classname = "GenericBoiler"
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
-                dhw_boiler_classname,
-                "WaterOutputTemperatureDhw",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
-                dhw_boiler_classname,
-                "WaterOutputMassFlowDhw",
-            )
-        )
-        return connections
-
-    def get_default_connections_from_solar_thermal_system(
-        self,
-    ) -> List[cp.ComponentConnection]:
+    def get_default_connections_from_solar_thermal_system(self) -> List[cp.ComponentConnection]:
         """Return the default connections from the solar thermal collector: its supply and flow into the secondary coil.
 
         The collector is the tank's secondary generator, the lower solar coil of a bivalent cylinder, and reads the
@@ -2801,72 +2182,26 @@ class SimpleDHWStorage(SimpleWaterStorage):
         Returns:
             The connection list.
         """
-
-        connections = []
-        solar_thermal_system_classname = "SolarThermalSystem"
         # the collector charges the tank's secondary coil, the lower solar coil of a bivalent cylinder; the primary
         # coil is the space-heating generator's (owner decision of 2026-10-21, hisim-dhw-tank-one-return-7kq2)
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterTemperatureFromSecondaryHeatGenerator,
-                solar_thermal_system_classname,
-                "WaterTemperatureOutput",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterMassFlowRateFromSecondaryHeatGenerator,
-                solar_thermal_system_classname,
-                "WaterMassFlowOutput",
-            )
-        )
-        return connections
+        return [
+            cp.ComponentConnection(SimpleDHWStorage.WaterTemperatureFromSecondaryHeatGenerator, "SolarThermalSystem", "WaterTemperatureOutput"),
+            cp.ComponentConnection(SimpleDHWStorage.WaterMassFlowRateFromSecondaryHeatGenerator, "SolarThermalSystem", "WaterMassFlowOutput"),
+        ]
 
-    def get_default_connections_from_district_heating(
-        self,
-    ) -> List[cp.ComponentConnection]:
+    def get_default_connections_from_district_heating(self) -> List[cp.ComponentConnection]:
         """Get dhw district heating default connections."""
+        return [
+            cp.ComponentConnection(SimpleDHWStorage.WaterTemperatureFromHeatGenerator, "DistrictHeating", "WaterOutputDhwTemperature"),
+            cp.ComponentConnection(SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator, "DistrictHeating", "WaterOutputDhwMassFlowRate"),
+        ]
 
-        connections = []
-        component_classname = "DistrictHeating"
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
-                component_classname,
-                "WaterOutputDhwTemperature",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
-                component_classname,
-                "WaterOutputDhwMassFlowRate",
-            )
-        )
-        return connections
-
-    def get_default_connections_from_electric_heating(
-        self,
-    ) -> List[cp.ComponentConnection]:
+    def get_default_connections_from_electric_heating(self) -> List[cp.ComponentConnection]:
         """Get dhw electric heating default connections."""
-
-        connections = []
-        component_classname = "ElectricHeating"
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
-                component_classname,
-                "WaterOutputDhwTemperature",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
-                component_classname,
-                "WaterOutputDhwMassFlowRate",
-            )
-        )
-        return connections
+        return [
+            cp.ComponentConnection(SimpleDHWStorage.WaterTemperatureFromHeatGenerator, "ElectricHeating", "WaterOutputDhwTemperature"),
+            cp.ComponentConnection(SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator, "ElectricHeating", "WaterOutputDhwMassFlowRate"),
+        ]
 
     def build(
         self,
@@ -2888,6 +2223,8 @@ class SimpleDHWStorage(SimpleWaterStorage):
         )
         storage_surface_in_m2 = self.calculate_surface_area_of_storage(storage_volume_in_liter=volume_in_liter)
         warm_water_demand = HouseholdWarmWaterDemandConfig
+        #: Whether the run's steps are long enough for part load, whose controllers read the end temperatures without a circuit.
+        self.runs_part_load: bool = self.my_simulation_parameters.runs_part_load()
         self.tank = DhwTankProperties(
             heat_capacity_in_joule_per_kelvin=self.water_mass_in_storage_in_kg * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K,
             loss_coefficient_in_watt_per_kelvin=(
@@ -2922,22 +2259,23 @@ class SimpleDHWStorage(SimpleWaterStorage):
             )
 
     def i_prepare_simulation(self) -> None:
-        """Refuse a secondary charging coil that is wired by half, before the first step.
+        """Refuse a charging coil that is wired by half, before the first step.
 
-        The tank books its secondary coil, such as a solar collector's circuit, from two optional inputs, the coil's
-        mass flow and its supply temperature. A tank without a secondary coil wires neither; one wired without the
-        other loses or invents heat, so it is refused here (:meth:`SimpleWaterStorage.refuse_a_coil_wired_by_half`).
+        The tank books each coil from two inputs that may stay unwired, the coil's mass flow and its supply temperature.
+        A tank without a secondary coil wires neither of that coil's, one charged only by its solar collector neither of
+        the primary coil's; one wired without the other loses or invents heat, so it is refused here
+        (:meth:`SimpleWaterStorage.refuse_a_coil_wired_by_half`).
         For example, a solar collector's supply temperature wired to ``WaterTemperatureFromSecondaryHeatGenerator``
         without its mass flow is refused.
 
         Raises:
-            CoilWiredByHalfError: If only one of the secondary coil's two inputs is wired.
+            CoilWiredByHalfError: If only one of a coil's two inputs is wired.
         """
-        self.refuse_a_coil_wired_by_half(
-            component_name=self.component_name,
-            mass_flow_input=self.water_mass_flow_rate_secondary_heat_generator_input_channel,
-            temperature_input=self.water_temperature_secondary_heat_generator_input_channel,
-        )
+        for mass_flow_input, temperature_input in (
+            (self.water_mass_flow_rate_heat_generator_input_channel, self.water_temperature_heat_generator_input_channel),
+            (self.water_mass_flow_rate_secondary_heat_generator_input_channel, self.water_temperature_secondary_heat_generator_input_channel),
+        ):
+            self.refuse_a_coil_wired_by_half(component_name=self.component_name, mass_flow_input=mass_flow_input, temperature_input=temperature_input)
 
     def write_to_report(self) -> List[str]:
         """Write a report."""
@@ -2956,51 +2294,6 @@ class SimpleDHWStorage(SimpleWaterStorage):
         self.check_converged_mean_water_temperature(
             self.state.temperature_at_start_of_step_in_celsius, "DHW water storage"
         )
-
-    @staticmethod
-    def mixing_valve_draw(*, t_tank_c: float, t_warm_c: float, t_cold_c: float, demand_kg_per_s: float) -> ValveDraw:
-        """Return the hot water a thermostatic tap valve draws from a tank, and the share of the demand left unmet.
-
-        The household asks for ``demand_kg_per_s`` of warm water at ``t_warm_c``; the valve blends tank water with
-        mains water at ``t_cold_c``, which also refills the tank with the mass drawn.
-
-        * ``T > T_warm``: ``m_hot = m_d (T_warm - T_cold) / (T - T_cold)``, nothing unmet; the heat drawn
-          ``m_hot c (T - T_cold)`` equals the demand's ``m_d c (T_warm - T_cold)``.
-        * ``T_cold < T <= T_warm``: all of ``m_d`` passes unmixed; the unmet fraction is
-          ``(T_warm - T) / (T_warm - T_cold)``, so the two branches meet at ``T = T_warm``.
-        * ``T <= T_cold``: nothing is drawn and the unmet fraction is 1.
-
-        For example, 0.05 kg/s at 40 °C from a 55 °C tank refilled at 10 °C lets out 0.0333 kg/s of tank water. The
-        unmet fraction is a property of the temperatures; with no demand it multiplies a zero heat. Because the hot
-        water the valve lets out depends on the tank's step mean, the tank solves the valve on its own step mean
-        (:meth:`solve_tank_step`).
-
-        Args:
-            t_tank_c: The tank temperature the valve sees, in °C.
-            t_warm_c: The temperature the household asks for, in °C.
-            t_cold_c: The mains water temperature, in °C, below ``t_warm_c``.
-            demand_kg_per_s: The warm water the household asks for, in kg/s, at least 0.
-
-        Returns:
-            The hot water let out and the unmet fraction.
-
-        Raises:
-            ValveTemperatureOrderError: If ``t_warm_c <= t_cold_c``.
-            NegativeDemandError: If ``demand_kg_per_s`` is negative.
-        """
-        if t_warm_c <= t_cold_c:
-            raise ValveTemperatureOrderError(
-                f"A mixing valve's warm temperature must be above its cold one, got t_warm_c={t_warm_c!r}, "
-                f"t_cold_c={t_cold_c!r}."
-            )
-        if demand_kg_per_s < 0.0:
-            raise NegativeDemandError(f"demand_kg_per_s must be >= 0, got {demand_kg_per_s!r}.")
-        span = t_warm_c - t_cold_c
-        if t_tank_c > t_warm_c:
-            return ValveDraw(hot_water_kg_per_s=demand_kg_per_s * span / (t_tank_c - t_cold_c), unmet_fraction=0.0)
-        if t_tank_c > t_cold_c:
-            return ValveDraw(hot_water_kg_per_s=demand_kg_per_s, unmet_fraction=(t_warm_c - t_tank_c) / span)
-        return ValveDraw(hot_water_kg_per_s=0.0, unmet_fraction=1.0)
 
     @staticmethod
     def solve_bracketed_fixed_point(
@@ -3076,7 +2369,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
         """Return the tank's step with its charging circuits and its tap valve, solved on its own step mean.
 
         The tap valve lets out ``m_hot`` of tank water, which depends on the tank's step mean ``T̄``
-        (:meth:`SimpleDHWStorage.mixing_valve_draw`), and ``T̄`` depends on ``m_hot`` through the node step
+        (:func:`hisim.hydronics.mixing_valve_draw`), and ``T̄`` depends on ``m_hot`` through the node step
         (:meth:`hisim.hydronics.MixedNode.step`, with the mains refill as one more inflow at ``T_cold``). The fixed
         point is solved within the range of every temperature the tank mixes (:class:`TemperatureRange`),
         which brackets it (:meth:`solve_bracketed_fixed_point`), to
@@ -3116,7 +2409,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
 
         def tank_step_at(assumed_mean_in_celsius: float) -> DhwTankStep:
             """Return the tank step when the tap valve answers an assumed step mean."""
-            draw = SimpleDHWStorage.mixing_valve_draw(
+            draw = hydronics.mixing_valve_draw(
                 t_tank_c=assumed_mean_in_celsius,
                 t_warm_c=tank.tap_temperature_in_celsius,
                 t_cold_c=tank.mains_water_temperature_in_celsius,
@@ -3174,15 +2467,46 @@ class SimpleDHWStorage(SimpleWaterStorage):
             ),
         ]
         start_temperature_in_celsius = self.state.temperature_at_start_of_step_in_celsius
-        tank_step = self.solve_tank_step(
+        solve_with_inflows = partial(
+            self.solve_tank_step,
             start_temperature_in_celsius=start_temperature_in_celsius,
-            generator_inflows=generator_inflows,
             demand_in_kg_per_second=demand_in_kg_per_second,
             surrounding_temperature_in_celsius=stsv.get_input_value(self.surrounding_temperature_channel),
             tank=self.tank,
         )
+        tank_step = solve_with_inflows(generator_inflows=generator_inflows)
+        end_without_primary_c = self.end_temperature_without_circuit_in_celsius(0, tank_step, generator_inflows, solve_with_inflows)
+        end_without_secondary_c = self.end_temperature_without_circuit_in_celsius(1, tank_step, generator_inflows, solve_with_inflows)
+        stsv.set_output_value(self.charge_control_temperature_at_end_of_step_without_heat_generator_channel, end_without_primary_c)
+        stsv.set_output_value(self.water_temperature_at_end_of_step_without_heat_generator_channel, end_without_primary_c)
+        stsv.set_output_value(self.water_temperature_at_end_of_step_without_secondary_heat_generator_channel, end_without_secondary_c)
         self.publish_tank_step(stsv, start_temperature_in_celsius, generator_inflows, demand_in_kg_per_second, tank_step)
         self.state = DhwTankState(temperature_at_start_of_step_in_celsius=tank_step.node.t_end_c)
+
+    def end_temperature_without_circuit_in_celsius(
+        self, circuit: int, tank_step: DhwTankStep, generator_inflows: Sequence[hydronics.Inflow], solve_with_inflows: Callable[..., DhwTankStep]
+    ) -> float:
+        """Return the temperature the tank would end the step at with one charging circuit's flow at 0.
+
+        Everything else stays as in this pass: the other circuit, the demand and the surroundings. For example, a tank
+        that the boiler and a draw end at 63.5 °C and the draw alone at 57.6 °C gives 57.6 °C for the boiler's circuit.
+        Only a part-load controller reads it, so at and below the part-load threshold, and for a circuit without flow,
+        it is the step's own end temperature and nothing is solved again.
+
+        Args:
+            circuit: The circuit's place in ``generator_inflows``: 0 the primary one, 1 the secondary one.
+            tank_step: The solved step with every circuit.
+            generator_inflows: The supply of each charging circuit in this pass.
+            solve_with_inflows: :meth:`solve_tank_step` of this pass, open for its ``generator_inflows``.
+
+        Returns:
+            The end temperature without the circuit, in °C.
+        """
+        if not self.runs_part_load or generator_inflows[circuit].mass_flow_kg_per_s <= 0.0:
+            return tank_step.node.t_end_c
+        inflows = list(generator_inflows)
+        inflows[circuit] = hydronics.Inflow(0.0, inflows[circuit].temperature_c)
+        return solve_with_inflows(generator_inflows=inflows).node.t_end_c
 
     def publish_tank_step(
         self,
@@ -3221,6 +2545,10 @@ class SimpleDHWStorage(SimpleWaterStorage):
         stsv.set_output_value(self.water_temperature_from_secondary_heat_generator_channel, secondary.temperature_c)
         stsv.set_output_value(self.water_temperature_at_start_of_step_channel, start_temperature_in_celsius)
         stsv.set_output_value(self.water_temperature_at_end_of_step_in_celsius_channel, node.t_end_c)
+        stsv.set_output_value(self.lower_sensor_water_temperature_at_start_of_step_channel, start_temperature_in_celsius)
+        stsv.set_output_value(self.lower_sensor_water_temperature_at_end_of_step_channel, node.t_end_c)
+        stsv.set_output_value(self.charge_control_temperature_at_start_of_step_channel, start_temperature_in_celsius)
+        stsv.set_output_value(self.charge_control_temperature_at_end_of_step_channel, node.t_end_c)
         stsv.set_output_value(self.temperature_loss_channel, node.loss_j / heat_capacity_in_joule_per_kelvin)
         stsv.set_output_value(
             self.thermal_energy_in_storage_channel, heat_capacity_in_joule_per_kelvin * node.t_end_c / joules_per_watt_hour
@@ -3281,14 +2609,13 @@ class SimpleDHWStorage(SimpleWaterStorage):
                         )
                     )
         heat_loss_in_kilowatt_hour = self.standby_heat_loss_kpi_value_in_kilowatt_hour(all_outputs, postprocessing_results)
-        if heat_loss_in_kilowatt_hour is not None:
-            list_of_kpi_entries.append(
-                KpiEntry(
-                    name="Standby heat loss of DHW storage",
-                    unit="kWh",
-                    value=heat_loss_in_kilowatt_hour,
-                    tag=KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER,
-                    description=self.component_name,
-                )
+        list_of_kpi_entries.append(
+            KpiEntry(
+                name="Standby heat loss of DHW storage",
+                unit="kWh",
+                value=heat_loss_in_kilowatt_hour,
+                tag=KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER,
+                description=self.component_name,
             )
+        )
         return list_of_kpi_entries

@@ -21,32 +21,27 @@ its ``jobs`` — how many pairs run at once — can follow the horizon's memory 
 starts first are the ones that would otherwise finish last; ``seconds`` is the shard's expected
 wall time, its runs spread over ``jobs`` lanes.
 
-``--with-yaml`` is for golden-check, whose shards run each pair's Python setup and its recorded
-YAML twin side by side in one pool (``golden_check.py --mode both``): every pair then counts as
-two runs of its weight, on two different lanes. The twin weighs what its Python pair weighs; the
-two measured within about 10 % of each other when they were still separate jobs.
+``--runs`` is for golden-year, which gives every pair a job of its own instead (``golden_check.py
+--jobs 1 --pairs <pair>``): one cell per pair, so the tier's wall time is its slowest single run
+rather than its busiest shard, and a cell reads::
 
-``--runs`` is for golden-year, which gives every run a job of its own instead (``golden_check.py --mode
-<mode> --jobs 1 --pairs <pair>``): one cell per (pair, mode), so the tier's wall time is its slowest
-single run rather than its busiest shard, and a cell reads::
-
-    {"name": "python-setup_a-full_year_60s", "setup": "setup_a", "param": "full_year_60s",
-     "mode": "python", "pair": "setup_a:full_year_60s", "seconds": 623,
-     "modes": "python", "jobs": 1, "pairs": "setup_a:full_year_60s"}
+    {"name": "setup_a-full_year_60s", "setup": "setup_a", "param": "full_year_60s",
+     "pair": "setup_a:full_year_60s", "seconds": 623,
+     "jobs": 1, "pairs": "setup_a:full_year_60s"}
 
 The cells come heaviest first, so the runs that would otherwise finish last are queued first when
-the runners are busy. ``--runs`` takes ``--with-yaml`` and ``--with-composed`` like ``--shards``.
+the runners are busy.
 
 **Packed parameter sets.** A parameter set whose runs are too short to be worth a job each carries
 ``"pack_into_shards": N`` in the config (:class:`PackedParameterSets`). In ``--runs`` and in a horizon
 named by ``--one-pair-per-job``, its pairs then go into N shards of their own, packed by the same rule
-as every other shard (:func:`_pack`), and with ``--runs`` such a shard runs all its pairs' modes from
-one pool (``golden_check.py --mode python composed --jobs 2 --pairs ...``)::
+as every other shard (:func:`_pack`), and with ``--runs`` such a shard runs its pairs from one pool
+(``golden_check.py --jobs 2 --pairs ...``)::
 
     {"name": "year-full_year_900s-1", "horizon": "year", "jobs": 2, "count": 6, "seconds": 166,
-     "pairs": "setup_a:full_year_900s ...", "modes": "python composed"}
+     "pairs": "setup_a:full_year_900s ..."}
 
-Every ``--runs`` cell carries ``modes``, ``jobs`` and ``pairs``, so one workflow job serves both kinds.
+Every ``--runs`` cell carries ``jobs`` and ``pairs``, so one workflow job serves both kinds.
 
 ``--one-pair-per-job HORIZON`` is for the bless (golden-update.yml), which mixes the two: with
 ``--shards`` it gives every pair of the named horizon a shard of its own, while the other horizons
@@ -57,15 +52,7 @@ and reads::
     {"name": "year-setup_a-full_year_60s", "horizon": "year", "jobs": 1, "count": 1, "seconds": 623,
      "pairs": "setup_a:full_year_60s"}
 
-``jobs`` is the number of runs of the pair (one, or more with ``--with-yaml`` and
-``--with-composed``), all at once. These cells come first, heaviest first, ahead of the shards.
-
-``--with-composed`` adds the ``composed`` mode's run (``golden_check.py --mode all``, or ``--mode
-python composed`` in the year tier) for every pair whose setup has a composed file,
-``energy_systems/<stem>.composed.energy_system.yaml`` beside the config's repository
-(:func:`composed_setups`; ``tests/assemblies/test_composed_twins.py`` holds those files equal to the
-table ``golden_check.py`` reads them through). That run weighs what its Python pair weighs too, on
-a lane of its own.
+These cells come first, heaviest first, ahead of the shards.
 
 **The weight is the pair's measured duration, kept in the config.** A setup entry may carry
 ``"seconds": {"<parameter set id>": <s>}``: the wall time of the pair's ``golden_check.py`` step
@@ -74,8 +61,7 @@ where a refreshed number comes from). A pair without one weighs :data:`DEFAULT_P
 The numbers only steer the balance — a stale one makes a shard finish a little later, never makes
 the gate cover less — so they are refreshed when a shard's wall time drifts, not on every change.
 The balance is over lanes, not over sums alone: a shard runs ``jobs`` runs at once, so its wall
-time is its busiest lane. The pairs go longest first, each onto a shard's lightest lane (with
-``--with-yaml``, its two lightest lanes). Among the
+time is its busiest lane. The pairs go longest first, each onto a shard's lightest lane. Among the
 shards where it does not lengthen the longest lane of the whole horizon (which the heaviest pair
 sets and no split can undercut), it goes to the one with the least work in total, so the shards
 carry about equal CPU; when it would lengthen it everywhere, it goes where the result is shortest.
@@ -93,7 +79,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Optional
+from typing import Any, ClassVar, Optional
 
 try:  # importable both as ``scripts.golden_matrix`` (tests) and as a script from ``scripts/``
     from golden_horizons import HorizonVocabulary  # type: ignore[import-not-found]
@@ -167,14 +153,14 @@ def pair_seconds(setup: dict, param_id: str) -> float:
     return float(recorded.get(param_id, DEFAULT_PAIR_SECONDS))
 
 
-def _choose_shard(lanes: list[list[float]], seconds: float, runs: int) -> int:
+def _choose_shard(lanes: list[list[float]], seconds: float) -> int:
     """Return the index of the shard the next (no longer than any before) pair goes to.
 
-    ``lanes`` holds each shard's lane loads so far; the pair adds ``seconds`` to its ``runs``
-    lightest lanes. The rule that picks the shard is the module docstring's.
+    ``lanes`` holds each shard's lane loads so far; the pair adds ``seconds`` to its
+    lightest lane. The rule that picks the shard is the module docstring's.
     """
     longest = max(load for shard in lanes for load in shard)
-    ends = [max(*shard, sorted(shard)[runs - 1] + seconds) for shard in lanes]
+    ends = [max(*shard, min(shard) + seconds) for shard in lanes]
     totals = [sum(shard) for shard in lanes]
     fitting = [index for index, end in enumerate(ends) if end <= longest]
     if fitting:
@@ -189,9 +175,9 @@ class PackedParameterSets:
     (golden-year) and in a horizon named by ``--one-pair-per-job`` (the bless's full-year pairs), its
     pairs then go into at most N shards of their own, packed by the same longest-first rule as the
     week shards (:func:`_pack`), instead of one job each. Example: ``full_year_900s`` carries
-    ``"pack_into_shards": 4``, so golden-year runs its 23 pairs and their composed runs in four jobs,
-    while ``full_year_60s``, which carries no key, keeps one job per run. Everywhere else the key changes
-    nothing: a horizon that is cut into shards anyway (golden-check's week) is cut as a whole.
+    ``"pack_into_shards": 4``, so golden-year runs its 23 pairs in four jobs, while ``full_year_60s``,
+    which carries no key, keeps one job per pair. Everywhere else the key changes nothing: a horizon
+    that is cut into shards anyway (golden-check's week) is cut as a whole.
 
     Why an explicit key and not a threshold on the measured ``seconds``: a pair would then change its job
     layout whenever its weight is refreshed across the threshold, with nothing in the config saying so.
@@ -235,25 +221,22 @@ def _pack(
     weighted: list[tuple[float, int, dict]],
     count: int,
     jobs: int,
-    runs_of: Callable[[dict], int],
 ) -> list[dict]:
     """Pack weighted pairs into at most ``count`` shards of ``jobs`` lanes each; the one packer of every shard.
 
-    ``weighted`` holds ``(seconds, position, pair)`` sorted heaviest first; each pair puts ``runs_of(pair)``
-    runs of its weight (at most ``jobs``) onto its shard's lightest lanes, the shard chosen by
-    :func:`_choose_shard`. The shards are named ``<name>-1``, ``<name>-2``, ...; a shard's ``seconds`` is its
-    busiest lane. Example: ``_pack("week", "week", weighted, 4, 4, runs_of)`` gives golden-check's four week
-    shards. Fewer shards than ``count`` come out when there are fewer pairs, so none is empty.
+    ``weighted`` holds ``(seconds, position, pair)`` sorted heaviest first; each pair puts its run
+    onto its shard's lightest lane, the shard chosen by :func:`_choose_shard`. The shards are named
+    ``<name>-1``, ``<name>-2``, ...; a shard's ``seconds`` is its busiest lane. Example:
+    ``_pack("week", "week", weighted, 4, 4)`` gives golden-check's four week shards. Fewer shards
+    than ``count`` come out when there are fewer pairs, so none is empty.
     """
     count = min(count, len(weighted))
     lanes = [[0.0] * jobs for _ in range(count)]
     chosen: list[list[dict]] = [[] for _ in range(count)]
     for seconds, _, pair in weighted:
-        runs = min(runs_of(pair), jobs)
-        target = _choose_shard(lanes, seconds, runs)
+        target = _choose_shard(lanes, seconds)
         lane = lanes[target]
-        for _ in range(runs):
-            lane[lane.index(min(lane))] += seconds
+        lane[lane.index(min(lane))] += seconds
         chosen[target].append(pair)
     return [
         {
@@ -276,35 +259,10 @@ def _weighted(pairs: list[dict], setups: dict[str, dict]) -> list[tuple[float, i
     )
 
 
-#: File suffixes of declarative energy-system files (no separate Python twin).
-ENERGY_SYSTEM_SUFFIXES = (".energy_system.yaml", ".energy_system.yml")
-
-
-def _is_energy_system_path(path: str) -> bool:
-    """Whether a config setup path already names a declarative energy-system file."""
-    return path.endswith(ENERGY_SYSTEM_SUFFIXES)
-
-
-def composed_setups(config: dict, repo_root: Path) -> frozenset[str]:
-    """The ids of the config's Python setups that also have a composed twin in ``repo_root/energy_systems/``.
-
-    Setups whose canonical ``path`` already names a declarative energy-system file are excluded because
-    they run directly as the primary setup rather than as a second ``composed`` mode run.
-    """
-    return frozenset(
-        setup["id"]
-        for setup in config["setups"]
-        if not _is_energy_system_path(setup["path"])
-        and (repo_root / "energy_systems" / f"{Path(setup['path']).stem}.composed.energy_system.yaml").exists()
-    )
-
-
 def build_shards(
     config: dict,
     shards: int,
     horizon: Optional[str] = None,
-    with_yaml: bool = False,
-    composed: frozenset[str] = frozenset(),
     one_pair_per_job: frozenset[str] = frozenset(),
 ) -> dict:
     """Return a GitHub matrix whose cells are shards: balanced lists of pairs, per horizon.
@@ -312,16 +270,13 @@ def build_shards(
     Every pair :func:`build_matrix` would emit lands in exactly one shard. Each horizon gets at
     most ``shards`` shards (fewer when it has fewer pairs; never an empty one), balanced by
     :func:`pair_seconds` over the shards' :data:`PAIRS_AT_ONCE` lanes with the longest-first
-    greedy rule (see the module docstring). ``with_yaml`` counts each pair twice, its Python
-    run and its YAML twin side by side, and a pair whose setup is in ``composed`` (the ids of
-    :func:`composed_setups`) counts once more, for its composed file. Ties keep config order, so
-    the output is deterministic.
+    greedy rule (see the module docstring). Ties keep config order, so the output is deterministic.
 
     A horizon named in ``one_pair_per_job`` is not cut into shards: every pair of it gets a cell
-    of its own, its ``jobs`` the pair's number of runs, and those cells come first, heaviest first
-    (for example the bless's full-year pairs, ``{"year"}``). The exception are the pairs of a parameter
-    set with ``pack_into_shards`` (:class:`PackedParameterSets`): they go into that many shards of their
-    own, named ``<horizon>-<set id>-<n>``, after the solo cells.
+    of its own with ``jobs`` 1, and those cells come first, heaviest first (for example the bless's
+    full-year pairs, ``{"year"}``). The exception are the pairs of a parameter set with
+    ``pack_into_shards`` (:class:`PackedParameterSets`): they go into that many shards of their own,
+    named ``<horizon>-<set id>-<n>``, after the solo cells.
 
     Raises:
         ValueError: if ``shards`` is less than one, ``one_pair_per_job`` names an unknown horizon,
@@ -343,10 +298,6 @@ def build_shards(
             raise ValueError(f"setup {setup['id']!r}: 'seconds' names unknown parameter sets {unknown}.")
     packed = PackedParameterSets.shard_counts(config)
 
-    def runs_of(pair: dict) -> int:
-        is_yaml_primary = _is_energy_system_path(setups[pair["setup"]]["path"])
-        return 1 + (with_yaml and not is_yaml_primary) + (pair["setup"] in composed)
-
     solos: list[dict] = []
     include = []
     for name in HORIZON_FACTORIES:  # the horizons in their listed order: a stable cell order
@@ -358,7 +309,7 @@ def build_shards(
             for param_id, count in packed.items():
                 own = [item for item in weighted if item[2]["param"] == param_id]
                 if own:
-                    include.extend(_pack(f"{name}-{param_id}", name, own, count, PAIRS_AT_ONCE[name], runs_of))
+                    include.extend(_pack(f"{name}-{param_id}", name, own, count, PAIRS_AT_ONCE[name]))
             for seconds, _, pair in weighted:
                 if pair["param"] in packed:
                     continue
@@ -366,14 +317,14 @@ def build_shards(
                     {
                         "name": f"{name}-{pair['setup']}-{pair['param']}",
                         "horizon": name,
-                        "jobs": runs_of(pair),
+                        "jobs": 1,
                         "count": 1,
                         "seconds": round(seconds),
                         "pairs": f"{pair['setup']}:{pair['param']}",
                     }
                 )
             continue
-        include.extend(_pack(name, name, weighted, shards, PAIRS_AT_ONCE[name], runs_of))
+        include.extend(_pack(name, name, weighted, shards, PAIRS_AT_ONCE[name]))
     # sorted() is stable: equal weights keep the horizon order and, within one, config order.
     return {"include": sorted(solos, key=lambda cell: -cell["seconds"]) + include}
 
@@ -381,22 +332,18 @@ def build_shards(
 def build_runs(
     config: dict,
     horizon: Optional[str] = None,
-    with_yaml: bool = False,
-    composed: frozenset[str] = frozenset(),
 ) -> dict:
-    """Return a GitHub matrix with one cell per run: every pair's Python run, and its other modes.
+    """Return a GitHub matrix with one cell per pair, except packed parameter sets.
 
-    Every pair :func:`build_matrix` would emit gets a ``python`` cell; ``with_yaml`` adds a ``yaml``
-    cell for each, and a pair whose setup is in ``composed`` (the ids of :func:`composed_setups`) a
-    ``composed`` cell. Each cell weighs its pair's :func:`pair_seconds`, the other modes weighing
-    what the Python run weighs, as in :func:`build_shards`. The cells are sorted heaviest first,
-    ties in config order and then python, yaml, composed, so the output is deterministic.
+    Every pair :func:`build_matrix` would emit gets a cell of its own, weighed by
+    :func:`pair_seconds`. The cells are sorted heaviest first, ties in config order, so the
+    output is deterministic.
 
     The pairs of a parameter set with ``pack_into_shards`` (:class:`PackedParameterSets`) get no cells
-    of their own: they are packed into that many shards by :func:`_pack`, each shard running all its
-    pairs' modes from one pool of its horizon's :data:`PAIRS_AT_ONCE` children. Every cell therefore
-    carries what the job runs, ``modes``, ``jobs`` and ``pairs``: a run cell ``"python"``, ``1`` and its
-    one pair; a shard cell ``"python composed"`` (the modes of its pairs), ``2`` and its pairs.
+    of their own: they are packed into that many shards by :func:`_pack`, each shard running its pairs
+    from one pool of its horizon's :data:`PAIRS_AT_ONCE` children. Every cell therefore carries what
+    the job runs, ``jobs`` and ``pairs``: a solo cell ``1`` and its one pair; a shard cell ``2`` and
+    its pairs.
 
     Raises:
         ValueError: if a ``seconds`` weight is malformed or names a parameter set the config does
@@ -412,45 +359,32 @@ def build_runs(
             raise ValueError(f"setup {setup['id']!r}: 'seconds' names unknown parameter sets {unknown}.")
     packed = PackedParameterSets.shard_counts(config)
 
-    def modes_of(pair: dict) -> list[str]:
-        is_yaml_primary = _is_energy_system_path(setups[pair["setup"]]["path"])
-        return ["python"] + ["yaml"] * (with_yaml and not is_yaml_primary) + ["composed"] * (pair["setup"] in composed)
-
     cells = []
     for pair in pairs:
         if pair["param"] in packed:
             continue
         seconds = pair_seconds(setups[pair["setup"]], pair["param"])
-        for mode in modes_of(pair):
-            token = f"{pair['setup']}:{pair['param']}"
-            cells.append(
-                {
-                    "name": f"{mode}-{pair['setup']}-{pair['param']}",
-                    "setup": pair["setup"],
-                    "param": pair["param"],
-                    "mode": mode,
-                    "pair": token,
-                    "seconds": round(seconds),
-                    "modes": mode,
-                    "jobs": 1,
-                    "pairs": token,
-                }
-            )
+        token = f"{pair['setup']}:{pair['param']}"
+        cells.append(
+            {
+                "name": f"{pair['setup']}-{pair['param']}",
+                "setup": pair["setup"],
+                "param": pair["param"],
+                "pair": token,
+                "seconds": round(seconds),
+                "jobs": 1,
+                "pairs": token,
+            }
+        )
     for param_id, count in packed.items():
         own = [pair for pair in pairs if pair["param"] == param_id]
         if not own:
             continue
         horizon_name = FACTORY_HORIZONS[params[param_id]["factory"]]
-        shards = _pack(
-            f"{horizon_name}-{param_id}", horizon_name, _weighted(own, setups), count, PAIRS_AT_ONCE[horizon_name],
-            lambda pair: len(modes_of(pair)),
+        cells.extend(
+            _pack(f"{horizon_name}-{param_id}", horizon_name, _weighted(own, setups), count, PAIRS_AT_ONCE[horizon_name])
         )
-        by_token = {f"{pair['setup']}:{pair['param']}": pair for pair in own}
-        for shard in shards:
-            members = [by_token[token] for token in shard["pairs"].split()]
-            shard_modes = [mode for mode in ("python", "yaml", "composed") if any(mode in modes_of(pair) for pair in members)]
-            cells.append({**shard, "modes": " ".join(shard_modes)})
-    # sorted() is stable: equal weights keep config order, and within a pair python, yaml, composed.
+    # sorted() is stable: equal weights keep config order.
     return {"include": sorted(cells, key=lambda cell: -cell["seconds"])}
 
 
@@ -468,8 +402,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--runs",
         action="store_true",
-        help="Emit one cell per run, every pair's Python run and its other modes each a job of its own, "
-        "instead of one cell per pair or shard.",
+        help="Emit one cell per pair (except packed parameter sets, which become shards), heaviest first.",
     )
     parser.add_argument(
         "--one-pair-per-job",
@@ -479,17 +412,6 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         metavar="HORIZON",
         help="With --shards: give every pair of this horizon a cell of its own instead of a place in a shard "
         "(repeatable).",
-    )
-    parser.add_argument(
-        "--with-yaml",
-        action="store_true",
-        help="Balance the shards for running each pair's YAML twin beside it (golden_check.py --mode both).",
-    )
-    parser.add_argument(
-        "--with-composed",
-        action="store_true",
-        help="Balance the shards for running each pair's composed file beside it, where the setup has one "
-        "(golden_check.py --mode all, or --mode python composed).",
     )
     return parser.parse_args(argv)
 
@@ -502,11 +424,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.one_pair_per_job and args.shards is None:
         raise SystemExit("--one-pair-per-job needs --shards: it names the horizons the shards leave out.")
     config = json.loads(args.config.read_text())
-    composed = composed_setups(config, args.config.resolve().parent.parent) if args.with_composed else frozenset()
     include = []
     for horizon in args.horizon or [None]:
         if args.runs:
-            matrix = build_runs(config, horizon=horizon, with_yaml=args.with_yaml, composed=composed)
+            matrix = build_runs(config, horizon=horizon)
         elif args.shards is None:
             matrix = build_matrix(config, horizon=horizon)
         else:
@@ -514,8 +435,6 @@ def main(argv: Optional[list[str]] = None) -> int:
                 config,
                 args.shards,
                 horizon=horizon,
-                with_yaml=args.with_yaml,
-                composed=composed,
                 one_pair_per_job=frozenset(args.one_pair_per_job),
             )
         include.extend(matrix["include"])

@@ -10,9 +10,8 @@ python_sources(
     }
 )
 
-# By itself, because it reads the prices of the economics engine and no energy system uses it. In all_components it would make
-# every test that reads the energy systems depend on all prices. A test that imports it gets it from that import; one that walks
-# through all components names this target.
+# By itself, because no energy system uses it: in all_components a change of it would run every test that reads the energy systems.
+# A test that imports it gets it from that import; one that walks through all components names this target.
 python_sources(name="tariff_provider", sources=["tariff_provider.py"])
 
 target(
@@ -24,6 +23,8 @@ target(
         "hisim/components/generic_pv_system",
         "hisim/components/more_advanced_heat_pump",
         "hisim/components/shared",
+        "hisim/components/stratified_dhw_storage",
+        "hisim/components/stratified_hot_water_storage",
         "hisim/components/weather",
         "hisim/inputs:photovoltaic",
         "hisim/inputs:smart_devices",

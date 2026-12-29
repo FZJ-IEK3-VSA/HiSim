@@ -63,9 +63,9 @@ class ImportKind(str, enum.Enum):
 class ImportStatement:
     """One import of one module by another, as found in the importer's source.
 
-    For example, ``from hisim.economics.facts import CostRelevance, EnergyFlowFacts`` on line 12 of
+    For example, ``from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance`` on line 12 of
     ``hisim/components/generic_boiler.py`` is
-    ``ImportStatement("hisim.components.generic_boiler", "hisim.economics.facts", ("CostRelevance", "EnergyFlowFacts"),
+    ``ImportStatement("hisim.components.generic_boiler", "hisim.contracts.cost_facts", ("ComponentCostFacts", "CostRelevance"),
     ImportKind.STATIC, 12)``. ``names`` is ``("*",)`` when the statement imports the module itself
     (``import hisim.log``, ``from hisim import log``, ``importlib.import_module("hisim.log")``).
     """
@@ -485,7 +485,7 @@ class ModuleGraphRatchet:
             "Today's imports that system_docs/module_graph.yaml forbids, each with the bead that will remove it.",
             "Checked by tests/test_module_graph.py: a violation not listed here fails, and so does an entry that",
             "no longer matches or whose count went down. Delete or lower entries with `python scripts/module_graph.py prune`.",
-            "An entry is added only with a bead id and the owner's approval in review.",
+            "An entry is added only with a bead id and the owner's approval in review, and the test that keeps this file empty goes with it.",
             "count: the number of import statements of that name. name: the imported name, or * for the module itself.",
             "imports: import statements (module level or in a function); type_checking_imports: under TYPE_CHECKING only;",
             "string_imports: importlib.import_module, __import__ or a module name passed to a call, outside a registry.",

@@ -288,10 +288,11 @@ class SimulationParameters:
                 collector's pump (:class:`~hisim.components.solar_thermal_system.SolarThermalSystemController`) and the air
                 conditioner, whose store is the room (:class:`~hisim.components.air_conditioner.AirConditionerController`);
                 every other device, district heating and the electric heaters among them, runs whole steps at any step
-                length. The space-heating buffer chooses its model by the same
+                length. The mixed space-heating buffer chooses its model by the same
                 threshold: an iterated mixed node at and below it, a start-of-step node above it, which relies on the
-                fractions. It refuses a step above 600 s with a threshold at or above that step
-                (:meth:`~hisim.components.simple_water_storage.SimpleHotWaterStorage.check_mixed_node_step_is_safe`).
+                fractions. It and the layered buffer refuse a step above 600 s with a threshold at or above that step
+                (:meth:`~hisim.components.simple_water_storage.SimpleHotWaterStorage.check_mixed_node_step_is_safe`,
+                :meth:`~hisim.components.stratified_hot_water_storage.StratifiedHotWaterStorage.build`).
                 ``None`` (the default) means
                 :attr:`PART_LOAD_ABOVE_SECONDS_DEFAULT`, 600 s; a number at least 0 otherwise, anything else raises
                 :class:`PartLoadThresholdError`.
@@ -325,7 +326,8 @@ class SimulationParameters:
         self.country: str = country
         if post_processing_options is None:
             post_processing_options = []
-        self.post_processing_options: List[int] = list(post_processing_options)
+        # A number that belongs to no option, such as a removed one, raises a ValueError here.
+        self.post_processing_options: List[int] = [PostProcessingOptions(option) for option in post_processing_options]
         self.logging_level: int = logging_level  # Info
         self.result_directory: str = result_directory
         self.skip_finished_results: bool = skip_finished_results
@@ -675,7 +677,7 @@ class SimulationParameters:
         A plain HiSim simulation treats the cost engine as an addition: when it fails, the error
         is logged and every other result is written. A caller whose answer *is* the
         money -- a RenoVisor calculation, whose frontend cannot show a result without it -- calls
-        this before the run, and postprocessing then re-raises the engine's error as a
+        this before the run, and the simulator then re-raises the error as a
         `LifecycleCostEngineError` naming it (owner decision 2026-09-27, renovisorissues #66).
         """
         self.lifecycle_costs_required = True
@@ -731,11 +733,13 @@ class SimulationParameters:
         self.post_processing_options.extend(PostProcessingOptions)
 
     def enable_plots_only(self) -> None:
-        """Enables line and carpet plots."""
+        """Enable the plots of single outputs and the file explorer.
+
+        The Sankey and the system overview charts are not among them; a run asks for each by its option.
+        """
         self.post_processing_options.extend([
             PostProcessingOptions.PLOT_LINE,
             PostProcessingOptions.PLOT_CARPET,
-            # PostProcessingOptions.PLOT_SANKEY,
             PostProcessingOptions.PLOT_SINGLE_DAYS,
             PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS,
             PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER,

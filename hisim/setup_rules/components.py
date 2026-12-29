@@ -1,10 +1,11 @@
 """The component-build rules: what the components of a run, as added and as connected, must obey before the first step.
 
-The rules read one of two subjects of the build stage. Five of them read the components as they were added
+The rules read one of two subjects of the build stage. Six of them read the components as they were added
 (``AddedSystem``), which the simulator hands over first thing in ``Simulator.run_all_timesteps``, before it prepares
 a result directory or a component: an empty run (``CB-14``), a class without one kind (``CB-01``), a name added twice
-(``CB-02``), and, when lifecycle costs were requested, a class that declares no cost role (``CB-08``) or a ``PRICED``
-class nothing can describe (``CB-09``). The others read the components with their inputs connected
+(``CB-02``), when lifecycle costs were requested, a class that declares no cost role (``CB-08``) or a ``PRICED``
+class nothing can describe (``CB-09``), and a component whose metered exchanges contradict each other or its cost role
+(``CB-15``). The others read the components with their inputs connected
 (``BuiltSystem``), before the first step: two outputs of one name (``CB-03``), a connection whose load types or units
 differ (``CB-04``, ``CB-05``), a mandatory input left unconnected (``CB-06``), an automatic connection that finds
 nothing (``CB-07``), an input resolved to an output no component owns (``CB-10``), a kind the evaluation order does
@@ -14,7 +15,7 @@ The simulator used to refuse each of these at the first one, when the component 
 connected or at the first step; here every rule reports every fault, and the registry raises them together. The
 cost rules keep the errors they raised before they moved, ``UndeclaredCostRelevanceError`` and
 ``UnpriceableComponentError``; the other rules raise ``SetupRuleViolation``, a ``ValueError`` as before. The
-component layer, the simulator and the cost adapter are imported when a rule runs, not with the module, so that
+component layer, the evaluation order and the cost adapter are imported when a rule runs, not with the module, so that
 collecting the rules imports no component module.
 """
 
@@ -23,8 +24,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar, FrozenSet, List, Optional, Sequence, Set, Type
 
 from hisim import loadtypes as lt
+from hisim.component_system import AddedSystem, BuiltSystem
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
-from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
 
 if TYPE_CHECKING:
     from hisim.component import Component
@@ -356,14 +357,14 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
     ``COMPUTE_LIFECYCLE_COSTS`` or an option that implies it (``PostProcessingOptions.requests_lifecycle_costs``):
     components are free to be undeclared in a run that never asks what anything costs. Both judge what is visible
     without the cost database (roadmap/cost_spec.md §9.1 and §9.2); whether the facts a source produces can be priced
-    against a country's database stays with the D7 check in the post-processing.
+    against a country's database stays with the D7 check in the cost engine.
     """
 
     @staticmethod
     def requested(subject: AddedSystem) -> bool:
         """Return whether the run requests lifecycle costs, through any option that runs the cost engine.
 
-        ``LIFECYCLE_COST_REPORT`` and ``LIFECYCLE_COST_AUDIT_HEATMAP`` imply the computation in the post-processing,
+        ``LIFECYCLE_COST_REPORT`` and ``LIFECYCLE_COST_AUDIT_HEATMAP`` imply the computation after the run,
         so a rule that looked only at ``COMPUTE_LIFECYCLE_COSTS`` would let such a run reach the bridge and fail there,
         after the whole simulation. ``PostProcessingOptions.requests_lifecycle_costs`` is the one list of them.
         """
@@ -376,7 +377,7 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
     def has_cost_facts_source(component_class: type) -> bool:
         """Return whether anything can produce ``ComponentCostFacts`` for a class: its own ``get_cost_facts``, or an adapter entry.
 
-        It applies the precedence ``adapter.extract_cost_facts`` applies in the post-processing, hook first, table
+        It applies the precedence ``adapter.extract_cost_facts`` applies in the cost engine, hook first, table
         second, so that this refusal and that one never disagree about which classes have a facts source. "Its own"
         means "not the one ``Component`` defines", so a class that inherits a working hook from a component base class
         of its own has one. For example, ``Battery`` implements ``get_cost_facts`` and has a source; a ``PRICED`` class
@@ -388,14 +389,14 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
         Returns:
             True when the class implements the hook or the adapter table knows its name.
         """
-        # The adapter reads the KPI structures and the component layer, which collecting the rules must not import.
+        # Read the contract-level table of adapter-priced class names so setup_rules never imports hisim.economics.
         from hisim.component import Component  # pylint: disable=import-outside-toplevel
-        from hisim.economics.adapter import FactsExtractors  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.cost_facts import ADAPTER_PRICED_CLASS_NAMES  # pylint: disable=import-outside-toplevel
 
         hook = getattr(component_class, "get_cost_facts", None)
         if hook is not None and hook is not Component.get_cost_facts:
             return True
-        return component_class.__name__ in FactsExtractors.BY_CLASS_NAME
+        return component_class.__name__ in ADAPTER_PRICED_CLASS_NAMES
 
     @classmethod
     def refusal(cls, component_class: type) -> Optional[Type[SetupRuleViolation]]:
@@ -405,7 +406,8 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
         ahead of a run (a test over the classes a recorded energy system wires) cannot disagree. A class that keeps the
         ``UNDECLARED`` default, or carries no ``cost_relevance`` at all, gives ``UndeclaredCostRelevanceError``; a
         ``PRICED`` class without a facts source (:meth:`has_cost_facts_source`) gives ``UnpriceableComponentError``;
-        ``Battery`` gives ``None``.
+        ``Battery`` gives ``None``. So does a class that declares a text which is no cost role: ``CB-15`` reports it with
+        the reason.
 
         Args:
             component_class: A component's class.
@@ -414,9 +416,13 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
             The error class, or ``None``.
         """
         # The cost roles live with the cost model, which collecting the rules need not import.
-        from hisim.economics.facts import CostRelevance  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.cost_errors import CostDataError  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.cost_facts import CostRelevance  # pylint: disable=import-outside-toplevel
 
-        relevance = getattr(component_class, "cost_relevance", CostRelevance.UNDECLARED)
+        try:
+            relevance = CostRelevance.declared_by(component_class)
+        except CostDataError:
+            return None
         if relevance is CostRelevance.UNDECLARED:
             return UndeclaredCostRelevanceError
         if relevance is CostRelevance.PRICED and not cls.has_cost_facts_source(component_class):
@@ -465,7 +471,7 @@ class CostRelevanceDeclared(CostDeclarationRule):
         if not undeclared:
             return []
         # The sentence is shared with the cost bridge, which reports the same defect the same way.
-        from hisim.economics.facts import describe_undeclared_class  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.cost_facts import describe_undeclared_class  # pylint: disable=import-outside-toplevel
 
         bullets = "\n".join(f"  - {describe_undeclared_class(component_class)}" for component_class in undeclared)
         return [
@@ -512,7 +518,7 @@ class PricedHasCostFacts(CostDeclarationRule):
         if not unpriceable:
             return []
         # The sentence is shared with the cost adapter, which reports the same defect the same way.
-        from hisim.economics.facts import describe_unpriceable_class  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.cost_facts import describe_unpriceable_class  # pylint: disable=import-outside-toplevel
 
         bullets = "\n".join(f"  - {describe_unpriceable_class(component_class)}" for component_class in unpriceable)
         return [
@@ -524,6 +530,52 @@ class PricedHasCostFacts(CostDeclarationRule):
                 "rather than after the last one.\n" + bullets
             )
         ]
+
+
+class MeteredExchangesReadable(SetupRule[AddedSystem]):
+    """What it checks: the exchanges a component declares with ``metered_exchanges()`` can be counted, and in a lifecycle-cost run billed.
+
+    In every run no component declares a carrier twice, an output twice or an exchange that cannot be built. In a run
+    that requests lifecycle costs every ``cost_relevance`` is a cost role, a ``METER`` declares at least one exchange and
+    a ``FREE_OF_COST`` component none.
+
+    Why: the energy balance and the bill read the exchanges after the last step and refuse such a component then, after
+    hours of simulation. The rule asks the same function they do (``hisim/contracts/metering.py``).
+
+    Example of a fault: ``The class HouseMeter declares cost_relevance METER but no metered_exchanges(), so nothing it
+    measures can be billed. ...``
+
+    How to fix: declare one ``MeteredExchange`` per carrier the component counts at the system boundary, each with
+    outputs of its own, and ``cost_relevance = CostRelevance.METER``; or ``FREE_OF_COST`` and no exchange for a meter
+    that counts inside the house.
+    """
+
+    CODE = "CB-15"
+    NAME = "metered-exchanges-readable"
+    STAGE = RuleStage.BUILD
+    ENFORCED = True
+    # A class without a cost role is reported first, alone, as the other cost rule does.
+    REQUIRES = frozenset({"CB-08"})
+
+    def check(self, subject: AddedSystem) -> Sequence[Fault]:
+        """Return one fault per component whose exchanges the energy balance or the bill would refuse after the run."""
+        # The contracts live with the cost model, which collecting the rules need not import.
+        from hisim.contracts.cost_facts import CostRelevance  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.energy_ports import MeteredExchange  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.metering import BilledExchanges  # pylint: disable=import-outside-toplevel
+
+        costs_requested = CostDeclarationRule.requested(subject)
+        faults: List[Fault] = []
+        for component in subject.components:
+            component_class = type(component)
+            try:
+                if costs_requested:
+                    BilledExchanges.of(component, component_class.__name__, CostRelevance.declared_by(component_class))
+                else:
+                    MeteredExchange.declared_by(component)
+            except ValueError as err:
+                faults.append(self.fault(str(err), component=component.component_name))
+        return faults
 
 
 class SourceOutputRegistered(SetupRule[BuiltSystem]):
@@ -566,7 +618,7 @@ class SourceOutputRegistered(SetupRule[BuiltSystem]):
 
 
 class KindInEvaluationOrder(SetupRule[BuiltSystem]):
-    """What it checks: the kind of every component is one of the kinds the evaluation order places, ``Simulator.EVALUATION_ORDER_OF_KINDS``.
+    """What it checks: the kind of every component is one of the kinds the evaluation order places, ``EvaluationOrder.KINDS``.
 
     All components whose kind the order lacks are listed in one fault, by the name of their kind. A component whose
     class has no one kind is ``CB-01``'s fault and is left out here.
@@ -577,7 +629,7 @@ class KindInEvaluationOrder(SetupRule[BuiltSystem]):
 
     Example of a fault: ``Not kind base classes, so not placeable in a pass: ['MeterComponent'].``
 
-    How to fix: add the kind to ``Simulator.EVALUATION_ORDER_OF_KINDS`` at the place a pass evaluates it.
+    How to fix: add the kind to ``EvaluationOrder.KINDS`` at the place a pass evaluates it.
     """
 
     CODE = "CB-11"
@@ -589,14 +641,13 @@ class KindInEvaluationOrder(SetupRule[BuiltSystem]):
 
     def check(self, subject: BuiltSystem) -> Sequence[Fault]:
         """Return one fault listing the kinds of the components that the evaluation order does not place."""
-        # The kinds and the order live with the component layer and the simulator, which collecting the rules must not import.
+        from hisim import evaluation_order  # pylint: disable=import-outside-toplevel
         from hisim.component import ComponentKinds  # pylint: disable=import-outside-toplevel
-        from hisim.simulator import Simulator  # pylint: disable=import-outside-toplevel
 
         unknown = [
             ComponentKinds.of(type(component)).__name__
             for component in subject.components
-            if ComponentKinds.problem(type(component)) is None and ComponentKinds.of(type(component)) not in Simulator.EVALUATION_ORDER_OF_KINDS
+            if ComponentKinds.problem(type(component)) is None and ComponentKinds.of(type(component)) not in evaluation_order.EvaluationOrder.KINDS
         ]
         if not unknown:
             return []
@@ -622,16 +673,14 @@ class EvaluationOrderRule(SetupRule[BuiltSystem]):
             subject: The built system.
 
         Returns:
-            The order with its cycles (``Simulator.evaluation_order_of``), or ``None``.
+            The order with its cycles (``hisim.evaluation_order.evaluation_order_of``), or ``None``.
         """
-        # The order lives with the simulator, which collecting the rules must not import (the module docstring).
         from hisim.component import ComponentKinds  # pylint: disable=import-outside-toplevel
-        from hisim.simulator import Simulator  # pylint: disable=import-outside-toplevel
+        from hisim.evaluation_order import evaluation_order_of  # pylint: disable=import-outside-toplevel
 
         if any(ComponentKinds.problem(type(component)) is not None for component in subject.components):
             return None
-        order: EvaluationOrder = Simulator.evaluation_order_of(subject.components)
-        return order
+        return evaluation_order_of(subject.components)
 
     @staticmethod
     def names(components: Sequence[Component], cycle: Sequence[int]) -> str:

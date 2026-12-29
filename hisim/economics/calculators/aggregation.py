@@ -2,26 +2,28 @@
 
 It filters, discounts and pivots the allocated timeline and never creates cash flows: scoping to one actor's flows, NPV
 and EAC (NPV times the annuity factor), pivots by category, component and payer, the nominal liquidity view and year-1
-monthly figure, the cost per kWh of heat, and the per-subject breakdowns. The discounting arithmetic lives on
-`CashFlowTimeline`.
+monthly figure, the levelized cost of heat (heat costs only, `calculators/heat_cost.py`), and the per-subject
+breakdowns. The discounting arithmetic lives on `CashFlowTimeline`.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, Dict, List, Optional
+from typing import ClassVar, Dict, FrozenSet, List, Optional
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy, PortEnergies
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.categories import EngineCategoryRules
+from hisim.economics.calculators.heat_cost import HeatCostBasis, HeatCosts
 from hisim.economics.calculators.subsidy_application import nominal_support_from_entries
-from hisim.economics.carriers import validate_energy_attribution
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.economics.results import AnnualEnergyQuantities, ComponentCostBreakdown, LifecycleCo2Result
 from hisim.economics.timeline import Actor, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.economics.uncertainty import UncertainValue
 
 
 @dataclass
@@ -32,8 +34,11 @@ class TimelineAggregation:
     negative NPV means the variant earns money). `equivalent_annual_cost_in_euro` is the NPV times the VDI 2067-1
     annuity factor, in euro per year; `monthly_equivalent_cost_in_euro` is that over twelve.
     `annual_cost_series_nominal_in_euro` is undiscounted nominal euro per year 0..T (the liquidity view) and
-    `monthly_cost_year1_in_euro` its year-1 element over twelve. All are scoped to `scope_payer` except `npv_by_payer`,
-    which covers every payer for the zero-sum check.
+    `monthly_cost_year1_in_euro` its year-1 element over twelve. `heat_cost_npv_in_euro` is the NPV of the heat costs
+    alone and `levelized_cost_of_heat_in_euro_per_kwh` that NPV times the annuity factor over the annual heat, in euro
+    per kWh. Both are None when the heat shares are unknown, the second also without an annual heat. `timeline` is the
+    timeline as given, each entry marked with its heat-cost share. All other figures are scoped to `scope_payer` except
+    `npv_by_payer`, which covers every payer for the zero-sum check.
     """
 
     #: Months per year: the one divisor behind every monthly figure the engine publishes — the
@@ -52,14 +57,17 @@ class TimelineAggregation:
     component_breakdowns: Dict[str, ComponentCostBreakdown]
     annual_cost_series_nominal_in_euro: List[UncertainValue]
     monthly_cost_year1_in_euro: Optional[UncertainValue]
+    heat_cost_npv_in_euro: Optional[UncertainValue]
     levelized_cost_of_heat_in_euro_per_kwh: Optional[UncertainValue]
+    heat_subjects: FrozenSet[str]
+    timeline: CashFlowTimeline
 
 
 class DeliveredHeatRecords:
     """The ledger record of the heat the levelized cost of heat divides by.
 
-    The figure is `NPV x annuity / annual heat`; its inputs are the cash-flow entries of the NPV, the discounting
-    parameters and this one record. The heat is what `EvaluationInputs.annual_heat_demand` picks: a demand the setup
+    The figure is `heat-cost NPV x annuity / annual heat`; its inputs are the cash-flow entries that are heat costs, the
+    discounting parameters and this one record. The heat is what `EvaluationInputs.annual_heat_demand` picks: a demand the setup
     declared in the economic context, recorded with the origin its builder states (else as the setup's statement), or
     the useful heat the simulation delivered (rooms plus hot water at the taps), annualized, a SIMULATION_OUTPUT.
 
@@ -154,34 +162,46 @@ def annual_energy_quantities(
     return quantities
 
 
-def annual_energy_attribution(
-    attribution: Dict[str, Dict[str, float]], simulated_period_fraction: float
-) -> Dict[str, Dict[str, float]]:
-    """Return the per-subject energy attribution in kWh per year, annualized like the carrier totals.
+def annual_port_energies(
+    port_energies: Optional[PortEnergies], simulated_period_fraction: float
+) -> Optional[AnnualPortEnergies]:
+    """Return the run's port record scaled to one year, or None when the run has none.
 
-    The household energy balance compares device columns against the metered carrier quantities, so both must use the
-    same divisor.
+    The household electricity balance compares the ports and meters with the billed carrier quantities, so both are
+    annualized by the same divisor (:func:`annual_energy_quantities`). For example, 400 kWh over a simulated half year
+    are 800 kWh per year.
 
     Args:
-        attribution: Subject -> energy-balance role -> kWh over the simulated period, from `EvaluationInputs`.
+        port_energies: Declared ports, fluid-loop tags and meter exchanges over the simulated period, or None.
         simulated_period_fraction: Simulated share of a year, dimensionless.
 
     Returns:
-        The same shape in kWh per year; an empty map when the run has no per-component attribution.
-
-    Raises:
-        ValueError: If the map carries a negative quantity.
+        The record in kWh per year, or None when `port_energies` is None.
     """
-    validate_energy_attribution(
-        attribution, "annual_energy_attribution(EvaluationInputs.energy_attribution_by_subject_in_kwh)"
+    if port_energies is None:
+        return None
+    return AnnualPortEnergies(
+        ports=tuple(
+            AnnualPortEnergy(
+                subject=port.subject,
+                port=port.port,
+                role=port.role,
+                carrier=port.carrier,
+                energy_in_kwh_per_year=annualize(port.energy_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True),
+            )
+            for port in port_energies.ports
+        ),
+        loop_tags=port_energies.loop_tags,
+        meters=tuple(
+            AnnualMeterEnergy(
+                meter=meter.meter,
+                carrier=meter.carrier,
+                import_in_kwh_per_year=annualize(meter.import_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True),
+                export_in_kwh_per_year=annualize(meter.export_of_simulated_period_in_kwh, simulated_period_fraction, guard_zero=True),
+            )
+            for meter in port_energies.meters
+        ),
     )
-    return {
-        subject: {
-            role: annualize(value, simulated_period_fraction, guard_zero=True)
-            for role, value in by_role.items()
-        }
-        for subject, by_role in attribution.items()
-    }
 
 
 def build_breakdowns(
@@ -255,14 +275,14 @@ def aggregate_timeline(
     facts_by_subject: Dict[str, ComponentCostFacts],
     co2_result: LifecycleCo2Result,
     parameters: EconomicParameters,
-    annual_heat_demand_in_kwh: Optional[float],
+    heat: HeatCostBasis,
 ) -> TimelineAggregation:
     """Derive the perspective's KPIs from the allocated timeline.
 
     The last step of an evaluation and the only evaluation step that discounts the timeline into KPIs. `npv_by_payer` is
     taken on the full timeline, so both sides of the landlord/tenant split are visible; everything else on the timeline
-    scoped with `CashFlowTimeline.scoped_to`, the same scoping `explain` uses. The cost per kWh of heat is `NPV *
-    annuity / annual heat`, an annual cost per annual kWh.
+    scoped with `CashFlowTimeline.scoped_to`, the same scoping `explain` uses. The levelized cost of heat is
+    `heat-cost NPV * annuity / annual heat`; it counts the heat costs only (`HeatCosts`).
 
     Args:
         timeline: The finished, payer-allocated timeline.
@@ -270,14 +290,15 @@ def aggregate_timeline(
         facts_by_subject: Declared cost facts per component subject, passed to :func:`build_breakdowns`.
         co2_result: Finished CO2 accounting, passed to :func:`build_breakdowns`.
         parameters: Economic parameters; supply the interest rate, the horizon and the annuity factor.
-        annual_heat_demand_in_kwh: Annual useful heat for the per-kWh figure; for a staged plan the equivalent annual
-            heat of its horizon (`PlanSideFigures.equivalent_annual_heat`). None or zero suppresses the figure.
+        heat: The annual heat and the shares of the cash flows that are heat costs; unknown shares or no heat suppress
+            the levelized cost of heat.
 
     Returns:
         A `TimelineAggregation`.
     """
     interest = parameters.interest_rate
     horizon = parameters.observation_period_in_years
+    timeline = heat.marked(timeline)
     npv_by_payer = dict(timeline.npv_by(interest, lambda entry: entry.payer))
 
     # The perspective reports the scope actor's flows (SYSTEM = everything). One definition of
@@ -296,9 +317,10 @@ def aggregate_timeline(
 
     equivalent_annual_cost = total_npv.scale(annuity)
 
+    heat_cost_npv = None if heat.stages is None else HeatCosts.npv(scoped, interest)
     levelized = None
-    if annual_heat_demand_in_kwh:
-        levelized = total_npv.scale(annuity / annual_heat_demand_in_kwh)
+    if heat_cost_npv is not None and heat.annual_heat_demand_in_kwh:
+        levelized = heat_cost_npv.scale(annuity / heat.annual_heat_demand_in_kwh)
 
     return TimelineAggregation(
         scope_payer=scope_actor,
@@ -313,5 +335,8 @@ def aggregate_timeline(
         ),
         annual_cost_series_nominal_in_euro=annual_series,
         monthly_cost_year1_in_euro=monthly_year1,
+        heat_cost_npv_in_euro=heat_cost_npv,
         levelized_cost_of_heat_in_euro_per_kwh=levelized,
+        heat_subjects=heat.heat_subjects,
+        timeline=timeline,
     )

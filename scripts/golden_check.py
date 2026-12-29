@@ -13,26 +13,19 @@ machine-readable ``report.json``. Read-only: never writes golden references
 
 A CI job checks one *shard*: ``--pairs setup:param ...`` (from ``golden_matrix.py --shards``)
 with ``--jobs N``, which runs N pairs at once, each in a child process of its own; the results
-still land in the one report, and a pair that diverges or fails to run fails the whole check.
-Three modes run a pair, each compared with the same committed golden: ``python`` runs the setup of
-``golden_config.json`` (the reference), a ``.py`` file or an energy-system file, ``yaml`` the recorded
-``.energy_system.yaml`` twin of a ``.py`` setup (the recorded twin reproduces it), and ``composed`` the composed
-file of a ``.py`` setup, the site plus imports of ``energy_systems/assemblies/``. The KPIs of a composed file are
-renamed through its entry in ``hisim/energy_system/assemblies/twins.py``. A setup without the file of a mode is
-listed as skipped in its report. ``--mode`` takes one mode or several, ``both`` being python and yaml and
-``all`` the three; the modes run side by side in one pool and each writes its own report, to
-``<check_subdir><MODE_SUFFIX>``, so no two share a result directory or read each other's
-``all_kpis.json``.
+still land in the one report under ``<check_subdir>``, and a pair that diverges or fails to run
+fails the whole check. Every entry of ``golden_config.json`` is an energy-system file; the KPIs
+of a composed house are renamed to the plain names of its golden references through its entry in
+``hisim/energy_system/assemblies/twins.py``.
 """
 from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence
+from typing import Any, Callable, Optional
 
 # Make the repo root importable whether invoked as ``python scripts/golden_check.py``
 # or imported as ``scripts.golden_check`` (so ``hisim`` and siblings both resolve).
@@ -42,40 +35,10 @@ if str(_REPO_ROOT) not in sys.path:
 
 try:  # run as a script from scripts/ ...
     from golden_kpis import ABS_TOL, REL_TOL, UNIT, GoldenFormatError, compare, load_golden  # type: ignore[import-not-found]
-    from runner import (  # type: ignore[import-not-found]
-        GoldenConfig,
-        RunResult,
-        add_lpg_source_argument,
-        composed_twin_of,
-        filter_config,
-        load_config,
-        parse_pair,
-        run_all,
-        run_modes,
-        select_pairs,
-        with_lpg_source,
-    )
+    from runner import GoldenConfig, RunResult, add_lpg_source_argument, filter_config, load_config, parse_pair, run_all, select_pairs, with_lpg_source  # type: ignore[import-not-found]
 except ModuleNotFoundError:  # ... or imported as scripts.golden_check (tests)
     from scripts.golden_kpis import ABS_TOL, REL_TOL, UNIT, GoldenFormatError, compare, load_golden
-    from scripts.runner import (
-        GoldenConfig,
-        RunResult,
-        add_lpg_source_argument,
-        composed_twin_of,
-        filter_config,
-        load_config,
-        parse_pair,
-        run_all,
-        run_modes,
-        select_pairs,
-        with_lpg_source,
-    )
-
-#: KPI names that quote an input port of the energy manager. A Python setup names such a port after its position,
-#: ``Priority for Input_Battery1_AcBatteryPowerUsed_3``, its recorded YAML file after what it carries,
-#: ``Priority for AcBatteryPowerUsedFromBattery1``. The values agree and the names do not, so ``yaml`` mode leaves the
-#: family out on both sides and prints how many it left out.
-PORT_NAMED_KPIS = re.compile(r"\.Priority for ")
+    from scripts.runner import GoldenConfig, RunResult, add_lpg_source_argument, filter_config, load_config, parse_pair, run_all, select_pairs, with_lpg_source
 
 
 DEFAULT_REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -97,7 +60,7 @@ class PairReport:
 
     setup_id: str
     parameter_set_id: str
-    #: "pass" | "fail" | "advisory" | "layout_fault" | "missing_golden" | "unusable_golden" | "run_error" | "skipped"
+    #: "pass" | "fail" | "advisory" | "layout_fault" | "missing_golden" | "unusable_golden" | "run_error"
     status: str
     nondeterministic: bool = False
     deviations: list[str] = field(default_factory=list)
@@ -118,9 +81,7 @@ class ComparisonReport:
 
     def summary_line(self) -> str:
         """The report's first line: OK with the pair count, or FAILED with a count per reason (Sankey layout faults included)."""
-        skipped = sum(1 for p in self.pairs if p.status == "skipped")
-        total = len(self.pairs) - skipped
-        counted = f"{total} pair(s)" + (f", {skipped} skipped without a composed file" if skipped else "")
+        counted = f"{len(self.pairs)} pair(s)"
         if self.passed:
             advisory = sum(1 for p in self.pairs if p.status == "advisory")
             extra = f" ({advisory} advisory)" if advisory else ""
@@ -219,29 +180,6 @@ def _write_reports(report: ComparisonReport, out_dir: Path) -> None:
     (out_dir / "report.txt").write_text("\n".join(lines) + "\n")
 
 
-#: The modes, in the order they are run and reported.
-MODES = ("python", "yaml", "composed")
-#: The names ``--mode`` takes for several modes at once.
-MODE_GROUPS = {"both": ("python", "yaml"), "all": MODES}
-#: Each mode's result subdirectory suffix (appended to the config's ``check_subdir``), the KPI
-#: names it excludes from the comparison.
-MODE_SUFFIX = {"python": "", "yaml": "-yaml", "composed": "-composed"}
-MODE_IGNORED_KPIS: dict[str, Optional[re.Pattern]] = {"python": None, "yaml": PORT_NAMED_KPIS, "composed": None}
-#: Why a pair is skipped in ``composed`` mode.
-NO_COMPOSED_FILE = "no composed file: the setup has no entry in hisim/energy_system/assemblies/twins.py"
-#: Why a declarative primary setup is skipped in ``yaml`` mode.
-DECLARATIVE_PRIMARY_SETUP = "declarative primary setup: already checked in the primary run"
-
-
-def expand_modes(names: Sequence[str]) -> list[str]:
-    """The modes ``--mode`` names (a mode, ``both`` or ``all``, one or several), each once, in :data:`MODES` order."""
-    wanted = {mode for name in names for mode in MODE_GROUPS.get(name, (name,))}
-    return [mode for mode in MODES if mode in wanted]
-
-
-ModesRunFn = Callable[[GoldenConfig, Path, Path, dict[str, str], int], dict[str, list[RunResult]]]
-
-
 def _unready_goldens(config: GoldenConfig, golden_dir: Path) -> Optional[ComparisonReport]:
     """Return the failing report of every pair whose golden is missing or unusable, or ``None``.
 
@@ -287,16 +225,8 @@ def _evaluate(
     golden_dir: Path,
     rel_tol: float,
     abs_tol: float,
-    ignore_kpis: Optional[re.Pattern],
-    skipped: Sequence[tuple[str, str]] = (),
-    skip_reason: str = NO_COMPOSED_FILE,
 ) -> ComparisonReport:
-    """Compare each run's KPIs with its golden and return the verdicts of all of them.
-
-    ``skipped`` lists the ``(setup, parameter set)`` pairs the mode does not run, each reported as
-    skipped with ``skip_reason`` (``composed`` mode: the setups without a composed file; ``yaml`` mode: the
-    setups that are a YAML file already).
-    """
+    """Compare each run's KPIs with its golden and return the verdicts of all of them."""
     param_by_id = {p.id: p for p in config.parameter_sets}
     pair_reports: list[PairReport] = []
     passed = True
@@ -321,15 +251,7 @@ def _evaluate(
 
         golden_path = golden_dir / golden_filename(result.setup_id, result.parameter_set_id)
         ref: dict[str, Any] = load_golden(golden_path)
-        got = result.kpis
-        if ignore_kpis is not None:
-            got = {k: v for k, v in got.items() if not ignore_kpis.search(k)}
-            filtered_ref = {k: v for k, v in ref.items() if not ignore_kpis.search(k)}
-            excluded = (len(ref) - len(filtered_ref)) + (len(result.kpis) - len(got))
-            ref = filtered_ref
-            if excluded:
-                print(f"  ({name}: {excluded} port-named KPI(s) excluded from comparison, C-P3.2)")
-        found = compare(name, got, ref, rel_tol=rel_tol, abs_tol=abs_tol)
+        found = compare(name, result.kpis, ref, rel_tol=rel_tol, abs_tol=abs_tol)
         deviations = [str(deviation) for deviation in found if deviation.kind != UNIT]
         unit_changes = [str(deviation) for deviation in found if deviation.kind == UNIT]
 
@@ -354,9 +276,6 @@ def _evaluate(
                 list(result.layout_faults),
             )
         )
-    for setup_id, param_id in skipped:
-        nondet = param_by_id[param_id].nondeterministic
-        pair_reports.append(PairReport(setup_id, param_id, "skipped", nondet, [skip_reason]))
     return ComparisonReport(passed=passed, pairs=pair_reports)
 
 
@@ -378,11 +297,11 @@ def main(
     param_id: Optional[str] = None,
     rel_tol: float = REL_TOL,
     abs_tol: float = ABS_TOL,
-    run_fn: RunFn = run_all,
+    run_fn: Optional[RunFn] = None,
     advisory: bool = False,
-    ignore_kpis: Optional[re.Pattern] = None,
     pairs: Optional[list[tuple[str, str]]] = None,
-    subdir_suffix: str = "",
+    jobs: int = 1,
+    lpg_source: Optional[str] = None,
 ) -> int:
     """Run the (filtered) pairs and compare KPIs to committed goldens.
 
@@ -391,91 +310,30 @@ def main(
     running any simulation if a required golden file is missing or unusable, so
     such a reference never wastes compute.
 
-    ``ignore_kpis`` drops matching KPI names from both the run and the reference before
-    comparing; YAML mode passes :data:`PORT_NAMED_KPIS` for it, and every exclusion is
-    printed with its pair so a shrinking comparison is never silent.
-
     When ``advisory`` is ``True`` the full comparison still runs and the reports
     are written exactly as usual, but the process return code is forced to ``0`` so
     the check can surface divergences without blocking a gate that is still burning
     in. The written ``report.json`` still records the true ``passed`` verdict.
 
     ``pairs`` restricts the check to exactly those pairs, in that order (a CI shard).
-    ``subdir_suffix`` is appended to the config's ``check_subdir`` for both the runs and the
-    report; YAML mode passes ``-yaml``. :func:`check_modes` is the same for several modes
-    run side by side.
+    ``jobs`` is how many pairs run at once in child processes (ignored when ``run_fn``
+    is supplied). ``lpg_source`` is who computes a household the inputs cache lacks
+    (:func:`with_lpg_source`).
     """
     config = load_config(config_path)
-    config = filter_config(config, setup_id=setup_id, param_id=param_id, pairs=pairs)
-    subdir = config.check_subdir + subdir_suffix
+    config = with_lpg_source(filter_config(config, setup_id=setup_id, param_id=param_id, pairs=pairs), lpg_source)
+    subdir = config.check_subdir
     out_dir = results_root / subdir
 
     missing = _unready_goldens(config, golden_dir)
     if missing is not None:
         return _conclude(missing, out_dir, advisory)
-    results = run_fn(config, results_root, repo_root, subdir)
-    return _conclude(_evaluate(config, results, golden_dir, rel_tol, abs_tol, ignore_kpis), out_dir, advisory)
-
-
-def check_modes(
-    modes: Sequence[str],
-    config_path: Path = DEFAULT_CONFIG_PATH,
-    golden_dir: Path = DEFAULT_GOLDEN_DIR,
-    results_root: Path = DEFAULT_RESULTS_ROOT,
-    repo_root: Path = DEFAULT_REPO_ROOT,
-    setup_id: Optional[str] = None,
-    param_id: Optional[str] = None,
-    rel_tol: float = REL_TOL,
-    abs_tol: float = ABS_TOL,
-    advisory: bool = False,
-    pairs: Optional[list[tuple[str, str]]] = None,
-    jobs: int = 1,
-    run_modes_fn: ModesRunFn = run_modes,
-    lpg_source: Optional[str] = None,
-) -> int:
-    """Check the pairs in every mode of ``modes`` from one pool of runs, one report per mode.
-
-    Each mode is judged as :func:`main` judges it — its own result directory
-    (:data:`MODE_SUFFIX`), its own excluded KPIs (:data:`MODE_IGNORED_KPIS`), its own
-    ``report.*`` — but the runs of all modes share one pool of ``jobs`` child processes, so a
-    CI shard runs a pair's Python setup, its YAML twin and its composed file side by side.
-    ``composed`` mode lists the pairs whose setup has no composed file as skipped, ``yaml`` mode those whose setup is a
-    YAML file already. Returns ``1`` if any mode's check fails
-    (subject to ``advisory``), else ``0``; every mode is always reported. ``lpg_source`` is who computes a household the
-    inputs cache lacks (:func:`with_lpg_source`).
-    """
-    config = load_config(config_path)
-    config = with_lpg_source(filter_config(config, setup_id=setup_id, param_id=param_id, pairs=pairs), lpg_source)
-    subdirs = {mode: config.check_subdir + MODE_SUFFIX[mode] for mode in modes}
-
-    missing = _unready_goldens(config, golden_dir)
-    if missing is not None:
-        return max(_conclude(missing, results_root / subdir, advisory) for subdir in subdirs.values())
-    results = run_modes_fn(config, results_root, repo_root, subdirs, jobs)
-    exit_code = 0
-    for mode, subdir in subdirs.items():
-        print(f"\n== {mode} ==")
-        if mode == "composed":
-            skipped = [(setup.id, param.id) for setup, param in select_pairs(config) if composed_twin_of(setup) is None]
-            skip_reason = NO_COMPOSED_FILE
-        elif mode == "yaml":
-            skipped = [(setup.id, param.id) for setup, param in select_pairs(config) if setup.is_energy_system_file()]
-            skip_reason = DECLARATIVE_PRIMARY_SETUP
-        else:
-            skipped = []
-            skip_reason = NO_COMPOSED_FILE
-        report = _evaluate(
-            config,
-            results[mode],
-            golden_dir,
-            rel_tol,
-            abs_tol,
-            MODE_IGNORED_KPIS[mode],
-            skipped,
-            skip_reason=skip_reason,
-        )
-        exit_code = max(exit_code, _conclude(report, results_root / subdir, advisory))
-    return exit_code
+    results = (
+        run_all(config, results_root, repo_root, subdir, jobs=jobs)
+        if run_fn is None
+        else run_fn(config, results_root, repo_root, subdir)
+    )
+    return _conclude(_evaluate(config, results, golden_dir, rel_tol, abs_tol), out_dir, advisory)
 
 
 def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
@@ -504,17 +362,6 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--rel-tol", type=float, default=REL_TOL)
     parser.add_argument("--abs-tol", type=float, default=ABS_TOL)
     parser.add_argument(
-        "--mode",
-        nargs="+",
-        choices=(*MODES, *MODE_GROUPS),
-        default=["python"],
-        help="Run the '.py' setups (python), their recorded '.energy_system.yaml' twins through the "
-        "declarative executor (yaml), or their composed files with the KPIs renamed to the twins' names "
-        "(composed; a setup without one is listed as skipped). Several modes run side by side from one "
-        "pool of runs, one report each; 'both' is python and yaml, 'all' the three. All compare against "
-        "the same committed golden references.",
-    )
-    parser.add_argument(
         "--advisory",
         action="store_true",
         help="Report divergences but always exit 0 (never block).",
@@ -529,8 +376,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
 if __name__ == "__main__":
     args = _parse_args()
     sys.exit(
-        check_modes(
-            expand_modes(args.mode),
+        main(
             config_path=args.config,
             golden_dir=args.golden_dir,
             results_root=args.results_root,

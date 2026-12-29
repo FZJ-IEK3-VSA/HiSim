@@ -100,6 +100,13 @@ declares"): the buffer's config class declares a `FactContribution` of a new siz
 config reads it through a `sized_field`; a stated value wins (§4.7). The buffer publishes no output for it, and the
 bead that would have amended B.2 is not filed.
 
+*Addition (2026-12-27, bead `hisim-heat-pump-dhw-starts-in-cycling-step-81c7`):* above the threshold the heat pump also
+estimates the starts of hot-water charges that follow a cycling space-heating step, because the space-heating controller
+does not know when hot water follows. Such a charge counts the step's idle share, 1 less the running share of
+`CompressorRunningTime`, as a fraction of a start; the heat pump carries the fraction in its state and adds whole starts
+to `CounterOnOff` alone. Space heating within two hours after hot water gives no share: it is taken for the pause of
+a charge, after which the compressor runs through.
+
 **D13 — PR 4 asserts the yearly 900 s starts estimate within ±25 % of the 60 s count and records the monthly ratios**
 (owner, 2026-11-26; the old Q13, option (a)). The starts KPI is an order-of-magnitude figure for the cycling bead and
 the buffer study, not an energy.
@@ -121,6 +128,29 @@ old Q10). 0.372 kg/s for the 7.78 kW twin.
 (a)). Case (1) of rework decision 8, the rod filling a request above the capacity, does not fit a control target and
 is switched off under C; the controller's release of case (1) is a bead, judged on PR 4's design-day comfort (its text
 is in §9).
+
+*Amendment (2026-12-26, Option A of hisim-heat-pump-rod-release-12c3 / hisim-heat-pump-model-rework-fpqz.8):* the L1
+space-heating controller's release signal `BackupRodReleased` (0 or 1) is now built: it tracks elapsed shortfall
+seconds in its saved state while heating on its own unraised need with the heat pump actually heating space and the
+buffer's start-of-step temperature below the **unraised** switch-on point, releases once prior shortfall time reaches
+`heat_pump_minimum_running_time_in_seconds` (600 s where the heat pump states none), and resets when the buffer
+reaches the unraised switch-on point or space heating stops, a hot-water charge included. So a released rod never
+runs within that delay after a hot-water charge; a buffer still below the point after it gets the rod. When released,
+`BackupHeatingRod.heating` covers `min(max(Q_unraised − Q_compressor, 0), P_rod)` at COP 1 without ever covering a PV-surplus raise.
+
+*Justified exception to the 1 % of the modelling guide (owner, 2026-12-27):* the release is decided at the start of a step,
+so with a delay of 600 s the rod waits 900 s at 900 s steps and 3600 s at 3600 s steps. In a house whose heat pump is far
+too small (4 kW against 7.8 kW heating load, 9 kW rod, first January week) this gives:
+
+| Step | Heat delivered, kWh | Compressor and rod, kWh | Rod, kWh | Mean room temperature, °C |
+|---|---|---|---|---|
+| 60 s | 558.4 | 200.4 | 49.2 | 19.7 |
+| 900 s | 553.8 (−0.8 %) | 195.4 (−2.5 %) | 44.3 (−10 %) | 19.6 |
+| 3600 s | 517.1 (−7.4 %) | 201.3 (+0.4 %) | 69.6 | 18.6 |
+
+A heat pump of the right size uses its rod for 1 to 2.3 kWh a year, so there it does not matter. Without a rod the house
+already gets 4.6 % less heat at 3600 s; that part is not the rod's and has its own task
+(`hisim-undersized-heat-pump-hourly-heat-v7q2`).
 
 **D12 — The ratio keeps its name and meaning** (owner, 2026-11-26; the old Q6, moot under C). No question is open
 (§8).
@@ -187,7 +217,7 @@ While its controller runs it in space heating, from the return `T_ret` it reads,
    and the capacity, is a demand rule and does not fit a control target: a cold return after a hot-water charge
    requests `m_nom · c · 10 K` and the rod would fill it (measured, §7.1). Under C the rod runs on case (2) only, above
    the compressor's maximal outlet (D11); the controller's release of case (1) for a house whose load exceeds the
-   capacity is a bead (§9).
+   capacity is the release signal of the amendment to D11.
 3. **Outlet**: `T_out = T_ret + P / (m_nom · c)`: the set point while `P_req` lies in the modulation range; above it
    while the minimum output overheats; below it while the capacity or the maximal outlet caps the compressor, where
    the rod adds `min(P_req − P, P_rod)` and lifts the outlet on towards the set point.
@@ -229,7 +259,7 @@ power by `m_nom · c` per kelvin, and the 389 l buffer's step mean by `m_nom · 
   Uhlmann and Bertsch's measurement of a 16 kW air/water unit after ten hours off, reported by Baster (2017, PhD
   thesis, Strathclyde, §2.3, doi:10.48730/ndz6-0r38): the electrical power settles within 5 s, the thermal output
   "takes nearly a minute to reach its steady state value", the pressure difference is re-established within 15 s and
-  the delay is the thermal inertia of the condenser; Riederer et al. (CLIMA 2000, 1997, arXiv:1212.5665) fitted a
+  the delay is the thermal inertia of the condenser; Garde et al. (CLIMA 2000, 1997, arXiv:1212.5665) fitted a
   single time constant of 2 min to their own split unit and cite Murphy (0.32 to 0.47 min, cooling) and O'Neal (more
   than 2 min, cooling), with the power "relatively constant during start-up"; AixLib's `ModularReversible` models the
   same inertia as a critically damped delay of order 3 whose cut-off frequency is calibrated per unit (Wüllhorst et al.
@@ -238,10 +268,10 @@ power by `m_nom · c` per kelvin, and the 389 l buffer's step mean by `m_nom · 
   not thermal inertia (Eze et al. 2026, air/water heat pumps in alpine regions, "up to about 20 min, depending on the
   inverter's steady-state frequency"; an AWHP control study of 2023, doi:10.3390/su15118664, "steady state in less
   than 10 min"). No manufacturer document states a ramp rate, and the EN 14825 Cdh test reports only the cyclic COP.
-  The time constant is set to 120 s, the measured thermal inertia of the refrigerant cycle (Riederer's 2 min; Baster's
+  The time constant is set to 120 s, the measured thermal inertia of the refrigerant cycle (Garde's 2 min; Baster's
   "nearly a minute" to the plateau is a 95 % rise, about 20 s of time constant, on a unit twice the twin's size): a
-  60 s step delivers 39 % of the law's power in the first minute, 63 % after two, 92 % after five; at 900 s the ramp is
-  spent within the first step. The inverter's frequency ramp is not modelled; an owner who wants it states a longer
+  60 s step delivers 21 % of the law's power in the first minute, 52 % in the second and 89 % in the fifth; at 900 s the
+  ramp is spent within the first step. The inverter's frequency ramp is not modelled; an owner who wants it states a longer
   constant. The 360 s of today was unsourced and lay between the two effects.
 - **The flow model**: a constant nominal flow with a variable lift, in every arrangement, instead of hplib's constant
   5 K lift with a variable flow. Why: outlet control needs a handle on the power at a given return, and at a fixed
@@ -340,20 +370,17 @@ Cycling losses, without double counting (rework decision 5):
   1.0 for an inverter, with `CR` = demand over D2's minimum output. That reproduces what the datasheet's SCOP contains,
   so the calibration factor stops absorbing it.
 - **In the simulation**: no Cdh. The machine's own cycles are explicit (this spec at ≤ 600 s; the ratio's bookkeeping
-  above, hisim-ef6u), and each start books the start-up loss of step b (`E_start = P_el,full · t_start_loss`, derived
-  from the Cdh test cycles, rework decision 15; `P_el,full` is the step's full-load compressor electricity in the mode
-  the start enters, and a start without the compressor, passive cooling, books none: rework spec §3.2, as built; since 2026-12-14 a step books it only up to the compressor's full load, carrying the rest over and dropping what is pending at a stop, rework spec §3.2, amendment). This spec reduces the number of starts (§7); step b prices them.
-- **The ramp and step b's loss do not count the same thing twice.** The ramp books less heat in the first minutes of a
-  run at proportionally less electricity (the law's power times `1 − e^(−t/τ)`, over the same COP), so it moves heat
-  later in the run and changes neither the electricity per kWh of heat nor the run's total: the buffer is lower by
-  what the ramp withheld and the law delivers it in the next minutes. It is a capacity delay, not a loss. The
-  measured deficit of a start, electricity drawn without heat while the compressor builds its pressure difference
-  and the condenser warms (Baster: "additional energy input at start up", partly reclaimed at shutdown; Uhlmann and
-  Bertsch: at most 2 % of COP for runs above 15 min), is what the Cdh test cycles contain and what step b books as
-  `E_start`. Step b therefore derives `t_start_loss` from the whole Cdh deficit, without subtracting anything for the
-  ramp, and the ramp stays a timing effect. Under design C the ramp also lengthens the on phase of a cycle below the
-  minimum output, which the controller's cycle estimate of §4.7 ignores (one of the reasons the estimate over-counts
-  in §7.3).
+  above, hisim-ef6u), and each start costs what `StartUpProfile` gives (rework spec §3.2, "Replaced by a start-up
+  profile"); a start without the compressor, passive cooling, costs nothing. This spec reduces the number of starts
+  (§7); step b prices them.
+- **The ramp and the start-up loss do not count the same thing twice.** Both come from one curve: the ramp withholds heat
+  in the first minutes, and the loss is the electricity the compressor draws meanwhile beyond that of the delivered heat,
+  plus the hold power of the first minute. The law delivers the withheld heat in the next minutes, so the building gets
+  it later and the electricity comes on top. That is the measured deficit of a start, electricity drawn without heat while
+  the compressor builds its pressure difference and the condenser warms (Baster: "additional energy input at start up",
+  partly reclaimed at shutdown; Uhlmann and Bertsch: at most 2 % of COP for runs above 15 min).
+  Under design C the ramp also lengthens the on phase of a cycle below the minimum output, which the controller's cycle
+  estimate of §4.7 ignores (one of the reasons the estimate over-counts in §7.3).
 - **The rating's own minimum output** is D2's share, so the rating and the simulation cycle at the same load.
 
 The air/water fit of step a has no humidity or defrost term; those are step c and do not interact with the law beyond
@@ -493,8 +520,9 @@ comparison.
   stated value wins, `ON_OFF` gives the rated power; the flow from the rated capacity over 5 K); the default
   connection of the set point in the parallel arrangement; the rod silent on a cold return within the compressor's
   outlet (D11); the refusals (negative or non-finite times, a share outside (0, 1], a non-positive flow).
-- **The state machine**: the minimum-time transitions of `on_off_after_minimum_times` keep their table test at the new
-  defaults (10 min on, 10 min off, exactly at the edge).
+- **The state machine**: the minimum-time transitions of `OperatingTrack.apply_minimum_times` have a table test
+  (`tests/test_heat_pump_operating_track.py`), and the new defaults (10 min on, 10 min off, exactly at the edge) one in
+  `tests/test_more_advanced_heat_pump_hplib.py`.
 - **Energy balance**: `tests/test_heat_pump_flow_booking.py` (the heat pump books `m c (T_out − T_in)` of its own
   outputs on every step, at a modulated lift too) and the balance check of every run.
 - **Step-length agreement** (modelling guide §3): a test in the manner of `tests/test_dhw_chain_time_resolution.py`
@@ -698,8 +726,8 @@ Epic hisim-heat-pump-model-rework-fpqz.
 | hisim-ef6u, hisim-heat-pump-starts-plausible-100b (P1) | PR 4: the step-length test of §6 (60 / 900 / 3600 s, four weeks, 1 %, D5), the yearly starts against the field range and the 900 s estimate within ±25 % of the 60 s count with the monthly ratios (D13), and the set-point measurement of D7 (supply + 2.5 K against supply + 5 K and the curve, at both step lengths, with comfort at the design day); whatever the measurement shows is fixed in it or brought to the owner | – |
 | hisim-heat-pump-buffer-plan-7e58 (P2) | the buffer-size study rerun at 20 / 35 / 50 l/kW, full year, 60 s and 900 s, after PR 4 | – |
 | hisim-heat-pump-model-rework-fpqz.5 (P1) | step d, scope reduced: the capacity law `P_cap(T_source, T_out)` relative to the rated capacity, the hplib removal (the result cache and the 0.1 K grid with it), the cooling EER, and the hot-water charge on the nominal flow (D10); the minimum output share and the pump decision are D2 and D1 of this spec | – |
-| hisim-heat-pump-model-rework-fpqz.4 (P1) | step b: Cdh in the rating with D2's minimum output; the start-up loss per start derived from the whole Cdh deficit, beside the ramp (§4.6); reads `compressor_control` | – |
-| hisim-heat-pump-model-rework-fpqz.8 (P3, new): **the space-heating controller releases the backup rod for a house whose load exceeds the compressor's capacity** | Under design C the rod runs only above the compressor's maximal outlet (D11); a house whose heat load exceeds the capacity on a cold day, an undersized machine or a day colder than the design point, is under-supplied, and the room temperature shows it. Wanted: the L1 space-heating controller publishes a release signal (`BackupRodReleased`, 0 or 1) when the buffer's start-of-step temperature has stayed below the switch-on point for longer than the heat pump's minimum running time while the heat pump heats (the compressor at full output cannot keep up); the heat pump reads it and, while released, lets the rod add the shortfall between the law's request and the compressor's capacity up to its rated power (case (1) of rework decision 8, re-stated as a controller decision); the release ends when the buffer passes the switch-on point. The timer is state of the controller, saved and restored with it. Tests: the release fires only after the minimum running time below the switch-on point, never on a cold return after a hot-water charge, and the rod's heat and electricity are booked on their ports. Judged on PR 4's design-day comfort measurement: filed as P2 if the rooms fall below the set point on the design day at 60 s or 900 s with the rod on its outlet limit only, P3 otherwise | – |
+| hisim-heat-pump-model-rework-fpqz.4 (P1) | step b: Cdh in the rating with D2's minimum output; the start-up loss per start (since 2026-12-26 from the start-up profile, §4.6); reads `compressor_control` | – |
+| hisim-heat-pump-rod-release-12c3 (P2), hisim-heat-pump-model-rework-fpqz.8 (closed): **the space-heating controller releases the backup rod for a house whose load exceeds the compressor's capacity** | Implemented per D11 amendment (2026-12-26, Option A): `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` tracks `shortfall_time_in_seconds` and `backup_rod_released` in saved state while heating on its unraised need with the heat pump heating space below the unraised switch-on point, publishes `BackupRodReleased` (0 or 1) once prior shortfall time reaches `heat_pump_minimum_running_time_in_seconds`, and resets cleanly at the unraised switch-on point or when space heating stops; `MoreAdvancedHeatPumpHPLib` reads the mandatory `BackupRodReleased` and `BackupHeatingRod.heating` fills `min(max(Q_unraised − Q_compressor, 0), P_rod)` at COP 1 while keeping the outlet-limit path intact and never firing on a PV raise or within that time after hot water | built |
 | hisim-component-physics-4g9.61 (P3) | RunTimeGuard; not a prerequisite | – |
 | hisim-agent-rules-h2ib.11 (P3) | the five values sourced here (the two times, the minimum output, the nominal flow, the ramp's time constant) leave its list | – |
 

@@ -23,7 +23,7 @@ from hisim.components import advanced_battery_bslib, advanced_ev_battery_bslib, 
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import SizingContext
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -47,7 +47,7 @@ class MeteredHouse:
             with_domestic_hot_water_preparation: Whether the heat pump prepares hot water, and so publishes its DHW
                 electricity.
         """
-        parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15)
+        parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
         parameters.result_directory = str(directory)
         self.simulator = sim.Simulator(
             module_directory=str(directory),
@@ -63,6 +63,7 @@ class MeteredHouse:
         heat_pump_config.minimum_thermal_output_power_in_watt = 1800.0
         heat_pump_config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
         heat_pump_config.heating_reference_temperature_in_celsius = -7.0
+        heat_pump_config.maximal_space_heating_supply_temperature_in_celsius = 75.0
         heat_pump_config.with_domestic_hot_water_preparation = with_domestic_hot_water_preparation
         self.heat_pump = MoreAdvancedHeatPumpHPLib(
             my_simulation_parameters=parameters, config=heat_pump_config
@@ -244,7 +245,7 @@ def test_the_car_battery_s_charging_is_read_and_its_discharge_into_the_car_is_no
     consumption of the car, which would change the meter's consumption and production by the driving energy.
     """
     house = MeteredHouse(tmp_path)
-    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15)
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     car_battery = advanced_ev_battery_bslib.CarBattery(
         my_simulation_parameters=parameters, config=advanced_ev_battery_bslib.CarBatteryConfig.preset_standard("CarBattery")
     )

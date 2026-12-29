@@ -21,7 +21,7 @@ fails here and only here, with a message naming what the class does offer.
 
 The binder here resolves; it judges nothing. What it cannot resolve — a class path that does not
 import to a configurable component — it records, and the binding rules of the setup rules
-(:mod:`hisim.setup_rules.bindings`) refuse it together with every preset, constructor, argument,
+(:mod:`hisim.energy_system.rules.bindings`) refuse it together with every preset, constructor, argument,
 ``config`` key and sizing fact the classes do not declare, every fault of the file at once.
 
 The stage returns what it learned rather than throwing it away. A :class:`ClassBindings`
@@ -42,11 +42,12 @@ from hisim.component import Component
 from hisim.config.introspection import describe_config
 from hisim.config.presets import constructors_of, presets_of
 from hisim.energy_system.bindings import BindingFailure, ClassBinding, ClassBindings
-from hisim.energy_system.errors import CatalogueRefusal, EnergySystemBindingError, EnergySystemErrorId
+from hisim.energy_system.errors import CatalogueRefusal, EnergySystemBindingError, EnergySystemErrorId, EnergySystemRuleError
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import BoundDocument
 from hisim.setup_rules.registry import SetupRuleRegistry
-from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import BoundDocument
+from hisim.setup_rules.rule import RuleStage
 
 if TYPE_CHECKING:
     from hisim.energy_system.assemblies.record import SourceMap
@@ -59,7 +60,7 @@ class ClassBinder:
     configuration class the component takes, describes it and looks up the preset or constructor the
     entry names. An entry whose class path does not resolve to a configurable component gets no
     binding: its refusal (``EF-10``) is recorded instead of raised, and the binding rules
-    (:mod:`hisim.setup_rules.bindings`) refuse it with every other fault of the file. A preset or a
+    (:mod:`hisim.energy_system.rules.bindings`) refuse it with every other fault of the file. A preset or a
     constructor the class does not declare is left unresolved, for the same rules to name.
     """
 
@@ -304,7 +305,7 @@ def validate_classes(model: EnergySystemFile, *, file: Optional[str] = None, sou
 
     The class-binding stage of the lifecycle: it imports every
     entry's component class, finds the configuration class that component takes, and runs the
-    binding rules of the setup rules (:mod:`hisim.setup_rules.bindings`) on the result, which
+    binding rules of the setup rules (:mod:`hisim.energy_system.rules.bindings`) on the result, which
     verify that the preset, the named constructor and its arguments, the ``config`` keys and the
     ``sizing_sources`` keys all exist on that class. Nothing is constructed and nothing is
     resolved — a file that passes here is known to *describe* something the classes can
@@ -330,15 +331,14 @@ def validate_classes(model: EnergySystemFile, *, file: Optional[str] = None, sou
             classes, each naming the entry, the class and — wherever the set of valid values is
             closed — that set; raised from the ``ImportError`` of the first class path that did
             not import, if one did not.
+        EnergySystemRuleError: Listing the faults when one comes from a rule of another family.
     """
     bindings = ClassBinder(model).bind()
-    try:
-        SetupRuleRegistry.collect().run(RuleStage.BUILD, BoundDocument(model=model, bindings=bindings, file=file, source_map=source_map), model.setup_kind)
-    except SetupRuleViolation as violation:
-        cause = next((refusal.cause for refusal in bindings.refusals if refusal.cause is not None), None)
-        if cause is None:
-            raise
-        raise violation from cause
+    cause = next((refusal.cause for refusal in bindings.refusals if refusal.cause is not None), None)
+    with EnergySystemRuleError.wrapping_violations(cause):
+        SetupRuleRegistry.from_catalogue(ALL_RULES).run(
+            RuleStage.BUILD, BoundDocument(model=model, bindings=bindings, file=file, source_map=source_map), model.setup_kind
+        )
     return bindings
 
 
@@ -362,7 +362,9 @@ def collect_class_failures(model: EnergySystemFile) -> Tuple[BindingFailure, ...
         One failure per failing entry, in file order; empty when the whole file binds.
     """
     bindings = ClassBinder(model).bind()
-    findings = SetupRuleRegistry.collect().findings(RuleStage.BUILD, BoundDocument(model=model, bindings=bindings), model.setup_kind)
+    findings = SetupRuleRegistry.from_catalogue(ALL_RULES).findings(
+        RuleStage.BUILD, BoundDocument(model=model, bindings=bindings), model.setup_kind
+    )
     first: Dict[str, BindingFailure] = {}
     for fault in findings.faults:
         if fault.component is not None and fault.component not in first:

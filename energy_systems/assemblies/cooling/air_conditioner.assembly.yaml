@@ -1,36 +1,33 @@
 # Air conditioner that only cools, with its room-air controller.
 # It cools outside the heating season, which the site's heating curve publishes, and holds the cooling set point of the
-# site's room thermostat. The controller decides on the room of the current step: it reads the air temperature and learns from
-# the passes of a step how far the unit moves it. The Building reads the heat drawn from the rooms through its cooling partner
-# port (HeatRemovedByAirConditionerInWatt), beside a heating assembly or alone. The site's grid connection meters the electricity.
+# site's room thermostat. The controller is a room thermostat too: of the room it reads only the air temperature. The Building finds the heat drawn from the rooms by its tag
+# COOLING_OF_ROOM_AIR, which the site's Building observes, beside a heating assembly or alone, from one unit or several. The site's grid connection meters the electricity.
 
 schema_version: 6
 kind: assembly
 name: cooling/air_conditioner
 description: >-
-  Air conditioner that cools a building to its cooling set point, with a minimum power, a ramp and minimum run and idle times.
+  Air conditioner that cools a building to its cooling set point, with a minimum power and minimum run and idle times.
 
 parameters:
   cooling_points:
-    {type: records, default: [{outdoor_temperature_in_celsius: 35.0, capacity_in_watt: 2000.0, efficiency: 3.75}],
+    {type: records, default: [{outdoor_temperature_in_celsius: 35.0, capacity_in_watt: 2000.0, efficiency: 4.099}],
      description: "Cooling capacity in W and efficiency (cooling over electrical power) at full power, one record per outdoor temperature in °C, coldest first. An efficiency measured at part load has its power_share beside it."}
   minimum_power_share:
     {type: float, unit: FRACTION, default: AUTO, range: {min: 0.1, max: 1.0},
-     description: "The smallest share of its greatest power the unit runs at without stopping. AUTO takes that of a common split unit of the size of cooling_points."}
+     description: "The smallest share of its greatest power the unit runs at without stopping. AUTO takes the usual one of split units of the size of cooling_points."}
   air_conditioner_type:
     {type: enum, values: [SPLIT, MULTI_SPLIT, VRF], default: SPLIT,
      description: The kind of unit. It decides the price; every kind is simulated as one unit that cools the whole house.}
-  hysteresis_in_kelvin:
-    {type: float, unit: KELVIN, default: 1.0, range: {min: 0.1, max: 1.0},
-     description: How far below the cooling set point the air falls before a unit running at its minimum power stops.}
 
 components:
   AirConditioner:
     class: hisim.components.air_conditioner.AirConditioner
-    preset: cooling_only_split
+    preset: generic_split
     config:
+      heating_points: []                                   # it only cools
       cooling_points: {$param: cooling_points}
-      minimum_power_share: {$param: minimum_power_share}
+      minimum_cooling_power_share: {$param: minimum_power_share}
       air_conditioner_type: {$param: air_conditioner_type}
     inputs:
       - AirConditionerController
@@ -39,10 +36,8 @@ components:
   AirConditionerController:
     class: hisim.components.air_conditioner.AirConditionerController
     preset: standard
-    config:
-      hysteresis_in_kelvin: {$param: hysteresis_in_kelvin}
     inputs:
-      - AirConditioner                                       # its heat, its greatest and its minimum power
+      - AirConditioner                                       # its smallest power share
       - {$port: building}
       - {$port: room_thermostat}                             # the cooling set point
       - {$port: heating_curve}                               # the heating season
@@ -61,12 +56,9 @@ interface:
       {carrier: electricity, outputs: [AirConditioner.ElectricalPowerConsumption]}
 
 tests:
-  # The run of this contract is the fixed test day, 1 January in Aachen. It is in the heating season, so the unit is off: it
-  # draws no heat and no electricity, and none of the entries below can fail on its physics. The `monotone` entry stands here
-  # because every assembly with a numeric parameter needs one. What the contract does test is that the assembly builds and
-  # runs at the defaults, at both ends of each parameter's range and at a daily sample of combinations, and that the energy
-  # balance closes. A working day, and that a higher efficiency uses less electricity, is tested in
-  # tests/assemblies/test_devices_at_work.py.
+  # The run is a warm day in July. On 1 January, in the heating season, the unit is off. That a higher efficiency uses less
+  # electricity, and that the smallest power share reaches the unit, is tested in tests/assemblies/test_devices_at_work.py.
+  day: "2021-07-05"
   bounds:
     - {output: AirConditioner.ThermalPowerDelivered, unit: WATT, min: -2000, max: 0}
     - {output: AirConditioner.ThermalEnergyDelivered, unit: WATT_HOUR, min: -500, max: 0}
@@ -77,13 +69,20 @@ tests:
     - {output: AirConditioner.ElectricalPowerConsumption, unit: WATT, min: 0, max: 2000}
     - {output: AirConditioner.ElectricalPowerConsumptionForCoolingInWatt, unit: WATT, min: 0, max: 2000}
     - {output: AirConditioner.ElectricalEnergyConsumption, unit: WATT_HOUR, min: 0, max: 500}
-    - {output: AirConditioner.GreatestCoolingPowerInWatt, unit: WATT, min: 0, max: 2000}
-    - {output: AirConditioner.GreatestHeatingPowerInWatt, unit: WATT, min: 0, max: 0}
+    - {output: AirConditioner.MinimumCoolingPowerShare, unit: FRACTION, min: 0.1, max: 1}
+    - {output: AirConditioner.MinimumHeatingPowerShare, unit: FRACTION, min: 0, max: 0}
     - {output: AirConditioner.EnergyEfficiencyRatio, unit: ANY, min: 0, max: 40}
     - {output: AirConditioner.ActualPartLoadRatio, unit: FRACTION, min: 0, max: 1}
     - {output: AirConditionerController.ModulatingPowerSignal, unit: PERCENT, min: -1, max: 0}
     - {output: AirConditionerController.RequestedPartLoadRatio, unit: FRACTION, min: 0, max: 1}
+    # at rest for the whole day after the 900 s of rest the run starts with
+    - {output: AirConditionerController.SecondsSinceLastChange, unit: SECONDS, min: 900, max: 87300}
   monotone:
-    - {parameter: minimum_power_share, kpi: Electrical energy consumption, member: AirConditioner, direction: increasing}
+    - {parameter: minimum_power_share, kpi: Thermal energy delivered - cooling, member: AirConditioner, direction: constant}
+      # the unit draws the heat the room asks for whatever its smallest power: 20.3 kWh at every share. It fails when a unit
+      # that cannot go down far enough cools too much instead of pausing. Its electricity moves both ways and cannot stand
+      # here: 3.97, 3.95, 3.93 and 4.01 kWh at 0.1, 0.4, 0.7 and 1.0, as a unit is more efficient at its smallest power
+      # than at full power, and one that only runs at full power has no such advantage
   expect:
-    - {kpi: Electrical energy consumption, member: AirConditioner, min: 0.0, max: 0.1}
+    - {kpi: Electrical energy consumption, member: AirConditioner, min: 3, max: 5}              # 4.0 kWh measured
+    - {kpi: Thermal energy delivered - cooling, member: AirConditioner, min: -25, max: -15}     # -20.3 kWh measured

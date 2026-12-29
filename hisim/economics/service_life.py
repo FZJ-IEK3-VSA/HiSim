@@ -13,9 +13,10 @@ import enum
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
-from hisim.economics.facts import ComponentCostFacts
+from hisim.economics.facts import InstallationYearOrigin
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.loadtypes import ComponentType
 
@@ -49,6 +50,29 @@ class ServiceLife:
     years: float
     origin: LifeOrigin
     provenance_ids: Tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class SubjectLife:
+    """The lifetime and age one evaluation priced a cost subject with.
+
+    It lets a reader follow a replacement year in the document, and tells the next stage of a plan which parts are the
+    house's own and from which year (`staged_standing_units.StandingUnits`). The life is read by the engine's chain
+    (`ServiceLifeLookup.of_subject`); the year is the register entry a kept subject is aged from, or the start of the
+    stage that bought it.
+
+    Attributes:
+        service_life_years: The service life in years.
+        service_life_origin: Where it came from.
+        installation_year: The calendar year the subject counts as installed: a kept asset's register year, or plan
+            year 0 (`StagedEvaluator.plan_year_zero`) plus `from_year` of the buying stage.
+        installation_year_origin: Where that year came from; None for a register entry that does not say.
+    """
+
+    service_life_years: float
+    service_life_origin: LifeOrigin
+    installation_year: int
+    installation_year_origin: Optional[InstallationYearOrigin]
 
 
 class ServiceLifeLookup:

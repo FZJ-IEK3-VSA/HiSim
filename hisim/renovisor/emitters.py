@@ -38,9 +38,13 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Mapping, NamedTuple, Optional
 
 from hisim.components.heat_distribution_system import HeatDistributionControllerConfig
+
+# from the heating curve, which uses it: system_docs/module_graph.yaml lets RenoVisor import components, not subcomponents
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
+from hisim.config import SizingContext, concrete
 from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType
 from hisim.renovisor.layers import SimulatedEnvelope
+from hisim.renovisor.request import Heating
 from hisim.renovisor.roles import ComposedNames
 from hisim.renovisor.vocabulary import HeatGenerator
 from hisim.renovisor.whitelist import TranslatorError
@@ -91,6 +95,64 @@ class HouseDesignCondition(NamedTuple):
             heating_load_in_watt=float(information.max_thermal_building_demand_in_watt),
             room_set_temperature_in_celsius=room_set_temperature_in_celsius,
         )
+
+    def heat_pump_defrost_margin(self, heating: Heating, *, design_temperature_in_celsius: float, flow_temperature_in_celsius: float) -> float:
+        """Return how much larger than the heating load HiSim's own sizing would rate the house's heat pump, dimensionless.
+
+        It resolves the preset every heat-pump twin uses with the house's stated SCOPs, so a stated output is held
+        against the law the run sizes with. For example, a load of 11439 W at -3 °C and 45 °C water gives 12627 W and
+        so a margin of 1.10.
+
+        Args:
+            heating: The house's heating, whose stated SCOPs the machine is calibrated to.
+            design_temperature_in_celsius: The outside design temperature the weather carries, in °C.
+            flow_temperature_in_celsius: The flow temperature the machine is rated at, in °C.
+
+        Returns:
+            The margin, 1 or more.
+        """
+        # Function-local: the machine's module imports the component model, which most translations need none of.
+        # pylint: disable-next=import-outside-toplevel
+        from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
+
+        machine = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
+        machine.flow_temperature_in_celsius = flow_temperature_in_celsius
+        machine.standardized_scop_en14825_w35 = heating.heatpump_scop_en14825_w35
+        machine.standardized_scop_en14825_w55 = heating.heatpump_scop_en14825_w55
+        sized = machine.resolve(
+            SizingContext(
+                heating_load_in_watt=self.heating_load_in_watt,
+                heating_reference_temperature_in_celsius=design_temperature_in_celsius,
+            )
+        )
+        return float(concrete(sized.set_thermal_output_power_in_watt)) / self.heating_load_in_watt
+
+    def shortfall_note(self, output_in_watt: float, *, defrost_margin: float) -> Optional[str]:
+        """Return the sentence for a generator's stated output that does not cover the house, or ``None`` where it does.
+
+        The run is not refused: a generator that is too small heats as far as it reaches. A boiler covers the house with
+        the heating load, at a margin of 1. An air/water heat pump needs its defrost margin on top, which HiSim's own
+        sizing adds. For example, beside a load of 11439 W and a margin of 1.10, 12000 W cover the load but
+        not the defrosts, and 13000 W cover both.
+
+        Args:
+            output_in_watt: The stated rated output, in W.
+            defrost_margin: The output the machine needs over the heating load, dimensionless, 1 or more.
+
+        Returns:
+            The sentence, or ``None``.
+
+        Raises:
+            ValueError: If the output is not a finite power above 0 W or the margin is not a finite number from 1 on.
+        """
+        if not (0.0 < output_in_watt < math.inf and 1.0 <= defrost_margin < math.inf):
+            raise ValueError(f"A rated output lies above 0 W and a defrost margin from 1 on, got {output_in_watt!r} W and {defrost_margin!r}.")
+        load = f"the house's heating load of {self.heating_load_in_watt:.0f} W"
+        if output_in_watt < self.heating_load_in_watt:
+            return f"it is below {load}, so the rooms may fall short on the coldest days"
+        if output_in_watt < defrost_margin * self.heating_load_in_watt:
+            return f"it covers {load}, but not the {defrost_margin - 1.0:.0%} more that defrosting takes, so the rooms may fall short on the coldest days"
+        return None
 
 
 class EmitterOrigin(Enum):
@@ -360,7 +422,9 @@ class EmitterDesignPoint:
 
     def design(self, emitter_type: HeatDistributionSystemType) -> EmitterDesign:
         """Return the design point of emitters of a type under this class, ``EmitterDesign.for_type_and_class``."""
-        return EmitterDesign.for_type_and_class(emitter_type, self.design_supply_class)
+        return EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=emitter_type, design_supply_class=self.design_supply_class
+        )
 
     def describe(self, emitter_type: HeatDistributionSystemType) -> str:
         """Return the design point and its source as the mapping report states it.
@@ -423,7 +487,9 @@ class DesignDay:
 
     def emitter_design(self) -> EmitterDesign:
         """Return the emitters' design point, their type's under their class (``EmitterDesign.for_type_and_class``)."""
-        return EmitterDesign.for_type_and_class(self.emitter_type, self.design_supply_class)
+        return EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=self.emitter_type, design_supply_class=self.design_supply_class
+        )
 
     def supply_temperature_in_celsius(self) -> float:
         """Return the supply the heating curve sets on the design day for these emitters, T_dd, in °C.
@@ -495,7 +561,9 @@ class DesignDay:
 class GeneratorReach:
     """The hottest supply a generator delivers on the design day, flag (a)'s reachable supply.
 
-    The heat pump: its configured ``maximal_space_heating_supply_temperature_in_celsius`` (75 °C by default). Above it
+    The heat pump: its ``maximal_space_heating_supply_temperature_in_celsius`` as the run resolved it, which follows its
+    refrigerant: 55 °C with R410A, 60 °C with R32, 75 °C with R290 or an unstated one. An existing heat pump takes the
+    refrigerant of its installation year (:mod:`hisim.renovisor.heat_pump_vintage`). Above it
     the backup rod adds the lift at COP 1 up to its rated power, so a heat pump above the limit still heats, with its
     rod; the flag marks that. The limit is the machine's own configured field and does not move with the design
     temperature, so a Dutch house rated at -10 °C is rated like any other. The boiler: its configured
@@ -513,6 +581,8 @@ class GeneratorReach:
     HEAT_PUMP_MAXIMAL_SPACE_HEATING_SUPPLY_FIELD: ClassVar[str] = (
         "maximal_space_heating_supply_temperature_in_celsius"
     )
+    #: The heat pump's optional configured refrigerant.
+    HEAT_PUMP_REFRIGERANT_FIELD: ClassVar[str] = "refrigerant"
 
     #: The boiler's configured maximal flow temperature.
     BOILER_MAXIMAL_FLOW_FIELD: ClassVar[str] = "maximal_flow_temperature_in_celsius"
@@ -590,9 +660,9 @@ class RealizedDesignDay:
             emitter_design_load_in_watt=float(curve_config["emitter_design_load_in_watt"]),
             room_set_temperature_in_celsius=float(curve_config["set_heating_temperature_for_building_in_celsius"]),
             emitter_design=EmitterDesign.at(
-                emitter_type,
-                float(curve_config["emitter_design_supply_temperature_in_celsius"]),
-                float(curve_config["emitter_design_return_temperature_in_celsius"]),
+                heat_distribution_system_type=emitter_type,
+                maximal_supply_temperature_in_celsius=float(curve_config["emitter_design_supply_temperature_in_celsius"]),
+                maximal_return_temperature_in_celsius=float(curve_config["emitter_design_return_temperature_in_celsius"]),
             ),
         )
 
@@ -653,6 +723,10 @@ class DesignDaySupply:
         generator = components[generator_component]
         class_name = generator.class_path.rsplit(".", 1)[-1]
         maximal = GeneratorReach.maximal_supply_temperature_in_celsius(class_name, generator.config)
+        refrigerant = generator.config.get(GeneratorReach.HEAT_PUMP_REFRIGERANT_FIELD)
+        refrigerant_note = (
+            f" (refrigerant {refrigerant})" if class_name == GeneratorReach.HEAT_PUMP_CLASS and refrigerant else ""
+        )
         source = (
             f"realized.energy_system.yaml: the {curve_component}'s supply at "
             f"{float(curve_config['heating_reference_temperature_in_celsius']):g} °C outside for "
@@ -664,6 +738,7 @@ class DesignDaySupply:
             + ("" if generator_component == class_name else f" ({class_name})")
             + ": "
             + GeneratorReach.DESCRIPTIONS.get(class_name, GeneratorReach.NO_MAXIMAL_SUPPLY)
+            + refrigerant_note
         )
         return cls(
             required_supply_temperature_in_celsius=RealizedDesignDay.supply_temperature_in_celsius(curve_config),

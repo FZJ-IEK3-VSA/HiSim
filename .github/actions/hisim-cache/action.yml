@@ -28,8 +28,9 @@ description: >
   the cache is dropped from the additions and from the merged entry. So a cache saved before the
   image shipped them keeps them, and the first merge in an image that ships them drops them.
   pylpg_work/ (calculation directories), unfinished installs, lpg/newly_computed/ (each process's
-  count of the LPG profiles it computed, which belongs to the run that wrote it) and lpg/locks/ (the
-  empty files that keep two processes from computing one household) are never kept.
+  count of the LPG profiles it computed, which belongs to the run that wrote it) and locks/ (the empty
+  files that keep two processes from computing one entry twice; an older HiSim keeps them in lpg/locks/)
+  are never kept.
 
   A pull request from a fork only restores: it uploads and saves nothing.
 
@@ -157,21 +158,22 @@ runs:
         # Every file below the cache that the restore did not bring (all of them when nothing was
         # restored), less what is never kept: calculation directories (pylpg_work/), unfinished
         # binary installs (pylpg/.<release>.*.partial), the counts of newly computed LPG profiles
-        # (lpg/newly_computed/), the households' lock files (lpg/locks/) and the binaries of a
+        # (lpg/newly_computed/), the entry lock files (locks/, lpg/locks/) and the binaries of a
         # release this image ships below HISIM_LPG_BINARY_ROOT.
+        # grep's exit code 1 means that no line is left, which is fine; any other failure fails the step.
         mkdir -p "$WORK"
         rm -f "$WORK/additions.tar" "$WORK/additions.txt"
         [ -f "$WORK/restored.txt" ] || : > "$WORK/restored.txt"
         if [ -d .hisim-cache ]; then
           (cd .hisim-cache && find . -type f | LC_ALL=C sort) \
             | LC_ALL=C comm -13 "$WORK/restored.txt" - \
-            | grep -v -e '^\./pylpg_work/' -e '^\./pylpg/\.' -e '^\./lpg/newly_computed/' -e '^\./lpg/locks/' > "$WORK/additions.txt" || true
+            | { grep -v -e '^\./pylpg_work/' -e '^\./pylpg/\.' -e '^\./lpg/newly_computed/' -e '^\./locks/' -e '^\./lpg/locks/' || [ $? -eq 1 ]; } > "$WORK/additions.txt"
           if [ -n "${HISIM_LPG_BINARY_ROOT:-}" ]; then
             for release_directory in .hisim-cache/pylpg/*/; do
               [ -d "$release_directory" ] || continue
               release="$(basename "$release_directory")"
               if [ -f "$HISIM_LPG_BINARY_ROOT/$release/LPG_linux/SimEngine2" ]; then
-                grep -v -F "./pylpg/$release/" "$WORK/additions.txt" > "$WORK/additions.kept" || true
+                grep -v -F "./pylpg/$release/" "$WORK/additions.txt" > "$WORK/additions.kept" || [ $? -eq 1 ]
                 mv "$WORK/additions.kept" "$WORK/additions.txt"
               fi
             done
@@ -255,7 +257,7 @@ runs:
         echo "Merged ${archives} archives of additions into the most recent shared cache (${MATCHED:-none})."
         # What is never kept, also when an older entry still holds it: see the description.
         rm -rf .hisim-cache/pylpg_work .hisim-cache/pylpg/.[!.]* \
-          .hisim-cache/lpg/newly_computed .hisim-cache/lpg/locks
+          .hisim-cache/lpg/newly_computed .hisim-cache/locks .hisim-cache/lpg/locks
         if [ -n "${HISIM_LPG_BINARY_ROOT:-}" ]; then
           for release_directory in .hisim-cache/pylpg/*/; do
             [ -d "$release_directory" ] || continue

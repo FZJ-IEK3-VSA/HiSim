@@ -1,8 +1,8 @@
 """Guard keeping per-run files under ``tests/golden_year/`` in sync with ``golden-year.yml``.
 
-When a setup, full-year parameter set, or composed twin is added to or removed from
-``scripts/golden_config.json`` or ``energy_systems/``, this ``base`` test fails immediately unless
-the matching per-run test file under ``tests/golden_year/`` is updated alongside it.
+When a setup or full-year parameter set is added to or removed from ``scripts/golden_config.json``,
+this ``base`` test fails immediately unless the matching per-run test file under
+``tests/golden_year/`` is updated alongside it.
 """
 
 from __future__ import annotations
@@ -19,25 +19,19 @@ pytestmark = pytest.mark.base
 
 
 def _runs_from_workflow_matrix() -> List[Tuple[str, str, str]]:
-    """Expand ``golden_matrix.build_runs(..., horizon='year', composed=...)`` into individual runs.
+    """Expand ``golden_matrix.build_runs(..., horizon='year')`` into individual runs.
 
-    ``golden-year.yml`` runs ``golden_matrix.py --horizon year --runs --with-composed``, which emits
-    solo cells for ``full_year_60s`` and packed shard cells for ``full_year_900s`` (where
-    ``golden_check.py`` skips ``composed`` for setups without a composed twin). Expanding every cell
-    here proves the per-file decomposition covers the exact same runs as the workflow.
+    ``golden-year.yml`` runs ``golden_matrix.py --horizon year --runs``, which emits solo cells for
+    ``full_year_60s`` and packed shard cells for ``full_year_900s``. Expanding every cell here
+    proves the per-file decomposition covers the exact same runs as the workflow.
     """
     raw_config = json.loads((REPO_ROOT / "scripts" / "golden_config.json").read_text(encoding="utf-8"))
-    composed = golden_matrix.composed_setups(raw_config, REPO_ROOT)
-    matrix = golden_matrix.build_runs(raw_config, horizon="year", composed=composed)
+    matrix = golden_matrix.build_runs(raw_config, horizon="year")
     runs: List[Tuple[str, str, str]] = []
     for cell in matrix["include"]:
-        cell_modes = str(cell["modes"]).split()
         for token in str(cell["pairs"]).split():
             setup_id, param_id = token.split(":", 1)
-            for mode in cell_modes:
-                if mode == "composed" and setup_id not in composed:
-                    continue
-                runs.append((mode, setup_id, param_id))
+            runs.append(("python", setup_id, param_id))
     return sorted(runs)
 
 
@@ -45,7 +39,7 @@ def test_every_golden_year_run_has_its_own_module() -> None:
     """Every ``golden-year.yml`` run has exactly one matching module under ``tests/golden_year/``."""
     expected = expected_golden_year_runs(REPO_ROOT)
     assert expected == _runs_from_workflow_matrix(), (
-        "expected_golden_year_runs() diverged from golden_matrix.build_runs(--horizon year --runs --with-composed)"
+        "expected_golden_year_runs() diverged from golden_matrix.build_runs(--horizon year --runs)"
     )
 
     module_paths = sorted(

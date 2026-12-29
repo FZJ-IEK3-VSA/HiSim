@@ -7,18 +7,19 @@ import os
 import stat as _stat
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable, Sequence
 from uuid import uuid4
 
 from hisim import component as cp, log
-from hisim.component_wrapper import ComponentWrapper
+from hisim.contracts.run_record import RunParameters
 from hisim.energy_system.executor import build_energy_system
 from hisim.postprocessing import postprocessing_main
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProvider, RunMode
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 
@@ -101,7 +102,13 @@ class PostProcessingOptionTestFramework:
         post_processor = postprocessing_main.PostProcessor()
         if option == PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER:
             post_processor.open_dir_in_file_explorer = lambda ppdt: None  # type: ignore[method-assign]
-        post_processor.run(ppdt=ppdt)
+        energy_balance = post_processor.run(ppdt=ppdt, energy_balance=RuleHooks.judge_results(ppdt))
+        if PostProcessingOptions.requests_lifecycle_costs(options):
+            economics_input = case.simulator.freeze_economics_input(
+                run_record=ppdt.run_record,
+                port_energies=energy_balance.port_energies(),
+            )
+            Simulator.compute_lifecycle_costs(economics_input)
         files_after_postprocessing = _file_signatures_below(run_directory)
         files_changed_by_postprocessing = _changed_files(
             before=files_before_postprocessing,
@@ -119,6 +126,10 @@ class PostProcessingOptionTestFramework:
                 expected_files=expected_files,
                 files_after_postprocessing=set(files_after_postprocessing),
             )
+
+    def run_directory_of(self, option: PostProcessingOptions) -> Path:
+        """Return the result directory of the run :meth:`run` made for an option, for assertions on its files."""
+        return self._runs_by_option[option]
 
     def _case_for_option(self, option: PostProcessingOptions) -> PreparedPostProcessingCase:
         if option in OPTIONS_USING_SINGLE_DAY_MINUTELY_BASELINE:
@@ -166,8 +177,6 @@ def _prepare_case(
     end_date: datetime.datetime,
     seconds_per_timestep: int,
     test_name_prefix: str,
-    scenario_name: str = "",
-    description: str = "",
     post_processing_options: Sequence[PostProcessingOptions] | None = None,
 ) -> PreparedPostProcessingCase:
     """Run one system setup once, so that several option tests can post-process its results.
@@ -179,9 +188,6 @@ def _prepare_case(
         end_date: Moment the simulated period ends.
         seconds_per_timestep: Resolution of the run.
         test_name_prefix: Prefix of the result directory this run owns.
-        scenario_name: The name the run gives itself, as a setup function would set it; the
-            simulator falls back to the module file name when it is empty.
-        description: The run's one-line description, as the Python entry point would set it.
         post_processing_options: The options the simulator itself sees, for a test of what the
             simulator prepares for them; the aggregates are then left as the simulator made them.
             When None, the run has no options and every aggregate is computed afterwards, so
@@ -201,8 +207,6 @@ def _prepare_case(
 
     energy_system_path = ENERGY_SYSTEMS / f"{setup_module_name}.energy_system.yaml"
     simulator = build_energy_system(energy_system_path, simulation_parameters).simulator
-    simulator.scenario_name = scenario_name
-    simulator.description = description
 
     simulator.prepare_simulation_directory()
     log.current_logger().reset()
@@ -223,9 +227,12 @@ def _prepare_case(
     (
         ppdt.results_cumulative,
         ppdt.results_monthly,
-        ppdt.results_daily,
-        ppdt.results_hourly,
     ) = simulator.get_std_results(ppdt.results)
+    ppdt.run_record = replace(
+        ppdt.run_record,
+        results_cumulative=ppdt.results_cumulative,
+        results_monthly=ppdt.results_monthly,
+    )
 
     return PreparedPostProcessingCase(simulator=simulator, ppdt=ppdt)
 
@@ -255,40 +262,42 @@ def _clone_simulation_parameters(
 def _clone_ppdt(
     case: PreparedPostProcessingCase,
     simulation_parameters: SimulationParameters,
-    wrapped_components: list[ComponentWrapper] | None = None,
 ) -> PostProcessingDataTransfer:
-    """Copy a prepared run's data transfer object, with other parameters or components.
+    """Copy a prepared run's data transfer object, with other parameters.
 
     Args:
         case: The prepared run whose results the copy carries.
         simulation_parameters: The parameters the copy is post-processed under.
-        wrapped_components: Components the copy reports on, for a test that needs a
-            component list the prepared run does not have; the prepared run's own
-            components when omitted.
 
     Returns:
         A data transfer object over the prepared run's results.
     """
-    return PostProcessingDataTransfer(
+    run_record = replace(
+        case.ppdt.run_record,
+        run_parameters=RunParameters.from_simulation_parameters(simulation_parameters),
+    )
+    cloned = PostProcessingDataTransfer(
         results=case.ppdt.results,
         all_outputs=case.ppdt.all_outputs,
         simulation_parameters=simulation_parameters,
-        wrapped_components=(
-            case.ppdt.wrapped_components if wrapped_components is None else wrapped_components
-        ),
+        wrapped_components=case.ppdt.wrapped_components,
         mode=case.ppdt.mode,
         setup_function=case.ppdt.setup_function,
-        module_filename=case.ppdt.module_filename,
         execution_time_in_s=case.ppdt.execution_time_in_s,
         scenario_name=case.ppdt.scenario_name,
         description=case.ppdt.description,
         setup_kind=case.ppdt.setup_kind,
         results_monthly=case.ppdt.results_monthly,
-        results_hourly=case.ppdt.results_hourly,
         results_cumulative=case.ppdt.results_cumulative,
-        results_daily=case.ppdt.results_daily,
         kpi_collection_dict={},
+        run_record=run_record,
     )
+    if (
+        PostProcessingOptions.COMPUTE_KPIS in simulation_parameters.post_processing_options
+        and any(component.kpi_entries is None for component in cloned.run_record.components)
+    ):
+        case.simulator.freeze_component_kpis(cloned)
+    return cloned
 
 
 def _result_directory_for(option: PostProcessingOptions) -> str:

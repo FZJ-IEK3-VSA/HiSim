@@ -11,14 +11,14 @@ from __future__ import annotations
 
 from typing import Iterable, List, Sequence
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.energy import CarrierEmissions, EnergyFlowResult
-from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCo2Result
 from hisim.economics.timeline import CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import UncertainValue
 
 #: Difference in kg per kWh below which two records of the same carrier count as carrying the
 #: same emission factor. Both come from the same price entry, so the only difference that can

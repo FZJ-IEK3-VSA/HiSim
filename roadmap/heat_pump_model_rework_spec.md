@@ -147,7 +147,8 @@ as hplib's COP-1 fit artefact:
   ports do not change. The balance and the KPIs thereby see the rod's electricity apart from the compressor's.
 * **When** (as amended by the owner on 2026-11-26 and 2026-11-08, below). Only where the outlet the controller needs
   without the energy manager's raise exceeds the compressor's maximal outlet. A request above the compressor's
-  thermal capacity below that limit, case (1) of the original decision, is no longer a trigger (owner, 2026-11-26):
+  thermal capacity below that limit, case (1) of the original decision, is no longer a trigger of its own (owner,
+  2026-11-26; the space-heating controller's release in the amendment of 2026-12-26 below is the exception):
   the heat pump holds its outlet at a set point, so its request is a control target, not a demand, and what the
   compressor cannot deliver below its maximal outlet is not delivered. That limit is the configured maximal supply temperature of hisim-heat-pump-outlet-limit-2vq7 once it
   exists; until then the outlet at which hplib's fitted plane reaches COP 1 at the current source temperature
@@ -196,7 +197,22 @@ lasted. Bead hisim-backup-rod-runs-on-ems-raise-9485 holds the work; its verific
 *Amendment (owner, 2026-12-24, decision 8):* the compressor's maximal outlet in space heating is the setting
 `maximal_space_heating_supply_temperature_in_celsius` (bead hisim-heat-pump-outlet-limit-2vq7), 75 °C by default and the
 same at every outside temperature. The rod runs only for an unraised set point above it, not because the compressor's
-minimum output would overshoot it. A default by refrigerant or unit is bead hisim-heat-pump-limit-by-refrigerant-h7qx.
+minimum output would overshoot it. Left unwritten, the setting follows the heat pump's refrigerant (R290 75 °C, R32 60 °C,
+R410A 55 °C; 75 °C without one; bead hisim-heat-pump-limit-by-refrigerant-h7qx). Behind a mixed buffer the compressor and
+the rod share a lift above it from the emitters' colder return on, which the buffer passes on: the compressor up to the
+limit, the rod the rest.
+
+*Amendment (2026-12-26, decision 8; Option A of hisim-heat-pump-rod-release-12c3 / hisim-heat-pump-model-rework-fpqz.8):*
+the space-heating L1 controller releases the backup rod on a sustained capacity shortfall below the **unraised**
+switch-on point (`BackupRodReleased`, 0 or 1), as specified in `roadmap/heat_pump_modulation_spec.md` §9 and D11.
+While the controller heats on its own unraised need, the heat pump is actually heating space (`ActualPartLoadRatioSh > 0`,
+not charging hot water or locked in idle time) and the buffer's start-of-step temperature stays below the unraised
+switch-on point, the controller accumulates elapsed shortfall seconds in its saved state; once prior shortfall time
+reaches `heat_pump_minimum_running_time_in_seconds` (600 s where the heat pump states none), it publishes
+`BackupRodReleased = 1`, resetting cleanly to 0 once the buffer
+reaches the unraised switch-on point or heating stops. While `BackupRodReleased = 1`, `BackupHeatingRod.heating` adds
+`min(max(Q_unraised − Q_compressor, 0), P_rod)` at COP 1, never covering a PV-surplus raise and keeping the existing
+outlet-limit trigger unchanged when not released.
 
 **Cooling** (mode 2) stays hplib's EER.
 
@@ -213,24 +229,18 @@ point; the result cache stays.
   `minimum_thermal_output_power_in_watt` for an inverter and the full output for an on/off unit.
 * A configuration field `compressor_control` (enum `INVERTER` / `ON_OFF`); default by source type: air/water
   inverter, brine/water on/off. RenoVisor states nothing about it and takes the default.
-* A start-up loss per start: each start books an extra electrical energy `E_start = P_el,nominal · t_start_loss`
-  (an equivalent time of full-power electricity for the pressure build-up and the cold heat exchanger), taken in
-  the first step of a run so the energy balance closes. `t_start_loss` is derived from the EN 14825 Cdh test cycles
-  (decision 15); the derivation is in the step's PR.
-  *As built (owner decisions of 2026-12-13, PR review of step b):*
-  * **What a start is.** A start books the loss only in a step whose compressor draws electricity: a step whose
-    compressor runs after a step in which it did not. A brine machine entering passive cooling runs only its brine
-    pump and books no loss; the `Number of heat pump starts` KPI keeps counting mode entries.
-  * **`P_el,nominal` is the step's own full-load electricity** in the mode the start enters: the published
+* A start-up loss per start: the electricity a starting compressor draws beyond that of its heat (*since 2026-12-26 the
+  start-up profile at the end of this section; before, each start booked `P_el,nominal · t_start_loss`, 60 s of full-load
+  electricity without a source, capped at the full load, with the rest carried over until the compressor stopped*).
+  *As built (owner decisions of 2026-12-13, PR review of step b, as far as they still hold):*
+  * **What a start is.** Only a compressor that draws electricity books a loss: where it runs after a step in which it did
+    not, and where the cycle turns round between heating and cooling. A brine machine entering passive cooling runs only
+    its brine pump and books no loss; the `Number of heat pump starts` KPI keeps counting mode entries from off.
+  * **`P_full` is the step's own full-load electricity** in the mode the start enters: the published
     `ElectricalPowerAtFullLoadSpaceHeatingInWatt` for space heating, the same quantity at the tank's return for hot
-    water, a whole active-cooling step's compressor electricity for cooling. It is the draw that goes with the
-    full-load COP the derivation equates, and it follows the weather and the SCOP calibration. hplib's `p_el_ref`
-    is not used: it scales hplib's own COP plane, which step a replaced, and lies 1.3 to 5 times above any draw the
-    simulated machine has.
-  * **`t_start_loss` = 60 s, provisional.** It assumes a 10 min on / 10 min off test cycle (CR 0.5, Cdh 0.9:
-    600 s · 0.1 · 0.5 / 0.5); that cycle is HiSim's assumption, not a cited clause of EN 14825:2022. 60 s lies
-    inside the 1-2 min of Q7. A sourced compressor warm-up time per start replaces it (bead
-    hisim-compressor-warm-up-source-8c3e).
+    water, a whole active-cooling step's compressor electricity for cooling. It follows the weather and the SCOP
+    calibration. hplib's `p_el_ref` is not used: it scales hplib's own COP plane, which step a replaced, and lies 1.3 to
+    5 times above any draw the simulated machine has.
   * **Every compressor control pays it, the inverter too.** The rating's Cdh of 1.0 for an inverter does not
     contradict this (decision 5): the rating answers the label, measured where an inverter modulates, so its
     rating points hardly cycle; the simulated starts answer the run, and each is a real pressure build-up.
@@ -241,19 +251,6 @@ point; the result cache stays.
     the per-mode electricity, below.)*
   *Amendment of 2026-12-14 (owner decision, golden update of PR #1377): the loss never raises the compressor's
   electricity above full load.*
-  * **The cap.** In every step the compressor's electricity, its running draw plus the booked start-up loss, stays at
-    or below that step's full-load electricity of the mode it runs in (the same `P_el,full` as above). Each start
-    still owes 60 s of its mode's full-load electricity; a step whose compressor runs books
-    `min(pending / Δt, P_el,full − P_el,running)`, never below 0, and the remainder stays pending into the next steps
-    the compressor runs in. A new start adds its own 60 s. At 900 s the step-average full load is the bound. The
-    pending energy is part of the heat pump's step state (`StartUpLossLedger` in `cycling.py`), so repeated passes
-    of a step book it once.
-  * **A stop drops the remainder.** Whatever is still pending when the compressor stops (no compressor electricity,
-    passive cooling) is dropped, not booked in the off step. The heat pump logs created, booked and dropped energy
-    after the run. Measured on the full year 2021 of `household_heatpump_building_sizer`: at 60 s 16.29 kWh created,
-    15.93 kWh booked, 0.37 kWh (2.2 %) dropped, almost all after hot-water starts; at 900 s 14.69 kWh created,
-    13.90 kWh booked, 0.78 kWh (5.3 %) dropped, all after hot-water starts (before the fold below, which moves
-    these figures a little). The KPI reports what was booked.
   * **Why.** Booked on top of the step's compressor electricity, a hot-water start, which already runs at full load,
     drew about twice its full load in its start step: in the July week at 60 s `Max power from grid` rose from
     0.21 kW on main to 2.33 kW (1.25 kW with the cap). Literature and the owner's own measurements agree that a start
@@ -264,22 +261,49 @@ point; the result cache stays.
     output rises over 168-723 s while the refrigerant redistributes (MERL TR2023-127,
     https://www.merl.com/publications/docs/TR2023-127.pdf).
   * **The fold into the per-mode electricity (owner decision of 2026-12-14, bead hisim-start-up-loss-spf-5e4b).**
-    What a step books is added to the electricity output of the mode of the start it came from:
-    `ElectricalInputPowerSH`, `ElectricalInputPowerDHW` or `ElectricalInputPowerForCooling`. The pending energy is a
-    queue, oldest start first, so energy a hot-water start left pending and a later space-heating step books still
-    counts as hot-water electricity. `ElectricalInputPowerStartUpLoss` stays as an informational output without an
-    energy port, so the meter, the energy balance and the costs count the loss once, through the per-mode ports;
-    `StartUpLossPowerInWatt` stays the loss port. Reason: the energy manager reads only `ElectricalInputPowerSH` and
-    `ElectricalInputPowerDHW`, so with a separate loss port the loss never reached its balance. Its balance and the
-    meter's sum differed by up to 83 W (`tests/test_energy_manager_meter_agreement.py`), and the loss came from the
-    grid while PV charged the battery (July-week peak 1.25 kW). With the fold the agreement holds in all ten twins and
-    the July-week `Max power from grid` is back at main's 0.21 kW. The SPF, the per-mode electricity KPIs and the
-    SEER now include the loss: in the full year at 60 s the SH SPF falls from 4.229 to 4.221 (−0.18 %) and the
-    hot-water heat over electricity from 2.872 to 2.848 (−0.84 %). Because the energy manager now sees the loss,
-    its dispatch moves slightly: the starts go from 584 to 581 at 60 s and from 529 to 530 at 900 s, and 0.36 kWh
-    (2.2 %) of the 16.26 kWh owed at 60 s is dropped, 0.85 kWh (5.8 %) of 14.75 kWh at 900 s.
-  * **Follow-up.** Bead hisim-start-up-power-profile-1b4b models the start phase itself (at least the hold power, at
-    most full load, reduced heat) and replaces this capped booking.
+    What a step books is added to the electricity output of its own mode: `ElectricalInputPowerSH`,
+    `ElectricalInputPowerDHW` or `ElectricalInputPowerForCooling`; until 2026-12-26 it was the mode of the start.
+    `ElectricalInputPowerStartUpLoss` stays as an informational output without an energy port, so the meter, the energy
+    balance and the costs count the loss once, through the per-mode ports; `StartUpLossPowerInWatt` stays the loss
+    port. Reason: the energy manager reads only `ElectricalInputPowerSH` and `ElectricalInputPowerDHW`, so with a
+    separate loss port the loss never reached its balance. Its balance and the meter's sum differed by up to 83 W
+    (`tests/test_energy_manager_meter_agreement.py`), and the loss came from the grid while PV charged the battery
+    (July-week peak 1.25 kW). With the fold the agreement holds in all ten twins and the July-week `Max power from
+    grid` is back at main's 0.21 kW. The SPF, the per-mode electricity KPIs and the SEER now include the loss: in the
+    full year at 60 s the SH SPF falls from 4.229 to 4.221 (−0.18 %) and the hot-water heat over electricity from 2.872
+    to 2.848 (−0.84 %). Because the energy manager now sees the loss, its dispatch moves slightly: the starts go from
+    584 to 581 at 60 s and from 529 to 530 at 900 s.
+  * **Replaced by a start-up profile (2026-12-26, bead hisim-start-up-power-profile-1b4b, superseding
+    hisim-compressor-warm-up-source-8c3e).** The 60 s of equivalent loss time and the queue of pending energy, and with
+    them the remainder a stop dropped, are gone. `StartUpProfile` in
+    `hisim/components/more_advanced_heat_pump/cycling.py` gives the heat and the electricity of a start:
+    * **Electricity.** For the first 60 s the compressor draws `P_el(t) = min(P_full, max(f_hold · P_full, P_cmd))`,
+      then `P_cmd`. `f_hold = 0.50` for `INVERTER` (IEA HPT Annex 57 Task 3 report §2.5.4 fixed higher-frequency
+      start-up phase, e.g. 40 Hz; Panasonic inverter compressor manual 50–70 rps for ~1 min for oil return; Danfoss
+      VZH / CDS303 ~50 rps initial speed; the sources give speeds, and taking the share of the speed for the share of
+      the power is an assumption) and `f_hold = 1.0` for `ON_OFF` (Uhlmann & Bertsch 2012, *Int. J. Refrig.*
+      35(8):2138–2149; O'Neal & Katipamula 1991; Henderson & Rengarajan 1996). For `ON_OFF` the 60 s are an estimate
+      without a source; they matter only where a step asks it for less than its full load.
+    * **Heat.** It rises along `1 - exp(-t / tau_th)` with `tau_th = 120 s` (Garde et al. 1997, CLIMA 2000,
+      arXiv:1212.5665; O'Neal & Katipamula 1991; Uhlmann & Bertsch 2012; Qiao & Laughman 2023, MERL TR2023-127, rise
+      time 168–723 s), in heating, hot water and active cooling. A step takes the mean of that curve over the time its
+      compressor runs, and its COP at the outlet the reduced heat gives. That COP is a little better than the steady one,
+      so `P_cmd` is what the same step would draw with the start-up over, not the electricity of the reduced heat over its
+      share. The values were measured on air-source units and are used for every source type.
+    * **Loss.** The electricity beyond that of the heat is booked for the first 600 s (`5 · tau_th`) in the mode of the
+      step that draws it, never above `P_full`, and leaves through `StartUpLossPowerInWatt`. Nothing is carried over a stop.
+      A step that reaches beyond the 600 s books only what falls within them, so a start costs the same at every step
+      length.
+      Where the capacity or the condensation floor caps the outlet, the machine withholds less heat and loses less.
+    * **When a start-up begins.** At a start from standstill, and where the cycle turns round between heating and
+      cooling: then the other heat exchanger is cold. The elapsed time is the control track's running time, so there is
+      no second clock. `CounterOnOff` counts starts from standstill only.
+    * **Above the part-load threshold.** The starts the controller estimates inside a step cost the loss of a whole run
+      each, at least the minimum running time, and do not reduce the step's heat: the real machine runs a little longer
+      for it. An estimated start counts and costs beside a start the step begins with, since the estimate adds up
+      fractions of earlier steps. No starts are estimated inside a cooling step. In a step that charges hot water and cools,
+      the hot water carries the start-up; the cooling step that follows has its own, and a heating step that follows has
+      none.
 * Verified against the certified A12 points (§5).
 
 ### 3.3 Step (c): humidity and defrost (children .6 and .3)
@@ -381,14 +405,15 @@ point; the result cache stays.
     fixed-speed field machines) and definition (a time fraction of space heating against heat over all heat), not a
     model defect. The nightly season test asserts the restated targets: the space-heating electricity +5 to +8 % over
     the defrost-free year, the frost hours' share 5 to 7.5 %, and the seasonal share only within 1 to 10 %.
-  * **Follow-up.** The heat pump is sized from the heating load without a defrost margin; bead
-    hisim-heat-pump-model-rework-fpqz.12.
+  * **Follow-up.** An air/water heat pump is sized to the heating load with a margin for defrosting
+    (`DefrostSizing.margin`; bead hisim-heat-pump-model-rework-fpqz.12).
 
 ### 3.4 Step (d): capacity law and dropping hplib (child .5)
 
 * The thermal power at full load becomes a sourced law relative to the rated capacity, e.g. linear in the source
   temperature and weakly falling with the outlet, from EN 14511 capacity tables of the Keymark set or AixLib's
-  air-to-water records. Sizing stays: the machine is sized to the building's heating load at the design point.
+  air-to-water records. Sizing stays: the machine is sized to the building's heating load at the design point
+  (since hisim-heat-pump-model-rework-fpqz.12 with a margin for defrosting).
 * The minimum output (modulation floor) becomes a share of the rated capacity.
 * hplib, its parameter tables and the result cache are removed; `CalculationRequest` and the 0.1 K grid with
   them. Cooling gets a Carnot-efficiency EER fitted to the Keymark cooling data in the same step (decision 17).
@@ -432,7 +457,7 @@ Key references (the full 2020-2026 review of 41 entries with DOIs is in the rese
 | a | The implemented law, calibrated per unit, against the Keymark population (same ten points as hisim-x2mu) | mean abs. error air ≈ 7.7 %, brine ≈ 9.6 %; A-7/W52 median within ±15 % |
 | a | Unit tests: the curve at the Keymark points, exact rating at stated SCOPs (air and brine, several pairs), the lift guard, a calibrated generic air unit at A-7/W52 vs a certificate (fails on main at about -33 %) | pass |
 | a | Full year 2021, `household_heatpump_building_sizer` at 60 s and 900 s, solar variant at 900 s: space-heating and hot-water electricity, SPF, cycles, before/after | reported in the PR |
-| a | The backup rod (decision 8, as amended on 2026-11-26), unit tests: the rod runs only on a shortfall, the required outlet above the compressor's maximal outlet, and not for requested heat above the compressor's capacity; it adds only the missing heat at COP 1, up to its rated power; its electricity is on its own output and port and in the total; a mild day runs no rod; the outlet-limit trigger fires at the interim limit and, once hisim-heat-pump-outlet-limit-2vq7 exists, at the configured limit | pass |
+| a | The backup rod (decision 8, as amended on 2026-11-26), unit tests: the rod runs only on a shortfall, the required outlet above the compressor's maximal outlet, and not for requested heat above the compressor's capacity unless the space-heating controller releases it; it adds only the missing heat at COP 1, up to its rated power; its electricity is on its own output and port and in the total; a mild day runs no rod; the outlet-limit trigger fires at the interim limit and, once hisim-heat-pump-outlet-limit-2vq7 exists, at the configured limit | pass |
 | a | The PV-surplus raise (decision 8 as amended, bead hisim-backup-rod-runs-on-ems-raise-9485): for space heating and hot water, a raised outlet above the compressor's limit with no unraised shortfall runs no rod and caps the outlet at the limit, a real shortfall is lifted only to the unraised outlet, and a 900 s part-loaded step under a capped raise runs no rod, ends the buffer at or below the limit and books the heat its flow carries; with no raise, a set point above the limit gets the compressor's capacity at the limit; a raised hot-water charge ends at the heat pump's published limit less the charge end, never below the unraised end; both unraised set points and the limit are mandatory inputs. December week at 900 s: raised hot-water steps that deliver little back to the base's level. Full year 2021 at 900 s: no rod energy caused by a raise | pass |
 | a | Case B of hisim-rod-share-step-length-67f0 (heat pump on 70/55 radiators, January week) at 60, 300, 900 and 3600 s: rod share, reached supply, delivered heat, electricity; the energy balance with the rod's port | reported in §5.1; the charge target is decided (decision 18); balance closes |
 | b | Keymark A12/W24 and A12/W30 points with the rating's Cdh, by machine type | brine A12/W30 error from +15 % towards 0; air not worse |
@@ -571,14 +596,12 @@ questions stay here with their answers, so a reader of an earlier draft finds wh
   *As built (2026-12-13):* 60 s of the step's full-load electricity per compressor start, provisional until a
   sourced warm-up time replaces the assumed 10 min / 10 min test cycle (§3.2, bead
   hisim-compressor-warm-up-source-8c3e).
-  *Amended (2026-12-14):* a start never draws more than full load. The compressor's running draw plus the booked loss
-  stays at or below the step's full-load electricity of its mode; the remainder carries over into the next running
-  steps, and what is still pending at a stop is dropped (2.2 % of the created energy in the full year at 60 s,
-  5.8 % at 900 s). Reason: the July-week peak at 60 s rose from 0.21 to 2.33 kW from a full-load hot-water start
-  that drew twice its full load. Sources: MERL TR2023-127; IEA HPT Annex 57 Task 3 report §2.5.4; the Panasonic
-  inverter compressor manual's 1 min hold at 50-70 rps (§3.2). Bead hisim-start-up-power-profile-1b4b models the
-  start phase itself. The booked loss is part of the per-mode electricity of the start's mode, so the energy
-  manager, the meter, the SPF and the per-mode KPIs count it once (§3.2, bead hisim-start-up-loss-spf-5e4b).
+  *Replaced (2026-12-26, bead hisim-start-up-power-profile-1b4b, superseding hisim-compressor-warm-up-source-8c3e):*
+  the provisional 60 s `t_start_loss` and `StartUpLossLedger` carry-over queue are removed and replaced by
+  `StartUpProfile` (§3.2): during the first 60 s the compressor draws
+  `min(P_full, max(f_hold · P_full, P_cmd))` (`f_hold = 0.50` inverter, `1.0` on/off) while heat rises with
+  `tau_th = 120 s`; the loss is booked for the first 600 s. Fine and coarse steps integrate the same analytical profile,
+  and nothing is carried over a stop.
 * **Q8 — Brine.** The pooled brine fit gains little (10.0 → 9.6 %) and its hot-water COP is +13 % against EN 16147
   (29 units). Keep the pooled brine fit, or wait for step b's Cdh before judging?
   *Decided (decision 16):* keep the pooled brine fit now; re-judge after step b's cycling term.

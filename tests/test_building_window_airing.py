@@ -20,10 +20,10 @@ from hisim import component as cp
 from hisim.caching import CacheSettings
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
 from hisim.components.building.state import BuildingState
-from hisim.config import ComponentID
 from hisim.preparation.step import PreparedResult
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
+from tests.room_air_device import RoomAirDevice
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles
 
 
@@ -52,20 +52,16 @@ class AiredBuilding:
         *,
         variant_name: str = OneDaySnapshot.DEFAULT_VARIANT_NAME,
         windows_are_open: bool = False,
-        has_air_conditioner: bool = False,
+        has_room_air_device: bool = False,
     ) -> None:
-        """Build and wire the building, with an air conditioner on request, and save the temperatures, in °C, and windows as its start-of-step state."""
+        """Build and wire the building, with a device for the room air on request, and save the temperatures, in °C, and windows as its start-of-step state."""
         self.building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
         OneDaySnapshot.hand_over_the_synthetic_day(self.building)
         self.source_outputs = OneDaySnapshot.wire_synthetic_inputs(self.building, variant_name)
-        if has_air_conditioner:
-            source = ComponentID(name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME)
-            for channel_name in ("heat_removed_by_air_conditioner_channel", "heat_delivered_by_air_conditioner_channel"):
-                channel = getattr(self.building, channel_name)
-                channel.source_output = cp.ComponentOutput(
-                    source.name, channel.field_name, channel.loadtype, channel.unit, component_id=source
-                )
-                self.source_outputs[channel_name] = channel.source_output
+        if has_room_air_device:
+            device = RoomAirDevice("Device")
+            RoomAirDevice.wire(self.building, device)
+            self.source_outputs.update({output.field_name: output for output in device.outputs})
         fft.add_global_index_of_components([*self.source_outputs.values(), self.building])
         self.stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*self.source_outputs.values(), self.building]))
         self.building.i_prepare_simulation()
@@ -79,7 +75,7 @@ class AiredBuilding:
         self.building.i_save_state()
 
     def set_input(self, channel_name: str, value: float) -> None:
-        """Write the value the building reads on one input channel, in the channel's unit."""
+        """Write the value the building reads on one input channel, or from an output of the device in its room, in its unit."""
         self.stsv.values[self.source_outputs[channel_name].global_index] = value
 
     def simulate_pass(self, *, force_convergence: bool = False) -> Dict[str, float]:
@@ -114,9 +110,12 @@ class AiredBuilding:
             heating_device_also_cools=heating_device_also_cools,
         )
 
-    @staticmethod
-    def residual_in_watt(outputs: Dict[str, float]) -> float:
-        """Return the heat entering the building minus its losses and the heat its thermal mass stores in one step, in W."""
+    def residual_in_watt(self, outputs: Dict[str, float]) -> float:
+        """Return the heat entering the building minus its six losses and the heat its thermal mass stores in one step, in W.
+
+        The power to the residence is net of all the heat the envelope radiates to the sky, which is added back here.
+        """
+        entering_in_watt: float = outputs[Building.TotalThermalPowerToResidence] + self.building.model_parameters.sky_radiation_loss_in_watt
         losses_in_watt = sum(
             outputs[name]
             for name in (
@@ -125,10 +124,11 @@ class AiredBuilding:
                 Building.TransmissionLossWindowsAndDoorsInWatt,
                 Building.TransmissionLossOpaqueInWatt,
                 Building.GainsLostThroughWindowsInWatt,
+                Building.SkyRadiationLossInWatt,
             )
         )
         stored_in_watt = outputs[Building.ThermalMassStoredEnergyIncreaseInWattHour] * 3600.0 / SyntheticDayProfiles.SECONDS_PER_TIMESTEP
-        return outputs[Building.TotalThermalPowerToResidence] - losses_in_watt - stored_in_watt
+        return entering_in_watt - losses_in_watt - stored_in_watt
 
 
 @pytest.mark.base
@@ -320,7 +320,7 @@ def test_a_partly_open_step_ends_at_the_closing_temperature_and_books_its_heat(r
         share * aired.building.airing_conductance_in_watt_per_kelvin * (22.0 - outside_in_celsius), rel=1e-9
     )
     assert outputs[Building.VentilationLossInWatt] > 0.0
-    assert AiredBuilding.residual_in_watt(outputs) == pytest.approx(0.0, abs=1e-6)
+    assert aired.residual_in_watt(outputs) == pytest.approx(0.0, abs=1e-6)
 
 
 @pytest.mark.base
@@ -383,7 +383,7 @@ def test_the_windows_stay_open_until_the_room_no_longer_needs_them(redirected_so
         assert step[Building.TemperatureIndoorAir] == pytest.approx(22.0, abs=1e-9)
     assert last_open_step[Building.WindowOpenShareOfStep] == 0.0, "the step that needs no airing is the last open one"
     assert all(step[Building.TemperatureIndoorAir] <= 22.0 for step in [last_open_step, *steps[open_count:]])
-    assert all(abs(AiredBuilding.residual_in_watt(step)) < 1e-6 for step in steps)
+    assert all(abs(aired.residual_in_watt(step)) < 1e-6 for step in steps)
 
 
 @pytest.mark.base
@@ -442,44 +442,44 @@ def test_a_heating_device_that_cools_beside_opening_windows_must_be_stated(
 
 
 @pytest.mark.base
-def test_the_heat_the_air_conditioner_draws_leaves_the_room(redirected_solar_gain_cache) -> None:
+def test_the_heat_a_device_takes_from_the_room_air_leaves_the_room(redirected_solar_gain_cache) -> None:
     """A unit that draws 200 W from a 26 °C room beside occupants who may open the windows runs, and the room gets 200 W less.
 
     Catches: a building that refuses the unit in a house whose windows open, or that leaves its cooling out of the room's heat.
     """
     del redirected_solar_gain_cache
-    aired = AiredBuilding(AiredBuilding.config(), 26.0, 26.0, has_air_conditioner=True)
+    aired = AiredBuilding(AiredBuilding.config(), 26.0, 26.0, has_room_air_device=True)
     at_rest = aired.simulate_pass()
-    aired.set_input("heat_removed_by_air_conditioner_channel", 200.0)
+    aired.set_input(RoomAirDevice.HeatTakenInWatt, 200.0)
     cooled = aired.simulate_pass()
     assert cooled[Building.OpenWindow] == 0.0
     assert cooled[Building.TotalThermalPowerToResidence] == pytest.approx(at_rest[Building.TotalThermalPowerToResidence] - 200.0)
     assert cooled[Building.TemperatureIndoorAir] < at_rest[Building.TemperatureIndoorAir]
-    assert AiredBuilding.residual_in_watt(cooled) == pytest.approx(0.0, abs=1e-6)
+    assert aired.residual_in_watt(cooled) == pytest.approx(0.0, abs=1e-6)
 
 
 @pytest.mark.base
 @pytest.mark.parametrize("is_heating_season", [True, False])
 @pytest.mark.parametrize(
-    ("has_air_conditioner", "heating_device_also_cools"),
+    ("has_room_air_device", "heating_device_also_cools"),
     [(False, False), (True, False), (False, True)],
-    ids=["no cooling device", "an air conditioner", "a heating device that also cools"],
+    ids=["no cooling device", "a device that cools the room air", "a heating device that also cools"],
 )
 def test_beside_a_cooling_device_the_occupants_air_only_in_the_heating_season(
-    has_air_conditioner: bool, heating_device_also_cools: bool, is_heating_season: bool, redirected_solar_gain_cache
+    has_room_air_device: bool, heating_device_also_cools: bool, is_heating_season: bool, redirected_solar_gain_cache
 ) -> None:
     """A 26 °C room with 10.8 °C outside is aired to 22 °C, except where a cooling device may run; the balance closes."""
     del redirected_solar_gain_cache
     config = AiredBuilding.config(heating_device_also_cools=heating_device_also_cools)
-    aired = AiredBuilding(config, 26.0, 26.0, has_air_conditioner=has_air_conditioner)
+    aired = AiredBuilding(config, 26.0, 26.0, has_room_air_device=has_room_air_device)
     aired.set_input("heating_season_channel", float(is_heating_season))
     outputs = aired.simulate_pass()
-    is_aired = is_heating_season or not (has_air_conditioner or heating_device_also_cools)
+    is_aired = is_heating_season or not (has_room_air_device or heating_device_also_cools)
     assert outputs[Building.OpenWindow] == float(is_aired)
     assert (outputs[Building.AiringLossInWatt] > 0.0) is is_aired
     if is_aired:
         assert outputs[Building.TemperatureIndoorAir] == pytest.approx(22.0, abs=1e-12)
-    assert AiredBuilding.residual_in_watt(outputs) == pytest.approx(0.0, abs=1e-6)
+    assert aired.residual_in_watt(outputs) == pytest.approx(0.0, abs=1e-6)
 
 
 @pytest.mark.base

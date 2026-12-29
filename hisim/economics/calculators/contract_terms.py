@@ -11,11 +11,11 @@ from __future__ import annotations
 
 from typing import ClassVar, Dict, List, NamedTuple, Optional, Tuple, Union
 
-from hisim.economics.catalog_entries import FeedInKind
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
-from hisim.economics.tariffs import CapacityChargeKind, ControllabilityKind, SupplyKind, TariffContract
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.tariffs import CapacityChargeKind, ControllabilityKind, FeedInKind, SupplyKind, TariffContract
+from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
 
 
 class ContractTerm(NamedTuple):

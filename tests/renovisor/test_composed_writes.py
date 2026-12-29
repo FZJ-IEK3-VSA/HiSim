@@ -72,6 +72,7 @@ class ReadBack:
             WriteRole.HEATING_SCOP_W35: ("standardized_scop_en14825_w35", 4.6),
             WriteRole.HEATING_SCOP_W55: ("standardized_scop_en14825_w55", 3.3),
             WriteRole.HEATING_BACKUP_ROD_POWER: ("heating_rod_rated_electrical_power_in_watt", 4100.0),
+            WriteRole.HEATING_REFRIGERANT: ("refrigerant", "R32"),
         }),
         (HEAT_PUMP, "heating-Buffer", {WriteRole.HEATING_BUFFER_VOLUME: ("volume_heating_water_storage_in_liter", 310.0)}),
         (GAS, "gas-GasMeter", {WriteRole.GAS_METER_SUPPLY: ("gas_supply", "LPG_TANK")}),
@@ -88,7 +89,7 @@ class ReadBack:
         }),
         (COOLED, "cooling-AirConditioner", {
             WriteRole.COOLING_POINTS: ("cooling_points", [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 3600.0, "efficiency": 3.4}]),
-            WriteRole.COOLING_MINIMUM_POWER_SHARE: ("minimum_power_share", 0.3),
+            WriteRole.COOLING_MINIMUM_POWER_SHARE: ("minimum_cooling_power_share", 0.3),
             WriteRole.COOLING_TYPE: ("air_conditioner_type", "VRF"),
         }),
         (COLLECTOR, "solar-Collector", {

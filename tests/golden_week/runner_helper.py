@@ -21,10 +21,8 @@ REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 GOLDEN_WEEK_DIR: Path = Path(__file__).resolve().parent
 #: Filename of the coverage-guard module that sits beside the per-run modules.
 COVERAGE_MODULE_NAME: str = "test_golden_week_coverage.py"
-#: Horizons checked by ``golden-check.yml`` on pull requests.
+#: Horizons checked by ``golden-check.yml``.
 WEEKLY_HORIZONS: Tuple[str, ...] = ("week", "july_week", "october_week")
-#: Canonical execution mode for energy-system entries in ``scripts/golden_config.json``.
-MODE: str = "python"
 
 
 def expected_golden_week_runs(repo_root: Path = REPO_ROOT) -> List[Tuple[str, str]]:
@@ -110,12 +108,11 @@ def run_golden_week_check(setup_id: str, param_id: str, results_root: Path) -> N
         results_root: Temporary directory for simulation outputs and comparison reports.
 
     Raises:
-        AssertionError: If :func:`scripts.golden_check.check_modes` returns a non-zero exit code.
+        AssertionError: If :func:`scripts.golden_check.main` returns a non-zero exit code.
     """
     config_path = REPO_ROOT / "scripts" / "golden_config.json"
     golden_dir = REPO_ROOT / "golden_references"
-    exit_code = golden_check.check_modes(
-        modes=[MODE],
+    exit_code = golden_check.main(
         config_path=config_path,
         golden_dir=golden_dir,
         results_root=results_root,
@@ -125,7 +122,7 @@ def run_golden_week_check(setup_id: str, param_id: str, results_root: Path) -> N
     )
     if exit_code != 0:
         check_subdir = golden_check.load_config(config_path).check_subdir
-        report_path = results_root / f"{check_subdir}{golden_check.MODE_SUFFIX[MODE]}" / "report.txt"
+        report_path = results_root / check_subdir / "report.txt"
         details = report_path.read_text(encoding="utf-8") if report_path.is_file() else "(no report.txt written)"
         raise AssertionError(
             f"Golden-week check failed for {setup_id}:{param_id} (exit {exit_code}):\n{details}"

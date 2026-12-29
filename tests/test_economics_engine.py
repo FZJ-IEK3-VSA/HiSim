@@ -9,19 +9,21 @@ in `test_economics_engine_financing.py`; actor allocation, the modernization lev
 canonical-definition pins are in `test_economics_engine_actors.py`.
 """
 
+from dataclasses import replace
 from typing import Optional
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.results import AnywayBasisKinds, AnywayCredit
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -646,7 +648,7 @@ class TestNegativeFlexibilityValue:
         controller optimizing the wrong signal produces, and the bill it yields looks entirely
         ordinary — which is why nothing but an explicit check finds it.
         """
-        from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply
+        from hisim.contracts.tariffs import SupplyKind, TariffContract, TariffSupply
 
         contract = TariffContract(
             id="TEST_DYNAMIC",
@@ -707,7 +709,7 @@ class TestNegativeFlexibilityValue:
         from hisim.economics.results import EvaluationMatrix
 
         inputs = self._inputs()
-        inputs.billing[0].cost_integrated_in_euro = 70.0  # better than the 80 EUR flat profile
+        inputs.billing[0] = replace(inputs.billing[0], cost_integrated_in_euro=70.0)  # better than the 80 EUR flat profile
         evaluator = EconomicEvaluator(database, zero_rate_parameters(horizon=10))
         matrix = EvaluationMatrix()
         matrix.results[GREENFIELD_GROSS.id] = evaluator.evaluate(inputs, GREENFIELD_GROSS)

@@ -11,8 +11,7 @@ and what it loses; the Sankey links its fuel and electricity to the meter that r
 node or the grid feeds (owner decision Q-J; never to a controller, which is exempt), and the generator to its
 storages, its loss nodes and the environment. The heat a generator gives to a storage or a distribution system is
 the heat of its fluid loop, which both members tag on their channels (hydronic stage E,
-hisim-hydronics-fxix.6): the buffer and the hot-water tank are declared nodes, and the distribution system without a
-buffer (district heating) is undeclared until hisim-pnw7.
+hisim-hydronics-fxix.6): the buffer, the hot-water tank and the distribution system are declared nodes.
 """
 
 import json
@@ -70,7 +69,7 @@ GENERATORS: Dict[str, Tuple[str, Set[str], Set[str], Set[Tuple[str, str, str]]]]
             ("district_heat", "district heat supply", "district_heat-FuelMeter"),
             ("district_heat", "district_heat-FuelMeter", "heating-Generator"),
             ("domestic_hot_water_heat", "heating-Generator", "dhw-DHWStorage"),
-            ("space_heating_heat", "heating-Generator", "undeclared: HeatDistributionSystem"),
+            ("space_heating_heat", "heating-Generator", "HeatDistributionSystem"),
         },
     ),
     "household_electric_heating_building_sizer": (
@@ -352,11 +351,16 @@ def test_a_solar_collector_whose_pump_runs_delivers_heat_and_closes(tmp_path: Pa
         tmp_path, "household_gas_solar_thermal_building_sizer", start="2021-01-01", end="2021-01-21"
     )
     entry = balance_entry(results, "solar-Collector")
-    assert entry["verdict"] == "closes" and abs(entry["residual_kwh"]) <= 1e-9
+    # relative to what it takes in: the loop's heat uses the tank's return after the collector's last pass, the loss the
+    # return the collector read in it, and the two agree to the simulator's convergence
+    assert entry["verdict"] == "closes" and abs(entry["residual_kwh"]) <= 1e-8 * entry["consumption_kwh"]
     carriers = entry["carriers"]
     heat_out = carriers["domestic_hot_water_heat"]["production_kwh"]
+    stored_change = carriers["domestic_hot_water_heat"]["stored_change_kwh"]
     assert heat_out > 0.5
-    assert carriers["solar"]["consumption_kwh"] == pytest.approx(heat_out + carriers["solar"]["loss_kwh"], rel=1e-9)
+    assert carriers["solar"]["consumption_kwh"] == pytest.approx(
+        heat_out + carriers["solar"]["loss_kwh"] + stored_change, rel=1e-9
+    )
     assert carriers["electricity"]["consumption_kwh"] > 0.0
     assert carriers["electricity"]["loss_kwh"] == pytest.approx(carriers["electricity"]["consumption_kwh"])
     links = sankey_links(results)

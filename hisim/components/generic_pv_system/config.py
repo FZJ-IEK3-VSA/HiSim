@@ -138,8 +138,8 @@ class PVSystemConfig(ConfigBase):
         reads=(Size.ROOF_AREA_IN_M2,),
         fields=("share_of_maximum_pv_potential", "module_name", "module_database"),
         description=(
-            "USABLE_ROOF_FRACTION * Size.ROOF_AREA_IN_M2 / the module's area, times its watt"
-            ' peak, times Self("share_of_maximum_pv_potential"), rounded to 2 decimals'
+            f"{USABLE_ROOF_FRACTION:g} * {Size.ROOF_AREA_IN_M2.label} / module area, times module watt"
+            " peak, times share_of_maximum_pv_potential, rounded to 2 decimals"
         ),
     )
 
@@ -202,8 +202,8 @@ class PVSystemConfig(ConfigBase):
     #: the battery's laws sum all of them (``Sum(Many(...))``), and a consumer that means some of
     #: them names each as "<its name>.pv_peak_power_in_watt" in its ``sizing_sources``.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(
-            facts=("pv_peak_power_in_watt",),
+        FactContribution.with_provenance(
+            {"pv_peak_power_in_watt": ("power_in_watt",)},
             compute=lambda config, ctx: {"pv_peak_power_in_watt": concrete(config.power_in_watt)},
         ),
     )
@@ -217,6 +217,8 @@ class PVSystemConfig(ConfigBase):
             requests_of=PvSeriesStep.requests_of,
             produce_missing=PvSeriesStep.produce_missing,
             key_module=calculation,
+            read_entry=PvSeriesStep.read_entry,
+            write_entry=PvSeriesStep.write_entry,
         ),
     )
 

@@ -15,7 +15,7 @@ from hisim.components import advanced_fuel_cell as chp
 from hisim.components.configuration import ExtendedControllerConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim import log
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 
 
 class ExtendedControllerSimulation:

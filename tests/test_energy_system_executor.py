@@ -18,16 +18,19 @@ Each test states the failure mode it catches.
 
 import time
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar, Dict
 
 import pytest
 
+from hisim.calculation_progress import ProgressCallback
+from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.errors import EnergySystemFormatError
-from hisim.energy_system.executor import EnergySystemExecutor, SimulationParametersReader, build_energy_system, run_energy_system
+from hisim.energy_system.executor import EnergySystemExecutor, SimulationParametersReader, build_energy_system, run_energy_system, simulate_energy_system
 from hisim.energy_system.groups import expand_groups
 from hisim.energy_system.loader import parse_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
+from hisim.write_guard import StrayWriteError
 from tests.test_energy_system_classes import ExpectedFailures
 
 
@@ -155,16 +158,10 @@ def test_a_declarative_run_carries_the_file_name_and_description_as_run_metadata
 ) -> None:
     """Catches a declarative run losing the name its own file gives it.
 
-    The scenario name is what post-processing writes into the pyam "scenario" column and into
-    ``scenario.json``, and the description is what lands beside it. A Python setup has to
-    assemble both by hand — the twelve building-sizer setups write the scenario name, the
-    Python entry point the description — so before the run metadata left the process-global
-    singleton a declarative run was anonymous. The file states both, so the executor reads
-    them off it.
-
-    Both values are the file's own, written out here rather than compared with the model the
-    executor read them from: an assertion against ``model.description`` would hold no matter
-    what the reader put there, including nothing.
+    The executor copies the file's ``name`` onto ``simulator.scenario_name`` and its
+    ``description`` onto ``simulator.description``. Both values are the file's own, written out
+    here rather than compared with the model the executor read them from: an assertion against
+    ``model.description`` would hold no matter what the reader put there, including nothing.
     """
     built = build_energy_system(Fixtures.MINIMAL, Fixtures.parameters(tmp_path))
 
@@ -225,9 +222,8 @@ def test_a_variant_selection_is_part_of_the_name_the_run_publishes() -> None:
     """Catches two selections of one file publishing under one scenario name.
 
     A file with variants describes a family of systems, and a variant is the decision that picks one
-    of them. Naming the run after the file alone would file the battery household and the
-    directly metered one under the same scenario, where a scenario evaluation sums them into
-    one row — silently, because both runs succeed.
+    of them. Naming the run after the file alone would give the battery household and the directly
+    metered one the same scenario name.
     """
     model = parse_energy_system(Fixtures.WITH_VARIANT_YAML)
     expanded, expansion = expand_groups(model)
@@ -405,3 +401,53 @@ def test_the_components_share_the_prepared_series_the_executor_created(tmp_path:
     components = [wrapped.my_component for wrapped in built.simulator.wrapped_components]
     assert components, "the mockup has components"
     assert all(component.prepared_series is executor.prepared_series for component in components)
+
+
+@pytest.mark.base
+def test_simulate_energy_system_forwards_progress_callbacks_and_record_directory(tmp_path: Path) -> None:
+    """Catches simulate_energy_system dropping progress callbacks or ignoring an explicit record directory."""
+    from hisim.calculation_progress import ProgressEvent, SimulationProgress
+
+    events: list[ProgressEvent] = []
+
+    def record_progress(progress: SimulationProgress) -> None:
+        events.append(progress.event)
+
+    callback: ProgressCallback = record_progress
+    records_dir = tmp_path / "records"
+    parameters = Fixtures.parameters(tmp_path)
+
+    simulate_energy_system(
+        Fixtures.MINIMAL,
+        parameters,
+        record_directory=str(records_dir),
+        progress_callbacks=(callback,),
+    )
+
+    assert events[0] is ProgressEvent.LOOP_START
+    assert events[-1] is ProgressEvent.LOOP_END
+    assert (records_dir / "realized.energy_system.yaml").is_file()
+    assert (records_dir / "realized.simulation.yaml").is_file()
+    assert not (Path(parameters.result_directory) / "realized.energy_system.yaml").exists()
+
+
+@pytest.mark.base
+def test_run_energy_system_hands_the_progress_callbacks_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches ``run_energy_system`` dropping the callbacks, which would leave a caller without any report of the loop."""
+    handed_on: Dict[str, Any] = {}
+    monkeypatch.setattr("hisim.energy_system.executor.simulate_energy_system", lambda *_arguments, **options: handed_on.update(options))
+    callback: ProgressCallback = print
+
+    run_energy_system(Fixtures.MINIMAL, Fixtures.PARAMETERS, result_directory=str(tmp_path), progress_callbacks=(callback,))
+
+    assert handed_on["progress_callbacks"] == (callback,)
+
+
+@pytest.mark.base
+def test_a_record_directory_outside_the_calculations_directories_is_refused(tmp_path: Path) -> None:
+    """Catches the records written past the write guard, to a directory the calculation was not given."""
+    with pytest.raises(StrayWriteError):
+        with CalculationScope.open(label="records", run_directory=str(tmp_path / "output")):
+            simulate_energy_system(Fixtures.MINIMAL, Fixtures.parameters(tmp_path / "output"), record_directory=str(tmp_path / "elsewhere"))
+
+    assert not (tmp_path / "elsewhere" / "realized.energy_system.yaml").exists()

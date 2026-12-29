@@ -3,12 +3,12 @@
 It iterates over all components in each timestep until convergence and loops over all time steps.
 """
 import datetime
-import enum
+import functools
 import math
 import os
 import time
-from dataclasses import dataclass
-from typing import AbstractSet, Any, Callable, ClassVar, Dict, FrozenSet, List, Optional, Sequence, Tuple, Type, Union
+import traceback
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -16,74 +16,26 @@ import pandas as pd
 import hisim.component as cp
 import hisim.dynamic_component as dcp
 from hisim import log, postprocessingoptions, utils
+from hisim.calculation_progress import ProgressCallback, ProgressEvent, SimulationProgress
+from hisim.component_system import AddedSystem, BuiltSystem, SimulationHooks
 from hisim.component_wrapper import ComponentWrapper
-from hisim.evaluation_order import EvaluationOrder, L2Order, PhysicsOrder
+from hisim.contracts.cost_errors import CostDataError, LifecycleCostEngineError, LifecycleCostStep
+from hisim.contracts.cost_overview import CostOverview
+from hisim.contracts.economics_input import EconomicsInput
+from hisim.contracts.port_energies import PortEnergies
+from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
+from hisim.contracts.setup_kind import SetupKind
+from hisim.evaluation_order import evaluation_order_of
 from hisim.loadtypes import OutputAggregation
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.result_path_provider import ResultPathProvider
-from hisim.setup_rules.kinds import SetupKind
-from hisim.setup_rules.registry import SetupRuleRegistry
-from hisim.setup_rules.rule import RuleStage
-from hisim.setup_rules.subjects import AddedSystem, BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.write_guard import CalculationDirectories
 
-
-class ProgressEvent(enum.Enum):
-    """When in the time loop a progress callback is called.
-
-    ``LOOP_START`` once, after every component is prepared and connected and before the first
-    timestep. ``PERIODIC`` whenever :meth:`Simulator.show_progress` logs its progress message, which
-    is at most once every five seconds. ``LOOP_END`` once, after the last timestep and before the
-    postprocessing that :meth:`Simulator.run_all_timesteps` runs next.
-    """
-
-    LOOP_START = "loop_start"
-    PERIODIC = "periodic"
-    LOOP_END = "loop_end"
-
-
-@dataclass(frozen=True)
-class SimulationProgress:
-    """How far the time loop has come, as plain values handed to every progress callback.
-
-    Args:
-        event: Which of the three moments this is.
-        timesteps_done: How many timesteps have finished; 0 at the start, ``timesteps`` at the end.
-        timesteps: How many timesteps the loop runs.
-        seconds_per_timestep: The length of one timestep.
-        eta_seconds: The loop's own estimate of its remaining wall-clock time, the one its progress
-            message logs; ``None`` at the start, when there is nothing to estimate from, and 0 at
-            the end.
-    """
-
-    event: ProgressEvent
-    timesteps_done: int
-    timesteps: int
-    seconds_per_timestep: int
-    eta_seconds: Optional[float]
-
-    @property
-    def fraction(self) -> float:
-        """Return the finished share of the timesteps, between 0 and 1."""
-        return self.timesteps_done / self.timesteps if self.timesteps else 1.0
-
-    @property
-    def simulated_days(self) -> float:
-        """Return the simulated time the finished timesteps cover, in days."""
-        return self.timesteps_done * self.seconds_per_timestep / 86400
-
-    @property
-    def total_days(self) -> float:
-        """Return the simulated time the whole loop covers, in days."""
-        return self.timesteps * self.seconds_per_timestep / 86400
-
-
-#: What :meth:`Simulator.add_progress_callback` accepts: anything that takes one progress report.
-ProgressCallback = Callable[[SimulationProgress], None]
-
+if TYPE_CHECKING:  # The cost engine is loaded only by a run that asks for the costs.
+    from hisim.economics.results import EvaluationMatrix
 
 __authors__ = "Noah Pflugradt, Vitor Hugo Bellotto Zago, Maximillian Hillen"
 __copyright__ = "Copyright 2020-2022, FZJ-IEK-3"
@@ -98,20 +50,14 @@ class Simulator:
     """Core class of HiSim that orchestrates the simulation lifecycle.
 
     Manages component registration, input/output connections, timestep iteration
-    with convergence checking, and post-processing of results.
+    with convergence checking, and the end-of-run handoff across the frozen contract seams:
+    after the timestep loop finishes, :meth:`run_all_timesteps` freezes
+    :class:`~hisim.contracts.run_record.PostProcessingInput`, invokes AFTER_RUN hooks,
+    runs :class:`~hisim.postprocessing.postprocessing_main.PostProcessor` (which returns
+    the run's energy balance), and then—when
+    lifecycle costs were requested—freezes :class:`~hisim.contracts.economics_input.EconomicsInput`
+    and invokes the lifecycle cost engine directly via :meth:`compute_lifecycle_costs`.
     """
-
-    #: The order in which the kinds of components are evaluated within a pass (:meth:`evaluation_positions`): what
-    #: reads nothing first, then the controllers from the coordinating level down, so that a command reaches its
-    #: device in the same pass, then the devices, and the meters, which nothing reads, last. Each kind is a kind base
-    #: class of :mod:`hisim.component` (:class:`hisim.component.ComponentKinds`).
-    EVALUATION_ORDER_OF_KINDS: ClassVar[Tuple[Type[cp.Component], ...]] = (
-        cp.DataSourceComponent,
-        cp.L2ControllerComponent,
-        cp.L1ControllerComponent,
-        cp.PhysicsComponent,
-        cp.MeterComponent,
-    )
 
     #: How many passes one time step may take per 60 s of step length before the simulator gives up on it. It is
     #: also the smallest limit: steps of 60 s and shorter get 100 passes, a 900 s step 1500, a 3600 s step 6000.
@@ -133,6 +79,7 @@ class Simulator:
         setup_function: str = "setup_function",
         force_log_connections: bool = False,
         prepared_series: Optional[PreparedSeriesStore] = None,
+        hooks: Optional[SimulationHooks] = None,
     ) -> None:
         """Initializes the simulator with module path, parameters, and setup config.
 
@@ -146,6 +93,8 @@ class Simulator:
             prepared_series: The calculation's prepared series, which every added component shares
                 (:meth:`add_component`). An energy-system run prepares them before it sizes and hands the store in;
                 ``None`` creates an empty one, which :meth:`prepare_series` and :meth:`prepare_calculation` fill.
+            hooks: The checks before and after the run, which its driver installs, such as the setup rules
+                (:meth:`hisim.setup_rules.hooks.RuleHooks.for_catalogue`). With ``None`` a run is refused.
         """
 
         # When set, the simulation parameters used for this run always log component
@@ -173,14 +122,12 @@ class Simulator:
         self.setup_function = setup_function
         self.module_filename = module_filename
         self.module_directory = module_directory
-        #: Name of the scenario this run represents, carried into post-processing as the
-        #: pyam "scenario" column. A Python setup
-        #: function sets it on the simulator it is handed (the building-sizer setups write
-        #: their scenario hash string here); a declarative run gets the energy-system file's
-        #: own ``name``, followed by the option each variant selected when the file has any.
-        #: Left empty here, and only here: a run nobody named is named after its module file
-        #: by :meth:`prepare_post_processing`, so that no run reaches a scenario evaluation
-        #: anonymous and two unnamed runs never merge into one nameless row.
+        #: Name of the scenario this run represents. A Python setup
+        #: function sets it on the simulator it is handed; a declarative run gets the
+        #: energy-system file's own ``name``, followed by the option each variant selected
+        #: when the file has any. Left empty here, and only here: a run nobody named is
+        #: named after its module file by :meth:`prepare_post_processing`. Nothing in
+        #: post-processing reads it: it is carried, not consumed.
         self.scenario_name: str = ""
         #: One-line description of the run. The Python entry point takes it from the first
         #: line of the setup file — a docstring or a comment, triple quotes stripped — a
@@ -202,6 +149,18 @@ class Simulator:
         self._progress_callbacks: List[ProgressCallback] = []
         #: The wrapped components in the order a pass evaluates them (:meth:`evaluation_plan`).
         self._evaluation_plan: Optional[List[ComponentWrapper]] = None
+        #: The lifecycle hooks the driver handed over; ``None`` takes :meth:`default_hooks`, which has none, so the run is refused.
+        self._hooks: Optional[SimulationHooks] = hooks
+
+    @staticmethod
+    def default_hooks() -> Optional[SimulationHooks]:
+        """Return fallback lifecycle hooks when none were passed to ``Simulator``; ``None`` by default.
+
+        Drivers install hooks explicitly via ``hooks=``; ``tests/conftest.py`` overrides
+        this method for direct-``Simulator`` unit tests so they remain checked without importing
+        ``hisim.setup_rules`` from ``hisim.simulator``.
+        """
+        return None
 
     def declare_setup_kind(self, setup_kind: SetupKind) -> None:
         """Declare what the simulated system is; every setup does this once, as the first line of its setup function.
@@ -509,101 +468,10 @@ class Simulator:
             f"{list_of_changed_values}"
         )
 
-    @staticmethod
-    def evaluation_positions(
-        kinds: Sequence[Type[cp.Component]], sources: Sequence[AbstractSet[int]]
-    ) -> EvaluationOrder:
-        """Return the positions of components in the order a pass evaluates them, from their kinds and their wiring.
-
-        The components are evaluated kind by kind, in :attr:`EVALUATION_ORDER_OF_KINDS`. Components of one kind keep
-        the order they were added in, with two exceptions. An L2 controller that reads another L2 controller's output
-        comes after it (:class:`hisim.evaluation_order.L2Order`). Among the physics, every device an L1 controller
-        commands goes before the other physics the controller reads (:class:`hisim.evaluation_order.PhysicsOrder`).
-        For example, the kinds (physics, L1 controller, data source, physics) without wiring give the positions
-        (2, 1, 0, 3): the data source, the controller, then the two devices in their order. If the controller at 1
-        commands the device at 3 and reads the one at 0, the positions are (2, 1, 3, 0). The kinds (L2, L2) where the
-        first reads the second give (1, 0).
-
-        Why: a controller evaluated after its device would pair the device's answer to its previous command with its
-        newer one, and one whose store is evaluated before its device pairs the device's report with the store's
-        answer of the pass before; an iteration that pairs them so can circle its fixed point instead of settling. An
-        L2 signal read by another L2 controller, such as the energy manager's raise the heating curve applies, reaches
-        the reader, and through it the L1 controllers, in the same pass.
-
-        Args:
-            kinds: The kind base class of every component (:meth:`hisim.component.ComponentKinds.of`), in the order
-                the components were added.
-            sources: For every component, the positions of the components whose outputs feed its inputs.
-
-        Returns:
-            The positions into ``kinds`` in evaluation order, the physics positions whose constraints form a cycle
-            and the L2 positions that read one another in a cycle, both of which keep the order they were added in.
-
-        Every kind must be one of :attr:`EVALUATION_ORDER_OF_KINDS`; a run refuses a component of another kind before
-        its first step (the setup rule ``CB-11``, ``hisim/setup_rules/components.py``).
-
-        Raises:
-            ValueError: If ``kinds`` and ``sources`` differ in length.
-        """
-        rank_of_kind = {kind: rank for rank, kind in enumerate(Simulator.EVALUATION_ORDER_OF_KINDS)}
-        by_kind = sorted(range(len(kinds)), key=lambda position: rank_of_kind[kinds[position]])
-        l2 = L2Order.ordered(kinds, sources)
-        ordered_l2 = iter(l2.positions)
-        physics = PhysicsOrder.ordered(kinds, sources)
-        reordered_physics = iter(physics.positions)
-        positions: List[int] = []
-        for position in by_kind:
-            if kinds[position] is cp.L2ControllerComponent:
-                positions.append(next(ordered_l2))
-            elif kinds[position] is cp.PhysicsComponent:
-                positions.append(next(reordered_physics))
-            else:
-                positions.append(position)
-        return EvaluationOrder(
-            positions=tuple(positions),
-            physics_cycles=physics.physics_cycles,
-            l2_cycles=l2.l2_cycles,
-        )
-
-    @staticmethod
-    def evaluation_order_of(components: Sequence[cp.Component]) -> EvaluationOrder:
-        """Return the positions of the components in the order a pass evaluates them, from their kinds and their wiring.
-
-        The kinds are looked up with :meth:`hisim.component.ComponentKinds.of`; a component's sources are the positions
-        of the components whose outputs its inputs resolved to, so an input that stayed unconnected (an optional one,
-        or one the parameters allow to stay unconnected) adds no ordering constraint, and neither does an input that
-        resolved to an output no component of the list owns (the setup rule ``CB-10`` refuses such an input before
-        the first step). For example, a hot-water tank, its boiler and the boiler's controller, added in that order and
-        wired, give the positions (2, 1, 0). Both the plan of a run and the setup rules of the evaluation order read
-        it, so that the order a run uses and the cycles the rules report cannot disagree.
-
-        Args:
-            components: The components, in the order they were added.
-
-        Returns:
-            The evaluation order of :meth:`evaluation_positions`, with the physics and L2 cycles.
-
-        Raises:
-            ComponentKindNotDeclaredError: If a component's class inherits no kind base class, or more than one.
-        """
-        # An output is keyed by the object itself: an input resolves to the very output its component registered.
-        position_of_output = {output: position for position, component in enumerate(components) for output in component.outputs}
-        kinds = [cp.ComponentKinds.of(type(component)) for component in components]
-        sources: List[FrozenSet[int]] = [
-            frozenset(
-                position_of_output[component_input.source_output]
-                for component_input in component.inputs
-                if component_input.source_output is not None and component_input.source_output in position_of_output
-            )
-            for component in components
-        ]
-        order: EvaluationOrder = Simulator.evaluation_positions(kinds, sources)
-        return order
-
     def evaluation_plan(self) -> List[ComponentWrapper]:
         """Return the wrapped components in the order a pass evaluates them.
 
-        Computed once, at the first time step, from the kinds and the resolved wiring (:meth:`evaluation_order_of`).
+        Computed once, at the first time step, from the kinds and the resolved wiring (:func:`~hisim.evaluation_order.evaluation_order_of`).
         For example, a setup that adds a hot-water tank, its boiler and the boiler's controller gets the plan
         controller, boiler, tank. Only the order of evaluation changes: the components, their outputs and the result
         columns keep the order they were added in. A group of physics components whose constraints form a cycle, or
@@ -616,7 +484,7 @@ class Simulator:
             or the inputs are connected (:meth:`add_component` and :meth:`connect_all_components` drop the plan).
         """
         if self._evaluation_plan is None:
-            order = self.evaluation_order_of([wrapped_component.my_component for wrapped_component in self.wrapped_components])
+            order = evaluation_order_of([wrapped_component.my_component for wrapped_component in self.wrapped_components])
             self._evaluation_plan = [self.wrapped_components[position] for position in order.positions]
         return self._evaluation_plan
 
@@ -709,7 +577,7 @@ class Simulator:
 
         Example: a setup that added a weather and a building gives both components, their registered outputs and the
         post-processing options of the parameters, for instance ``COMPUTE_LIFECYCLE_COSTS``, which the cost rules
-        ``CB-08`` and ``CB-09`` read.
+        ``CB-08``, ``CB-09`` and ``CB-15`` read.
         """
         options = self._simulation_parameters.post_processing_options if self._simulation_parameters is not None else []
         return AddedSystem(
@@ -743,11 +611,13 @@ class Simulator:
 
         Raises:
             ValueError: If simulation parameters are not initialized, or post-processing data transfer is None.
+            RuntimeError: If no driver installed lifecycle hooks, first thing.
             UndeclaredSetupKindError: If the setup declared no kind (:meth:`declare_setup_kind`), first thing.
             SetupRuleViolation: Listing every fault of the rules of the components as added, first thing: no
                 component or no output, a class without one kind, a name added twice, and, when lifecycle costs were
                 requested, a class that declares no ``cost_relevance`` (an ``UndeclaredCostRelevanceError`` when only
-                that rule found faults) or a ``PRICED`` class nothing can describe (an ``UnpriceableComponentError``).
+                that rule found faults) or a ``PRICED`` class nothing can describe (an ``UnpriceableComponentError``),
+                and a component whose metered exchanges cannot be counted or, with costs, billed.
                 Then, before the first step, listing every fault of the build rules of the connected system; a
                 ``FluidLoopWiringError`` when only the fluid-loop rules found faults, an ``EnergyPortWiringError`` when
                 only the energy-port rules did.
@@ -757,12 +627,16 @@ class Simulator:
         if self._simulation_parameters is None:
             raise ValueError("Simulation Parameters were not initialized")
 
-        # The setup rules of the components as added refuse now, before anything is prepared: an empty run, a class
-        # without a kind, a name added twice, and a lifecycle-cost run with a class no cost model describes, which
-        # would otherwise fail after hours of simulation (roadmap/cost_spec.md §9.2); a setup that declares no kind
-        # is refused here
-        registry = SetupRuleRegistry.collect()
-        registry.run(RuleStage.BUILD, self.added_system(), self.setup_kind)
+        # The lifecycle hooks check the components as added before anything is prepared; a run without hooks
+        # fails loudly so setup rules are never silently bypassed.
+        hooks = self._hooks if self._hooks is not None else self.default_hooks()
+        if hooks is None:
+            raise RuntimeError(
+                "Simulator.run_all_timesteps() requires SimulationHooks installed by a driver "
+                "(such as build_energy_system / run_energy_system) or passed explicitly "
+                "(pass hooks=SimulationHooks.unchecked() to opt out of setup rules)."
+            )
+        hooks.on_system_added(self.added_system(), self.setup_kind)
 
         # prepare logging and simulation directory
         self.prepare_simulation_directory()
@@ -778,10 +652,8 @@ class Simulator:
         self.prepare_calculation()
         # Connects all components
         self.connect_all_components()
-        # The setup rules of the built system, in both modes: a connection between ports that do not fit, a mandatory
-        # input left unconnected, a wiring that is no fluid loop or breaks a rule of the energy ports fail now, not
-        # after the run
-        registry.run(RuleStage.BUILD, self.built_system(), self.setup_kind)
+        # The lifecycle hooks check the built system before the first step.
+        hooks.on_system_built(self.built_system(), self.setup_kind)
         log.information(
             f"finished connecting all components. A total of {len(self.wrapped_components)} "
             f"components were defined. They have a total of {len(self.all_outputs)} outputs."
@@ -811,14 +683,46 @@ class Simulator:
         # The loop is done; what follows, up to the finished flag, is postprocessing.
         self._notify_progress(ProgressEvent.LOOP_END, self._simulation_parameters.timesteps, 0.0)
         postprocessing_datatransfer = self.prepare_post_processing(all_result_lines, start_counter)
-        log.information("Starting postprocessing")
         if postprocessing_datatransfer is None:
             raise ValueError("postprocessing_datatransfer was none")
+        # AFTER_RUN hooks judge the results before post-processing writes any files, even when no post-processing
+        # option is enabled.
+        energy_balance = hooks.on_results_ready(postprocessing_datatransfer)
+        if (
+            postprocessingoptions.PostProcessingOptions.COMPUTE_KPIS
+            in self._simulation_parameters.post_processing_options
+        ):
+            self.freeze_component_kpis(postprocessing_datatransfer)
+        log.information("Starting postprocessing")
 
         from hisim.postprocessing import postprocessing_main as pp  # pylint: disable=import-outside-toplevel
 
         my_post_processor = pp.PostProcessor()
-        my_post_processor.run(ppdt=postprocessing_datatransfer)
+        energy_balance = my_post_processor.run(ppdt=postprocessing_datatransfer, energy_balance=energy_balance)
+        costs: Optional["EvaluationMatrix"] = None
+        if postprocessingoptions.PostProcessingOptions.requests_lifecycle_costs(
+            self._simulation_parameters.post_processing_options
+        ):
+            try:
+                economics_input = self.freeze_economics_input(
+                    run_record=postprocessing_datatransfer.run_record,
+                    port_energies=energy_balance.port_energies(),
+                )
+            except Exception as err:  # pylint: disable=broad-except
+                self._raise_or_log_lifecycle_cost_failure(
+                    err, LifecycleCostStep.INPUT, postprocessing_datatransfer.run_record.run_parameters.lifecycle_costs_required
+                )
+            else:
+                costs = self.compute_lifecycle_costs(economics_input)
+        if postprocessingoptions.PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in self._simulation_parameters.post_processing_options:
+            from hisim.postprocessing.overview_charts import generate_cost_chart_from_ppdt  # pylint: disable=import-outside-toplevel
+
+            sum_costs: Optional[Callable[[], CostOverview]] = None
+            if costs is not None:
+                from hisim.economics.cost_overview import cost_overview_of  # pylint: disable=import-outside-toplevel
+
+                sum_costs = functools.partial(cost_overview_of, costs)
+            generate_cost_chart_from_ppdt(postprocessing_datatransfer, sum_costs)
         for wrapped_component in self.wrapped_components:
             wrapped_component.clear()
         del all_result_lines
@@ -909,10 +813,9 @@ class Simulator:
         """Assembles simulation results into a DataFrame and prepares data for post-processing.
 
         Builds a pandas DataFrame from simulation outputs, assigns a datetime index from the
-        simulation's start date and timestep size, one entry per row, and optionally computes monthly, daily,
-        hourly, and cumulative aggregations: all four for the monthly and scenario-evaluation
-        options, only the cumulative one (the sums and means over the run) for
-        ``MAKE_NETWORK_CHARTS``. Returns a PostProcessingDataTransfer object containing all
+        simulation's start date and timestep size, one entry per row, and optionally computes the monthly
+        and cumulative aggregations: both for the monthly options, only the cumulative one (the sums and
+        means over the run) for ``MAKE_NETWORK_CHARTS``. Returns a PostProcessingDataTransfer object containing all
         results and metadata.
 
         Args:
@@ -924,7 +827,7 @@ class Simulator:
         """
         log.information("Preparing post processing")
         # Prepares the results from the simulation for the post processing. A table without one row per step is
-        # refused by the setup rule AR-02 (hisim/setup_rules/results.py), first thing in the post-processing.
+        # refused by the setup rule AR-02 (hisim/setup_rules/results.py), before the post-processing starts.
         colum_names = []
         if self.setup_function is None:
             raise ValueError("No setup function was set")
@@ -946,34 +849,35 @@ class Simulator:
 
         if (
                 postprocessingoptions.PostProcessingOptions.PLOT_MONTHLY_BAR_CHARTS in self._simulation_parameters.post_processing_options or
-                postprocessingoptions.PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION in self._simulation_parameters.post_processing_options or
                 postprocessingoptions.PostProcessingOptions.EXPORT_MONTHLY_RESULTS in self._simulation_parameters.post_processing_options
         ):
             log.information("Preparing std results for post processing")
             (
                 results_merged_cumulative,
                 results_merged_monthly,
-                results_merged_daily,
-                results_merged_hourly,
             ) = self.get_std_results(self.results_data_frame)
         else:
             results_merged_monthly = None
-            results_merged_daily = None
-            results_merged_hourly = None
             if (
                 postprocessingoptions.PostProcessingOptions.MAKE_NETWORK_CHARTS
                 in self._simulation_parameters.post_processing_options
             ):
                 # The network chart with results labels each connection with its output's sum or mean
-                # over the run; only these totals are computed, not the resampled frames.
+                # over the run; only these totals are computed, not the monthly frame.
                 log.information("Computing the sums and means over the run for the network charts")
                 results_merged_cumulative = self.get_run_totals(self.results_data_frame, self.all_outputs)
             else:
                 results_merged_cumulative = None
 
-        # A run nobody named is named after the module it ran: an empty scenario column is a
-        # row no scenario evaluation can tell apart from the next unnamed run's.
+        # A run nobody named is named after the module it ran.
         scenario_name = self.scenario_name or self.module_filename
+        run_record = self.freeze_post_processing_input(
+            results=self.results_data_frame,
+            execution_time_in_s=execution_time,
+            scenario_name=scenario_name,
+            results_monthly=results_merged_monthly,
+            results_cumulative=results_merged_cumulative,
+        )
         ppdt = PostProcessingDataTransfer(
             results=self.results_data_frame,
             all_outputs=self.all_outputs,
@@ -981,18 +885,145 @@ class Simulator:
             wrapped_components=self.wrapped_components,
             mode=1,
             setup_function=self.setup_function,
-            module_filename=self.module_filename,
             execution_time_in_s=execution_time,
             scenario_name=scenario_name,
             description=self.description,
             setup_kind=self.setup_kind,
             results_monthly=results_merged_monthly,
             results_cumulative=results_merged_cumulative,
-            results_hourly=results_merged_hourly,
-            results_daily=results_merged_daily,
+            run_record=run_record,
         )
         log.information("Finished preparing post processing")
         return ppdt
+
+    def freeze_post_processing_input(
+        self,
+        *,
+        results: pd.DataFrame,
+        execution_time_in_s: float,
+        scenario_name: str,
+        results_monthly: Optional[pd.DataFrame],
+        results_cumulative: Optional[pd.DataFrame],
+    ) -> PostProcessingInput:
+        """Freeze the finished run's components, outputs, wiring, and parameters into a :class:`PostProcessingInput`."""
+        output_records: Dict[int, ComponentOutputRecord] = {
+            id(output): output.to_record() for output in self.all_outputs
+        }
+        frozen_outputs = tuple(output_records[id(output)] for output in self.all_outputs)
+        frozen_components = tuple(
+            wrapped.my_component.run_record(output_records=output_records) for wrapped in self.wrapped_components
+        )
+        return PostProcessingInput(
+            results=results,
+            outputs=frozen_outputs,
+            components=frozen_components,
+            run_parameters=RunParameters.from_simulation_parameters(self._simulation_parameters),
+            mode=1,
+            setup_function=self.setup_function,
+            execution_time_in_s=execution_time_in_s,
+            scenario_name=scenario_name,
+            description=self.description,
+            setup_kind=self.setup_kind,
+            results_monthly=results_monthly,
+            results_cumulative=results_cumulative,
+        )
+
+    def freeze_component_kpis(self, ppdt: PostProcessingDataTransfer) -> None:
+        """Compute each live component's KPI entries and freeze them onto ``ppdt.run_record``."""
+        kpis_by_component = {
+            wrapped.my_component.component_name: tuple(
+                wrapped.my_component.component_kpi_entries(
+                    all_outputs=self.all_outputs, postprocessing_results=ppdt.results
+                )
+            )
+            for wrapped in self.wrapped_components
+        }
+        ppdt.run_record = ppdt.run_record.with_component_kpis(kpis_by_component)
+
+    def freeze_economics_input(
+        self,
+        *,
+        run_record: PostProcessingInput,
+        port_energies: PortEnergies,
+    ) -> EconomicsInput:
+        """Freeze the finished run's component cost declarations, meter flows, and parameters into :class:`EconomicsInput`.
+
+        Args:
+            run_record: The run's frozen record. Its results, outputs and run parameters are taken over, and its options
+                decide whether the report and the audit heatmap are written.
+            port_energies: The energies of the run's energy balance.
+
+        Returns:
+            The record the lifecycle cost engine prices.
+        """
+        params = self._simulation_parameters
+        options = run_record.run_parameters.post_processing_options
+        return EconomicsInput(
+            results=run_record.results,
+            outputs=run_record.outputs,
+            components=tuple(wrapped.economics_record() for wrapped in self.wrapped_components),
+            run_parameters=run_record.run_parameters,
+            port_energies=port_energies,
+            economic_parameters=getattr(params, "economic_parameters", None),
+            economic_context=getattr(params, "economic_context", None),
+            generate_report=postprocessingoptions.PostProcessingOptions.LIFECYCLE_COST_REPORT in options,
+            audit_heatmap=postprocessingoptions.PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP in options,
+        )
+
+    @staticmethod
+    def _raise_or_log_lifecycle_cost_failure(err: Exception, step: LifecycleCostStep, costs_required: bool) -> None:
+        """Decide what the failure of a lifecycle cost step means for the run. Called while the error is handled.
+
+        A :class:`~hisim.contracts.cost_errors.CostDataError` and any failure of a run that requires the costs end the
+        run. Every other failure is an accident that must not cost the user the simulation results: it is logged with
+        its type and traceback. For example, a ``KeyError`` in a component's cost hook ends a RenoVisor run and is
+        logged in a plain one.
+
+        Args:
+            err: What the step raised.
+            step: The step that failed.
+            costs_required: Whether the run cannot finish without its costs
+                (``SimulationParameters.require_lifecycle_costs``).
+
+        Raises:
+            CostDataError: ``err`` itself, when it is one.
+            LifecycleCostEngineError: When the run requires the costs.
+        """
+        if isinstance(err, CostDataError):
+            raise err
+        if costs_required:
+            raise LifecycleCostEngineError(err, step) from err
+        log.error(
+            f"No lifecycle costs, {step.value} failed (every other result is written): {type(err).__name__}: {err}\n"
+            f"{traceback.format_exc()}"
+        )
+
+    @staticmethod
+    def compute_lifecycle_costs(economics_input: EconomicsInput) -> Optional["EvaluationMatrix"]:
+        """Run the lifecycle cost engine on a frozen :class:`EconomicsInput` with HiSim's failure policy.
+
+        A :class:`~hisim.contracts.cost_errors.CostDataError` always propagates. Any other failure is logged
+        and the rest of the run's outputs remain unaffected, unless ``economics_input.run_parameters.lifecycle_costs_required``
+        is set (``SimulationParameters.require_lifecycle_costs``), in which case it is re-raised as a
+        :class:`~hisim.contracts.cost_errors.LifecycleCostEngineError`.
+
+        Returns:
+            The costs in every evaluated perspective, or None after a failure that was only logged.
+        """
+        log.information("Computing lifecycle costs.")
+        start = time.perf_counter()
+        try:
+            from hisim.economics import bridge as economics_bridge  # pylint: disable=import-outside-toplevel
+
+            costs = economics_bridge.compute_lifecycle_costs(economics_input)
+        except Exception as err:  # pylint: disable=broad-except
+            Simulator._raise_or_log_lifecycle_cost_failure(
+                err, LifecycleCostStep.ENGINE, economics_input.run_parameters.lifecycle_costs_required
+            )
+            return None
+        duration = time.perf_counter() - start
+        log.information("Computing lifecycle costs took " + f"{duration:1.2f}s.")
+        return costs
 
     def show_progress(
         self,
@@ -1044,12 +1075,10 @@ class Simulator:
         return datetime.datetime.now()
 
     @utils.measure_execution_time
-    def get_std_results(
-        self, results_data_frame: pd.DataFrame
-    ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    def get_std_results(self, results_data_frame: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """Converts results into aggregated DataFrames for post-processing.
 
-        Computes the monthly, daily, hourly and cumulative (whole-run) values of every output by the
+        Computes the monthly and cumulative (whole-run) values of every output by the
         output's declared aggregation (:class:`~hisim.loadtypes.OutputAggregation`): ``SUM`` sums
         the time steps of a period, ``MEAN`` averages them, ``LAST`` takes the period's last time
         step (a running total at the end of the month), and ``NONE`` gives NaN, since no aggregate
@@ -1059,17 +1088,12 @@ class Simulator:
         The cumulative frame comes from :meth:`get_run_totals`, which a run with only
         ``MAKE_NETWORK_CHARTS`` calls on its own.
 
-        When the simulation already runs on hourly time steps, the hourly frame is the time series
-        itself, for every output: nothing is aggregated, so nothing is left out either.
-
         Args:
             results_data_frame: DataFrame with raw per-timestep simulation results.
 
         Returns:
-            A tuple of (cumulative, monthly, daily, hourly) DataFrames.
+            A tuple of (cumulative, monthly) DataFrames.
         """
-        use_hourly_resample = self._simulation_parameters.seconds_per_timestep != 3600
-
         # Split the columns once by aggregation and resample each group in a single call
         # instead of once per column (GitLab #1687). Selection and recombination are
         # positional (``iloc``) so the result is independent of column-label uniqueness.
@@ -1087,18 +1111,19 @@ class Simulator:
         )
         log.debug(f"get_std_results: {group_sizes} of {column_count} columns")
 
-        def _resample_group(frame: pd.DataFrame, freq: str, aggregation: OutputAggregation) -> pd.DataFrame:
+        def _resample_group_monthly(frame: pd.DataFrame, aggregation: OutputAggregation) -> pd.DataFrame:
             # resample on a column-less frame is valid but pointless; skip it to
             # avoid creating a spurious (empty) index that misaligns on concat.
             if frame.shape[1] == 0:
                 return pd.DataFrame(columns=frame.columns)
             if aggregation == OutputAggregation.NONE:
-                period_index = frame.iloc[:, :1].resample(freq).last().index
+                period_index = frame.iloc[:, :1].resample("ME").last().index
                 return pd.DataFrame(np.nan, index=period_index, columns=frame.columns)
-            return frame.resample(freq).agg(aggregation.value)
+            return frame.resample("ME").agg(aggregation.value)
 
-        def _aggregate(freq: str) -> List[pd.DataFrame]:
-            return [_resample_group(frame, freq, aggregation) for aggregation, frame in frames_by_aggregation.items()]
+        monthly_frames = [
+            _resample_group_monthly(frame, aggregation) for aggregation, frame in frames_by_aggregation.items()
+        ]
 
         # Recombine the groups in the original column order. After the concat the columns
         # sit group by group, so map every original index back to its concatenated position
@@ -1107,25 +1132,10 @@ class Simulator:
         position_in_combined = {original_index: position for position, original_index in enumerate(concatenated_order)}
         reorder = [position_in_combined[original_index] for original_index in range(column_count)]
 
-        def _combine_in_order(group_frames: List[pd.DataFrame]) -> pd.DataFrame:
-            return pd.concat(group_frames, axis=1).iloc[:, reorder]
-
-        results_merged_monthly = _combine_in_order(_aggregate("ME"))
-        results_merged_daily = _combine_in_order(_aggregate("D"))
-        if use_hourly_resample:
-            results_merged_hourly = _combine_in_order(_aggregate("60min"))
-        else:
-            # No resampling needed when the simulation already runs on an hourly grid.
-            results_merged_hourly = results_data_frame
-
+        results_merged_monthly = pd.concat(monthly_frames, axis=1).iloc[:, reorder]
         results_merged_cumulative = Simulator.get_run_totals(results_data_frame, self.all_outputs)
 
-        return (
-            results_merged_cumulative,
-            results_merged_monthly,
-            results_merged_daily,
-            results_merged_hourly,
-        )
+        return results_merged_cumulative, results_merged_monthly
 
     @staticmethod
     def get_run_totals(results_data_frame: pd.DataFrame, all_outputs: List[cp.ComponentOutput]) -> pd.DataFrame:
@@ -1135,10 +1145,10 @@ class Simulator:
         :class:`~hisim.loadtypes.OutputAggregation`. Example: a heat pump's electricity in kWh per
         timestep (``SUM``) sums to the kWh of the run, its flow temperature in °C (``MEAN``) gives the
         mean temperature, a meter's running total (``LAST``) its final reading and a controller mode
-        (``NONE``) NaN. The network chart with results labels each connection with this value, and the
-        scenario evaluation exports it; :meth:`get_std_results` returns it as its first frame. It is one
+        (``NONE``) NaN. The network chart with results labels each connection with this value;
+        :meth:`get_std_results` returns it as its first frame. It is one
         reduction per column (15 ms for a year at 15 minutes with 158 outputs), so a run that needs only
-        the totals does not pay for the hourly, daily and monthly resamples.
+        the totals does not pay for the monthly resample.
 
         Args:
             results_data_frame: The per-timestep results, one column per output.

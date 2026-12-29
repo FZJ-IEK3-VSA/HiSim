@@ -47,25 +47,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Type
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 
 from hisim import hydronics, loadtypes as lt
-from hisim.component import (
-    Component,
-    ComponentKindNotDeclaredError,
-    ComponentKinds,
-    ComponentOutput,
-    FluidLoopPortSet,
-    L1ControllerComponent,
-    L2ControllerComponent,
-    MeterComponent,
-)
-from hisim.config.channels import PortTypeCompatibility
+from hisim.contracts.energy_ports import ComponentKind, EnergyPort, LoopQuantity, MeteredExchange
+from hisim.contracts.metering import MeterColumns
 from hisim.contracts.port_energies import PeerKind
-from hisim.energy_port import EnergyPort, LoopQuantity, MeteredExchange
+from hisim.contracts.run_record import ComponentRunRecord
 from hisim.postprocessing.energy_balance.cooling_share import read_cooling_kilowatt_hours
 
 
@@ -107,11 +98,11 @@ class Exemptions:
     """
 
     #: The reason of every kind that is exempt as a whole (read-only); a meter's applies only when it meters nothing.
-    REASON_OF_KIND: ClassVar[Mapping[Type[Component], str]] = MappingProxyType(
+    REASON_OF_KIND: ClassVar[Mapping[ComponentKind, str]] = MappingProxyType(
         {
-            L1ControllerComponent: "an L1 controller decides for its device, it moves no energy",
-            L2ControllerComponent: "an L2 controller coordinates devices, it moves no energy",
-            MeterComponent: "a meter that declares no metered exchange publishes nothing the balance can check",
+            ComponentKind.L1_CONTROLLER: "an L1 controller decides for its device, it moves no energy",
+            ComponentKind.L2_CONTROLLER: "an L2 controller coordinates devices, it moves no energy",
+            ComponentKind.METER: "a meter that declares no metered exchange publishes nothing the balance can check",
         }
     )
 
@@ -119,31 +110,31 @@ class Exemptions:
     def reason(cls, component: Any) -> Optional[str]:
         """Why ``component`` is exempt from the energy balance, or None when it is not.
 
-        For example, the energy management system is exempt because "an L2 controller coordinates devices, it moves
-        no energy". A component whose class inherits no kind (a test double) is exempt only by its own attribute. A
-        meter that declares a metered exchange is not asked: it is a node (:meth:`DeclaredPorts.collect`).
+        For example, the energy management system is exempt because "an L2 controller coordinates devices, it moves no energy". A
+        component whose class inherits no kind (a test double) is exempt only by its own attribute. A meter that declares a
+        metered exchange is not asked: it is a node (:meth:`DeclaredPorts.collect`).
 
         Args:
-            component: A component of the run.
+            component: The frozen record of a component of the run, or a component or a stand-in for one.
 
         Returns:
             The reason, or None for a component that must declare its ports.
         """
-        try:
-            kind: Optional[Type[Component]] = ComponentKinds.of(type(component))
-        except ComponentKindNotDeclaredError:
-            kind = None
-        if kind is not None and kind in cls.REASON_OF_KIND:
-            return cls.REASON_OF_KIND[kind]
-        stated = getattr(type(component), "ENERGY_PORTS_EXEMPT_BECAUSE", None)
-        return stated if isinstance(stated, str) else None
+        if isinstance(component, ComponentRunRecord):
+            kind: Optional[ComponentKind] = component.component_kind
+            stated: Optional[str] = component.energy_ports_exempt_because
+        else:
+            kinds = [b.__dict__["COMPONENT_KIND"] for b in type(component).__mro__ if "COMPONENT_KIND" in b.__dict__]
+            kind = kinds[0] if len(kinds) == 1 and isinstance(kinds[0], ComponentKind) else None
+            stated = getattr(type(component), "ENERGY_PORTS_EXEMPT_BECAUSE", None)
+        return stated if kind is None else cls.REASON_OF_KIND.get(kind, stated)
 
 
 @dataclass(frozen=True)
 class LoopColumns:
     """The three outputs a fluid loop's heat is derived from, each as ``(component, output)``.
 
-    Both ends of a loop resolve to the same three (:meth:`Wiring.resolve_loop`): for example the boiler's
+    The two ends of a loop of two resolve to the same three (:meth:`Wiring.resolve_loop`): for example the boiler's
     ``WaterOutputMassFlowSh`` and ``WaterOutputTemperatureSh`` and the buffer's ``WaterTemperatureToHeatGenerator``.
     """
 
@@ -160,7 +151,7 @@ class LoopColumns:
 
     @property
     def key(self) -> Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]]:
-        """The loop's identity, the same for both ends: the flow and the two temperatures, whichever is the supply.
+        """The identity of a loop of two, the same for both ends: the flow and the two temperatures, whichever is the supply.
 
         For example, ``(("Boiler", "Flow"), frozenset({("Boiler", "Supply"), ("Tank", "Return")}))``; two columns with
         the same key :meth:`joins_the_same_outputs`.
@@ -180,6 +171,32 @@ class LoopColumns:
         }
 
     @staticmethod
+    def heat_flow_in_watt(
+        *,
+        mass_flow_in_kg_per_second: np.ndarray,
+        supply_temperature_in_celsius: np.ndarray,
+        return_temperature_in_celsius: np.ndarray,
+        specific_heat_in_joule_per_kilogram_kelvin: float,
+    ) -> np.ndarray:
+        """Return the heat flow a loop's fluid carries in every step of a run, ``m c (T_sup - T_ret)``, in W.
+
+        The rule of :func:`hisim.hydronics.circuit_power_w`, applied to whole columns and to any fluid. For example,
+        0.27 kg/s of water leaving at 60 °C and returning at 50 °C carry 11,286 W; the two temperatures the other way
+        round give -11,286 W.
+
+        Args:
+            mass_flow_in_kg_per_second: The mass flow per step, in kg/s.
+            supply_temperature_in_celsius: The supply temperature per step, in °C.
+            return_temperature_in_celsius: The return temperature per step, in °C.
+            specific_heat_in_joule_per_kilogram_kelvin: The fluid's specific heat capacity, in J/(kg K).
+
+        Returns:
+            The heat flow per step, in W.
+        """
+        difference_in_kelvin = supply_temperature_in_celsius - return_temperature_in_celsius
+        return np.asarray(mass_flow_in_kg_per_second * specific_heat_in_joule_per_kilogram_kelvin * difference_in_kelvin, dtype=float)
+
+    @staticmethod
     def heat_in_kilowatt_hours_per_step(
         *,
         mass_flow_in_kg_per_second: np.ndarray,
@@ -190,7 +207,7 @@ class LoopColumns:
     ) -> np.ndarray:
         """Return the heat a loop's fluid carries in every step of a run, ``m c (T_sup - T_ret) dt``, in kWh.
 
-        The rule of :func:`hisim.hydronics.circuit_power_w` times the step, converted from J to kWh, the same
+        The heat flow (:meth:`heat_flow_in_watt`) times the step, converted from J to kWh, the same
         operations in the same order, applied to the three columns of the result table at once; so for water it
         agrees to the last bit with the power a component books for the same three values. ``c`` is the loop's fluid's
         (:attr:`hisim.energy_port.LoopFluid.specific_heat_j_per_kg_k`). For example, flows of 0.1 and 0 kg/s of water
@@ -215,9 +232,12 @@ class LoopColumns:
         refusal = LoopColumns.refusal(mass_flow, seconds_per_timestep)
         if refusal is not None:
             raise refusal
-        supply = np.asarray(supply_temperature_in_celsius, dtype=float)
-        returned = np.asarray(return_temperature_in_celsius, dtype=float)
-        power_in_watt = mass_flow * specific_heat_in_joule_per_kilogram_kelvin * (supply - returned)
+        power_in_watt = LoopColumns.heat_flow_in_watt(
+            mass_flow_in_kg_per_second=mass_flow,
+            supply_temperature_in_celsius=np.asarray(supply_temperature_in_celsius, dtype=float),
+            return_temperature_in_celsius=np.asarray(return_temperature_in_celsius, dtype=float),
+            specific_heat_in_joule_per_kilogram_kelvin=specific_heat_in_joule_per_kilogram_kelvin,
+        )
         return np.asarray(power_in_watt * seconds_per_timestep / hydronics.UnitConversion.JOULES_PER_KILOWATT_HOUR, dtype=float)
 
     @staticmethod
@@ -261,8 +281,8 @@ class ResolvedLoop:
     The balance report uses this record to compute the loop's flow-weighted statistics without reading the result
     table again. ``supplier`` and ``receiver`` name the components at the two ends; ``receiver`` is ``"unlinked"``
     when the wiring names no other end. ``carrier`` is the heat the loop carries while it heats, as the report spells
-    it, and the design limit belongs to the receiving end's emitter. The three arrays are the loop's result columns,
-    one value per step, in kg/s and °C.
+    it, and the design limit belongs to the receiving end's emitter. The first three arrays are the loop's result columns,
+    one value per step, in kg/s and °C; the fourth says which steps the balance books as cooling.
 
     Attributes:
         columns: The mass flow, supply temperature and return temperature outputs of this loop.
@@ -272,6 +292,7 @@ class ResolvedLoop:
         mass_flow_in_kg_per_second: The loop's mass flow per step, in kg/s.
         supply_temperature_in_celsius: The loop's supply temperature per step, in °C.
         return_temperature_in_celsius: The loop's return temperature per step, in °C.
+        cooling_steps: True for every step in which the supplier takes more heat out of the water than the noise (:meth:`DeclaredPorts.cooling_steps_of`).
         design_supply_temperature_in_celsius: The emitter's design supply limit, in °C, or None.
         design_limit_source: Where the design supply limit comes from, or None.
     """
@@ -283,6 +304,7 @@ class ResolvedLoop:
     mass_flow_in_kg_per_second: np.ndarray
     supply_temperature_in_celsius: np.ndarray
     return_temperature_in_celsius: np.ndarray
+    cooling_steps: np.ndarray
     design_supply_temperature_in_celsius: Optional[float] = None
     design_limit_source: Optional[str] = None
 
@@ -386,54 +408,6 @@ class ReadingFault:
     port: Optional[str] = None
 
 
-@dataclass(frozen=True)
-class CoolingOnAHeatingOnlyLoop:
-    """A fluid loop that may not cool whose supplier removed heat from the water beyond the noise.
-
-    A loop may cool only if every member's :class:`~hisim.energy_port.FluidLoop` says ``may_cool``; the members of a
-    loop are its two ends (:class:`LoopColumns`). For example, a heat pump charging a hot-water tank whose supply
-    comes back 0.5 K colder than the tank's return, at 0.1 kg/s, removes 209 W from the water in that step, although
-    the tank says ``may_cool=False``. The balance books the step as cooling as the sign says
-    (:meth:`DeclaredPorts.book_by_the_supplier_s_sign`) and records it here; the setup rule ``AR-11`` refuses it.
-
-    Attributes:
-        supplier: The loop's supplier, the component that removed the heat.
-        loop: The supplier's port set, as messages name it (``component.loop``).
-        heating_only_members: The port sets on the loop that say ``may_cool=False``.
-        flow: The loop's mass-flow output, at which the fault is found.
-        first_step: The index of the first step beyond the noise.
-        steps: The number of steps beyond the noise.
-        largest_heat_removed_in_watt: The largest heat the supplier removed from the water in one of those steps.
-    """
-
-    supplier: str
-    loop: str
-    heating_only_members: Tuple[str, ...]
-    flow: str
-    first_step: int
-    steps: int
-    largest_heat_removed_in_watt: float
-
-    def describe(self, first_time: object) -> str:
-        """Return the sentence the setup rule reports, naming the loop, its supplier, the steps and the heat.
-
-        For example, ``the loop HeatPump.dhw heats only (DHWStorage.generator says may_cool=False), and its supplier
-        HeatPump removed heat from the water in 3 steps, first in step 1234 (2021-01-13T20:30:00), up to 209 W``.
-
-        Args:
-            first_time: The time of the first step, as the result table names it.
-
-        Returns:
-            The sentence, without a trailing full stop.
-        """
-        return (
-            f"the loop {self.loop} heats only ({', '.join(self.heating_only_members)} "
-            f"{'says' if len(self.heating_only_members) == 1 else 'say'} may_cool=False), and its "
-            f"supplier {self.supplier} removed heat from the water in {self.steps} steps, first in step "
-            f"{self.first_step} ({first_time}), up to {self.largest_heat_removed_in_watt:,.0f} W"
-        )
-
-
 @dataclass
 class DeclaredPorts:
     """Every declared port of a run, by component; the meters; the components that declare none, exempt or not."""
@@ -452,8 +426,6 @@ class DeclaredPorts:
     column_faults: List[ReadingFault] = field(default_factory=list)
     #: Every energy port an exempt component or a meter declares, which moves no energy of its own; AR-08 refuses each.
     node_port_faults: List[ReadingFault] = field(default_factory=list)
-    #: Every loop whose supplier removed heat beyond the noise although the loop may not cool; AR-11 refuses each.
-    cooling_on_heating_only_loops: List[CoolingOnAHeatingOnlyLoop] = field(default_factory=list)
     #: Every loop whose heat the balance derived, with the three columns' values for the report's statistics.
     resolved_loops: List[ResolvedLoop] = field(default_factory=list)
     index: Optional[pd.Index] = None
@@ -464,10 +436,8 @@ class DeclaredPorts:
 
     @property
     def loop_faults(self) -> List[str]:
-        """Every breach of the loop rules, then every heating-only loop that cooled, as its sentence, as the balance report lists them."""
-        return [breach.message for breach in self.loop_breaches] + [
-            loop.describe(self.step_time(loop.first_step)) for loop in self.cooling_on_heating_only_loops
-        ]
+        """Every breach of the loop rules as its sentence, as the balance report lists them."""
+        return [breach.message for breach in self.loop_breaches]
 
     def step_time(self, step: int) -> Optional[str]:
         """The time stamp of a step, as the result table indexes it; None for a step the index does not have.
@@ -479,22 +449,9 @@ class DeclaredPorts:
         stamp = self.index[step]
         return str(stamp.isoformat()) if hasattr(stamp, "isoformat") else str(stamp)
 
-    @staticmethod
-    def exchanges_of(component: Any) -> Tuple[MeteredExchange, ...]:
-        """What ``component`` declares it meters (:meth:`hisim.component.Component.metered_exchanges`); empty when not.
-
-        A stand-in without the method, as the tests build them, meters nothing.
-        """
-        declare = getattr(component, "metered_exchanges", None)
-        return tuple(declare()) if callable(declare) else ()
-
     @classmethod
     def collect(
-        cls,
-        results: pd.DataFrame,
-        all_outputs: Sequence[ComponentOutput],
-        components: Sequence[Any],
-        seconds_per_timestep: float,
+        cls, results: pd.DataFrame, all_outputs: Sequence[Any], components: Sequence[Any], seconds_per_timestep: float
     ) -> "DeclaredPorts":
         """Read the declared ports and the meters from the result table, whose columns are ``all_outputs`` in order.
 
@@ -550,7 +507,9 @@ class DeclaredPorts:
         loops = wiring.loops(components)
         declared.add_loops(results, all_outputs, loops, seconds_per_timestep)
         for component in components:
-            declared.class_names[component.component_name] = type(component).__name__
+            declared.class_names[component.component_name] = (
+                component.class_name if isinstance(component, ComponentRunRecord) else type(component).__name__
+            )
             name = component.component_name
             if name not in declared.by_component and name not in exempt and name not in metered_carriers:
                 declared.undeclared.append(name)
@@ -593,12 +552,7 @@ class DeclaredPorts:
         return None
 
     def add_input_ports(
-        self,
-        results: pd.DataFrame,
-        all_outputs: Sequence[ComponentOutput],
-        components: Sequence[Any],
-        wiring: "Wiring",
-        seconds_per_timestep: float,
+        self, results: pd.DataFrame, all_outputs: Sequence[Any], components: Sequence[Any], wiring: "Wiring", seconds_per_timestep: float
     ) -> None:
         """Add every input that declares an energy port, booking the column of the output connected to it, in kWh.
 
@@ -668,7 +622,7 @@ class DeclaredPorts:
         metered_carriers = {
             component.component_name: frozenset(exchange.carrier for exchange in exchanges)
             for component in components
-            if (exchanges := DeclaredPorts.exchanges_of(component))
+            if (exchanges := MeteredExchange.declared_by(component))
         }
         exempt = {
             component.component_name: reason
@@ -678,24 +632,17 @@ class DeclaredPorts:
         return metered_carriers, exempt
 
     @staticmethod
-    def port_sets_of(component: Any) -> Tuple[FluidLoopPortSet, ...]:
-        """The loop ends ``component`` declares to the balance (:meth:`hisim.component.Component.port_sets_in_the_energy_balance`).
+    def booked_port_sets_of(component: Any) -> Tuple[Any, ...]:
+        """The loop ends ``component`` books in the balance, a part of all it declares (:meth:`ComponentRunRecord.port_sets_of`).
 
-        A stand-in without that method books its port sets (``port_sets``) if it has them, else none, as the tests
-        build them.
-
-        Raises:
-            FluidLoopError: If the component tags a loop by half, which the build refuses first (setup rule ``FL-01``).
+        A stand-in without ``port_sets_in_the_energy_balance`` books all its ``port_sets``, as the tests build them.
         """
-        declare = getattr(component, "port_sets_in_the_energy_balance", None) or getattr(component, "port_sets", None)
-        return tuple(declare()) if callable(declare) else ()
+        if isinstance(component, ComponentRunRecord):
+            return component.balance_port_sets
+        return tuple(getattr(component, "port_sets_in_the_energy_balance", component.port_sets)())
 
     def add_loops(
-        self,
-        results: pd.DataFrame,
-        all_outputs: Sequence[ComponentOutput],
-        loops: "LoopWiring",
-        seconds_per_timestep: float,
+        self, results: pd.DataFrame, all_outputs: Sequence[Any], loops: "LoopWiring", seconds_per_timestep: float
     ) -> None:
         """Add every declared loop end as a port, with the loop's heat per step and the other end as its peer.
 
@@ -708,9 +655,8 @@ class DeclaredPorts:
         left out without a fault: a buffer's loop to a second generator the house does not have, a boiler's
         hot-water loop in a house without a tank. An end naming an output the run does not have, and a loop whose
         flow is negative in some step or whose step is not positive (:meth:`LoopColumns.refusal`, recorded once per
-        loop), are left out and recorded in :attr:`column_faults`. A loop one of whose ends says
-        ``may_cool=False`` and whose supplier removes heat from the water beyond the noise (:attr:`COOLING_NOISE_IN_WATT`)
-        in some step is recorded once, at the supplier, in :attr:`cooling_on_heating_only_loops`.
+        loop), are left out and recorded in :attr:`column_faults`. Whether a loop may cool is not judged here: the setup
+        rule ``AR-11`` does, for every loop of the run.
         """
         position_of = {(output.component_name, output.field_name): column for column, output in enumerate(all_outputs)}
         self.loop_breaches.extend(loops.breaches)
@@ -731,11 +677,10 @@ class DeclaredPorts:
                     )
                 )
         noise_in_kilowatt_hours = self.COOLING_NOISE_IN_WATT * seconds_per_timestep / hydronics.UnitConversion.JOULES_PER_KILOWATT_HOUR
-        heating_only = self.heating_only_members(loops)
         # The heat of each loop, once for both ends; None for a loop whose flow or step cannot be read
         heat_of: Dict[Tuple[LoopColumns, float], Optional[np.ndarray]] = {}
         values_of: Dict[Tuple[LoopColumns, float], Tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
-        ends_of: Dict[Tuple[LoopColumns, float], List[Tuple[str, FluidLoopPortSet, Optional[str]]]] = {}
+        ends_of: Dict[Tuple[LoopColumns, float], List[Tuple[str, Any, Optional[str]]]] = {}
         for name, port_set, columns, peer_name in loops.ends:
             missing = [leg for leg in LoopColumns.LEGS if getattr(columns, leg) not in position_of]
             if missing:
@@ -771,22 +716,8 @@ class DeclaredPorts:
             if heat is None:
                 continue
             peer = Peer.unlinked() if peer_name is None else Peer(PeerKind.COMPONENT, peer_name)
-            forbidding = heating_only.get(columns.key, ())
-            if port_set.loop.supplies and forbidding:
-                breach = self.cooling_beyond_the_noise(
-                    heat,
-                    noise_in_kilowatt_hours,
-                    seconds_per_timestep,
-                    supplier=port_set,
-                    heating_only_members=forbidding,
-                    flow=columns.mass_flow[1],
-                )
-                if breach is not None:
-                    self.cooling_on_heating_only_loops.append(breach)
-            booked = self.book_by_the_supplier_s_sign(
-                heat, port_set.loop.carrier, supplies=port_set.loop.supplies, noise_in_kilowatt_hours=noise_in_kilowatt_hours
-            )
-            for port, kilowatt_hours in booked:
+            loop = port_set.loop
+            for port, kilowatt_hours in self.book_by_the_supplier_s_sign(heat, loop.carrier, supplies=loop.supplies, noise_in_kilowatt_hours=noise_in_kilowatt_hours):
                 flow_output = all_outputs[position_of[columns.mass_flow]]
                 series = PortSeries(
                     component=name,
@@ -798,18 +729,20 @@ class DeclaredPorts:
                     loop_columns=columns,
                 )
                 self.by_component.setdefault(name, []).append(series)
-        self.resolved_loops = self.resolved_loop_records(heat_of, values_of, ends_of, loops.design_limits)
+        self.resolved_loops = self.resolved_loop_records(heat_of, values_of, ends_of, loops.design_limits, noise_in_kilowatt_hours)
 
     @staticmethod
     def resolved_loop_records(
         heat_of: Mapping[Tuple[LoopColumns, float], Optional[np.ndarray]],
         values_of: Mapping[Tuple[LoopColumns, float], Tuple[np.ndarray, np.ndarray, np.ndarray]],
-        ends_of: Mapping[Tuple[LoopColumns, float], List[Tuple[str, FluidLoopPortSet, Optional[str]]]],
+        ends_of: Mapping[Tuple[LoopColumns, float], List[Tuple[str, Any, Optional[str]]]],
         design_limits: Mapping[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[float, str]],
+        noise_in_kilowatt_hours: float,
     ) -> List[ResolvedLoop]:
         """Return one record per fluid loop whose heat the balance derived, for the report's loop statistics.
 
-        A record names the supplying and receiving ends, the carrier and the three result columns' values. A loop
+        A record names the supplying and receiving ends and the carrier, and holds the three result columns' values and the
+        steps in which the loop cools. A loop
         whose flow or step was refused is left out, since its statistics cannot be computed. Where the balance booked
         only one end, the other is named from the wiring's peer of that end, else ``"unlinked"``: a boiler's end alone
         gives the boiler as supplier and the distribution system it feeds as receiver. The design supply limit is the
@@ -822,6 +755,7 @@ class DeclaredPorts:
             ends_of: Every resolved end as (component, port set, other end or None), by the same key.
             design_limits: ``(limit in °C, source)`` of every loop whose receiving end declares one, by
                 :attr:`LoopColumns.key`.
+            noise_in_kilowatt_hours: The largest negative heat per step, in kWh, that is the noise of the convergence.
 
         Returns:
             One record per loop with a derived heat, in the order the ends were resolved.
@@ -835,12 +769,8 @@ class DeclaredPorts:
             ends = ends_of[key]
             supplying = [end for end in ends if end[1].loop.supplies]
             receiving = [end for end in ends if not end[1].loop.supplies]
-            if supplying:
-                supplier = supplying[0][0]
-                receiver = receiving[0][0] if receiving else (supplying[0][2] or unlinked)
-            else:
-                supplier = (receiving[0][2] or unlinked) if receiving else unlinked
-                receiver = receiving[0][0] if receiving else unlinked
+            supplier = supplying[0][0] if supplying else receiving[0][2] or unlinked
+            receiver = receiving[0][0] if receiving else supplying[0][2] or unlinked
             limit = design_limits.get(columns.key)
             mass_flow, supply, returned = values_of[key]
             records.append(
@@ -852,6 +782,7 @@ class DeclaredPorts:
                     mass_flow_in_kg_per_second=mass_flow,
                     supply_temperature_in_celsius=supply,
                     return_temperature_in_celsius=returned,
+                    cooling_steps=DeclaredPorts.cooling_steps_of(heat, noise_in_kilowatt_hours),
                     design_supply_temperature_in_celsius=None if limit is None else limit[0],
                     design_limit_source=None if limit is None else limit[1],
                 )
@@ -859,67 +790,20 @@ class DeclaredPorts:
         return records
 
     @staticmethod
-    def heating_only_members(loops: "LoopWiring") -> Dict[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[str, ...]]:
-        """The members whose loop says ``may_cool=False``, for every loop that has one, by :attr:`LoopColumns.key`.
+    def cooling_steps_of(heat_in_kilowatt_hours: np.ndarray, noise_in_kilowatt_hours: float) -> np.ndarray:
+        """The mask of the steps in which a loop's supplier removes more heat from the water than the noise.
 
-        A loop may cool only if every member allows it (D19 of ``roadmap/fluid_loops_spec.md``); the members the balance
-        sees of one loop are the ends that resolve to its three outputs. For example, a heat pump's hot-water end
-        (``may_cool=False``) and the tank's coil (``may_cool=False``) give ``("HeatPump.dhw", "Tank.generator")`` for
-        their loop; a heat pump's space-heating end that may cool and a buffer's generator end give no entry.
-
-        Args:
-            loops: The resolved loop ends of the run.
-
-        Returns:
-            The labels of the members that forbid cooling, in the order of the ends, for each loop with one.
-        """
-        forbidding: Dict[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[str, ...]] = {}
-        for _, port_set, columns, _ in loops.ends:
-            if not port_set.loop.may_cool:
-                forbidding[columns.key] = forbidding.get(columns.key, ()) + (port_set.label,)
-        return forbidding
-
-    @staticmethod
-    def cooling_beyond_the_noise(
-        heat_in_kilowatt_hours: np.ndarray,
-        noise_in_kilowatt_hours: float,
-        seconds_per_timestep: float,
-        *,
-        supplier: FluidLoopPortSet,
-        heating_only_members: Tuple[str, ...],
-        flow: str,
-    ) -> Optional[CoolingOnAHeatingOnlyLoop]:
-        """The steps in which the supplier of a heating-only loop removed more heat from the water than the noise.
-
-        A negative heat no larger than the noise (:attr:`COOLING_NOISE_IN_WATT` times the step) is the convergence's,
-        not cooling: the supply of a hot-water loop 4e-8 K below the tank's step mean. Beyond it the supplier cooled
-        a loop that may not cool. For example, ``[1.0, -0.0001, -0.5]`` kWh per 900 s step with a noise of 0.00025 kWh
-        give one step, step 2, in which the supplier removed 2,000 W.
+        The ports and the loop statistics use this mask, so they agree on what a cooling step is. For example,
+        ``[1.0, -0.0001, -0.5]`` kWh with a noise of 0.00025 kWh gives ``[False, False, True]``.
 
         Args:
             heat_in_kilowatt_hours: The loop's heat per step, in kWh, from the supplier's side.
-            noise_in_kilowatt_hours: The noise per step, in kWh.
-            seconds_per_timestep: The length of one step, which turns the largest heat into a power.
-            supplier: The supplier's port set.
-            heating_only_members: The members whose loop says ``may_cool=False``.
-            flow: The loop's mass-flow output.
+            noise_in_kilowatt_hours: The largest negative heat per step, in kWh, that is the noise of the convergence.
 
         Returns:
-            The breach, or None when no step is beyond the noise.
+            One boolean per step; True for a step that cools.
         """
-        beyond = np.flatnonzero(heat_in_kilowatt_hours < -noise_in_kilowatt_hours)
-        if beyond.size == 0:
-            return None
-        largest_in_kilowatt_hours = float(-heat_in_kilowatt_hours[beyond].min())
-        return CoolingOnAHeatingOnlyLoop(
-            supplier=supplier.component_name,
-            loop=supplier.label,
-            heating_only_members=heating_only_members,
-            flow=flow,
-            first_step=int(beyond[0]),
-            steps=int(beyond.size),
-            largest_heat_removed_in_watt=largest_in_kilowatt_hours * hydronics.UnitConversion.JOULES_PER_KILOWATT_HOUR / seconds_per_timestep,
-        )
+        return heat_in_kilowatt_hours < -noise_in_kilowatt_hours
 
     @staticmethod
     def book_by_the_supplier_s_sign(
@@ -950,7 +834,7 @@ class DeclaredPorts:
             The end's ports with their kWh per step: the heating face, and the cooling face where a step cools.
         """
         heating_role, cooling_role = (lt.EnergyRole.PRODUCTION, lt.EnergyRole.CONSUMPTION) if supplies else (lt.EnergyRole.CONSUMPTION, lt.EnergyRole.PRODUCTION)
-        cools = heat_in_kilowatt_hours < -noise_in_kilowatt_hours
+        cools = DeclaredPorts.cooling_steps_of(heat_in_kilowatt_hours, noise_in_kilowatt_hours)
         if not cools.any():
             return [(EnergyPort(heating_role, carrier), heat_in_kilowatt_hours)]
         return [
@@ -960,10 +844,7 @@ class DeclaredPorts:
 
     @staticmethod
     def read_meters(
-        results: pd.DataFrame,
-        all_outputs: Sequence[ComponentOutput],
-        components: Sequence[Any],
-        seconds_per_timestep: float,
+        results: pd.DataFrame, all_outputs: Sequence[Any], components: Sequence[Any], seconds_per_timestep: float
     ) -> Tuple[List[MeterReading], List[ReadingFault]]:
         """What every component that declares :meth:`~hisim.component.Component.metered_exchanges` publishes, per step.
 
@@ -981,41 +862,18 @@ class DeclaredPorts:
         Returns:
             The readings, one per metered exchange that can be read, and the faults of those that cannot.
         """
-        position_of = {
-            (output.component_name, output.field_name): column for column, output in enumerate(all_outputs)
-        }
+        columns = MeterColumns(all_outputs, results, seconds_per_timestep)
         readings: List[MeterReading] = []
         faults: List[ReadingFault] = []
         for component in components:
-            for exchange in DeclaredPorts.exchanges_of(component):
-                missing = [
-                    field_name
-                    for field_name in (exchange.import_output, exchange.export_output)
-                    if field_name is not None and (component.component_name, field_name) not in position_of
-                ]
-                faults.extend(
-                    ReadingFault(
-                        component.component_name,
-                        f"{component.component_name} declares that it meters {exchange.carrier.value} on its "
-                        f"output {field_name}, which it does not have.",
-                        field_name,
-                    )
-                    for field_name in missing
-                )
+            for exchange in MeteredExchange.declared_by(component):
+                name = component.component_name
+                missing = columns.missing_outputs(name, exchange)
+                faults.extend(ReadingFault(name, columns.describe_missing_output(name, exchange, missed), missed) for missed in missing)
                 if missing:
                     continue
-                series: List[np.ndarray] = []
-                building: Optional[str] = None
-                for field_name in (exchange.import_output, exchange.export_output):
-                    if field_name is None:
-                        series.append(np.zeros(len(results)))
-                        continue
-                    column = position_of[(component.component_name, field_name)]
-                    output = all_outputs[column]
-                    building = output.component_id.building
-                    factor = EnergyPort.kilowatt_hours_per_step(output.unit, seconds_per_timestep, exchange.carrier)
-                    series.append(results.iloc[:, column].to_numpy(dtype=float) * factor)
-                readings.append(MeterReading(component.component_name, building, exchange, series[0], series[1]))
+                building = columns.output(name, exchange.import_output).component_id.building
+                readings.append(MeterReading(name, building, exchange, *columns.kilowatt_hours(name, exchange)))
         return readings, faults
 
     def is_declared(self, component_name: str) -> bool:
@@ -1042,8 +900,8 @@ class DeclaredPorts:
 
         A port of electricity or a bought carrier whose peer is neither a meter nor a component: a boiler's gas port
         that only the supply node feeds, or an electricity port nothing reads (owner decision Q-J: every bought
-        carrier's flow passes a meter). A port whose peer is a component hands its flow on, and that component's
-        ports are metered in turn.
+        carrier's flow passes a meter; a car's diesel is no metered port, Q-R). A port whose peer is a component hands
+        its flow on, and that component's ports are metered in turn.
         """
         return [
             series
@@ -1128,8 +986,8 @@ class LoopWiring:
             :meth:`hisim.component.Component.port_sets`, so a loop end the balance does not book still gives its limit.
     """
 
-    ends: List[Tuple[str, FluidLoopPortSet, LoopColumns, Optional[str]]] = field(default_factory=list)
-    open_ends: List[Tuple[str, FluidLoopPortSet, LoopQuantity]] = field(default_factory=list)
+    ends: List[Tuple[str, Any, LoopColumns, Optional[str]]] = field(default_factory=list)
+    open_ends: List[Tuple[str, Any, LoopQuantity]] = field(default_factory=list)
     pairing_faults: List[LoopFault] = field(default_factory=list)
     shared_flow_faults: List[LoopFault] = field(default_factory=list)
     node_end_faults: List[LoopFault] = field(default_factory=list)
@@ -1151,7 +1009,7 @@ class Wiring:
 
     def __init__(
         self,
-        components: Sequence[Component],
+        components: Sequence[Any],
         exempt: Optional[Mapping[str, str]] = None,
         metered_carriers: Optional[Mapping[str, FrozenSet[lt.EnergyBalanceCarrier]]] = None,
     ) -> None:
@@ -1179,7 +1037,7 @@ class Wiring:
         self.declared: Dict[str, bool] = {
             component.component_name: any(output.energy_port is not None for output in component.outputs)
             or any(component_input.energy_port is not None for component_input in component.inputs)
-            or bool(DeclaredPorts.port_sets_of(component))
+            or bool(DeclaredPorts.booked_port_sets_of(component))
             for component in components
         }
         for component in components:
@@ -1277,11 +1135,10 @@ class Wiring:
     def load_types_agree(first: Optional[lt.LoadTypes], second: Optional[lt.LoadTypes]) -> bool:
         """Whether two outputs can carry the same flow: either is unknown, or the port types agree.
 
-        The rule is HiSim's one spelling of it (:meth:`hisim.config.channels.PortTypeCompatibility.load_types_agree`),
-        equal load types or the ``ANY`` wildcard; only an unknown load type, an output the wiring has no record of,
-        is added here.
+        Types agree as in the wiring (:meth:`hisim.config.channels.PortTypeCompatibility.load_types_agree`, which
+        post-processing does not import): they are equal or one is ``ANY``.
         """
-        return first is None or second is None or PortTypeCompatibility.load_types_agree(first, second)
+        return first is None or second is None or first == second or lt.LoadTypes.ANY in (first, second)
 
     def metered_peer(self, component_name: str, field_name: str, port: EnergyPort) -> Optional[Peer]:
         """The peer of a metered port (:attr:`~hisim.energy_port.EnergyPort.is_metered`); None when nothing reads it.
@@ -1333,9 +1190,7 @@ class Wiring:
                         queue.append(reader)
         return None
 
-    def resolve_loop(
-        self, component_name: str, port_set: FluidLoopPortSet
-    ) -> Tuple[Optional[LoopColumns], Optional[LoopQuantity]]:
+    def resolve_loop(self, component_name: str, port_set: Any) -> Tuple[Optional[LoopColumns], Optional[LoopQuantity]]:
         """The three outputs a port set's channels stand for, an input followed to the output connected to it.
 
         The flow is the one the pump owner moves (:attr:`hisim.component.FluidLoopPortSet.pumped_flow_quantity`): the
@@ -1370,7 +1225,7 @@ class Wiring:
             resolved[leg] = source
         return LoopColumns(**resolved), None
 
-    def loop_peer(self, component_name: str, columns: LoopColumns, ends_at: Mapping[str, List[Tuple[FluidLoopPortSet, LoopColumns]]]) -> Optional[str]:
+    def loop_peer(self, component_name: str, columns: LoopColumns, ends_at: Mapping[str, List[Tuple[Any, LoopColumns]]]) -> Optional[str]:
         """The other end of a loop, found from the wiring alone; None when there is none.
 
         The component that reads the loop's mass flow is the other end of the flow's owner, and the owner the
@@ -1433,10 +1288,10 @@ class Wiring:
             FluidLoopError: If a component tags a loop by half, which the build refuses first (setup rule ``FL-01``).
         """
         wired = LoopWiring()
-        resolved: List[Tuple[str, FluidLoopPortSet, LoopColumns]] = []
+        resolved: List[Tuple[str, Any, LoopColumns]] = []
         for component in components:
             name = component.component_name
-            for port_set in DeclaredPorts.port_sets_of(component):
+            for port_set in DeclaredPorts.booked_port_sets_of(component):
                 if not self.moves_energy(name):
                     wired.node_end_faults.append(
                         LoopFault(
@@ -1451,7 +1306,7 @@ class Wiring:
                     wired.open_ends.append((name, port_set, open_quantity or port_set.pumped_flow_quantity))
                 else:
                     resolved.append((name, port_set, columns))
-        ends_at: Dict[str, List[Tuple[FluidLoopPortSet, LoopColumns]]] = {}
+        ends_at: Dict[str, List[Tuple[Any, LoopColumns]]] = {}
         for name, end, columns in resolved:
             ends_at.setdefault(name, []).append((end, columns))
         for name, end, columns in resolved:
@@ -1483,12 +1338,10 @@ class Wiring:
 
         Every port set a component declares is read (:meth:`hisim.component.Component.port_sets`), not only those the
         balance books (:meth:`hisim.component.Component.port_sets_in_the_energy_balance`). For example, a heat
-        distribution system without a buffer books no ports (bead hisim-pnw7), but its distribution loop still
-        declares the emitters' 35 °C design supply, and the boiler's end of the same loop resolves to the same three
-        outputs; the report then states the limit on that loop. Only a receiving end can declare a limit
+        distribution system's loop declares the emitters' 35 °C design supply, and the boiler's end of the same loop
+        resolves to the same three outputs; the report then states the limit on that loop. Only a receiving end can declare a limit
         (:class:`hisim.energy_port.FluidLoop` refuses one on a supplying end), and an end whose inputs are not
-        connected resolves to no outputs and gives none. A stand-in without ``port_sets`` gives the port sets the
-        balance books.
+        connected resolves to no outputs and gives none.
 
         Args:
             components: The components of the run, in the order of the run.
@@ -1498,9 +1351,7 @@ class Wiring:
         """
         limits: Dict[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[float, str]] = {}
         for component in components:
-            declare = getattr(component, "port_sets", None)
-            port_sets = tuple(declare()) if callable(declare) else DeclaredPorts.port_sets_of(component)
-            for port_set in port_sets:
+            for port_set in ComponentRunRecord.port_sets_of(component):
                 limit = port_set.loop.design_supply_temperature_in_celsius
                 source = port_set.loop.design_limit_source
                 if limit is None or source is None:
@@ -1513,10 +1364,10 @@ class Wiring:
     def pairing_fault(
         self,
         name: str,
-        end: FluidLoopPortSet,
+        end: Any,
         columns: LoopColumns,
         peer_name: Optional[str],
-        ends_at: Mapping[str, List[Tuple[FluidLoopPortSet, LoopColumns]]],
+        ends_at: Mapping[str, List[Tuple[Any, LoopColumns]]],
     ) -> Optional[str]:
         """Why a loop end does not pair with its other end, or None when it does or need not.
 

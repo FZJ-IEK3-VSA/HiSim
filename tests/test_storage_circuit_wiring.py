@@ -8,7 +8,7 @@ wires, prepare, resolve the wires):
 * the space-heating buffer refuses a build in which its generator's or its heat distribution system's temperature is
   wired and the matching flow is not, since both flows are mandatory wherever their temperature is;
 * the buffer and the hot-water tank refuse a secondary circuit with only its flow or only its temperature wired, and
-  accept it with both or with neither;
+  accept it with both or with neither; the mixed and the layered hot-water tank do the same with their primary coil;
 * the district-heating substation and the electric heater no longer declare the tank-flow input they never read, and
   their default connections from the tank bring only the tank's return temperature.
 """
@@ -19,15 +19,16 @@ from typing import List, Sequence, Union
 import pytest
 
 from hisim import component as cp, loadtypes as lt
+from hisim.component_system import BuiltSystem
 from hisim.component_wrapper import ComponentWrapper
 from hisim.components.generic_district_heating import DistrictHeating, DistrictHeatingConfig
 from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
 from hisim.components.simple_water_storage import CoilWiredByHalfError, SimpleDHWStorage, SimpleDHWStorageConfig, SimpleHotWaterStorage, SimpleHotWaterStorageConfig
+from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, StratifiedDHWStorageConfig
 from hisim.config import ComponentID
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.components import MandatoryInputConnected
-from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.rule import RuleStage
-from hisim.setup_rules.subjects import BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.part_load_rigs import AllInputsRig
@@ -76,6 +77,19 @@ class StorageWiring:
             component_id=ComponentID(name="DHWStorage"), volume_heating_water_storage_in_liter=250.0, installation_location=lt.InstallationLocation.UNHEATED_SPACE
         )
         tank: SimpleDHWStorage = SimpleDHWStorage(my_simulation_parameters=cls.parameters(), config=config)
+        return tank
+
+    @classmethod
+    def layered_tank(cls) -> StratifiedDHWStorage:
+        """Return a 250 l hot-water tank of ten layers with nothing wired; its inputs are those of :meth:`tank`.
+
+        Returns:
+            The tank.
+        """
+        config = StratifiedDHWStorageConfig(
+            component_id=ComponentID(name="DHWStorage"), volume_heating_water_storage_in_liter=250.0, installation_location=lt.InstallationLocation.UNHEATED_SPACE
+        )
+        tank: StratifiedDHWStorage = StratifiedDHWStorage(my_simulation_parameters=cls.parameters(), config=config)
         return tank
 
     @classmethod
@@ -216,6 +230,27 @@ def test_a_secondary_circuit_wired_by_half_is_refused(storage_kind: str, wired_s
     assert f"'{storage.component_name}'" in message
     assert f"'{wired_secondary_input}' wired to '{StorageWiring.SOURCE_NAME}.{wired_secondary_input}'" in message
     assert f"wire '{unwired_secondary_input}' to the same generator's matching output, or wire neither" in message
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("storage_kind", ["tank", "layered_tank"])
+@pytest.mark.parametrize(
+    ["unwired_input", "wired_input"],
+    [
+        (SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator, SimpleDHWStorage.WaterTemperatureFromHeatGenerator),
+        (SimpleDHWStorage.WaterTemperatureFromHeatGenerator, SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator),
+    ],
+)
+def test_a_primary_coil_of_a_tank_wired_by_half_is_refused(storage_kind: str, unwired_input: str, wired_input: str) -> None:
+    """A tank with only one of its primary coil's two inputs wired is refused; one with neither builds.
+
+    A tank may leave its primary coil open, when a collector alone charges it, so no rule of mandatory inputs stops a
+    coil of which one wire was forgotten.
+    """
+    wired = [name for name in StorageWiring.tank_primary_inputs() if name != unwired_input]
+    with pytest.raises(CoilWiredByHalfError, match=f"wire '{unwired_input}'"):
+        StorageWiring.build(getattr(StorageWiring, storage_kind)(), wired)
+    StorageWiring.build(getattr(StorageWiring, storage_kind)(), [name for name in wired if name != wired_input])
 
 
 @pytest.mark.base

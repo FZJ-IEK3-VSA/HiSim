@@ -8,13 +8,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hisim import loadtypes as lt
+from hisim import component as cp, loadtypes as lt
 from hisim.caching.keys import CanonicalJson
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters, solar_gains
 from hisim.components.building.preparation import SolarGainSeries, SolarGainsStep
 from hisim.components.building.solar_gains import SolarGainsInputs
 from hisim.components.weather import LocationEnum, Weather, WeatherConfig
 from hisim.components.weather.preparation import WeatherSeriesStep
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.plan import PreparationPlan, PreparationPlanError
 from hisim.preparation.step import PreparationReadsSizedFieldError, PreparationStep, PreparedKind, PreparedResult, UnsizedConfigView
@@ -22,6 +23,7 @@ from hisim.preparation.store import PreparedSeriesStore, SeriesNotPreparedError
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from tests import functions_for_testing as fft
+from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -165,9 +167,10 @@ def test_two_stages_with_different_windows_have_two_series_and_equal_windows_sha
         "white walls and roof": {"opaque_solar_absorptance": 0.3},
         "larger windows": {"window_area_in_m2": 50.0},
     }
+    [step] = PreparationStep.steps_of(BuildingConfig)
     gains = {}
     for name, fields in stages.items():
-        gains[name] = SolarGainsStep.series_of(Given.request(Given.house(**fields)), parameters)
+        [gains[name]] = PreparedDiskCache.resolve(step, [Given.request(Given.house(**fields))], parameters)
 
     assert len(list(tmp_path.glob("building_solar_gains_*.cache"))) == 4
     windows = {name: series.solar_gain_through_windows_in_watt for name, series in gains.items()}
@@ -201,13 +204,13 @@ def test_buildings_with_equal_windows_walls_and_roof_share_one_series(monkeypatc
     """Catches one series per building: two of four houses differ in nothing the sun sees, so the producer is asked three times."""
     asked: List[SolarGainsInputs] = []
 
-    def series_of(request: SolarGainsInputs, _parameters: SimulationParameters) -> SolarGainSeries:
+    def series_of(request: SolarGainsInputs) -> SolarGainSeries:
         """Answer each request with a series of its own."""
         asked.append(request)
         return SolarGainSeries(np.zeros(24), np.zeros(24))
 
     monkeypatch.setattr(SolarGainsStep, "series_of", series_of)
-    monkeypatch.setattr(WeatherSeriesStep, "series_of", lambda _request, _parameters: fft.synthetic_weather_year(24))
+    monkeypatch.setattr(WeatherSeriesStep, "series_of", lambda _request: fft.synthetic_weather_year(24))
     houses = [
         Given.house("One"),
         Given.house("Large", window_area_in_m2=60.0),
@@ -241,15 +244,16 @@ def test_the_request_carries_views_of_the_runs_window() -> None:
 def test_a_miss_is_computed_and_filed_once_and_a_hit_gives_the_same_values(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """Catches a computed series that is not filed, or a cached one that differs."""
     parameters = Given.parameters(tmp_path)
+    [step] = PreparationStep.steps_of(BuildingConfig)
     request = Given.request(Given.house())
 
-    [cold] = SolarGainsStep.produce_missing([request], parameters)
+    [cold] = PreparedDiskCache.resolve(step, [request], parameters)
     monkeypatch.delattr(solar_gains, "produce_solar_gains")
-    [warm] = SolarGainsStep.produce_missing([request], parameters)
+    [warm] = PreparedDiskCache.resolve(step, [request], parameters)
 
     assert cold.solar_gain_through_windows_in_watt.max() > 100.0 and cold.solar_gain_through_opaque_elements_in_watt.max() > 10.0
     for name in ("solar_gain_through_windows_in_watt", "solar_gain_through_opaque_elements_in_watt"):
-        assert list(getattr(warm, name)) == pytest.approx(list(getattr(cold, name)), rel=1e-15), name
+        assert np.array_equal(getattr(warm, name).view(np.uint64), getattr(cold, name).view(np.uint64)), name
 
 
 def test_the_series_is_read_only_and_a_frame_of_another_length_is_refused() -> None:
@@ -281,7 +285,7 @@ def test_two_calculations_in_one_process_never_see_each_others_gains(monkeypatch
     skies = {LocationEnum.AACHEN: 100.0, LocationEnum.SEVILLE: 600.0}
     irradiance_by_path = {WeatherConfig.for_location("Weather", place, 0.0).source_path: value for place, value in skies.items()}
     monkeypatch.setattr(
-        WeatherSeriesStep, "series_of", lambda request, _parameters: fft.synthetic_weather_year(24, first_irradiance=irradiance_by_path[request.source_path])
+        WeatherSeriesStep, "series_of", lambda request: fft.synthetic_weather_year(24, first_irradiance=irradiance_by_path[request.source_path])
     )
     gains: List[np.ndarray] = []
     for place in skies:
@@ -297,3 +301,79 @@ def test_two_calculations_in_one_process_never_see_each_others_gains(monkeypatch
     aachen, seville = gains[0], gains[1]
     assert not np.shares_memory(aachen, seville) and (seville > 2 * aachen).all()
     assert len(list((tmp_path / "cache").glob("building_solar_gains_*.cache"))) == 2
+
+
+class _ForbiddenPreparedSeriesStore(PreparedSeriesStore):
+    """Prepared-series store that fails on any lookup after ``i_prepare_simulation``."""
+
+    def __getattribute__(self, name: str) -> Any:
+        """Raise if ``Building.i_simulate`` tries to read any store attribute or method."""
+        if name in ("__class__", "__repr__"):
+            return super().__getattribute__(name)
+        raise AssertionError(f"Building.i_simulate accessed prepared_series.{name} after i_prepare_simulation.")
+
+
+def _step_building_for_synthetic_day(building: Building) -> Dict[str, List[float]]:
+    """Wire a prepared building to the synthetic day and step it through all 96 timesteps.
+
+    Runs two convergence passes on the first timestep and on the midday save/restore step to
+    cover both first-step initialization and repeated-pass iteration.
+
+    Args:
+        building: A building whose ``i_prepare_simulation`` has already run.
+
+    Returns:
+        Every output channel's values over the synthetic day, keyed by field name.
+    """
+    source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
+    input_vectors = OneDaySnapshot.input_vectors_for(OneDaySnapshot.DEFAULT_VARIANT_NAME)
+    fft.add_global_index_of_components([*source_outputs.values(), building])
+    stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))
+
+    recorded: Dict[str, List[float]] = {output.field_name: [] for output in building.outputs}
+    for timestep in range(SyntheticDayProfiles.TIMESTEPS):
+        for channel_name, source_output in source_outputs.items():
+            stsv.values[source_output.global_index] = input_vectors[channel_name][timestep]
+        building.i_save_state()
+        pass_count = 2 if timestep in (0, OneDaySnapshot.SAVE_RESTORE_TIMESTEP) else 1
+        for _ in range(pass_count):
+            building.i_restore_state()
+            building.i_simulate(timestep, stsv, False)
+        for field_name, value in OneDaySnapshot.read_outputs(building, stsv).items():
+            recorded[field_name].append(value)
+    return recorded
+
+
+def test_i_simulate_never_accesses_repository_or_prepared_series_after_prepare() -> None:
+    """Catches any repository or prepared-series lookup left in ``Building.i_simulate``.
+
+    The building must finish all series lookups in ``i_prepare_simulation`` so that stepping
+    depends only on its state, its ports and the prepared ``SolarGainSeries`` array already
+    bound to the instance. Replaces ``prepared_series`` with a failing guard after preparation
+    and checks that stepping all 96 timesteps of the synthetic day stays bit-identical to an
+    unguarded reference run.
+    """
+    parameters = OneDaySnapshot.simulation_parameters()
+    config = OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME)
+    reference = Building(config=config, my_simulation_parameters=parameters)
+    isolated = Building(config=config, my_simulation_parameters=parameters)
+
+    OneDaySnapshot.hand_over_the_synthetic_day(reference)
+    isolated.set_prepared_series(reference.prepared_series)
+    reference.i_prepare_simulation()
+    isolated.i_prepare_simulation()
+
+    assert not hasattr(isolated, "simulation_repository")
+    assert not hasattr(isolated, "published_weather_series")
+    assert not hasattr(isolated, "weather_artifact_key")
+    guard = _ForbiddenPreparedSeriesStore()
+    with pytest.raises(AssertionError, match=r"prepared_series\.result_for"):
+        guard.result_for(isolated.component_name, PreparedKind.BUILDING_SOLAR_GAIN_SERIES)
+    isolated.set_prepared_series(guard)
+
+    reference_outputs = _step_building_for_synthetic_day(reference)
+    isolated_outputs = _step_building_for_synthetic_day(isolated)
+
+    assert max(isolated_outputs[Building.SolarGainThroughWindows]) > 0.0
+    assert max(isolated_outputs[Building.SolarGainThroughOpaqueElementsInWatt]) > 0.0
+    assert isolated_outputs == reference_outputs

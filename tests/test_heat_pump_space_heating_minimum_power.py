@@ -9,12 +9,12 @@ minimum of 0 W of its own.
 from typing import Callable, Dict, List
 from unittest.mock import patch
 
-import numpy as np
 import pytest
 
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpRunTimers, HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions, OperatingTrack
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpOperatingPoint
 
@@ -43,8 +43,7 @@ class MinimumRecordingHeatPump(MoreAdvancedHeatPumpHPLib):
             return_temperature_in_celsius: float,
             lift_in_kelvin: float,
             minimal_thermal_power_in_watt: float,
-            time_on_heating_in_seconds: float,
-            seconds_per_timestep: float,
+            started_up_share: float,
         ) -> PumpOperatingPoint:
             self.minimal_thermal_powers_in_watt.setdefault(circuit, []).append(float(minimal_thermal_power_in_watt))
             return original(
@@ -52,8 +51,7 @@ class MinimumRecordingHeatPump(MoreAdvancedHeatPumpHPLib):
                 return_temperature_in_celsius=return_temperature_in_celsius,
                 lift_in_kelvin=lift_in_kelvin,
                 minimal_thermal_power_in_watt=minimal_thermal_power_in_watt,
-                time_on_heating_in_seconds=time_on_heating_in_seconds,
-                seconds_per_timestep=seconds_per_timestep,
+                started_up_share=started_up_share,
             )
 
         with patch.object(self, "nominal_flow_operating_point", side_effect=recording_operating_point):
@@ -62,7 +60,7 @@ class MinimumRecordingHeatPump(MoreAdvancedHeatPumpHPLib):
     def space_heating(
         self,
         conditions: HeatPumpStepConditions,
-        timers: HeatPumpRunTimers,
+        timers: OperatingTrack,
         *,
         part_load_ratio: float,
         frost_capacity_and_cop_factor: float = 1.0,
@@ -82,7 +80,7 @@ class MinimumRecordingHeatPump(MoreAdvancedHeatPumpHPLib):
     def hot_water(
         self,
         conditions: HeatPumpStepConditions,
-        timers: HeatPumpRunTimers,
+        timers: OperatingTrack,
         *,
         part_load_ratio: float,
         frost_capacity_and_cop_factor: float = 1.0,
@@ -115,6 +113,7 @@ def heat_pump_with_hot_water(position: PositionHotWaterStorageInSystemSetup) -> 
     config.compressor_control = CompressorControl.INVERTER
     config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     config.heating_reference_temperature_in_celsius = -7.0
+    config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     config.with_domestic_hot_water_preparation = True
     config.minimum_thermal_output_power_in_watt = 1800.0
     config.position_hot_water_storage_in_system = position
@@ -141,9 +140,9 @@ def mild_day_conditions() -> HeatPumpStepConditions:
     )
 
 
-def running_for_an_hour() -> HeatPumpRunTimers:
-    """Return the timers of a machine that has been heating for an hour, so its start-up has long settled."""
-    return HeatPumpRunTimers(time_on_heating_in_seconds=3600, time_on_cooling_in_seconds=0, time_off_in_seconds=0)
+def running_for_an_hour() -> OperatingTrack:
+    """Return the track of a machine that has been heating for an hour, so its start-up has long settled."""
+    return OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
 
 
 @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
@@ -172,19 +171,15 @@ def test_space_heating_after_hot_water_delivers_the_configured_minimum(position:
     """Catches space heating that modulates below its minimum once the machine has heated hot water.
 
     The space-heating power is the heat the nominal flow carries up to the set point, at least the minimum; the 0.5 K
-    lift carries about 700 W, so a machine that has run for an hour delivers the 1800 W minimum times its started-up
-    share of a 60 s step, ``1 - 2 e^(-30) (1 - e^(-0.5))``, before and after a hot-water step alike.
+    lift carries about 700 W, so a machine that has run for an hour, long past its start, delivers the 1800 W minimum
+    before and after a hot-water step alike.
     """
     heat_pump = heat_pump_with_hot_water(position)
     conditions = mild_day_conditions()
-    time_constant_in_seconds = MoreAdvancedHeatPumpHPLib.START_UP_TIME_CONSTANT_IN_SECONDS
-    expected_thermal_power_in_watt = 1800.0 * (
-        1 - (time_constant_in_seconds / 60) * np.exp(-3600 / time_constant_in_seconds) * (1 - np.exp(-60 / time_constant_in_seconds))
-    )
 
     before_hot_water = heat_pump.space_heating(conditions, running_for_an_hour(), part_load_ratio=1.0)
     heat_pump.hot_water(conditions, running_for_an_hour(), part_load_ratio=1.0)
     after_hot_water = heat_pump.space_heating(conditions, running_for_an_hour(), part_load_ratio=1.0)
 
-    assert before_hot_water.thermal_power_space_heating_in_watt == pytest.approx(expected_thermal_power_in_watt)
-    assert after_hot_water.thermal_power_space_heating_in_watt == pytest.approx(expected_thermal_power_in_watt)
+    assert before_hot_water.thermal_power_space_heating_in_watt == pytest.approx(1800.0)
+    assert after_hot_water.thermal_power_space_heating_in_watt == pytest.approx(1800.0)

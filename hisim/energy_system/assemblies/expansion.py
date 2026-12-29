@@ -5,10 +5,11 @@ builds a new file and never mutates its input, it is idempotent, and a file with
 to expand comes back as the very same object. For any other file it
 
 1. resolves every imported assembly (:mod:`.resolver`), and the assembly rules run the full library
-   check on it (``hisim/setup_rules/assemblies.py``);
+   check on it (``hisim/energy_system/rules/assemblies.py``);
 2. checks each import's (or instance's) parameters and selects its internal variants
    (:mod:`.parameters`);
-3. gives every member its structured address and substitutes its parameters (:mod:`.addresses`);
+3. gives every member its structured address and substitutes the parameters and the derived values of its
+   instance (:mod:`.addresses`);
 4. binds every port of every import and site entry and lowers it to bare names, wires and sizing
    lines, and hands the wiring the consuming outputs and the observers to select for
    (:mod:`.binding`, :mod:`.selection`);
@@ -39,14 +40,15 @@ from hisim.energy_system.assemblies.parameters import SITE, resolve_selection
 from hisim.energy_system.assemblies.record import ImportRecord, InstanceRecord
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
 from hisim.energy_system.assemblies.selection import Observer
-from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
+from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, EnergySystemRuleError, ImportRefusal
 from hisim.energy_system.groups import enabled_component_names
 from hisim.energy_system.imports_model import BindingVerbs, InstanceEntry, PortKind
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile, Group, VariantOption
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import ExpandedImports, ImportedAssemblies
 from hisim.energy_system.source_lines import LineIndex
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage
-from hisim.setup_rules.subjects import ExpandedImports, ImportedAssemblies
 
 
 class ImportExpander:
@@ -101,7 +103,7 @@ class ImportExpander:
             instances: Sequence[Tuple[Optional[str], Optional[InstanceEntry]]] = (
                 tuple(entry.instances.items()) if entry.instances is not None else ((None, None),)
             )
-            for instance_key, instance in instances:
+            for instance_index, (instance_key, instance) in enumerate(instances, start=1):
                 given = instance.parameters if instance is not None else entry.parameters
                 written = instance if instance is not None else entry
                 reserved = written.model_dump(include={"installation_year", "quote"}, exclude_none=True)
@@ -130,6 +132,7 @@ class ImportExpander:
                     selection,
                     AddressStep(key, instance_key),
                     origin,
+                    instance_index=instance_index,
                     installation_year=written.installation_year,
                 )
                 self.refusals.extend(dataclasses.replace(refusal, key_path=block) for refusal in refused)
@@ -201,10 +204,12 @@ class ImportExpander:
 
         Raises:
             EnergySystemImportsError: Listing every fault the assembly rules found.
+            EnergySystemRuleError: Listing the faults when one comes from a rule of another family.
             RuntimeError: If a refusal was recorded that no rule refused, which would let the expansion go on from
                 a step it could not finish: a code no assembly rule reads.
         """
-        SetupRuleRegistry.collect().run(RuleStage.BUILD, subject, subject.model.setup_kind)
+        with EnergySystemRuleError.wrapping_violations():
+            SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.BUILD, subject, subject.model.setup_kind)
         if subject.refusals:
             raise RuntimeError(
                 "the expansion of imports recorded refusals that no assembly rule refused: "

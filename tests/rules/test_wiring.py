@@ -14,17 +14,16 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Type
 import pytest
 
 from hisim import loadtypes as lt
+from hisim.config.channels import DispatchRule, DynamicConnectionChannel
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_port import EnergyPort
 from hisim.energy_system.assemblies.record import SourceLocation, SourceMap, SourceMapEntry
 from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemWiringError, WiringRefusal
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.energy_system.model import ConsumingOutput
-from hisim.energy_system.wiring import PlannedWire, WiredSystem
-from hisim.setup_rules.kinds import SetupKind
-from hisim.setup_rules.rule import RuleStage, Skip
-from hisim.setup_rules.subjects import BuiltDocument
-from hisim.setup_rules.wiring import (
+from hisim.energy_system.rules.subjects import BuiltDocument
+from hisim.energy_system.rules.wiring import (
     ChannelMatches,
     Constructed,
     ConsumingOutputCarrier,
@@ -47,6 +46,8 @@ from hisim.setup_rules.wiring import (
     UnmeteredOutputOfANeed,
     WiringRule,
 )
+from hisim.energy_system.wiring import PlannedWire, WiredSystem
+from hisim.setup_rules.rule import RuleStage, Skip
 from tests import functions_for_testing as fft
 
 pytestmark = pytest.mark.base
@@ -199,6 +200,16 @@ def test_input_exists_refuses_a_missing_input_and_a_written_wire_into_a_derived_
 
     assert codes(InputExists, wired) == ["EF-22", "EF-22"]
     assert not codes(InputExists, Rig.weather_and_building([Rig.good_wire()]))
+
+
+def test_the_remedy_names_the_channels_of_a_component_that_grows_its_inputs() -> None:
+    """Catches a component with channels refused without them, and a remedy about channels for one that has none."""
+    channel = DynamicConnectionChannel(
+        key="heat", tags=frozenset({lt.InandOutputType.HEAT_TO_BUILDING}), load_type=lt.LoadTypes.HEATING, unit=lt.Units.WATT, dispatch=DispatchRule.FORBIDDEN
+    )
+    remedy = InputExists.channels_remedy("house", SimpleNamespace(CHANNELS=(channel,)))  # type: ignore[arg-type]
+    assert remedy is not None and "'house' also grows an input for every output fed on one of its channels: 'heat' (tags HEAT_TO_BUILDING)." in remedy
+    assert InputExists.channels_remedy("weather", SimpleNamespace(CHANNELS=())) is None  # type: ignore[arg-type]
 
 
 def test_a_wire_feed_resolution_derived_may_name_its_derived_port() -> None:

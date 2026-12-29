@@ -108,7 +108,7 @@ except ModuleNotFoundError:  # ... or imported as scripts.golden_history (tests)
     from scripts.runner import load_config, select_pairs
 
 # pylint: disable=wrong-import-order
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress  # noqa: E402
+from hisim.contracts.kpi_address import KpiAddress  # noqa: E402
 
 GOLDEN_DIR_NAME = "golden_references"
 #: Files in the golden directory that are not a pair's references.

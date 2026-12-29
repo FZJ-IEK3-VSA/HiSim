@@ -20,12 +20,14 @@ from typing import Any, ClassVar, Dict, Optional, Tuple
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import bridge
 from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts, ExistingAssetRegister, InstallationYearOrigin
+from hisim.economics.facts import ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.serialization import asset_from_json, asset_to_json, subsidy_context_from_json, subsidy_context_to_json
 from hisim.economics.subsidies import (
     ApplicantActor,
@@ -40,7 +42,6 @@ from hisim.economics.subsidies import (
     assess_schemes,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import MeasureRegistry, apply
 from hisim.renovisor.composer import GeneratorBlueprints
@@ -67,7 +68,7 @@ from hisim.renovisor.translate import Targets, Translator
 from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 from hisim.simulationparameters import SimulationParameters
-from tests.renovisor.test_economics_only_costs import acting_on
+from tests.renovisor.test_economics_only_costs import acting_on, heat_pump_twin
 
 # No module-level mark: every class carries ``base`` itself, except the one test that translates
 # the whole catalogue, which is ``extendedbase`` (a test carries exactly one of the shard marks,
@@ -128,8 +129,10 @@ def _built(document: Dict[str, Any], building_config: Optional[Dict[str, Any]] =
     request, whitelist = Request.parse(document), acting_on()
     applied = apply(request, request.measures, whitelist)
     config = building_config if building_config is not None else _building(facade_area_in_m2=173.0)
+    has_heat_pump = House.from_dict(dict(request.house_document)).heating.type_of_system in HeatGenerator.heat_pumps()
     return EconomicContextBuilder(
-        request, applied, config, heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS, whitelist=whitelist
+        request, applied, config, heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS, whitelist=whitelist,
+        baseline_twin=heat_pump_twin() if has_heat_pump else None,
     ).build()
 
 
@@ -237,7 +240,7 @@ class TestTheRegister:
 
     def test_a_class_priced_only_from_a_later_year_is_an_error(self) -> None:
         """A country that has data but no entry valid yet is a fault of the data, not a fallback."""
-        from hisim.economics.catalog_entries import CostDataError
+        from hisim.contracts.cost_errors import CostDataError
 
         with pytest.raises(CostDataError, match="valid at 1990"):
             UnknownAge.service_life(ComponentType.GAS_HEATER, 1990, "IE")
@@ -1074,6 +1077,7 @@ class TestTheTechnicalAttributes:
             applied,
             _building(),
             generator_component="MoreAdvancedHeatPumpHPLib",
+            baseline_twin=heat_pump_twin(),
             heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS,
         ).build().context.technical_attributes_by_subject
         leaves = EconomicContextBuilder.stated_leaves(document, Whitelist.load())
@@ -1236,9 +1240,7 @@ class TestTheTables:
 
         built = _built(_mockup(), _building())
         register = built.context.existing_assets
-        boiler = next(
-            asset for asset in register.assets if asset.asset_class is ComponentType.GAS_HEATER
-        )
+        boiler = next(asset for asset in register.assets if asset.asset_class is ComponentType.GAS_HEATER)
         config = BuildingConfig.for_tabula_code(
             name="Building",
             building_code=MOCKUP_BUILDING_CODE,
@@ -1252,7 +1254,6 @@ class TestTheTables:
         assert boiler.size > 1.0, "a whole house is not heated by one kilowatt"
         assert boiler.size_unit is Units.KILOWATT
         paths = {path: (value, note) for path, value, note in built.approximations}
-        assert "house.heating.nominal_power_in_kw" in paths
         assert paths["house.heating.nominal_power_in_kw"][0] == pytest.approx(expected_in_kw)
         assert "design heat load" in paths["house.heating.nominal_power_in_kw"][1]
 
@@ -1509,9 +1510,8 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_every_equipment_row_names_a_class_the_cost_adapter_extracts(self) -> None:
         """The register reads sizes through the adapter's own table, so every row must be in it."""
         for equipment in TwinEquipment.ALL:
-            assert equipment.component_class in FactsExtractors.BY_CLASS_NAME, equipment
-            if equipment.measure_id is not None:
-                assert MeasureRegistry.function_for(equipment.measure_id) is not None, equipment
+            assert all(name in FactsExtractors.BY_CLASS_NAME for name in equipment.all_component_classes()), equipment
+            assert all(MeasureRegistry.function_for(measure_id) is not None for measure_id in equipment.all_measure_ids()), equipment
         for owner in (EnergyManagement.BATTERY, EnergyManagement.CONTROLS):
             assert MeasureRegistry.function_for(owner.measure_id) is not None, owner
 
@@ -1601,7 +1601,7 @@ class TestAFadedBatteryIsPricedAtItsRatedCapacity:
     @staticmethod
     def _priced_battery(translated: Any) -> ComponentCostFacts:
         """The battery's cost facts as the engine prices them: the adapter's, merged with the economic context."""
-        found = RealizedTwin.of(translated.model).cost_facts("Battery")
+        found = RealizedTwin.of(translated.model).cost_facts(("Battery",))
         assert found is not None
         inputs = EvaluationInputs(simulation_year=2024, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts(*found)])
         bridge._merge_context(inputs, translated.economic_context)  # pylint: disable=protected-access
@@ -1613,7 +1613,7 @@ class TestAFadedBatteryIsPricedAtItsRatedCapacity:
         document["package"]["measures"][0]["options"] = {"capacity_in_kwh": 10, "state_of_health_in_percent": 80}
         translated = _translated(document)
 
-        found = RealizedTwin.of(translated.model).cost_facts("Battery")
+        found = RealizedTwin.of(translated.model).cost_facts(("Battery",))
         assert found is not None and found[1].size == pytest.approx(8.0)
         assert translated.economic_context.purchased_sizes_by_subject == {found[0]: pytest.approx(10.0)}
         assert self._priced_battery(translated).size == pytest.approx(10.0)
@@ -1624,7 +1624,7 @@ class TestAFadedBatteryIsPricedAtItsRatedCapacity:
         document["home_inventory"]["already_performed_measures"]["battery_system"]["state_of_health_in_percent"] = 75
         translated = _translated(document)
 
-        found = RealizedTwin.of(translated.model).cost_facts("Battery")
+        found = RealizedTwin.of(translated.model).cost_facts(("Battery",))
         assert found is not None and found[1].size == pytest.approx(6.0)
         assert self._priced_battery(translated).size == pytest.approx(8.0)
 
@@ -1765,13 +1765,13 @@ class TestAnUnpricedEnvelopeRowSaysWhy:
         )
         stage_directory = tmp_path / "stage"
         stage_directory.mkdir()
-        (stage_directory / StagedCli.MAPPING_REPORT_FILE_NAME).write_text(
-            json.dumps(EconomicsStageRecords.completed(translated.report.to_json())), encoding="utf-8"
-        )
-        mapping = StagedCli.read_mapping([str(stage_directory)])
+        report = json.dumps(EconomicsStageRecords.completed(translated.report.to_json()))
+        (stage_directory / StagedCli.MAPPING_REPORT_FILE_NAME).write_text(report, encoding="utf-8")
+        record = StagedCli.read_record(str(stage_directory), 1, "the mockup stage")
+        mapping = StagedCli.read_mapping([str(stage_directory)], [record])
         assert "external_insulation" in mapping.unpriced
         order = list(CatalogueTable.ids())
-        assert StagedCli.read_stage_measures(str(stage_directory), 1, "the mockup stage") == tuple(
+        assert record.measures == tuple(
             sorted(
                 [
                     "heating_system",

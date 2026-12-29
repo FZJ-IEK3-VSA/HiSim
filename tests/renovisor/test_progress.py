@@ -11,8 +11,9 @@ from typing import Any, Dict, List
 
 import pytest
 
-from hisim.calculation_progress import Phase, ProgressLine, ProgressWriter
-from hisim.simulator import ProgressEvent, SimulationProgress
+from hisim.calculation_progress import Phase, ProgressEvent, ProgressLine, ProgressWriter, SimulationProgress
+from hisim.renovisor.run import EnergySystemSimulationRunner
+from hisim.simulationparameters import SimulationParameters
 
 pytestmark = pytest.mark.base
 
@@ -167,3 +168,16 @@ class TestTheWriterCannotFail:
         """A process started without one has ``sys.stdout`` set to ``None``."""
         monkeypatch.setattr("sys.stdout", None)
         ProgressWriter().enter(Phase.READING)
+
+
+def test_the_real_runner_hands_on_its_callbacks_and_the_record_directory(monkeypatch, tmp_path) -> None:
+    """Catches a run that ends without its ``simulating`` lines, or whose records are not beside the request's file."""
+    handed_on: Dict[str, Any] = {}
+    monkeypatch.setattr("hisim.renovisor.run.simulate_energy_system", lambda *_arguments, **options: handed_on.update(options))
+    callback = ProgressWriter.silent().on_simulation_progress
+    parameters = SimulationParameters.one_day_only(2021)
+
+    EnergySystemSimulationRunner(progress_callbacks=(callback,)).run(tmp_path / "house.energy_system.yaml", parameters, tmp_path)
+
+    assert handed_on["record_directory"] == str(tmp_path)
+    assert handed_on["progress_callbacks"] == (callback,)

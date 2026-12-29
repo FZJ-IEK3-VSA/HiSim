@@ -47,7 +47,17 @@ Owner, 2026-10-09:
    safety limit.
 4. **The buffer-less distribution loop is computed quasi-steady above its turnover criterion** (§8).
 5. **Open points are measured, not assumed**: restarts missed inside a coarse step, the heat pump's COP above 63 °C,
-   cycling losses.
+   cycling losses. *Amended 2026-12-25 (hisim-3y10):* measured over full year 2021 across four composed twins at 60 s,
+   900 s and 3600 s (§11). (1) Missed DHW restarts add at most +0.11 % (900 s) / +0.26 % (3600 s) of annual DHW demand
+   as unmet heat and leave DHW heat within 0.4 % — accepted. (2) Evaluating the heat pump's DHW Carnot COP at the
+   exponentially biased step mean `T_bar` inflated DHW compressor electricity by +1.22 % at 900 s and +9.41 % / +9.86 %
+   at 3600 s; above 600 s `MoreAdvancedHeatPumpHPLib` now takes the inverse of the mean of 1 / COP over the tank's
+   `[T_start, T_end]` rise, with the calibration of stated SCOPs at each outlet (`ScopCalibration.cop_while_the_tank_warms`), keeping 60 s
+   bit-identical and bringing every energy figure of both heat-pump twins within 1 % of 60 s at both 900 s and 3600 s.
+   (3) The heat pump's degradation coefficient `Cdh` was retired in favor of explicit start-up loss per start (`roadmap/heat_pump_model_rework_spec.md`
+   decision 5, `roadmap/heat_pump_modulation_spec.md` §4.6); boiler part-load efficiency above 30 % is active
+   (`hisim-ef6u`). The boiler's losses from cycling below 30 % load are not modelled at any step length (38.8 % of the
+   space-heating fuel is burnt there at 60 s, 37.0 % at 900 s): `hisim-boiler-cycling-below-30-percent-k5n8`.
 
 Owner, 2026-10-10, replacing the prototype's design of 2026-10-09 (heat-to-target lines published by the store):
 
@@ -56,7 +66,20 @@ Owner, 2026-10-10, replacing the prototype's design of 2026-10-09 (heat-to-targe
    controlled temperature at the end of the step, `WaterTemperatureAtEndOfStepInCelsius`, which any tank model (a
    stratified one included) can publish. The store does not know which inflow is a backup or a collector and decides
    nothing. *Amended by decision 21 (owner, 2026-10-15):* a start-of-step store also publishes, per circuit, its end
-   temperature without that circuit; these are port quantities too, not a line or a model.
+   temperature without that circuit; these are port quantities too, not a line or a model. *Amended 2026-12-25
+   (hisim-hydronics-fxix.17):* `SimpleDHWStorage` likewise publishes
+   `WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius` and
+   `WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius` (its end temperature with that circuit's
+   flow at 0 and the tap draw and the other coil as in the same pass; `T_wo` below). `PartLoadRule` draws its line from
+   `T_wo` instead of `T_start`, so the ratio no longer alternates when a tap draw takes more than the remaining rise. A
+   controller with a hot-water tank must be wired to an end temperature and to the same one without its own circuit. At and
+   below the threshold, where no controller reads the ports without a circuit, they carry the end temperature. *Amended
+   2026-12-26 (hisim-stratified-charge-end-signal-5e39):* a hot-water tank also publishes
+   `ChargeControlTemperatureAtEndOfStepInCelsius` and `ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius`,
+   and the backups' part-load controls read these by default; the solar pump stays with the sensor's two. They belong to
+   the primary coil and to its sensor, both of which the tank's configuration places, so a layered tank does say what its
+   backup's temperature is; it still decides nothing. The mixed cylinder repeats its one temperature
+   (`roadmap/stratified_water_storage_spec.md`, D13). A file may wire a control to the sensor's pair instead.
 8. **The L1 controller owns the fraction and its target.** It already owns the device's on/off, mode and set point;
    it now also sets the fraction (§4). The target is published by the controller and by nobody else.
 9. **Collector and backup both set their ratio** against their own targets on the same tank. No priority rule is
@@ -69,7 +92,9 @@ Illinois estimates that counted passes and was reset in `i_save_state`), which b
 
 11. **A memoryless rule** (§4.2). The controller computes the next ratio from its inputs only:
     `r_next = r_actual · (T_aim − T_start) / (T_end − T_start)`, clamped to [0, 1], with the degenerate cases decided
-    explicitly. Inside the target band it publishes `r_actual` unchanged.
+    explicitly. Inside the target band it publishes `r_actual` unchanged. *Amended with decision 7 (2026-12-25):*
+    `T_wo` takes the place of `T_start` in the formula (§4.2); the rule still reads only its inputs of the pass and
+    remembers nothing.
 12. **The device reports the ratio it ran with** as an ordinary output (`Units.FRACTION`), and the controller reads it
     as an input: a port quantity, not memory.
 13. **Plain iteration.** No acceleration (`is_accelerated`) and no other convergence aid on the ratio.
@@ -111,7 +136,7 @@ Owner, 2026-10-15, after stage D made the space-heating buffer a start-of-step s
     lift only so that the boiler fires, and the boiler's pump sets the rise at its largest flow); the distribution
     controller lowers its ratio so that the buffer ends no lower than the room's start-of-step temperature, in forced
     passes too; in the heating season the rest of a hot-water part-load step charges the buffer. The hot-water cylinder
-    keeps decision 11's rule. District heating feeds its distribution system without a buffer, so in its chain every
+    keeps decision 11's rule, since 2026-12-25 with `T_wo` in it too. District heating feeds its distribution system without a buffer, so in its chain every
     ratio is 1. *Amendment (owner, 2026-12-01, bead hisim-6ehm):* above the threshold a modulating boiler's controller
     no longer charges the buffer at its start-of-step proportional signal (`modulate_power`, full power 5 K below the
     target), whose loop gain on a start-of-step buffer is 2.2 per step for the gas twin at 900 s and 8.7 at 3600 s, so
@@ -168,8 +193,13 @@ length nobody runs.
 - **Requested ratio**: the PLR the controller commands its device to run in a pass, published on the controller's
   `RequestedPartLoadRatio*` output. Under `force_convergence` that output carries the actual ratio instead (§4.1).
 - **Actual ratio** (`r_actual`): the PLR the device reports it ran with in a pass, on its `ActualPartLoadRatio*` output:
-  the requested ratio while it follows its controller, 1 for a whole step it runs on its own against its controller (a minimum running time kept inside the
-  device, as the parked heat pump's), 0 while it does not run. A minimum running time the controller keeps, as the
+  the requested ratio while it follows its controller; in a pass in which the distribution circuit's power changed, mostly
+  because its valve moved, while the buffer is held at its floor, the ratio that draws the power the controller allows
+  (`PartLoadCommand.requested_ratio_for_draw`; in a settled step and in a forced pass the requested ratio. Agreed by the
+  owner on 2026-12-27 for the `HeatDistribution` alone, as an exception to the rule that a device runs what its controller
+  requests. It needs a supply that does not move with the draw, so behind a layered buffer it seldom applies); 1 for a whole step the device
+  runs on its own against its controller (a minimum running time kept inside the
+  device, as the parked heat pump's); 0 while it does not run. A minimum running time the controller keeps, as the
   boiler's controller does, is not such a run: the step stays in the mode and gets the rule's ratio, 0 for a store
   that starts at or above the target, so the boiler does not fire on it while a 60 s run keeps firing (the gas twin's
   year at 900 s, §11, shows no effect worth a change).
@@ -191,53 +221,54 @@ length nobody runs.
 
 | Part | Role |
 |---|---|
-| Store (physics) | Integrates its node with the inflows it receives and publishes `WaterTemperatureAtEndOfStepInCelsius`. Nothing new. |
-| L1 controller | Decides on/off and mode as before. Through a `PartLoadControl` it reads the store's end temperature and the ratio its device ran, applies `PartLoadRule` and publishes the PLR and its target. |
-| Device (physics) | Reads the PLR through a `PartLoadCommand`. Below 1 it publishes `PLR · m_full` at the full-load supply temperature and books the heat that flow carries; fuel or electricity follow from its own law. It publishes the ratio it ran with. |
+| Store (physics) | Integrates its node with the inflows it receives and publishes `WaterTemperatureAtEndOfStepInCelsius` and, per charging circuit, the end temperature without that circuit, `T_wo`. |
+| L1 controller | Decides on/off and mode as before. Through a `PartLoadControl` it reads the store's end temperature, its end temperature without the device's circuit and the ratio its device ran, applies `PartLoadRule` and publishes the PLR and its target. |
+| Device (physics) | Reads the PLR through a `PartLoadCommand`. Below 1 it publishes `PLR · m_full` at the full-load supply temperature and books the heat that flow carries; fuel or electricity follow from its own law. It publishes the ratio it ran with. The `HeatDistribution` may convert the PLR first (§3, "Actual ratio"). |
 
 `PartLoadControl` publishes, in every pass:
 
 - 0 while the controller does not run its device;
 - exactly 1 at and below the threshold whenever the device runs, so a 60 s run computes what it did before;
-- above the threshold, `PartLoadRule.next_part_load_ratio(r_actual, T_start, T_end, target)`;
+- above the threshold, `PartLoadRule.next_part_load_ratio(r_actual, T_start, T_end, T_wo, target)`;
 - under `force_convergence`, above the threshold, the actual ratio (`publish_held`); at and below it the ratio keeps the
   value of the last unforced pass, as every other output of the controller does.
 
-Neither part keeps state; nothing is reset in `i_save_state`. A run that the device enforces itself against its
+Neither part keeps state; nothing is reset in `i_save_state`. For the conversion above the `HeatDistribution` reads its own
+outputs of the pass before, which a settled step does not depend on. A run that the device enforces itself against its
 controller (a minimum running time kept inside the device) runs the whole step and reports 1; a minimum running time
 kept by the controller is cut to the rule's ratio (§3, "Actual ratio").
 
 ### 4.2 The rule
 
-The store's start temperature `T_start` stands in for its end temperature at ratio 0, so the line from `(0, T_start)`
-through `(r_actual, T_end)` meets the aim at
+The store publishes its end temperature without the device's circuit, `T_wo`: its end temperature at ratio 0, with the
+draw, the standby loss and the other circuits as in the same pass. The line from `(0, T_wo)` through `(r_actual, T_end)`
+meets the aim at
 
-`r_next = r_actual · (T_aim − T_start) / (T_end − T_start)`, clamped to [0, 1].
+`r_next = r_actual · (T_aim − T_wo) / (T_end − T_wo)`, clamped to [0, 1].
 
-Its fixed point is `T_end = T_aim` whatever `T_start` is; `T_start` changes how fast the iteration gets there. For a
-store whose end temperature rises in proportion to the ratio and that loses nothing to a draw, the line is exact and
-the second pass lands. The cases the line cannot answer, decided in this order (the first that applies):
+Its fixed point is `T_end = T_aim`. For a store whose end temperature rises in proportion to the ratio the line is exact,
+with a draw too, and the second pass lands. The cases the line cannot answer, decided in this order (the first that
+applies):
 
 | case | `r_next` |
 |---|---|
 | the store starts at or above the target (`T_start ≥ target`) | 0: it needs no heat |
+| the store ends at or above the target without the device (`T_wo ≥ target`) | 0: the other circuit does it alone |
 | the store ends in the band (`target ≤ T_end ≤ target + 0.05 K`) | `r_actual` unchanged |
-| the store ends at or below its start (`T_end ≤ T_start`): the draw takes more than the device brings | 1 |
+| the device brought nothing (`T_end ≤ T_wo`) | 1 |
 | the device ran nothing and the store ends below the target (`r_actual = 0`, `T_end < target`) | 1, so the rule cannot stay at 0 |
 | otherwise | the line, clamped to [0, 1] |
 
-A device that ran nothing while another device heats the store past the band gets 0 from the line, which is right:
-the store needs nothing from it. `tests/test_part_load_rule.py` checks every row at its edges.
+`tests/test_part_load_rule.py` checks every row at its edges.
 
 ### 4.3 Convergence
 
-- **One device, a store without a draw**: the line is exact; the iteration lands on the second reading.
-- **A draw.** With a draw the store's end temperature at ratio 0 lies below `T_start`, by `d`. Linearised, the
-  iteration's error shrinks by the factor `d / (T_aim − T_start)` per pass and alternates in sign: it converges while
-  the draw takes less than the rise the step still needs, and a large draw at the end of a charge oscillates. The real
-  tank's tap valve keeps the draw's effect smaller than this estimate
-  (`test_a_tank_with_a_tap_draw_ends_in_the_band_and_the_draw_raises_the_ratio`: a 30 l draw at 57 °C lands in nine
-  passes).
+- **One device**, with a draw or without: the line starts at the right point, and only the slight curve of the tank's
+  rise is left to iterate. A 250 l tank with a 30 l draw settles on the fourth pass from 57 °C and from 59.9 °C
+  (`test_a_tank_with_a_tap_draw_ends_in_the_band_and_the_draw_raises_the_ratio`). Until 2026-12-25 `T_start` stood in
+  for `T_wo`; the error then shrank by `d / (T_aim − T_start)` per pass, with `d` the kelvin the draw takes: nine passes
+  from 57 °C, and from 59.9 °C, where the draw takes more than the step still needs, 1 and 0.048 in turn until the
+  forced pass, which left the tank at 56.7 °C.
 - **The evaluation order.** The controller pairs the actual ratio with the end temperature it reads in the same pass.
   The two belong to the same run only in the cyclic order controller → device → store. In the order device →
   controller → store, which the boiler and the collector have in their recorded twins, the device has already run
@@ -261,7 +292,7 @@ the store needs nothing from it. `tests/test_part_load_rule.py` checks every row
   converges (15 of 15), and over the full year 2021 718 of 759 partial steps converge at 900 s and 614 of 643 at
   3600 s, each ending 0.000 to 0.050 K above the target (measured 2026-10-12 on this branch, §11). Since 2026-10-19
   the test also runs the solar pump, in the gas + solar twin's first week of June with the default 4 m² collector
-  (mid-year windows read that week's weather, sun and occupancy): 4 of 4 partial steps converge, 0.016 to 0.023 K
+  (mid-year windows read that week's weather, sun and occupancy): 4 of 4 partial steps converge, 0.014 to 0.025 K
   above the 80 °C maximum storage temperature (hisim-hydronics-fxix.11).
 - **Two devices**: §7.
 
@@ -270,7 +301,7 @@ the store needs nothing from it. `tests/test_part_load_rule.py` checks every row
 | Device | Controller (owner of the PLR and the target) | Target | Booking below PLR 1 |
 |---|---|---|---|
 | `GenericBoiler`, hot water, every fuel | `GenericBoilerController` | its warm-water aim, 60 °C (the charge ends at `T0 ≥ 60 °C`) | `PLR m_full` at the full-load supply; heat `m c (T_sup − T_ret)`; fuel `PLR · fuel_full` |
-| `MoreAdvancedHeatPumpHPLib`, hot water (parked, #916) | `MoreAdvancedHeatPumpHPLibControllerDHW` | its set temperature (with the energy manager's raise) less `charge_end_below_target_in_kelvin`, 2 K by default (the charge ends at `T0 ≥ 58 °C`, 68 °C under the raise) | `PLR m_full` at hplib's capped outlet; `P_th = m c (T_out − T̄)`, `P_el = P_th / COP(T̄)`; the brine pump's electricity `PLR · P_pump` |
+| `MoreAdvancedHeatPumpHPLib`, hot water (parked, #916) | `MoreAdvancedHeatPumpHPLibControllerDHW` | its set temperature (with the energy manager's raise) less `charge_end_below_target_in_kelvin`, 2 K by default (the charge ends at `T0 ≥ 58 °C`, 68 °C under the raise) | `PLR m_full` at hplib's capped outlet; `P_th = m c (T_out − T̄)`, `P_el = P_th / COP`, the COP taken along the tank's rise in the step; the brine pump's electricity `PLR · P_pump` |
 | `ElectricHeating`, hot water (parked, #916) | `ElectricHeatingController` | the 60 °C warm-water aim, where the diverter valve ends a charge alone and beside space heating (its parallel mode latches like the hot-water mode) | `PLR m_full` at the full-load supply; heat and electricity `m c (T_sup − T_ret)` |
 | `SolarThermalSystem`, pump (#917) | `SolarThermalSystemController` | its maximum storage temperature, 80 °C since 2026-10-11 (the pump stops at `T0 > 80 °C` and restarts at `T0 ≤ 77 °C`); 60 °C, the backups' warm-water aim, before | `PLR m_full` at the collector's full-load outlet; heat `m c (T_out − T_in)`; pump electricity `PLR · P_pump` |
 
@@ -281,29 +312,35 @@ set temperature never lands the store on that temperature. Cycling losses are no
 
 ## 6. The hot-water cylinder (`SimpleDHWStorage`)
 
-Unchanged against #914. It integrates every inflow it receives with `MixedNode.step` and solves its tap valve on its
+It integrates every inflow it receives with `MixedNode.step` and solves its tap valve on its
 own step mean. The controllers read its start temperature (`WaterTemperatureAtStartOfStepInCelsius`, `T0`) to decide
-and its end temperature (`WaterTemperatureAtEndOfStepInCelsius`) to set the ratio.
+and its end temperatures to set the ratio: the solar pump's `WaterTemperatureAtEndOfStepInCelsius` and the backups'
+`ChargeControlTemperatureAtEndOfStepInCelsius`, each also without their own circuit. On this cylinder the two are the same
+number; a stratified one publishes them for different heights (`roadmap/stratified_water_storage_spec.md`, D13).
+Above the threshold the tank solves its step once more for each circuit that runs, with that circuit's flow at 0.
 
 The space-heating buffer (`SimpleHotWaterStorage`) follows once it is a node (stage D, hisim-hydronics-fxix.5, hisim-ign9).
 
 ## 7. Two devices on one store
 
 The gas + solar and heat pump + solar twins charge one cylinder with a collector and a backup. Both controllers apply
-the rule to the same end temperature, each with its own actual ratio and target, and nothing ranks them (decision 9):
+the rule, each with its own actual ratio and target, and nothing ranks them (decision 9). In a mixed cylinder both read
+the same end temperature, which the points below assume. In a layered one the collector's controller reads the upper
+sensor and the backup's the charge-control temperature, which is at most as warm: the backup then gives way a little
+later, once the sun has warmed the layers down to its coil's outlet:
 
-- with equal targets (gas boiler and collector, both 60 °C until 2026-10-11) the rule scales both ratios by the same
-  factor, so the store's rise follows the same line as with one device and lands as fast; the split is the one the
-  two ratios had when they started, not a unique one;
-- with different targets (heat pump: 58 °C, 68 °C under the energy manager's raise; boiler: 60 °C; collector:
-  80 °C since 2026-10-11, owner decision, hisim-hydronics-fxix.22) the device with the lower target sees the store above its
-  band once the other reaches its own aim, and its ratio decays geometrically towards 0, by the factor
-  `(T_aim,low − T_start) / (T_end − T_start)` per pass, without swinging back; it reaches 0 only in the limit, so such
-  a step may run into the simulator's forced passes
-  (`test_a_device_whose_target_another_device_overshoots_decays_towards_zero_without_oscillating`). Since the
-  collector's target lies above every backup's, the backup is the device whose ratio decays when the sun lifts the
-  store past the backup's aim within a step; a store that starts a step above the backup's aim keeps the backup off
-  (its ratio is 0) while the collector charges on to 80 °C.
+- with equal targets nothing settles the split once both devices together reach the target. Each takes the other's
+  share of the same pass as given and fills up only the rest, so both ratios change in every pass until the forced one:
+  0 and 1 in turn where each alone reaches the target, smaller swings otherwise. No recorded system has two such
+  devices (gas boiler and collector had one target, 60 °C, until 2026-10-11), and the rule has no guard against it;
+- with different targets (heat pump: 58 °C, 68 °C under the energy manager's raise; boiler: 60 °C; collector: 80 °C
+  since 2026-10-11, owner decision, hisim-hydronics-fxix.22) the device with the lower target requests 0 as soon as
+  the other one alone brings the store to its target, and only the rest otherwise
+  (`test_a_collector_and_a_boiler_with_their_own_targets_settle`). Since the collector's target lies above every
+  backup's, the backup is the device that gives way when the sun lifts the store past its aim within a step. The
+  collector never gives way to the backup, whose supply (70 °C for the boiler) cannot bring the tank to 80 °C, so the
+  two do not send each other to 0 in turn. A store that starts a step above the backup's aim keeps the backup off (its
+  ratio is 0) while the collector charges on to 80 °C.
 
 What the split is and how many passes it takes is measured in §11.
 
@@ -552,6 +589,41 @@ The collector heat at 900 s / 3600 s against 60 s: gas + solar −1.72 % / −11
 #942; heat pump + solar −5.85 % / −12.10 % on #941 and −0.66 % / −2.10 % on #942. The 20 m² collector runs the year at
 both step lengths; its tank reaches 83.63 °C at 3600 s, below the tank's 90 °C check.
 
+**The rule on `T_wo` instead of `T_start` (decision 7 as amended, hisim-hydronics-fxix.17), measured 2026-12-25**, full year
+2021 with the predefined occupancy on the composed twins, with `T_start` → with `T_wo`:
+
+| twin, step | partial DHW steps forced (`> 12` passes) | partial solar steps forced (`> 12` passes) | total forced (`> 12` passes) | mean passes |
+|---|---|---|---|---|
+| gas, 900 s | 35 → 3 | – | 66 → 32 | 4.63 → 4.62 |
+| gas, 3600 s | 267 → 191 | – | 773 → 690 | 6.35 → 6.35 |
+| gas + solar, 900 s | 32 → 3 | 13 → 0 | 72 → 28 | 4.75 → 4.74 |
+| gas + solar, 3600 s | 231 → 165 | 7 → 0 | 664 → 593 | 6.27 → 6.24 |
+| heat pump + solar, 900 s | 18 → 0 | 3 → 0 | 892 → 868 | 5.31 → 5.30 |
+| heat pump + solar, 3600 s | 210 → 207 | 16 → 9 | 889 → 869 | 8.43 → 8.41 |
+
+At 900 s every solar partial step (0 forced across both solar twins) and every heat-pump DHW partial step (0 forced)
+converges without a forced pass, and gas-boiler DHW forced partial steps drop by 91 % (35 → 3 and 32 → 3).
+
+**Part-load open points vs 60 s reference (hisim-3y10), measured 2026-12-25**, full year 2021 with the predefined
+occupancy on the four composed twins (`60 s` reference → `900 s` / `3600 s` relative drift; heat-pump twins show
+`T_bar` → DHW COP along the tank's `[T_start, T_end]` rise above 600 s):
+
+| twin, step | SH heat | DHW primary heat | solar heat | total electricity or fuel | SH elec / fuel | DHW elec / fuel | unmet DHW (60 s → coarse) |
+|---|---|---|---|---|---|---|---|
+| heat pump, 900 s | +0.03 % | -0.02 % | – | +0.26 % → **+0.01 %** | +0.04 % | +0.88 % → **-0.08 %** | 8.45 → 11.55 kWh |
+| heat pump, 3600 s | -0.86 % | -0.00 % | – | +2.11 % → **-0.22 %** | -0.32 % | +8.84 % → **+0.05 %** | 8.45 → 14.48 kWh |
+| heat pump + solar, 900 s | +0.04 % | -0.10 % | -0.09 % | +0.08 % → **-0.11 %** | -0.02 % | +0.51 % → **-0.53 %** | 10.28 → 13.21 kWh |
+| heat pump + solar, 3600 s | -0.73 % | -0.40 % | +0.14 % | +1.57 % → **-0.42 %** | -0.29 % | +9.79 % → **-0.99 %** | 10.28 → 17.70 kWh |
+| gas, 900 s | +0.02 % | -0.01 % | – | +0.45 % | +0.62 % | -0.13 % | 0.02 → 0.00 kWh |
+| gas, 3600 s | -1.42 % | -0.06 % | – | -0.66 % | -0.85 % | -0.01 % | 0.02 → 0.01 kWh |
+| gas + solar, 900 s | +0.01 % | +0.28 % | -0.59 % | +0.54 % | +0.61 % | +0.20 % | 0.00 → 0.00 kWh |
+| gas + solar, 3600 s | -1.18 % | +0.09 % | -0.39 % | -0.48 % | -0.62 % | +0.17 % | 0.00 → 0.00 kWh |
+
+With the DHW COP along the tank's `[T_start, T_end]` rise above 600 s, every heat and electricity figure of both heat-pump
+twins lies within 1 % of 60 s at both 900 s and 3600 s; the unmet hot water, 8 to 18 kWh a year, rises with the step length
+as the table shows (3600 s DHW electricity: +8.84 % → +0.05 % on heat pump, +9.79 % →
+-0.99 % on heat pump + solar; total electricity: +2.11 % → -0.22 % and +1.57 % → -0.42 %).
+
 
 ## 12. Beads
 
@@ -570,5 +642,5 @@ Epic hisim-hydronics-fxix.
 | hisim-bq3h (P3) | solar priority as a control strategy | – |
 | hisim-ign9 (P2) | the space-heating buffer, after stage D (hisim-hydronics-fxix.5): the boiler and district heating with decision 21, the heat pump's space heating with decision 22 | stage D |
 | hisim-6ehm (P1, closed) | the modulating boiler's swing above 600 s: it lands the buffer by its control signal (decision 21, amended 2026-12-01 and 2026-12-05) | #1314 |
-| hisim-3y10 (P2) | the open points of decision 5 | measured on the old stack (#915 to #918) |
+| hisim-3y10 (P2, closed) | the open points of decision 5: measured vs 60 s; DHW COP along the tank's rise above 600 s | 2026-12-25 |
 | hisim-w510 (P4) | room-temperature devices (parent hisim-component-physics-4g9) | – |

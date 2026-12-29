@@ -15,7 +15,9 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibState,
     PositionHotWaterStorageInSystemSetup,
 )
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.config import ComponentID
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
@@ -93,18 +95,14 @@ def test_heat_pump_new() -> None:
         electrical_input_power_brine_pump_in_watt=None,
         massflow_nominal_secondary_side_in_kg_per_s=0.333,
         specific_heat_capacity_of_primary_fluid=0,
+        maximal_space_heating_supply_temperature_in_celsius=75.0,
     )
 
     heatpump = MoreAdvancedHeatPumpHPLib(config=heatpump_config, my_simulation_parameters=my_simulation_parameters)
+    started_track = OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
     heatpump.state = MoreAdvancedHeatPumpHPLibState(
-        time_on_heating=3600,
-        time_off=0,
-        time_on_cooling=0,
-        on_off_previous=1,
-        published_time_on_heating=3600,
-        published_time_on_cooling=0,
-        published_time_off=0,
-        published_on_off_previous=1,
+        control=started_track,
+        published=started_track,
         cumulative_electrical_energy_tot_in_watt_hour=0,
         cumulative_thermal_energy_tot_in_watt_hour=0,
         cumulative_thermal_energy_space_heating_in_watt_hour=0,

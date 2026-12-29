@@ -1,85 +1,80 @@
 """Data Transfer Object to get all the result data to the post processing."""
 
-from typing import Any, Dict, List, Optional
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Sequence
 
 import pandas as pd
 
-from hisim.component import ComponentOutput
-from hisim.component_wrapper import ComponentWrapper
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.run_record import PostProcessingInput
+from hisim.contracts.setup_kind import SetupKind
 from hisim.simulationparameters import SimulationParameters
 
 
 class PostProcessingDataTransfer:
     """Bundles simulation results and metadata for post-processing routines.
 
-    Holds references (not copies) to the simulation's result DataFrames,
-    component outputs, and configuration. Callers must avoid in-place
-    mutation of the attached DataFrames and lists, as changes are visible
-    to all downstream consumers sharing this instance.
+    Carries the frozen :class:`~hisim.contracts.run_record.PostProcessingInput`
+    (:attr:`run_record`) built by :class:`~hisim.simulator.Simulator`, which
+    every post-processing reader consumes instead of live component objects.
+    The legacy ``all_outputs`` and ``wrapped_components`` slots remain on the
+    carrier only for external callers that still construct it directly; neither
+    post-processing nor economics reads them.
     """
 
     def __init__(
         self,
         results: pd.DataFrame,
-        all_outputs: List[ComponentOutput],
+        all_outputs: Sequence[Any],
         simulation_parameters: SimulationParameters,
-        wrapped_components: List[ComponentWrapper],
+        wrapped_components: Sequence[Any],
         mode: int,
         setup_function: str,
-        module_filename: str,
         execution_time_in_s: float,
         results_monthly: Optional[pd.DataFrame],
-        results_hourly: Optional[pd.DataFrame],
         results_cumulative: Optional[pd.DataFrame],
-        results_daily: Optional[pd.DataFrame],
         kpi_collection_dict: Optional[Dict[str, Any]] = None,
         scenario_name: str = "",
         description: str = "",
         setup_kind: Optional[SetupKind] = None,
+        *,
+        run_record: PostProcessingInput,
     ) -> None:
         """Initialize a PostProcessingDataTransfer instance.
 
         Args:
             results: DataFrame containing all simulation time-series results.
-            all_outputs: List of ComponentOutput objects produced by the simulation.
+            all_outputs: Registered simulation outputs; no post-processing step reads them.
             simulation_parameters: SimulationParameters defining the simulation configuration.
-            wrapped_components: List of ComponentWrapper instances used in the simulation.
+            wrapped_components: Wrapped component instances; no post-processing step reads them.
             mode: Integer identifier for the simulation mode.
             setup_function: Name of the setup function used to configure the simulation.
-            module_filename: Filename of the Python module containing the setup function.
             execution_time_in_s: Total wall-clock time of the simulation run in seconds.
             results_monthly: Optional monthly-aggregated results DataFrame.
-            results_hourly: Optional hourly-aggregated results DataFrame.
             results_cumulative: Optional cumulative results DataFrame.
-            results_daily: Optional daily-aggregated results DataFrame.
             kpi_collection_dict: Optional dictionary of KPI name to KPI value mappings.
                 Defaults to an empty dict if not provided.
             scenario_name: Name of the scenario this run represents, as the simulator
-                carries it. Post-processing writes it into the pyam "scenario" column.
-                Empty when the run was not named.
+                carries it; no post-processing step reads it. Empty when the run was not named.
             description: One-line description of the run, as the simulator carries it.
-                No post-processing artifact has carried it since ``scenario.json`` retired
-                with its writer (F-9). Empty when the run has no description.
-            setup_kind: What the simulated system is, as the setup declared it; the setup rules after the run read
-                it to decide which rules the system waives, and refuse a run that declared none.
+                Empty when the run has no description.
+            setup_kind: What the simulated system is, as the setup declared it.
+            run_record: Frozen :class:`PostProcessingInput` built by the simulator.
         """
         if kpi_collection_dict is None:
             kpi_collection_dict = {}
         self.results: pd.DataFrame = results
-        self.all_outputs: List[ComponentOutput] = all_outputs
+        self.all_outputs: List[Any] = list(all_outputs)
         self.simulation_parameters: SimulationParameters = simulation_parameters
-        self.wrapped_components: List[ComponentWrapper] = wrapped_components
+        self.wrapped_components: List[Any] = list(wrapped_components)
         self.mode: int = mode
         self.setup_function: str = setup_function
-        self.module_filename: str = module_filename
         self.execution_time_in_s: float = execution_time_in_s
         self.results_monthly: Optional[pd.DataFrame] = results_monthly
-        self.results_hourly: Optional[pd.DataFrame] = results_hourly
         self.results_cumulative: Optional[pd.DataFrame] = results_cumulative
-        self.results_daily: Optional[pd.DataFrame] = results_daily
-        self.post_processing_options: List[int] = simulation_parameters.post_processing_options
+        self.post_processing_options: List[Any] = list(simulation_parameters.post_processing_options)
         self.kpi_collection_dict: Dict[str, Any] = kpi_collection_dict
         self.scenario_name: str = scenario_name
         self.description: str = description
         self.setup_kind: Optional[SetupKind] = setup_kind
+        self.run_record: PostProcessingInput = run_record

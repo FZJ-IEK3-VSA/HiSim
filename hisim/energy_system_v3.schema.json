@@ -207,6 +207,10 @@
             "hisim.components.simple_water_storage.SimpleHotWaterStorage",
             "hisim.components.solar_thermal_system.SolarThermalSystem",
             "hisim.components.solar_thermal_system.SolarThermalSystemController",
+            "hisim.components.stratified_dhw_storage.StratifiedDHWStorage",
+            "hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage",
+            "hisim.components.stratified_hot_water_storage.StratifiedHotWaterStorage",
+            "hisim.components.stratified_hot_water_storage.storage.StratifiedHotWaterStorage",
             "hisim.components.sumbuilder.CalculateOperation",
             "hisim.components.sumbuilder.SumBuilderForThreeInputs",
             "hisim.components.sumbuilder.SumBuilderForTwoInputs",
@@ -396,6 +400,13 @@
                   },
                   "e_bat_custom": {
                     "type": "number"
+                  },
+                  "installation_location": {
+                    "enum": [
+                      "HEATED_ZONE",
+                      "UNHEATED_SPACE",
+                      "OUTDOORS"
+                    ]
                   }
                 }
               },
@@ -434,52 +445,69 @@
                 "additionalProperties": false,
                 "properties": {
                   "min_operation_time_in_seconds": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "min_idle_time_in_seconds": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "gas_type": {
-                    "type": "string"
+                    "enum": [
+                      "GREEN_HYDROGEN",
+                      "GAS"
+                    ]
                   },
                   "operating_mode": {
-                    "type": "string"
-                  },
-                  "is_modulating": {
-                    "type": "boolean"
+                    "enum": [
+                      "HEAT",
+                      "ELECTRICITY",
+                      "BOTH"
+                    ]
                   },
                   "p_el_min": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 30
                   },
                   "p_th_min": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "eff_el_min": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "eff_th_min": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "mass_flow_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "p_el_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "p_th_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "eff_el_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "eff_th_max": {
-                    "type": "number"
-                  },
-                  "temperature_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "delta_temperature": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   }
                 }
               },
@@ -509,8 +537,7 @@
             "properties": {
               "preset": {
                 "enum": [
-                  "samsung_ac120",
-                  "cooling_only_split"
+                  "generic_split"
                 ]
               },
               "constructor": {
@@ -519,11 +546,27 @@
                 "maxProperties": 1,
                 "propertyNames": {
                   "enum": [
-                    "for_device",
-                    "for_building_load"
+                    "for_generic_split",
+                    "for_device"
                   ]
                 },
                 "properties": {
+                  "for_generic_split": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "nominal_cooling_power_in_watt",
+                      "can_heat"
+                    ],
+                    "properties": {
+                      "nominal_cooling_power_in_watt": {
+                        "type": "number"
+                      },
+                      "can_heat": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
                   "for_device": {
                     "type": "object",
                     "additionalProperties": false,
@@ -537,25 +580,6 @@
                       },
                       "model_name": {
                         "type": "string"
-                      },
-                      "scale_factor": {
-                        "type": "number"
-                      }
-                    }
-                  },
-                  "for_building_load": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "heating_load_in_watt",
-                      "heating_reference_temperature_in_celsius"
-                    ],
-                    "properties": {
-                      "heating_load_in_watt": {
-                        "type": "number"
-                      },
-                      "heating_reference_temperature_in_celsius": {
-                        "type": "number"
                       }
                     }
                   }
@@ -591,7 +615,17 @@
                       ]
                     }
                   },
-                  "minimum_power_share": {
+                  "minimum_cooling_power_share": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "minimum_heating_power_share": {
                     "anyOf": [
                       {
                         "type": "number"
@@ -703,12 +737,6 @@
                     "type": "number"
                   },
                   "minimum_idle_time_s": {
-                    "type": "number"
-                  },
-                  "hysteresis_in_kelvin": {
-                    "type": "number"
-                  },
-                  "ramp_time_to_full_power_at_one_kelvin_s": {
                     "type": "number"
                   }
                 }
@@ -1754,22 +1782,28 @@
                 "additionalProperties": false,
                 "properties": {
                   "nom_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "min_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "max_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "standby_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "warm_start_time": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "cold_start_time": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   }
                 }
               },
@@ -2138,6 +2172,9 @@
                       "STANDBY_LOAD",
                       "STANDBY_AND_OFF_LOAD"
                     ]
+                  },
+                  "standby_operation_time_in_seconds": {
+                    "type": "number"
                   }
                 }
               },
@@ -2175,15 +2212,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "nom_output": {
-                    "type": "number"
-                  },
-                  "min_output": {
-                    "type": "number"
-                  },
-                  "max_output": {
-                    "type": "number"
-                  },
                   "standby_load": {
                     "type": "number"
                   },
@@ -2192,6 +2220,9 @@
                       "STANDBY_LOAD",
                       "STANDBY_AND_OFF_LOAD"
                     ]
+                  },
+                  "standby_operation_time_in_seconds": {
+                    "type": "number"
                   }
                 }
               },
@@ -3246,6 +3277,26 @@
                   },
                   "pumps_space_heating_loop": {
                     "type": "boolean"
+                  },
+                  "minimum_firing_time_in_seconds": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "minimum_pause_in_seconds": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               },
@@ -3389,34 +3440,13 @@
                   },
                   "fuel": {
                     "enum": [
-                      "ANY",
                       "ELECTRICITY",
-                      "IRRADIANCE",
-                      "SPEED",
-                      "HEATING",
-                      "COOLING",
-                      "TEMPERATURE",
-                      "PRESSURE",
-                      "HUMIDITY",
-                      "TIME",
-                      "PRICE",
-                      "GAS",
-                      "AIR",
-                      "GREEN_HYDROGEN",
-                      "OXYGEN",
-                      "WATER",
-                      "WARM_WATER",
-                      "DIESEL",
-                      "OIL",
-                      "PELLETS",
-                      "WOOD_CHIPS",
-                      "DISTRICTHEATING",
-                      "ON_OFF",
-                      "ACTIVATION"
+                      "DIESEL"
                     ]
                   },
                   "consumption_per_km": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   }
                 }
               },
@@ -5367,8 +5397,31 @@
                   "maximal_dhw_supply_temperature_in_celsius": {
                     "type": "number"
                   },
+                  "refrigerant": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "R290",
+                          "R32",
+                          "R410A",
+                          "R407C",
+                          "R744"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "maximal_space_heating_supply_temperature_in_celsius": {
-                    "type": "number",
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ],
                     "exclusiveMinimum": 26.0,
                     "maximum": 90.0
                   },
@@ -5983,9 +6036,6 @@
                   "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
                     "type": "number"
                   },
-                  "heat_exchanger_is_present": {
-                    "type": "boolean"
-                  },
                   "position_hot_water_storage_in_system": {
                     "enum": [
                       "PARALLEL_TO_HEAT_SOURCE",
@@ -6095,6 +6145,9 @@
                       }
                     ]
                   },
+                  "heat_capacity_per_area_in_joule_per_m2_kelvin": {
+                    "type": "number"
+                  },
                   "pump_target_lift_in_kelvin": {
                     "type": "number"
                   },
@@ -6147,6 +6200,212 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
+                  "hisim.components.stratified_dhw_storage.StratifiedDHWStorage",
+                  "hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": {
+                "enum": [
+                  "standard"
+                ]
+              },
+              "constructor": false,
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
+                    "type": "number"
+                  },
+                  "volume_heating_water_storage_in_liter": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "installation_location": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "HEATED_ZONE",
+                          "UNHEATED_SPACE",
+                          "OUTDOORS"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "number_of_layers": {
+                    "type": "integer"
+                  },
+                  "primary_coil_inlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "primary_coil_outlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "secondary_coil_inlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "secondary_coil_outlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "upper_sensor_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "lower_sensor_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "effective_vertical_conductivity_in_watt_per_meter_kelvin": {
+                    "type": "number"
+                  }
+                }
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": [
+                    "number_of_apartments",
+                    "technical_room_location"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
+                  "hisim.components.stratified_hot_water_storage.StratifiedHotWaterStorage",
+                  "hisim.components.stratified_hot_water_storage.storage.StratifiedHotWaterStorage"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": {
+                "enum": [
+                  "buffer"
+                ]
+              },
+              "constructor": false,
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
+                    "type": "number"
+                  },
+                  "position_hot_water_storage_in_system": {
+                    "enum": [
+                      "PARALLEL_TO_HEAT_SOURCE",
+                      "SERIES_TO_HEAT_SOURCE"
+                    ]
+                  },
+                  "sizing_option": {
+                    "enum": [
+                      "SIZE_ACCORDING_TO_HEAT_PUMP",
+                      "SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM",
+                      "SIZE_ACCORDING_TO_GAS_HEATER",
+                      "SIZE_ACCORDING_TO_PELLET_HEATING",
+                      "SIZE_ACCORDING_TO_WOOD_CHIP_HEATING"
+                    ]
+                  },
+                  "volume_heating_water_storage_in_liter": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "installation_location": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "HEATED_ZONE",
+                          "UNHEATED_SPACE",
+                          "OUTDOORS"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "number_of_layers": {
+                    "type": "integer"
+                  },
+                  "primary_generator_inlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "primary_generator_outlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "secondary_generator_inlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "secondary_generator_outlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "heat_distribution_outlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "heat_distribution_inlet_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "upper_sensor_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "mid_sensor_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "lower_sensor_height_as_fraction_of_height": {
+                    "type": "number"
+                  },
+                  "effective_vertical_conductivity_in_watt_per_meter_kelvin": {
+                    "type": "number"
+                  }
+                }
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": [
+                    "maximal_thermal_power_in_watt",
+                    "technical_room_location"
+                  ]
                 }
               }
             }
@@ -6495,21 +6754,6 @@
                   "received_carrier": {
                     "enum": [
                       "ELECTRICITY",
-                      "NATURAL_GAS",
-                      "HEATING_OIL",
-                      "PELLETS",
-                      "WOOD_CHIPS",
-                      "HYDROGEN",
-                      "DIESEL",
-                      "DISTRICT_HEAT",
-                      "SPACE_HEATING_HEAT",
-                      "DOMESTIC_HOT_WATER_HEAT",
-                      "COOLING",
-                      "AMBIENT_HEAT",
-                      "SOLAR",
-                      "ROOM_HEAT",
-                      "DRIVING",
-                      "VEHICLE_ELECTRICITY",
                       "WIND_ELECTRICITY"
                     ]
                   }
@@ -6872,6 +7116,7 @@
             "room_heat",
             "driving",
             "vehicle_electricity",
+            "vehicle_diesel",
             "wind_electricity"
           ]
         },
@@ -6964,6 +7209,7 @@
             "room_heat",
             "driving",
             "vehicle_electricity",
+            "vehicle_diesel",
             "wind_electricity"
           ]
         },
@@ -7261,6 +7507,8 @@
                       "HEAT_DELIVERED",
                       "HEAT_CONSUMPTION",
                       "HEAT_TO_BUILDING",
+                      "HEATING_OF_ROOM_AIR",
+                      "COOLING_OF_ROOM_AIR",
                       "HEAT_TO_BUFFER",
                       "THERMAL_PRODUCTION",
                       "FUEL_CONSUMPTION",
@@ -7302,6 +7550,8 @@
                         "HEAT_DELIVERED",
                         "HEAT_CONSUMPTION",
                         "HEAT_TO_BUILDING",
+                        "HEATING_OF_ROOM_AIR",
+                        "COOLING_OF_ROOM_AIR",
                         "HEAT_TO_BUFFER",
                         "THERMAL_PRODUCTION",
                         "FUEL_CONSUMPTION",

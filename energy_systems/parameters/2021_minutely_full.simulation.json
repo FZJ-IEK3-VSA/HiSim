@@ -14,7 +14,6 @@
         "PLOT_SPECIAL_TESTING_SINGLE_DAY",
         "PROVIDE_DETAILED_ITERATION_LOGGING",
         "COMPUTE_KPIS",
-        "PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION",
         "WRITE_KPIS_TO_JSON",
         "EXPORT_TO_PKL",
         "EXPORT_MONTHLY_RESULTS",
@@ -22,7 +21,8 @@
         "COMPUTE_LIFECYCLE_COSTS",
         "LIFECYCLE_COST_REPORT",
         "EXPORT_ENERGY_BALANCE",
-        "LIFECYCLE_COST_AUDIT_HEATMAP"
+        "LIFECYCLE_COST_AUDIT_HEATMAP",
+        "PLOT_SYSTEM_OVERVIEW"
     ],
     "logging_level": 3,
     "skip_finished_results": false,

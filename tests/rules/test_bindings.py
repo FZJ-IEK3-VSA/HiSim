@@ -14,6 +14,7 @@ import pytest
 
 from hisim.components.building import BuildingConfig
 from hisim.config.introspection import describe_config
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.assemblies.record import SourceLocation, SourceMap, SourceMapEntry
 from hisim.energy_system.bindings import ClassBindings
 from hisim.energy_system.classes import ClassBinder, collect_class_failures, validate_classes
@@ -27,7 +28,7 @@ from hisim.energy_system.errors import (
     EnergySystemFormatError,
 )
 from hisim.energy_system.path_resolver import PathResolver
-from hisim.setup_rules.bindings import (
+from hisim.energy_system.rules.bindings import (
     AutoOnlyOnASizedField,
     BindingRule,
     CatalogueFaults,
@@ -41,9 +42,8 @@ from hisim.setup_rules.bindings import (
     PathVariableKnown,
     SizingFactIsRead,
 )
-from hisim.setup_rules.kinds import SetupKind
+from hisim.energy_system.rules.subjects import BoundDocument, ConfiguredDocument
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule
-from hisim.setup_rules.subjects import BoundDocument, ConfiguredDocument
 from tests import functions_for_testing as fft
 
 pytestmark = pytest.mark.base

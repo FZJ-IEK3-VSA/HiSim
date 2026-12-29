@@ -16,9 +16,10 @@ Two kinds of check, by cost:
 * :class:`BlessedStarts` reads the twin's blessed full-year goldens, which the golden gate keeps equal to a run of the
   same setup, and runs nothing (``base``), as tests/test_space_heating_time_resolution.py reads its 60 s reference.
   The yearly starts at 60 s lie below the 5,500 a year that 90 % of the air/water units of the Fraunhofer ISE field
-  test stay below (WP-QS im Bestand, final report 2025, §6.3), and the 900 s starts, the controller's hysteresis-cycle
-  estimate, lie within 25 % of the 60 s count, the space-heating starts and all starts alike (owner decision of
-  2026-11-26: the starts are an order-of-magnitude figure, not an energy).
+  test stay below (WP-QS im Bestand, final report 2025, §6.3), and the 900 s starts, the controller's estimate for the cycles
+  inside a step and the heat pump's for hot-water charges after such a step, lie within 25 % of the 60 s count, the
+  space-heating starts and all starts alike (owner decision of 2026-11-26: the starts are an order-of-magnitude
+  figure, not an energy).
 """
 
 from pathlib import Path
@@ -122,11 +123,9 @@ class HeatPumpResolutionRuns:
             "lowest_room_temperature_in_celsius": float(column("Building", "TemperatureIndoorAir").min()),
         }
 
-    #: The energies the 900 s run is held to. The hot-water electricity missed the 1 % while the hot-water charge ran
-    #: whole steps above the threshold (2026-11-27: 95.63 kWh at 900 s against 94.43 kWh at 60 s, +1.27 %), since a
-    #: 900 s charge ended the cylinder past its charge end at a lower COP. Since the charge runs the part-load fraction
-    #: that ends the cylinder at its charge end (bead hisim-heat-pump-model-rework-fpqz.9), measured on 2026-11-28:
-    #: 95.34 kWh against 94.43 kWh (+0.97 %); 3600 s 103.16 kWh (+9.2 %), recorded only.
+    #: The energies the 900 s run is held to. In long steps the hot-water charge runs the part-load fraction that ends the
+    #: cylinder at its charge end, at a COP that follows the warming cylinder. The hot-water electricity is 95.15 kWh at
+    #: 60 s, 94.90 kWh at 900 s (-0.3 %) and 94.13 kWh at 3600 s (-1.1 %); 3600 s is recorded only.
     ASSERTED: ClassVar[Tuple[str, ...]] = (
         "delivered_heat_in_kwh",
         "space_heating_electricity_in_kwh",
@@ -134,8 +133,8 @@ class HeatPumpResolutionRuns:
     )
 
     #: The tolerance of the start-up loss at 900 s against 60 s, a fraction: the starts' 25 % band (owner decision of
-    #: 2026-11-26), registered in tests/time_resolution_tolerances.py since the loss is a fixed energy per start and
-    #: the 900 s starts are the controller's estimate.
+    #: 2026-11-26), registered in tests/time_resolution_tolerances.py since the loss follows the
+    #: starts and the 900 s starts are the controller's estimate.
     START_UP_LOSS_RELATIVE_TOLERANCE: ClassVar[float] = RELAXED_TOLERANCES[
         "heat_pump_starts_and_start_up_loss_900s"
     ].tolerance
@@ -168,8 +167,8 @@ def test_the_heat_pump_s_energies_at_900_s_lie_within_1_percent_of_60_s(
 def test_the_start_up_loss_at_900_s_lies_within_the_starts_band_of_60_s(tmp_path_factory: pytest.TempPathFactory) -> None:
     """The compressor starts' start-up loss at 900 s lies within 25 % of 60 s, and is a small share of the electricity.
 
-    The loss is the starts times 60 s of the step's full-load electricity, so it follows the starts, whose 900 s
-    estimate is held to 25 % of the 60 s count. Catches a loss that depends on the step length beyond the starts (a
+    A start costs what its hold power and the late heat of its first ten minutes cost, so the loss follows the starts,
+    whose 900 s estimate is held to 25 % of the 60 s count. Catches a loss that depends on the step length beyond the starts (a
     per-step loss instead of a per-start one, or one not spread over the step) and a loss scaled by a power the
     machine never draws: either would move it far outside the band or above 2 % of the heat pump's electricity.
     """
@@ -248,9 +247,10 @@ def test_the_yearly_starts_at_60_s_lie_in_the_field_range() -> None:
 @pytest.mark.base
 @pytest.mark.parametrize("kpi_name", BlessedStarts.STARTS_KPI_NAMES)
 def test_the_900_s_starts_estimate_lies_within_25_percent_of_the_60_s_count(kpi_name: str) -> None:
-    """The year's starts at 900 s, the controller's hysteresis-cycle estimate, within 25 % of the 60 s count.
+    """The year's starts at 900 s, estimated inside cycling steps and, for all starts, right after them, within 25 % of 60 s.
 
-    Catches a coarse-step start count that counts the end of every idle step (four times the 60 s count before the
+    Compares the two stored reference results, so it judges a change only once they are renewed with it. Catches
+    references whose coarse-step start count counts the end of every idle step (four times the 60 s count before the
     estimate) or loses the cycles inside a step.
     """
     reference = BlessedStarts.starts("full_year_60s", kpi_name)

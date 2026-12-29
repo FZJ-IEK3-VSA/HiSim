@@ -1,40 +1,31 @@
 """Row types of the cost database: one dataclass per data-file entry.
 
-Holds `CostDataError`, the dataclasses mirroring one row of `devices_*.json`, `energy_prices_*.json`,
-`co2_price_paths.json` and `escalation_defaults_*.json`, `FeedInKind` (which a feed-in row declares and a tariff
-contract carries), the resolved wrappers carrying a row's provenance ids, and the parsing helpers. Only single-row
-derivations live here; picking the entry for a year, overlays and caching are `database.py`'s job. `ProvenancedEntry`
-derives from a row type the fields that each need a provenance block in the file. At run time it imports nothing
-from `sources` or `database`; both import from here.
+Holds the dataclasses mirroring one row of `devices_*.json`, `energy_prices_*.json`,
+`co2_price_paths.json` and `escalation_defaults_*.json`, the resolved wrappers carrying a row's provenance ids, and the
+parsing helpers. Only single-row derivations live here; picking the entry for a year, overlays and caching are
+`database.py`'s job. `ProvenancedEntry` derives from a row type the fields that each need a provenance block in the
+file. At run time it imports nothing from `sources` or `database`; `database` imports from here.
 """
 
 from __future__ import annotations
 
 import copy
 import dataclasses
-import enum
 import os
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.cost_facts import check_maintenance_rate_per_year
+from hisim.contracts.tariffs import FeedInKind
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import CalorificBasis, ComponentType, Units
 
 if TYPE_CHECKING:
-    # `sources` and `evidence_vocabulary` import this module for `CostDataError`, so their types are named for the type
-    # checker only.
-    from hisim.economics.evidence_vocabulary import PriceScope
+    from hisim.contracts.evidence_vocabulary import PriceScope
     from hisim.economics.sources import EvidenceStatement
-
-
-class CostDataError(ValueError):
-    """Raised when cost data files are missing, malformed or unsourced.
-
-    The one error type of the data layer, so callers can tell bad data from programming errors. A `ValueError`
-    subclass. Data errors are fatal, since a run continuing with a missing price would publish a wrong number.
-    """
 
 
 def _uncertainty_band(entry: dict, key: str, context: str, default: Optional[float] = None) -> UncertainValue:
@@ -205,9 +196,6 @@ class DeviceEntry(ProvenancedEntry):
         {"specific_investment": "per_unit", "embodied_co2_value": "embodied_co2_per_unit"}
     )
 
-    #: Largest admissible maintenance rate, a dimensionless share of gross investment per year.
-    MAX_MAINTENANCE_RATE_PER_YEAR: ClassVar[float] = 1.0
-
     #: Mapping of `per_unit` strings in device entries to size units of ComponentCostFacts.
     PER_UNIT_TO_SIZE_UNIT: ClassVar[Dict[Optional[str], Units]] = {
         "kW": Units.KILOWATT,
@@ -310,23 +298,17 @@ class DeviceEntry(ProvenancedEntry):
     def check_maintenance_rate_per_year(rate: UncertainValue, context: str) -> None:
         """Refuse a yearly maintenance rate outside the dimensionless interval [0, 1] in every band slot.
 
-        A maintenance rate is a share of the gross investment; an absolute yearly amount such as a metering fee belongs
-        in `fixed_operation_cost_in_euro_per_year`. The band is already ordered, so its minimum and maximum bound the
-        best estimate too. For example, 0.015 [0.01 | 0.025] passes and 2.4 is refused.
+        Delegates to :func:`hisim.contracts.cost_facts.check_maintenance_rate_per_year` so component overrides and
+        catalog rows enforce the exact same bound and error contract.
 
         Args:
             rate: The parsed rate band, from a data row or a scenario overlay.
             context: The file, row and field location quoted in the error.
 
         Raises:
-            CostDataError: If any slot is negative or above `MAX_MAINTENANCE_RATE_PER_YEAR`.
+            CostDataError: If any slot is negative or above 1.
         """
-        if rate.minimum < 0.0 or rate.maximum > DeviceEntry.MAX_MAINTENANCE_RATE_PER_YEAR:
-            raise CostDataError(
-                f"{context}: maintenance_rate_per_year must lie within [0, "
-                f"{DeviceEntry.MAX_MAINTENANCE_RATE_PER_YEAR}] in every band slot, got {rate!r}; an absolute yearly "
-                "fee belongs in fixed_operation_cost_in_euro_per_year."
-            )
+        check_maintenance_rate_per_year(rate, context)
 
     @staticmethod
     def check_embodied_co2_per_unit(price_per_unit: Optional[str], embodied_co2_per_unit: Optional[str], context: str) -> None:
@@ -431,37 +413,6 @@ class DeviceEntry(ProvenancedEntry):
         """
         stem = os.path.splitext(self.data_file)[0]
         return f"{stem}.{self.component_type.name}@{self.valid_from_year}"
-
-
-class FeedInKind(str, enum.Enum):
-    """How exported electricity is paid for, and so how the engine projects the payment over the horizon.
-
-    - FIXED_TARIFF: a statutory rate fixed for a contract duration, such as the German EEG tariff. The engine holds
-      the year-1 revenue nominally constant for `FeedIn.duration_in_years` and escalates it afterwards at
-      `EconomicParameters.feed_in_escalation_rate`.
-    - MARKET_LINKED: a rate the supplier sets and may change at any time, but which must reflect the market value of
-      the exported electricity, such as Ireland's Clean Export Guarantee (CRU decision CRU202454). Nothing holds it
-      fixed, so the engine escalates it from year 1 with the electricity price, at the escalation rate of the
-      contract's carrier.
-    - SPOT_REFERENCED: direct marketing, a share of the spot proceeds plus a markup.
-
-    A price entry may declare FIXED_TARIFF or MARKET_LINKED for its country's feed-in row
-    (`EnergyPriceEntry.feed_in_kind`); a tariff contract may declare any kind.
-    """
-
-    NONE = "NONE"
-    FIXED_TARIFF = "FIXED_TARIFF"  # EEG, nominally constant for its duration
-    SPOT_REFERENCED = "SPOT_REFERENCED"  # direct marketing
-    MARKET_LINKED = "MARKET_LINKED"  # supplier-set, follows the electricity market (IE Clean Export Guarantee)
-
-    @property
-    def pays_rate_per_kwh(self) -> bool:
-        """Return whether every kWh sold earns the contract's flat rate.
-
-        True for FIXED_TARIFF and MARKET_LINKED, the two kinds a price entry can declare; they differ only in how the
-        rate evolves over the horizon. SPOT_REFERENCED pays from the spot price, NONE pays nothing.
-        """
-        return self in (FeedInKind.FIXED_TARIFF, FeedInKind.MARKET_LINKED)
 
 
 @dataclass(frozen=True)

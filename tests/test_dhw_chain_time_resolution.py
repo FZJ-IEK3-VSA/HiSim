@@ -1,15 +1,19 @@
 """The hot-water chain gives the same heat at 60, 900 and 3600 s.
 
-The hot-water tank is a fully mixed node whose step is exact for constant inflows, and every generator books the heat
-its water carries into it, so the heat drawn at the tap and the heat the generators deliver no longer depend on the
-step length the way they did while the tank mixed masses (the boiler's hot-water heat was 28 % higher at 900 s than at
-60 s, and twice as high at 3600 s). Six recorded twins, a boiler, a district-heating substation, an electric heater,
+The hot-water tank is a fully mixed node whose step is exact for constant inflows (``SimpleDHWStorage``), or, in the two
+houses with a solar collector, ten layers calculated in sub-steps of at most 60 s (``StratifiedDHWStorage``). Every
+generator books the heat its water carries into the tank, so the heat drawn at the tap and the heat the generators deliver
+no longer depend on the step length the way they did while the tank mixed masses (the boiler's hot-water heat was 28 %
+higher at 900 s than at 60 s, and twice as high at 3600 s). Six recorded twins, a boiler, a district-heating substation, an electric heater,
 a heat pump and the two with a solar collector beside a boiler or a heat pump, run the first four weeks of 2021 at
 each resolution, and:
 
 * the heat drawn at the tap agrees within 1 % at 900 s and at 3600 s;
 * the generators' hot-water heat, net of the heat the tank holds more or less at the end of the window, agrees
-  within 1 % at 900 s and within 1.5 % at 3600 s.
+  within 1 % at 900 s and within 1.5 % at 3600 s;
+* in the two houses with a solar collector, the gas or the electricity of the backup's hot water, net of what the backup
+  used for that stored heat, agrees within 1.5 % at 900 s and within 3 % at 3600 s. The layered cylinder divides the heat between the collector and the
+  backup, so the sum of both could agree while the backup uses too much.
 
 Each twin runs in its own ``tests/test_dhw_chain_time_resolution_*.py`` module so Pants runs the six 4-week suites in
 parallel and caches each twin strictly against the YAML and components it uses. This module holds the shared runner,
@@ -72,6 +76,18 @@ class ResolutionRuns:
     #: Relative tolerance of the heat drawn at the tap, at every compared resolution.
     TAP_HEAT_RELATIVE_TOLERANCE: ClassVar[float] = COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
+    #: The backup's energy for hot water in the houses with a collector: the component and its output, given in Wh per step.
+    BACKUP_ENERGY_OUTPUT: ClassVar[Dict[str, Tuple[str, str]]] = {
+        "household_gas_solar_thermal_building_sizer": ("heating-Boiler", "EnergyDemandDhw"),
+        "household_heatpump_solar_thermal_building_sizer": ("heating-HeatPump", "ElectricalEnergyDHW"),
+    }
+
+    #: Relative tolerance of the backup's energy for hot water by compared resolution, both registered exceptions.
+    BACKUP_ENERGY_RELATIVE_TOLERANCE: ClassVar[Dict[int, float]] = {
+        900: RELAXED_TOLERANCES["dhw_backup_energy_beside_a_collector_900s"].tolerance,
+        3600: RELAXED_TOLERANCES["dhw_backup_energy_beside_a_collector_3600s"].tolerance,
+    }
+
     #: Strict expected failures, by twin and resolution, each with its reason.
     EXPECTED_FAILURES: ClassVar[Dict[Tuple[str, int], str]] = {}
 
@@ -87,7 +103,11 @@ class ResolutionRuns:
         Returns:
             ``tap_heat_in_kilowatt_hour``: the heat drawn at the tap (positive);
             ``generator_heat_in_kilowatt_hour``: the heat both charging circuits brought;
-            ``stored_heat_in_kilowatt_hour``: the change of the heat the tank holds over the window.
+            ``stored_heat_in_kilowatt_hour``: the change of the heat the tank holds over the window;
+            ``net_backup_energy_in_kilowatt_hour``: the backup's gas or electricity for hot water, only for the twins in
+            :attr:`BACKUP_ENERGY_OUTPUT`. It is what the backup would have used had the tank ended the window as warm as it
+            began it: the stored heat counts as the backup's, at the energy this run's backup used for each kWh of heat. For
+            example, 200 kWh of heat from 220 kWh of gas, 2 kWh of it still in the tank, is 217.8 kWh of gas.
         """
         key = (twin, seconds_per_timestep)
         if key not in cls.computed:
@@ -119,18 +139,25 @@ class ResolutionRuns:
         built = run_energy_system(energy_system, parameters, result_directory=str(work / "results"))
         results = built.simulator.results_data_frame
 
-        def total_in_kilowatt_hour(field: str) -> float:
-            """Return the sum of the tank's energy output ``field``, given in Wh per step, over the window, in kWh."""
-            matches = [name for name in results.columns if name.startswith(f"dhw-DHWStorage - {field} [")]
-            assert len(matches) == 1, (field, matches)
+        def total_in_kilowatt_hour(field: str, component: str = "dhw-DHWStorage") -> float:
+            """Return the sum of an energy output of the tank or another component, given in Wh per step, over the window, in kWh."""
+            matches = [name for name in results.columns if name.startswith(f"{component} - {field} [")]
+            assert len(matches) == 1, (component, field, matches)
             return float(results[matches[0]].sum()) / 1000.0
 
-        return {
+        sums = {
             "tap_heat_in_kilowatt_hour": total_in_kilowatt_hour(SimpleDHWStorage.ThermalEnergyConsumptionDHW),
             "generator_heat_in_kilowatt_hour": total_in_kilowatt_hour(SimpleDHWStorage.ThermalEnergyFromHeatGenerator)
             + total_in_kilowatt_hour(SimpleDHWStorage.ThermalEnergyFromSecondaryHeatGenerator),
             "stored_heat_in_kilowatt_hour": total_in_kilowatt_hour(SimpleDHWStorage.ThermalEnergyIncreaseInStorage),
         }
+        if twin in cls.BACKUP_ENERGY_OUTPUT:
+            component, field = cls.BACKUP_ENERGY_OUTPUT[twin]
+            backup_heat_in_kilowatt_hour = total_in_kilowatt_hour(SimpleDHWStorage.ThermalEnergyFromHeatGenerator)
+            sums["net_backup_energy_in_kilowatt_hour"] = total_in_kilowatt_hour(field, component) * (
+                1.0 - sums["stored_heat_in_kilowatt_hour"] / backup_heat_in_kilowatt_hour
+            )
+        return sums
 
 
 def check_hot_water_heat_agrees_across_resolutions(
@@ -139,7 +166,7 @@ def check_hot_water_heat_agrees_across_resolutions(
     tmp_path_factory: pytest.TempPathFactory,
     request: pytest.FixtureRequest,
 ) -> None:
-    """Assert that tap heat and net generator heat at ``seconds_per_timestep`` match the 60 s reference."""
+    """Assert that tap heat, net generator heat and, beside a collector, the backup's net energy at ``seconds_per_timestep`` match the 60 s reference."""
     reason = ResolutionRuns.EXPECTED_FAILURES.get((twin, seconds_per_timestep))
     if reason is not None:
         request.applymarker(pytest.mark.xfail(strict=True, reason=reason))
@@ -152,6 +179,10 @@ def check_hot_water_heat_agrees_across_resolutions(
         reference["generator_heat_in_kilowatt_hour"] - reference["stored_heat_in_kilowatt_hour"],
         rel=ResolutionRuns.GENERATOR_HEAT_RELATIVE_TOLERANCE[seconds_per_timestep],
     )
+    if twin in ResolutionRuns.BACKUP_ENERGY_OUTPUT:
+        assert compared["net_backup_energy_in_kilowatt_hour"] == pytest.approx(
+            reference["net_backup_energy_in_kilowatt_hour"], rel=ResolutionRuns.BACKUP_ENERGY_RELATIVE_TOLERANCE[seconds_per_timestep]
+        )
 
 
 @pytest.mark.base

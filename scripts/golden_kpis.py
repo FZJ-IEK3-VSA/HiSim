@@ -2,7 +2,7 @@
 
 HiSim writes ``all_kpis.json`` as a nested structure ``{building: {tag: {key: entry}}}``.
 :func:`golden_leaves` turns that into the golden form: one **leaf** per KPI, keyed by its
-dotted address (:attr:`~hisim.postprocessing.kpi_computation.kpi_address.KpiAddress.dotted`)
+dotted address (:attr:`~hisim.contracts.kpi_address.KpiAddress.dotted`)
 and carrying the address's fields beside the value and the unit::
 
     "BUI1.Building.Conditioned floor area (Building)": {
@@ -13,7 +13,7 @@ and carrying the address's fields beside the value and the unit::
     }
 
 ``source`` holds the identity fields (``KpiSource.IDENTITY_FIELDS``) of the entry's
-:class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiSource` (its ``display_name``
+:class:`~hisim.contracts.kpi_structure.KpiSource` (its ``display_name``
 and ``label`` are presentation and stay out), and is ``null`` for a derived KPI. The key is
 built from the fields by :class:`KpiAddress` and checked against them on every read
 (:func:`read_golden`), so nothing here ever splits a key.
@@ -32,8 +32,9 @@ from typing import Any, Callable, Mapping, Optional
 
 # Every importer (the gate's scripts put the repo root on ``sys.path``; tests run from it) can
 # import ``hisim``; this module adds nothing to the path itself, so importing it has no effect.
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress, KpiFinder
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_structure import KpiSource
+from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 
 # Tolerance policy (spec §7): same-machine output is byte-exact, so a very tight
 # relative tolerance still passes while absorbing sub-ULP cross-platform drift. The values live in
@@ -184,9 +185,8 @@ def renamed_leaves(
 ) -> dict[str, dict[str, Any]]:
     """A leaf map with every address renamed, each leaf rebuilt from its renamed address (:func:`golden_leaf`).
 
-    Renaming works on the leaves' fields, never on their keys: a composed run's leaves get the twin's names
-    (:func:`hisim.energy_system.assemblies.twins.rename_address`), a golden's port-named KPIs the declarative port
-    names (``golden_check.py``, ``composed`` mode).
+    Renaming works on the leaves' fields, never on their keys: a composed house's leaves get the plain names
+    of its golden references (:func:`hisim.energy_system.assemblies.twins.rename_address`).
 
     Args:
         leaves: The leaf map to rename.

@@ -31,6 +31,7 @@ directly on the bridge's own functions with an empty fleet, which is enough: non
 on what was simulated.
 """
 
+import dataclasses
 import datetime
 import json
 import os
@@ -44,22 +45,25 @@ import hisim.simulator as sim
 from hisim import loadtypes, utils
 from hisim.components import building, electricity_meter, generic_pv_system, idealized_electric_heater, lpg_household, weather
 from hisim.config import SizingContext
-from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.economics_input import EconomicsInput
+from hisim.contracts.port_energies import AnnualPortEnergies, MeterEnergy, PeerKind, PortEnergies, PortEnergy
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
+from hisim.contracts.run_record import RunParameters
+from hisim.contracts.setup_kind import SetupKind
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import bridge, serialization
 from hisim.economics.bridge import EconomicContext, SubjectCostOverride
+from hisim.economics.calculators.annualization import PricedPeriod, check_simulated_period_fraction
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
 from hisim.economics.plausibility import CheckIds, CheckStatus, run_plausibility_checks
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.reporting import render_plausibility_findings
 from hisim.economics.scenarios import ScenarioSet
-from hisim.economics.uncertainty import UncertainValue
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.setup_rules.kinds import SetupKind
 from hisim.simulator import SimulationParameters
 from tests.fake_component_source import NamedComponentSource
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
@@ -238,6 +242,25 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
         kpis = json.load(file)["Lifecycle costs"]
     assert any("Equivalent annual cost" in name for name in kpis)
 
+    # The billed electricity kWh match the
+    # energy balance's MeterEnergy totals from ElectricityMeter.metered_exchanges().
+    with open(result_directory / "economic_inputs.json", encoding="utf-8") as file:
+        extract = json.load(file)
+    assert len(extract["billing"]) == 1
+    assert len(extract["port_energies"]["meters"]) == 1
+    assert extract["billing"][0]["energy_bought_in_kwh"] == pytest.approx(
+        extract["port_energies"]["meters"][0]["import_of_simulated_period_in_kwh"], rel=1e-12
+    )
+    assert extract["billing"][0]["energy_sold_in_kwh"] == pytest.approx(
+        extract["port_energies"]["meters"][0]["export_of_simulated_period_in_kwh"], rel=1e-12
+    )
+    # Over a step of one hour a watt is a watt-hour, so the columns of the meter add up to both by hand.
+    results = my_sim.results_data_frame
+    for billed, output in (("energy_bought_in_kwh", "ElectricityFromGridInWatt"), ("energy_sold_in_kwh", "ElectricityToGridInWatt")):
+        (column,) = [name for name in results.columns if name.startswith("ElectricityMeter - ") and f"- {output} " in name]
+        assert extract["billing"][0][billed] == pytest.approx(results[column].sum() / 1000.0), billed
+    assert extract["billing"][0]["energy_bought_in_kwh"] > 0.0
+
 
 # --------------------------------------------------------------------- bridge policy (no run)
 
@@ -345,6 +368,34 @@ class TestExtrapolationOfAPartialYear:
         bridge.build_evaluation_inputs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
 
         assert "extrapolat" not in capsys.readouterr().out
+
+    @pytest.mark.parametrize("days", [730.0, 367.0, 366.5])
+    def test_a_run_longer_than_a_year_is_refused(self, tmp_path: Path, days: float) -> None:
+        """Catches the energy of more than a year booked as that of one, from live parameters and from a frozen input."""
+        parameters = _Parameters(str(tmp_path), days=days)
+        frozen_parameters = dataclasses.replace(
+            RunParameters.from_simulation_parameters(SimulationParameters.one_day_only(year=2024, seconds_per_timestep=3600)),
+            start_date=parameters.start_date, end_date=parameters.end_date,
+        )
+        frozen = EconomicsInput(results=pd.DataFrame(), outputs=(), components=(), run_parameters=frozen_parameters, port_energies=PortEnergies())
+
+        with pytest.raises(CostDataError, match=f"The run simulates {days:g} days"):
+            bridge.build_evaluation_inputs([], [], pd.DataFrame(), parameters, port_energies=PortEnergies())
+        with pytest.raises(CostDataError, match=f"The run simulates {days:g} days"):
+            bridge.build_evaluation_inputs(frozen)
+
+    def test_the_refusal_names_the_length_and_the_way_out(self) -> None:
+        """Catches a run just over the limit reported with the length that is allowed, a refusal without a way out, or a leap year refused."""
+        PricedPeriod.require(datetime.timedelta(days=366))
+
+        with pytest.raises(CostDataError, match=r"simulates 366\.0000\d+ days .* Shorten the simulated time"):
+            PricedPeriod.require(datetime.timedelta(days=366, seconds=1))
+
+    def test_a_fraction_above_one_is_refused(self) -> None:
+        """Catches a hand-written inputs file that states two simulated years, whose energy would be halved without a word."""
+        with pytest.raises(ValueError, match="at most 1"):
+            check_simulated_period_fraction(2.0)
+        check_simulated_period_fraction(1.0)
 
     def test_the_panel_carries_the_same_statement(self):
         """Catches the extrapolation living only in a log the reader of the report never sees.
@@ -557,8 +608,19 @@ class TestThePortEnergiesReachTheExtract:
 
         extract = json.loads((with_ports / "economic_inputs.json").read_text(encoding="utf-8"))
         assert extract["port_energies"] == self.RECORD.to_json()
-        for name in ("lifecycle_costs.json", "lifecycle_kpis.json", "cash_flow_timeline.csv", "cost_audit.csv"):
+        for name in ("lifecycle_kpis.json", "cash_flow_timeline.csv", "cost_audit.csv"):
             assert (with_ports / name).read_bytes() == (with_nothing / name).read_bytes(), name
+        costs_ports = json.loads((with_ports / "lifecycle_costs.json").read_text(encoding="utf-8"))
+        costs_nothing = json.loads((with_nothing / "lifecycle_costs.json").read_text(encoding="utf-8"))
+        assert set(costs_ports) == set(costs_nothing)
+        for perspective in costs_ports:
+            assert costs_ports[perspective]["annual_port_energies"]["ports"][0]["subject"] == "HeatPump"
+            assert costs_nothing[perspective]["annual_port_energies"] == AnnualPortEnergies().to_json()
+            assert {
+                k: v for k, v in costs_ports[perspective].items() if k != "annual_port_energies"
+            } == {
+                k: v for k, v in costs_nothing[perspective].items() if k != "annual_port_energies"
+            }
 
 
 @pytest.mark.base
@@ -643,7 +705,7 @@ class TestContextMerge:
         """Catches a negative area or demand turning into a negative KPI that looks like a result.
 
         None of these fields is checked downstream: a negative living area produces a negative
-        EUR/m² and a negative heat demand a negative system cost per unit of heat, both of which read
+        EUR/m² and a negative heat demand a negative levelized cost of heat, both of which read
         numbers rather than as the typo they are. The refusal names the field while the setup that
         wrote it is still on screen.
         """
@@ -801,32 +863,6 @@ class TestSharedHelpers:
         resolved = bridge._resolve_economic_parameters(parameters)  # pylint: disable=protected-access
 
         assert resolved.country == "DE"
-
-    def test_the_output_column_lookup_is_positional_and_absence_is_none(self):
-        """One lookup behind both the sum and the raw series, so they cannot locate differently."""
-
-        class _Output:
-            """The three attributes the positional lookup and the unit conversion read."""
-
-            def __init__(self, component_name: str, field_name: str, unit) -> None:
-                """Names one declared output and the unit it is declared in."""
-                self.component_name = component_name
-                self.field_name = field_name
-                self.unit = unit
-
-        outputs = [
-            _Output("Meter", "A", loadtypes.Units.WATT_HOUR),
-            _Output("Meter", "B", loadtypes.Units.WATT),
-        ]
-        frame = pd.DataFrame({0: [1000.0, 2000.0], 1: [7.0, 8.0]})
-
-        # pylint: disable=protected-access
-        assert bridge._sum_output_column("Meter", "A", outputs, frame, 900) == pytest.approx(3.0)
-        series = bridge._power_series("Meter", "B", outputs, frame)
-        assert series is not None
-        assert series.tolist() == [7.0, 8.0]
-        assert bridge._sum_output_column("Meter", "C", outputs, frame, 900) is None
-        assert bridge._power_series("Meter", "C", outputs, frame) is None
 
 
 class _FreeOfCostComponent(NamedComponentSource):

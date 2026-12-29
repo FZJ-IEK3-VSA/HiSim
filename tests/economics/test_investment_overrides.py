@@ -26,6 +26,7 @@ import pytest
 from hisim.economics.__main__ import main
 from hisim.economics.adapter import _hds_facts
 from hisim.economics.evaluator import SubjectCostFacts
+from hisim.economics.facts import StageStart
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import InvestmentOrigin, InvestmentOverride, StagedEvaluator, StagedResult
 from hisim.economics.staged_cli import StagedCli
@@ -941,16 +942,16 @@ class TestALaterStagesGrantIsBoundedByTheCostItBooks:
         inputs = heat_pump_stage(0).inputs
         evaluator = EconomicEvaluator(database, _parameters(), self._lump_sum(20000.0))
         perspective = brownfield_perspective(subsidies=True)
-        levels: Tuple[Dict[str, float], ...] = ({}, {SyntheticPlan.HEAT_PUMP_SUBJECT: 1.02**3})
+        starts = (StageStart(), StageStart(self.FROM_YEAR, {SyntheticPlan.HEAT_PUMP_SUBJECT: 1.02**self.FROM_YEAR}))
         plain, booked = [
             next(
                 record
                 for record in evaluator.build_timeline(
-                    inputs, perspective, ProvenanceLedger(), booked_price_levels=level
+                    inputs, perspective, ProvenanceLedger(), stage_start=start
                 ).basis.by_subject
                 if record.subject == SyntheticPlan.HEAT_PUMP_SUBJECT
             )
-            for level in levels
+            for start in starts
         ]
         assert (plain.modernization_cost_in_euro.best_estimate, plain.subsidies_received_in_euro.best_estimate) == (
             pytest.approx(18000.0),
@@ -1030,7 +1031,7 @@ class TestTheCommand:
         """The generator of stage 2 at the quote, the quote in the block."""
         assert _run_with(workspace, [_quote(2, "heating_system")]) == 0
         document = json.loads((workspace / "economics_result.json").read_text(encoding="utf-8"))
-        assert document["schema_version"] == 14
+        assert document["schema_version"] == 15
         assert document["parameters"][ParameterKeys.INVESTMENT_OVERRIDES] == [_quote(2, "heating_system")]
         row = _rows(document)[SyntheticPlan.HEAT_PUMP_SUBJECT]
         assert (row["investment_origin"], row["investment_source"]) == ("reader_quote", SOURCE)

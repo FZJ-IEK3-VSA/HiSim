@@ -26,7 +26,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import component as cp, loadtypes as lt, utils
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.simulationparameters import SimulationParameters
 from hisim.window_offset import WindowOffset
 

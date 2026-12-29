@@ -38,17 +38,21 @@ controller (#941).
   2026-12-05, decision 21 of `roadmap/hydronic_part_load_spec.md`); a generator at full power gets signal 1 and the
   fraction. The space-heating buffer, its boilers and its heat pump do this since hydronic stage D, above the
   part-load threshold; the heat pump's hot-water charge runs whole steps until its part load (#916). The
-  space-heating buffer is a two-mode buffer (owner, 2026-10-17, `roadmap/two_mode_buffer_spec.md`): it is iterated up
-  to 600 s, start-of-step above. At and below the threshold it is an iterated mixed node that publishes its step mean
+  mixed space-heating buffer, `SimpleHotWaterStorage`, is a two-mode buffer (owner, 2026-10-17,
+  `roadmap/two_mode_buffer_spec.md`): it is iterated up to 600 s, start-of-step above. At and below the threshold it is an iterated mixed node that publishes its step mean
   to its circuits, and every circuit runs whole steps; in both modes its controllers read its start-of-step
   temperature (`WaterTemperatureAtStartOfStepInCelsius`), so their decision cannot cycle with the step mean. Why: a committed start value does not
   move while the step iterates, so the coupling itself needs no iteration between store and generator; the fractions
   of a store's circuit ends read each other's fractions of the pass before and settle together within a few passes.
-  The space-heating buffer refuses whole steps above 600 s: a run with longer steps and a part-load threshold at or
-  above its step is refused when the buffer is built. Today the hot-water cylinder of stage C (#909) still returns the step
+  The layered buffer, `StratifiedHotWaterStorage` (`roadmap/stratified_buffer_spec.md`), has one mode at every step
+  length: it moves its water in sub-steps of at most 60 s, returns to each circuit the mean over them of the temperature
+  at the height the circuit leaves from, and publishes the mean of all layers to the controllers. Both buffers refuse whole steps above
+  600 s: a run with longer steps and a part-load threshold at or above its step is refused when the buffer is built.
+  Today the hot-water cylinder of stage C (#909) still returns the step
   mean of its temperature to its generators (`StepMeanWaterTemperatureToHeatGeneratorInCelsius`), while the
-  controllers decide on its start-of-step temperature (part-load spec, decision 3; the solar controller reads
-  `WaterTemperatureAtStartOfStepInCelsius` since #941). A new store follows the rule above.
+  controllers decide on its start-of-step temperatures (part-load spec, decision 3): the backups' on the upper sensor's,
+  `WaterTemperatureAtStartOfStepInCelsius`, and the solar controller's switch-on on the lower sensor's,
+  `LowerSensorWaterTemperatureAtStartOfStepInCelsius`. A new store follows the rule above.
 - **Power outputs are step means, energy outputs step totals.** A power published for a step is its mean over the
   step, so power times step length is the step's energy (`hisim/energy_port.py` converts it so). A value at the
   start or end of the step is a sensor or a state, and its name says so (`WaterTemperatureAtEndOfStepInCelsius`).
@@ -66,13 +70,13 @@ controller (#941).
   or a port that is not finite (owner decision 6 of epic hisim-energy-sankeys-9uoo). A new or changed energy-moving component
   declares its ports and gets a test that runs it and reads the balance report, as
   `tests/test_energy_balance_generators.py` does for the generators. Today the generators, the electricity devices,
-  the occupancy, the water storages and the distribution system behind a buffer declare ports
+  the occupancy, the water storages and the distribution system declare ports
   (`tests/test_energy_balance_storages.py`, hydronic stage E), and so do the electric car and its battery, the
   electrolyzers, the hydrogen tank, the fuel cell, both CHPs and the transformer (`tests/test_energy_balance_car.py`,
   `tests/test_energy_balance_hydrogen.py`), the generic heat pump and the air conditioner
   (`tests/test_energy_balance_heat_and_cooling.py`), the idealized heater and the ground collector (one step each in
   `tests/test_energy_ports_heat_and_cooling.py`, since no recorded setup uses them) and the building
-  (`tests/test_energy_balance_building.py`); the distribution system without a buffer (hisim-pnw7) and the rest
+  (`tests/test_energy_balance_building.py`); the rest
   follow with the complete Sankey spec's §9.
 - **An exact step is preferred to a fine one.** Where a law has a closed-form solution over a step with constant
   inputs, use it: `MixedNode.step` solves `C dT/dt = Σ m_i c (T_i - T) - UA (T - T_amb)` exactly, so its heat
@@ -81,7 +85,8 @@ controller (#941).
   (`0.992` kg/l in the occupancy connector's KPI) is a duplicate to remove (`coding_style.md` §1, DRY). A fuel's
   lower heating value is `PhysicsConfig`'s: an energy port on a fuel's mass flow in kg/s is converted by it
   (`hisim/energy_port.py`, "Ports on mass-flow channels"), so a component hands its fuel over as kg/s and publishes
-  no copy of the flow in W.
+  no copy of the flow in W. A car's diesel is handed to no other component and is known in litres: the car books it on an
+  output in W, with diesel's heating value per litre, `PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER`.
 
 ## 2. Sign conventions
 

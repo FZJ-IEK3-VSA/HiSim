@@ -11,7 +11,8 @@ from typing import Callable, Optional, Tuple
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.generic_boiler import BoilerEfficiencySources, BoilerType, BoilerVintage, CombustionEfficiencyCurve
+from hisim.components.generic_boiler import BoilerEfficiencySources, BoilerType
+from hisim.components.generic_boiler_burner import BoilerVintage, CombustionEfficiencyCurve
 
 
 class Fuel:
@@ -101,8 +102,8 @@ def test_the_curve_passes_through_its_sources_two_test_points(
     """
     curve = curve_of(energy_carrier, boiler_type, installation_year)
 
-    assert curve.efficiency_at(1.0, 60.0) == pytest.approx(full_load, rel=1e-12)
-    assert curve.efficiency_at(0.3, 30.0) == pytest.approx(part_load, rel=1e-12)
+    assert curve.efficiency_at(load_ratio=1.0, return_temperature_in_celsius=60.0) == pytest.approx(full_load, rel=1e-12)
+    assert curve.efficiency_at(load_ratio=0.3, return_temperature_in_celsius=30.0) == pytest.approx(part_load, rel=1e-12)
 
 
 @pytest.mark.base
@@ -111,10 +112,20 @@ def test_a_condensing_boiler_gains_with_a_colder_return_and_a_conventional_one_d
     condensing = curve_of(lt.LoadTypes.GAS, BoilerType.CONDENSING, None)
     conventional = curve_of(lt.LoadTypes.OIL, BoilerType.CONVENTIONAL, None)
 
-    assert condensing.efficiency_at(1.0, 40.0) - condensing.efficiency_at(1.0, 60.0) == pytest.approx(0.06)
-    assert condensing.efficiency_at(1.0, 75.0) == condensing.efficiency_at(1.0, 60.0)
-    assert condensing.efficiency_at(0.3, 20.0) == condensing.efficiency_at(0.3, 30.0)
-    assert conventional.efficiency_at(0.5, 30.0) == conventional.efficiency_at(0.5, 60.0)
+    assert (
+        condensing.efficiency_at(load_ratio=1.0, return_temperature_in_celsius=40.0)
+        - condensing.efficiency_at(load_ratio=1.0, return_temperature_in_celsius=60.0)
+        == pytest.approx(0.06)
+    )
+    assert condensing.efficiency_at(load_ratio=1.0, return_temperature_in_celsius=75.0) == condensing.efficiency_at(
+        load_ratio=1.0, return_temperature_in_celsius=60.0
+    )
+    assert condensing.efficiency_at(load_ratio=0.3, return_temperature_in_celsius=20.0) == condensing.efficiency_at(
+        load_ratio=0.3, return_temperature_in_celsius=30.0
+    )
+    assert conventional.efficiency_at(load_ratio=0.5, return_temperature_in_celsius=30.0) == conventional.efficiency_at(
+        load_ratio=0.5, return_temperature_in_celsius=60.0
+    )
 
 
 @pytest.mark.base
@@ -129,18 +140,26 @@ def test_a_condensing_oil_boiler_gains_0_20_points_per_kelvin_on_the_gross_value
     """
     curve = curve_of(lt.LoadTypes.OIL, BoilerType.CONDENSING, installation_year)
 
-    assert curve.efficiency_at(1.0, 30.0) - curve.efficiency_at(1.0, 60.0) == pytest.approx(30 * 0.0020, rel=1e-12)
+    assert (
+        curve.efficiency_at(load_ratio=1.0, return_temperature_in_celsius=30.0)
+        - curve.efficiency_at(load_ratio=1.0, return_temperature_in_celsius=60.0)
+        == pytest.approx(30 * 0.0020, rel=1e-12)
+    )
     if installation_year is None:
-        assert curve.efficiency_at(1.0, 30.0) == pytest.approx(0.970, rel=1e-12)
+        assert curve.efficiency_at(load_ratio=1.0, return_temperature_in_celsius=30.0) == pytest.approx(0.970, rel=1e-12)
 
 
 @pytest.mark.base
 def test_below_30_percent_load_the_burner_keeps_its_30_percent_value() -> None:
-    """The standards measure no lower point; cycling losses below it are not modelled (hisim-3y10)."""
+    """The standards measure no lower point; cycling losses below it are not modelled (hisim-boiler-cycling-below-30-percent-k5n8)."""
     curve = curve_of(lt.LoadTypes.PELLETS, BoilerType.CONVENTIONAL, None)
 
-    assert curve.efficiency_at(0.1, 40.0) == curve.efficiency_at(0.3, 40.0)
-    assert curve.efficiency_at(0.0, 40.0) == curve.efficiency_at(0.3, 40.0)
+    assert curve.efficiency_at(load_ratio=0.1, return_temperature_in_celsius=40.0) == curve.efficiency_at(
+        load_ratio=0.3, return_temperature_in_celsius=40.0
+    )
+    assert curve.efficiency_at(load_ratio=0.0, return_temperature_in_celsius=40.0) == curve.efficiency_at(
+        load_ratio=0.3, return_temperature_in_celsius=40.0
+    )
 
 
 @pytest.mark.base
@@ -202,7 +221,8 @@ def test_a_stated_seasonal_efficiency_is_reproduced_by_the_ecodesign_weighting_l
     )
 
     active_mode_on_gross_basis = (
-        0.85 * scaled.efficiency_at(0.3, 30.0) + 0.15 * scaled.efficiency_at(1.0, 60.0)
+        0.85 * scaled.efficiency_at(load_ratio=0.3, return_temperature_in_celsius=30.0)
+        + 0.15 * scaled.efficiency_at(load_ratio=1.0, return_temperature_in_celsius=60.0)
     ) / gross_over_net
     assert active_mode_on_gross_basis - 0.03 == pytest.approx(seasonal_efficiency, rel=1e-12)
     assert scaled.efficiency_at_part_load / scaled.efficiency_at_full_load == pytest.approx(
@@ -387,5 +407,5 @@ def test_every_curve_under_the_directive_meets_its_legal_floor(
     to_net_basis = BoilerEfficiencySources.gross_over_net(source_carrier) if is_curve_gross else 1.0
     full_load_floor, part_load_floor = floor(maximal_power_in_kilowatt)
 
-    assert curve.efficiency_at(1.0, 60.0) * to_net_basis >= full_load_floor - tolerance
-    assert curve.efficiency_at(0.3, 30.0) * to_net_basis >= part_load_floor - tolerance
+    assert curve.efficiency_at(load_ratio=1.0, return_temperature_in_celsius=60.0) * to_net_basis >= full_load_floor - tolerance
+    assert curve.efficiency_at(load_ratio=0.3, return_temperature_in_celsius=30.0) * to_net_basis >= part_load_floor - tolerance

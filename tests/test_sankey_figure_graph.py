@@ -13,6 +13,7 @@ import pytest
 
 from hisim import cli
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.postprocessing.energy_balance.figure.geometry import Side
 from hisim.postprocessing.energy_balance.figure.graph import Chains, DrawnGraph, DrawnNode, Flow, FlowKind, GraphBuilder, Link, Role, Roles, TreeEdge, Trees
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs, ViewLink, ViewNode
@@ -22,7 +23,6 @@ from hisim.postprocessing.energy_balance.figure.parameters import FlowParams, La
 from hisim.postprocessing.energy_balance.figure.search import PlacementSearch
 from hisim.postprocessing.energy_balance.figure.style import NodeStyle, SankeyStyle
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts, TextContext
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from tests.sankey_test_systems import Edge, Kpi, SankeySystems
 
 
@@ -79,10 +79,10 @@ def test_inputs_peak_powers_from_realized() -> None:
 TWO_BUILDINGS: List[Kpi] = [
     ("BUI1", KpiTagEnumClass.BUILDING, "Conditioned floor area", "BUI1_Building", 100.0, "m2"),
     ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "BUI1_ElectricityMeter", 1.0, "kWh"),
-    ("BUI1", KpiTagEnumClass.GENERAL, "Self-sufficiency rate of electricity", None, 70.0, "%"),
+    ("BUI1", KpiTagEnumClass.GENERAL, "Self-sufficiency rate according to solar htw berlin", None, 70.0, "%"),
     ("BUI2", KpiTagEnumClass.BUILDING, "Conditioned floor area", "BUI2_Building", 400.0, "m2"),
     ("BUI2", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "BUI2_ElectricityMeter", 999.0, "kWh"),
-    ("BUI2", KpiTagEnumClass.GENERAL, "Self-sufficiency rate of electricity", None, 20.0, "%"),
+    ("BUI2", KpiTagEnumClass.GENERAL, "Self-sufficiency rate according to solar htw berlin", None, 20.0, "%"),
 ]
 
 
@@ -219,11 +219,13 @@ def test_build_gives_roles_chain_and_trees(house: DrawnGraph) -> None:
         ([("g", 5.0, "natural_gas", FlowKind.BOUNDARY, "supply")], "meter", Role.FUEL_METER),
         ([("v", -5.0, "vehicle_electricity", FlowKind.LINK, "Car")], "component", Role.VEHICLE_STORAGE),
         ([("v", 5.0, "vehicle_electricity", FlowKind.LINK, "CB")], "component", Role.VEHICLE),
+        ([("d", 5.0, "vehicle_diesel", FlowKind.BOUNDARY, "diesel supply")], "component", Role.VEHICLE),
         ([("c", 5.0, "cooling", FlowKind.LINK, "B"), ("a", -6.0, "ambient_heat", FlowKind.BOUNDARY, "sink")], "component", Role.COOLER),
         ([("t", -5.0, "domestic_hot_water_heat", FlowKind.BOUNDARY, "taps")], "component", Role.HOT_WATER_TANK),
         ([("i", 5.0, "space_heating_heat", FlowKind.LINK, "A"), ("o", -5.0, "space_heating_heat", FlowKind.LINK, "B")], "undeclared", Role.DISTRIBUTION),
         ([("i", 5.0, "hydrogen", FlowKind.LINK, "A"), ("o", -5.0, "electricity", FlowKind.LINK, "B")], "component", Role.CONVERTER),
         ([("s", 5.0, "solar", FlowKind.BOUNDARY, "sun"), ("h", -2.0, "domestic_hot_water_heat", FlowKind.LINK, "T")], "component", Role.SOLAR_COLLECTOR),
+        ([("s", 5.0, "solar", FlowKind.BOUNDARY, "sun"), ("w", -0.1, "domestic_hot_water_heat", FlowKind.STORAGE, "C")], "component", Role.SOLAR_COLLECTOR),
         (
             [("s", 5.0, "solar", FlowKind.BOUNDARY, "sun"), ("l", -2.0, "room_heat", FlowKind.LOSS, "x"), ("i", 1.0, "room_heat", FlowKind.LINK, "H")],
             "component",
@@ -232,7 +234,7 @@ def test_build_gives_roles_chain_and_trees(house: DrawnGraph) -> None:
     ],
 )
 def test_roles_of_minimal_nodes(flows: List[Tuple[str, float, Optional[str], FlowKind, str]], kind: str, role: Role) -> None:
-    """Each role of the table follows from a minimal node; a building with sunlight and room-heat losses is no collector."""
+    """Each role of the table follows from a minimal node; a collector whose pump never ran is no tank, a building with sunlight no collector."""
     assert Roles.of(make_node("N", flows, kind)) is role
 
 
@@ -391,7 +393,7 @@ def test_generator_collector_storage_cooler_lines() -> None:
     assert Metrics.generator_line(heater) is None
     assert Metrics.collector_line(collector) == "collector efficiency 25 %"
     assert Metrics.cooler_line(cooler) == "EER 3.0"
-    assert Metrics.storage_line(battery) == "round trip 80 %"
+    assert Metrics.storage_line(battery, SankeySystems.inputs({}, [])) == "round trip 80 %"
     standby_inputs = SankeySystems.inputs(
         {}, [], kpis=[("BUI1", KpiTagEnumClass.BATTERY, Metrics.BATTERY_STANDBY_KPI, "Bat", 1.0, "kWh")]
     )
@@ -403,7 +405,7 @@ def test_results_line(house: DrawnGraph) -> None:
     """The caption's results name the KPIs the run has and the heat delivered to the rooms; missing KPIs are left out."""
     kpis: List[Kpi] = [
         ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "M", 50.0, "kWh"),
-        ("BUI1", KpiTagEnumClass.GENERAL, "Self-sufficiency rate of electricity", None, 70.0, "%"),
+        ("BUI1", KpiTagEnumClass.GENERAL, "Self-sufficiency rate according to solar htw berlin", None, 70.0, "%"),
     ]
     inputs = SankeySystems.inputs({}, [], kpis=kpis)
     assert Metrics.results_line(house, inputs) == "Run results: grid import 50 kWh · self-sufficiency 70.0 % · heat delivered to the rooms 150 kWh."
@@ -543,6 +545,14 @@ def test_a_source_class_wins_over_the_plain_source_port_and_an_own_port_wins_ove
     assert style.flow_name(battery, "Building", "Battery") == "Battery heat to the rooms"
     own = replace(battery, label="Building.HeatReceivedInWatt")
     assert style.flow_name(own, "Building", "Battery") == "Heat to the rooms"
+
+
+@pytest.mark.base
+def test_the_shipped_table_names_the_heat_of_an_air_conditioner_at_the_building() -> None:
+    """Catches the heat of the unit losing its name when the building grows its input for it from a tag."""
+    label = "Building.HeatDeliveredInWattFromcooling-AirConditioner"
+    heat = Flow(f"B|{label}", "B", label, 2.0, "space_heating_heat", FlowKind.LINK, "cooling-AirConditioner", source_label="cooling-AirConditioner.HeatDeliveredInWatt")
+    assert SankeyStyle.load().flow_name(heat, "Building", "AirConditioner") == "Heat from\nthe air conditioner"
 
 
 @pytest.mark.base

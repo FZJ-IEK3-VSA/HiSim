@@ -39,14 +39,63 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, FrozenSet, Iterable, List, Optional, Tuple, Union
+from typing import ClassVar, FrozenSet, Iterable, List, Optional, Protocol, Tuple, Union
 
 from hisim import loadtypes as lt
 from hisim.config.names import NameSyntax
 
-if TYPE_CHECKING:  # pragma: no cover - annotations only, never imported at runtime
-    from hisim.component import Component, ComponentOutput
-    from hisim.energy_port import EnergyPort
+
+class ChannelEnergyPort(Protocol):
+    """Structural view of an energy port declared on a dynamic connection channel.
+
+    Keeps :mod:`hisim.config.channels` independent of :mod:`hisim.energy_port`; every
+    :class:`~hisim.energy_port.EnergyPort` satisfies this protocol structurally.
+    """
+
+    @property
+    def role(self) -> lt.EnergyRole:
+        """Role of the port in the component's energy balance."""
+
+    @property
+    def carrier(self) -> lt.EnergyBalanceCarrier:
+        """Energy carrier the port books."""
+
+
+class FeedSourceComponent(Protocol):
+    """Structural view of the participant component a resolved dynamic feed measures.
+
+    Keeps :mod:`hisim.config.channels` independent of :mod:`hisim.component`; every
+    :class:`~hisim.component.Component` satisfies this protocol structurally.
+    """
+
+    @property
+    def component_name(self) -> str:
+        """Runtime name of the participant component."""
+
+
+class FeedSourcePort(Protocol):
+    """Structural view of the participant output port a resolved dynamic feed reads.
+
+    Exposes the port metadata consumers inspect during feed resolution and meter validation without
+    importing :mod:`hisim.component`; every :class:`~hisim.component.ComponentOutput` satisfies
+    this protocol structurally.
+    """
+
+    @property
+    def component_name(self) -> str:
+        """Runtime name of the owning component."""
+
+    @property
+    def field_name(self) -> str:
+        """Name of the output port on the owning component."""
+
+    @property
+    def load_type(self) -> lt.LoadTypes:
+        """Physical load type carried by the output port."""
+
+    @property
+    def unit(self) -> lt.Units:
+        """Physical unit of the output port."""
 
 
 class ChannelDeclarationError(Exception):
@@ -54,10 +103,11 @@ class ChannelDeclarationError(Exception):
 
     Separate from the energy-system file's error catalogue on purpose. Every condition raised
     through this class is a defect in a component's own class body — an empty tag set, a
-    contradiction between a dispatch rule and its tags, a lookup of a key nothing declares — which
-    no energy-system file can cause and no author can repair. Raising it the moment the class is
-    imported means such a defect surfaces in the failing component's own test rather than in the
-    first file that happens to name it.
+    contradiction between a dispatch rule and its tags, a lookup of a key nothing declares, an output
+    marked for a channel it does not fit — which no energy-system file can cause and no author can
+    repair. A declaration is refused the moment the class is imported, so such a defect surfaces in
+    the failing component's own test rather than in the first file that happens to name it; an
+    output's marks are read when an aggregator looks for its participants.
     """
 
 
@@ -182,7 +232,7 @@ class DynamicConnectionChannel:
     #: input, the imperative add-API and a declarative file's feeds, give the input the same port. For example, the
     #: building's channel of the heat devices release into its heated zone carries
     #: ``EnergyPort(CONSUMPTION, ROOM_HEAT)``. A meter's channels carry none: a meter reads, it moves no energy.
-    energy_port: Optional["EnergyPort"] = None
+    energy_port: Optional[ChannelEnergyPort] = None
     #: Whether an observer selecting this channel through ``observes:`` may legitimately match zero sources (0..N, D39).
     allow_empty: bool = False
 
@@ -329,9 +379,9 @@ class ResolvedDynamicConnection:
     RECORDED_DISPATCH_OUTPUT_TEMPLATE: ClassVar[str] = "DispatchFor{source_name}_{source_output}"
 
     source_name: str
-    source_component: "Component"
+    source_component: FeedSourceComponent
     source_output: str
-    source_port: "ComponentOutput"
+    source_port: FeedSourcePort
     target_name: str
     component_type: Optional[lt.ComponentType]
     flow_tags: Tuple[lt.InandOutputType, ...]

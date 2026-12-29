@@ -12,17 +12,18 @@ import json
 import math
 import os
 from dataclasses import dataclass, field
-from typing import Any, Callable, ClassVar, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Callable, ClassVar, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import SourceEntry, SourceRegistry
-from hisim.economics.facts import ComponentCostFacts
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource
+from hisim.economics.provenance import ProvenanceLedger, ResolvedSource
 from hisim.economics.sources import EvidenceStatement, RowEvidence
 from hisim.economics.subsidies.context import SubsidyContextFields, SubsidyDataError
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 
@@ -738,7 +739,7 @@ class EligibleCostSpec:
         return total
 
 
-@dataclass
+@dataclass(frozen=True)
 class SubsidyScheme:
     """One funding programme of the catalog.
 
@@ -779,6 +780,14 @@ class SubsidyScheme:
     #: Whether everything one stage buys of the scheme's asset class shares one amount by size: the Irish solar grant is
     #: for the dwelling, so two arrays of 2 kW get what one of 4 kW gets.
     aggregate_over_subjects_in_stage: bool = False
+    #: Whether the dwelling gets the scheme only once, however many purchases qualify, over all stages of a plan: outer
+    #: wall insulation and dry lining share one Dutch facade grant. Once-per-dwelling schemes that exclude each other are
+    #: variants of one grant (Ireland's standard and enhanced attic grant), of which the dwelling gets one. An evaluation
+    #: counts as one dwelling, also for a building of several units.
+    once_per_dwelling: bool = False
+    #: Schemes after which this one is no longer paid once an earlier stage of a plan received them. Within one stage
+    #: they do not affect each other. Example: SEAI pays no dry lining after an external wall grant.
+    not_after: Tuple[str, ...] = ()
 
     @property
     def label(self) -> str:
@@ -795,13 +804,21 @@ class SubsidyScheme:
         return self.short_name or self.label
 
     def __post_init__(self) -> None:
-        """Check that `benefit_kind` matches the typed payload class."""
+        """Check that `benefit_kind` matches the typed payload class and stage-wide flags do not conflict."""
         expected = BenefitTypes.BY_KIND[self.benefit_kind]
         if not isinstance(self.benefit, expected):
             raise SubsidyDataError(
                 f"Scheme {self.id}: benefit kind {self.benefit_kind.value} needs a "
                 f"{expected.__name__}, got {type(self.benefit).__name__}."
             )
+        if self.once_per_dwelling and self.aggregate_over_subjects_in_stage:
+            raise SubsidyDataError(
+                f"Scheme {self.id}: once_per_dwelling and aggregate_over_subjects_in_stage cannot both be set."
+            )
+
+    def conflicts_with(self, other: "SubsidyScheme") -> bool:
+        """Whether the two schemes exclude each other; an exclusion stated by one of them applies both ways."""
+        return other.id in self.excludes or self.id in other.excludes
 
     def applies_to(self, asset_class: ComponentType, measure_kind: str) -> bool:
         """Whether the scheme covers this asset class and measure kind at all.
@@ -874,6 +891,15 @@ class SubsidyCatalog:
     DEFAULT_PATH: ClassVar[str] = os.path.join(
         os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "subsidy_catalog"
     )
+    #: The keys a scheme of the JSON file may have.
+    SCHEME_KEYS: ClassVar[FrozenSet[str]] = frozenset(
+        {
+            "id", "display_name", "short_name", "jurisdiction", "valid_from", "valid_to", "legal_basis", "url", "source_ids", "evidence_class", "author",
+            "applies_to", "eligibility", "benefit", "eligible_cost", "cumulation", "payout", "once_per_dwelling", "aggregate_over_subjects_in_stage",
+        }
+    )
+    #: The keys of a scheme's ``cumulation`` block.
+    CUMULATION_KEYS: ClassVar[FrozenSet[str]] = frozenset({"group", "combined_rate_cap", "excludes", "not_after"})
 
     def __init__(
         self,
@@ -918,7 +944,8 @@ class SubsidyCatalog:
 
         Raises:
             SubsidyDataError: If no catalog file exists for the country, or a scheme violates the schema (missing
-                mandatory field, unknown benefit kind or asset class, unparsable condition, no source ids).
+                mandatory field, unknown key, unknown benefit kind or asset class, unparsable condition, a flag that is
+                not true or false, no source ids).
             CostDataError: If a scheme's evidence statement is missing or invalid, or cites an unknown source.
         """
         base = base_path or SubsidyCatalog.DEFAULT_PATH
@@ -933,6 +960,7 @@ class SubsidyCatalog:
         schemes = []
         for item in raw.get("schemes", []):
             scheme_id = item.get("id", "<missing id>")
+            cls._refuse_unknown_keys(item, scheme_id)
             for mandatory in ("legal_basis", "url"):
                 if not item.get(mandatory):
                     raise SubsidyDataError(f"Scheme {scheme_id}: mandatory field {mandatory!r} missing (§5.2).")
@@ -984,7 +1012,9 @@ class SubsidyCatalog:
                     display_name=item.get("display_name") or None,
                     short_name=item.get("short_name") or None,
                     evidence=evidence.statement,
-                    aggregate_over_subjects_in_stage=bool(item.get("aggregate_over_subjects_in_stage", False)),
+                    aggregate_over_subjects_in_stage=cls._flag(item, "aggregate_over_subjects_in_stage"),
+                    once_per_dwelling=cls._flag(item, "once_per_dwelling"),
+                    not_after=tuple(cumulation.get("not_after", [])),
                 )
             )
         questions = {}
@@ -1147,6 +1177,45 @@ class SubsidyCatalog:
                 f"load ({type(err).__name__}: {err}). A run that asked for its subsidies must not "
                 "quietly be priced without any instead."
             ) from err
+
+    @classmethod
+    def _refuse_unknown_keys(cls, item: Dict[str, Any], scheme_id: str) -> None:
+        """Refuse a key the schema does not know: a misspelled ``once_per_dwelling`` would let a grant be paid again."""
+        unknown = sorted(set(item) - cls.SCHEME_KEYS) + sorted(set(item.get("cumulation", {})) - cls.CUMULATION_KEYS)
+        if unknown:
+            raise SubsidyDataError(f"Scheme {scheme_id}: unknown keys {unknown}.")
+
+    @staticmethod
+    def _flag(item: Dict[str, Any], key: str) -> bool:
+        """Return a scheme's true/false key, False when it is absent; anything else, such as the text "false", is refused."""
+        value = item.get(key, False)
+        if not isinstance(value, bool):
+            raise SubsidyDataError(f"Scheme {item.get('id')}: {key} must be true or false, got {value!r}.")
+        return value
+
+    def once_per_dwelling_variants(self, scheme_id: str) -> FrozenSet[str]:
+        """Return the once-per-dwelling schemes no other purchase gets beside this one; empty for a scheme that may be paid again.
+
+        Example: Ireland's enhanced attic grant returns itself and the standard attic grant, which it excludes.
+
+        Raises:
+            SubsidyDataError: If the catalog has no such scheme.
+        """
+        paid = self.scheme_by_id(scheme_id)
+        if paid is None:
+            raise SubsidyDataError(f"Subsidy catalog {self.country} has no scheme {scheme_id!r}.")
+        if not paid.once_per_dwelling:
+            return frozenset()
+        return frozenset(
+            scheme.id for scheme in self.schemes if scheme.once_per_dwelling and (scheme.id == scheme_id or scheme.conflicts_with(paid))
+        )
+
+    def not_paid_after(self, scheme_id: str) -> FrozenSet[str]:
+        """Return the schemes a later stage of a plan does not get any more once an earlier stage received this one.
+
+        Example: Ireland's external wall grant returns itself and the cavity and dry lining grants of the same house type.
+        """
+        return self.once_per_dwelling_variants(scheme_id) | {scheme.id for scheme in self.schemes if scheme_id in scheme.not_after}
 
     # ------------------------------------------------------------------ provenance (§3.10)
 

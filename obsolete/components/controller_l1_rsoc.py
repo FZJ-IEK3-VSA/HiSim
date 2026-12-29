@@ -11,7 +11,7 @@ from hisim.component import Component, ComponentInput, ComponentOutput, SingleTi
 from hisim import loadtypes as lt
 from hisim import utils
 from hisim.simulationparameters import SimulationParameters
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 
 
 # from hisim.sim_repository_singleton import SingletonSimRepository, SingletonDictKeyEnum

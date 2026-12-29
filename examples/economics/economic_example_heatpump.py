@@ -39,12 +39,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.tariff_provider import TariffProvider, TariffProviderConfig
-from hisim.economics import ComponentCostFacts, EconomicParameters, ExistingAsset, ExistingAssetRegister
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics import EconomicParameters, ExistingAsset, ExistingAssetRegister
 from hisim.economics.bridge import EconomicContext
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
+from hisim.economics.tariffs import DatabaseTariffResolver
 from hisim.energy_system.executor import build_energy_system
 from hisim.loadtypes import ComponentType, Units
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -203,10 +205,9 @@ def build_economic_context() -> EconomicContext:
 def attach_tariff_provider(my_sim, params: SimulationParameters) -> TariffProvider:
     """Adds a `TariffProvider` to the wired setup and connects it to the electricity meter.
 
-    The §8.1 point of the component: the contract it reads is the contract the postprocessing
-    billing engine bills this run's load profile with, so the price a control strategy could react
-    to and the price the bill charges cannot be different numbers. It is attached here and not in
-    the energy-system file, which golden references pin.
+    It publishes the prices a control strategy could react to. The bill of the run is computed from
+    the price entries of the cost database, not from the provider's contract. It is attached here and
+    not in the energy-system file, which golden references pin.
 
     **What consumes what, honestly stated.** Its `ElectricityFromGridInWatt` input is connected to
     the meter's grid draw, which is what makes the two capacity-charge outputs
@@ -235,9 +236,11 @@ def attach_tariff_provider(my_sim, params: SimulationParameters) -> TariffProvid
             "The tariff provider needs an ElectricityMeter to follow the grid draw, and the wired "
             "setup has none."
         )
+    config = TariffProviderConfig.get_default_config()
     provider = TariffProvider(
         my_simulation_parameters=params,
-        config=TariffProviderConfig.get_default_config(),
+        config=config,
+        resolved_tariff=DatabaseTariffResolver().resolve(config.tariff_contract_id),
     )
     provider.connect_input(
         provider.ElectricityFromGridInWatt,
@@ -256,8 +259,8 @@ def main() -> None:
     computation and adds the human-readable reports), attach `EconomicParameters` — country and
     price basis year, plus the subsidy catalog path that activates the real BEG engine instead of
     the flat shim — and attach the context built above. A fourth line adds the §8.3 tariff provider
-    (`attach_tariff_provider`), so the run also carries the per-timestep price signal of the
-    contract its bill is computed from.
+    (`attach_tariff_provider`), so the run also carries the per-timestep price signal of a tariff
+    contract.
 
     Everything after that is an ordinary HiSim run: `build_energy_system` builds the file, all timesteps are simulated, and postprocessing writes the cost
     artifacts alongside the usual results. The final prints name the result directory, because

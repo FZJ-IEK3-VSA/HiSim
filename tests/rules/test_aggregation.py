@@ -10,10 +10,10 @@ from typing import Type
 
 import pytest
 
-from hisim.setup_rules.kinds import SetupKind
+from hisim.component_system import BuiltSystem
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.registry import RuleClass, SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation, Skip
-from hisim.setup_rules.subjects import BuiltSystem
 from tests.rules.sample_rules import Finding, SampleRules
 
 pytestmark = pytest.mark.base
@@ -138,13 +138,22 @@ def test_the_faults_of_one_family_raise_its_own_error() -> None:
     assert [fault.code for fault in refusal.value.faults] == ["EP-01", "EP-02"]
 
 
+class SubFamilyViolation(FamilyViolation):
+    """A more specific error inside ``FamilyViolation`` (like ``FluidLoopConservationError(EnergyBalanceError)``)."""
+
+
 def test_the_violation_type_is_the_common_error_of_the_rules_with_faults_else_the_base() -> None:
-    """Catches the error of one family raised for faults of another, which an ``except`` of that family would wrongly catch."""
+    """Catches the error of one family raised for faults of another, or a parent family lost when mixed with its subclass."""
     own = family_rule("EP-01", "own", FamilyViolation)
+    sub = family_rule("EP-04", "sub", SubFamilyViolation)
     other = family_rule("EP-02", "other", OtherFamilyViolation)
     plain = SampleRules.rule("EP-03", "plain")
 
     assert SetupRuleRegistry.violation_type([own, own]) is FamilyViolation
+    assert SetupRuleRegistry.violation_type([sub, sub]) is SubFamilyViolation
+    assert SetupRuleRegistry.violation_type([own, sub]) is FamilyViolation
+    assert SetupRuleRegistry.violation_type([sub, own]) is FamilyViolation
+    assert SetupRuleRegistry.violation_type([sub, other]) is SetupRuleViolation
     assert SetupRuleRegistry.violation_type([own, other]) is SetupRuleViolation
     assert SetupRuleRegistry.violation_type([own, plain]) is SetupRuleViolation
     assert SetupRuleRegistry.violation_type([]) is SetupRuleViolation

@@ -8,12 +8,9 @@ what makes the single-registry invariant — one term per fact, no drift — rev
 a glance; ``tests/test_sizing.py`` asserts it mechanically.
 
 Per the ``hisim.config`` layering rule the module imports nothing from the rest of
-HiSim at module level. This module carries one of the package's two sanctioned
-exceptions (the other being ``hisim.log``, see the package ``__init__``):
-:meth:`SizingContext.for_building` imports the building package inside the method
-body — the building physics is what turns a ``BuildingConfig`` into sizing facts, and
-the building package necessarily imports ``ConfigBase`` from this package, so a
-module-level import here would close the cycle.
+HiSim at runtime. ``SizingContext`` only holds facts and computes none, so it needs nothing
+of ``hisim.components``: the class that knows a fact contributes it, the building its five
+through ``BuildingConfig.sizing_facts``.
 
 A fact whose *type* comes from outside the package — ``heat_distribution_system_type``,
 ``energy_carrier``, ``generator_design_supply_class`` and ``technical_room_location``
@@ -37,7 +34,6 @@ from hisim.config.laws import ConfigSizingError, _FactTerm
 FactValue = Optional[Union[float, Tuple[float, ...]]]
 
 if TYPE_CHECKING:
-    from hisim.components.building.config import BuildingConfig
     from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType, InstallationLocation, LoadTypes
 
 
@@ -45,9 +41,9 @@ if TYPE_CHECKING:
 class SizingContext:
     """The facts about the surrounding system that sizing laws may read.
 
-    A small frozen snapshot, scope-resolved: today per building via
-    :meth:`for_building`, later per unit/apartment via a ``for_unit`` constructor —
-    components never slice building structure themselves. All fields are optional; a law
+    A small frozen snapshot, scope-resolved: the sizing engine fills one per consumer from the
+    contributions of the other configurations, and ``BuildingConfig.sizing_context()`` gives one
+    of a building alone — components never slice building structure themselves. All fields are optional; a law
     reading an absent fact fails precisely, naming field and fact. Facts that derive
     from *sibling components* rather than the building (a boiler controller's power
     band) are added by the setup via :meth:`with_facts`.
@@ -145,37 +141,6 @@ class SizingContext:
         """
         return dataclasses.replace(self, **facts)
 
-    @classmethod
-    def for_building(cls, building_config: "BuildingConfig") -> "SizingContext":
-        """Derives the building-scope facts from a building configuration.
-
-        Runs the TABULA/EPISCOPE lookup (``BuildingModelParameters``) exactly once and
-        snapshots the derived quantities, so no sizing law ever triggers hidden file I/O
-        and no setup recomputes the heating load per component. The import is local
-        because this module must not import components at module level (see the module
-        docstring); it is the one sanctioned exception to the package's layering rule.
-
-        The outside design temperature is not among the facts returned: it is a property of
-        the place and ``WeatherConfig`` contributes it, the building itself being one of its
-        readers (D-21). Neither is the heating set point: the room thermostat contributes it,
-        so a config that reads it sizes from the thermostat rather than from the building.
-        A caller that needs a fact the seed omits adds it with :meth:`with_facts`.
-
-        Args:
-            building_config: The building whose derived facts the returned context carries.
-
-        Returns:
-            A context with the building-derived facts filled in.
-        """
-        from hisim.components.building.model_parameters import BuildingModelParameters  # pylint: disable=import-outside-toplevel
-
-        information = BuildingModelParameters(config=building_config)
-        return cls(
-            heating_load_in_watt=information.max_thermal_building_demand_in_watt,
-            number_of_apartments=information.number_of_apartments,
-            conditioned_floor_area_in_m2=information.scaled_conditioned_floor_area_in_m2,
-        )
-
 
 @dataclass(frozen=True)
 class ContributionContext(SizingContext):
@@ -205,36 +170,82 @@ class Size:
     rather than by dynamic class construction, so type checkers see every term.
     """
 
-    HEATING_LOAD_IN_WATT: ClassVar[_FactTerm] = _FactTerm("heating_load_in_watt")
+    HEATING_LOAD_IN_WATT: ClassVar[_FactTerm] = _FactTerm(
+        "heating_load_in_watt", "building heating load (W)"
+    )
     HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm(
-        "heating_reference_temperature_in_celsius")
-    NUMBER_OF_APARTMENTS: ClassVar[_FactTerm] = _FactTerm("number_of_apartments")
-    CONDITIONED_FLOOR_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm("conditioned_floor_area_in_m2")
+        "heating_reference_temperature_in_celsius", "outside design temperature (°C)"
+    )
+    NUMBER_OF_APARTMENTS: ClassVar[_FactTerm] = _FactTerm(
+        "number_of_apartments", "number of apartments"
+    )
+    CONDITIONED_FLOOR_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm(
+        "conditioned_floor_area_in_m2", "conditioned floor area (m²)"
+    )
     WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND: ClassVar[_FactTerm] = _FactTerm(
-        "water_mass_flow_rate_in_kg_per_second")
-    EMITTER_DESIGN_LOAD_IN_WATT: ClassVar[_FactTerm] = _FactTerm("emitter_design_load_in_watt")
-    HEAT_DISTRIBUTION_SYSTEM_TYPE: ClassVar[_FactTerm] = _FactTerm("heat_distribution_system_type")
+        "water_mass_flow_rate_in_kg_per_second", "design water mass flow rate (kg/s)"
+    )
+    EMITTER_DESIGN_LOAD_IN_WATT: ClassVar[_FactTerm] = _FactTerm(
+        "emitter_design_load_in_watt", "emitter design load (W)"
+    )
+    HEAT_DISTRIBUTION_SYSTEM_TYPE: ClassVar[_FactTerm] = _FactTerm(
+        "heat_distribution_system_type", "heat distribution system type"
+    )
     EMITTER_DESIGN_SUPPLY_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm(
-        "emitter_design_supply_temperature_in_celsius")
+        "emitter_design_supply_temperature_in_celsius", "emitter design supply temperature (°C)"
+    )
     EMITTER_DESIGN_RETURN_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm(
-        "emitter_design_return_temperature_in_celsius")
-    HEAT_DISTRIBUTION_COOLING_ENABLED: ClassVar[_FactTerm] = _FactTerm("heat_distribution_cooling_enabled")
-    NUMBER_OF_RESIDENTS: ClassVar[_FactTerm] = _FactTerm("number_of_residents")
+        "emitter_design_return_temperature_in_celsius", "emitter design return temperature (°C)"
+    )
+    HEAT_DISTRIBUTION_COOLING_ENABLED: ClassVar[_FactTerm] = _FactTerm(
+        "heat_distribution_cooling_enabled", "heat distribution cooling enabled"
+    )
+    NUMBER_OF_RESIDENTS: ClassVar[_FactTerm] = _FactTerm(
+        "number_of_residents", "number of residents"
+    )
     HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR: ClassVar[_FactTerm] = _FactTerm(
-        "household_electricity_consumption_in_kwh_per_year")
-    MAXIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("maximal_thermal_power_in_watt")
-    MINIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("minimal_thermal_power_in_watt")
-    SET_HEATING_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm("set_heating_temperature_in_celsius")
-    ROOF_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm("roof_area_in_m2")
-    PV_PEAK_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("pv_peak_power_in_watt")
+        "household_electricity_consumption_in_kwh_per_year",
+        "annual household electricity consumption (kWh/yr)",
+    )
+    MAXIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm(
+        "maximal_thermal_power_in_watt", "generator maximal thermal power (W)"
+    )
+    MINIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm(
+        "minimal_thermal_power_in_watt", "generator minimal thermal power (W)"
+    )
+    SET_HEATING_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm(
+        "set_heating_temperature_in_celsius", "room heating set temperature (°C)"
+    )
+    ROOF_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm(
+        "roof_area_in_m2", "building roof area (m²)"
+    )
+    PV_PEAK_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm(
+        "pv_peak_power_in_watt", "PV peak power (W)"
+    )
     STORAGE_HEAT_CAPACITY_IN_JOULE_PER_KELVIN: ClassVar[_FactTerm] = _FactTerm(
-        "storage_heat_capacity_in_joule_per_kelvin")
-    MINIMUM_RUNNING_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm("minimum_running_time_in_seconds")
-    MINIMUM_IDLE_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm("minimum_idle_time_in_seconds")
-    GENERATOR_DESIGN_SUPPLY_CLASS: ClassVar[_FactTerm] = _FactTerm("generator_design_supply_class")
-    TECHNICAL_ROOM_LOCATION: ClassVar[_FactTerm] = _FactTerm("technical_room_location")
-    ENERGY_CARRIER: ClassVar[_FactTerm] = _FactTerm("energy_carrier")
+        "storage_heat_capacity_in_joule_per_kelvin", "buffer storage heat capacity (J/K)"
+    )
+    MINIMUM_RUNNING_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm(
+        "minimum_running_time_in_seconds", "generator minimum running time (s)"
+    )
+    MINIMUM_IDLE_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm(
+        "minimum_idle_time_in_seconds", "generator minimum idle time (s)"
+    )
+    GENERATOR_DESIGN_SUPPLY_CLASS: ClassVar[_FactTerm] = _FactTerm(
+        "generator_design_supply_class", "generator design supply class"
+    )
+    TECHNICAL_ROOM_LOCATION: ClassVar[_FactTerm] = _FactTerm(
+        "technical_room_location", "building technical room location"
+    )
+    ENERGY_CARRIER: ClassVar[_FactTerm] = _FactTerm(
+        "energy_carrier", "generator energy carrier"
+    )
     HEATING_VALUE_OF_FUEL_IN_KWH_PER_LITER: ClassVar[_FactTerm] = _FactTerm(
-        "heating_value_of_fuel_in_kwh_per_liter")
-    FUEL_DENSITY_IN_KG_PER_M3: ClassVar[_FactTerm] = _FactTerm("fuel_density_in_kg_per_m3")
-    SIMULATION_YEAR: ClassVar[_FactTerm] = _FactTerm("simulation_year")
+        "heating_value_of_fuel_in_kwh_per_liter", "fuel heating value (kWh/L)"
+    )
+    FUEL_DENSITY_IN_KG_PER_M3: ClassVar[_FactTerm] = _FactTerm(
+        "fuel_density_in_kg_per_m3", "fuel density (kg/m³)"
+    )
+    SIMULATION_YEAR: ClassVar[_FactTerm] = _FactTerm(
+        "simulation_year", "simulation year"
+    )

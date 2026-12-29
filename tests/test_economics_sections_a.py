@@ -26,12 +26,14 @@ from dataclasses import replace
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics import views
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.exports import build_lifecycle_kpi_entries
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
@@ -43,7 +45,6 @@ from hisim.economics.reporting.charts import _attribution_tornado_svg, _bridge_s
 from hisim.economics.reporting.scaffold import ReportChapters, SkippedSection, _ChapterContext, _not_drawn_html
 from hisim.economics.reporting.sections_charts import _effective_rate_text, _first_result_where, _has_year_zero_funding, _liquidity_section_html
 from hisim.economics.results import EvaluationMatrix, compare
-from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.economics_report_test_helpers import back_link_target, opens_with_four_parts, rects, rendered_sections
 
@@ -764,7 +765,7 @@ class TestTheDocumentSaysWhatItDidNotDraw:
         """Its counterpart on a real document: sections and chapters, each with its reason."""
         block = report.split("Not drawn for this run", maxsplit=1)[1].split("</div>")[0]
         assert "<b>Energy balance</b>" in block  # a section of the building chapter
-        assert "fewer than two device energy flows" in block
+        assert "fewer than two devices with electricity flows" in block
         assert "<b>Who pays whom</b>" in block  # a section of a story chapter
         assert "<b>Society</b>" in block  # and a whole chapter
         assert 'id="society-society-statement"' not in report

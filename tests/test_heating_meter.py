@@ -30,9 +30,9 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import SizingContext, concrete
+from hisim.contracts.setup_kind import SetupKind
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.setup_rules.kinds import SetupKind
 from hisim.simulator import SimulationParameters
 
 # PATH and FUNC needed to build simulator, PATH is fake
@@ -186,6 +186,7 @@ def test_house(
     my_heatpump_config.minimum_thermal_output_power_in_watt = 1800.0
     my_heatpump_config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     my_heatpump_config.heating_reference_temperature_in_celsius = -7.0
+    my_heatpump_config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     my_heatpump_config.with_domestic_hot_water_preparation = True
 
     # Build Heat Water Storage

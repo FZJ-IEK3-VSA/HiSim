@@ -6,7 +6,7 @@ honestly labelled guess (`kind: EXPERT_ESTIMATE`) is admissible. The registry al
 the orphan and staleness checks and the "sources used" tables.
 
 Every value also states what kind of evidence stands behind it (`EvidenceClass`), who set it (`EvidenceAuthor`) and,
-where it is a band, what the band rests on (`BandBasis`); the vocabularies are in `evidence_vocabulary.py`. A row of
+where it is a band, what the band rests on (`BandBasis`); the vocabularies are in `hisim/contracts/evidence_vocabulary.py`. A row of
 the device, energy price, escalation and allocation files states this per field, in one provenance block per field
 under `provenance` (`FieldEvidence`); a CO2 path, a tariff contract and a subsidy scheme state it once for the row
 (`RowEvidence`). Both refuse a missing, unknown or misplaced statement.
@@ -21,10 +21,11 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
-from hisim.economics.catalog_entries import CostDataError
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
-from hisim.economics.provenance import Derivation, ResolvedSource
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
+from hisim.contracts.provenance import Derivation
+from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.provenance import ResolvedSource
 
 
 @dataclass(frozen=True)

@@ -12,7 +12,7 @@ Components are **constructed** in file order. Every input item is **planned** in
 wires: a bare item expands through the target's declared default connections for the source's
 class, an explicit wire names both ports itself, and a feed is handed to the aggregator's
 channel machinery, which creates the ports and reports the wires that fill them. The plan is
-then **checked** as a whole by the wiring rules of the setup rules (``hisim/setup_rules/wiring.py``)
+then **checked** as a whole by the wiring rules of the setup rules (``hisim/energy_system/rules/wiring.py``)
 — ports exist, their load types and units agree, no input is fed twice, no mandatory input is
 left open — and only afterwards are the wires **applied** (:meth:`WiredSystem.apply`). A file
 that fails therefore leaves no half-wired simulator behind.
@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import log
 from hisim.component import Component
+from hisim.contracts.tariffs import TariffContractConfig, TariffResolver
 from hisim.energy_system.bindings import ClassBinding
 from hisim.energy_system.channels import FeedRequest, TagDecoder
 from hisim.energy_system.configure import ConfiguredSystem
@@ -94,7 +95,7 @@ class WiredSystem:
     into the observers' inputs — so they are kept rather than thrown away once the connections are
     made.
 
-    The rest is what the wiring rules read (``hisim/setup_rules/wiring.py``): how many of the wires
+    The rest is what the wiring rules read (``hisim/energy_system/rules/wiring.py``): how many of the wires
     an author wrote or a bare item expanded (``written_wire_count``; the others feed resolution
     derived), the ports feed resolution created per aggregator, the feeds per aggregator as planned,
     the consuming outputs of the carrier needs, and every refusal the wiring recorded instead of
@@ -172,21 +173,30 @@ class ComponentBuilder:
 
     Construction is the first irreversible thing a run does — a component reads weather files,
     builds load profiles and allocates its ports — so it happens only once every configuration is
-    complete and sized. The builder itself is thin: HiSim components take their simulation
-    parameters and their configuration and nothing else, so the only judgement here is turning a
-    constructor that raises into a message that names the entry rather than a bare traceback out
-    of a component module.
+    complete and sized. HiSim components take their simulation parameters and their configuration.
+    One whose configuration names a tariff contract (:class:`~hisim.contracts.tariffs.TariffContractConfig`)
+    also gets that contract, resolved, as ``resolved_tariff``; without a resolver it is left to resolve
+    the id itself or refuse it. A resolver or constructor that raises becomes a message that names the
+    entry rather than a bare traceback out of a component module.
     """
 
-    def __init__(self, system: ConfiguredSystem, simulation_parameters: SimulationParameters) -> None:
+    def __init__(
+        self,
+        system: ConfiguredSystem,
+        simulation_parameters: SimulationParameters,
+        tariff_resolver: Optional[TariffResolver] = None,
+    ) -> None:
         """Prepares the builder for one configured system.
 
         Args:
             system: The configured system, its configurations complete and sized.
             simulation_parameters: Parameters of the run, handed to every component.
+            tariff_resolver: Optional resolver turning a tariff contract id into a
+                :class:`~hisim.contracts.tariffs.ResolvedTariff` for tariff-consuming components.
         """
         self.system = system
         self.simulation_parameters = simulation_parameters
+        self.tariff_resolver = tariff_resolver
 
     def build(self) -> Tuple[Tuple[Tuple[str, Component], ...], Tuple[WiringRefusal, ...]]:
         """Constructs every component of the system in file order.
@@ -224,9 +234,13 @@ class ComponentBuilder:
             refusal keeps the exception as its ``cause``) or returned a non-component.
         """
         try:
-            component = binding.component_class(
-                my_simulation_parameters=self.simulation_parameters, config=config
-            )
+            kwargs: Dict[str, Any] = {
+                "my_simulation_parameters": self.simulation_parameters,
+                "config": config,
+            }
+            if self.tariff_resolver is not None and isinstance(config, TariffContractConfig):
+                kwargs["resolved_tariff"] = self.tariff_resolver.resolve(config.tariff_contract_id)
+            component = binding.component_class(**kwargs)
         except Exception as error:  # pylint: disable=broad-except
             return WiringRefusal(
                 EnergySystemErrorId.COMPONENT_CONSTRUCTION_FAILED,
@@ -507,6 +521,7 @@ def wire_energy_system(
     simulation_parameters: SimulationParameters,
     consuming: Sequence[ConsumingOutput] = (),
     selection: Optional[FeedSelection] = None,
+    tariff_resolver: Optional[TariffResolver] = None,
 ) -> WiredSystem:
     """Builds every component of a configured energy system and plans its connections as the file says.
 
@@ -514,7 +529,7 @@ def wire_energy_system(
     outside: a component's ports exist only once it is constructed, so nothing about the
     connections can be decided before construction, and nothing should be constructed that is
     not going to be connected. The connections are planned, not made: the wiring rules of the setup
-    rules judge the plan and what the wiring recorded (``hisim/setup_rules/wiring.py``), and
+    rules judge the plan and what the wiring recorded (``hisim/energy_system/rules/wiring.py``), and
     :meth:`WiredSystem.apply` makes them once the rules found nothing. A component that cannot be
     constructed leaves nothing to plan; its refusal is the only one recorded.
 
@@ -527,12 +542,16 @@ def wire_energy_system(
         selection: Selects observers' feeds among the constructed components and lands the metered
             consuming outputs (an expansion of imports' selection plan); ``None`` for a file with no
             observer, controllable or landed meter feed.
+        tariff_resolver: Optional resolver handed to :class:`ComponentBuilder` so tariff-consuming
+            components receive resolved contracts without importing ``hisim.economics``.
 
     Returns:
         The wired system: its components, the planned wires and every refusal the wiring recorded, those of the
         selection (``EF-7S``, ``EF-7U``, ``EF-7V``) among them.
     """
-    components, construction_refusals = ComponentBuilder(system, simulation_parameters).build()
+    components, construction_refusals = ComponentBuilder(
+        system, simulation_parameters, tariff_resolver=tariff_resolver
+    ).build()
     if construction_refusals:
         return WiredSystem(components=components, wires=(), resolved_feeds=(), consuming=tuple(consuming), refusals=construction_refusals)
     planner = WiringPlanner(model, components, selection)

@@ -22,13 +22,13 @@ The following indicator families are produced:
 * **Component-specific KPIs** -- indicators reported by individual
   components (heat pumps, batteries, boilers, meters, ...), grouped under
   the tags defined in
-  :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiTagEnumClass`.
+  :class:`~hisim.contracts.kpi_structure.KpiTagEnumClass`.
 
 KPI definitions and units
 -------------------------
 
 Every computed indicator is stored as a
-:class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiEntry` carrying
+:class:`~hisim.contracts.kpi_structure.KpiEntry` carrying
 an explicit ``unit`` field. The KPIs, grouped by their physical domain, are:
 
 * **Energy quantities** (unit ``kWh``), obtained by integrating the
@@ -62,12 +62,10 @@ an explicit ``unit`` field. The KPIs, grouped by their physical domain, are:
 
   - ``Self-consumption rate of electricity`` -- self-consumption divided by
     total production.
-  - ``Self-sufficiency rate of electricity`` -- self-consumption divided by
-    total consumption.
   - ``Self-consumption rate according to solar htw berlin`` -- (production -
     grid feed-in) / production, after the HTW Berlin definition.
-  - ``Self-sufficiency according to solar htw berlin`` -- 100 % minus the
-    relative grid demand.
+  - ``Self-sufficiency rate according to solar htw berlin`` -- 100 % minus the
+    relative grid demand (``100 * (1 - grid_import / total_consumption)``).
   - ``Relative electricity demand from grid`` -- grid draw divided by total
     consumption.
   - ``Ratio between ... production and total consumption`` -- production /
@@ -79,7 +77,7 @@ Costs and emissions are no KPIs: the lifecycle cost engine (:mod:`hisim.economic
 
 Component-specific KPIs (e.g. heat-pump seasonal performance, boiler output,
 meter totals) declare their own units in their
-:class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiEntry` and are
+:class:`~hisim.contracts.kpi_structure.KpiEntry` and are
 collected verbatim through
 :meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.get_all_component_kpis`.
 
@@ -88,7 +86,7 @@ Calculation methodology
 
 Energy figures are derived from power time series by integrating over the
 simulation time step (see
-:meth:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiHelperClass.compute_total_energy_from_power_timeseries`)::
+:meth:`~hisim.contracts.kpi_structure.KpiHelperClass.compute_total_energy_from_power_timeseries`)::
 
     E [kWh] = sum(P [W]) * dt [s] / 3.6e6
 
@@ -100,9 +98,11 @@ and the results are filtered per building before the KPIs are computed.
 
 The following energy-balance and conservation assumptions underpin the
 electricity KPIs (implemented in
-:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_self_consumption_injection_self_sufficiency`
+:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_self_consumption_and_injection`,
+:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_battery_kpis`,
+:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_relative_electricity_demand`
 and
-:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_battery_kpis`):
+:meth:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation.compute_self_sufficiency_according_to_solar_htw_berlin`):
 
 * Battery charge power is counted as consumption and battery discharge
   power as production, so storage is represented on both sides of the
@@ -119,10 +119,11 @@ and
 * Per time step, self-consumption is ``min(production_with_battery,
   consumption_with_battery)`` and grid injection is the positive part of
   ``production_with_battery - consumption_with_battery``.
-* ``Self-consumption rate = self-consumption / production`` and
-  ``Self-sufficiency rate = self-consumption / consumption``. A
-  self-sufficiency rate above 100 % raises a ``ValueError``, because more
-  on-site consumption than total demand is physically inconsistent.
+* ``Self-consumption rate = self-consumption / production``, and the
+  self-sufficiency of electricity, of a building as of a district, follows the
+  HTW Berlin definition only (``100 % - relative_electricity_demand_from_grid``). A relative grid demand
+  above 100 % raises a ``ValueError``, because drawing more from the grid than
+  total consumption is physically inconsistent.
 
 The self-consumption and self-sufficiency rates follow the definitions for
 PV-battery systems in households published by HTW Berlin
@@ -143,12 +144,12 @@ Modules
   :class:`~hisim.postprocessing.kpi_computation.kpi_preparation.KpiPreparation`,
   which filters the result data frame and implements the consumption,
   production, self-consumption, and self-sufficiency calculations.
-* :mod:`hisim.postprocessing.kpi_computation.kpi_structure` defines the
+* :mod:`hisim.contracts.kpi_structure` defines the
   data structures
-  (:class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiEntry`,
-  :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiTagEnumClass`)
+  (:class:`~hisim.contracts.kpi_structure.KpiEntry`,
+  :class:`~hisim.contracts.kpi_structure.KpiTagEnumClass`)
   and the static helper functions in
-  :class:`~hisim.postprocessing.kpi_computation.kpi_structure.KpiHelperClass`
+  :class:`~hisim.contracts.kpi_structure.KpiHelperClass`
   used to store and aggregate the KPIs.
 
 Dependencies

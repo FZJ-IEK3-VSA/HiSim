@@ -16,12 +16,12 @@ from typing import Any, Dict, List, Optional, Sequence
 
 import pytest
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import InvestmentOverride, Stage, StagedEvaluator, StagedResult
 from hisim.economics.staged_document import CostGroup, StagedDocument
 from hisim.economics.staged_figures import UnpricedInvestment
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.economics.synthetic_stages import SyntheticPlan, baseline_stage, brownfield_perspective, device_facts, state_inputs, write_database
 
@@ -218,12 +218,21 @@ class TestTheWithheldEvaluation:
 
     def test_the_totals_but_the_sunk_cost_are_null(self):
         """The NPV contains the unknown investment; the book value written off does not."""
-        totals = UnpricedInvestment.withheld_evaluation(_evaluation_block())["totals"]
+        totals = UnpricedInvestment.withheld_evaluation(_evaluation_block(), [WINDOWS], frozenset())["totals"]
         assert totals == {"npv_in_euro": None, "sunk_cost_written_off_in_euro": _band(5.0)}
+
+    @pytest.mark.parametrize("heat_subjects, stated", [(frozenset(), True), (frozenset({"HeatPump"}), True), (frozenset({"HeatPump", WINDOWS}), False)])
+    def test_the_levelized_cost_of_heat_goes_only_with_an_unpriced_heat_subject(self, heat_subjects, stated):
+        """The figure counts heat costs, so windows without a price leave it as it is; a heat pump without one does not."""
+        block = _evaluation_block()
+        block["totals"]["levelized_cost_of_heat_in_euro_per_kwh"] = _band(0.2)
+        totals = UnpricedInvestment.withheld_evaluation(block, [WINDOWS], heat_subjects)["totals"]
+        assert totals["levelized_cost_of_heat_in_euro_per_kwh"] == (_band(0.2) if stated else None)
+        assert totals["npv_in_euro"] is None
 
     def test_the_npv_split_keeps_only_the_energy_and_co2_categories(self):
         """By category the energy and carbon-price entries stay; by payer every entry mixes the investment in."""
-        withheld = UnpricedInvestment.withheld_evaluation(_evaluation_block())
+        withheld = UnpricedInvestment.withheld_evaluation(_evaluation_block(), [WINDOWS], frozenset())
         assert withheld["by_category"] == {
             "INVESTMENT": None,
             "ENERGY_WORKING": _band(20.0),
@@ -234,7 +243,7 @@ class TestTheWithheldEvaluation:
 
     def test_the_series_and_loans_lose_their_money_and_keep_their_years(self):
         """Every annual total, cumulative row and loan amount is null; years, events and loan terms stay."""
-        withheld = UnpricedInvestment.withheld_evaluation(_evaluation_block())
+        withheld = UnpricedInvestment.withheld_evaluation(_evaluation_block(), [WINDOWS], frozenset())
         year = withheld["annual"][0]
         assert (year["total_nominal_in_euro"], year["total_discounted_in_euro"]) == (None, None)
         assert year["by_group"][CostGroup.ENERGY.value] == _band(1.0)
@@ -247,11 +256,11 @@ class TestTheWithheldEvaluation:
     def test_rows_energy_co2_and_subsidies_stay_and_the_input_is_unchanged(self):
         """The per-subject rows and the price-free blocks are kept as they were; a cash purchase stays None."""
         block = _evaluation_block()
-        withheld = UnpricedInvestment.withheld_evaluation(block)
+        withheld = UnpricedInvestment.withheld_evaluation(block, [WINDOWS], frozenset())
         for key in ("by_subject", "energy_year1", "co2", "subsidies"):
             assert withheld[key] == block[key]
         assert block["totals"]["npv_in_euro"] == _band(100.0)
-        assert UnpricedInvestment.withheld_evaluation({**block, "financing": None})["financing"] is None
+        assert UnpricedInvestment.withheld_evaluation({**block, "financing": None}, [WINDOWS], frozenset())["financing"] is None
 
 
 class TestTheWithheldComparison:
@@ -286,14 +295,13 @@ class TestTheWithheldComparison:
         }
 
 
-#: The figures of `totals` an unknown investment withholds.
+#: The figures of `totals` an unknown non-heat investment withholds (LCOH counts heat costs only and stays).
 WITHHELD_TOTALS = (
     "npv_in_euro",
     "equivalent_annual_cost_in_euro",
     "monthly_equivalent_cost_in_euro",
     "monthly_cost_year1_in_euro",
     "investment_year0_in_euro",
-    "levelized_cost_of_heat_in_euro_per_kwh",
 )
 
 #: The differences of `comparison` an unknown investment withholds.
@@ -325,6 +333,7 @@ class TestTheDocument:
         for key in WITHHELD_TOTALS:
             assert plan["totals"][key] is None, key
         assert plan["totals"]["sunk_cost_written_off_in_euro"] is not None
+        assert plan["totals"]["levelized_cost_of_heat_in_euro_per_kwh"] is not None
         comparison = document["comparison"]
         for key in WITHHELD_DIFFERENCES:
             assert comparison[key] is None, key
@@ -391,3 +400,14 @@ class TestTheDocument:
         assert document["comparison"]["discounted_payback_year"] == result.comparison.discounted_payback_envelope.to_band()
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
         assert rows[KEPT_DOOR]["unpriced"] is True and rows[KEPT_DOOR]["measure_id"] is None
+
+    def test_an_unpriced_heat_subject_withholds_the_levelized_cost_of_heat(self, database, parameters, tmp_path):
+        """An unpriced heat pump enters heat costs directly, so LCOH is withheld too."""
+        stage = _stage(4000.0)
+        unpriced_hp = replace(stage.inputs.cost_facts[0].facts, investment_cost_override_in_euro=UncertainValue.exact(0.0), price_is_unknown=True)
+        stage.inputs.cost_facts[0] = SubjectCostFacts(SyntheticPlan.HEAT_PUMP_SUBJECT, unpriced_hp)
+        result = StagedEvaluator(database).evaluate([baseline_stage(), stage], parameters, brownfield_perspective())
+
+        document = _write(result, parameters, tmp_path / "unpriced_hp.json", unpriced=[SyntheticPlan.HEAT_PUMP_SUBJECT])
+
+        assert document["plan"]["totals"]["levelized_cost_of_heat_in_euro_per_kwh"] is None

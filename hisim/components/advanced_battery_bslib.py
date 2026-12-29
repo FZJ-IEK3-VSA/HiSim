@@ -11,10 +11,10 @@ from dataclasses_json import dataclass_json
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Min, Self, Sizable, Size, SizingLaw, Sum, concrete, preset, sized_field
-from hisim.economics.facts import ComponentCostFacts, CostRelevance
-from hisim.energy_port import EnergyPort
-from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, Units
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.energy_port import EnergyPort, StatisticTag
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, StatisticRole, Units
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -320,6 +320,11 @@ class Battery(PhysicsComponent):
             unit=Units.ANY,
             postprocessing_flag=[InandOutputType.STORAGE_CONTENT],
             output_description=f"here a description for {self.StateOfCharge} will follow.",
+            statistic=StatisticTag(
+                StatisticRole.STATE_OF_CHARGE,
+                # bslib's own capacity: a named system has one of its own, whatever the configuration says
+                capacity_in_kilowatt_hour=self.charging_parameters.capacity_in_watt_hour * 1e-3,
+            ),
         )
         self.charging_power_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -362,8 +367,8 @@ class Battery(PhysicsComponent):
             unit=Units.WATT,
             output_description=(
                 "The largest AC power the battery can take in this step, from its state at the step's start, in W; "
-                "zero or positive. Zero while it is full, while it waits to fall below its recharge threshold, and "
-                "while what it could take is not above its minimum charging power."
+                "zero or positive. Zero while it is full and while what it could take is not above its minimum "
+                "charging power."
             ),
         )
         self.minimum_charging_power_channel: ComponentOutput = self.add_output(
@@ -491,7 +496,6 @@ class Battery(PhysicsComponent):
             self.maximum_charging_power_in_watt(
                 self.charging_parameters,
                 state_of_charge=self.state.state_of_charge,
-                recharging_is_blocked=self.state.recharging_is_blocked,
                 seconds_per_timestep=time_increment_in_seconds,
             ),
         )
@@ -576,10 +580,7 @@ class Battery(PhysicsComponent):
         stsv.set_output_value(self.discharging_power_channel, min(ac_battery_power_used_for_charging_or_discharging_in_watt, 0.0))
 
         # write values to state
-        self.state = BatteryState(
-            state_of_charge=state_of_charge,
-            recharging_is_blocked=BslibChargingParameters.recharging_is_blocked(self.ac_coupled_battery_object),
-        )
+        self.state = BatteryState(state_of_charge=state_of_charge)
 
     @classmethod
     def losses_in_watt(
@@ -700,14 +701,14 @@ class Battery(PhysicsComponent):
 
     @staticmethod
     def maximum_charging_power_in_watt(
-        parameters: BslibChargingParameters, *, state_of_charge: float, recharging_is_blocked: bool, seconds_per_timestep: int
+        parameters: BslibChargingParameters, *, state_of_charge: float, seconds_per_timestep: int
     ) -> float:
         """Return the largest AC power a bslib battery takes in one step, from its state at the step's start, in W.
 
-        The battery charges only while its state of charge lies below 1, or below the recharge threshold while the
-        recharge hysteresis blocks it. It then takes at most its rated charging power and at most the power that
-        fills its remaining capacity within the step. For example, 11,100 Wh at a state of charge of 0.999 leave
-        11.1 Wh, which fill within a 60 s step at 666 W; at 0.5 the rated 11,100 W bound it.
+        The battery charges only while its state of charge lies below 1. It then takes at most its rated charging
+        power and at most the power that fills its remaining capacity within the step. For example, 11,100 Wh at a
+        state of charge of 0.999 leave 11.1 Wh, which fill within a 60 s step at 666 W; at 0.5 the rated 11,100 W
+        bound it.
 
         bslib charges nothing with a power at or below its minimum charging power
         (:attr:`BslibChargingParameters.minimum_charging_power_in_watt`). So when the bound is not above that minimum,
@@ -717,9 +718,8 @@ class Battery(PhysicsComponent):
         minimum is also not taken when the bound is larger.
 
         Args:
-            parameters: The battery's capacity, rated and minimum charging powers and recharge threshold.
+            parameters: The battery's capacity and its rated and minimum charging powers.
             state_of_charge: The state of charge at the step's start, dimensionless between 0 and 1.
-            recharging_is_blocked: Whether the recharge hysteresis blocks charging at the step's start.
             seconds_per_timestep: The step length, in s.
 
         Returns:
@@ -730,8 +730,7 @@ class Battery(PhysicsComponent):
         """
         if seconds_per_timestep <= 0:
             raise ValueError(f"The step length must be positive, got {seconds_per_timestep} s.")
-        charging_limit_state_of_charge = parameters.recharge_threshold_state_of_charge if recharging_is_blocked else 1.0
-        if state_of_charge >= charging_limit_state_of_charge:
+        if state_of_charge >= 1.0:
             return 0.0
         remaining_capacity_in_watt_hour = parameters.capacity_in_watt_hour * (1.0 - state_of_charge)
         filling_power_in_watt = remaining_capacity_in_watt_hour * Battery.SECONDS_PER_HOUR / seconds_per_timestep
@@ -859,7 +858,7 @@ class Battery(PhysicsComponent):
 
 @dataclass(frozen=True)
 class BatteryState:
-    """The battery's state from one step to the next: its state of charge and its recharge hysteresis.
+    """The battery's state from one step to the next: its state of charge.
 
     ``i_simulate`` starts from the saved state and writes the state the step ends with; ``i_save_state`` makes the
     converged pass's state the next step's start.
@@ -868,9 +867,6 @@ class BatteryState:
     #: State of charge of the battery, dimensionless between 0 and 1. No default: the battery states its start value
     #: once, as :attr:`Battery.INITIAL_STATE_OF_CHARGE`.
     state_of_charge: float
-    #: Whether bslib's recharge hysteresis blocks charging: set only when a step ended above a state of charge of 1,
-    #: cleared below the threshold (see :meth:`BslibChargingParameters.recharging_is_blocked`).
-    recharging_is_blocked: bool = False
 
     def clone(self) -> "BatteryState":
         """Return a copy of the battery state."""

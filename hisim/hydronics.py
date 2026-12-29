@@ -13,15 +13,16 @@ loop's specific heat from :class:`Water` and :class:`Brine`, and ``hisim/energy_
 The module imports nothing from HiSim.
 
 The functions refuse, with a :class:`HydronicsError` subclass (a ``ValueError``), the values that would give a
-wrong but finite result: a negative mass flow, a negative relaxation exponent, a hot-water set temperature above the
-generator's maximum supply. A node's constants (its loss coefficient, its heat capacity and the step length) are
-checked once, when the component that owns the node is built (:meth:`MixedNode.check_constants`), not on every
-step. Nothing is clipped.
+wrong but finite result: a negative mass flow or hot-water demand, a negative relaxation exponent, a hot-water set
+temperature above the generator's maximum supply, a tap temperature that is not above the mains temperature. A node's
+constants (its loss coefficient, its heat capacity and the step length) are checked once, when the component that owns
+the node is built (:meth:`MixedNode.check_constants`), not on every step. Nothing is clipped.
 
 The functions do not check that their values are finite. They run on every pass of every time step, and a NaN or
 an infinity passes through their arithmetic into the outputs that publish the result; the simulator's check of
 every result column after the run (the setup rule ``AR-01``, :mod:`hisim.setup_rules.results`) then names the column and its first
-bad step.
+bad step. The tap valve (:func:`mixing_valve_draw`) is the exception: a NaN tank would read as a cold one that
+delivers nothing, a finite result, so the valve's own comparisons refuse a NaN.
 
 Names keep this module's short unit suffixes: ``_w`` (W), ``_c`` (°C), ``_j`` (J), ``_s`` (s),
 ``_kg_per_s`` (kg/s), ``_w_per_k`` (W/K), ``_j_per_k`` (J/K).
@@ -98,7 +99,7 @@ class Water:
 
     One place for both values, so that a generator, a tank and the heat distribution system turn flows into heat
     and volumes into masses with the same numbers. ``PhysicsConfig``'s water entry in
-    ``hisim/components/configuration.py`` reads them from here. For example, a 250 l tank holds
+    ``hisim/physics_constants.py`` reads them from here. For example, a 250 l tank holds
     ``250 * Water.DENSITY_KG_PER_LITER = 248`` kg of water.
     """
 
@@ -179,6 +180,85 @@ class SetTemperatureAboveMaximumError(HydronicsError):
     The generator's supply is capped at its maximum, so a tank charged towards a set temperature above it never
     reaches the set temperature and the charge never ends; the configuration of the pair is refused instead.
     """
+
+
+class ValveTemperatureOrderError(HydronicsError):
+
+    """A mixing valve's warm temperature is not above its cold one.
+
+    The valve blends tank water with mains water to reach the warm temperature, which is only possible when the
+    warm temperature lies above the mains temperature.
+    """
+
+
+class NegativeDemandError(HydronicsError):
+
+    """A hot-water demand is negative or NaN.
+
+    A demand is the warm water the household asks for, which is never negative.
+    """
+
+
+class ValveDraw(NamedTuple):
+
+    """What a thermostatic tap valve lets out of a tank for one hot-water demand.
+
+    ``hot_water_kg_per_s`` is the tank water the valve lets out, which the same mass of mains water refills;
+    ``unmet_fraction`` is the share of the demand's heat the valve cannot deliver because the tank is too cold. A
+    tank may build many of these in every pass of a step, so the type is a named tuple, which is cheap to
+    build; it is built with keywords, so the flow and the fraction are not swapped.
+    """
+
+    #: The tank water the valve lets out, in kg/s, between 0 and the demand.
+    hot_water_kg_per_s: float
+    #: The share of the demand's heat left unmet, dimensionless, between 0 and 1.
+    unmet_fraction: float
+
+
+def mixing_valve_draw(*, t_tank_c: float, t_warm_c: float, t_cold_c: float, demand_kg_per_s: float) -> ValveDraw:
+    """Return the hot water a thermostatic tap valve draws from a tank, and the share of the demand left unmet.
+
+    The household asks for ``demand_kg_per_s`` of warm water at ``t_warm_c``; the valve blends tank water with
+    mains water at ``t_cold_c``, which also refills the tank with the mass drawn.
+
+    * ``T > T_warm``: ``m_hot = m_d (T_warm - T_cold) / (T - T_cold)``, nothing unmet; the heat drawn
+      ``m_hot c (T - T_cold)`` equals the demand's ``m_d c (T_warm - T_cold)``.
+    * ``T_cold < T <= T_warm``: all of ``m_d`` passes unmixed; the unmet fraction is
+      ``(T_warm - T) / (T_warm - T_cold)``, so the two branches meet at ``T = T_warm``.
+    * ``T <= T_cold``: nothing is drawn and the unmet fraction is 1.
+
+    For example, 0.05 kg/s at 40 °C from a 55 °C tank refilled at 10 °C lets out 0.0333 kg/s of tank water. The
+    unmet fraction is a property of the temperatures; with no demand it multiplies a zero heat.
+
+    Args:
+        t_tank_c: The tank temperature the valve sees, in °C.
+        t_warm_c: The temperature the household asks for, in °C.
+        t_cold_c: The mains water temperature, in °C, below ``t_warm_c``.
+        demand_kg_per_s: The warm water the household asks for, in kg/s, at least 0.
+
+    Returns:
+        The hot water let out and the unmet fraction.
+
+    Raises:
+        ValveTemperatureOrderError: If ``t_warm_c`` is not above ``t_cold_c`` or either is NaN.
+        NegativeDemandError: If ``demand_kg_per_s`` is negative or NaN.
+        HydronicsError: If ``t_tank_c`` is NaN, which would otherwise read as a cold tank that delivers nothing.
+    """
+    if not t_warm_c > t_cold_c:
+        raise ValveTemperatureOrderError(
+            f"A mixing valve's warm temperature must be above its cold one, got t_warm_c={t_warm_c!r}, "
+            f"t_cold_c={t_cold_c!r}."
+        )
+    if not demand_kg_per_s >= 0.0:
+        raise NegativeDemandError(f"demand_kg_per_s must be >= 0, got {demand_kg_per_s!r}.")
+    span = t_warm_c - t_cold_c
+    if t_tank_c > t_warm_c:
+        return ValveDraw(hot_water_kg_per_s=demand_kg_per_s * span / (t_tank_c - t_cold_c), unmet_fraction=0.0)
+    if t_tank_c > t_cold_c:
+        return ValveDraw(hot_water_kg_per_s=demand_kg_per_s, unmet_fraction=(t_warm_c - t_tank_c) / span)
+    if t_tank_c <= t_cold_c:
+        return ValveDraw(hot_water_kg_per_s=0.0, unmet_fraction=1.0)
+    raise HydronicsError(f"The tank temperature a mixing valve sees must be a number, got {t_tank_c!r}.")
 
 
 def circuit_power_w(*, mass_flow_kg_per_s: float, t_supply_c: float, t_return_c: float) -> float:
@@ -376,6 +456,20 @@ class Inflow(NamedTuple):
     #: The stream's temperature, in °C.
     temperature_c: float
 
+    def temperature_or_idle_c(self, idle_temperature_c: float) -> float:
+        """Return the stream's temperature, or the given one while nothing flows, in °C.
+
+        A standing circuit has no return: its last temperature says nothing about the node. For example,
+        ``Inflow(0.2, 30.0).temperature_or_idle_c(50.0)`` is 30 °C and ``Inflow(0.0, 30.0)`` gives 50 °C.
+
+        Args:
+            idle_temperature_c: The temperature to give for a stream without flow, usually the node's own, in °C.
+
+        Returns:
+            The temperature, in °C.
+        """
+        return self.temperature_c if self.mass_flow_kg_per_s > 0.0 else idle_temperature_c
+
 
 @dataclass(frozen=True)
 class NodeStep:
@@ -451,16 +545,33 @@ class MixedNode:
             heat_capacity_j_per_k: The node's heat capacity ``C = M c``, in J/K, above 0.
 
         Raises:
-            NegativeHeatLossCoefficientError: If ``ua_w_per_k`` is negative or NaN.
+            NegativeHeatLossCoefficientError: If ``ua_w_per_k`` is negative, infinite or NaN.
             NonPositiveTimestepError: If ``dt_s`` is not positive or is NaN.
-            NonPositiveHeatCapacityError: If ``heat_capacity_j_per_k`` is not positive or is NaN.
+            NonPositiveHeatCapacityError: If ``heat_capacity_j_per_k`` is not positive, infinite or NaN.
         """
-        if not ua_w_per_k >= 0.0:
-            raise NegativeHeatLossCoefficientError(f"ua_w_per_k must be >= 0 W/K, got {ua_w_per_k!r}.")
+        MixedNode.check_loss_and_heat_capacity(ua_w_per_k=ua_w_per_k, heat_capacity_j_per_k=heat_capacity_j_per_k)
         if not dt_s > 0.0:
             raise NonPositiveTimestepError(f"dt_s must be > 0 s, got {dt_s!r}.")
-        if not heat_capacity_j_per_k > 0.0:
-            raise NonPositiveHeatCapacityError(f"heat_capacity_j_per_k must be > 0 J/K, got {heat_capacity_j_per_k!r}.")
+
+    @staticmethod
+    def check_loss_and_heat_capacity(*, ua_w_per_k: float, heat_capacity_j_per_k: float) -> None:
+        """Refuse a node's loss coefficient or heat capacity that it cannot be integrated with, whatever the step length.
+
+        For example, the pipe water of a house checks its two constants here when it is built, before it knows a step;
+        :meth:`check_constants` checks the step length as well.
+
+        Args:
+            ua_w_per_k: The loss coefficient, in W/K, finite and at least 0.
+            heat_capacity_j_per_k: The node's heat capacity ``C = M c``, in J/K, finite and above 0.
+
+        Raises:
+            NegativeHeatLossCoefficientError: If ``ua_w_per_k`` is negative, infinite or NaN.
+            NonPositiveHeatCapacityError: If ``heat_capacity_j_per_k`` is not positive, infinite or NaN.
+        """
+        if not 0.0 <= ua_w_per_k < math.inf:
+            raise NegativeHeatLossCoefficientError(f"ua_w_per_k must be finite and >= 0 W/K, got {ua_w_per_k!r}.")
+        if not 0.0 < heat_capacity_j_per_k < math.inf:
+            raise NonPositiveHeatCapacityError(f"heat_capacity_j_per_k must be finite and > 0 J/K, got {heat_capacity_j_per_k!r}.")
 
     @staticmethod
     def step(

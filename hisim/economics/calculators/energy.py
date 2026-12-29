@@ -8,7 +8,7 @@ tariff contract, and each bill component is escalated with its own rate:
 - ENERGY_CAPACITY_CHARGE: the grid-fee rate (the general rate when unset).
 - FEED_IN_REVENUE: an EEG-style fixed tariff stays nominal for its guaranteed duration, then escalates at the
   feed-in rate; a market-linked rate (Ireland's Clean Export Guarantee) escalates with the electricity price from
-  year 1 (`resolve_feed_in_escalation_rate`).
+  year 2 on (`resolve_feed_in_escalation_rate`).
 - ENERGY_CO2_PRICE: not escalated; read off the CO2 price path per year.
 
 Every entry cites the ledger record of each rate it escalates with. A CO2 price entry cites the path point it was
@@ -24,6 +24,9 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
 
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.tariffs import FeedIn, FeedInKind, SupplyKind, TariffContract, TariffSupply
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.annualization import SimulatedEnergyRecords, annualize_billing_determinants, check_simulated_period_fraction
 from hisim.economics.calculators.contract_terms import ContractTermRecords
 from hisim.economics.calculators.escalation import EscalationRecords, escalate, escalation_factor
@@ -31,10 +34,9 @@ from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase, EnergyPriceEntry
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
-from hisim.economics.tariffs import FeedIn, FeedInKind, SupplyKind, TariffContract, TariffSupply, apply_tariff
+from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.tariffs import apply_tariff
 from hisim.economics.timeline import CashFlowEntry, CostCategory, SubjectKind
-from hisim.economics.uncertainty import UncertainValue
 
 
 @dataclass
@@ -271,18 +273,17 @@ def default_contract(
         feed_in_source_fields: Tuple[str, ...] = (
             ("feed_in_kind",) if skip_feed_in_rate else ("working_price_in_euro_per_kwh", "feed_in_kind")
         )
-        contract.feed_in = FeedIn(
+        feed_in = FeedIn(
             kind=feed_in_entry.feed_in_kind,
             rate_in_euro_per_kwh=(
                 UncertainValue.exact(0.0) if skip_feed_in_rate else feed_in_entry.working_price_in_euro_per_kwh
             ),
             duration_in_years=StatedPrices.FEED_IN_DURATION_IN_YEARS,
         )
-        contract.source_ids = tuple(contract.source_ids) + tuple(
-            source_id
-            for source_id in feed_in_entry.cited_source_ids(feed_in_source_fields)
-            if source_id not in contract.source_ids
+        feed_in_source_ids = tuple(
+            source_id for source_id in feed_in_entry.cited_source_ids(feed_in_source_fields) if source_id not in contract.source_ids
         )
+        contract = replace(contract, feed_in=feed_in, source_ids=contract.source_ids + feed_in_source_ids)
     return contract
 
 
@@ -749,7 +750,7 @@ def build_energy_flows(
             feed_in = bill.by_category.get(CostCategory.FEED_IN_REVENUE)
             if feed_in is not None and not macro and feed_in.minimum != 0:
                 # An EEG-style fixed tariff stays nominal for its duration (§8.5); a market-linked
-                # rate has no fixed period and follows the electricity price from year 1.
+                # rate has no fixed period and follows the electricity price from year 2 on.
                 within_fixed_period = projection_year <= contract.feed_in.fixed_period_in_years
                 feed_escalation = 1.0
                 escalated_provenance_ids = feed_in_provenance_ids

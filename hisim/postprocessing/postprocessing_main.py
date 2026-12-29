@@ -29,10 +29,11 @@ Execution flow
 --------------
 :meth:`PostProcessor.run` executes the enabled steps in a fixed order:
 
-0. **The setup rules after the run** -- in every run, before anything reads the result table
-   (:meth:`PostProcessor.judge_the_results`): every column must hold only finite values unless its output declares
-   ``may_be_non_finite`` (:class:`~hisim.setup_rules.results.NonFiniteResultsError` names every column that does
-   not), and every component that declares energy ports must close its balance, with its links, loops and
+0. **The setup rules after the run** -- the simulator runs them through its hooks before it calls the post-processing,
+   and hands over the energy balance they judged
+   (:meth:`~hisim.setup_rules.hooks.RuleHooks.judge_results`): every column must hold only finite values unless its
+   output declares ``may_be_non_finite`` (:class:`~hisim.setup_rules.results.NonFiniteResultsError` names every column
+   that does not), and every component that declares energy ports must close its balance, with its links, loops and
    meters (:class:`~hisim.setup_rules.results.EnergyBalanceError`; ``hisim/setup_rules/results.py``,
    ``hisim/setup_rules/meters.py``). A run whose balance fails writes the balance report first when
    ``EXPORT_ENERGY_BALANCE`` or ``PLOT_SANKEY`` asks for it, and draws its Sankey figure for ``PLOT_SANKEY``.
@@ -41,119 +42,41 @@ Execution flow
 2. **Exports** -- the result ``DataFrame`` is written to CSV and/or Pickle.
 3. **Network charts** -- system/connection diagrams showing how component outputs feed
    into inputs are produced.
-4. **Costs and KPIs** -- lifecycle costs and key-performance-indicator computations run
-   and write their exports and KPI collections.
-5. **Scenario evaluation** -- pyam-style output preparation for scenario evaluation.
-6. **JSON output** -- the KPIs are written to ``all_kpis.json``.
-7. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
+4. **KPIs** -- key-performance-indicator computations run and collect KPI entries. The lifecycle costs follow after the
+   post-processing (:meth:`hisim.simulator.Simulator.compute_lifecycle_costs`).
+5. **JSON output** -- the KPIs are written to ``all_kpis.json``.
+6. **Energy balance** -- in every run, whatever the options: the summary of the balance the rules judged in step 0
    is logged (:mod:`hisim.postprocessing.energy_balance`); ``EXPORT_ENERGY_BALANCE`` also writes the report and the
    Sankeys, and ``PLOT_SANKEY`` (which implies it) draws the matplotlib Sankey figure, whose layout faults are logged
    and never fail the run.
+7. **System overview** -- ``PLOT_SYSTEM_OVERVIEW`` draws the overview charts into ``overview_charts/``
+   (:mod:`hisim.postprocessing.overview_charts`). A chart whose data is missing is left out and the log says why.
+   The simulator adds the chart of the lifecycle costs after it has calculated them.
+8. **File explorer** -- ``OPEN_DIRECTORY_IN_EXPLORER`` opens the result directory.
+
+:meth:`PostProcessor.run` returns the run's energy balance. When lifecycle costs were requested,
+:class:`hisim.simulator.Simulator` takes the port energies from it, freezes
+:class:`~hisim.contracts.economics_input.EconomicsInput` and invokes the
+lifecycle cost engine directly; post-processing never imports ``hisim.economics``.
 """
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import pickle
-import string
 import sys
 from pathlib import Path
 from timeit import default_timer as timer
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Optional, Tuple
-
-import pandas as pd
+from typing import TYPE_CHECKING, ClassVar, FrozenSet, Optional
 
 from hisim import log, utils
-from hisim.components.weather import Weather
 from hisim.postprocessing.chart_selection import ChartSelection
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.postprocessingoptions import PostProcessingOptions
-from hisim.setup_rules.registry import SetupRuleRegistry
-from hisim.setup_rules.results import EnergyBalanceError
-from hisim.setup_rules.rule import RuleStage
-from hisim.setup_rules.subjects import RunResults
 
 if TYPE_CHECKING:
     from hisim.postprocessing.energy_balance import EnergyBalanceReport
-
-
-def region_of(ppdt: PostProcessingDataTransfer) -> str:
-    """Return the region the run is reported under: the locations its Weathers are configured for.
-
-    The region is report metadata only -- the ``region`` field of the pyam export written by
-    ``prepare_results_for_scenario_evaluation``. It is read off the run's own components rather
-    than a process-wide global, so the answer does not depend on what else the run did.
-
-    A run without a Weather has no region and gets ``""``. A run with one Weather is reported under
-    that Weather's configured location. A run with several -- a district drawing on more than one
-    station -- is reported under all of them, joined in component order with ``" / "``, so that the
-    answer is deterministic and no station is silently dropped.
-
-    Args:
-        ppdt: The data transfer object of the finished run, whose ``wrapped_components``
-            carry the components the simulation was built from.
-
-    Returns:
-        The configured locations of the run's Weathers joined in component order, or ``""``
-        if the run has no Weather.
-    """
-    locations: List[str] = []
-    for wrapped_component in ppdt.wrapped_components:
-        component = wrapped_component.my_component
-        if isinstance(component, Weather):
-            # Under this repository's mypy configuration the config attribute resolves to Any
-            # (see the dataclasses_json note in mypy.ini), so the annotation is what pins the
-            # value to a string rather than letting Any spread into the joined region.
-            location: str = component.weather_config.location
-            locations.append(location)
-    return " / ".join(locations)
-
-
-def _load_attribute(module_name: str, attribute_name: str) -> Any:
-    """Import an optional postprocessing helper only when its feature is used."""
-    return getattr(importlib.import_module(module_name), attribute_name)
-
-
-def _propagating_cost_errors() -> Tuple[type, ...]:
-    """Exception types a lifecycle-cost failure must propagate instead of logging and continuing.
-
-    Computing lifecycle costs is opt-in, so a cost model that cannot describe the simulated fleet
-    is a failed run rather than a log line (roadmap/cost_spec.md §9.2, decision D7). `CostDataError` is
-    the typed marker for exactly that class of failure — `UnresolvableSubjectsError`, raised for
-    an undeclared or otherwise undescribable component, is one — while everything else coming out
-    of the engine is an accident that must still not cost a user their simulation results.
-
-    Resolved through `_load_attribute` and behind a guard so that the *handler* can never fail:
-    if `hisim.economics` itself will not import, there is no typed error to recognize and the
-    caller's broad handler should log whatever went wrong rather than re-raise blindly.
-
-    Returns:
-        A tuple usable directly as the second argument of `isinstance`; empty when the cost
-        package could not be imported, which makes every exception fall through to the log.
-    """
-    try:
-        return (_load_attribute("hisim.economics.catalog_entries", "CostDataError"),)
-    except Exception:  # pylint: disable=broad-except
-        return ()
-
-
-class LifecycleCostEngineError(RuntimeError):
-    """The lifecycle cost engine failed in a run that cannot finish without its answer.
-
-    Raised only when the run asked for it (`SimulationParameters.require_lifecycle_costs`); a
-    plain simulation logs the engine's failure and keeps every other result. The message names the
-    engine's own error by type and text, because the caller shows it as the job's error message.
-    """
-
-    def __init__(self, cause: BaseException) -> None:
-        """Wrap one engine error.
-
-        Args:
-            cause: What the engine raised.
-        """
-        super().__init__(f"the lifecycle cost engine failed: {type(cause).__name__}: {cause}")
 
 
 class PostProcessor:
@@ -167,7 +90,7 @@ class PostProcessor:
     :class:`~hisim.postprocessingoptions.PostProcessingOptions` members; all output files
     are written into ``ppdt.simulation_parameters.result_directory``. See :meth:`run` for
     the fixed execution order and the artifacts it produces (charts, CSV/Pickle exports,
-    scenario-evaluation CSVs, KPI JSON files, lifecycle costs and the energy balance).
+    KPI JSON files and the energy balance).
     """
 
     #: The options that draw charts of single outputs in every run, however long it is.
@@ -204,11 +127,6 @@ class PostProcessor:
     def __init__(self) -> None:
         """Initializes the post processing."""
         self.dirname: str
-        self.result_data_folder_for_scenario_evaluation: str = ""
-        self.model: str = "HiSim"
-        self.scenario: str = ""
-        self.region: str = ""
-        self.year: int = 2021
 
     def set_results_directory(self, dirname: Optional[str] = None) -> None:
         """Sets the results directory."""
@@ -216,65 +134,13 @@ class PostProcessor:
             raise ValueError("No results directory name was defined.")
         self.dirname = dirname
 
-    def compute_lifecycle_costs(self, ppdt: PostProcessingDataTransfer, energy_balance: "EnergyBalanceReport") -> None:
-        """Runs the lifecycle cost engine and decides what its failure means (roadmap/cost_spec.md §10).
-
-        A `CostDataError` always fails postprocessing. Any other failure is logged and every
-        other result is written, unless the run declared that it cannot finish without the
-        engine's answer (`SimulationParameters.require_lifecycle_costs`, which a RenoVisor
-        calculation does): then the failure is re-raised as a `LifecycleCostEngineError` naming it.
-        The engine receives the energy of every declared port from the run's energy balance, computed
-        once after the run; it derives no energy itself.
-
-        Args:
-            ppdt: The postprocessing data of the run.
-            energy_balance: The run's energy balance, as the setup rules after the run judged it.
-
-        Raises:
-            LifecycleCostEngineError: When the engine failed and the run requires its answer.
-        """
-        log.information("Computing lifecycle costs.")
-        start = timer()
-        try:
-            compute_lifecycle_costs = _load_attribute("hisim.economics.bridge", "compute_lifecycle_costs")
-            compute_lifecycle_costs(
-                wrapped_components=ppdt.wrapped_components,
-                all_outputs=ppdt.all_outputs,
-                postprocessing_results=ppdt.results,
-                simulation_parameters=ppdt.simulation_parameters,
-                port_energies=energy_balance.port_energies(),
-                generate_report=(
-                    PostProcessingOptions.LIFECYCLE_COST_REPORT in ppdt.post_processing_options
-                ),
-                audit_heatmap=(
-                    PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP in ppdt.post_processing_options
-                ),
-            )
-        except Exception as err:  # pylint: disable=broad-except
-            # Asking for lifecycle costs is opt-in, so an answer that cannot be produced is a
-            # failed run rather than a log line: a CostDataError — and hence the D7
-            # UnresolvableSubjectsError raised for an undeclared or otherwise undescribable
-            # component (roadmap/cost_spec.md §9.2, §8) — propagates and fails postprocessing.
-            # Everything else is an accident in the engine and must still not cost a
-            # user their simulation results, so it stays a logged error. What that leniency
-            # must not do is leave a *partial* cost export set behind for a later reader to
-            # take as complete, and it does not: `compute_lifecycle_costs` removes the files it
-            # had already written before letting anything propagate, so this branch is reached
-            # with the cost files either all there or none of them.
-            if isinstance(err, _propagating_cost_errors()):
-                raise
-            if getattr(ppdt.simulation_parameters, "lifecycle_costs_required", False):
-                # The caller's answer is the money (SimulationParameters.require_lifecycle_costs):
-                # a run without it is a failed run, and its error names the engine's own.
-                raise LifecycleCostEngineError(err) from err
-            log.error(f"Lifecycle cost engine failed (every other result is written): {err}")
-        end = timer()
-        duration = end - start
-        log.information("Computing lifecycle costs took " + f"{duration:1.2f}s.")
-
     @utils.measure_execution_time
     @utils.measure_memory_leak
-    def run(self, ppdt: PostProcessingDataTransfer) -> None:
+    def run(
+        self,
+        ppdt: PostProcessingDataTransfer,
+        energy_balance: Optional["EnergyBalanceReport"] = None,
+    ) -> "EnergyBalanceReport":
         """Run every enabled post-processing step for a finished simulation.
 
         This is the primary entry point of the post-processing stage, called by
@@ -285,10 +151,10 @@ class PostProcessor:
         taken as given; no environment variable narrows it. Depending on the
         enabled options, this method writes files into
         ``ppdt.simulation_parameters.result_directory`` (CSV and Pickle exports,
-        scenario-evaluation outputs, KPI JSON files, and on request the lifecycle costs and the energy balance, which
+        KPI JSON files, and on request the energy balance, which
         is judged in every run),
         generates plot images (line, carpet,
-        single-day, monthly bar, and network charts), and may open the result directory in
+        single-day, monthly bar, network, and system overview charts), and may open the result directory in
         the system file explorer.
 
         Args:
@@ -298,20 +164,13 @@ class PostProcessor:
                 the :class:`~hisim.simulationparameters.SimulationParameters` (notably
                 ``result_directory`` and ``duration``), and the ``post_processing_options``
                 list that selects which steps run.
+            energy_balance: The run's energy balance, as the setup rules after the run judged it. With ``None`` it is
+                worked out here and no rule judges the results: this method runs no setup rule itself.
 
         Returns:
-            None. All output is produced through the file I/O and plotting side effects
-            described above.
-
-        Raises:
-            UndeclaredSetupKindError: If the run carries no setup kind.
-            SetupRuleViolation: Listing every fault of the setup rules after the run, before anything is written
-                (:meth:`judge_the_results`).
-            NonFiniteResultsError: In every run, when a result column holds NaN or infinite values and its output
-                does not declare ``may_be_non_finite`` (``hisim/setup_rules/results.py``, ``AR-01``).
-            EnergyBalanceError: In every run, when a declared energy port is not finite, a component's energy
-                balance does not close, the two sides of a transfer disagree, a loop breaks a rule or an enforced
-                meter rule fails (a ``ValueError``).
+            The run's energy balance: the one passed in, or the one worked out here.
+            :class:`~hisim.simulator.Simulator` reads the port energies for the lifecycle cost
+            engine off it, only in a run that asks for the costs.
         """
         # Define the directory name
         log.information("Main post processing function")
@@ -320,22 +179,13 @@ class PostProcessor:
         log.information(f"Selected {len(ppdt.post_processing_options)} post processing options:")
         for option in ppdt.post_processing_options:
             log.information(f"Selected post processing option: {option}")
-        # The setup rules after the run judge the results, and the energy balance read from them, before anything else
-        # reads the table; the same balance is written at the end.
-        energy_balance = self.judge_the_results(
-            ppdt,
-            RunResults(
-                results=ppdt.results,
-                outputs=tuple(ppdt.all_outputs),
-                components=tuple(wrapped.my_component for wrapped in ppdt.wrapped_components),
-                timesteps=ppdt.simulation_parameters.timesteps,
-                read_energy_balance=lambda: self.check_energy_balance(ppdt),
-            ),
-        )
+        # Reuse the energy balance already computed and judged by the AFTER_RUN hook, or compute it when
+        # post-processing is invoked standalone without the simulator's hooks.
+        resolved_energy_balance = energy_balance if energy_balance is not None else self.check_energy_balance(ppdt)
         building_objects_in_district_list = self.get_building_objects_in_district(ppdt)
         # Which outputs get charts: not the constant ones and not those declaring the aggregation
         # NONE. The exports below still write every output.
-        chart_selection = ChartSelection.of_results(ppdt.all_outputs, ppdt.results)
+        chart_selection = ChartSelection.of_results(ppdt.run_record.outputs, ppdt.run_record.results)
         if self.draws_outputs(ppdt) and chart_selection.outputs_without_charts:
             log.information(chart_selection.note_on_the_rest())
 
@@ -392,10 +242,6 @@ class PostProcessor:
             end = timer()
             duration = end - start
             log.information("Computing network charts took " + f"{duration:1.2f}s.")
-        # Lifecycle cost engine (roadmap/cost_spec.md): opt-in via COMPUTE_LIFECYCLE_COSTS.
-        # LIFECYCLE_COST_REPORT and LIFECYCLE_COST_AUDIT_HEATMAP imply the computation and add files.
-        if PostProcessingOptions.requests_lifecycle_costs(ppdt.post_processing_options):
-            self.compute_lifecycle_costs(ppdt, energy_balance)
 
         if PostProcessingOptions.COMPUTE_KPIS in ppdt.post_processing_options:
             log.information("Computing KPIs.")
@@ -415,34 +261,31 @@ class PostProcessor:
                 "Making special single day plots for a single day calculation for testing took " + f"{duration:1.2f}s."
             )
 
-        # Write Outputs to specific format for scenario evaluation (idea for format from pyam package)
-        if PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION in ppdt.post_processing_options:
-            log.information("Prepare results for scenario evaluation.")
-            start = timer()
-            self.prepare_results_for_scenario_evaluation(ppdt)
-            end = timer()
-            duration = end - start
-            log.information("Preparing results for scenario evaluation took " + f"{duration:1.2f}s.")
-
-        # Open file explorer
-        if PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER in ppdt.post_processing_options:
-            log.information("Opening the explorer.")
-            self.open_dir_in_file_explorer(ppdt)
-
         if self.writes_all_kpis(ppdt):
             log.information("Write all KPIs to json file.")
             self.write_kpis_to_json_file(ppdt)
 
-        # The balance the setup rules judged first thing (judge_the_results), written when asked
-        self.export_sankeys(ppdt, energy_balance)
+        # The balance already judged before post-processing (or computed above), written when asked
+        self.export_sankeys(ppdt, resolved_energy_balance)
+
+        if PostProcessingOptions.PLOT_SYSTEM_OVERVIEW in ppdt.post_processing_options:
+            from hisim.postprocessing.overview_charts.runner import generate_overview_charts_from_ppdt  # pylint: disable=import-outside-toplevel
+
+            generate_overview_charts_from_ppdt(ppdt, resolved_energy_balance.balances)
+
+        # Open the file explorer last, when the post-processing has written its files; the lifecycle costs follow after it
+        if PostProcessingOptions.OPEN_DIRECTORY_IN_EXPLORER in ppdt.post_processing_options:
+            log.information("Opening the explorer.")
+            self.open_dir_in_file_explorer(ppdt)
 
         log.information("Finished main post processing function.")
+        return resolved_energy_balance
 
     def make_network_charts(self, ppdt: PostProcessingDataTransfer) -> None:
         """Generates the network charts that show the connection of the elements."""
-        system_chart_class = _load_attribute("hisim.postprocessing.system_chart", "SystemChart")
-        systemchart = system_chart_class(ppdt)
-        systemchart.make_chart()
+        from hisim.postprocessing.system_chart import SystemChart  # pylint: disable=import-outside-toplevel
+
+        SystemChart(ppdt).make_chart()
 
     def make_special_one_day_debugging_plots(
         self,
@@ -461,9 +304,10 @@ class PostProcessor:
         # A special-case arm once compared full_name against a hard-coded "Dummy" component
         # that nothing in the repository constructs; the branch could never fire and was
         # removed rather than have its magic string maintained through every rename.
-        chart_single_day_class = _load_attribute("hisim.postprocessing.chart_singleday", "ChartSingleDay")
+        from hisim.postprocessing.chart_singleday import ChartSingleDay  # pylint: disable=import-outside-toplevel
+
         for index, output in chart_selection.charted_outputs:
-            my_days = chart_single_day_class(
+            my_days = ChartSingleDay(
                 output=output.full_name,
                 component_name=output.component_name,
                 units=output.unit,
@@ -472,7 +316,7 @@ class PostProcessor:
                 window_start=ppdt.simulation_parameters.start_date,
                 seconds_per_timestep=ppdt.simulation_parameters.seconds_per_timestep,
                 day_in_window=0,
-                output_description=output.output_description,
+                output_description=output.output_description or "",
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
             my_days.plot(close=True)
@@ -501,14 +345,15 @@ class PostProcessor:
             chart_selection: The outputs that get charts.
         """
         assert ppdt.results_monthly is not None
-        charts_module = importlib.import_module("hisim.postprocessing.charts")
+        from hisim.postprocessing import charts as charts_module  # pylint: disable=import-outside-toplevel
+
         for index, output in chart_selection.charted_outputs:
             my_bar = charts_module.BarChart(
                 output=output.full_name,
                 component_name=output.component_name,
                 units=output.unit,
                 directory_path=os.path.join(ppdt.simulation_parameters.result_directory),
-                output_description=output.output_description,
+                output_description=output.output_description or "",
                 figure_format=ppdt.simulation_parameters.figure_format,
                 aggregation=output.aggregation,
             )
@@ -528,9 +373,10 @@ class PostProcessor:
             ppdt: The run's results and parameters.
             chart_selection: The outputs that get charts.
         """
-        chart_single_day_class = _load_attribute("hisim.postprocessing.chart_singleday", "ChartSingleDay")
+        from hisim.postprocessing.chart_singleday import ChartSingleDay  # pylint: disable=import-outside-toplevel
+
         for index, output in chart_selection.charted_outputs:
-            my_days = chart_single_day_class(
+            my_days = ChartSingleDay(
                 output=output.full_name,
                 component_name=output.component_name,
                 units=output.unit,
@@ -539,7 +385,7 @@ class PostProcessor:
                 seconds_per_timestep=ppdt.simulation_parameters.seconds_per_timestep,
                 day_in_window=day_in_window,
                 data_with_units=ppdt.results.iloc[:, index],
-                output_description=output.output_description,
+                output_description=output.output_description or "",
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
             my_days.plot(close=True)
@@ -555,7 +401,8 @@ class PostProcessor:
             ppdt: The run's results and parameters.
             chart_selection: The outputs that get charts.
         """
-        charts_module = importlib.import_module("hisim.postprocessing.charts")
+        from hisim.postprocessing import charts as charts_module  # pylint: disable=import-outside-toplevel
+
         for index, output in chart_selection.charted_outputs:
             log.trace("Making carpet plots")
             my_carpet = charts_module.Carpet(
@@ -563,7 +410,7 @@ class PostProcessor:
                 component_name=output.component_name,
                 units=output.unit,
                 directory_path=ppdt.simulation_parameters.result_directory,
-                output_description=output.output_description,
+                output_description=output.output_description or "",
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
 
@@ -585,7 +432,8 @@ class PostProcessor:
             ppdt: The run's results and parameters.
             chart_selection: The outputs that get charts.
         """
-        charts_module = importlib.import_module("hisim.postprocessing.charts")
+        from hisim.postprocessing import charts as charts_module  # pylint: disable=import-outside-toplevel
+
         for index, output in chart_selection.charted_outputs:
             if output.output_description is None:
                 raise ValueError("Output description was missing for " + output.full_name)
@@ -594,7 +442,7 @@ class PostProcessor:
                 component_name=output.component_name,
                 units=output.unit,
                 directory_path=ppdt.simulation_parameters.result_directory,
-                output_description=output.output_description,
+                output_description=output.output_description or "",
                 figure_format=ppdt.simulation_parameters.figure_format,
             )
             my_line.plot(data_in_self_units=ppdt.results.iloc[:, index])
@@ -713,15 +561,14 @@ class PostProcessor:
     ) -> PostProcessingDataTransfer:
         """Computes KPIs and stores them on the post-processing data transfer object."""
         # initialize kpi data class and compute all kpi values
-        kpi_generator_class = _load_attribute(
-            "hisim.postprocessing.kpi_computation.compute_kpis",
-            "KpiGenerator",
-        )
-        kpi_data_class = kpi_generator_class(
+        from hisim.postprocessing.kpi_computation.compute_kpis import KpiGenerator  # pylint: disable=import-outside-toplevel
+
+        kpi_data_class = KpiGenerator(
             post_processing_data_transfer=ppdt, building_objects_in_district_list=building_objects_in_district_list
         )
 
         # write kpi dict collection into ppdt
+        assert kpi_data_class.kpi_collection_dict_sorted is not None
         ppdt.kpi_collection_dict = kpi_data_class.kpi_collection_dict_sorted
         return ppdt
 
@@ -737,38 +584,21 @@ class PostProcessor:
             log.information("Not on Windows. Can't open explorer.")
 
     @staticmethod
-    def judge_the_results(ppdt: PostProcessingDataTransfer, subject: RunResults) -> "EnergyBalanceReport":
-        """Run the setup rules after the run on the results, and return the energy balance they judged.
+    def export_failed_energy_balance(ppdt: PostProcessingDataTransfer, energy_balance: "EnergyBalanceReport") -> None:
+        """Write ``balance_report.json`` and draw Sankeys for a failing balance when the run's options ask for them.
 
-        The registry runs every rule of the stage ``AFTER_RUN`` the run's kind does not waive
-        (``hisim/setup_rules/results.py``, ``hisim/setup_rules/meters.py``) and raises one violation listing every
-        fault. A run whose energy balance the rules refuse (:class:`~hisim.setup_rules.results.EnergyBalanceError`)
-        first writes ``balance_report.json`` and the Sankeys when ``EXPORT_ENERGY_BALANCE`` asks for them, since the
-        report is what tells where the balance breaks, unless a declared port is not finite: no balance can be read
-        from it, and nothing is written. A run whose result columns are not finite fails before its balance is read.
+        Called by the AFTER_RUN rule hook (:meth:`hisim.setup_rules.hooks.RuleHooks.judge_results`) when an
+        energy-balance rule refuses the run, so that the report showing where the balance broke is written
+        before the refusal propagates, unless a declared port is not finite.
 
         Args:
-            ppdt: The finished run: its options, its result directory and its setup kind.
-            subject: The run's results, which read the energy balance when a rule first asks for it.
-
-        Returns:
-            The run's energy balance, for :meth:`export_sankeys`.
-
-        Raises:
-            UndeclaredSetupKindError: If the run carries no setup kind.
-            SetupRuleViolation: Listing every fault of the enforced rules after the run, as the family's error
-                (``NonFiniteResultsError``, ``EnergyBalanceError``) when one family found them all.
+            ppdt: The finished run: its options and its result directory.
+            energy_balance: The energy balance that failed validation.
         """
-        try:
-            SetupRuleRegistry.collect().run(RuleStage.AFTER_RUN, subject, ppdt.setup_kind)
-        except EnergyBalanceError:
-            # Every rule of this error read the balance, so it is there; written when asked, unless it is not finite
-            if PostProcessor.writes_energy_balance(ppdt) and not subject.energy_balance.nonfinite:
-                report_path = subject.energy_balance.write(ppdt.simulation_parameters.result_directory)
-                log.error(f"The energy balance of this run does not close; its report is {report_path}.")
-                PostProcessor.plot_sankey(ppdt)
-            raise
-        return subject.energy_balance
+        if PostProcessor.writes_energy_balance(ppdt) and not energy_balance.nonfinite:
+            report_path = energy_balance.write(ppdt.simulation_parameters.result_directory)
+            log.error(f"The energy balance of this run does not close; its report is {report_path}.")
+            PostProcessor.plot_sankey(ppdt)
 
     @staticmethod
     def check_energy_balance(ppdt: PostProcessingDataTransfer) -> "EnergyBalanceReport":
@@ -776,15 +606,16 @@ class PostProcessor:
 
         Reads only the declared energy ports (:mod:`hisim.postprocessing.energy_balance`); a run in which no
         component declares a port has nothing to compute. The setup rules after the run judge it
-        (:meth:`judge_the_results`); :meth:`export_sankeys` writes it.
+        (:meth:`~hisim.setup_rules.hooks.RuleHooks.judge_results`); :meth:`export_sankeys` writes it.
         """
         from hisim.postprocessing.energy_balance import EnergyBalanceReport  # pylint: disable=import-outside-toplevel
 
+        run_record = ppdt.run_record
         return EnergyBalanceReport(
-            results=ppdt.results,
-            all_outputs=ppdt.all_outputs,
-            components=[wrapped.my_component for wrapped in ppdt.wrapped_components],
-            seconds_per_timestep=ppdt.simulation_parameters.seconds_per_timestep,
+            results=run_record.results,
+            all_outputs=run_record.outputs,
+            components=run_record.components,
+            seconds_per_timestep=run_record.run_parameters.seconds_per_timestep,
         )
 
     @staticmethod
@@ -793,8 +624,8 @@ class PostProcessor:
 
         ``EXPORT_ENERGY_BALANCE`` (implied by ``PLOT_SANKEY``) writes ``balance_report.json`` and ``energy_sankeys/``
         into the result directory; ``PLOT_SANKEY`` then draws the matplotlib figure from those files
-        (:meth:`plot_sankey`). The balance was judged first thing (:meth:`judge_the_results`), so this never fails
-        the run.
+        (:meth:`plot_sankey`). In a simulation the setup rules judged the balance before the post-processing
+        (:meth:`~hisim.setup_rules.hooks.RuleHooks.judge_results`), so this never fails the run.
         """
         write = PostProcessor.writes_energy_balance(ppdt)
         start = timer()
@@ -842,186 +673,6 @@ class PostProcessor:
             log.error(f"Sankey figure: {fault}")
         log.information(f"Drawing the Sankey figure took {timer() - start:1.2f}s ({len(faults)} layout faults).")
 
-    @utils.measure_execution_time
-    def prepare_results_for_scenario_evaluation(self, ppdt: PostProcessingDataTransfer) -> None:
-        """Writes the run's results resampled to four resolutions, in the pyam long format.
-
-        One CSV each for hourly, daily, monthly and yearly values, in a subdirectory of the
-        result directory, every row carrying the run's model, scenario, region, variable, unit
-        and year beside the value. The simulator itself is not needed: everything written comes
-        off the transfer object, the components it carries included.
-
-        Args:
-            ppdt: The finished run -- its resampled result frames, its KPIs and its metadata.
-        """
-
-        # create result data folder
-        self.result_data_folder_for_scenario_evaluation = os.path.join(
-            ppdt.simulation_parameters.result_directory, "result_data_for_scenario_evaluation"
-        )
-        if os.path.exists(self.result_data_folder_for_scenario_evaluation) is False:
-            os.makedirs(self.result_data_folder_for_scenario_evaluation)
-        else:
-            log.information("This result data path exists already: " + self.result_data_folder_for_scenario_evaluation)
-
-        # --------------------------------------------------------------------------------------------------------------------------------------------------------------
-        # make dictionaries with pyam data structure yearly data
-
-        simple_dict_cumulative_data: Dict = {
-            "model": [],
-            "scenario": [],
-            "region": [],
-            "variable": [],
-            "unit": [],
-            "year": [],
-            "value": [],
-        }
-
-        # Set meta info
-        self.model = f"HiSim_{ppdt.module_filename}"
-        self.scenario = ppdt.scenario_name
-        self.region = region_of(ppdt)
-        self.year = ppdt.simulation_parameters.year
-
-        # Time series
-        assert ppdt.results_hourly is not None
-        assert ppdt.results_daily is not None
-        assert ppdt.results_monthly is not None
-        time_configs = [
-            ("hourly", ppdt.results_hourly, ppdt.results_hourly.index),
-            ("daily", ppdt.results_daily, ppdt.results_daily.index),
-            ("monthly", ppdt.results_monthly, ppdt.results_monthly.index),
-        ]
-
-        for time_res, df, index in time_configs:
-            result_df = self.iterate_over_results_and_add_values_to_dict(results_df=df, timeseries=index)
-            self.write_filename_and_save_to_csv(
-                dataframe=result_df,
-                folder=self.result_data_folder_for_scenario_evaluation,
-                simulation_duration=ppdt.simulation_parameters.duration.days,
-                time_resolution_of_data=time_res,
-            )
-
-        # got through all components and read output values, variables and units for simple_dict_cumulative_data
-        assert ppdt.results_cumulative is not None
-        for column in ppdt.results_cumulative:
-            value = ppdt.results_cumulative[column].values[0]
-
-            (
-                variable_name,
-                unit,
-            ) = self.get_variable_name_and_unit_from_ppdt_results_column(column=str(column))
-
-            simple_dict_cumulative_data["model"].append(self.model)
-            simple_dict_cumulative_data["scenario"].append(self.scenario)
-            simple_dict_cumulative_data["region"].append(self.region)
-            simple_dict_cumulative_data["variable"].append(variable_name)
-            simple_dict_cumulative_data["unit"].append(unit)
-            simple_dict_cumulative_data["year"].append(self.year)
-            simple_dict_cumulative_data["value"].append(value)
-
-        # add kpis to yearly dict
-        if PostProcessingOptions.COMPUTE_KPIS in ppdt.post_processing_options:
-            simple_dict_cumulative_data = self.write_kpis_in_dict(
-                ppdt=ppdt, simple_dict_cumulative_data=simple_dict_cumulative_data
-            )
-
-        # create dataframe
-        simple_df_yearly_data = pd.DataFrame(simple_dict_cumulative_data)
-        self.write_filename_and_save_to_csv(
-            dataframe=simple_df_yearly_data,
-            folder=self.result_data_folder_for_scenario_evaluation,
-            time_resolution_of_data="yearly",
-            simulation_duration=ppdt.simulation_parameters.duration.days,
-        )
-
-    def write_kpis_in_dict(
-        self,
-        ppdt: PostProcessingDataTransfer,
-        simple_dict_cumulative_data: Dict[str, Any],
-    ) -> Dict:
-        """Write kpis in dictionary."""
-        # get kpis from ppdt
-        try:
-            kpi_collection_dict = ppdt.kpi_collection_dict["BUI1"]
-        except Exception as exc:
-            raise KeyError(f"Key Error BUI1. Dict is {ppdt.kpi_collection_dict}.") from exc
-
-        for kpi_entries in kpi_collection_dict.values():
-            for kpi_name, kpi_entry in kpi_entries.items():
-                variable_name = kpi_name
-                variable_value = kpi_entry["value"]
-                variable_unit = kpi_entry["unit"]
-
-                simple_dict_cumulative_data["model"].append(self.model)
-                simple_dict_cumulative_data["scenario"].append(self.scenario)
-                simple_dict_cumulative_data["region"].append(self.region)
-                simple_dict_cumulative_data["variable"].append(variable_name)
-                simple_dict_cumulative_data["unit"].append(variable_unit)
-                try:
-                    simple_dict_cumulative_data["year"].append(self.year)
-                except Exception as exc:
-                    # simple_dict_cumulative_data["time"].append(self.year)
-                    raise KeyError(
-                        "KPI values should be written only to yearly or cumulative data, not to timeseries data."
-                    ) from exc
-                simple_dict_cumulative_data["value"].append(variable_value)
-        return simple_dict_cumulative_data
-
-    def get_variable_name_and_unit_from_ppdt_results_column(self, column: str) -> Tuple[str, str]:
-        """Get variable name and unit for pyam dictionary."""
-
-        column_splitted = str(
-            "".join([x for x in column if x in string.ascii_letters + "'- " + string.digits + "_" + "°" + "/"])
-        ).split(sep=" ")
-
-        variable_name = "".join([column_splitted[0], "|", column_splitted[3], "|", column_splitted[2]])
-
-        unit = column_splitted[5]
-
-        return variable_name, unit
-
-    def iterate_over_results_and_add_values_to_dict(self, results_df: pd.DataFrame, timeseries: Any) -> pd.DataFrame:
-        """Iterate over results and add values to dict, write to dataframe and save as csv."""
-
-        column_meta = {col: self.get_variable_name_and_unit_from_ppdt_results_column(col) for col in results_df.columns}
-        frames = []
-
-        for col in results_df.columns:
-            values = results_df[col].values
-            variable_name, unit = column_meta[col]
-            frames.append(
-                pd.DataFrame(
-                    {
-                        "model": self.model,
-                        "scenario": self.scenario,
-                        "region": self.region,
-                        "variable": variable_name,
-                        "unit": unit,
-                        "time": timeseries,
-                        "value": values,
-                    }
-                )
-            )
-
-        return pd.concat(frames, ignore_index=True)
-
-    def write_filename_and_save_to_csv(
-        self,
-        dataframe: pd.DataFrame,
-        folder: str,
-        time_resolution_of_data: str,
-        simulation_duration: int,
-    ) -> None:
-        """Write file to csv."""
-
-        filename = os.path.join(
-            folder,
-            f"{time_resolution_of_data}_{simulation_duration}_days.csv",
-        )
-
-        dataframe.to_csv(path_or_buf=filename, index=None)  # type: ignore
-
     def write_kpis_to_json_file(self, ppdt: PostProcessingDataTransfer) -> None:
         """Write all KPIs o json file."""
 
@@ -1050,11 +701,5 @@ class PostProcessor:
         decorative default building name that every configuration used to carry.
         """
 
-        building_objects_in_district = set()
-
-        for wrapped_component in ppdt.wrapped_components:
-            building_objects_in_district.add(wrapped_component.my_component.component_id.building_label)
-
-        building_objects_in_district_list = list(building_objects_in_district)
-
-        return building_objects_in_district_list
+        building_objects_in_district = {record.building_label for record in ppdt.run_record.components}
+        return list(building_objects_in_district)

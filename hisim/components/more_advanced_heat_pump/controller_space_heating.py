@@ -18,12 +18,13 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, SingleTimeStepValues
+from hisim.components.more_advanced_heat_pump.backup_rod import next_backup_rod_release
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import HeatDistributionSystemType, LoadTypes, OutputAggregation, Units
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadControl
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -218,6 +219,10 @@ class HeatPumpSpaceHeatingControllerState(NamedTuple):
     #: The heating curve's condensation floor as this pass read it, in °C, which the controller forwards to the heat
     #: pump (``CoolingSupplyTemperatureFloorInCelsius``); 0 before the first pass has read it.
     cooling_supply_temperature_floor_in_celsius: float
+    #: Elapsed time the buffer's start-of-step temperature has stayed below the unraised switch-on point while heating, in s.
+    shortfall_time_in_seconds: float = 0.0
+    #: Whether the controller releases the heat pump's backup heating rod to cover a capacity shortfall.
+    backup_rod_released: bool = False
 
 
 class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
@@ -268,11 +273,13 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
 
     In control mode 2 the controller also cools the buffer, and the same part-load control commands that charge's
     ratio by the lowering rule of :class:`hisim.part_load.StartOfStepPartLoadRule`: the largest share of a coarse step
-    that ends the buffer at or above its cooling target, the switch-off temperature of the cooling state raised to the
-    condensation floor the heating curve publishes (``CondensationFloorTemperatureInCelsius``, 19 °C). At and below
-    the part-load threshold the charge runs whole steps, which a fine step integrates without passing the floor. The
-    controller never starts or continues cooling a buffer at or below that floor, and forwards the floor it reads as an
-    L1 signal (``CoolingSupplyTemperatureFloorInCelsius``) for the heat pump's cooling outlet.
+    that ends the buffer at or above its cooling target, or a little above that target while the house needs much
+    cooling (:meth:`coarse_step_cooling_floor_in_celsius`). The cooling target is the switch-off temperature of the
+    cooling state raised to the condensation floor the heating curve publishes
+    (``CondensationFloorTemperatureInCelsius``, 19 °C). At and below the part-load threshold the charge runs whole
+    steps, which a fine step integrates without passing the floor. The controller never starts or continues cooling a
+    buffer at or below that floor, and forwards the floor it reads as an L1 signal
+    (``CoolingSupplyTemperatureFloorInCelsius``) for the heat pump's cooling outlet.
 
     PV mode: the energy manager raises the set temperatures on a PV surplus and sends an electrical power target
     (``ElectricalPowerTargetFromEnergyManagerInWatt``, 0 outside PV mode). While the target is above 0 and the raised
@@ -352,18 +359,36 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     #: The condensation floor the controller read from the heating curve, in °C: an L1 signal for the heat pump's
     #: dew-point guard.
     CoolingSupplyTemperatureFloorInCelsius = "CoolingSupplyTemperatureFloorInCelsius"
+    #: Binary L1 signal (0 or 1) releasing the heat pump's backup rod on a sustained shortfall below unraised switch-on.
+    BackupRodReleased = "BackupRodReleased"
 
     #: The share of the band's upper offset that the space-heating target lies above the supply temperature,
     #: dimensionless. Owner decision of 2026-10-19 (hisim-hydronics-fxix.27): half the upper offset, so a charge
     #: above the part-load threshold ends the buffer where the on/off controller holds it on average at 60 s, and the
     #: heat pump charges at the COP of the 60 s run.
     SHARE_OF_UPPER_OFFSET_IN_TARGET: ClassVar[float] = 0.5
+    #: Share of the cooling hysteresis band above the cooling target at which a cooling charge above the part-load
+    #: threshold holds the buffer, dimensionless: 20.75 °C for a band from 20 to 25 °C. A charge that ended at the target
+    #: itself would switch cooling off in the next step although the house still warms the buffer. An estimate from the
+    #: 60 s run of one floor-heated house in one July week, whose buffer settles 0.3 to 1 K above the target in the
+    #: afternoon.
+    SHARE_OF_COOLING_BAND_IN_HOLD_TARGET: ClassVar[float] = 0.15
+    #: The fraction of a step below which a charge that would hold the buffer ends cooling instead, dimensionless.
+    #: A heat pump that is needed for less time cycles at 60 s, and between two charges the buffer warms up to the
+    #: switch-on point. An estimate, checked on the same house in July and August: values from 0.4 to 0.6 change
+    #: the house's cooling in one July week by less than 1 %.
+    SHARE_OF_STEP_THAT_KEEPS_COOLING_ON: ClassVar[float] = 0.5
 
     #: How far below the highest supply the heat pump reaches a charge ends at the latest, in K; a step above the
     #: part-load threshold ends it earlier by half the upper offset. The supply stops at that limit, so the buffer
     #: approaches it without reaching it, and its last kelvins come slowly. An estimate: the same 2 K as the default
     #: charge end of the hot-water controller, which meets the same effect.
     SWITCH_OFF_BELOW_MAXIMAL_SUPPLY_IN_KELVIN: ClassVar[float] = 2.0
+
+    #: How long the buffer stays below the unraised switch-on point before the backup rod is released if the heat pump
+    #: states no minimum running time, in s. The same 600 s as the heat pump's default minimum running time: without a
+    #: delay the rod would take over every ordinary warm-up of the buffer.
+    RELEASE_DELAY_WITHOUT_MINIMUM_RUNNING_TIME_IN_SECONDS: ClassVar[float] = 600.0
 
     def __init__(
         self,
@@ -395,6 +420,15 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         self.heat_pump_minimum_running_time_in_seconds: float = float(
             concrete(self.heatpump_controller_config.heat_pump_minimum_running_time_in_seconds) or 0.0
         )
+        #: How long the buffer stays below the unraised switch-on point before the backup rod is released, in s.
+        self.backup_rod_release_delay_in_seconds: float = (
+            self.heat_pump_minimum_running_time_in_seconds or self.RELEASE_DELAY_WITHOUT_MINIMUM_RUNNING_TIME_IN_SECONDS
+        )
+        if not 0.0 < self.backup_rod_release_delay_in_seconds < math.inf:
+            raise ValueError(
+                "The space-heating controller's heat_pump_minimum_running_time_in_seconds must be a finite time of at least "
+                f"0 s, got {self.heat_pump_minimum_running_time_in_seconds!r} s: it is also the backup rod's release delay."
+            )
         self.heat_pump_minimum_idle_time_in_seconds: float = float(
             concrete(self.heatpump_controller_config.heat_pump_minimum_idle_time_in_seconds) or 0.0
         )
@@ -405,55 +439,25 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         )
 
         self.water_temperature_input_channel: ComponentInput = self.add_input(
-            self.component_name,
-            self.WaterTemperatureInput,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+            self.component_name, self.WaterTemperatureInput, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
-
         self.supply_temperature_set_channel: ComponentInput = self.add_input(
-            self.component_name,
-            self.SpaceHeatingSupplyTemperatureSetInCelsius,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+            self.component_name, self.SpaceHeatingSupplyTemperatureSetInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
         self.maximal_supply_temperature_channel: ComponentInput = self.add_input(
-            self.component_name,
-            self.MaximalSpaceHeatingSupplyTemperatureInCelsius,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+            self.component_name, self.MaximalSpaceHeatingSupplyTemperatureInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
         self.heating_season_channel: ComponentInput = self.add_input(
-            self.component_name,
-            self.HeatingSeason,
-            LoadTypes.ANY,
-            Units.BINARY,
-            True,
+            self.component_name, self.HeatingSeason, LoadTypes.ANY, Units.BINARY, True
         )
         self.condensation_floor_temperature_channel: ComponentInput = self.add_input(
-            self.component_name,
-            self.CondensationFloorTemperatureInCelsius,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+            self.component_name, self.CondensationFloorTemperatureInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
         self.daily_avg_outside_temperature_input_channel: ComponentInput = self.add_input(
-            self.component_name,
-            self.DailyAverageOutsideTemperature,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            True,
+            self.component_name, self.DailyAverageOutsideTemperature, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
-
         self.simple_hot_water_storage_temperature_modifier_channel: ComponentInput = self.add_input(
-            self.component_name,
-            self.SimpleHotWaterStorageTemperatureModifier,
-            LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            mandatory=False,
+            self.component_name, self.SimpleHotWaterStorageTemperatureModifier, LoadTypes.TEMPERATURE, Units.CELSIUS, mandatory=False
         )
 
         self.state_channel: ComponentOutput = self.add_output(
@@ -476,6 +480,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             device_description="the heat pump's space-heating charge",
             target_output_name=self.TargetTemperatureShInCelsius,
         )
+        # Unwired, it would read 0, no space heating, and the backup rod would silently never be released.
+        self.space_heating_part_load.actual_ratio_channel.is_mandatory = True
 
         self.target_temperature_without_raise_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -491,10 +497,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         )
 
         # PV mode: the energy manager's target, and the heat pump's full load the target and the own need are
-        # measured against. Signals, no energy ports. Both are optional, like ActualPartLoadRatioSh: a controller
-        # whose heat pump is not wired (an assembly's isolation run) reads a full load of 0 W, so its own need is 0
-        # and, without a target, it keeps its own ratio; a target with no full load still fails loudly
-        # (pv_mode_part_load_ratio).
+        # measured against. Signals, no energy ports. Both are optional: with the full
+        # load unwired the controller reads 0 W, so its own need is 0 and, without a target, it keeps its own ratio; a
+        # target with no full load still fails loudly (pv_mode_part_load_ratio).
         self.electrical_power_target_channel: ComponentInput = self.add_input(
             self.component_name,
             self.ElectricalPowerTargetFromEnergyManagerInWatt,
@@ -524,7 +529,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         )
 
         # The cycle estimate above the part-load threshold: the heat pump's delivered space-heating heat and its minimum
-        # output, read as signals. Optional, like ActualPartLoadRatioSh: unwired they read 0 W and nothing is estimated.
+        # output, read as signals. Optional: unwired they read 0 W and nothing is estimated.
         self.delivered_thermal_power_channel: ComponentInput = self.add_input(
             self.component_name,
             self.DeliveredThermalPowerSpaceHeatingInWatt,
@@ -564,10 +569,21 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
                 "signal for the heat pump's cooling outlet, forwarded from the heating curve."
             ),
         )
+        self.backup_rod_released_channel: ComponentOutput = self.add_output(
+            self.component_name, self.BackupRodReleased, LoadTypes.ANY, Units.BINARY,
+            output_description=(
+                "Binary L1 signal (0 or 1) releasing the heat pump's backup heating rod to cover a capacity shortfall "
+                "once the buffer has stayed below the unraised switch-on point for the release delay (the heat pump's "
+                "minimum running time, 600 s where it states none) while it heated space; 0 again once the buffer reaches that point, heating ends, or the heat pump "
+                "charges hot water or idles. Released, the rod runs only if the compressor falls short."
+            ),
+            aggregation=OutputAggregation.MEAN,
+        )
 
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_weather())
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
         self.add_default_connections(self.get_default_connections_from_energy_management_system())
         self.add_default_connections(self.get_default_connections_from_more_advanced_heat_pump())
 
@@ -578,23 +594,12 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         Returns:
             The three connections from the heating curve.
         """
-        curve_classname = "HeatingCurveController"
+        ctrl = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+        curve = "HeatingCurveController"
         return [
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.SpaceHeatingSupplyTemperatureSetInCelsius,
-                curve_classname,
-                "SpaceHeatingSupplyTemperatureSetInCelsius",
-            ),
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.HeatingSeason,
-                curve_classname,
-                "HeatingSeason",
-            ),
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CondensationFloorTemperatureInCelsius,
-                curve_classname,
-                "CondensationFloorTemperatureInCelsius",
-            ),
+            ComponentConnection(ctrl.SpaceHeatingSupplyTemperatureSetInCelsius, curve, "SpaceHeatingSupplyTemperatureSetInCelsius"),
+            ComponentConnection(ctrl.HeatingSeason, curve, "HeatingSeason"),
+            ComponentConnection(ctrl.CondensationFloorTemperatureInCelsius, curve, "CondensationFloorTemperatureInCelsius"),
         ]
 
     @staticmethod
@@ -609,27 +614,18 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         ]
 
     @staticmethod
-    def get_default_connections_from_simple_hot_water_storage() -> List[ComponentConnection]:
+    def get_default_connections_from_simple_hot_water_storage(storage_classname: str = "SimpleHotWaterStorage") -> List[ComponentConnection]:
         """Return the connections of the buffer's temperatures at the start and at the end of the step.
 
         The sensor is the buffer's start-of-step temperature, which no pass of the step moves, so the on/off decision
         cannot cycle with the temperatures the buffer publishes to its circuits.
         """
-        controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
-        storage_classname = "SimpleHotWaterStorage"
+        ctrl = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
         return [
+            ComponentConnection(ctrl.WaterTemperatureInput, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"),
+            ComponentConnection(ctrl.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"),
             ComponentConnection(
-                controller.WaterTemperatureInput, storage_classname, "WaterTemperatureAtStartOfStepInCelsius"
-            ),
-            ComponentConnection(
-                controller.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
-                storage_classname,
-                "WaterTemperatureAtEndOfStepInCelsius",
-            ),
-            ComponentConnection(
-                controller.WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius,
-                storage_classname,
-                "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
+                ctrl.WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius"
             ),
         ]
 
@@ -642,49 +638,24 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             ``DeliveredThermalPowerSpaceHeatingInWatt`` (the heat pump's ``ThermalOutputPowerSH``),
             ``ThermalPowerAtMinimumLoadSpaceHeatingInWatt`` and ``MaximalSpaceHeatingSupplyTemperatureInCelsius``.
         """
+        ctrl = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+        hp = "MoreAdvancedHeatPumpHPLib"
         return [
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ActualPartLoadRatioSh,
-                "MoreAdvancedHeatPumpHPLib",
-                "ActualPartLoadRatioSh",
-            ),
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ElectricalPowerAtFullLoadSpaceHeatingInWatt,
-                "MoreAdvancedHeatPumpHPLib",
-                "ElectricalPowerAtFullLoadSpaceHeatingInWatt",
-            ),
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.DeliveredThermalPowerSpaceHeatingInWatt,
-                "MoreAdvancedHeatPumpHPLib",
-                "ThermalOutputPowerSH",
-            ),
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ThermalPowerAtMinimumLoadSpaceHeatingInWatt,
-                "MoreAdvancedHeatPumpHPLib",
-                "ThermalPowerAtMinimumLoadSpaceHeatingInWatt",
-            ),
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.MaximalSpaceHeatingSupplyTemperatureInCelsius,
-                "MoreAdvancedHeatPumpHPLib",
-                "MaximalSpaceHeatingSupplyTemperatureInCelsius",
-            ),
+            ComponentConnection(ctrl.ActualPartLoadRatioSh, hp, "ActualPartLoadRatioSh"),
+            ComponentConnection(ctrl.ElectricalPowerAtFullLoadSpaceHeatingInWatt, hp, "ElectricalPowerAtFullLoadSpaceHeatingInWatt"),
+            ComponentConnection(ctrl.DeliveredThermalPowerSpaceHeatingInWatt, hp, "ThermalOutputPowerSH"),
+            ComponentConnection(ctrl.ThermalPowerAtMinimumLoadSpaceHeatingInWatt, hp, "ThermalPowerAtMinimumLoadSpaceHeatingInWatt"),
+            ComponentConnection(ctrl.MaximalSpaceHeatingSupplyTemperatureInCelsius, hp, "MaximalSpaceHeatingSupplyTemperatureInCelsius"),
         ]
 
     @staticmethod
     def get_default_connections_from_energy_management_system() -> List[ComponentConnection]:
         """Return the connections of the energy manager's raise of the buffer and of its electrical power target."""
-        ems_classname = "L2GenericEnergyManagementSystem"
+        ctrl = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+        ems = "L2GenericEnergyManagementSystem"
         return [
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.SimpleHotWaterStorageTemperatureModifier,
-                ems_classname,
-                "SpaceHeatingWaterStorageTemperatureModifier",
-            ),
-            ComponentConnection(
-                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ElectricalPowerTargetFromEnergyManagerInWatt,
-                ems_classname,
-                "HeatPumpElectricalPowerTargetInWatt",
-            ),
+            ComponentConnection(ctrl.SimpleHotWaterStorageTemperatureModifier, ems, "SpaceHeatingWaterStorageTemperatureModifier"),
+            ComponentConnection(ctrl.ElectricalPowerTargetFromEnergyManagerInWatt, ems, "HeatPumpElectricalPowerTargetInWatt"),
         ]
 
     def build(
@@ -749,6 +720,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             compressor_starts_in_step=0,
             cycle_starts_accumulated=0.0,
             cooling_supply_temperature_floor_in_celsius=0.0,
+            shortfall_time_in_seconds=0.0,
+            backup_rod_released=False,
         )
 
     def i_prepare_simulation(self) -> None:
@@ -872,8 +845,23 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
                 lower_temperature_offset_in_kelvin=self.lower_temperature_offset_for_state_conditions_in_celsius,
                 condensation_floor_in_celsius=condensation_floor_in_celsius,
             )
+            cooling_floor_in_celsius = cooling_target_in_celsius
+            if self.space_heating_part_load.runs_fractions():
+                cooling_floor_in_celsius = self.coarse_step_cooling_floor_in_celsius(
+                    cooling_target_in_celsius=cooling_target_in_celsius,
+                    cooling_switch_on_in_celsius=self.cooling_switch_on_temperature_in_celsius(
+                        cooling_set_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
+                        cooling_target_in_celsius=cooling_target_in_celsius,
+                    ),
+                    buffer_start_in_celsius=stsv.get_input_value(self.water_temperature_input_channel),
+                    buffer_end_in_celsius=stsv.get_input_value(self.space_heating_part_load.end_temperature_channel),
+                    buffer_end_without_heat_pump_in_celsius=stsv.get_input_value(
+                        self.space_heating_part_load.end_temperature_without_circuit_channel
+                    ),
+                    actual_part_load_ratio=self.space_heating_part_load.actual_ratio(stsv),
+                )
             requested_part_load_ratio = self.space_heating_part_load.next_requested_lowering_ratio(
-                stsv, device_runs=True, floor_temperature_in_celsius=cooling_target_in_celsius
+                stsv, device_runs=True, floor_temperature_in_celsius=cooling_floor_in_celsius
             )
         # only heating is the own need the energy manager weighs: it ranks the space-heating electricity, not cooling
         own_part_load_ratio = (
@@ -890,6 +878,17 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         starts = self.estimated_compressor_starts(
             stsv, accumulated_starts=state.cycle_starts_accumulated, heating_band=band
         )
+        rod_release = next_backup_rod_release(
+            shortfall_time_in_seconds=state.shortfall_time_in_seconds,
+            heating_without_raise=(
+                mode == HeatPumpSpaceHeatingMode.HEATING and mode_without_raise == HeatPumpSpaceHeatingMode.HEATING
+            ),
+            heat_pump_heating_space=stsv.get_input_value(self.space_heating_part_load.actual_ratio_channel) > 0.0,
+            water_temperature_in_celsius=stsv.get_input_value(self.water_temperature_input_channel),
+            unraised_switch_on_in_celsius=band_without_raise.switch_on_in_celsius,
+            release_delay_in_seconds=self.backup_rod_release_delay_in_seconds,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+        )
         return HeatPumpSpaceHeatingControllerState(
             mode=mode,
             requested_part_load_ratio_sh=requested_part_load_ratio,
@@ -903,6 +902,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             compressor_starts_in_step=starts.whole_starts,
             cycle_starts_accumulated=starts.remainder,
             cooling_supply_temperature_floor_in_celsius=condensation_floor_in_celsius,
+            shortfall_time_in_seconds=rod_release.shortfall_time_in_seconds,
+            backup_rod_released=rod_release.backup_rod_released,
         )
 
     def mode_after_decision(
@@ -1155,6 +1156,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         stsv.set_output_value(self.own_need_channel, state.own_need_electrical_power_in_watt)
         stsv.set_output_value(self.compressor_starts_channel, state.compressor_starts_in_step)
         stsv.set_output_value(self.cooling_supply_temperature_floor_channel, state.cooling_supply_temperature_floor_in_celsius)
+        stsv.set_output_value(self.backup_rod_released_channel, 1.0 if state.backup_rod_released else 0.0)
 
     def publish_forced(self, *, stsv: SingleTimeStepValues, state: HeatPumpSpaceHeatingControllerState) -> None:
         """Write the outputs of a forced pass: those of ``state``, except the requested ratio above the threshold.
@@ -1182,8 +1184,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         It is the cooling set temperature less the lower offset of the hysteresis band, but never below the
         condensation floor the heating curve publishes: colder water would let room air condense on a floor-heating
         circuit. For example, a 20 °C set temperature, a 5 K lower offset and a 19 °C floor give 19 °C, and the same
-        set temperature with no offset gives 20 °C. The same temperature is the floor of the cooling charge's
-        part-load ratio, so a coarse step ends the buffer at it instead of passing it.
+        set temperature with no offset gives 20 °C. A cooling charge above the part-load threshold ends
+        at this temperature or a little above it (:meth:`coarse_step_cooling_floor_in_celsius`), never below.
 
         Args:
             cooling_set_temperature_in_celsius: The flow temperature the circuit asks for, in °C; the cooling set
@@ -1196,6 +1198,70 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             The cooling target, in °C, at or above the condensation floor.
         """
         return max(cooling_set_temperature_in_celsius - lower_temperature_offset_in_kelvin, condensation_floor_in_celsius)
+
+    def cooling_switch_on_temperature_in_celsius(
+        self, *, cooling_set_temperature_in_celsius: float, cooling_target_in_celsius: float
+    ) -> float:
+        """Return the buffer temperature above which control mode 2 starts cooling, in °C.
+
+        It is the cooling set temperature plus the upper offset of the hysteresis band, and never below the cooling
+        target. For example, a 20 °C set temperature with a 5 K upper offset gives 25 °C.
+
+        Args:
+            cooling_set_temperature_in_celsius: The flow temperature the circuit asks for, in °C.
+            cooling_target_in_celsius: The temperature at which cooling ends, in °C.
+
+        Returns:
+            The switch-on temperature, in °C.
+        """
+        return max(cooling_set_temperature_in_celsius + self.upper_temperature_offset_for_state_conditions_in_celsius, cooling_target_in_celsius)
+
+    @classmethod
+    def coarse_step_cooling_floor_in_celsius(
+        cls, *, cooling_target_in_celsius: float, cooling_switch_on_in_celsius: float, buffer_start_in_celsius: float,
+        buffer_end_in_celsius: float, buffer_end_without_heat_pump_in_celsius: float, actual_part_load_ratio: float,
+    ) -> float:
+        """Return the buffer temperature a cooling charge above the part-load threshold aims to end at, in °C.
+
+        A charge that ends at the cooling target switches cooling off in the next step. In a warm afternoon the buffer
+        then warms up for hours in which a heat pump at 60 s cools on. So the charge holds the buffer a little above the
+        target (:attr:`SHARE_OF_COOLING_BAND_IN_HOLD_TARGET`) as long as the house needs much cooling, and ends at the
+        target when it needs little:
+
+        * a buffer that starts above the hold temperature is cooled to the hold temperature;
+        * a buffer that starts at it is held there if that takes at least :attr:`SHARE_OF_STEP_THAT_KEEPS_COOLING_ON`
+          of the step, and else cooled to the target.
+
+        For example, with a band from 20 to 25 °C the charge holds 20.75 °C. A buffer that starts there, ends at
+        25.25 °C without the heat pump and at 20 °C with a whole step of it needs 0.86 of the step to be held and is held.
+        One that ends at 21.5 °C without it and at 16.25 °C with it needs 0.14 and is cooled to 20 °C.
+
+        The two end temperatures and the ratio come from the same pass, and the buffer's fall grows in proportion to
+        the ratio, so the share needed is the same at every ratio above 0. At a ratio of 0 it is unknown and the charge
+        holds. A buffer that warms past the hold temperature always gets a charge, so the request settles.
+
+        Args:
+            cooling_target_in_celsius: The temperature at which cooling ends, in °C.
+            cooling_switch_on_in_celsius: The temperature above which cooling starts, in °C.
+            buffer_start_in_celsius: The buffer's temperature at the start of the step, in °C.
+            buffer_end_in_celsius: Its temperature at the end of the step, in °C.
+            buffer_end_without_heat_pump_in_celsius: The same if the heat pump had stood still, in °C.
+            actual_part_load_ratio: The fraction of the step the heat pump cooled, from 0 to 1.
+
+        Returns:
+            The temperature to end the step at, in °C: the hold temperature or the cooling target.
+        """
+        hold_in_celsius = cooling_target_in_celsius + cls.SHARE_OF_COOLING_BAND_IN_HOLD_TARGET * (
+            cooling_switch_on_in_celsius - cooling_target_in_celsius
+        )
+        if buffer_start_in_celsius > hold_in_celsius + PartLoadRule.TARGET_BAND_IN_KELVIN:
+            return hold_in_celsius
+        warming_past_hold_in_kelvin = buffer_end_without_heat_pump_in_celsius - hold_in_celsius
+        fall_in_kelvin = buffer_end_without_heat_pump_in_celsius - buffer_end_in_celsius
+        needs_little_cooling = warming_past_hold_in_kelvin <= 0.0 or (
+            actual_part_load_ratio * warming_past_hold_in_kelvin < cls.SHARE_OF_STEP_THAT_KEEPS_COOLING_ON * fall_in_kelvin
+        )
+        return cooling_target_in_celsius if needs_little_cooling else hold_in_celsius
 
     def conditions_on_off(
         self,
@@ -1370,9 +1436,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         # keeps a buffer at or below the condensation floor out of the cooling state altogether.
         cooling_is_due = (
             water_temperature_input_in_celsius
-            > max(
-                cooling_set_temperature_in_celsius + self.upper_temperature_offset_for_state_conditions_in_celsius,
-                cooling_target_in_celsius,
+            > self.cooling_switch_on_temperature_in_celsius(
+                cooling_set_temperature_in_celsius=cooling_set_temperature_in_celsius,
+                cooling_target_in_celsius=cooling_target_in_celsius,
             )
             and summer_cooling_mode == "on"
         )

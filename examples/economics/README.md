@@ -46,9 +46,10 @@ first, then `cost_summary.md`. For the Ireland example the comparison lives in t
 
 The German example attaches a `TariffProvider` to the wired house
 (`attach_tariff_provider`), so the run carries the per-timestep price signal of a tariff
-contract alongside its physics. It is the simulation-side half of §8: the contract the
-provider reads is the contract the postprocessing billing engine bills the resulting load
-profile with, so a control decision and its bill can never rest on different prices.
+contract alongside its physics. It is the simulation-side half of §8: it prices a moment by the
+same rules the billing engine bills a year with. The bill of this run does not use the provider's
+contract yet: it is computed from the price entries of the cost database, whatever contract the
+provider names.
 
 Which output is consumed by whom, precisely — because "a price signal nobody reads" is worth
 saying out loud:
@@ -60,8 +61,10 @@ saying out loud:
 | `BillingPeriodPeakSoFar`, `CapacityChargeMarginal` | **nothing in this house.** They are the peak-shaving signal a rule-based EMS would react to |
 
 The example uses the `SYNTHETIC_TEST` contract, whose spot profile is a closed formula: real
-day-ahead series cannot be shipped for licensing reasons. Swap `tariff_contract_id` for a
-contract in `hisim/cost_database/tariffs/` to price against a shipped one.
+day-ahead series cannot be shipped for licensing reasons. To price against a contract in
+`hisim/cost_database/tariffs/`, set `config.tariff_contract_id` in `attach_tariff_provider` to
+its file name without `.json`, for example `DE_DYNAMIC_SYNTHETIC_2024`; the example resolves the
+id there.
 
 The `TariffProvider` is the only price source in the library.
 

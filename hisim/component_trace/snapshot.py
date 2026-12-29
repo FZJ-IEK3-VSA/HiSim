@@ -4,7 +4,7 @@ A replay, and later a Rust twin, must reproduce everything a component's ``i_sim
 the heat pump also carries the rated lift ``heatpump.delta_t_in_kelvin`` on its compressor object. The
 snapshot therefore walks the component's attributes, the plain objects and dataclasses below them up to
 :attr:`StateSnapshot.MAXIMUM_DEPTH` levels, and keeps every scalar as ``dotted.path: value``. For example, a heat pump's
-snapshot holds ``state.time_on_heating: 600``, ``previous_state.time_on_heating: 600`` and
+snapshot holds ``state.control.elapsed_time_in_seconds: 600``, the same under ``previous_state`` and
 ``heatpump.delta_t_in_kelvin: 5.0``.
 
 What it keeps, each restored to its type:
@@ -129,8 +129,7 @@ class StateSnapshot:
             if scalar is not cls._NOT_SCALAR:
                 found[path] = scalar
             elif depth < cls.MAXIMUM_DEPTH and cls._is_plain_object(value) and id(value) not in seen:
-                seen.add(id(value))
-                cls._walk(value, path + ".", depth + 1, found, seen)
+                cls._walk(value, path + ".", depth + 1, found, seen | {id(value)})
 
     _NOT_SCALAR: ClassVar[object] = object()
 

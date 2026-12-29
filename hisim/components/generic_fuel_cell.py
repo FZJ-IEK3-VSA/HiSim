@@ -3,7 +3,7 @@
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, Callable, ClassVar, Dict, List, Tuple
 
 import numpy as np
 from dataclasses_json import dataclass_json
@@ -11,10 +11,10 @@ from scipy.interpolate import interp1d
 
 from hisim import component as cp, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.configuration import PhysicsConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
 from hisim.energy_port import EnergyPort
+from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -102,6 +102,8 @@ class FuelCell(cp.PhysicsComponent):
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
     #: Watts per kilowatt: the power is held in kW and published in W.
     WATTS_PER_KILOWATT: ClassVar[float] = 1000.0
+    #: The file of the inputs folder with the polarization curves of the technologies.
+    POLARIZATION_CURVE_FILE_NAME: ClassVar[str] = "polarization_curve_data_fc.json"
 
     # Inputs
     DemandProfile = "DemandProfile"
@@ -368,19 +370,43 @@ class FuelCell(cp.PhysicsComponent):
         self.total_operating_time_in_h_previous = self.total_operating_time_in_h
         self.total_energy_in_kilowatt_hour_previous = self.total_energy_in_kilowatt_hour
 
-    @staticmethod
-    def spec_el_stack_consumption_and_polarization_data_config(
-        fuel_cell_type, nominal_power_in_kilowatt, h2_flow_rate_in_kg_per_h, faraday_eff, i_cell_nom_in_ampere_per_cm2
-    ):
-        """Polarization curve data is provided corresponding to the used fuel cell technology.
+        #: The hydrogen flow in kg/h over the power in kW; set by i_prepare_simulation.
+        self.hydrogen_consumption_curve: Callable[[float], Any]
+        #: The electricity per hydrogen in kWh/kg over the power in kW, likewise.
+        self.electricity_per_hydrogen_curve: Callable[[float], Any]
 
-        Following this, the auxiliary power of the system and the cell volatge is calculated,
-        based on the nominal current density.
+    @staticmethod
+    def hydrogen_consumption_curves(
+        *,
+        fuel_cell_type: str,
+        nominal_power_in_kilowatt: float,
+        nominal_hydrogen_flow_in_kilogram_per_hour: float,
+        faraday_efficiency: float,
+        nominal_current_density_in_ampere_per_cm2: float,
+    ) -> Tuple[Callable[[float], Any], Callable[[float], Any]]:
+        """Return the hydrogen consumption over the electrical power, from the polarization curve of the technology.
+
+        The polarization curve gives the voltage of a cell at each current density. The hydrogen flow is proportional to
+        the current, the power of the stack to current times voltage. The auxiliary power is what the stack makes of the
+        nominal hydrogen flow beyond the nominal power; it is taken as constant.
+
+        Args:
+            fuel_cell_type: The technology as the curve file spells it, ``"PEM"``.
+            nominal_power_in_kilowatt: The nominal electrical power.
+            nominal_hydrogen_flow_in_kilogram_per_hour: The hydrogen flow at the nominal current density.
+            faraday_efficiency: The Faraday efficiency of the cell, 0 to 1.
+            nominal_current_density_in_ampere_per_cm2: The current density at which the cell takes the nominal flow.
+
+        Returns:
+            Two functions of the electrical power in kW: the hydrogen flow in kg/h, and the electricity per hydrogen in
+            kWh/kg.
+
+        Raises:
+            ValueError: If there is no polarization curve of the technology.
         """
-        # Load data from the JSON file
-        data_file = Path(utils.HISIMPATH["inputs"]) / "polarization_curve_data_fc.json"
+        data_file = Path(utils.HISIMPATH["inputs"]) / FuelCell.POLARIZATION_CURVE_FILE_NAME
         with data_file.open("r", encoding="utf-8") as file:
-            data = json.load(file)
+            data: Dict[str, Dict[str, List[float]]] = json.load(file)
 
         # Check if the provided technology is valid
         if fuel_cell_type not in data:
@@ -396,89 +422,58 @@ class FuelCell(cp.PhysicsComponent):
         f_constant_in_coulomb_per_mol = 96485  # C/mol
         m_h2_in_g_per_mol = 2.01588  # g/mol
 
-        # from nom_current_density to aux_power_in_kilowatt
+        # from the nominal current density to the auxiliary power
         spec_el_stack_consumption_nom_in_kilowatt_hour_per_kg = (
-            faraday_eff * (np.array(u_cell_in_volt) * (2 * f_constant_in_coulomb_per_mol)) / (m_h2_in_g_per_mol * 3600)
+            faraday_efficiency * (np.array(u_cell_in_volt) * (2 * f_constant_in_coulomb_per_mol)) / (m_h2_in_g_per_mol * 3600)
         )  # kWh/kg
         spec_el_consumption_stack_in_kilowatt_hour_per_kg = np.interp(
-            i_cell_nom_in_ampere_per_cm2, i_cell_in_ampere_per_cm2, spec_el_stack_consumption_nom_in_kilowatt_hour_per_kg
+            nominal_current_density_in_ampere_per_cm2, i_cell_in_ampere_per_cm2, spec_el_stack_consumption_nom_in_kilowatt_hour_per_kg
+        )
+        aux_power_in_kilowatt = -nominal_power_in_kilowatt + (
+            spec_el_consumption_stack_in_kilowatt_hour_per_kg * nominal_hydrogen_flow_in_kilogram_per_hour
         )
 
-        # calculating aux_power_in_kilowatt
-        aux_power_in_kilowatt = -nominal_power_in_kilowatt + (
-            spec_el_consumption_stack_in_kilowatt_hour_per_kg * h2_flow_rate_in_kg_per_h
-        )  # might needs to be set to a constant value
+        u_cell_nom_in_volt = np.interp(nominal_current_density_in_ampere_per_cm2, i_cell_in_ampere_per_cm2, u_cell_in_volt)  # V
+        nominal_power_density_in_watt_per_cm2 = nominal_current_density_in_ampere_per_cm2 * u_cell_nom_in_volt  # W/cm²
 
-        # interpolarization function
-        u_cell_nom_in_volt = np.interp(i_cell_nom_in_ampere_per_cm2, i_cell_in_ampere_per_cm2, u_cell_in_volt)  # V
-
-        return i_cell_in_ampere_per_cm2, u_cell_in_volt, i_cell_nom_in_ampere_per_cm2, u_cell_nom_in_volt, aux_power_in_kilowatt
-
-    def h2_consumption_rate(
-        self,
-        i_cell_nom_in_ampere_per_cm2,
-        u_cell_nom_in_volt,
-        nominal_power_in_kilowatt,
-        min_power_in_kilowatt,
-        i_cell_in_ampere_per_cm2,
-        u_cell_in_volt,
-        h2_flow_rate_in_kg_per_h,
-        aux_power_in_kilowatt,
-        current_power_in_kilowatt,
-        state,
-    ):
-        """H2 consumption rate.
-
-        Based on the polarisation curve, the spec. electricity demand and
-        the current load, the H2 demand and the spec. H2 demand rate
-        is calculated.
-        """
-        nominal_power_density_in_watt_per_cm2 = i_cell_nom_in_ampere_per_cm2 * u_cell_nom_in_volt  # W/cm²
-
-        h2_consumption_rate_in_kg_per_h = np.array(i_cell_in_ampere_per_cm2) / i_cell_nom_in_ampere_per_cm2 * h2_flow_rate_in_kg_per_h  # kg/h
-
+        h2_consumption_rate_in_kg_per_h = (
+            np.array(i_cell_in_ampere_per_cm2) / nominal_current_density_in_ampere_per_cm2 * nominal_hydrogen_flow_in_kilogram_per_hour
+        )  # kg/h
         p_cell_in_watt_per_cm2 = np.array(i_cell_in_ampere_per_cm2) * np.array(u_cell_in_volt)  # W/cm²
-
         stack_power_in_kilowatt = p_cell_in_watt_per_cm2 / nominal_power_density_in_watt_per_cm2 * nominal_power_in_kilowatt
-
-        # Calculates system_power_in_kilowatt from stack power
         system_power_in_kilowatt = stack_power_in_kilowatt - aux_power_in_kilowatt
 
-        interp_function_h2_consumption_rate = interp1d(system_power_in_kilowatt, h2_consumption_rate_in_kg_per_h, kind="quadratic")
-
+        # The specific curve leaves out the points at which the cell gives no power, and starts at 0 kW.
         negative_indices = np.where(system_power_in_kilowatt < 0.13081412540092785)
-
-        # Entfernen Sie die negativen Werte aus beiden Listen
         filtered_system_power = np.delete(system_power_in_kilowatt, negative_indices)
         filtered_system_power[0] = 0.0
         filtered_h2_consumption_rate = np.delete(h2_consumption_rate_in_kg_per_h, negative_indices)
+        electricity_per_hydrogen_in_kilowatt_hour_per_kg = filtered_system_power / filtered_h2_consumption_rate
 
-        spec_h2_consumption_rate = (
-            filtered_system_power / filtered_h2_consumption_rate
-        )  # m³/kWh (proportional to the system efficiency)
-
-        interp_function_spec_h2_demand_rate = interp1d(
-            filtered_system_power, spec_h2_consumption_rate, kind="quadratic"
+        return (
+            interp1d(system_power_in_kilowatt, h2_consumption_rate_in_kg_per_h, kind="quadratic"),
+            interp1d(filtered_system_power, electricity_per_hydrogen_in_kilowatt_hour_per_kg, kind="quadratic"),
         )
 
-        if state == 1 and current_power_in_kilowatt > min_power_in_kilowatt:
-            # Only consume hydrogen if the system is "on"
-            current_h2_demand_rate_in_kg_per_h = float(interp_function_h2_consumption_rate(current_power_in_kilowatt))
+    def h2_consumption_rate(self, current_power_in_kilowatt: float, state: float) -> Tuple[float, float]:
+        """Return the hydrogen consumption and the efficiency at a power, from the curves built with the component.
 
-            current_spec_h2_demand_rate = float(interp_function_spec_h2_demand_rate(current_power_in_kilowatt))
-            current_eff = current_spec_h2_demand_rate / 33.33  # LHV H2 33.33 kWh/kg
-        elif state == 0 and current_power_in_kilowatt >= min_power_in_kilowatt:
-            # Only consume hydrogen if the system is "on"
-            current_h2_demand_rate_in_kg_per_h = float(interp_function_h2_consumption_rate(current_power_in_kilowatt))
+        Args:
+            current_power_in_kilowatt: The electrical power of the step.
+            state: Operating state (1 = on, 0 = standby, -1 = off).
 
-            current_eff = 0.0
-
-        else:
-            # No hydrogen consumption if the system is in "standby" or "off"
-            current_h2_demand_rate_in_kg_per_h = 0.0
-            current_eff = 0.0
-
-        return current_h2_demand_rate_in_kg_per_h, current_eff
+        Returns:
+            The hydrogen consumption in kg/h, and the efficiency by the lower heating value; the efficiency is 0 unless
+            the cell is on.
+        """
+        if state == 1 and current_power_in_kilowatt > self.min_output_in_kilowatt:
+            return (
+                float(self.hydrogen_consumption_curve(current_power_in_kilowatt)),
+                float(self.electricity_per_hydrogen_curve(current_power_in_kilowatt)) / 33.33,  # LHV H2 33.33 kWh/kg
+            )
+        if state == 0 and current_power_in_kilowatt >= self.min_output_in_kilowatt:
+            return float(self.hydrogen_consumption_curve(current_power_in_kilowatt)), 0.0
+        return 0.0, 0.0
 
     def oxygen_demand(self, current_h2_demand_rate_in_kg_per_h):
         """Oxygen demand.
@@ -541,14 +536,17 @@ class FuelCell(cp.PhysicsComponent):
         self.total_energy_in_kilowatt_hour = self.total_energy_in_kilowatt_hour_previous
 
     def i_prepare_simulation(self) -> None:
-        """Prepares the simulation."""
-        pass
+        """Read the curve data and build the curves once, since every pass of every step evaluates them."""
+        self.hydrogen_consumption_curve, self.electricity_per_hydrogen_curve = self.hydrogen_consumption_curves(
+            fuel_cell_type=self.technology_type,
+            nominal_power_in_kilowatt=self.nom_output_in_kilowatt,
+            nominal_hydrogen_flow_in_kilogram_per_hour=self.nom_h2_flow_rate_in_m3_per_h,
+            faraday_efficiency=self.faraday_eff,
+            nominal_current_density_in_ampere_per_cm2=self.i_cell_nom_in_ampere_per_cm2,
+        )
 
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Simulate the component."""
-        if force_convergence:
-            return
-
+        """Calculate the step from the inputs and the state at its start, in forced passes too."""
         # Variables
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep  # [s/timestep]
 
@@ -609,35 +607,8 @@ class FuelCell(cp.PhysicsComponent):
             self.total_ramp_down_count_state_in_s += 0
             self.current_power_state_in_kilowatt = 0.0
 
-        # Applying polarization curve data
-        (
-            i_cell_in_ampere_per_cm2,
-            u_cell_in_volt,
-            i_cell_nom_in_ampere_per_cm2,
-            u_cell_nom_in_volt,
-            aux_power_in_kilowatt,
-        ) = self.spec_el_stack_consumption_and_polarization_data_config(
-            self.technology_type,
-            self.nom_output_in_kilowatt,
-            self.nom_h2_flow_rate_in_m3_per_h,
-            self.faraday_eff,
-            self.i_cell_nom_in_ampere_per_cm2,
-        )
-        # Current hydrogen prduction and specific hydrogen production rate
-
-        # self.current_spec_h2_demand_rate,
-        current_h2_demand_rate_in_kg_per_h, current_eff = self.h2_consumption_rate(
-            i_cell_nom_in_ampere_per_cm2,
-            u_cell_nom_in_volt,
-            self.nom_output_in_kilowatt,
-            self.min_output_in_kilowatt,
-            i_cell_in_ampere_per_cm2,
-            u_cell_in_volt,
-            self.nom_h2_flow_rate_in_m3_per_h,
-            aux_power_in_kilowatt,
-            self.current_power_state_in_kilowatt,
-            state,
-        )
+        # Current hydrogen consumption and efficiency
+        current_h2_demand_rate_in_kg_per_h, current_eff = self.h2_consumption_rate(self.current_power_state_in_kilowatt, state)
         # Current oxygen and water flow rate
         current_flow_rate_oxygen_in_kg_per_h = self.oxygen_demand(current_h2_demand_rate_in_kg_per_h)
         current_flow_rate_water_in_kg_per_h = self.water_produced(current_h2_demand_rate_in_kg_per_h)

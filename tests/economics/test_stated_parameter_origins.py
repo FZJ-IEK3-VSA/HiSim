@@ -10,11 +10,11 @@ import json
 
 import pytest
 
+from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.calculators.financing_application import LoanTerm, LoanTermRecords
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.scenarios import apply_parameter_overrides
 from hisim.economics.staged_parameter_origins import StagedParameterOrigins
 from hisim.economics.staged_parameters import StagedParameters

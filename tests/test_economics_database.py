@@ -19,16 +19,17 @@ from typing import ClassVar
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.configuration import PhysicsConfig
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.provenance import ParameterOrigin
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import catalog_entries, database as database_module, sources
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
 from hisim.economics.plausibility import PlausibilityConfig
-from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.sources import SourceRegistry
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
+from hisim.physics_constants import PhysicsConfig
 
 pytestmark = pytest.mark.base
 
@@ -431,10 +432,9 @@ class TestSpotSeriesProvenance:
     """The shipped synthetic spot CSV is the documented formula's output, and nothing else.
 
     PR-2 review asked where the series comes from: it is the closed-form daily sine of
-    `tariffs.synthetic_reference_spot_series` (spec Q16 fallback — real EPEX series cannot be
-    redistributed), authored as a fixture and rounded to six decimals. The formula is deliberately
-    *re-stated here* instead of imported (the tariff engine ships with a later PR of this stack,
-    and an independent restatement is the stronger provenance check anyway): if the CSV drifts
+    `hisim.contracts.tariffs.synthetic_reference_spot_series` (spec Q16 fallback — real EPEX series
+    cannot be redistributed), authored as a fixture and rounded to six decimals. The formula is
+    deliberately *re-stated here* instead of imported, which is the stronger check: if the CSV drifts
     from the formula, or the formula drifts from this pin, the file's claimed origin is false and
     this fails.
     """
@@ -702,7 +702,7 @@ class TestDieselPrices:
     Statista's German series publishes 128.9 ct/l for 2018, i.e. 1.289 EUR/l; the 2023 entry in
     ``configuration.py`` read the cents as euros (``128.90`` EUR/l), and the 2026 migration copied
     it 1:1 into ``energy_prices_DE.json`` as ``13.153061224489795`` EUR/kWh. HiSim converts a
-    per-litre diesel quote with ``CostDatabase.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER`` (9.8 kWh/l).
+    per-litre diesel quote with ``PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER`` (9.8 kWh/l).
     """
 
     #: Statista's 2018 German quote, 128.9 ct/l, expressed in EUR/l.
@@ -720,7 +720,7 @@ class TestDieselPrices:
         note names the published 128.9 ct/l, the legacy table agrees, and every shipped diesel
         price in every country, year and uncertainty slot lies between 0.05 and 0.40 EUR/kWh.
         """
-        kwh_per_liter = CostDatabase.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER
+        kwh_per_liter = PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER
         shipped = database.get_energy_price(EnergyCarrier.DIESEL, 2018, "DE")
         price_in_euro_per_liter = shipped.working_price_in_euro_per_kwh.best_estimate * kwh_per_liter
         assert price_in_euro_per_liter == pytest.approx(self.CORRECTED_DE_2018_PRICE_IN_EURO_PER_LITER, abs=1e-9)
@@ -774,7 +774,7 @@ class TestDieselPrices:
         assert fixed_findings[0].status is CheckStatus.PASS
 
         typo_price_in_euro_per_kwh = (
-            self.TYPO_DE_2018_PRICE_IN_EURO_PER_LITER / CostDatabase.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER
+            self.TYPO_DE_2018_PRICE_IN_EURO_PER_LITER / PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER
         )
         typo_db = database.with_overlays(
             {"energy_prices_DE.DIESEL@2018.working_price_in_euro_per_kwh": typo_price_in_euro_per_kwh},
@@ -880,7 +880,7 @@ class TestMaintenanceRateRange:
     )
     def test_component_cost_facts_override_enforces_the_same_rate_bound(self, rate: UncertainValue):
         """ComponentCostFacts.maintenance_rate_override enforces [0, 1] just like the loader and overlays."""
-        from hisim.economics.facts import ComponentCostFacts
+        from hisim.contracts.cost_facts import ComponentCostFacts
 
         with pytest.raises(CostDataError, match="maintenance_rate_override"):
             ComponentCostFacts(

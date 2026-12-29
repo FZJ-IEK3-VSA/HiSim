@@ -37,9 +37,10 @@ from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.transformer_rectifier import Transformer
 from hisim.components.weather import Weather
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
+from hisim.contracts.setup_kind import SetupKind
 from hisim.dynamic_component import DynamicComponent
+from hisim.evaluation_order import EvaluationOrder, evaluation_positions
 from hisim.setup_rules.components import NoL2Cycle, NoPhysicsCycle, SourceOutputRegistered
-from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
@@ -112,12 +113,28 @@ def test_a_class_with_two_kinds_is_refused_by_the_lookup() -> None:
 
     with pytest.raises(ComponentKindNotDeclaredError, match="L1ControllerComponent, PhysicsComponent"):
         ComponentKinds.of(ControllerAndDevice)
+    with pytest.raises(ComponentKindNotDeclaredError, match="L1ControllerComponent, PhysicsComponent"):
+        ComponentKinds.optional_kind_of(ControllerAndDevice)
+
+
+@pytest.mark.parametrize("kind_base", ComponentKinds.BASES, ids=lambda kind_base: kind_base.__name__)
+def test_every_kind_base_class_has_its_plain_value(kind_base: Type[Component]) -> None:
+    """Catches two kind base classes with swapped values, which would exempt a device from the balance or a controller not."""
+    assert ComponentKinds.kind_of(kind_base).value == kind_base.__name__
+    assert ComponentKinds.optional_kind_of(kind_base) is ComponentKinds.kind_of(kind_base)
+
+
+def test_a_class_without_a_kind_has_no_plain_value() -> None:
+    """Catches a kind invented for a test double, and a lookup that gives None where a kind is required."""
+    assert ComponentKinds.optional_kind_of(StatelessComponent) is None
+    with pytest.raises(ComponentKindNotDeclaredError, match="inherits none"):
+        ComponentKinds.kind_of(StatelessComponent)
 
 
 def test_the_simulator_orders_exactly_the_kinds_the_lookup_knows() -> None:
     """Catches a kind base class the simulator cannot place, or a kind listed twice in the evaluation order."""
-    assert len(Simulator.EVALUATION_ORDER_OF_KINDS) == len(ComponentKinds.BASES)
-    assert set(Simulator.EVALUATION_ORDER_OF_KINDS) == set(ComponentKinds.BASES)
+    assert len(EvaluationOrder.KINDS) == len(ComponentKinds.BASES)
+    assert set(EvaluationOrder.KINDS) == set(ComponentKinds.BASES)
 
 
 @pytest.mark.parametrize(
@@ -135,7 +152,7 @@ def test_the_evaluation_order_is_by_kind_and_then_by_the_order_added(
     kinds: Tuple[Type[Component], ...], expected_positions: Tuple[int, ...]
 ) -> None:
     """Catches a kind evaluated out of its place, or two components of one kind swapped against the order they were added in."""
-    order = Simulator.evaluation_positions(kinds, [frozenset()] * len(kinds))
+    order = evaluation_positions(kinds, [frozenset()] * len(kinds))
     assert order.positions == expected_positions
     assert not order.physics_cycles
 
@@ -172,7 +189,7 @@ class Wiring:
         cls, letters: str, sources: Tuple[FrozenSet[int], ...]
     ) -> Tuple[Tuple[int, ...], Tuple[Tuple[int, ...], ...]]:
         """Return the evaluation positions and the cycles of a system given as kind letters and source sets."""
-        result = Simulator.evaluation_positions([cls.KIND_OF_LETTER[letter] for letter in letters], sources)
+        result = evaluation_positions([cls.KIND_OF_LETTER[letter] for letter in letters], sources)
         return result.positions, result.physics_cycles
 
 
@@ -262,7 +279,7 @@ def test_an_l2_controller_is_evaluated_after_the_l2_controllers_it_reads(
 
     It also catches a reordering of anything but L2 controllers, and a cycle that loses a controller.
     """
-    assert Simulator.evaluation_positions(kinds, sources).positions == tuple(expected_positions)
+    assert evaluation_positions(kinds, sources).positions == tuple(expected_positions)
 
 
 @pytest.mark.parametrize(
@@ -298,7 +315,7 @@ def test_l2_controllers_that_read_one_another_are_placed_as_one_block(
     an L2 controller evaluated after it; the physics cycles stay empty.
     """
     kinds = (L2ControllerComponent,) * len(sources)
-    order = Simulator.evaluation_positions(kinds, sources)
+    order = evaluation_positions(kinds, sources)
     assert order.positions == expected_positions
     assert order.l2_cycles == expected_cycles
     assert not order.physics_cycles
@@ -317,7 +334,7 @@ def test_an_l2_controller_and_an_l1_controller_reading_each_other_form_no_l2_cyc
     the L2 controller goes first and there is no L2 cycle; a rule that counted the L1 read would report the cycle
     (0, 1).
     """
-    order = Simulator.evaluation_positions((L2ControllerComponent, L1ControllerComponent), [{1}, {0}])
+    order = evaluation_positions((L2ControllerComponent, L1ControllerComponent), [{1}, {0}])
     assert order.positions == (0, 1)
     assert not order.l2_cycles
     assert not order.physics_cycles

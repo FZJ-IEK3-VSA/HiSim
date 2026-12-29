@@ -10,9 +10,10 @@ import json
 
 import pytest
 
-from hisim.setup_rules.kinds import SetupKind
+from hisim.component_system import BuiltSystem
+from hisim.contracts.setup_kind import SetupKind
+from hisim.energy_system.rules.subjects import LoadedDocument
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRuleViolation, Skip
-from hisim.setup_rules.subjects import BuiltSystem, LoadedDocument
 from tests.rules.sample_rules import Finding, SampleRules
 
 pytestmark = pytest.mark.base

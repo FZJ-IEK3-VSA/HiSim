@@ -11,17 +11,18 @@ import os
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
+from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
 from hisim.economics.plausibility import run_plausibility_checks
 from hisim.economics.report_plots import write_report_plots
 from hisim.economics.reporting import build_cost_summary_markdown, build_lifecycle_report_html
 from hisim.economics.results import AnywayCredit, EvaluationMatrix
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -44,7 +45,7 @@ def make_inputs(energy_kwh: float = 5000.0, investment: float = 16000.0) -> Eval
 
     One banded heat pump plus one bought-electricity carrier — the minimum that still produces
     every figure the reports need: an investment with whiskers, an energy bill, a heat demand for
-    the system cost per unit of heat, and a living area for the per-m2 checks. The two arguments exist
+    the levelized cost of heat, and a living area for the per-m2 checks. The two arguments exist
     so a *second*, deliberately worse variant (cheap device, high consumption) can be built from
     the same shape for the comparison sections.
     """

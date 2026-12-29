@@ -9,12 +9,15 @@ from typing import Any, Dict
 
 import pytest
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.uncertainty import Slot, UncertainValue
 from hisim.economics.carriers import EnergyCarrier, bill_subjects, revenue_subject
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, EnergyFlowFacts, ExistingAsset, ExistingAssetRegister
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CategoryRules, CostCategory, SignExpectation, discount_factor, expected_sign, sign_violation
-from hisim.economics.uncertainty import Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -472,25 +475,11 @@ class TestFactValidation:
         assert self._facts(lifetime_override_in_years=25.0).has_overrides()
         assert self._facts(embodied_co2_override_in_kg=1200.0).has_overrides()
 
-    def test_energy_flows_must_be_finite(self):
-        """A NaN meter reading must not reach the billing engine."""
-        with pytest.raises(ValueError, match="finite"):
-            EnergyFlowFacts(carrier=EnergyCarrier.ELECTRICITY, energy_bought_in_kwh=float("nan"))
-
-    def test_billing_determinants_wrap_plain_annual_flows(self):
-        """Flat contracts reuse the simpler EnergyFlowFacts."""
-        determinants = BillingDeterminants.from_energy_flow(
-            EnergyFlowFacts(
-                carrier=EnergyCarrier.ELECTRICITY,
-                energy_bought_in_kwh=2500.0,
-                energy_sold_in_kwh=100.0,
-                simulated_cost_in_euro=800.0,
-            )
-        )
-        assert determinants.carrier is EnergyCarrier.ELECTRICITY
-        assert determinants.energy_bought_in_kwh == pytest.approx(2500.0)
-        assert determinants.energy_sold_in_kwh == pytest.approx(100.0)
-        assert determinants.cost_integrated_in_euro == pytest.approx(800.0)
+    @pytest.mark.parametrize("bought_in_kwh, sold_in_kwh", [(float("nan"), 0.0), (1.0, float("inf"))])
+    def test_the_energy_billed_must_be_finite(self, bought_in_kwh, sold_in_kwh):
+        """A meter reading of NaN must not reach the bill, in neither direction."""
+        with pytest.raises(CostDataError, match="ELECTRICITY must be finite"):
+            BillingDeterminants(carrier=EnergyCarrier.ELECTRICITY, energy_bought_in_kwh=bought_in_kwh, energy_sold_in_kwh=sold_in_kwh)
 
     def test_existing_asset_age_is_floored_at_zero(self):
         """A future installation year must not produce a negative age."""

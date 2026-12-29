@@ -15,10 +15,10 @@ from typing import ClassVar
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.audit import AuditThresholds, build_input_audit
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.loadtypes import ComponentType, Units
 

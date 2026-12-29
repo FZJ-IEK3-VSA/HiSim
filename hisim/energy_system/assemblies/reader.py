@@ -4,16 +4,18 @@ The reader decides what the document alone decides: the version, ``kind`` and ``
 of every block, the kind of every port, and the shape of the test contract. It raises the first
 shape problem it meets (``EF-70``, or the format's own codes for a component entry), and refuses a
 construct lean v1 does not have by name (``EF-73``): inner ``imports``, ``presets``, ``from:``,
-``internal:``, ``order:``, ``$switch``/``$fact``/``$derived``, ``at_most_one_of``/``requires``,
+``internal:``, ``order:``, ``$switch``/``$fact``, ``at_most_one_of``/``requires``,
 ``export``, ``priorities`` and ``actuates``. Whether the members' classes exist, whether ports name
 real members and whether the variants partition their selector is the library check's
-(:class:`hisim.setup_rules.assemblies.LibraryChecker`, the assembly rule ``EF-75``), which lists every
+(:class:`hisim.energy_system.rules.assemblies.LibraryChecker`, the assembly rule ``EF-75``), which lists every
 problem of a file at once.
 """
 
 from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from pydantic import ValidationError
 
 from hisim.energy_system.assemblies.model import (
     NO_DEFAULT,
@@ -33,7 +35,7 @@ from hisim.energy_system.assemblies.model import (
 )
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.entries import EntryReader
-from hisim.energy_system.imports_model import ParameterReference, Port
+from hisim.energy_system.imports_model import Port, ValuePlaceholder
 from hisim.energy_system.imports_reader import CutConstructs, ImportsReader
 from hisim.energy_system.names import NameRules
 from hisim.energy_system.source_lines import LineIndex
@@ -71,6 +73,7 @@ class AssemblyReader:
             raise ImportsReader.shape_error(
                 f"{origin}.kind", f"an assembly file says 'kind: {AssemblyFile.KIND}', not {document.get('kind')!r}."
             )
+        ImportsReader.check_placeholders(document, origin, allowed=cls.takes_placeholder)
         return AssemblyFile(
             name=RawDocument.string(document.get("name"), f"{origin}.name", required=True) or "",
             description=RawDocument.string(document.get("description"), f"{origin}.description", required=False),
@@ -81,6 +84,31 @@ class AssemblyReader:
             ports=cls.interface(document.get("interface"), f"{origin}.interface"),
             tests=cls.tests(document.get("tests"), f"{origin}.tests") if "tests" in document else None,
         )
+
+    @staticmethod
+    def takes_placeholder(placeholder: ValuePlaceholder) -> bool:
+        """Return whether an assembly file may write a placeholder where it stands.
+
+        A value inside a member's ``config`` or of an argument of its ``constructor`` may be one, for a member under
+        ``components`` as for one of a variant's option; the ``preset`` may be a parameter. The ``config`` or the
+        arguments as a whole may not. For example, ``components.Car.config.source_weight`` may, and
+        ``parameters.power.default`` may not.
+
+        Args:
+            placeholder: The placeholder with its key path in the file.
+
+        Returns:
+            Whether the expansion replaces a placeholder there.
+        """
+        path = placeholder.path
+        if path[:1] == ("variants",) and path[2:3] == ("options",):
+            path = path[4:]
+        if path[:1] != ("components",):
+            return False
+        block, below = path[2:3], len(path[3:])
+        if block == ("preset",):
+            return below == 0 and placeholder.key == ValuePlaceholder.PARAMETER
+        return (block == ("config",) and below >= 1) or (block == ("constructor",) and below >= 2)
 
     @classmethod
     def parameters(cls, raw: Any, location: str) -> Dict[str, ParameterDeclaration]:
@@ -174,15 +202,13 @@ class AssemblyReader:
             member_location = f"{location}.{name}"
             body = dict(RawDocument.mapping(value, member_location))
             display = RawDocument.string(body.pop("display", None), f"{member_location}.display", required=False)
-            preset_parameter = ParameterReference.name_of(body.get("preset"))
-            if preset_parameter is not None:
+            preset = ValuePlaceholder.read(body.get("preset"))
+            if preset is not None:
                 body.pop("preset")
-            for key in ("config", "constructor"):
-                CutConstructs.refuse_values(body.get(key), f"{member_location}.{key}")
             entry = EntryReader.entry(name, body, member_location, placeholders=True)
             members[name] = MemberTemplate(
                 entry=entry,
-                preset_parameter=preset_parameter,
+                preset_parameter=preset.name if preset is not None else None,
                 display=display,
                 source_path=source_path + (name,),
             )
@@ -252,11 +278,11 @@ class AssemblyReader:
 
     @classmethod
     def tests(cls, raw: Any, location: str) -> TestContract:
-        """Reads the test contract (§9.4): ``bounds``, ``monotone``, ``expect`` (at the defaults)."""
+        """Reads the test contract (§9.4): ``day``, ``partners``, ``bounds``, ``monotone``, ``expect`` (at the defaults)."""
         block = RawDocument.mapping(raw, location)
         ImportsReader.check_keys(block, location, TestContract.KEYS, "a test contract")
         entries: Dict[str, List[Mapping[str, Any]]] = {}
-        for key in TestContract.KEYS:
+        for key in TestContract.ENTRY_KEYS:
             items = block.get(key) or []
             if not isinstance(items, list):
                 raise RawDocument.malformed(f"{location}.{key}", items, "a list")
@@ -298,7 +324,15 @@ class AssemblyReader:
             ImportsReader.check_keys(item, where, ("kpi", "member", "min", "max"), "an expect entry")
             strings = cls._strings(item, where, "kpi", "member", required=("kpi",))
             expect.append(ExpectDeclaration.model_validate({**cls._band(item, where), **strings}))
-        return TestContract(bounds=tuple(bounds), monotone=tuple(monotone), expect=tuple(expect))
+        conditions = {key: block[key] for key in ("day", "partners") if key in block}
+        try:
+            return TestContract.model_validate(
+                {**conditions, "bounds": tuple(bounds), "monotone": tuple(monotone), "expect": tuple(expect)}
+            )
+        except ValidationError as problem:
+            # The model holds the rule of both keys; each refuses with the text of what it expects.
+            refused = problem.errors()[0]
+            raise RawDocument.malformed(f"{location}.{refused['loc'][0]}", refused["input"], str(refused["ctx"]["error"])) from problem
 
     @classmethod
     def _band(cls, item: Mapping[str, Any], location: str) -> Dict[str, Optional[float]]:

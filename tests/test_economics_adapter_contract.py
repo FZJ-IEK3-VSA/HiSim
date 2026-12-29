@@ -36,15 +36,14 @@ from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 import pytest
 
 from hisim.component import Component
+from hisim.components.air_conditioner import TypicalSplitUnits
 from hisim.components.heat_distribution_system import HeatDistributionConfig
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
 from hisim.config import auto_fields, presets_of
+from hisim.contracts.cost_facts import ADAPTER_PRICED_CLASS_NAMES, ComponentCostFacts, CostRelevance
 from hisim.dynamic_component import DynamicComponent
-from hisim.economics.adapter import FactsExtractors, MeterOutputContracts, _hds_facts, effective_cost_relevance, extract_cost_facts, get_meter_spec
-from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.database import CostDataError
-from hisim.economics.facts import ComponentCostFacts, CostRelevance
+from hisim.economics.adapter import FactsExtractors, _hds_facts, effective_cost_relevance, extract_cost_facts
 from hisim.loadtypes import ComponentType, HeatDistributionSystemType, InstallationLocation, LoadTypes
 
 
@@ -111,18 +110,29 @@ class AdapterContractScan:
         # The buffer the volume law gives a 8558.83 W condensing gas boiler at the general
         # 20 l/kW. The extractor reads it as the litres it prices.
         "SimpleHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
-        # The lowest power of a common split unit of 3.5 kW, as a share of that size. The extractor does not read it, but the
-        # sweep resolves the whole configuration.
-        "AirConditionerConfig.minimum_power_share": 0.37,
-        "AirConditionerConfig.cooling_efficiency_ratio_at_minimum_power": 1.37,
-        "AirConditionerConfig.heating_efficiency_ratio_at_minimum_power": 1.11,
+        "StratifiedHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
+        # The smallest shares and the efficiency ratios usual for a split unit of 3.5 kW. The extractor does not read them, but
+        # the sweep resolves the whole configuration.
+        "AirConditionerConfig.minimum_cooling_power_share": TypicalSplitUnits.at(TypicalSplitUnits.MINIMUM_COOLING_POWER_SHARE, 3500.0),
+        "AirConditionerConfig.minimum_heating_power_share": TypicalSplitUnits.at(TypicalSplitUnits.MINIMUM_HEATING_POWER_SHARE, 3500.0),
+        "AirConditionerConfig.cooling_efficiency_ratio_at_minimum_power": TypicalSplitUnits.at(
+            TypicalSplitUnits.COOLING_EFFICIENCY_RATIO_AT_MINIMUM_POWER, 3500.0
+        ),
+        "AirConditionerConfig.heating_efficiency_ratio_at_minimum_power": TypicalSplitUnits.at(
+            TypicalSplitUnits.HEATING_EFFICIENCY_RATIO_AT_MINIMUM_POWER, 3500.0
+        ),
+        # The highest supply of a propane heat pump. The extractor does not read it.
+        "MoreAdvancedHeatPumpHPLibConfig.maximal_space_heating_supply_temperature_in_celsius": 75.0,
         # The vessel the apartment law gives the single apartment of a single-family house.
         # The extractor reads it as the litres it prices.
         "SimpleDHWStorageConfig.volume_heating_water_storage_in_liter": 250.0,
-        # Where the two vessels stand: the technical room of a house with an unheated cellar. The extractor does not
+        "StratifiedDHWStorageConfig.volume_heating_water_storage_in_liter": 250.0,
+        # Where the vessels stand: the technical room of a house with an unheated cellar. The extractor does not
         # read it, but the sweep resolves the whole configuration.
         "SimpleHotWaterStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
+        "StratifiedHotWaterStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
         "SimpleDHWStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
+        "StratifiedDHWStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
         "HeatDistributionConfig.heating_system": HeatDistributionSystemType.RADIATOR,
         "HeatDistributionConfig.water_mass_flow_rate_in_kg_per_second": 0.5,
         # The emitters' rating the controller's law gives the reference house. The extractor does not read it, but the
@@ -137,8 +147,8 @@ class AdapterContractScan:
         "HeatDistributionConfig.cooling_enabled": False,
         # What the area law gives the single apartment of a single-family house.
         "SolarThermalSystemConfig.area_m2": SolarThermalSystemConfig.COLLECTOR_AREA_IN_M2_PER_APARTMENT,
-        # The heat pump the copy laws build for the fleet's archetype: the machine covers the
-        # building's heating load exactly and is rated at the building's design outside
+        # A heat pump rated at the heating load of the fleet's archetype (its sizing law adds a margin for
+        # defrosting, which the extractor does not depend on) and at the building's design outside
         # temperature. The extractor reads the power as the kilowatts it prices; the reference
         # temperature it does not read, but the sweep resolves the whole configuration.
         "MoreAdvancedHeatPumpHPLibConfig.set_thermal_output_power_in_watt": 7780.75,
@@ -268,33 +278,6 @@ class AdapterContractScan:
             substitutes[field_name] = cls.AUTO_SUBSTITUTES[key]
         return dataclasses.replace(config, **substitutes)
 
-    @classmethod
-    def uninitialized(cls, component_class: Any) -> Any:
-        """A bare instance of the component class carrying a default config, built without ``__init__``.
-
-        ``get_meter_spec`` reads a component's class and, for the two meters whose carrier depends
-        on a configured load type, its ``config``. Constructing a real meter would need a
-        simulator, a `SimulationParameters` and wired inputs, so the sweep hands it the least
-        object the function can read: an instance created through ``__new__`` with a default config
-        attached when the class has one.
-
-        Args:
-            component_class: The component class to instantiate. Typed ``Any`` because
-                ``type.__new__`` has no overload accepting an arbitrary class object.
-
-        Returns:
-            The bare instance, with ``config`` set when a default config could be built.
-        """
-        instance = component_class.__new__(component_class)
-        for config_class in cls.configs_of(component_class):
-            for factory in cls.factories_of(config_class).values():
-                try:
-                    instance.config = cls.concrete(factory())
-                except Exception:  # pylint: disable=broad-except
-                    continue
-                return instance
-        return instance
-
 
 class FakeComponents:
     """Throwaway component stand-ins, one per adapter failure branch under test.
@@ -346,6 +329,17 @@ def test_every_component_module_imports(scan):
         if not any(dependency in error for dependency in AdapterContractScan.OPTIONAL_DEPENDENCIES)
     ]
     assert unexpected == [], "component modules failed to import: " + "; ".join(unexpected)
+
+
+@pytest.mark.base
+def test_adapter_priced_class_names_contract_matches_facts_extractors() -> None:
+    """``hisim.contracts.cost_facts.ADAPTER_PRICED_CLASS_NAMES`` stays identical to ``FactsExtractors.BY_CLASS_NAME``.
+
+    Failure mode caught: ``hisim.setup_rules.components`` checks ``CB-09`` against the contract set so
+    setup rules never import ``hisim.economics``. Adding or removing an extractor in ``adapter.py``
+    without updating the contract set would make the pre-run gate disagree with the cost bridge.
+    """
+    assert ADAPTER_PRICED_CLASS_NAMES == frozenset(FactsExtractors.BY_CLASS_NAME.keys())
 
 
 @pytest.mark.base
@@ -440,103 +434,6 @@ def test_every_extractor_reads_its_real_config_without_raising(scan):
     assert not problems, "cost adapter extractors disagree with their configs: " + "; ".join(problems)
 
 
-class MeterSpecExpectations:
-    """The carrier each mapped meter bills when configured the way its default config configures it.
-
-    Pinned here rather than derived, because "which carrier does this meter's reading get billed
-    at" is the one decision in a `MeterSpec` that no class constant states: it comes from a load
-    type in the config (gas or hydrogen, oil or pellets) or from the meter's identity. A silent
-    change of it would price a metered kWh from the wrong price series.
-    """
-
-    CARRIER_BY_CLASS_NAME: ClassVar[Dict[str, EnergyCarrier]] = {
-        "ElectricityMeter": EnergyCarrier.ELECTRICITY,
-        "GasMeter": EnergyCarrier.NATURAL_GAS,
-        "FuelMeter": EnergyCarrier.HEATING_OIL,
-        "HeatingMeter": EnergyCarrier.DISTRICT_HEATING,
-    }
-
-
-@pytest.mark.base
-def test_the_meter_expectations_cover_the_whole_meter_table():
-    """Every mapped meter class has a pinned carrier, so the sweep below cannot skip one.
-
-    Failure mode caught: a meter added to ``MeterOutputContracts`` and not to the expectations,
-    which would make the sweep pass over the very entry that was just added.
-    """
-    assert set(MeterSpecExpectations.CARRIER_BY_CLASS_NAME) == set(MeterOutputContracts.BY_CLASS_NAME)
-
-
-@pytest.mark.base
-def test_every_meter_spec_names_the_columns_its_meter_class_declares(scan):
-    """``get_meter_spec`` resolves each mapped meter's columns off the real class's own constants.
-
-    Failure mode caught: the one this whole file exists for, on the energy side. The billable
-    output columns used to be duplicated into the adapter as string literals, so renaming
-    ``ElectricityMeter.ElectricityFromGrid`` moved the column and left the engine reading a name
-    nothing wrote — an empty series, a carrier billed at zero, and no error anywhere. The adapter
-    now reads the constants off the class, and this test runs that resolution against the real
-    classes: a renamed or deleted constant fails here, and so does a table key that no longer
-    names exactly one class.
-
-    The carrier is checked too, against `MeterSpecExpectations`, because it is derived from config
-    load types rather than from a class constant and nothing else would notice it moving.
-    """
-    found, _failures = scan
-    problems = []
-    for class_name, contract in MeterOutputContracts.BY_CLASS_NAME.items():
-        classes = found.get(class_name, [])
-        if len(classes) != 1:
-            where = ", ".join(f"{cls.__module__}.{cls.__name__}" for cls in classes) or "nothing"
-            problems.append(f"{class_name} -> {where}")
-            continue
-        meter_class = classes[0]
-        try:
-            spec = get_meter_spec(AdapterContractScan.uninitialized(meter_class))
-        except Exception as error:  # pylint: disable=broad-except
-            problems.append(f"{class_name}: get_meter_spec raised {type(error).__name__}: {error}")
-            continue
-        assert spec is not None, f"{class_name} is a key of the meter table but yields no MeterSpec"
-        expected_carrier = MeterSpecExpectations.CARRIER_BY_CLASS_NAME[class_name]
-        if spec.carrier != expected_carrier:
-            problems.append(f"{class_name}: bills {spec.carrier} where {expected_carrier} is expected")
-        for spec_field, constant_name in (
-            ("bought_field", contract.bought_constant),
-            ("sold_field", contract.sold_constant),
-            ("power_field", contract.power_constant),
-        ):
-            resolved = getattr(spec, spec_field)
-            if constant_name is None:
-                if resolved is not None:
-                    problems.append(
-                        f"{class_name}.{spec_field} is {resolved!r} although the table declares no constant"
-                    )
-                continue
-            declared = getattr(meter_class, constant_name, None)
-            if resolved != declared:
-                problems.append(
-                    f"{class_name}.{spec_field} reads {resolved!r}, but "
-                    f"{meter_class.__name__}.{constant_name} is {declared!r}"
-                )
-    assert not problems, "cost adapter meter specs disagree with their meter classes: " + "; ".join(problems)
-
-
-@pytest.mark.base
-def test_a_meter_without_its_output_constant_refuses_instead_of_billing_a_stale_column():
-    """A meter class missing a declared output constant raises, naming the class and the constant.
-
-    Failure mode caught: the runtime lookup degrading back into a silent one. Falling back to a
-    literal, or to None, would bill the carrier from a column nothing writes; the raised
-    ``CostDataError`` is what ``bridge.py`` turns into an unresolved subject and hence into a D7
-    abort of the whole evaluation.
-    """
-    stand_in = FakeComponents.named("ElectricityMeter", SimpleNamespace())
-    with pytest.raises(CostDataError) as raised:
-        get_meter_spec(stand_in)
-    assert "ElectricityMeter" in str(raised.value)
-    assert "ElectricityFromGrid" in str(raised.value)
-
-
 @pytest.mark.base
 def test_the_heat_distribution_extractor_matches_the_real_emitter_types():
     """``_hds_facts`` prices floor heating, radiators and low-temperature radiators.
@@ -619,13 +516,12 @@ def test_an_unknown_undeclared_class_still_extracts_to_nothing_at_all():
 @pytest.mark.base
 @pytest.mark.parametrize("class_name", ["Battery", "ElectricityMeter", "FuelMeter"])
 def test_relevance_is_never_inferred_from_the_adapter_tables(class_name):
-    """An undeclared class stays UNDECLARED even when its name is in the adapter's own tables.
+    """An undeclared class stays UNDECLARED even when its name is in the adapter's own table.
 
     Failure mode caught: the migration-era inference coming back. Reading ``PRICED`` out of
-    ``BY_CLASS_NAME`` and ``METER`` out of ``get_meter_spec`` produced a plausible answer for a
-    component nobody had classified, which hid both the missing declaration and — because the
-    tables are keyed by class name — an entry whose key no longer matches any class. Declaration
-    is now the only source.
+    ``BY_CLASS_NAME`` produced a plausible answer for a component nobody had classified, which hid
+    both the missing declaration and — because the table is keyed by class name — an entry whose
+    key no longer matches any class. Declaration is now the only source.
     """
     component = FakeComponents.named(class_name, SimpleNamespace())
     assert effective_cost_relevance(component) == CostRelevance.UNDECLARED

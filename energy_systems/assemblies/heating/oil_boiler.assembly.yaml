@@ -71,7 +71,7 @@ interface:
     outside_air:      {into: [Buffer], partner: Weather}
                       # the outside air the buffer loses against when it stands outdoors; wired in every location
     heating_curve:    {into: [Controller], partner: HeatingCurveController}       # a set-point need (G1): supply set point and heating season
-    dhw_temperature:  {into: [Controller], partner: SimpleDHWStorage}
+    dhw_temperature:  {into: [Controller], partner: [SimpleDHWStorage, StratifiedDHWStorage]}
                       # the controller's DHW measured variable, the cylinder temperature: a need, not a circuit end
     fuel:             {carrier: heating_oil, outputs: [Boiler.EnergyDemandSh, Boiler.EnergyDemandDhw]}
   provides:
@@ -119,9 +119,14 @@ tests:
       # the fraction of the step the space-heating charge ran, reported back to the controller
     - {output: Boiler.ActualPartLoadRatioDhw, unit: FRACTION, min: 0, max: 1}
       # the fraction of the step the hot-water charge ran, reported back to the controller
+    - {output: Boiler.OperatingTimeInSeconds, unit: SECONDS, min: 0, max: 3600}
+      # active burner operating time in the step, in s
+    - {output: Boiler.NumberOfStarts, unit: ANY, min: 0, max: 10}
+      # burner starts in the step (off-to-on changes; an estimate, maybe a fraction, in steps above the part-load threshold)
     - {output: Buffer.WaterTemperatureToHeatDistribution, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureToHeatGenerator, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureToSecondaryHeatGenerator, unit: CELSIUS, min: 0, max: 100}
+    - {output: Buffer.HeatDistributionReturnTemperatureInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterMeanTemperatureInStorage, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureAtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureAtEndOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}

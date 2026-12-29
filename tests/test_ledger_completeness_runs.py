@@ -63,7 +63,7 @@ def _one_day(
     """Run one composed energy system over one day with the lifecycle cost computation (the scenario cube when the context has one).
 
     The German example also attaches a tariff provider to the wired setup; its price signal reaches no component and
-    the bill is priced from the same contract without it, so the run here goes without.
+    its contract does not reach the bill, so the run here goes without.
     """
     params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15)
     params.result_directory = str(result_directory)

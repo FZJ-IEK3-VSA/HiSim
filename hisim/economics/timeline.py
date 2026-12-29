@@ -15,7 +15,7 @@ import types
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.uncertainty import UncertainValue
 
 
 class CostCategory(str, enum.Enum):
@@ -769,7 +769,10 @@ class CashFlowEntry:
     `amount_in_euro` is a band (an `UncertainValue` with minimum, best estimate and maximum slots, one per evaluation
     world) in nominal euros of the entry's year: escalated, not discounted. Cost is positive, revenue and subsidy
     negative. `year` is used for discounting, `category` for perspective filters, `subject` and `subject_kind` for
-    per-component pivots, `payer` for the actor split, and `provenance_ids` for `explain`. The dataclass is
+    per-component pivots, `payer` for the actor split, and `provenance_ids` for `explain`. `heat_cost_share` is the
+    share of the amount, 0 to 1, that the levelized cost of heat counts, e.g. 0.667 for the electricity bill of a house
+    whose heat pump takes two thirds of it; None on a timeline the aggregation has not marked yet
+    (`calculators.heat_cost.HeatCostBasis.marked`) and when the shares are unknown. The dataclass is
     frozen; `with_payer` and `scaled` return copies.
     """
 
@@ -781,6 +784,16 @@ class CashFlowEntry:
     payer: Actor = Actor.SYSTEM
     subsidy_scheme_id: Optional[str] = None
     provenance_ids: Tuple[int, ...] = ()
+    heat_cost_share: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        """Refuse a heat-cost share outside 0 to 1, which would count another amount than the entry has.
+
+        Raises:
+            ValueError: If `heat_cost_share` is neither None nor between 0 and 1.
+        """
+        if self.heat_cost_share is not None and not 0.0 <= self.heat_cost_share <= 1.0:
+            raise ValueError(f"The heat cost share of {self.subject!r} in year {self.year} is {self.heat_cost_share!r}; a share lies between 0 and 1.")
 
     def with_payer(self, payer: Actor) -> "CashFlowEntry":
         """Return a copy assigned to another payer.
@@ -950,11 +963,7 @@ class CashFlowTimeline:
             total = total + entry.amount_in_euro.scale(discount_factor(interest_rate, entry.year))
         return total
 
-    def npv_by(
-        self,
-        interest_rate: float,
-        key: Callable[[CashFlowEntry], Any],
-    ) -> Dict[Any, UncertainValue]:
+    def npv_by(self, interest_rate: float, key: Callable[[CashFlowEntry], Any]) -> Dict[Any, UncertainValue]:
         """Return the slot-wise NPV pivoted by an arbitrary key, such as category, subject or payer.
 
         Every "NPV by ..." figure uses this, so the buckets always sum to `npv(interest_rate)` per slot.

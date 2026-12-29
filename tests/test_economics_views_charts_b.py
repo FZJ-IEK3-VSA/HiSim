@@ -3,10 +3,11 @@
 Every chart of the V1-V15 set gets its numbers from a view function, and every one of those views
 either carries an invariant it validates at runtime or has a reconciliation a reviewer is expected
 to check by hand. This module is that promise for the second half of the set — the treemap, the
-swimlane, the funding statement, the subject flows, the household energy balance, the fixed-interest
-benchmark, the monthly burden and the equity build-up — on **hand-built timelines** rather than on
-evaluated runs, so that the expected figures are arithmetic a reader can redo on paper. The V1-V7
-half lives in `tests/test_economics_views_charts_a.py`; the two files share no state.
+swimlane, the funding statement, the subject flows, the fixed-interest benchmark, the monthly
+burden and the equity build-up — on **hand-built timelines** rather than on evaluated runs, so
+that the expected figures are arithmetic a reader can redo on paper. The V1-V7 half lives in
+`tests/test_economics_views_charts_a.py`, the household energy balance in
+`tests/economics/test_electricity_balance.py`; the files share no state.
 
 **Why hand-built.** `tests/test_economics_views.py` pins the older views against an evaluated
 result, which is the right shape for views that re-arrange a real evaluation. The chart views are
@@ -27,23 +28,16 @@ from typing import Dict, cast
 
 import pytest
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
 from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.catalog_entries import CostDataError
+from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.presentation_style import PresentationStyle
-from hisim.economics.results import (
-    AnnualEnergyQuantities,
-    CashFlowTimeline,
-    LifecycleCo2Result,
-    LifecycleCostResult,
-    PaybackEnvelope,
-    compare,
-    cumulative_discounted_savings,
-)
+from hisim.economics.results import CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult, PaybackEnvelope, compare, cumulative_discounted_savings
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind, discount_factor
-from hisim.economics.uncertainty import UncertainValue
 from hisim.economics.views import _terminal_zero_crossings
 
 pytestmark = pytest.mark.base
@@ -88,7 +82,6 @@ def make_result(
     horizon: int = 20,
     interest: float = 0.03,
     scope: ActorScope = ActorScope.SYSTEM,
-    attribution=None,
     quantities=None,
 ) -> LifecycleCostResult:
     """A `LifecycleCostResult` built from a hand-written timeline, with consistent aggregates.
@@ -104,8 +97,7 @@ def make_result(
         horizon: Observation period T.
         interest: Discount rate.
         scope: Which payer the perspective reports on.
-        attribution: Optional per-subject energy attribution (V12's field).
-        quantities: Optional per-carrier annual quantities (V12's middle column).
+        quantities: Optional per-carrier annual quantities.
 
     Returns:
         The result, ready to hand to any view.
@@ -119,7 +111,7 @@ def make_result(
         facts_by_subject={},
         co2_result=LifecycleCo2Result(),
         parameters=parameters,
-        annual_heat_demand_in_kwh=None,
+        heat=HeatCostBasis(annual_heat_demand_in_kwh=None, stages=None),
     )
     return LifecycleCostResult(
         perspective_id="test",
@@ -133,11 +125,12 @@ def make_result(
         component_breakdowns=aggregation.component_breakdowns,
         annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
         monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
+        heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
         levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-        timeline=timeline,
+        heat_subjects=aggregation.heat_subjects,
+        timeline=aggregation.timeline,
         lifecycle_co2_result=LifecycleCo2Result(),
         scope_payer=aggregation.scope_payer,
-        annual_energy_attribution_by_subject_in_kwh=attribution or {},
         annual_energy_quantities_by_carrier=quantities or {},
     )
 
@@ -544,219 +537,6 @@ class TestSubjectCategoryFlows:
         margins = views.subject_flow_margins(flows)
         assert margins.widest_subject() == "HeatPump"
         assert views.subject_flow_margins([]).widest_subject() is None
-
-
-class TestEnergyBalanceFlows:
-    """V12: the balance closes, the grid nodes match the meter, a meter-only record skips."""
-
-    def make_balanced_result(self) -> LifecycleCostResult:
-        """A PV/battery/heat-pump house whose flows balance exactly, with a year-1 bill."""
-        entries = [
-            entry(0, 20000.0, CostCategory.INVESTMENT),
-            entry(1, 1500.0, CostCategory.ENERGY_WORKING, subject="ELECTRICITY",
-                  subject_kind=SubjectKind.CARRIER),
-            entry(1, -600.0, CostCategory.FEED_IN_REVENUE, subject="ELECTRICITY_FEED_IN",
-                  subject_kind=SubjectKind.CARRIER),
-        ]
-        # sources 9000 + 3000 + 900 = 12900; sinks 3500 + 3400 + 5000 + 1000 = 12900.
-        attribution = {
-            "PVSystem": {"PV_GENERATION": 9000.0},
-            "ElectricityMeter": {"GRID_IMPORT": 3000.0, "GRID_EXPORT": 5000.0},
-            "Battery": {"BATTERY_CHARGE": 1000.0, "BATTERY_DISCHARGE": 900.0},
-            "HeatPump": {"HEAT_PUMP_ELECTRICITY": 3500.0},
-            "Household": {"HOUSEHOLD_ELECTRICITY": 3400.0},
-        }
-        return make_result(
-            entries,
-            attribution=attribution,
-            quantities={"ELECTRICITY": AnnualEnergyQuantities(bought_in_kwh=3000.0, sold_in_kwh=5000.0)},
-        )
-
-    def test_flow_conservation_holds_at_every_node(self):
-        """Both sides of the house's electricity carry the same energy; that is what makes it a balance."""
-        flows = views.energy_balance_flows(self.make_balanced_result())
-        assert sum(node.quantity_in_kwh for node in flows.sources) == pytest.approx(12900.0)
-        assert sum(node.quantity_in_kwh for node in flows.sinks) == pytest.approx(12900.0)
-        assert flows.house_electricity_total_in_kwh == pytest.approx(12900.0)
-
-    def test_grid_nodes_equal_the_metered_quantities(self):
-        """Import and export are the meter's own figures, or the euro annotation lies."""
-        flows = views.energy_balance_flows(self.make_balanced_result())
-        by_role = {node.role: node for node in flows.sources + flows.sinks}
-        assert by_role[views.EnergyFlowRole.GRID_IMPORT].quantity_in_kwh == pytest.approx(3000.0)
-        assert by_role[views.EnergyFlowRole.GRID_EXPORT].quantity_in_kwh == pytest.approx(5000.0)
-
-    def test_euro_annotations_reconcile_with_the_year_one_bills(self):
-        """Money only annotates the two grid nodes, and it is the bill, not a re-derivation."""
-        result = self.make_balanced_result()
-        flows = views.energy_balance_flows(result)
-        bills = views.carrier_year_one_bills(result)
-        by_role = {node.role: node for node in flows.sources + flows.sinks}
-        assert by_role[views.EnergyFlowRole.GRID_IMPORT].annotation_in_euro == pytest.approx(
-            bills["ELECTRICITY"].total_excluding_feed_in_in_euro
-        )
-        assert by_role[views.EnergyFlowRole.GRID_EXPORT].annotation_in_euro == pytest.approx(600.0)
-        assert by_role[views.EnergyFlowRole.PV_GENERATION].annotation_in_euro is None
-
-    def test_grid_node_disagreeing_with_the_meter_raises(self):
-        """A balance whose import is not the metered import would price the wrong quantity."""
-        result = make_result(
-            [entry(1, 1500.0, CostCategory.ENERGY_WORKING, subject="ELECTRICITY",
-                   subject_kind=SubjectKind.CARRIER)],
-            attribution={
-                "ElectricityMeter": {"GRID_IMPORT": 100.0},
-                "PVSystem": {"PV_GENERATION": 9000.0},
-                "HeatPump": {"HEAT_PUMP_ELECTRICITY": 9100.0},
-            },
-            quantities={"ELECTRICITY": AnnualEnergyQuantities(bought_in_kwh=5000.0)},
-        )
-        with pytest.raises(CostDataError, match="GRID_IMPORT"):
-            views.energy_balance_flows(result)
-
-    def test_imbalance_becomes_its_own_node_rather_than_disappearing(self):
-        """Battery losses and unmetered loads are energy; they get a node, not a rounding."""
-        result = make_result(
-            [entry(1, 100.0, CostCategory.ENERGY_WORKING, subject="ELECTRICITY",
-                   subject_kind=SubjectKind.CARRIER)],
-            attribution={
-                "PVSystem": {"PV_GENERATION": 9000.0},
-                "HeatPump": {"HEAT_PUMP_ELECTRICITY": 4000.0},
-            },
-            quantities={"ELECTRICITY": AnnualEnergyQuantities(bought_in_kwh=0.0)},
-        )
-        flows = views.energy_balance_flows(result)
-        residual = [
-            node for node in flows.sinks if node.label == views.EnergyBalanceLayout.RESIDUAL_LABEL
-        ]
-        assert residual and residual[0].quantity_in_kwh == pytest.approx(5000.0)
-        assert sum(node.quantity_in_kwh for node in flows.sinks) == pytest.approx(9000.0)
-
-    def test_caption_shares_come_from_the_same_flows(self):
-        """Self-consumption and autarky are derived here, not recomputed by a renderer."""
-        flows = views.energy_balance_flows(self.make_balanced_result())
-        assert flows.self_consumption_share == pytest.approx((9000.0 - 5000.0) / 9000.0)
-        assert flows.self_sufficiency_share == pytest.approx((6900.0 - 3000.0) / 6900.0)
-        assert flows.battery_round_trip_loss_in_kwh == pytest.approx(100.0)
-
-    def test_meter_only_attribution_skips_instead_of_rendering(self):
-        """Decision Q16: a content-free record is a skip, not a picture of a meter."""
-        result = make_result(
-            simple_investment_timeline(),
-            attribution={"ElectricityMeter": {"GRID_IMPORT": 2714.0, "GRID_EXPORT": 17262.0}},
-        )
-        assert not views.has_energy_balance(result)
-        with pytest.raises(CostDataError, match="device flows"):
-            views.energy_balance_flows(result)
-
-    def test_an_attribution_with_no_source_is_refused(self):
-        """A balance fed by nothing is the meter-only stub arrived at from the other side."""
-        result = make_result(
-            [entry(1, 100.0, CostCategory.ENERGY_WORKING, subject="ELECTRICITY",
-                   subject_kind=SubjectKind.CARRIER)],
-            attribution={
-                "HeatPump": {"HEAT_PUMP_ELECTRICITY": 4000.0},
-                "Household": {"HOUSEHOLD_ELECTRICITY": 3000.0},
-            },
-        )
-        assert not views.has_energy_balance(result)
-        with pytest.raises(CostDataError, match="source"):
-            views.energy_balance_flows(result)
-
-    def test_an_attribution_with_no_sink_is_refused(self):
-        """Generation with nowhere to go would draw a diagram that is all residual."""
-        result = make_result(
-            [entry(1, 100.0, CostCategory.ENERGY_WORKING, subject="ELECTRICITY",
-                   subject_kind=SubjectKind.CARRIER)],
-            attribution={
-                "PVSystem": {"PV_GENERATION": 9000.0},
-                "Battery": {"BATTERY_DISCHARGE": 500.0},
-            },
-        )
-        assert not views.has_energy_balance(result)
-        with pytest.raises(CostDataError, match="sink"):
-            views.energy_balance_flows(result)
-
-    def test_a_grid_node_without_a_meter_record_is_refused(self):
-        """D25: an annotation nothing can be reconciled against is not drawn at all."""
-        result = make_result(
-            [entry(1, 100.0, CostCategory.ENERGY_WORKING, subject="ELECTRICITY",
-                   subject_kind=SubjectKind.CARRIER)],
-            attribution={
-                "ElectricityMeter": {"GRID_IMPORT": 3000.0},
-                "PVSystem": {"PV_GENERATION": 9000.0},
-                "HeatPump": {"HEAT_PUMP_ELECTRICITY": 12000.0},
-            },
-        )
-        with pytest.raises(CostDataError, match="GRID_IMPORT"):
-            views.energy_balance_flows(result)
-
-    def test_an_off_grid_record_needs_no_meter_entry(self):
-        """The other side of the same rule: with no grid node there is nothing to reconcile."""
-        result = make_result(
-            [entry(1, 100.0, CostCategory.MAINTENANCE)],
-            attribution={
-                "PVSystem": {"PV_GENERATION": 9000.0},
-                "HeatPump": {"HEAT_PUMP_ELECTRICITY": 9000.0},
-            },
-        )
-        flows = views.energy_balance_flows(result)
-        assert flows.house_electricity_total_in_kwh == pytest.approx(9000.0)
-
-    def test_a_battery_that_discharged_more_than_it_charged_reports_no_loss(self):
-        """Carried-over charge is not energy the battery made, so the loss clamps at zero."""
-        result = make_result(
-            [entry(1, 100.0, CostCategory.MAINTENANCE)],
-            attribution={
-                "PVSystem": {"PV_GENERATION": 9000.0},
-                "Battery": {"BATTERY_CHARGE": 800.0, "BATTERY_DISCHARGE": 1000.0},
-                "HeatPump": {"HEAT_PUMP_ELECTRICITY": 9200.0},
-            },
-        )
-        assert views.energy_balance_flows(result).battery_round_trip_loss_in_kwh == 0.0
-
-    def test_missing_attribution_raises_a_located_error(self):
-        """The skip predicate exists precisely so this error is never reached by a report."""
-        result = make_result(simple_investment_timeline())
-        assert not views.has_energy_balance(result)
-        with pytest.raises(CostDataError, match="annual_energy_attribution_by_subject_in_kwh"):
-            views.energy_balance_flows(result)
-
-    def test_an_unknown_role_is_reported_rather_than_dropped(self):
-        """A role this reader cannot place stays visible instead of vanishing from the balance.
-
-        A record written by a newer extraction can name a role the `EnergyFlowRole` of this
-        version does not have. Such a flow has no side of the busbar, so it cannot become a
-        terminal without inventing a direction — and it must not be absorbed by the residual
-        either, which is computed from the drawn terminals alone and would therefore hide it
-        completely. `unattributed_roles_in_kwh` is where it surfaces, named and quantified.
-        """
-        result = make_result(
-            [entry(1, 100.0, CostCategory.ENERGY_WORKING, subject="ELECTRICITY",
-                   subject_kind=SubjectKind.CARRIER)],
-            attribution={
-                "PVSystem": {"PV_GENERATION": 9000.0},
-                "HeatPump": {"HEAT_PUMP_ELECTRICITY": 4000.0},
-                "WindTurbine": {"WIND_GENERATION": 2500.0},
-            },
-            quantities={"ELECTRICITY": AnnualEnergyQuantities(bought_in_kwh=0.0)},
-        )
-        assert views.EnergyFlowRole.__members__.get("WIND_GENERATION") is None
-        quantities = views.energy_balance_quantities(result)
-        assert all(role.value != "WIND_GENERATION" for role in quantities)
-        flows = views.energy_balance_flows(result)
-        assert flows.unattributed_roles_in_kwh == {"WIND_GENERATION": 2500.0}
-        residual = [
-            node for node in flows.sinks if node.label == views.EnergyBalanceLayout.RESIDUAL_LABEL
-        ]
-        assert residual[0].quantity_in_kwh == pytest.approx(5000.0), (
-            "the unplaceable role must not be folded into the residual, which would hide it"
-        )
-        assert flows.house_electricity_total_in_kwh == pytest.approx(9000.0)
-
-    def test_a_known_only_record_reports_no_unattributed_roles(self):
-        """The honest empty case: nothing was dropped, so nothing is disclosed."""
-        flows = views.energy_balance_flows(self.make_balanced_result())
-        assert flows.unattributed_roles_in_kwh == {}
 
 
 class TestWealthBenchmark:

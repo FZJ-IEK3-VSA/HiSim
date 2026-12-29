@@ -3,7 +3,7 @@
 import math
 from dataclasses import dataclass, field
 from enum import Enum, unique
-from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, assert_never
+from typing import ClassVar, List, NamedTuple, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -11,19 +11,20 @@ from dataclasses_json import dataclass_json
 
 import hisim.component as cp
 from hisim import loadtypes as lt, utils
-from hisim.components.configuration import PhysicsConfig
-
-# EmitterDesign lives in heating_curve; lt.HeatDistributionSystemType is a leaf vocabulary.
-from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
+from hisim.components.heating_curve import HeatingCurveController
+from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.explicit_state_controller import ExplicitStateController
-from hisim.hydronics import Water
+from hisim.hydronics import UnitConversion, Water
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.base import Subcomponent
+from hisim.subcomponents.emitters import EmitterDesign
+from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
 from hisim.subcomponents.pumps import ConstantFlowPump
 
 
@@ -110,7 +111,7 @@ class EmitterLaw(Subcomponent):
                 "without a rating gives the room no heat."
             )
         design_log_mean_excess_in_kelvin = self.emitter_design.log_mean_excess_in_kelvin(
-            EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS
+            room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS
         )
         object.__setattr__(self, "design_log_mean_excess_in_kelvin", design_log_mean_excess_in_kelvin)
         object.__setattr__(
@@ -177,14 +178,12 @@ class EmitterLaw(Subcomponent):
 
 
 class EmitterExchange(NamedTuple):
-    """What the circuit exchanges with the building in one pass: its return, its heat and the emitters' shortfall."""
+    """What the circuit exchanges with the building in one pass: its return temperature and heat."""
 
     #: The water's temperature leaving the emitters, in °C.
     return_temperature_in_celsius: float
     #: The heat the circuit gives the building, in W: positive while it heats, negative while it cools.
     thermal_power_delivered_in_watt: float
-    #: The heat the emitters at this flow fall short of the building's ideal heating demand, in W, at least 0.
-    shortfall_in_watt: float
 
 
 @dataclass_json
@@ -240,10 +239,10 @@ class HeatDistributionConfig(ConfigBase):
 
 @dataclass
 class HeatDistributionSystemState:
-    """The heat distribution system's values of the latest pass: its temperatures, its flow, its heat and the shortfall.
+    """The heat distribution system's values of the latest pass: its temperatures, its flow, its heat and what its emitters could give.
 
-    The flow is kept with the temperatures and the heat, so a circuit that publishes the previous step's values (one
-    without a buffer) publishes its flow from that step too, and flow, temperatures and heat describe one step.
+    The flow is kept with the temperatures and the heat, so that flow, temperatures and heat describe one step. The
+    state saved at the end of a step gives the next one its start temperature of the pipe water.
     """
 
     water_output_temperature_in_celsius: float = 25.0
@@ -251,10 +250,13 @@ class HeatDistributionSystemState:
     #: The water temperature the emitters see after internal mixing, in °C.
     effective_supply_temperature_in_celsius: float = 25.0
     thermal_power_delivered_in_watt: float = 0.0
-    #: The heat the emitters at full flow fall short of the building's ideal heating demand, in W.
-    emitter_shortfall_in_watt: float = 0.0
+    #: Full-flow heating capacity of the emitters at the effective supply and room temperature, in W.
+    emitter_capacity_at_full_flow_in_watt: float = 0.0
     #: The flow drawn from the hot end, in kg/s: the one the circuit publishes on its fluid loop.
     mass_flow_drawn_in_kg_per_second: float = 0.0
+    #: The pipe water's temperature at the end of the step, in °C, where no buffer sits in front of the circuit. A run
+    #: starts with water at about room temperature, like the circuit's other temperatures.
+    pipe_water_temperature_in_celsius: float = 21.0
 
     def self_copy(self) -> "HeatDistributionSystemState":
         """Copy the Heat Distribution State."""
@@ -263,8 +265,9 @@ class HeatDistributionSystemState:
             water_input_temperature_in_celsius=self.water_input_temperature_in_celsius,
             effective_supply_temperature_in_celsius=self.effective_supply_temperature_in_celsius,
             thermal_power_delivered_in_watt=self.thermal_power_delivered_in_watt,
-            emitter_shortfall_in_watt=self.emitter_shortfall_in_watt,
+            emitter_capacity_at_full_flow_in_watt=self.emitter_capacity_at_full_flow_in_watt,
             mass_flow_drawn_in_kg_per_second=self.mass_flow_drawn_in_kg_per_second,
+            pipe_water_temperature_in_celsius=self.pipe_water_temperature_in_celsius,
         )
 
 
@@ -278,25 +281,28 @@ class HeatDistribution(cp.PhysicsComponent):
     hot end where it pumps, or passes on where it does not (``WaterMassFlowHDS``), and the flow arriving
     (``WaterMassFlowInput``), which it computes with only where it does not pump (``pumps_the_distribution_loop``).
 
-    In the energy balance (complete Sankey spec §5.1, hydronic stage E) the system declares its ports behind a
-    buffer (``PARALLEL``), where it books this step's heat on the buffer's start-of-step temperature: its end of the
-    buffer's circuit (the fluid loop ``distribution``, which the buffer supplies), the heat it delivers to the building
-    while it heats (``HeatDeliveredInWatt``, ``PRODUCTION``, space-heating heat) and the heat it takes from the building
+    In the energy balance (complete Sankey spec §5.1, hydronic stage E) the system declares its ports in every
+    position: its end of the fluid loop ``distribution``, which the buffer or the generator supplies, the heat it
+    delivers to the building while it heats (``HeatDeliveredInWatt``, ``PRODUCTION``, space-heating heat) and the heat it takes from the building
     while its controller cools (``HeatDrawnForCoolingInWatt``, ``CONSUMPTION`` of ``COOLING``): the two directions of
     its signed ``ThermalPowerDelivered``, which the building computes with and which carries no port, since a port
-    books one direction only. Without a buffer it declares none yet and the balance does not book its loop
-    (:meth:`port_sets_in_the_energy_balance`): there its outputs lag one step behind its circuit, so its balance would
-    not close (bead hisim-pnw7, the pipe water as a start-of-step node); until that lands it is drawn as undeclared.
+    books one direction only. Without a buffer the water in the circuit's pipes is a store of its own
+    (:class:`hisim.components.pipe_water_node.PipeWaterNode`): the system publishes the pipe water's step mean as the
+    return and books what the water stores (``ThermalEnergyIncreaseInPipeWater``, ``STORED_CHANGE``), so the heat the
+    generator books is the heat delivered plus the heat stored, at every step length. Behind a buffer the pipe water is
+    not modelled: the buffer is the store. Standing pipe water warmer than the room cools towards it and gives the rooms its heat.
 
     The circuit cools only where its configuration allows it (``cooling_enabled``, copied from its controller's
     configuration and off in every preset): a cooling command (``State`` -1) received while cooling is not enabled
     is refused with a ``ValueError``, since only a controller that may cool sends one.
 
     The emitters have a size, their rating at their design point (``emitter_design_load_in_watt``). While water flows
-    the circuit gives the building its ideal demand, capped by what the emitters give at that flow, the supply
-    temperature and the room's start-of-step temperature by EN 442-2 (:class:`EmitterLaw`,
-    :meth:`exchange_with_the_building`). A too-small emitter or a too-cool supply therefore leaves the room colder;
-    ``EmitterShortfallInWatt`` reports by how much the emitters fell short of the ideal heating demand.
+    the circuit gives the building what the emitters give at the flow the thermostat's valve lets through
+    (``ValveOpening``), the supply temperature and the room's start-of-step temperature by EN 442-2 (:class:`EmitterLaw`,
+    :meth:`exchange_with_the_building`). A too-small emitter or a too-cool supply therefore leaves the room colder.
+    ``EmitterCapacityAtFullFlowInWatt`` reports what they could give with the valve open; the KPIs of the emitters'
+    shortfall compare it with the building's ideal heating demand. In a circuit without a pump of its own the valve closes
+    the emitters only: the generator's flow goes on past them and mixes with their return.
 
     Where the circuit has its own pump (``PARALLEL``, ``NO_STORAGE_MASS_FLOW_FIX``) it mixes internally, so a hot
     buffer or generator never reaches the emitters. They see at most their design supply plus
@@ -304,7 +310,8 @@ class HeatDistribution(cp.PhysicsComponent):
     its flow ``m_emitter`` at ``T_eff`` and returns ``T_ret``; the circuit draws only
     ``m_drawn = m_emitter (T_eff - T_ret) / (T_in - T_ret)`` from the hot end and recirculates the rest. Both ends
     therefore book the same heat, ``m_drawn c (T_in - T_ret) = m_emitter c (T_eff - T_ret)``. The system publishes
-    ``m_drawn`` on its fluid loop, ``T_ret`` as the loop's return and ``T_eff`` beside its inlet ``T_in``.
+    ``m_drawn`` on its fluid loop, ``T_ret`` as the loop's return and ``T_eff`` beside its inlet ``T_in``. Without a
+    buffer ``T_ret`` enters the pipe water, whose step mean is the loop's return instead.
 
     Where the circuit has no pump of its own (``SERIES``, ``NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR``) it cannot
     recirculate its return, so it does not mix: its emitters see the inlet, and it passes on the flow its generator
@@ -316,8 +323,9 @@ class HeatDistribution(cp.PhysicsComponent):
 
     # Inputs
     State = "State"
+    #: Continuous valve opening commanded by the heat-distribution controller, in ``[0, 1]``.
+    ValveOpening = "ValveOpening"
     WaterTemperatureInput = "WaterTemperatureInput"
-    TheoreticalThermalBuildingDemand = "TheoreticalThermalBuildingDemand"
     ResidenceTemperatureIndoorAir = "ResidenceTemperatureIndoorAir"
     WaterMassFlowInput = "WaterMassFlowInput"
     #: The requested part-load ratio: the fraction of the step the heat distribution controller commands the circuit to
@@ -330,17 +338,22 @@ class HeatDistribution(cp.PhysicsComponent):
     #: supply plus :attr:`SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN`; where it has none, the inlet.
     EffectiveSupplyTemperatureInCelsius = "EffectiveSupplyTemperatureInCelsius"
     WaterTemperatureOutput = "WaterTemperatureOutput"
+    #: The circuit's water temperature at the start of the step, in °C, the same in every pass, so a controller can
+    #: decide on it: the pipe water's without a buffer; behind one, the return at the end of the step before.
+    WaterTemperatureAtStartOfStepInCelsius = "WaterTemperatureAtStartOfStepInCelsius"
     WaterTemperatureDifference = "WaterTemperatureDifference"
     ThermalPowerDelivered = "ThermalPowerDelivered"
     #: The positive part of ThermalPowerDelivered, the heat delivered while heating, in W.
     HeatDeliveredInWatt = "HeatDeliveredInWatt"
     #: Minus the negative part of ThermalPowerDelivered, the heat taken from the building while cooling, in W.
     HeatDrawnForCoolingInWatt = "HeatDrawnForCoolingInWatt"
+    #: What the pipe water stores over the step, in Wh, negative while it cools down; only without a buffer.
+    ThermalEnergyIncreaseInPipeWater = "ThermalEnergyIncreaseInPipeWater"
     WaterMassFlowHDS = "WaterMassFlowHDS"
     #: The actual part-load ratio: the fraction of the step the circuit ran, reported back to the controller.
     ActualPartLoadRatio = "ActualPartLoadRatio"
-    #: The heat the emitters at full flow fall short of the building's ideal heating demand, in W.
-    EmitterShortfallInWatt = "EmitterShortfallInWatt"
+    #: Full-flow EN 442 heating capacity of the emitters at this step's supply and room temperature, in W.
+    EmitterCapacityAtFullFlowInWatt = "EmitterCapacityAtFullFlowInWatt"
 
     #: How far below the heating curve's set supply the circuit's supply may be before an hour counts in the KPI of
     #: hours below the curve, in K. Source: owner decision 2026-11-03 (spec section 4.5 (b)). The generators aim at or
@@ -392,6 +405,8 @@ class HeatDistribution(cp.PhysicsComponent):
     MINIMAL_INLET_RETURN_DIFFERENCE_KPI: ClassVar[str] = (
         "Min temperature difference between inlet and return of heat distribution system"
     )
+    #: The building's output with the heat that would hold its rooms at the set temperature, which the shortfall KPIs read.
+    BUILDING_HEATING_DEMAND_OUTPUT: ClassVar[str] = "TheoreticalHeatingDemand"
     #: The names of the three emitter KPIs (:meth:`emitter_kpi_entries`), spelled from their constants so a changed
     #: tolerance renames its KPI with it; RenoVisor's result reads them.
     SUPPLY_BELOW_CURVE_HOURS_KPI: ClassVar[str] = (
@@ -459,15 +474,14 @@ class HeatDistribution(cp.PhysicsComponent):
         self.emitter_law = EmitterLaw(
             emitter_design_load_in_watt=float(concrete(self.heat_distribution_system_config.emitter_design_load_in_watt)),
             emitter_design=EmitterDesign.at(
-                self.emitter_type,
-                float(concrete(self.heat_distribution_system_config.emitter_design_supply_temperature_in_celsius)),
-                float(concrete(self.heat_distribution_system_config.emitter_design_return_temperature_in_celsius)),
+                heat_distribution_system_type=self.emitter_type,
+                maximal_supply_temperature_in_celsius=concrete(config.emitter_design_supply_temperature_in_celsius),
+                maximal_return_temperature_in_celsius=concrete(config.emitter_design_return_temperature_in_celsius),
             ),
         )
         #: The highest water temperature the emitters may see, in °C: their design supply plus the mixing margin.
         self.maximal_emitter_supply_temperature_in_celsius: float = (
-            self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius
-            + self.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN
+            self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius + self.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN
         )
         #: The circuit's own pump, a constant pump at the design flow, where it pumps that flow itself; None where it
         #: reads the flow its heat generator pumps.
@@ -478,14 +492,12 @@ class HeatDistribution(cp.PhysicsComponent):
             if self.pumps_its_design_flow
             else None
         )
-        #: Whether the system declares its energy ports: only behind a buffer, where its outputs are this step's
-        #: (see the class docstring).
-        self.declares_energy_ports: bool = (
-            self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL
-        )
-        #: The circuit as a fluid loop (complete Sankey spec §5.1), tagged on its four channels in every position;
-        #: the energy balance books it only where the system declares its energy ports
-        #: (:meth:`port_sets_in_the_energy_balance`). Its generator end supplies it; it may cool exactly where the
+        #: Whether a space-heating buffer sits upstream of this circuit (``PARALLEL``).
+        self.is_behind_buffer: bool = self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL
+        #: Pipe-water thermal node (capacity and standing free-convection conductance, used when bufferless).
+        self.pipe_water_node: PipeWaterNode = PipeWaterNode.for_floor_area(self.absolute_conditioned_floor_area_in_m2)
+        #: The circuit as a fluid loop (complete Sankey spec §5.1), tagged on its four channels in every position.
+        #: Its generator end supplies it; it may cool exactly where the
         #: configuration enables cooling (``cooling_enabled``), so one configuration line decides both what the circuit
         #: does and what its loop declares; whether it pumps the loop is ``pumps_the_distribution_loop``. Its design
         #: supply limit is the emitter law's design supply, which the balance report's loop statistics read in every
@@ -499,13 +511,11 @@ class HeatDistribution(cp.PhysicsComponent):
             pumps=self.heat_distribution_system_config.pumps_the_distribution_loop,
             design_supply_temperature_in_celsius=self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius,
             design_limit_source=(
-                f"EmitterDesign.at({self.emitter_type.name}, "
-                f"{self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius!r}, "
-                f"{self.emitter_law.emitter_design.maximal_return_temperature_in_celsius!r})"
+                f"{self.emitter_type.name} design point "
+                f"{self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius!r}/"
+                f"{self.emitter_law.emitter_design.maximal_return_temperature_in_celsius!r} °C"
             ),
         )
-
-        self.build()
 
         self.state: HeatDistributionSystemState = HeatDistributionSystemState(
             water_output_temperature_in_celsius=21.0,
@@ -516,17 +526,8 @@ class HeatDistribution(cp.PhysicsComponent):
         self.previous_state: HeatDistributionSystemState = self.state.self_copy()
 
         # Inputs
-        self.state_channel: cp.ComponentInput = self.add_input(
-            self.component_name, self.State, lt.LoadTypes.ANY, lt.Units.ANY, True
-        )
-
-        self.theoretical_thermal_building_demand_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.TheoreticalThermalBuildingDemand,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            True,
-        )
+        self.state_channel: cp.ComponentInput = self.add_input(self.component_name, self.State, lt.LoadTypes.ANY, lt.Units.ANY, True)
+        self.valve_opening_channel: cp.ComponentInput = self.add_input(self.component_name, self.ValveOpening, lt.LoadTypes.ANY, lt.Units.FRACTION, True)
 
         self.water_temperature_input_channel: cp.ComponentInput = self.add_input(
             self.component_name,
@@ -564,9 +565,8 @@ class HeatDistribution(cp.PhysicsComponent):
             lt.Units.CELSIUS,
             output_description=(
                 "The water temperature arriving from the buffer or generator, in °C: the hot end of the circuit, "
-                "which may be charged above the emitters' design supply. Behind a buffer it is this step's; without "
-                "a buffer it is the previous step's, as are all of the circuit's outputs, and in a step without flow "
-                "it is the pipe water's temperature, relaxed toward the room."
+                "which may be charged above the emitters' design supply. In a step without flow it is what the buffer "
+                "or generator publishes while it idles; a generator then publishes the return it reads."
             ),
         )
         self.effective_supply_temperature_channel: cp.ComponentOutput = self.add_output(
@@ -586,8 +586,21 @@ class HeatDistribution(cp.PhysicsComponent):
             self.WaterTemperatureOutput,
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
-            output_description=f"here a description for {self.WaterTemperatureOutput} will follow.",
+            output_description=(
+                "The water temperature the circuit sends back, in °C: the emitters' return behind a buffer, the step "
+                "mean of the pipe water without one."
+            ),
             fluid_loop=self.distribution_loop.temperature_out,
+        )
+        self.water_temperature_start_of_step_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.WaterTemperatureAtStartOfStepInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            output_description=(
+                "The circuit's water temperature at the start of the step, in °C, the same in every pass: the pipe "
+                "water's without a buffer; behind one, the return at the end of the step before."
+            ),
         )
         self.water_temperature_difference_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -603,8 +616,8 @@ class HeatDistribution(cp.PhysicsComponent):
             lt.Units.WATT,
             output_description=(
                 "Heat the circuit delivers to the building, in W, the mean over the step: positive while it heats, "
-                "negative while it cools. Behind a buffer it is the heat of this step's circuit, m c (T_sup - T_ret); "
-                "without a buffer it lags one step."
+                "negative while it cools: m c (T_sup - T_ret) of the emitters. Without a buffer the generator's heat "
+                "differs from it by what the pipe water stores (ThermalEnergyIncreaseInPipeWater)."
             ),
         )
         # The signed heat above is the physics channel the building computes with and carries no port, since a port
@@ -616,30 +629,28 @@ class HeatDistribution(cp.PhysicsComponent):
             self.HeatDeliveredInWatt,
             lt.LoadTypes.HEATING,
             lt.Units.WATT,
-            output_description=(
-                f"Heat the circuit delivers to the building while it heats, in W, >= 0: {self.ThermalPowerDelivered} "
-                "in a step in which it is positive, else 0."
-            ),
-            energy_port=(
-                EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT)
-                if self.declares_energy_ports
-                else None
-            ),
+            output_description=f"Heat delivered to the building while heating, in W, >= 0: max(0, {self.ThermalPowerDelivered}).",
+            energy_port=EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         )
         self.heat_drawn_for_cooling_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
             self.HeatDrawnForCoolingInWatt,
             lt.LoadTypes.COOLING,
             lt.Units.WATT,
-            output_description=(
-                f"Heat the circuit takes out of the building while it cools, in W, >= 0: minus {self.ThermalPowerDelivered} "
-                "in a step in which that is negative, else 0."
-            ),
-            energy_port=(
-                EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.COOLING)
-                if self.declares_energy_ports
-                else None
-            ),
+            output_description=f"Heat taken from the building while cooling, in W, >= 0: max(0, -{self.ThermalPowerDelivered}).",
+            energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.COOLING),
+        )
+        self.pipe_water_stored_energy_increase_channel: Optional[cp.ComponentOutput] = (
+            None
+            if self.is_behind_buffer
+            else self.add_output(
+                self.component_name,
+                self.ThermalEnergyIncreaseInPipeWater,
+                lt.LoadTypes.HEATING,
+                lt.Units.WATT_HOUR,
+                output_description="Thermal energy increase stored in the distribution pipe water over the step, in Wh.",
+                energy_port=EnergyPort(lt.EnergyRole.STORED_CHANGE, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
+            )
         )
         self.water_mass_flow_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -651,21 +662,19 @@ class HeatDistribution(cp.PhysicsComponent):
                 "design flow while the inlet is at or below the emitters' maximal supply, less while it mixes a "
                 "hotter inlet with its own return (times the part-load ratio behind a buffer), 0 while the valve "
                 "stops the pump. Where it has none: the flow its heat generator pumps, read at WaterMassFlowInput "
-                "and passed on. Without a buffer it is the previous step's, with the temperatures and the heat."
+                "and passed on."
             ),
             fluid_loop=self.distribution_loop.flow_out,
         )
 
-        self.emitter_shortfall_channel: cp.ComponentOutput = self.add_output(
+        self.emitter_capacity_at_full_flow_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
-            self.EmitterShortfallInWatt,
+            self.EmitterCapacityAtFullFlowInWatt,
             lt.LoadTypes.HEATING,
             lt.Units.WATT,
             output_description=(
-                "The heat the emitters fall short of the building's ideal heating demand while the circuit heats, in W, "
-                ">= 0: the demand less what the emitters give at the circuit's full flow, its supply temperature and the "
-                "room's start-of-step temperature (EN 442-2); 0 while the emitters can give the demand, while the valve "
-                "is shut and while no water flows. It is not multiplied by the part-load ratio."
+                "Heating power the emitters could give with the valve open, at full circuit flow, effective supply and "
+                "start-of-step room temperature (EN 442-2), in W, >= 0; 0 while the circuit cools or its generator pumps nothing."
             ),
         )
 
@@ -681,78 +690,35 @@ class HeatDistribution(cp.PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_district_heating())
         if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL:
             self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+            self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
 
     def get_default_connections_from_heat_distribution_controller(
         self,
     ) -> List[cp.ComponentConnection]:
         """Get heat distribution controller default connections."""
-
-        connections = []
-        heat_distribution_controller_classname = "HeatDistributionController"
-        connections.append(
-            cp.ComponentConnection(
-                HeatDistribution.State,
-                heat_distribution_controller_classname,
-                "State",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                HeatDistribution.RequestedPartLoadRatio,
-                heat_distribution_controller_classname,
-                "RequestedPartLoadRatio",
-            )
-        )
-        return connections
+        controller = "HeatDistributionController"
+        return [
+            cp.ComponentConnection(HeatDistribution.State, controller, "State"),
+            cp.ComponentConnection(HeatDistribution.ValveOpening, controller, "ValveOpening"),
+            cp.ComponentConnection(HeatDistribution.RequestedPartLoadRatio, controller, "RequestedPartLoadRatio"),
+        ]
 
     def get_default_connections_from_building(
         self,
     ) -> List[cp.ComponentConnection]:
         """Get building default connections."""
+        # The room's start-of-step temperature: the heat of this step changes the end-of-step one from pass to pass.
+        return [
+            cp.ComponentConnection(HeatDistribution.ResidenceTemperatureIndoorAir, "Building", "TemperatureIndoorAirAtStartOfStepInCelsius")
+        ]
 
-        connections = []
-        building_classname = "Building"
-        connections.append(
-            cp.ComponentConnection(
-                HeatDistribution.TheoreticalThermalBuildingDemand,
-                building_classname,
-                "TheoreticalThermalBuildingDemand",
-            )
-        )
-
-        # the room temperature at the start of the step: a clamp on the same pass's room temperature and the heat
-        # delivered into the room can alternate from pass to pass
-        connections.append(
-            cp.ComponentConnection(
-                HeatDistribution.ResidenceTemperatureIndoorAir,
-                building_classname,
-                "TemperatureIndoorAirAtStartOfStepInCelsius",
-            )
-        )
-        return connections
-
-    def get_default_connections_from_simple_hot_water_storage(
-        self,
-    ) -> List[cp.ComponentConnection]:
-        """Get simple hot water storage default connections."""
-        connections = []
-        hws_classname = "SimpleHotWaterStorage"
-        connections.append(
-            cp.ComponentConnection(
-                HeatDistribution.WaterTemperatureInput,
-                hws_classname,
-                "WaterTemperatureToHeatDistribution",
-            )
-        )
-        # the circuit's own flow, passed back by the buffer: the distribution loop's fourth wire
-        connections.append(
-            cp.ComponentConnection(
-                HeatDistribution.WaterMassFlowInput,
-                hws_classname,
-                "WaterMassFlowRateToHeatDistributionSystem",
-            )
-        )
-        return connections
+    def get_default_connections_from_simple_hot_water_storage(self, storage_classname: str = "SimpleHotWaterStorage") -> List[cp.ComponentConnection]:
+        """Get space-heating buffer default connections (supply temperature and passed-through flow)."""
+        return [
+            cp.ComponentConnection(HeatDistribution.WaterTemperatureInput, storage_classname, "WaterTemperatureToHeatDistribution"),
+            # the circuit's own flow, passed back by the buffer: the distribution loop's fourth wire
+            cp.ComponentConnection(HeatDistribution.WaterMassFlowInput, storage_classname, "WaterMassFlowRateToHeatDistributionSystem"),
+        ]
 
     def get_default_connections_from_district_heating(
         self,
@@ -776,22 +742,6 @@ class HeatDistribution(cp.PhysicsComponent):
             )
         )
         return connections
-
-    def build(
-        self,
-    ) -> None:
-        """Build function.
-
-        The function sets important constants and parameters for the calculations.
-        """
-        self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius: float = (
-            PhysicsConfig.get_properties_for_energy_carrier(
-                energy_carrier=lt.LoadTypes.WATER
-            ).specific_heat_capacity_in_joule_per_kg_per_kelvin
-        )
-        self.density_of_water_in_kg_per_m3: float = PhysicsConfig.get_properties_for_energy_carrier(
-            energy_carrier=lt.LoadTypes.WATER
-        ).density_in_kg_per_m3
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
@@ -852,29 +802,35 @@ class HeatDistribution(cp.PhysicsComponent):
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
         """Simulate the heat distribution system.
 
-        Where the system pumps its own design flow (a buffer in front of it, or a district-heating substation without
-        a pump), the pump stops while the controller's valve is shut: the circuit then moves no water, carries no heat
-        and returns its effective supply, the inlet capped at the emitters' maximal supply, as the water standing in the
-        emitters. Before, it went on pumping the
-        design flow with the valve shut and returned the inlet cooled by a hundredth of its difference to the room,
-        so the buffer booked heat into a circuit that delivered none to the building.
+        Where the system pumps its own design flow (a buffer in front of it, or a boiler or district-heating substation
+        without a pump), the pump stops while the controller's valve is shut and the circuit moves no water. Behind a
+        buffer it then carries no heat and returns its effective supply, the inlet capped at the emitters' maximal supply,
+        as the water standing in the emitters. Without a buffer it returns its pipe water's temperature: warmer than the
+        room, the water cools towards it and gives the rooms its heat; colder, it warms only where cooling is enabled. Before,
+        the circuit went on pumping the design flow with the valve shut and returned the inlet cooled by a hundredth of its
+        difference to the room, so the buffer booked heat into a circuit that delivered none to the building.
 
         Behind a buffer (``PARALLEL``) the circuit publishes this step's heat and temperatures: the buffer sends its
         start-of-step temperature as the inlet, the circuit caps it at the emitters' maximal supply, returns that
         effective supply less what the building takes, and both ends book ``m_drawn c (T_in - T_ret)`` from the same
-        values. Without a buffer the outputs, the drawn flow among them, still lag one step. Only a circuit with its
-        own pump mixes; one without passes its generator's flow on at the inlet temperature
-        (:meth:`refuse_an_unmixable_hot_inlet`). The heat is the building's ideal demand, capped by
-        the emitters' law at the emitter circuit's flow, its effective supply and the room's start-of-step
+        values. Without a buffer the drawn flow runs through the pipe water
+        (:meth:`hisim.components.pipe_water_node.PipeWaterNode.advance`): the circuit returns the water's step mean and
+        publishes what the water stores, both this step's as well, and it always runs whole steps. Only a circuit with
+        its own pump mixes; one without passes its generator's flow on at the inlet temperature
+        (:meth:`refuse_an_unmixable_hot_inlet`). The heat follows
+        the emitters' law at the flow the valve lets through, its effective supply and the room's start-of-step
         temperature (:meth:`exchange_with_the_building`), so the return stays between the effective supply and the
         room. A supply on the wrong side of the room, for example 16 °C while heating a room at 20 °C, returns
         unchanged and delivers no heat. Behind a buffer the
         circuit runs the requested ratio, the fraction of the step its controller commands (``RequestedPartLoadRatio``):
         it publishes that fraction of the drawn flow and of its heat, and reports the actual ratio, the fraction it ran
-        (``ActualPartLoadRatio``).
+        (``ActualPartLoadRatio``). While the buffer is held at its floor and the circuit's power still changes between
+        passes, mostly because the valve moves, it runs the fraction that draws the power the controller allows instead
+        (:meth:`hisim.part_load.PartLoadCommand.requested_ratio_for_draw`).
 
         Raises:
-            ValueError: If the controller commands cooling (``State`` -1) while the configuration does not enable it.
+            ValueError: If the controller commands cooling (``State`` -1) while the configuration does not enable it, or a
+                valve opening outside 0 to 1.
         """
 
         # Get inputs ------------------------------------------------------------------------------------------------------------
@@ -885,9 +841,9 @@ class HeatDistribution(cp.PhysicsComponent):
                 "cooling_enabled is false in this heat distribution system's configuration. Enable cooling in the heat "
                 "distribution controller's configuration, which the system copies, or find why its controller cools."
             )
-        theoretical_thermal_building_demand_in_watt = stsv.get_input_value(
-            self.theoretical_thermal_building_demand_channel
-        )
+        valve_opening = stsv.get_input_value(self.valve_opening_channel)
+        if not 0.0 <= valve_opening <= 1.0:
+            raise ValueError(f"{self.component_name}: the valve opening in timestep {timestep} is {valve_opening}, but it must lie from 0 to 1.")
         residence_temperature_input_in_celsius = stsv.get_input_value(self.residence_temperature_input_channel)
         water_temperature_input_in_celsius = stsv.get_input_value(self.water_temperature_input_channel)
         # only a circuit with its own pump can recirculate its return through a mixing valve
@@ -900,120 +856,129 @@ class HeatDistribution(cp.PhysicsComponent):
             else water_temperature_input_in_celsius
         )
 
-        # the controller publishes 0 for a shut valve, 1 or -1 for one open for heating or cooling
-        pump_stands = self.pump is not None and state_controller == 0
-        if pump_stands:
-            emitter_mass_flow_in_kg_per_second = 0.0
-        elif self.pump is not None:
-            # a constant pump: its flow is its design flow, whatever heat the circuit carries
-            emitter_mass_flow_in_kg_per_second = self.pump.design_mass_flow_in_kg_per_second
-        else:
-            # a circuit that does not pump runs on the flow its heat generator pumps
-            emitter_mass_flow_in_kg_per_second = stsv.get_input_value(
-                self.water_mass_flow_rate_hp_in_kg_per_second_channel
-            )
+        # Full circuit mass flow before valve throttling.
+        full_mass_flow_in_kg_per_second = (
+            self.pump.design_mass_flow_in_kg_per_second
+            if self.pump is not None
+            else stsv.get_input_value(self.water_mass_flow_rate_hp_in_kg_per_second_channel)
+        )
+        valve_is_closed = state_controller == 0 or valve_opening <= 0.0
+        pump_stands = self.pump is not None and valve_is_closed
+        emitter_mass_flow_in_kg_per_second = 0.0 if valve_is_closed else full_mass_flow_in_kg_per_second * valve_opening
 
-        emitter_shortfall_in_watt = 0.0
         if pump_stands:
-            # the valve is shut and the pump stands: no water moves, no heat is exchanged, and the water standing in the
-            # emitters behind the valve is at most at their effective supply
             water_temperature_output_in_celsius = effective_supply_temperature_in_celsius
             thermal_power_delivered_in_watt = 0.0
-        elif emitter_mass_flow_in_kg_per_second == 0:
-            # reached only by a circuit without its own pump whose generator pumps nothing: the pipe water relaxes
-            (
-                water_temperature_input_in_celsius,
-                water_temperature_output_in_celsius,
-                thermal_power_delivered_in_watt,
-            ) = self.determine_water_temperature_input_output_effective_thermal_power_without_mass_flow(
-                residence_temperature_in_celsius=residence_temperature_input_in_celsius,
+        elif full_mass_flow_in_kg_per_second == 0.0:
+            water_temperature_output_in_celsius = (
+                effective_supply_temperature_in_celsius
+                if self.is_behind_buffer
+                else self.previous_state.pipe_water_temperature_in_celsius
             )
-            effective_supply_temperature_in_celsius = water_temperature_input_in_celsius
-        elif state_controller in (1, -1):
+            thermal_power_delivered_in_watt = 0.0
+        elif state_controller in (1, -1) and valve_opening > 0.0:
+            is_heating = state_controller == 1
             exchange = self.exchange_with_the_building(
                 emitter_law=self.emitter_law,
                 supply_temperature_in_celsius=effective_supply_temperature_in_celsius,
                 room_temperature_in_celsius=residence_temperature_input_in_celsius,
                 mass_flow_in_kg_per_second=emitter_mass_flow_in_kg_per_second,
-                ideal_demand_in_watt=theoretical_thermal_building_demand_in_watt,
+                is_heating=is_heating,
             )
-            water_temperature_output_in_celsius = exchange.return_temperature_in_celsius
             thermal_power_delivered_in_watt = exchange.thermal_power_delivered_in_watt
-            emitter_shortfall_in_watt = exchange.shortfall_in_watt
-
-        elif state_controller == 0:
-            thermal_power_delivered_in_watt = 0.0
-            # keep temperature almost as is, as no heating/cooling occurs,
-            # but introduce small change of temperature to account for heat loss and gain
-            # between heat distribution system and building
-            water_temperature_output_in_celsius = water_temperature_input_in_celsius + 0.01 * (
-                residence_temperature_input_in_celsius - water_temperature_input_in_celsius
+            water_temperature_output_in_celsius = (
+                exchange.return_temperature_in_celsius
+                if self.pump is not None
+                else effective_supply_temperature_in_celsius
+                - thermal_power_delivered_in_watt / (full_mass_flow_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K)
             )
+        elif valve_is_closed:
+            thermal_power_delivered_in_watt = 0.0
+            water_temperature_output_in_celsius = effective_supply_temperature_in_celsius
         else:
             raise ValueError("unknown hds controller mode")
 
-        mass_flow_drawn_in_kg_per_second = self.mass_flow_drawn_in_kg_per_second(
-            inlet_temperature_in_celsius=water_temperature_input_in_celsius,
-            effective_supply_temperature_in_celsius=effective_supply_temperature_in_celsius,
-            return_temperature_in_celsius=water_temperature_output_in_celsius,
-            emitter_mass_flow_in_kg_per_second=emitter_mass_flow_in_kg_per_second,
+        emitter_capacity_at_full_flow_in_watt = 0.0
+        if state_controller != -1 and full_mass_flow_in_kg_per_second > 0.0:
+            emitter_capacity_at_full_flow_in_watt = (
+                thermal_power_delivered_in_watt
+                if state_controller == 1 and valve_opening == 1.0
+                else self.exchange_with_the_building(
+                    emitter_law=self.emitter_law,
+                    supply_temperature_in_celsius=effective_supply_temperature_in_celsius,
+                    room_temperature_in_celsius=residence_temperature_input_in_celsius,
+                    mass_flow_in_kg_per_second=full_mass_flow_in_kg_per_second,
+                    is_heating=True,
+                ).thermal_power_delivered_in_watt
+            )
+
+        mass_flow_drawn_in_kg_per_second = (
+            self.mass_flow_drawn_in_kg_per_second(
+                inlet_temperature_in_celsius=water_temperature_input_in_celsius,
+                effective_supply_temperature_in_celsius=effective_supply_temperature_in_celsius,
+                return_temperature_in_celsius=water_temperature_output_in_celsius,
+                emitter_mass_flow_in_kg_per_second=emitter_mass_flow_in_kg_per_second,
+            )
+            if self.pump is not None
+            else full_mass_flow_in_kg_per_second
         )
 
         actual_ratio = 1.0 if mass_flow_drawn_in_kg_per_second > 0 else 0.0
-        if (
-            self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL
-            and mass_flow_drawn_in_kg_per_second > 0
-        ):
-            # the circuit runs the requested ratio its controller commands: the averaged drawn flow and its heat
-            actual_ratio = self.part_load_command.requested_ratio(stsv)
+        if self.is_behind_buffer and mass_flow_drawn_in_kg_per_second > 0:
+            # the requested ratio, or with the buffer at its floor and a changed power the one that draws what the controller
+            # allows; until the outputs are set below they hold the previous pass
+            actual_ratio = self.part_load_command.requested_ratio_for_draw(
+                stsv=stsv, force_convergence=force_convergence,
+                whole_step_power_in_watt=thermal_power_delivered_in_watt,
+                previous_power_in_watt=stsv.get_output_value(self.thermal_power_delivered_channel),
+                previous_actual_ratio=stsv.get_output_value(self.part_load_command.actual_ratio_channel),
+                inlet_temperature_in_celsius=water_temperature_input_in_celsius,
+                previous_inlet_temperature_in_celsius=stsv.get_output_value(self.water_temperature_inlet_channel),
+            )
             mass_flow_drawn_in_kg_per_second *= actual_ratio
             thermal_power_delivered_in_watt *= actual_ratio
         self.part_load_command.publish_actual_ratio(stsv, actual_ratio)
 
-        # Set outputs -----------------------------------------------------------------------------------------------------------
-        if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL:
-            # behind a buffer the circuit's heat is this step's, booked on the buffer's start temperature
-            published = HeatDistributionSystemState(
-                water_output_temperature_in_celsius=water_temperature_output_in_celsius,
-                water_input_temperature_in_celsius=water_temperature_input_in_celsius,
-                effective_supply_temperature_in_celsius=effective_supply_temperature_in_celsius,
-                thermal_power_delivered_in_watt=thermal_power_delivered_in_watt,
-                emitter_shortfall_in_watt=emitter_shortfall_in_watt,
-                mass_flow_drawn_in_kg_per_second=mass_flow_drawn_in_kg_per_second,
+        pipe_t0_c = self.previous_state.pipe_water_temperature_in_celsius
+        pipe_end_c = pipe_t0_c
+        if not self.is_behind_buffer:
+            pipe_step = self.pipe_water_node.advance(
+                t0_c=pipe_t0_c,
+                t_in_c=water_temperature_input_in_celsius,
+                mass_flow_kg_per_s=mass_flow_drawn_in_kg_per_second,
+                heat_delivered_w=thermal_power_delivered_in_watt,
+                room_temperature_c=residence_temperature_input_in_celsius,
+                dt_s=self.my_simulation_parameters.seconds_per_timestep,
+                allow_cooling=self.cooling_enabled,
             )
-        else:
-            # without a buffer the outputs, the flow among them, still lag one step
-            published = self.state
-        stsv.set_output_value(self.water_temperature_inlet_channel, published.water_input_temperature_in_celsius)
-        stsv.set_output_value(self.effective_supply_temperature_channel, published.effective_supply_temperature_in_celsius)
-        stsv.set_output_value(self.water_temperature_outlet_channel, published.water_output_temperature_in_celsius)
+            water_temperature_output_in_celsius = pipe_step.t_mean_c
+            pipe_end_c = pipe_step.t_end_c
+            thermal_power_delivered_in_watt = pipe_step.heat_delivered_w
+            assert self.pipe_water_stored_energy_increase_channel is not None
+            stsv.set_output_value(self.pipe_water_stored_energy_increase_channel, pipe_step.stored_change_j / UnitConversion.JOULES_PER_WATT_HOUR)
+
+        # Set outputs -----------------------------------------------------------------------------------------------------------
+        stsv.set_output_value(self.water_temperature_inlet_channel, water_temperature_input_in_celsius)
+        stsv.set_output_value(self.effective_supply_temperature_channel, effective_supply_temperature_in_celsius)
+        stsv.set_output_value(self.water_temperature_outlet_channel, water_temperature_output_in_celsius)
         stsv.set_output_value(
-            self.water_temperature_difference_channel,
-            published.water_input_temperature_in_celsius - published.water_output_temperature_in_celsius,
+            self.water_temperature_start_of_step_channel, self.previous_state.water_output_temperature_in_celsius if self.is_behind_buffer else pipe_t0_c
         )
-        stsv.set_output_value(self.thermal_power_delivered_channel, published.thermal_power_delivered_in_watt)
-        stsv.set_output_value(self.heat_delivered_channel, max(0.0, published.thermal_power_delivered_in_watt))
-        stsv.set_output_value(self.heat_drawn_for_cooling_channel, max(0.0, -published.thermal_power_delivered_in_watt))
-        stsv.set_output_value(self.water_mass_flow_channel, published.mass_flow_drawn_in_kg_per_second)
-        stsv.set_output_value(self.emitter_shortfall_channel, published.emitter_shortfall_in_watt)
+        stsv.set_output_value(self.water_temperature_difference_channel, water_temperature_input_in_celsius - water_temperature_output_in_celsius)
+        stsv.set_output_value(self.thermal_power_delivered_channel, thermal_power_delivered_in_watt)
+        stsv.set_output_value(self.heat_delivered_channel, max(0.0, thermal_power_delivered_in_watt))
+        stsv.set_output_value(self.heat_drawn_for_cooling_channel, max(0.0, -thermal_power_delivered_in_watt))
+        stsv.set_output_value(self.water_mass_flow_channel, mass_flow_drawn_in_kg_per_second)
+        stsv.set_output_value(self.emitter_capacity_at_full_flow_channel, emitter_capacity_at_full_flow_in_watt)
 
         # write values to state
         self.state.water_output_temperature_in_celsius = water_temperature_output_in_celsius
         self.state.water_input_temperature_in_celsius = water_temperature_input_in_celsius
         self.state.effective_supply_temperature_in_celsius = effective_supply_temperature_in_celsius
         self.state.thermal_power_delivered_in_watt = thermal_power_delivered_in_watt
-        self.state.emitter_shortfall_in_watt = emitter_shortfall_in_watt
+        self.state.emitter_capacity_at_full_flow_in_watt = emitter_capacity_at_full_flow_in_watt
         self.state.mass_flow_drawn_in_kg_per_second = mass_flow_drawn_in_kg_per_second
-
-    def port_sets_in_the_energy_balance(self) -> Tuple[cp.FluidLoopPortSet, ...]:
-        """Return the distribution loop where the system declares its energy ports, behind a buffer; else none.
-
-        Without a buffer the system's outputs lag one step behind its loop, so its balance would not close (bead
-        hisim-pnw7); the balance then draws it as undeclared, as before its loop was tagged in every position. The
-        build's loop walk reads :meth:`port_sets`, which holds the loop in every position. Stage 3 of
-        ``roadmap/fluid_loops_spec.md`` removes this exception.
-        """
-        return self.port_sets() if self.declares_energy_ports else ()
+        self.state.pipe_water_temperature_in_celsius = pipe_end_c
 
     def refuse_a_pumping_flag_the_position_contradicts(self) -> None:
         """Refuse a ``pumps_the_distribution_loop`` that disagrees with the position the circuit computes its flow from.
@@ -1056,59 +1021,6 @@ class HeatDistribution(cp.PhysicsComponent):
                 "no heat to the building."
             )
 
-    def determine_water_temperature_input_output_effective_thermal_power_without_mass_flow(
-        self,
-        residence_temperature_in_celsius: float,
-    ) -> Any:
-        """Calculate cooled or heated water temperature due to free convection after heat exchange between heat distribution system and building without mass flow."""
-
-        # source1: https://www.mdpi.com/1996-1073/16/15/5850
-        # source2: https://www.researchgate.net/publication/305659004_Modelling_and_Simulation_of_Underfloor_Heating_System_Supplied_from_Heat_Pump
-        # source3: https://www.sciencedirect.com/science/article/pii/S0378778816312749?via%3Dihub
-        # assumption1: https://www.heizsparer.de/heizung/heizkorper/fussbodenheizung/fussbodenheizung-planen-heizkreise-berechnen
-        # assumption2: heat transfer direction just to the room --> other direction is adiabatic
-        # assumption3: still air and no floor covering considered
-
-        height_of_screed = 40 / 1000  # in m
-        thermal_conductivity_screed = 1.4  # in W/(m^2K)
-        heat_transfer_coefficient_screed_to_air = 5.8  # assumption3
-        inner_pipe_diameter = 16 / 1000  # in m  # Task 44 IEA Annex 38
-        outer_pipe_diameter = (16 + 2) / 1000  # in m  # Task 44 IEA Annex 38
-
-        heat_resistance_coefficient_hds_pipe_to_air = (
-            height_of_screed / thermal_conductivity_screed + 1 / heat_transfer_coefficient_screed_to_air
-        )
-
-        length_of_hds_pipe = 8.8 * self.absolute_conditioned_floor_area_in_m2  # in m -> assumption1
-        inner_volume_of_hds = (np.pi / 4) * ((inner_pipe_diameter) ** 2) * length_of_hds_pipe  # in m^3
-
-        outer_surface_of_hds_pipe = np.pi * outer_pipe_diameter * length_of_hds_pipe  # in m^2
-
-        mass_of_water_in_hds = inner_volume_of_hds * self.density_of_water_in_kg_per_m3
-
-        time_constant_hds = (
-            mass_of_water_in_hds * self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius
-        ) * (heat_resistance_coefficient_hds_pipe_to_air / outer_surface_of_hds_pipe)
-
-        water_temperature_input_in_celsius = residence_temperature_in_celsius + (
-            (self.state.water_input_temperature_in_celsius - residence_temperature_in_celsius)
-            * math.exp(-(self.my_simulation_parameters.seconds_per_timestep) / time_constant_hds)
-        )
-        water_temperature_output_in_celsius = residence_temperature_in_celsius + (
-            (self.state.water_output_temperature_in_celsius - residence_temperature_in_celsius)
-            * math.exp(-(self.my_simulation_parameters.seconds_per_timestep) / time_constant_hds)
-        )
-
-        thermal_power_delivered_effective_in_watt = self.state.thermal_power_delivered_in_watt * math.exp(
-            -(self.my_simulation_parameters.seconds_per_timestep) / time_constant_hds
-        )
-
-        return (
-            water_temperature_input_in_celsius,
-            water_temperature_output_in_celsius,
-            thermal_power_delivered_effective_in_watt,
-        )
-
     @staticmethod
     def exchange_with_the_building(
         *,
@@ -1116,34 +1028,28 @@ class HeatDistribution(cp.PhysicsComponent):
         supply_temperature_in_celsius: float,
         room_temperature_in_celsius: float,
         mass_flow_in_kg_per_second: float,
-        ideal_demand_in_watt: float,
+        is_heating: bool,
     ) -> EmitterExchange:
-        """Return the circuit's return temperature, its heat to the building and the emitters' shortfall, in °C and W.
+        """Return the circuit's return temperature and its heat to the building by EN 442-2, in °C and W.
 
-        The ideal demand is the heat that would hold the room at its set point: positive for heating, negative for
-        cooling. The circuit gives the building that demand, capped by the heat its emitters exchange at this flow by
-        EN 442-2 (:meth:`EmitterLaw.heat_in_watt`): for heating with the supply's excess over the room, for cooling
-        with the room's excess over the supply. Water on the wrong side of the room exchanges nothing (the dead zone).
-        The return is ``T_sup - Q / (m c)``, so sender and receiver book the same ``m c (T_sup - T_ret)``. The
-        shortfall is the heating demand the emitters could not give, 0 for a cooling demand. For example, 16,270 W
-        radiators at 0.26 kg/s with a 43.3 °C supply in a 20 °C room give 6,298 W; a demand of 6,000 W is met in full
-        and returns 37.8 °C, a demand of 7,000 W gets 6,298 W and leaves a shortfall of 702 W.
+        Water on the wrong side of the room exchanges nothing and returns at ``supply_temperature_in_celsius``.
+        Otherwise the emitters exchange ``EmitterLaw.heat_in_watt`` at ``mass_flow_in_kg_per_second`` (positive while
+        heating, negative while cooling), and ``T_ret = T_sup - Q / (m c)``.
 
         Args:
             emitter_law: The emitters' law.
             supply_temperature_in_celsius: The water's temperature entering the emitters, in °C.
             room_temperature_in_celsius: The room's temperature, in °C.
-            mass_flow_in_kg_per_second: The circuit's mass flow, in kg/s, above 0.
-            ideal_demand_in_watt: The building's ideal demand, in W: positive for heating, negative for cooling.
+            mass_flow_in_kg_per_second: The emitter circuit's mass flow, in kg/s, above 0.
+            is_heating: True while heating, False while cooling.
 
         Returns:
-            The return temperature, the heat to the building and the shortfall.
+            The return temperature and the heat to the building.
         """
         heat_capacity_flow_in_watt_per_kelvin = mass_flow_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K
-        # the excess that drives the heat: water above the room for heating, the room above the water for cooling
         excess_temperature_in_kelvin = (
             supply_temperature_in_celsius - room_temperature_in_celsius
-            if ideal_demand_in_watt >= 0.0
+            if is_heating
             else room_temperature_in_celsius - supply_temperature_in_celsius
         )
         emitter_heat_in_watt = EmitterLaw.heat_in_watt(
@@ -1152,12 +1058,11 @@ class HeatDistribution(cp.PhysicsComponent):
             coefficient_in_watt_per_kelvin_to_the_exponent=emitter_law.coefficient_in_watt_per_kelvin_to_the_exponent,
             exponent=emitter_law.emitter_design.exponent,
         )
-        delivered_in_watt = math.copysign(min(abs(ideal_demand_in_watt), emitter_heat_in_watt), ideal_demand_in_watt)
+        delivered_in_watt = emitter_heat_in_watt if is_heating else -emitter_heat_in_watt
         return EmitterExchange(
             return_temperature_in_celsius=supply_temperature_in_celsius
             - delivered_in_watt / heat_capacity_flow_in_watt_per_kelvin,
             thermal_power_delivered_in_watt=delivered_in_watt,
-            shortfall_in_watt=max(0.0, ideal_demand_in_watt - emitter_heat_in_watt),
         )
 
     @staticmethod
@@ -1228,9 +1133,12 @@ class HeatDistribution(cp.PhysicsComponent):
         The emitter family describes the water after the mixing valve: the mean, maximal and minimal flow temperature
         (``EffectiveSupplyTemperatureInCelsius``), return temperature and flow less return. The inlet family describes
         the hot end before the valve, what the buffer or generator delivers (``WaterTemperatureInlet``): the mean,
-        maximal and minimal inlet temperature and inlet less return. The attribute comment above
+        maximal and minimal inlet temperature and inlet less return. Both count every step of the run, also those in which the
+        pump stands and the temperature is that of the standing water: without a buffer the minimal flow temperature is the
+        coldest pipe water of the summer, not a supply to the emitters. The attribute comment above
         :attr:`MEAN_FLOW_TEMPERATURE_KPI` says why the emitter family keeps the old names. The emitter KPIs follow
-        (:meth:`emitter_kpi_entries`).
+        (:meth:`emitter_kpi_entries`); without a buffer, steps in which no water flows do not count as a supply below the
+        heating curve.
 
         Args:
             all_outputs: Every output of the run, in the order of the result columns.
@@ -1243,7 +1151,8 @@ class HeatDistribution(cp.PhysicsComponent):
         inlet_temperatures_in_celsius: pd.Series = pd.Series([])
         flow_temperatures_in_celsius: pd.Series = pd.Series([])
         return_temperatures_in_celsius: pd.Series = pd.Series([])
-        emitter_shortfall_in_watt: pd.Series = pd.Series([])
+        emitter_capacity_at_full_flow_in_watt: pd.Series = pd.Series([])
+        flows_in_kg_per_second: pd.Series = pd.Series([])
         for index, output in enumerate(all_outputs):
             if output.component_name == self.component_name:
                 if (
@@ -1275,8 +1184,10 @@ class HeatDistribution(cp.PhysicsComponent):
                     flow_temperatures_in_celsius = postprocessing_results.iloc[:, index]
                 elif output.field_name == self.WaterTemperatureOutput:
                     return_temperatures_in_celsius = postprocessing_results.iloc[:, index]
-                elif output.field_name == self.EmitterShortfallInWatt:
-                    emitter_shortfall_in_watt = postprocessing_results.iloc[:, index]
+                elif output.field_name == self.EmitterCapacityAtFullFlowInWatt:
+                    emitter_capacity_at_full_flow_in_watt = postprocessing_results.iloc[:, index]
+                elif output.field_name == self.WaterMassFlowHDS:
+                    flows_in_kg_per_second = postprocessing_results.iloc[:, index]
 
         # each row: the series, then the names of its mean, maximum and minimum, and their unit
         families: List[Tuple[pd.Series, Tuple[str, str, str], str]] = [
@@ -1330,12 +1241,49 @@ class HeatDistribution(cp.PhysicsComponent):
             self.emitter_kpi_entries(
                 all_outputs=all_outputs,
                 postprocessing_results=postprocessing_results,
-                supply_temperatures_in_celsius=inlet_temperatures_in_celsius,
-                emitter_shortfall_in_watt=emitter_shortfall_in_watt,
+                # without a buffer the inlet of a standing circuit is the return an idle generator reads, no supply of its own
+                supply_temperatures_in_celsius=(
+                    inlet_temperatures_in_celsius if self.is_behind_buffer else inlet_temperatures_in_celsius.where(flows_in_kg_per_second > 0.0)
+                ),
+                emitter_capacity_at_full_flow_in_watt=emitter_capacity_at_full_flow_in_watt,
             )
         )
 
         return list_of_kpi_entries
+
+    @staticmethod
+    def emitter_shortfall_series_in_watt(
+        *,
+        all_outputs: List[cp.ComponentOutput],
+        postprocessing_results: pd.DataFrame,
+        emitter_capacity_at_full_flow_in_watt: pd.Series,
+        building_label: str,
+        heating_season: Optional[pd.Series],
+    ) -> pd.Series:
+        """Return by how much the emitters at full flow fall short of the building's ideal heating demand in every step, in W.
+
+        Example: a demand of 500 W against emitters that can give 400 W is a shortfall of 100 W; outside the heating season it is 0.
+
+        Raises:
+            ValueError: If the building of that label does not publish exactly one heating demand.
+        """
+        demands = [
+            index
+            for index, output in enumerate(all_outputs)
+            if output.field_name == HeatDistribution.BUILDING_HEATING_DEMAND_OUTPUT and output.building_label == building_label
+        ]
+        if len(demands) != 1:
+            raise ValueError(
+                f"The emitters' shortfall needs one output {HeatDistribution.BUILDING_HEATING_DEMAND_OUTPUT!r} of the building "
+                f"{building_label!r}, but there are {len(demands)}."
+            )
+        demand = postprocessing_results.iloc[:, demands[0]]
+        shortfall = np.maximum(
+            0.0, np.asarray(demand, dtype=float) - np.asarray(emitter_capacity_at_full_flow_in_watt, dtype=float)
+        )
+        if heating_season is not None:
+            shortfall = np.where(np.asarray(heating_season) > 0.5, shortfall, 0.0)
+        return pd.Series(shortfall)
 
     def emitter_kpi_entries(
         self,
@@ -1343,24 +1291,24 @@ class HeatDistribution(cp.PhysicsComponent):
         all_outputs: List[cp.ComponentOutput],
         postprocessing_results: pd.DataFrame,
         supply_temperatures_in_celsius: pd.Series,
-        emitter_shortfall_in_watt: pd.Series,
+        emitter_capacity_at_full_flow_in_watt: pd.Series,
     ) -> List[KpiEntry]:
         """Return the KPIs of how well the emitters and the supply met the building's need.
 
         Three entries: the hours of the heating season in which the circuit's supply was more than
         :attr:`SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN` below the heating curve's set supply
-        (:meth:`hours_of_supply_below_the_curve`), a generator that did not reach the curve; and the hours and the
-        energy in which the emitters at full flow gave less than the building's ideal heating demand
-        (``EmitterShortfallInWatt``), emitters too small for their supply. The first is left out for a building
-        without a heating curve. The first reads the inlet, before the mixing valve, not the emitters' capped supply:
-        it judges whether the generator reached the curve (owner decision D1 of 2026-12-13). Emitters starved by the
-        cap show in the shortfall, which is computed at the capped supply.
+        (:meth:`hours_of_supply_below_the_curve`), a generator that did not reach the curve; and the hours and the energy in which
+        the emitters at full flow could give less than the building's ideal heating demand
+        (:meth:`emitter_shortfall_series_in_watt`), emitters too small for their supply. The first is left out for a building
+        without a heating curve. It reads the inlet, before the mixing valve, because it judges the generator; emitters starved by
+        the mixing valve show in the shortfall.
 
         Args:
             all_outputs: Every output of the run, in the order of the result columns.
             postprocessing_results: The run's results, one column per output.
             supply_temperatures_in_celsius: The circuit's inlet temperature per step, the hot end's, in °C.
-            emitter_shortfall_in_watt: The emitters' shortfall per step, in W.
+                A step that is NaN is not counted as below the curve.
+            emitter_capacity_at_full_flow_in_watt: What the emitters could give at full flow per step, in W.
 
         Returns:
             The entries.
@@ -1395,6 +1343,13 @@ class HeatDistribution(cp.PhysicsComponent):
                     description=self.component_name,
                 )
             )
+        emitter_shortfall_in_watt = HeatDistribution.emitter_shortfall_series_in_watt(
+            all_outputs=all_outputs,
+            postprocessing_results=postprocessing_results,
+            emitter_capacity_at_full_flow_in_watt=emitter_capacity_at_full_flow_in_watt,
+            building_label=building_label,
+            heating_season=heating_season,
+        )
         entries.append(
             KpiEntry(
                 name=self.EMITTER_SHORTFALL_HOURS_KPI,
@@ -1493,7 +1448,9 @@ class HeatDistributionControllerConfig(ConfigBase):
         Raises:
             ValueError: If the room is not below the emitter's design return.
         """
-        return EmitterDesign.for_type_and_class(heating_system, emitter_design_supply_class).rating_for_room_in_watt(
+        return EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=heating_system, design_supply_class=emitter_design_supply_class
+        ).rating_for_room_in_watt(
             rating_in_watt=heating_load_of_building_in_watt * EmitterDesign.EMITTER_SIZING_MARGIN,
             rated_room_temperature_in_celsius=set_heating_temperature_for_building_in_celsius,
             room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS,
@@ -1517,10 +1474,10 @@ class HeatDistributionControllerConfig(ConfigBase):
             "emitter_design_supply_class",
         ),
         description=(
-            f'{EmitterDesign.EMITTER_SIZING_MARGIN} * Self("heating_load_of_building_in_watt") * (ΔT_lm,n at '
-            f'{EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS:g} °C / ΔT_lm,n at '
-            'Self("set_heating_temperature_for_building_in_celsius")) ** n of Self("heating_system") at its design '
-            'point under Self("emitter_design_supply_class")'
+            f"{EmitterDesign.EMITTER_SIZING_MARGIN} * heating_load_of_building_in_watt * (ΔT_lm,n at "
+            f"{EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS:g} °C / ΔT_lm,n at "
+            "set_heating_temperature_for_building_in_celsius) ** n of heating_system at its design "
+            "point under emitter_design_supply_class"
         ),
     )
 
@@ -1544,9 +1501,7 @@ class HeatDistributionControllerConfig(ConfigBase):
     #: The room temperature the building is heated to, in °C, the room the emitters are sized for
     #: (:attr:`EMITTER_DESIGN_LOAD_LAW`) and the design flow is sized in (:class:`HeatDistributionControllerInformation`);
     #: left ``AUTO`` it is the building's set temperature.
-    set_heating_temperature_for_building_in_celsius: Sizable[float] = sized_field(
-        rule=Size.SET_HEATING_TEMPERATURE_IN_CELSIUS
-    )
+    set_heating_temperature_for_building_in_celsius: Sizable[float] = sized_field(rule=Size.SET_HEATING_TEMPERATURE_IN_CELSIUS)
     #: The emitters' rating at their design point, in W: the heat the radiators or the floor heating give a 20 °C room
     #: at their design supply and return temperatures (EN 442-2), those of their type and design-supply class. Left ``AUTO`` the emitters are new and
     #: sized to the house, to give :attr:`EmitterDesign.EMITTER_SIZING_MARGIN` times its heating load in its own room,
@@ -1561,8 +1516,8 @@ class HeatDistributionControllerConfig(ConfigBase):
             "stated at 20 °C: new emitters sized to the house with the installer's margin"
         ),
     )
-    #: Whether the controller may open the valve for cooling on a negative theoretical demand of the building; an
-    #: author choice, contributed onwards as a fact, so the distribution system refuses a cooling command when it is
+    #: Whether the controller may open the valve for cooling in a room above its cooling set point outside the heating season;
+    #: an author choice, contributed onwards as a fact, so the distribution system refuses a cooling command when it is
     #: false. Off by default and in every preset (owner decision, 2026-10-27): cooling through the circuit needs a
     #: generator that can cool and emitters fit for it, and without them buffer water cooler than the room takes the
     #: room's heat into the buffer (in 2021 at 900 s, 18.3 kWh in the heat-pump and 25.0 kWh in the gas twin).
@@ -1601,15 +1556,20 @@ class HeatDistributionControllerConfig(ConfigBase):
     #: :class:`HeatDistributionControllerInformation`, the emitters' rating, the emitter type, whether the circuit
     #: may cool, and the emitters' design supply and return.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(
-            facts=(
-                "water_mass_flow_rate_in_kg_per_second",
-                "emitter_design_load_in_watt",
-                "heat_distribution_system_type",
-                "heat_distribution_cooling_enabled",
-                "emitter_design_supply_temperature_in_celsius",
-                "emitter_design_return_temperature_in_celsius",
-            ),
+        FactContribution.with_provenance(
+            {
+                "water_mass_flow_rate_in_kg_per_second": (
+                    "heating_system",
+                    "emitter_design_supply_class",
+                    "emitter_design_load_in_watt",
+                    "set_heating_temperature_for_building_in_celsius",
+                ),
+                "emitter_design_load_in_watt": ("emitter_design_load_in_watt",),
+                "heat_distribution_system_type": ("heating_system",),
+                "heat_distribution_cooling_enabled": ("cooling_enabled",),
+                "emitter_design_supply_temperature_in_celsius": ("heating_system", "emitter_design_supply_class"),
+                "emitter_design_return_temperature_in_celsius": ("heating_system", "emitter_design_supply_class"),
+            },
             compute=sizing_facts,
         ),
     )
@@ -1626,59 +1586,53 @@ class HeatDistributionControllerConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
-@unique
-class HeatDistributionValveMode(str, Enum):
-    """The mode of the heat-distribution valve: closed, open for heating, or open for cooling."""
-
-    OFF = "off"
-    HEATING = "heating"
-    COOLING = "cooling"
-
-
 class HeatDistributionControllerState(NamedTuple):
-    """The whole memory of the heat-distribution controller: the mode of its valve and the state it publishes.
+    """The whole memory of the heat-distribution controller.
 
-    :class:`HeatDistributionController` keeps nothing else between passes or steps
-    (:class:`hisim.explicit_state_controller.ExplicitStateController`). For example, a valve opened for heating on a
-    day outside the heating season holds ``valve_mode=HeatDistributionValveMode.HEATING`` and ``state=0``. Every
-    unforced pass of a step decides from the state the step started with; a forced pass publishes the state of the last
-    unforced pass again, and the next step starts from it.
+    It holds the published state and opening, the two integrals and the search for the opening within
+    the step. The integrals of a pass count from the state the step started with, so repeating a pass does not add them up;
+    the opening and the search go on from the last unforced pass. A forced pass publishes the state of the last unforced pass
+    again, and the next step starts from it.
     """
 
-    #: The valve's mode: closed, open for heating or open for cooling.
-    valve_mode: HeatDistributionValveMode
-    #: The published ``State``: 1 heating, -1 cooling, 0 closed or open for heating outside the heating season.
+    #: The published ``State``: 1 heating, -1 cooling, 0 closed.
     state: int
+    #: The published ``ValveOpening`` in ``[0, 1]``.
+    opening: float = 0.0
+    #: Dimensionless heating integral bias committed for the next step.
+    integral_heating: float = 0.0
+    #: Dimensionless cooling integral bias committed for the next step.
+    integral_cooling: float = 0.0
+    #: Within-step bracketed secant solver memory.
+    secant: PiValveSecantMemory = PiValveSecantMemory()
 
 
 class HeatDistributionController(ExplicitStateController[HeatDistributionControllerState], cp.L1ControllerComponent):
-    """L1 controller of the heat distribution: it opens the circuit's valve for heating or cooling, or closes it.
+    """L1 PI room-thermostat controller of the heat distribution circuit: commands a continuous valve opening.
 
-    The valve follows the building's theoretical demand (:meth:`next_valve_mode`): a closed valve opens for heating
-    on a positive demand and, where the configuration enables cooling (``cooling_enabled``, off in every preset), for
-    cooling on a negative one; an open valve closes when the demand is zero. A valve open for heating passes heat
-    only in the heating season, which the heating curve
-    (:class:`hisim.components.heating_curve.HeatingCurveController`) decides. The controller publishes ``State``:
-    1 for heating, -1 for cooling, and 0 for a closed valve or for a valve open for heating outside the heating season.
+    Reads the room thermostat's effective band, the building's indoor air temperature and the heating curve's season,
+    and runs :class:`hisim.subcomponents.pi_thermostat.PiThermostatValve` (2 K centred band, T_i = 1 h updated once
+    per step with anti-windup, bracketed secant step on ``[0, 1]``, 1e-4 hold rule). Publishes ``State`` (1 heating,
+    -1 cooling, 0 closed) and ``ValveOpening`` in ``[0, 1]``. It heats only in the heating season, and cools only outside
+    it and where the configuration enables cooling (``cooling_enabled``, off in every preset).
 
-    Behind a space-heating buffer, above the part-load threshold, the controller also sets the fraction of the step the
-    circuit runs while it heats, its requested ratio (``RequestedPartLoadRatio``): the largest fraction that keeps the
-    buffer's end temperature at or above the room's start-of-step temperature
-    (:meth:`hisim.part_load.StartOfStepPartLoadRule.lowering_ratio`). Above the threshold the buffer is a start-of-step
-    node: it is booked on its start temperature and does not see its own fall within the step, so a whole step of the
-    building's demand could draw it far below the room. Without a buffer, at and below the threshold (where the buffer
-    is an iterated mixed node that sees its own fall), and while it cools, the circuit runs the whole step.
+    Behind a space-heating buffer, above the part-load threshold, it also sets the fraction of the step the circuit runs
+    while it heats (``RequestedPartLoadRatio``): the largest fraction that keeps the buffer's end temperature at or above
+    the room's start-of-step temperature (:meth:`hisim.part_load.StartOfStepPartLoadRule.lowering_ratio`). Above the
+    threshold the buffer is booked on its start temperature and does not see its own fall within the step, so a whole step
+    could draw it far below the room. Without a buffer, at and below the threshold, and while it cools, the circuit runs the
+    whole step.
 
-    The controller keeps its whole memory in :class:`HeatDistributionControllerState` and leaves ``i_simulate``,
-    ``i_save_state`` and ``i_restore_state`` to :class:`hisim.explicit_state_controller.ExplicitStateController`:
-    :meth:`decide` sets the valve, :meth:`publish` writes ``State`` and the requested ratio. A forced pass holds the
-    valve's state and still sets the requested ratio by the floor rule (:meth:`publish`).
+    The room answers the valve within the step, so each pass reads the room temperature of this step and moves the opening
+    towards the one that agrees with it. Everything it remembers is in :class:`HeatDistributionControllerState`.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
     # Inputs
-    TheoreticalThermalBuildingDemand = "TheoreticalThermalBuildingDemand"
+    TemperatureIndoorAir = "TemperatureIndoorAir"
+    EffectiveSetHeatingTemperatureInCelsius = "EffectiveSetHeatingTemperatureInCelsius"
+    EffectiveSetCoolingTemperatureInCelsius = "EffectiveSetCoolingTemperatureInCelsius"
     HeatingSeason = "HeatingSeason"
     #: The room's temperature at the start of the step, the floor the buffer may not end below.
     TemperatureIndoorAirAtStartOfStepInCelsius = "TemperatureIndoorAirAtStartOfStepInCelsius"
@@ -1692,6 +1646,8 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
 
     # Outputs
     State = "State"
+    #: Continuous valve opening in ``[0, 1]``.
+    ValveOpening = "ValveOpening"
     #: The requested part-load ratio: the fraction of the step the circuit is to run.
     RequestedPartLoadRatio = "RequestedPartLoadRatio"
 
@@ -1706,6 +1662,7 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         self.hsd_controller_config = config
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
+        self.pi_valve = PiThermostatValve()
         component_name = self.get_component_name()
         super().__init__(
             name=component_name,
@@ -1714,33 +1671,23 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
             my_display_config=my_display_config,
         )
         # Inputs
-        self.theoretical_thermal_building_demand_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.TheoreticalThermalBuildingDemand,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            True,
+        self.room_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.TemperatureIndoorAir, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
         )
-        self.heating_season_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.HeatingSeason,
-            lt.LoadTypes.ANY,
-            lt.Units.BINARY,
-            True,
+        self.effective_set_heating_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.EffectiveSetHeatingTemperatureInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
         )
+        self.effective_set_cooling_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.EffectiveSetCoolingTemperatureInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
+        )
+        self.heating_season_channel: cp.ComponentInput = self.add_input(self.component_name, self.HeatingSeason, lt.LoadTypes.ANY, lt.Units.BINARY, True)
         self.room_temperature_at_start_of_step_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.TemperatureIndoorAirAtStartOfStepInCelsius,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
-            False,
+            self.component_name, self.TemperatureIndoorAirAtStartOfStepInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, False
         )
         self.part_load = StartOfStepPartLoadControl(
             self,
             end_temperature_input_name=self.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
-            end_temperature_without_circuit_input_name=(
-                self.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius
-            ),
+            end_temperature_without_circuit_input_name=self.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius,
             actual_ratio_input_name=self.ActualPartLoadRatio,
             requested_ratio_output_name=self.RequestedPartLoadRatio,
             device_description="the heat distribution system's circuit",
@@ -1751,57 +1698,50 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
             self.State,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
-            output_description=(
-                "The valve: 1 open for heating, -1 open for cooling, 0 closed or open for heating outside the heating "
-                "season."
-            ),
+            output_description="The valve direction: 1 heating, -1 cooling, 0 closed.",
+            aggregation=lt.OutputAggregation.NONE,
+        )
+        self.valve_opening_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.ValveOpening,
+            lt.LoadTypes.ANY,
+            lt.Units.FRACTION,
+            output_description="The continuous valve opening in [0, 1], throttled by the PI room thermostat.",
             aggregation=lt.OutputAggregation.NONE,
         )
 
         self.add_default_connections(self.get_default_connections_from_building())
+        self.add_default_connections(self.get_default_connections_from_room_thermostat())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
         self.add_default_connections(self.get_default_connections_from_heat_distribution())
 
-    def get_default_connections_from_building(
-        self,
-    ):
-        """Get building default connections: the theoretical demand and the room's start-of-step temperature."""
-
-        connections = []
-        building_classname = "Building"
-        connections.append(
-            cp.ComponentConnection(
-                HeatDistributionController.TheoreticalThermalBuildingDemand,
-                building_classname,
-                "TheoreticalThermalBuildingDemand",
-            )
-        )
-        connections.append(
-            cp.ComponentConnection(
-                HeatDistributionController.TemperatureIndoorAirAtStartOfStepInCelsius,
-                building_classname,
-                "TemperatureIndoorAirAtStartOfStepInCelsius",
-            )
-        )
-        return connections
+    def get_default_connections_from_building(self):
+        """Get building default connections: the iterated and start-of-step indoor air temperatures."""
+        return [
+            cp.ComponentConnection(HeatDistributionController.TemperatureIndoorAir, "Building", "TemperatureIndoorAir"),
+            cp.ComponentConnection(HeatDistributionController.TemperatureIndoorAirAtStartOfStepInCelsius, "Building", "TemperatureIndoorAirAtStartOfStepInCelsius"),
+        ]
 
     @staticmethod
-    def get_default_connections_from_simple_hot_water_storage() -> List[cp.ComponentConnection]:
-        """Return the connections of the buffer's end temperatures the circuit's fraction is set from.
+    def get_default_connections_from_room_thermostat() -> List[cp.ComponentConnection]:
+        """Return the connections of the room thermostat's effective heating and cooling set points."""
+        return [
+            cp.ComponentConnection(HeatDistributionController.EffectiveSetHeatingTemperatureInCelsius, "RoomThermostat", "EffectiveSetHeatingTemperatureInCelsius"),
+            cp.ComponentConnection(HeatDistributionController.EffectiveSetCoolingTemperatureInCelsius, "RoomThermostat", "EffectiveSetCoolingTemperatureInCelsius"),
+        ]
 
-        Returns:
-            The two connections.
-        """
+    @staticmethod
+    def get_default_connections_from_simple_hot_water_storage(storage_classname: str = "SimpleHotWaterStorage") -> List[cp.ComponentConnection]:
+        """Return the connections of the buffer's end temperatures the circuit's fraction is set from."""
         return [
             cp.ComponentConnection(
-                HeatDistributionController.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
-                "SimpleHotWaterStorage",
-                "WaterTemperatureAtEndOfStepInCelsius",
+                HeatDistributionController.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius, storage_classname, "WaterTemperatureAtEndOfStepInCelsius"
             ),
             cp.ComponentConnection(
                 HeatDistributionController.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius,
-                "SimpleHotWaterStorage",
+                storage_classname,
                 "WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius",
             ),
         ]
@@ -1842,29 +1782,21 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         Returns:
             The initial state.
         """
-        return HeatDistributionControllerState(valve_mode=HeatDistributionValveMode.OFF, state=0)
+        return HeatDistributionControllerState(state=0)
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
-        pass
-
-    def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
-        """Doublecheck."""
-        pass
 
     def write_to_report(self) -> List[str]:
         """Write important variables to report."""
-        lines = []
-        lines.append("Heat Distribution Controller")
-        return lines
+        return ["Heat Distribution Controller"]
 
     def decide(
         self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState
     ) -> HeatDistributionControllerState:
-        """Set the valve from the building's demand, starting from the step's start mode, and the state it publishes.
+        """Compute the valve opening and direction for this pass from room temperature, thermostat band and season.
 
-        The valve follows the demand alone (:meth:`next_valve_mode`); the heating season decides only the published
-        state (:meth:`valve_state`): a valve open for heating outside the season publishes 0.
+        The integrals are read from the start of the step, the opening and the search for it from the last unforced pass.
 
         Args:
             timestep: The step.
@@ -1872,38 +1804,45 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
             state: The state at the start of the step.
 
         Returns:
-            The valve's new mode and the state it publishes.
+            The valve's state, opening and memory after this pass.
         """
-        theoretical_thermal_building_demand_in_watt = stsv.get_input_value(
-            self.theoretical_thermal_building_demand_channel
-        )
-        is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
-        valve_mode = self.next_valve_mode(
-            state.valve_mode,
-            theoretical_thermal_building_demand_in_watt,
+        previous_pass = self.state_of_last_free_pass
+        decision = self.pi_valve.decide_step(
+            room_temperature_in_celsius=stsv.get_input_value(self.room_temperature_channel),
+            set_heating_temperature_in_celsius=stsv.get_input_value(self.effective_set_heating_temperature_channel),
+            set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
+            is_heating_season=stsv.get_input_value(self.heating_season_channel) > 0.5,
             cooling_enabled=self.hsd_controller_config.cooling_enabled,
+            integral_heating=state.integral_heating,
+            integral_cooling=state.integral_cooling,
+            previous_state=previous_pass.state,
+            previous_opening=previous_pass.opening,
+            previous_secant=previous_pass.secant,
+            timestep=timestep,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
         return HeatDistributionControllerState(
-            valve_mode=valve_mode, state=self.valve_state(valve_mode, is_heating_season=is_heating_season)
+            state=decision.state,
+            opening=decision.opening,
+            integral_heating=decision.integral_heating,
+            integral_cooling=decision.integral_cooling,
+            secant=decision.secant,
         )
 
     def publish(self, *, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState) -> None:
-        """Write ``State`` and the requested ratio for the state's valve (:meth:`publish_fraction`).
+        """Write ``State``, ``ValveOpening`` and the requested ratio for ``state`` (:meth:`publish_fraction`).
 
-        Heating: the largest fraction that keeps the buffer at or above the room's start-of-step temperature, from this
-        pass's buffer temperatures, or the whole step without a store or at and below the part-load threshold. Cooling:
-        the whole step. Shut: nothing.
-
-        A forced pass publishes the state of the last unforced pass through this method too: the valve's state is held,
-        and the fraction is still set by the floor rule from it. Why: the floor is a limit of the water, not a decision
-        that could cycle, and with the other controllers frozen the rule settles in one pass. Holding the fraction the
-        circuit last ran instead let a forced step drain the buffer far below the room.
+        A forced pass publishes the state of the last unforced pass through this method too: the opening is held, and the
+        fraction of the step is still set by the floor of the buffer. Why: the floor is a limit of the water, not a decision that
+        could cycle, and with the other controllers held the rule settles in one pass. Holding the fraction as well would let a
+        forced step drain the buffer far below the room.
 
         Args:
             stsv: The step's values.
             state: The state whose outputs are written.
         """
         stsv.set_output_value(self.state_channel, state.state)
+        stsv.set_output_value(self.valve_opening_channel, state.opening)
         self.publish_fraction(stsv, state.state)
 
     def publish_fraction(self, stsv: cp.SingleTimeStepValues, state: int) -> None:
@@ -1924,69 +1863,6 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
             device_runs=state == 1,
             floor_temperature_in_celsius=stsv.get_input_value(self.room_temperature_at_start_of_step_channel),
         )
-
-    @staticmethod
-    def next_valve_mode(
-        mode: HeatDistributionValveMode, theoretical_thermal_building_demand_in_watt: float, *, cooling_enabled: bool
-    ) -> HeatDistributionValveMode:
-        """Return the valve's mode for this pass, from its mode, the building's theoretical demand and the cooling option.
-
-        A closed valve opens for heating on a positive demand. On a negative demand it opens for cooling where cooling
-        is enabled and stays closed where it is not. An open valve closes when the demand is exactly zero and
-        otherwise stays in its mode. For example, a valve open for heating stays open on a demand of 300 W and closes
-        on 0 W; a closed valve stays closed on -300 W unless cooling is enabled.
-
-        Args:
-            mode: The valve's mode before this pass.
-            theoretical_thermal_building_demand_in_watt: The building's theoretical heating demand, in W; negative
-                for a cooling demand.
-            cooling_enabled: Whether the configuration lets the valve open for cooling.
-
-        Returns:
-            The valve's mode.
-
-        Raises:
-            ValueError: If the valve is open for cooling although cooling is not enabled.
-        """
-        match mode:
-            case HeatDistributionValveMode.COOLING if not cooling_enabled:
-                raise ValueError("The heat distribution valve is open for cooling, but cooling is not enabled.")
-            case HeatDistributionValveMode.HEATING | HeatDistributionValveMode.COOLING:
-                if theoretical_thermal_building_demand_in_watt == 0:
-                    return HeatDistributionValveMode.OFF
-                return mode
-            case HeatDistributionValveMode.OFF:
-                if theoretical_thermal_building_demand_in_watt > 0:
-                    return HeatDistributionValveMode.HEATING
-                if theoretical_thermal_building_demand_in_watt < 0 and cooling_enabled:
-                    return HeatDistributionValveMode.COOLING
-                return mode
-            case _:
-                assert_never(mode)
-
-    @staticmethod
-    def valve_state(mode: HeatDistributionValveMode, *, is_heating_season: bool) -> int:
-        """Return the valve's published state: 1 for heating, -1 for cooling and 0 for no flow.
-
-        A closed valve publishes 0, and so does a valve open for heating outside the heating season, which passes
-        nothing.
-
-        Args:
-            mode: The valve's mode.
-            is_heating_season: Whether the day is in the heating season.
-
-        Returns:
-            The state.
-        """
-        match mode:
-            case HeatDistributionValveMode.HEATING:
-                return 1 if is_heating_season else 0
-            case HeatDistributionValveMode.COOLING:
-                return -1
-            case HeatDistributionValveMode.OFF:
-                return 0
-            case _:
-                assert_never(mode)
 
     def get_component_kpi_entries(
         self,
@@ -2024,7 +1900,9 @@ class HeatDistributionControllerInformation:
         self.heat_distribution_system_type: lt.HeatDistributionSystemType = config.heating_system
         #: The emitters' rating at their design point, in W.
         self.emitter_design_load_in_watt: float = float(concrete(config.emitter_design_load_in_watt))
-        emitter_design = EmitterDesign.for_type_and_class(config.heating_system, concrete(config.emitter_design_supply_class))
+        emitter_design = EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=config.heating_system, design_supply_class=concrete(config.emitter_design_supply_class)
+        )
         #: The supply temperature of the emitters' design point, in °C.
         self.emitter_design_supply_temperature_in_celsius: float = emitter_design.maximal_supply_temperature_in_celsius
         #: The return temperature of the emitters' design point, in °C.
@@ -2057,8 +1935,5 @@ class HeatDistributionControllerInformation:
         ).specific_heat_capacity_in_joule_per_kg_per_kelvin
         return heating_load_in_watt / (
             specific_heat_capacity_of_water_in_joule_per_kg_per_kelvin
-            * (
-                emitter_design.maximal_supply_temperature_in_celsius
-                - emitter_design.maximal_return_temperature_in_celsius
-            )
+            * (emitter_design.maximal_supply_temperature_in_celsius - emitter_design.maximal_return_temperature_in_celsius)
         )

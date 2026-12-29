@@ -31,9 +31,9 @@ import datetime
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple, Union
 
+from hisim.contracts.evidence_vocabulary import EvidenceAuthor
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.economics.estimate_rulings import OwnerDecision
-from hisim.economics.evidence_vocabulary import EvidenceAuthor
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance
 from hisim.renovisor.vocabulary import PartialReason, Provenance
 
 

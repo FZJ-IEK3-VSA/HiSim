@@ -468,19 +468,22 @@ hysteresis band was about 12 K of tank temperature at 4 m² and 2 K at 24 m², a
   temperature in the next step and switched off again: about 26 switch-ons a day at 60 s against 2 at 900 s on a
   45 °C tank (probe on the 2021 Aachen weather).
 - **The sensors.** The collector publishes `CollectorSensorTemperatureAtStartOfStepInCelsius`, a start-of-step
-  quantity: after a step its pump stood (it ran a part-load ratio of 0), its stagnation temperature in the step's sun,
-  from `eta_0 G = a_1 (T − T_a) + a_2 (T − T_a)²`; after a step it ran, its outlet with the tank's start-of-step
-  temperature `T0` at the inlet. Whether the pump ran is the collector's saved state.
+  quantity: the temperature the collector starts the step at. The collector has a heat capacity per m²
+  (`heat_capacity_per_area_in_joule_per_m2_kelvin`, 7 kJ/(m² K)), and its temperature at the end of a step is its
+  saved state (`SolarCollectorThermalNode`). While its pump stands it approaches its stagnation temperature, from
+  `eta_0 G = a_1 (T − T_a) + a_2 (T − T_a)²`; while the pump runs, its steady outlet.
 - **The switching.** A pump that stood switches on when the sensor reads more than 7 K above `T0`, a pump that ran
   keeps running while it reads more than 3 K above `T0` (owner, 2026-10-14). The full-tank stop with its restart
   band, the start-of-step decision and the forced-pass rule (`pump_ran_as_reported`) are unchanged. In an unforced
-  pass the controller saves the pump as running only with a part-load ratio above 0, the state the collector
-  reports and a forced pass keeps.
-- **The minimum flow sets the switching.** At 5 kg/(m² h) a collector that stagnated 7 K above the tank lifts the
-  water by 3.3 to 4.3 K once the pump runs (tanks of 20 to 60 °C, air of −5 to 25 °C), above the 3 K switch-off
-  difference. At 10 kg/(m² h) the lift there is about 2 K: the pump switches on and off in alternate steps while the
-  sun stands near the switch-on point, about 7 switch-ons a day at 60 s against 1 at 900 s on a 45 °C tank. The real
-  collector's heat capacity, which keeps its outlet warm for minutes after the pump starts, is not modelled.
+  pass the controller saves the pump as running only with a requested part-load ratio above 0.
+- **The minimum flow sets the switching.** It is 10 kg/(m² h), because the same pump also runs 40 and pumps rarely go
+  below 30 % of full speed (owner, 2026-12-27; 5 before). At 5 kg/(m² h) a collector that stagnated 7 K above the tank
+  lifts the water by 3.3 to 4.3 K once the pump runs (tanks of 20 to 60 °C, air of −5 to 25 °C), above the 3 K
+  switch-off difference. At 10 kg/(m² h) the lift there is about 2 K. Over a year at 900 s, 10 instead of 5 gives
+  3.2 % (gas house) and 4.9 % (heat pump house) more collector heat and 6 to 8 % more pump starts. Before the collector had a heat capacity, the pump then
+  switched on and off in alternate steps while the sun stood near the switch-on point, about 7 switch-ons a day at
+  60 s against 1 at 900 s on a 45 °C tank; the capacity keeps the outlet warm for minutes after the pump starts, and
+  both step lengths give about 0.9.
 
 ### 5.4 District heating substation
 
@@ -498,7 +501,7 @@ Controllers stay as on main: on/off, mode (SH/DHW/off), set temperatures and the
 decided from the node's start-of-step temperature `T0`, never from `T̄` or `T_end`, so they are constants of the
 iteration and freezing them under `force_convergence` changes nothing. There is no temperature forecast for
 on/off controllers and no `DhwChargeYield`; #864's `StorageForecast` and `DhwChargeYield` are dropped. DHW
-priority stays in `DiverterValve` (`dual_circuit_system.py:108-112`), one circuit per step (D6). Whether
+priority stays in `DiverterValve` (`hisim/subcomponents/valves.py`), one circuit per step (D6). Whether
 heat-pump buffers run dry and underheat at coarse steps once the vessels conserve energy (hisim-6ehm) is a
 validation item (§9.4); if it returns, it is solved then. The heat pump's hot-water controller ends a charge when
 `T0 ≥ t_max + raise − charge_end_below_target_in_kelvin`, with
@@ -817,7 +820,8 @@ capped supply never passes it (§5.5).
 80 °C, not the backups' 60 °C warm-water aim (§5.3, hisim-hydronics-fxix.22); every controller still decides on `T0` against
 its own temperature, and nothing ranks the collector against the backup.
 
-**D5 — Stratification path: keep for now.** `heat_exchanger_is_present=False` and the `dt/3600` mixing stay as they
+**D5 — Stratification path: keep for now** (replaced by D7 of `stratified_water_storage_spec.md`: the path is
+deleted). `heat_exchanger_is_present=False` and the `dt/3600` mixing stay as they
 are; bead hisim-hydronics-fxix.1 tackles it later. Consequence: the node rule covers only the fully mixed path;
 the stratification path is documented as not energy-consistent, outside the balance guarantee, and flagged by the
 energy-balance check (#870) rather than hidden (§4.5).
@@ -1034,7 +1038,9 @@ and reach 0.0 degree-hours instead of 16.9, 21.2 and 21.2.
   fraction of the step at full power burns less fuel than modulating low all step. It is not a coupling error. The law
   is parked as the P1 bead hisim-component-physics-4g9.66 until the open pull requests are merged; stage D is not stacked on it.
 - *The gas twin's extra forced steps* (98 against 94 at 900 s, 504 against 47 at 3600 s) are accepted for now
-  (the P3 bead hisim-hydronics-fxix.25, filed with pull request 7).
+  (the P3 bead hisim-hydronics-fxix.25, filed with pull request 7). Since solved: 28 at 3600 s and 5 at 900 s, with the
+  thermostat law of the valve and the circuit's fraction taken at the present valve opening; the table above keeps the
+  figures of then.
 - *The heat-pump twins' extra forced steps* (S7 not met): 1668 against 1620 and 805 against 618, with solar thermal
   1326 against 946 and 543 against 313. Accepted for stage D and recorded, not asserted; the P1 bead hisim-hydronics-fxix.26,
   filed with pull request 8, addresses them once the current pull requests are merged.
@@ -1054,7 +1060,8 @@ and reach 0.0 degree-hours instead of 16.9, 21.2 and 21.2.
   (`tests/test_space_heating_buffer_twins.py`, every file with a buffer, a January day at 900 s); without a buffer
   split out to hisim-pnw7 (owner, 2026-10-16).
 - *District heating's bill (hisim-energy-sankeys-9uoo.12):* split out to hisim-pnw7 (owner, 2026-10-16).
-- *No step at `force_convergence` at 900 s:* not met. The owner accepted the gas twin's forced steps (hisim-hydronics-fxix.25)
+- *No step at `force_convergence` at 900 s:* not met. The owner accepted the gas twin's forced steps
+  (hisim-hydronics-fxix.25, since closed with 5 forced steps left at 900 s)
   and the heat-pump twins' (hisim-hydronics-fxix.26); the district-heating twin forces none.
 - *Heat-pump comfort at 900 s (hisim-6ehm):* 23.0 degree-hours against 16.3 at 60 s (gas 36.8 against 9.5); open.
 - *Goldens re-blessed, the change announced on renovisorissues (D8):* still to do. Pull requests 1, 4, 5, 7 and 8 name
@@ -1093,3 +1100,18 @@ and reach 0.0 degree-hours instead of 16.9, 21.2 and 21.2.
 **Amended (owner, 2026-10-17):** the buffer runs the start-of-step node of this section only above
 `part_load_above_seconds` (600 s); at or below it, it is an iterated `MixedNode`. The two-mode buffer, its shared
 port interface and its implementation plan are in `roadmap/two_mode_buffer_spec.md`.
+
+**Amended (2026-12-25, `hisim-pnw7` & `hisim-boiler-circuit-flow-gap-g2mx`):** chains without a space-heating buffer
+(`gas_boiler_household`, `household_district_heating_building_sizer`) integrate `HeatDistribution`'s pipe water
+(`C = M_pipe * c`, ~0.89 MJ/K for 121.2 m²) analytically in `hisim/components/pipe_water_node.py` (`PipeWaterNode`),
+solving `C dT/dt = m c (T_in - T) - Q_del` via `MixedNode.relaxation_mean_factor(a)` and publishing `T_mean` as the
+generator return (`WaterTemperatureOutput`), `T0` as the invariant controller sensor
+(`WaterTemperatureAtStartOfStepInCelsius`), and `C (T_end - T0)` as `ThermalEnergyIncreaseInPipeWater`
+(`EnergyRole.STORED_CHANGE`, `SPACE_HEATING_HEAT`). The one-step output lag is removed and `HeatDistribution` declares
+its energy ports in every position. Firing is flow-gated (owner decision A4): `HeatDistributionController`'s PI room
+thermostat valve sets the flow (`m = opening * m_design`), while `DistrictHeating` and a bufferless `GenericBoiler`
+(`pumps_space_heating_loop: false`) heat that flow toward the heating curve's supply set point whenever `m > 0` and
+book `m c (T_sup - T_mean)` with `0 W` at `m == 0`. Because the exponential integrator is unconditionally bounded and
+exact at any `a = m c dt / C`, both bufferless twins close per step to `<= 1.7e-12 Wh` at 60 / 900 / 3600 s with
+delivered heat at 900 s and 3600 s within `+0.03 %` of 60 s (`T_air_min >= 19.83 °C`), without needing a separate
+>600 s part-load ratio layer on the bufferless pipe-water node.

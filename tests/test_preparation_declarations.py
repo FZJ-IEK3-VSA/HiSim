@@ -8,14 +8,23 @@ step reads a sized field shows that the check fails it.
 """
 
 import dataclasses
+import pathlib
 from typing import Any, ClassVar, Dict, List, Set, Tuple
 
 import pytest
 from dataclasses_json import dataclass_json
+from pylpg.lpgdata import Households
 
+from hisim.components.building import BuildingConfig
+from hisim.components.car_driving import CarDrivingConfig
+from hisim.components.generic_pv_system import PVSystemConfig
+from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
+from hisim.components.weather import WeatherConfig
 from hisim.config import ComponentID, ConfigBase, Sizable, Size, preset, presets_of, sized_field
 from hisim.lpg import household_result
+from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.step import PreparationStep, PreparedKind, PreparedResult, UnsizedConfigView
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
 from tests.component_sweep import ComponentSweep
 from tests.functions_for_testing import LocalLpgStandIn, synthetic_weather_year
@@ -69,7 +78,10 @@ class Declarations:
                 try:
                     requests = step.requests_of(UnsizedConfigView(config, step.kind), cls.PARAMETERS, upstream)
                     for request in requests:
-                        if not dataclasses.is_dataclass(request) or not getattr(type(request), "__dataclass_params__").frozen:  # noqa: B009  # internal dataclass metadata
+                        if (
+                            not dataclasses.is_dataclass(request)
+                            or not getattr(type(request), "__dataclass_params__").frozen  # noqa: B009  # internal dataclass metadata
+                        ):
                             problems.append(f"{where} makes a request that is not a frozen dataclass: {request!r}")
                         else:
                             step.key_of(request)
@@ -126,3 +138,34 @@ def test_the_check_fails_a_step_that_reads_a_sized_field() -> None:
     problems = Declarations.problems_of(_SizedReaderConfig, {PreparedKind.LPG_HOUSEHOLD_RESULT})
     assert len(problems) == 1, problems
     assert "PreparationReadsSizedFieldError" in problems[0] and "'threshold_in_watt'" in problems[0]
+
+
+@pytest.mark.base
+def test_no_producer_looks_up_locks_or_writes_a_cache_entry_itself(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a producer with a cache of its own beside the shared one: with every step off the disk, the real producers touch no cache directory.
+
+    The household is a stand-in, which the car's producer reads; ``tests/lpg/test_store.py`` checks what the household's own
+    producer writes.
+    """
+    LocalLpgStandIn.install(monkeypatch, 1000.0)
+    for config_class in (WeatherConfig, PVSystemConfig, BuildingConfig, CarDrivingConfig):
+        in_memory = tuple(dataclasses.replace(step, read_entry=None, write_entry=None) for step in PreparationStep.steps_of(config_class))
+        monkeypatch.setattr(config_class, PreparationStep.CLASS_ATTRIBUTE, in_memory)
+    configurations = [
+        WeatherConfig.preset_aachen("Weather"),
+        PVSystemConfig.preset_rooftop("PVSystem"),
+        BuildingConfig.preset_german_single_family_home("Building"),
+        LpgHouseholdConfig.for_household(
+            "Occupancy", Households.CHR01_Couple_both_at_Work, data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
+        ),
+        CarDrivingConfig.for_car("Car", LocalLpgStandIn.CARS[0]),
+    ]
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+    parameters.cache_directories = [str(tmp_path / "cache")]
+    store = PreparedSeriesStore()
+
+    PreparationPhase.run(configurations, parameters, store)
+
+    prepared = {step.kind for config in configurations for step in PreparationStep.steps_of(type(config)) if store.is_prepared(config.component_id.name, step.kind)}
+    assert prepared == set(PreparedKind)
+    assert not (tmp_path / "cache").exists(), sorted((tmp_path / "cache").rglob("*"))

@@ -14,17 +14,21 @@ import yaml
 
 from hisim import hydronics
 from hisim.calculation_scope import CalculationScope
-from hisim.components.generic_boiler import GenericBoiler
+from hisim.components.generic_boiler import GenericBoiler, GenericBoilerController
 from hisim.components.generic_district_heating import DistrictHeating
 from hisim.components.generic_electric_heating import ElectricHeating
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from hisim.components.simple_water_storage import SimpleDHWStorage
+from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig
 from hisim.components.solar_thermal_system import SolarThermalSystem
+from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, StratifiedDHWStorageConfig
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 
 
 class DhwTwins:
-    """The energy-system files with a hot-water tank, and how one winter day of each is run and read."""
+    """The energy-system files with a hot-water tank, and how one winter day of each is run and read.
+
+    The mixed tank and the stratified cylinder publish the outputs read here under the same names.
+    """
 
     #: The repository's root.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
@@ -116,6 +120,16 @@ class DhwTwins:
     #: The largest share of a file's steps that may reach ``force_convergence`` in a file without a heat pump.
     MAXIMAL_FORCED_STEP_SHARE: ClassVar[float] = 0.005
 
+    #: The same share for a file with the stratified cylinder. Its layers answer a change of the charge less evenly than a
+    #: mixed tank, so some charges have not settled to the simulator's tolerance when ``force_convergence`` begins with the
+    #: 13th pass: the boiler heats the return of the pass before, so the ratio swings around its value and settles slowly.
+    #: In the gas houses with a collector these are 49 of the window's 1,920 steps (2.6 %). What counts is where such a
+    #: charge ends (:attr:`FORCED_CHARGE_TOLERANCE_IN_KELVIN`).
+    MAXIMAL_FORCED_STEP_SHARE_WITH_LAYERS: ClassVar[float] = 0.03
+
+    #: How far from its target a charge of a layered tank may end in a forced step that it fills only in part, in K.
+    FORCED_CHARGE_TOLERANCE_IN_KELVIN: ClassVar[float] = 0.1
+
     @classmethod
     @cache
     def run(cls, name: str, directory: str) -> Tuple[pd.DataFrame, Tuple[int, ...], Tuple[bool, ...], Dict[str, str]]:
@@ -181,12 +195,23 @@ class DhwTwins:
         return cls.SOLAR_WINDOW if has_collector else cls.WINTER_DAY
 
     @classmethod
+    def maximal_forced_step_share(cls, results: pd.DataFrame) -> float:
+        """The bound on the forced steps of a run, by its kind of tank."""
+        return cls.MAXIMAL_FORCED_STEP_SHARE_WITH_LAYERS if cls.has_layers(results) else cls.MAXIMAL_FORCED_STEP_SHARE
+
+    @classmethod
+    def has_layers(cls, results: pd.DataFrame) -> bool:
+        """Whether the run's tank is the stratified cylinder: only that one reports its substeps."""
+        marker = f"{cls.tank_name(results)} - {StratifiedDHWStorage.NumberOfSubsteps} ["
+        return any(name.startswith(marker) for name in results.columns)
+
+    @classmethod
     def circuit_generators(cls, simulator) -> Dict[str, str]:
         """Per charging circuit of the tank, the column prefix of its generator's booked hot-water heat flow."""
         (tank,) = [
             wrapped.my_component
             for wrapped in simulator.wrapped_components
-            if isinstance(wrapped.my_component, SimpleDHWStorage)
+            if isinstance(wrapped.my_component, (SimpleDHWStorage, StratifiedDHWStorage))
         ]
         circuits = {}
         for circuit, channel in (
@@ -224,9 +249,15 @@ def every_file_with_a_tank_is_listed() -> None:
     """Fail when an energy-system file builds a hot-water tank and is not listed."""
     listed = set(DhwTwins.TWINS)
     found = set()
+    markers = (
+        SimpleDHWStorageConfig.MAIN_CLASS,
+        StratifiedDHWStorageConfig.MAIN_CLASS,
+        "dhw/indirect_cylinder",
+        "dhw/stratified_cylinder",
+    )
     for path in sorted((DhwTwins.ROOT / "energy_systems").glob("*.energy_system.yaml")):
         text = path.read_text(encoding="utf-8")
-        if SimpleDHWStorage.get_full_classname() in text or "dhw/indirect_cylinder" in text:
+        if any(marker in text for marker in markers):
             found.add(path.name[: -len(".energy_system.yaml")])
     assert found <= listed, sorted(found - listed)
 
@@ -321,6 +352,22 @@ def partial_part_load_steps(results: pd.DataFrame) -> np.ndarray:
     return running
 
 
+def largest_miss_of_a_forced_charge_in_kelvin(results: pd.DataFrame, forced: Tuple[bool, ...]) -> float:
+    """Return how far from its target the farthest hot-water charge ended among the forced steps a charge fills in part, in K.
+
+    A charge that fills only a part of the step has to end at the controller's target. A forced step stops the search for
+    that part early, so the miss tells whether the charge had settled in substance. It is 0 without such a step.
+    """
+    ends = [column for column in results.columns if f" - {StratifiedDHWStorage.ChargeControlTemperatureAtEndOfStepInCelsius} [" in column]
+    targets = [column for column in results.columns if f" - {GenericBoilerController.TargetTemperatureDhwInCelsius} [" in column]
+    ratios = [column for column in results.columns if f" - {GenericBoilerController.RequestedPartLoadRatioDhw} [" in column]
+    assert (len(ends), len(targets), len(ratios)) == (1, 1, 1), (ends, targets, ratios)
+    ratio = results[ratios[0]].to_numpy(dtype=float)
+    is_meant = np.array(forced, dtype=bool) & (ratio > 0.0) & (ratio < 1.0)
+    misses = np.abs(results[ends[0]].to_numpy(dtype=float) - results[targets[0]].to_numpy(dtype=float))[is_meant]
+    return float(misses.max(initial=0.0))
+
+
 def check_file(name: str, tmp_path_factory: pytest.TempPathFactory) -> None:
     """Run one file and apply the three checks."""
     results, passes, forced, circuits = DhwTwins.run(name, str(tmp_path_factory.mktemp(name.replace(".", "_"))))
@@ -331,8 +378,11 @@ def check_file(name: str, tmp_path_factory: pytest.TempPathFactory) -> None:
     if MoreAdvancedHeatPumpHPLib.get_classname() not in classnames:
         forced_steps = np.array(forced, dtype=bool)
         forced_part_load_steps = np.flatnonzero(forced_steps & partial_part_load_steps(results)).tolist()
-        assert int(forced_steps.sum()) <= DhwTwins.MAXIMAL_FORCED_STEP_SHARE * len(passes), (
+        assert int(forced_steps.sum()) <= DhwTwins.maximal_forced_step_share(results) * len(passes), (
             f"{int(forced_steps.sum())} forced steps, more than the bound allows; the forced steps with a part-load "
             f"ratio strictly between 0 and 1 are {forced_part_load_steps}, which the part-load rule should settle.",
             summary,
         )
+        if DhwTwins.has_layers(results):
+            miss_in_kelvin = largest_miss_of_a_forced_charge_in_kelvin(results, forced)
+            assert miss_in_kelvin <= DhwTwins.FORCED_CHARGE_TOLERANCE_IN_KELVIN, (miss_in_kelvin, summary)

@@ -15,12 +15,14 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import yaml
 
+from hisim.contracts.kpi_address import KpiAddress
+from hisim.contracts.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs, ViewLink, ViewNode
-from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress, KpiFinder
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
+from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from tests import sankey_waste_heat_systems
 
 #: One edge of a view: source, target, kWh, carrier, edge kind, port label.
-Edge = Tuple[str, str, float, Optional[str], str, str]
+Edge = sankey_waste_heat_systems.Edge
 #: One KPI of a synthetic ``all_kpis.json``: building, tag, name, the reporting component (None: derived), value, unit.
 Kpi = Tuple[str, KpiTagEnumClass, str, Optional[str], float, str]
 
@@ -527,8 +529,8 @@ class SankeySystems:
 
         The PV feeds the meter, the meter an air conditioner and a household, the air conditioner the building, and
         the household heats the building twice. The PV's 5.7 kWh of heat to the building join two nodes of the
-        chain's tree, which never slides: from the PV's head the stub ends against the meter's tail, and the
-        building's south side is enclosed by the household's heat. No route exists until the repair turns both ends.
+        chain's tree, which never slides: from the PV's head the stub ends against the meter's tail, so it leaves to
+        the south, and its way to the building's south side is open only outside the household's heat.
         """
         kinds = {
             "sun": "boundary",
@@ -626,6 +628,63 @@ class SankeySystems:
         return SankeySystems.inputs(kinds, edges)
 
     @staticmethod
+    def air_conditioner_heating_and_cooling() -> SankeyInputs:
+        """Return a house over a year whose only heater is an air conditioner that also cools it.
+
+        The air conditioner gives the building 5,789 kWh and takes 6,262 kWh from it, so a wide band runs back from the
+        building to the node before it, while the household and the PV system heat the building from below.
+        """
+        boundaries = ("sun", "grid import", "grid export", "ambient heat source", "body heat", "outdoors")
+        losses = ("PV · Loss", "Household · Rest", "Building · Opaque", "Building · Vent", "Building · Sky", "Building · Windows")
+        kinds = {
+            **dict.fromkeys(boundaries, "boundary"), **dict.fromkeys(losses, "loss"),
+            **dict.fromkeys(("PV", "AirConditioner", "Household", "Building"), "component"),
+            "Meter": "meter", "Building · stored": "storage",
+        }
+        edges: List[Edge] = [
+            ("sun", "PV", 46000.0, "solar", "boundary", "PV.Sun"),
+            ("PV", "PV · Loss", 39080.0, "solar", "loss", "PV.Loss"),
+            ("PV", "Meter", 6610.0, "electricity", "metered", "PV.ElectricityOutput"),
+            ("grid import", "Meter", 3090.0, "electricity", "meter_boundary", "Meter.ElectricityFromGridInWatt"),
+            ("Meter", "grid export", 4645.0, "electricity", "meter_boundary", "Meter.ElectricityToGridInWatt"),
+            ("Meter", "AirConditioner", 2081.0, "electricity", "metered", "AirConditioner.ElectricalPowerConsumption"),
+            ("ambient heat source", "AirConditioner", 4731.0, "ambient_heat", "boundary", "AirConditioner.HeatFromAmbientInWatt"),
+            ("AirConditioner", "Building", 5789.0, "space_heating_heat", "transfer", "Building.HeatDeliveredInWattFromAirConditioner"),
+            ("Building", "AirConditioner", 6262.0, "cooling", "transfer", "AirConditioner.HeatDrawnForCoolingInWatt"),
+            ("AirConditioner", "outdoors", 7285.0, "ambient_heat", "boundary", "AirConditioner.HeatToAmbientInWatt"),
+            ("Meter", "Household", 2974.0, "electricity", "metered", "Household.ElectricalPowerConsumption"),
+            ("body heat", "Household", 1443.0, "room_heat", "boundary", "Household.BodyHeat"),
+            ("Household", "Building", 2706.0, "room_heat", "transfer", "Building.HeatingByDevices"),
+            ("Household", "Building", 1443.0, "room_heat", "transfer", "Building.HeatingByResidents"),
+            ("Household", "Household · Rest", 268.0, "electricity", "loss", "Household.Rest"),
+            ("PV", "Building", 310.0, "room_heat", "transfer", "Building.HeatToHeatedZoneInWattFromPV"),
+            ("sun", "Building", 3739.0, "solar", "boundary", "Building.SolarGainThroughWindows"),
+            ("sun", "Building", 2921.0, "solar", "boundary", "Building.SolarGainThroughOpaqueElementsInWatt"),
+            ("Building · stored", "Building", 18.0, "room_heat", "storage", "Building.Stored"),
+            ("Building", "Building · Opaque", 5795.0, "room_heat", "loss", "Building.Opaque"),
+            ("Building", "Building · Vent", 2057.0, "room_heat", "loss", "Building.Vent"),
+            ("Building", "Building · Sky", 1893.0, "room_heat", "loss", "Building.Sky"),
+            ("Building", "Building · Windows", 919.0, "room_heat", "loss", "Building.Windows"),
+        ]
+        return SankeySystems.inputs(kinds, edges)
+
+    @staticmethod
+    def worked_example_dhw_waste_heat() -> SankeyInputs:
+        """Return the RenoVisor worked example (HP + PV + buffer + HDS + DHW tank) with waste heat to rooms."""
+        return sankey_waste_heat_systems.worked_example_dhw_waste_heat(SankeySystems.inputs)
+
+    @staticmethod
+    def electric_heating_pv_solar_battery_waste_heat() -> SankeyInputs:
+        """Return electric heating + PV + solar collector + battery with PV/DHW/battery waste heat to rooms."""
+        return sankey_waste_heat_systems.electric_heating_pv_solar_battery_waste_heat(SankeySystems.inputs)
+
+    @staticmethod
+    def district_heating_pv_solar_battery_undeclared_hds() -> SankeyInputs:
+        """Return district heating + PV + solar collector + battery; the heat distribution declares no ports and lacks 3.5 kWh."""
+        inputs = sankey_waste_heat_systems.district_heating_pv_solar_battery_undeclared_hds(SankeySystems.inputs)
+        return replace(inputs, undeclared=("HDS",), class_of={"undeclared: HDS": "HeatDistribution"})
+
+    @staticmethod
     def nothing_to_draw() -> SankeyInputs:
         """Return a view without a component, meter or undeclared node."""
         return SankeySystems.inputs({"sun": "boundary"}, [])
@@ -707,7 +766,7 @@ class SankeySystems:
                     "prior": "Buffer",
                     "connect": "Building.HeatReceivedInWatt",
                     "trunklength": 6.4,
-                    "title_offset": [1.28, 0.0],
+                    "title_offset": [1.8, 0.0],
                     "flows": [
                         {"link": "Building.HeatReceivedInWatt", "orientation": 0, "pathlength": 0.48},
                         {"link": "Building.HeatingByDevices", "orientation": -1, "pathlength": 0.48},

@@ -39,15 +39,16 @@ import dataclasses
 
 import pytest
 
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics import views
 from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.catalog_entries import CostDataError
+from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.presentation_style import PresentationStyle
 from hisim.economics.results import CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult, discounted_payback_year
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
-from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 
 pytestmark = pytest.mark.base
 
@@ -118,7 +119,7 @@ def make_result(
         facts_by_subject={},
         co2_result=LifecycleCo2Result(),
         parameters=parameters,
-        annual_heat_demand_in_kwh=None,
+        heat=HeatCostBasis(annual_heat_demand_in_kwh=None, stages=None),
     )
     return LifecycleCostResult(
         perspective_id="test",
@@ -132,8 +133,10 @@ def make_result(
         component_breakdowns=aggregation.component_breakdowns,
         annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
         monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
+        heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
         levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-        timeline=timeline,
+        heat_subjects=aggregation.heat_subjects,
+        timeline=aggregation.timeline,
         lifecycle_co2_result=LifecycleCo2Result(),
         scope_payer=aggregation.scope_payer,
     )

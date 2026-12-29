@@ -22,9 +22,11 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.kpi_structure import KpiSource
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics.calculators.financing_application import FinancingConstants
 from hisim.economics.carriers import bill_subjects
-from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective
 from hisim.economics.results import LifecycleCostResult, VariantComparison
@@ -33,11 +35,10 @@ from hisim.economics.staged_energy_effect import MissingEnergyEffect
 from hisim.economics.staged_figures import CostGroups, UnpricedInvestment
 from hisim.economics.staged_inputs import PlanAttribution, StagedInputs
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
+from hisim.economics.staged_years import StageYears
 from hisim.economics.subsidies import PayoutKind, SchemeMaximum, SchemeMaximumNotes, SubsidyDecision
 from hisim.economics.timeline import CashFlowEntry, CategoryRules, CategorySpecs, CostCategory, CostGroup
-from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.hisim_commit import HiSimCommit
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 
 #: How an awarded amount is found on a timeline: ``(scheme id, subject, stage)``, where the stage
 #: is the one whose evaluation booked it and ``None`` on the reference.
@@ -155,12 +156,12 @@ class StagedDocument:
             the new one can share a name. `None` gives both the same notes.
         replaces_subjects: Measure subject -> the reference subjects it replaces, from the mapping report; rows without
             a measure state an empty list.
-        energy_effect_not_simulated: Per stage, its measures that change energy use without HiSim simulating it, from
+        energy_effect_not_simulated: Per stage of `StagedResult.stages`, its measures that change energy use without HiSim simulating it, from
             the stages' records; empty when no stage has one (:class:`MissingEnergyEffect`).
     """
 
     #: Version of this document format, bumped whenever a consumer would have to change.
-    SCHEMA_VERSION: ClassVar[int] = 14
+    SCHEMA_VERSION: ClassVar[int] = 15
 
     #: The one currency the engine prices in.
     CURRENCY: ClassVar[str] = "EUR"
@@ -332,9 +333,9 @@ class StagedDocument:
         reference_unpriced = UnpricedInvestment.subjects(reference["by_subject"], self._has_measure_map)
         plan_unpriced = UnpricedInvestment.subjects(plan["by_subject"], self._has_measure_map)
         if reference_unpriced:
-            reference = UnpricedInvestment.withheld_evaluation(reference)
+            reference = UnpricedInvestment.withheld_evaluation(reference, reference_unpriced, self._result.reference.heat_subjects)
         if plan_unpriced:
-            plan = UnpricedInvestment.withheld_evaluation(plan)
+            plan = UnpricedInvestment.withheld_evaluation(plan, plan_unpriced, self._result.plan.heat_subjects)
         unpriced = sorted(set(reference_unpriced) | set(plan_unpriced))
         if unpriced:
             comparison = UnpricedInvestment.withheld_comparison(comparison)
@@ -602,9 +603,9 @@ class StagedDocument:
     def assert_every_measure_has_row(document: Mapping[str, Any]) -> None:
         """Raise unless every measure a stage carries out has a `by_subject` row naming it.
 
-        The plan carries out the measures of every stage, the reference those of `stages[0]`; each must be the
-        `measure_id` of at least one row of that evaluation. `write` checks this only for a document built with the
-        translator's measure map.
+        The plan carries out the measures of every stage that starts within the observation period, the reference those
+        of `stages[0]`; each must be the `measure_id` of at least one row of that evaluation. `write` checks this only
+        for a document built with the translator's measure map.
 
         Args:
             document: The finished document.
@@ -612,14 +613,11 @@ class StagedDocument:
         Raises:
             MeasureWithoutRowError: Naming the evaluation and the measures without a row.
         """
-        stages = document["stages"]
-        carried_out = {
-            "reference": [measure for stage in stages[:1] for measure in stage["measures"]],
-            "plan": [measure for stage in stages for measure in stage["measures"]],
-        }
-        for variant, measures in carried_out.items():
+        counted = StageYears.number_in_period([stage["from_year"] for stage in document["stages"]], document["parameters"]["horizon_years"])
+        stages = document["stages"][:counted]
+        for variant, carrying in (("reference", stages[:1]), ("plan", stages)):
             named = {row["measure_id"] for row in document[variant]["by_subject"]}
-            missing = sorted({measure for measure in measures if measure not in named})
+            missing = sorted({measure for stage in carrying for measure in stage["measures"] if measure not in named})
             if missing:
                 raise MeasureWithoutRowError(
                     f"{variant}.by_subject has no row for {missing}, which a stage carries out. Every "
@@ -644,7 +642,9 @@ class StagedDocument:
 
         Built by `StagedParameters.to_document_block`, the same key table `--parameters` reads, so the block fed back
         over the same stages gives the same run. `price_basis_year` is the year the evaluator resolved
-        (`StagedResult.price_basis_year`), not the caller's record, which may leave it unset.
+        (`StagedResult.price_basis_year`), not the caller's record, which may leave it unset. `weather_year` is the
+        first stage's, which every stage shares because the evaluator refuses a plan of different ones; it is null when
+        the stages do not know it.
         """
         parameters = self._parameters
         if self._result.price_basis_year is not None:
@@ -652,24 +652,23 @@ class StagedDocument:
         return StagedParameters.to_document_block(
             parameters=parameters,
             perspective=self._perspective,
-            weather_year=self._result.plan.simulation_year,
+            weather_year=self._result.stages[0].inputs.weather_year,
             subsidy_catalog=self._catalog_id,
             energy=self._result.energy_echo,
             plan_start_year=self._result.plan_start_year,
             price_basis_year_origin=self._result.price_basis_year_origin,
             investment_overrides=[
-                StatedQuote(
-                    stage=override.stage,
-                    measure_id=override.measure_id,
-                    amount_in_euro=override.amount_in_euro,
-                    source=override.source,
-                ).to_json()
+                StatedQuote(stage=override.stage, measure_id=override.measure_id, amount_in_euro=override.amount_in_euro, source=override.source).to_json()
                 for override in self._result.investment_overrides
             ],
         )
 
     def _stages(self) -> List[Dict[str, Any]]:
-        """Return one row per stage: its index, label, year, job and the measures it added."""
+        """Return one row per stage: its index, label, year, job and the measures it added.
+
+        A stage that starts after the observation period has its row too, so the reader finds every stage that was asked
+        for; its `from_year` beyond `horizon_years` says that no figure counts it.
+        """
         return [
             {
                 "index": index,
@@ -678,7 +677,7 @@ class StagedDocument:
                 "job_id": stage.job_id,
                 "measures": list(stage.measures),
             }
-            for index, stage in enumerate(self._result.stages)
+            for index, stage in enumerate((*self._result.stages, *self._result.stages_after_period))
         ]
 
     # ------------------------------------------------------------------ one evaluation
@@ -1121,7 +1120,7 @@ class StagedDocument:
         """Return the year-by-year series with its group stack and markers.
 
         `calendar_year` is the plan's start year plus the relative year, and `null` when the plan names no start year;
-        the stages' simulation (weather) year dates nothing.
+        the stages' simulation year and weather year date nothing.
         """
         start = self._result.plan_start_year
         by_year_group: Dict[int, Dict[CostGroup, UncertainValue]] = {

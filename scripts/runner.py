@@ -38,7 +38,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, cast
 
 from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, ComposedTwin, rename_address
 from hisim.loadtypes import LpgSourceKind
-from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.postprocessingoptions import PostProcessingOptions, RemovedPostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 
 try:  # importable both as ``scripts.runner`` (tests) and ``runner`` (CLI from scripts/)
@@ -117,7 +117,7 @@ class SetupConfig:
     def runs_local_lpg_household(self, repo_root: Path) -> bool:
         """Whether this setup has a computed LoadProfileGenerator household, whichever source computes it.
 
-        The answer is read from the setup's recorded energy system (:func:`resolve_twin_path`),
+        The answer is read from the setup's energy-system file (:func:`resolve_setup_path`),
         not from running it: a household is a ``LpgHousehold`` entry, and it is computed
         when its configuration, preset and ``config`` block applied, has the data
         acquisition mode ``USE_COMPUTED_PROFILE``. Example: ``household_gas_building_sizer`` records
@@ -126,19 +126,17 @@ class SetupConfig:
         not. Such a setup computes the household's whole calendar year on a cache miss, whatever
         its run's window (:meth:`ChildRuns.lpg_year_allowance_in_seconds`).
 
-        A setup whose own file does not exist is not recognised: its child fails at once on the
-        missing file (:func:`resolve_setup_path`) and reports that itself.
+        A setup whose own file does not exist or is not an energy-system file is not recognised:
+        its child fails at once on the missing or invalid file (:func:`resolve_setup_path`) and
+        reports that itself.
 
         Args:
-            repo_root: The repository the setup's path and its recorded energy system lie in.
+            repo_root: The repository the setup's path lies in.
 
         Returns:
             True when at least one household of the setup is computed.
-
-        Raises:
-            FileNotFoundError: if the setup's file exists but its recorded energy system does not.
         """
-        if not (repo_root / self.path).exists():
+        if not (repo_root / self.path).exists() or not self.is_energy_system_file():
             return False
         # Imported here so the pure helpers stay importable without the HiSim execution stack.
         from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
@@ -150,8 +148,8 @@ class SetupConfig:
         from hisim.energy_system.loader import load_energy_system
         from hisim.energy_system.path_resolver import PathResolver
 
-        twin = resolve_twin_path(self, repo_root)
-        model = load_energy_system(twin)
+        path = resolve_setup_path(self, repo_root)
+        model = load_energy_system(path)
         if model.imports:
             model, _ = expand_imports(model, AssemblyResolver.default())
         expanded, _ = expand_groups(model)
@@ -231,9 +229,11 @@ def _validate_factory(factory: str) -> None:
 
 
 def _validate_option_names(option_names: list[str]) -> None:
-    """Raise ``ValueError`` if any name is not a real ``PostProcessingOptions`` member."""
+    """Raise ``ValueError`` if any name is not a real ``PostProcessingOptions`` member; a removed one gets the advice what to use instead."""
     valid = PostProcessingOptions.__members__
     for name in option_names:
+        if name in RemovedPostProcessingOptions.ADVICE:
+            raise ValueError(f"The post-processing option {name!r} was removed: {RemovedPostProcessingOptions.ADVICE[name]}.")
         if name not in valid:
             raise ValueError(
                 f"Unknown PostProcessingOptions member {name!r}; valid members: {sorted(valid)}."
@@ -474,53 +474,11 @@ def resolve_setup_path(setup: SetupConfig, repo_root: Path) -> Path:
     return resolved
 
 
-def resolve_twin_path(setup: SetupConfig, repo_root: Path) -> Path:
-    """Return the energy-system file of an entry: the one it names, else ``energy_systems/<stem>.energy_system.yaml``.
-
-    Raises:
-        FileNotFoundError: if there is no such file.
-    """
-    if setup.is_energy_system_file():
-        return resolve_setup_path(setup, repo_root)
-    twin_rel = Path("energy_systems") / f"{Path(setup.path).stem}.energy_system.yaml"
-    resolved = (repo_root / twin_rel).resolve()
-    if not resolved.exists():
-        raise FileNotFoundError(
-            f"Recorded twin not found for setup {setup.id!r}: {twin_rel} (resolved to {resolved}). "
-            "Every entry of golden_config.json names its energy-system file itself."
-        )
-    return resolved
-
-
-def composed_twin_of(setup: SetupConfig) -> Optional[ComposedTwin]:
-    """The entry of a ``.py`` setup's composed file (:data:`COMPOSED_TWINS`), or ``None`` if it has none.
-
-    A setup that is a composed file itself has none beside it; :func:`canonical_composed_twin_of` finds its entry.
-    """
-    return COMPOSED_TWINS.get(Path(setup.path).stem)
-
-
 def canonical_composed_twin_of(setup: SetupConfig) -> Optional[ComposedTwin]:
     """The composed-twin table entry when ``setup``'s primary path is a committed ``*.composed.energy_system.yaml``."""
     if not setup.path.endswith(".composed.energy_system.yaml"):
         return None
     return COMPOSED_TWINS.get(setup.id)
-
-
-def resolve_composed_path(setup: SetupConfig, repo_root: Path) -> tuple[Path, ComposedTwin]:
-    """Resolve the composed file of the setup and return it with its table entry (``composed`` mode).
-
-    Raises:
-        KeyError: if the setup has no entry in :data:`COMPOSED_TWINS`; :func:`run_modes` never asks for one.
-        FileNotFoundError: if the entry's composed file does not exist.
-    """
-    twin = composed_twin_of(setup)
-    if twin is None:
-        raise KeyError(f"Setup {setup.id!r} has no composed file in hisim/energy_system/assemblies/twins.py.")
-    resolved = (repo_root / "energy_systems" / twin.composed).resolve()
-    if not resolved.exists():
-        raise FileNotFoundError(f"Composed file not found for setup {setup.id!r}: {resolved}.")
-    return resolved, twin
 
 
 # ---------------------------------------------------------------------------
@@ -542,10 +500,11 @@ def run_energy_system_file(path: Path, params: SimulationParameters) -> None:
     """
     # Imported here so the pure helpers stay importable without the HiSim execution stack.
     from hisim.calculation_scope import CalculationScope
+    from hisim.economics.tariffs import DatabaseTariffResolver
     from hisim.energy_system.executor import simulate_energy_system
 
     with CalculationScope.open(label=str(path)):
-        simulate_energy_system(str(path), params)
+        simulate_energy_system(str(path), params, tariff_resolver=DatabaseTariffResolver())
 
 
 def read_layout_faults(result_directory: Path) -> list[str]:
@@ -587,19 +546,14 @@ def run_one(
     parameter_set: ParameterSetConfig,
     result_directory: str,
     repo_root: Path,
-    mode: str = "python",
 ) -> RunResult:
     """Run one ``(setup, parameter_set)`` pair and return its golden KPI leaves.
 
-    Builds :class:`SimulationParameters`, resolves the setup, runs it, then reads
-    turns ``<result_directory>/all_kpis.json`` into golden leaves. With ``mode="python"``
-    (default) it runs the energy-system file the entry names (:func:`run_energy_system_file`); with
-    ``mode="yaml"`` it runs :func:`resolve_twin_path` through the declarative executor, and with ``mode="composed"`` the setup's composed file
-    (:func:`resolve_composed_path`), whose KPI leaves are then renamed to the twin's
-    names (:func:`~hisim.energy_system.assemblies.twins.rename_address`). All receive the *same* built
-    :class:`SimulationParameters`, so the runs are directly comparable. The oracle is
-    the KPI set, deliberately: the legacy and declarative paths name aggregator result
-    columns differently (C-P3.2), but KPIs do not depend on column names.
+    Builds :class:`SimulationParameters`, resolves the entry's energy-system file
+    (:func:`resolve_setup_path`), runs it (:func:`run_energy_system_file`), and turns
+    ``<result_directory>/all_kpis.json`` into golden leaves. For a composed house
+    (:func:`canonical_composed_twin_of`), KPI leaves are renamed to the plain names of its
+    golden references (:func:`~hisim.energy_system.assemblies.twins.rename_address`).
 
     Any exception (including a missing ``all_kpis.json``, which means the parameter
     set did not enable both ``COMPUTE_KPIS`` and ``WRITE_KPIS_TO_JSON``) is captured
@@ -611,21 +565,10 @@ def run_one(
         params = build_simulation_parameters(parameter_set, result_directory)
         rename: Optional[Mapping[str, str]] = None
         with shorter_wait_for_the_lpg_service():
-            if mode in ("yaml", "composed"):
-                from hisim.energy_system.executor import build_energy_system
-
-                if mode == "composed":
-                    path, composed = resolve_composed_path(setup, repo_root)
-                    rename = composed.rename
-                else:
-                    path = resolve_twin_path(setup, repo_root)
-                built = build_energy_system(str(path), params)
-                built.simulator.run_all_timesteps()
-            else:
-                run_energy_system_file(resolve_setup_path(setup, repo_root), params)
-                canonical = canonical_composed_twin_of(setup)
-                if canonical is not None:
-                    rename = canonical.rename
+            run_energy_system_file(resolve_setup_path(setup, repo_root), params)
+            canonical = canonical_composed_twin_of(setup)
+            if canonical is not None:
+                rename = canonical.rename
 
         kpi_path = Path(result_directory) / "all_kpis.json"
         if not kpi_path.exists():
@@ -655,75 +598,38 @@ def run_one(
 
 @dataclass
 class PairTask:
-    """One run to make: a pair in one mode, where its results and its child's files go."""
+    """One run to make: a pair and where its results and its child's files go."""
 
     setup: SetupConfig
     parameter_set: ParameterSetConfig
     result_directory: str
-    mode: str
     work_dir: Path
 
 
-def run_modes(
-    config: GoldenConfig, base_root: Path, repo_root: Path, subdirs: dict[str, str], jobs: int = 1
-) -> dict[str, list[RunResult]]:
-    """Run every pair of ``config`` in each mode of ``subdirs`` (mode -> result subdirectory).
+def run_all(
+    config: GoldenConfig, base_root: Path, repo_root: Path, subdir: str, jobs: int = 1
+) -> list[RunResult]:
+    """Run every ``(setup, parameter_set)`` pair in ``config``.
 
-    A pair's result directory is ``base_root/<subdir of the mode>/<setup_id>/<param_id>/``. The
-    runs are ordered pair by pair, each pair's modes side by side (the Python setup, then its
-    YAML twin), so with ``jobs`` above one a pair's two runs go into the one pool of child
-    processes together and the heaviest pair — first in a CI shard — starts both at once. With
-    ``jobs`` of one everything runs in this process, one after another. Returns each mode's
-    results in pair order; ``composed`` mode has a result only for the pairs whose setup has a
-    composed file (:func:`composed_twin_of`).
+    For each pair, sets ``result_directory = base_root/subdir/<setup_id>/<param_id>/``,
+    creates parent directories, and calls :func:`run_one`. With ``jobs`` above one the
+    pairs run in child processes, ``jobs`` at a time (:class:`ChildRuns`). Returns one
+    :class:`RunResult` per pair, in pair order either way.
     """
     tasks: list[PairTask] = []
     for setup, param_set in select_pairs(config):
-        for mode, subdir in subdirs.items():
-            if mode == "composed" and composed_twin_of(setup) is None:
-                continue  # no separate composed twin: golden_check.py lists the pair as skipped
-            if mode == "yaml" and setup.is_energy_system_file():
-                continue  # declarative primary setup already ran in canonical mode
-            result_directory = base_root / subdir / setup.id / param_set.id
-            result_directory.mkdir(parents=True, exist_ok=True)
-            tasks.append(
-                PairTask(setup, param_set, str(result_directory), mode, base_root / subdir / ChildRuns.WORK_SUBDIR)
-            )
+        result_directory = base_root / subdir / setup.id / param_set.id
+        result_directory.mkdir(parents=True, exist_ok=True)
+        tasks.append(PairTask(setup, param_set, str(result_directory), base_root / subdir / ChildRuns.WORK_SUBDIR))
     if jobs > 1:
-        results = ChildRuns.run_many(tasks, repo_root, jobs)
-    else:
-        results = []
-        for task in tasks:
-            started = time.monotonic()
-            result = run_one(task.setup, task.parameter_set, task.result_directory, repo_root, mode=task.mode)
-            result.duration_s = round(time.monotonic() - started, 1)
-            results.append(result)
-    return {mode: [r for t, r in zip(tasks, results, strict=True) if t.mode == mode] for mode in subdirs}
-
-
-def run_all(
-    config: GoldenConfig, base_root: Path, repo_root: Path, subdir: str, mode: str = "python", jobs: int = 1
-) -> list[RunResult]:
-    """Run every ``(setup, parameter_set)`` pair in ``config`` in one mode.
-
-    For each pair, sets ``result_directory = base_root/subdir/<setup_id>/<param_id>/``,
-    creates parent directories, and calls :func:`run_one` in the given ``mode``
-    (``"python"`` or ``"yaml"``). With ``jobs`` above one the pairs run in child processes,
-    ``jobs`` at a time (:class:`ChildRuns`). Returns one :class:`RunResult` per pair, in pair
-    order either way. :func:`run_modes` is the same for several modes at once.
-    """
-    return run_modes(config, base_root, repo_root, {mode: subdir}, jobs)[mode]
-
-
-def run_all_yaml(
-    config: GoldenConfig, base_root: Path, repo_root: Path, subdir: str, jobs: int = 1
-) -> list[RunResult]:
-    """Run every pair via its recorded ``.energy_system.yaml`` twin (YAML mode).
-
-    Thin ``mode="yaml"`` wrapper around :func:`run_all` so it can be injected as
-    ``golden_check.main``'s ``run_fn`` (which expects the 4-argument signature).
-    """
-    return run_all(config, base_root, repo_root, subdir, mode="yaml", jobs=jobs)
+        return ChildRuns.run_many(tasks, repo_root, jobs)
+    results: list[RunResult] = []
+    for task in tasks:
+        started = time.monotonic()
+        result = run_one(task.setup, task.parameter_set, task.result_directory, repo_root)
+        result.duration_s = round(time.monotonic() - started, 1)
+        results.append(result)
+    return results
 
 
 class ChildRuns:
@@ -863,7 +769,6 @@ class ChildRuns:
         parameter_set: ParameterSetConfig,
         result_directory: str,
         repo_root: Path,
-        mode: str,
         work_dir: Path,
     ) -> RunResult:
         """Run one pair in a child process and return its result. **Never raises** for the child's sake.
@@ -883,7 +788,6 @@ class ChildRuns:
                 "parameter_set": asdict(parameter_set),
                 "result_directory": str(Path(result_directory).resolve()),
                 "repo_root": str(repo_root.resolve()),
-                "mode": mode,
                 "out": str(out_path),
             }
         )
@@ -955,8 +859,7 @@ class ChildRuns:
         """
         results: list[Optional[RunResult]] = [None] * len(tasks)
         finished = 0
-        modes = sorted({task.mode for task in tasks})
-        print(f"Running {len(tasks)} run(s) ({', '.join(modes)}), {jobs} at a time.", flush=True)
+        print(f"Running {len(tasks)} run(s), {jobs} at a time.", flush=True)
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             futures = {
                 pool.submit(
@@ -965,7 +868,6 @@ class ChildRuns:
                     task.parameter_set,
                     task.result_directory,
                     repo_root,
-                    task.mode,
                     task.work_dir,
                 ): position
                 for position, task in enumerate(tasks)
@@ -976,7 +878,7 @@ class ChildRuns:
                 finished += 1
                 status = "RAN  " if result.error is None else "ERROR"
                 print(
-                    f"[{finished}/{len(tasks)}] {status} {tasks[futures[future]].mode:6} "
+                    f"[{finished}/{len(tasks)}] {status} "
                     f"{result.setup_id} / {result.parameter_set_id} ({result.duration_s} s)",
                     flush=True,
                 )
@@ -994,7 +896,6 @@ class ChildRuns:
             ParameterSetConfig(**data["parameter_set"]),
             data["result_directory"],
             Path(data["repo_root"]),
-            mode=data["mode"],
         )
         Path(data["out"]).write_text(json.dumps(asdict(result)), encoding="utf-8")
         return 0

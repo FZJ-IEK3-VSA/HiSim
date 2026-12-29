@@ -18,11 +18,11 @@ determinants into the wrong year-1 bill — isolated from pricing data by the sy
 contracts.
 """
 
+from dataclasses import replace
+
 import pytest
 
-from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import BillingDeterminants
-from hisim.economics.tariffs import (
+from hisim.contracts.tariffs import (
     CapacityCharge,
     CapacityChargeKind,
     FeedIn,
@@ -30,13 +30,14 @@ from hisim.economics.tariffs import (
     SupplyKind,
     TariffContract,
     TariffSupply,
-    apply_tariff,
     synthetic_reference_spot_series,
-    tariff_counterfactual,
     validate_billing_interval,
 )
+from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.facts import BillingDeterminants
+from hisim.economics.tariffs import apply_tariff, tariff_counterfactual
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 
@@ -72,9 +73,11 @@ class TestTariffEngine:
 
     def test_capacity_charge_monotone_in_every_peak(self):
         """Raising any period peak never lowers the bill."""
-        contract = make_flat_contract()
-        contract.capacity_charge = CapacityCharge(
-            kind=CapacityChargeKind.MONTHLY_PEAK, price_in_euro_per_kw=UncertainValue.exact(8.0)
+        contract = replace(
+            make_flat_contract(),
+            capacity_charge=CapacityCharge(
+                kind=CapacityChargeKind.MONTHLY_PEAK, price_in_euro_per_kw=UncertainValue.exact(8.0)
+            ),
         )
         base_peaks = [4.0] * 12
         base = apply_tariff(
@@ -98,11 +101,13 @@ class TestTariffEngine:
 
     def test_dynamic_supply_uses_integrated_cost_and_decomposes(self):
         """DYNAMIC bills the native integral; flexibility value separates from volume (§8.5)."""
-        contract = make_flat_contract()
-        contract.supply = TariffSupply(
-            kind=SupplyKind.DYNAMIC,
-            spot_series="test",
-            markup_in_euro_per_kwh=UncertainValue.exact(0.02),
+        contract = replace(
+            make_flat_contract(),
+            supply=TariffSupply(
+                kind=SupplyKind.DYNAMIC,
+                spot_series="test",
+                markup_in_euro_per_kwh=UncertainValue.exact(0.02),
+            ),
         )
         determinants = BillingDeterminants(
             carrier=EnergyCarrier.ELECTRICITY,
@@ -116,11 +121,13 @@ class TestTariffEngine:
 
     def test_uncertain_additive_components_shift_slots(self):
         """Additive per-kWh bands shift each slot by E x delta without re-integration (§8.4)."""
-        contract = make_flat_contract()
-        contract.supply = TariffSupply(
-            kind=SupplyKind.DYNAMIC,
-            spot_series="test",
-            markup_in_euro_per_kwh=UncertainValue(best_estimate=0.02, minimum=0.01, maximum=0.04),
+        contract = replace(
+            make_flat_contract(),
+            supply=TariffSupply(
+                kind=SupplyKind.DYNAMIC,
+                spot_series="test",
+                markup_in_euro_per_kwh=UncertainValue(best_estimate=0.02, minimum=0.01, maximum=0.04),
+            ),
         )
         determinants = BillingDeterminants(
             carrier=EnergyCarrier.ELECTRICITY, energy_bought_in_kwh=1000.0, cost_integrated_in_euro=80.0
@@ -133,8 +140,7 @@ class TestTariffEngine:
 
     def test_feed_in_revenue_negative(self):
         """Fixed tariff feed-in enters as negative cost."""
-        contract = make_flat_contract()
-        contract.feed_in = FeedIn(kind=FeedInKind.FIXED_TARIFF, rate_in_euro_per_kwh=UncertainValue.exact(0.08))
+        contract = replace(make_flat_contract(), feed_in=FeedIn(kind=FeedInKind.FIXED_TARIFF, rate_in_euro_per_kwh=UncertainValue.exact(0.08)))
         bill = apply_tariff(
             BillingDeterminants(carrier=EnergyCarrier.ELECTRICITY, energy_bought_in_kwh=0.0, energy_sold_in_kwh=500.0),
             contract,
@@ -151,11 +157,13 @@ class TestTariffEngine:
         per-kWh amount agreed independently of the spot price and stays untouched, which is what
         the second assertion separates: only the integrated term moves with the factor.
         """
-        contract = make_flat_contract()
-        contract.feed_in = FeedIn(
-            kind=FeedInKind.SPOT_REFERENCED,
-            spot_factor=0.8,
-            markup_in_euro_per_kwh=UncertainValue.exact(0.01),
+        contract = replace(
+            make_flat_contract(),
+            feed_in=FeedIn(
+                kind=FeedInKind.SPOT_REFERENCED,
+                spot_factor=0.8,
+                markup_in_euro_per_kwh=UncertainValue.exact(0.01),
+            ),
         )
         determinants = BillingDeterminants(
             carrier=EnergyCarrier.ELECTRICITY,
@@ -165,7 +173,8 @@ class TestTariffEngine:
         )
         revenue = apply_tariff(determinants, contract).by_category[CostCategory.FEED_IN_REVENUE]
         assert revenue.best_estimate == pytest.approx(-(100.0 * 0.8 + 500.0 * 0.01))
-        contract.feed_in.spot_factor = 1.0
+        assert contract.feed_in is not None
+        contract = replace(contract, feed_in=replace(contract.feed_in, spot_factor=1.0))
         unscaled = apply_tariff(determinants, contract).by_category[CostCategory.FEED_IN_REVENUE]
         assert unscaled.best_estimate == pytest.approx(-(100.0 + 500.0 * 0.01))
 
@@ -178,11 +187,13 @@ class TestTariffEngine:
         """
         from hisim.economics.database import CostDataError
 
-        contract = make_flat_contract()
-        contract.capacity_charge = CapacityCharge(
-            kind=CapacityChargeKind.MONTHLY_PEAK,
-            price_in_euro_per_kw=UncertainValue.exact(8.0),
-            billing_interval_in_minutes=15,
+        contract = replace(
+            make_flat_contract(),
+            capacity_charge=CapacityCharge(
+                kind=CapacityChargeKind.MONTHLY_PEAK,
+                price_in_euro_per_kw=UncertainValue.exact(8.0),
+                billing_interval_in_minutes=15,
+            ),
         )
         validate_billing_interval(900, contract)
         validate_billing_interval(60, contract)
@@ -191,8 +202,7 @@ class TestTariffEngine:
 
     def test_tariff_counterfactual(self):
         """Billing the same profile under a flat contract isolates the tariff choice (§8.5)."""
-        dynamic = make_flat_contract()
-        dynamic.supply = TariffSupply(kind=SupplyKind.DYNAMIC, spot_series="test")
+        dynamic = replace(make_flat_contract(), supply=TariffSupply(kind=SupplyKind.DYNAMIC, spot_series="test"))
         determinants = BillingDeterminants(
             carrier=EnergyCarrier.ELECTRICITY, energy_bought_in_kwh=1000.0, cost_integrated_in_euro=200.0
         )

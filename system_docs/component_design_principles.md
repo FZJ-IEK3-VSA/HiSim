@@ -32,10 +32,9 @@ component whose class inherits none or more than one.
   reads the effective band from it. No L1 controller owns a room set point.
 - No L2 signal reaches a physics component, except the listed exception of bead hisim-building-band-exception-b896: the
   `Building` reads two L2 signals, the `RoomThermostat`'s band and the `HeatingCurveController`'s `HeatingSeason`. Both
-  serve its theoretical demand (which drives `HeatDistribution`'s delivery until PR 3 of hisim-component-physics-4g9.37;
-  the season decides whether it heats or cools) and its window-opening rule (the band; the season, outside which the windows
-  stay shut beside a cooling device); the band also feeds its comfort KPIs and report. The exception closes when those uses are gone: after PR 3
-  the L1 valve controller decides on the season whether to heat, the KPIs read the thermostat's and the curve's
+  serve its theoretical demand (which no heating circuit reads any more; the season decides whether it heats or cools) and its window-opening rule (the band; the season, outside which the windows
+  stay shut beside a cooling device); the band also feeds its comfort KPIs and report. The exception closes when those uses are gone: the L1 valve
+  controller already decides on the season whether to heat, the KPIs then read the thermostat's and the curve's
   published columns (B11), and the window rule, which still reads both inside the building, needs another place.
 - Minimum run and idle times protect the device, so physics enforces them, like a maximum temperature. A
   controller may hold stricter times of its own.
@@ -44,7 +43,7 @@ component whose class inherits none or more than one.
   a balance, such as the energy manager's grid balance, sums the physics ports itself; the meter sums them
   independently for the bill.
 - The simulator evaluates a pass kind by kind: data sources, L2 controllers, L1 controllers, physics, meters
-  (`Simulator.EVALUATION_ORDER_OF_KINDS`). Within one kind the components keep the order they were added in, except
+  (`EvaluationOrder.KINDS`). Within one kind the components keep the order they were added in, except
   that an L2 controller goes after the L2 controllers it reads, and every device an L1 controller commands goes
   before the other physics that controller reads (`hisim/evaluation_order.py`). Components that require one another
   first in a cycle are placed as one block, in the order added, where the first of them would go, and the simulator
@@ -76,8 +75,15 @@ component whose class inherits none or more than one.
    both. Each member tags its four channels of the loop, flow and temperature in and out (`fluid_loop=` on
    `add_input`/`add_output`, stating whether it supplies and whether it pumps), and the build finds the loop through
    the wiring (`roadmap/fluid_loops_spec.md`).
-5. **Components are safe to iterate.** `i_simulate` is a function of the inputs and the saved state; the state
-   advances only in `i_save_state`. A converged step does not depend on the order the components are evaluated in.
+5. **Components are safe to iterate.** `i_simulate` is a function of the inputs and the saved state. A pass works out
+   the state the step would end in; only `i_save_state` makes it the state the next step starts from. A converged step
+   does not depend on the order the components are evaluated in.
+   From the 13th pass of a step on the simulator forces it (`force_convergence`). Physics then calculates as in every
+   other pass. A controller with a memory holds the decision of its last unforced pass, and the state it saves is the one
+   that belongs to what it published. `ExplicitStateController` does both, so a new controller with a memory uses it. One
+   controller differs: the solar pump's controller holds what its collector last ran. A controller without a memory has
+   nothing to hold: it may calculate as in every other pass or keep its outputs. A component that returned early after
+   its restore would keep its outputs but lose the state of the step.
 6. **The step length is the component's own business.** A component behaves the same at every step length. A
    coarse-step adaptation stays inside the component, switches on above `part_load_above_seconds`, and 60 s is
    the reference without any adaptation.
@@ -95,6 +101,34 @@ component whose class inherits none or more than one.
     are next touched.
 11. **A component's KPIs come from its own outputs and its own configuration.** A KPI does not re-derive another
     component's physics or repeat its constants; it reads that component's outputs or KPIs instead.
+12. **A port does not name the device at its other end.** The building offers heat to its room air, not an input for an
+    air conditioner. Where the number or the kind of partners varies, the port is a tagged channel
+    (`DynamicConnectionChannel`, `InandOutputType`), and a second or another device connects without a change here.
+13. **One job, one mechanism.** Before a component gets a way of its own to find partners, size itself, share a loop or
+    book energy, look for the general one: tagged channels, energy ports, fluid loops, sizing contributions,
+    `hisim/subcomponents/`, the assemblies. If the general one falls short, extend it.
+14. **A generic device describes its kind, not one product.** Values called generic, standard, typical or default come from
+    several makers or from a standard, and the source says which. A real product keeps its own data and its own size: it
+    is not scaled or mixed with another one under its name. Neighbouring sizes of a generic device do not jump, because the
+    device has no reason to.
+
+### Six changes to try on a design
+
+A bad design runs, closes its balance and passes its tests. It shows when the next person needs a second device or another
+maker. So before building a component or a port, and again in the review, try these six changes and name
+what would have to change in *other* components. The right answer is: nothing.
+
+1. **A second one.** The house gets two of these devices.
+2. **Another kind.** A device that does the same job in another way takes its place, for example a fan coil instead of an
+   air conditioner.
+3. **A second room.** The building gets several zones that influence each other. The device needs to know its zone,
+   nothing more.
+4. **Another model behind the port.** The building, the tank or the grid is no longer linear, or is a measured series.
+5. **Another maker.** No number of one product is used for another.
+6. **The real thing.** A real thermostat, valve or inverter knows its sensors, its set points and its own device. A controller
+   that needs more, or that works out how the room answers to a watt, is wrong, also when it learns that by itself.
+
+A design that holds only for one zone, one device or one step length says so in its docstring or spec.
 
 ## C. Subcomponents
 
@@ -114,17 +148,22 @@ boiler's circulation pump, a collector's efficiency curve, an emitter's design p
 - **Marked.** Every subcomponent class inherits `hisim.subcomponents.base.Subcomponent`, a marker without behaviour.
   `tests/subcomponents/` checks that no subcomponent is also a component and that no instance is shared.
 - **Location.** A subcomponent used by two or more components lives in the package `hisim/subcomponents/`. One
-  used by a single component stays in that component's module and moves into the package when a second user
-  appears. `hisim/hydronics.py` stays where it is: plain physics functions and constants that subcomponents use.
+  used by a single component stays in that component's module, or in a file of its own beside it, and moves into the
+  package when a second user appears. `tests/test_subcomponent_import_lint.py` refuses a module of the package
+  that fewer than two components use; components in one file count as one. It does not look for a shared subcomponent
+  outside the package. `hisim/hydronics.py` stays where it is: plain physics functions and constants that
+  subcomponents use.
 - **Imports.** A module in `hisim/subcomponents/` imports only the standard library, numpy, `hisim.config`,
   `hisim.hydronics`, `hisim.loadtypes`, `hisim.units` and other subcomponent modules; never `hisim.component`,
-  `hisim.components`, the simulator, post-processing, `hisim.energy_system` or `hisim.renovisor`.
-  `tests/test_subcomponent_import_lint.py` checks it.
+  `hisim.components`, the simulator, post-processing, `hisim.energy_system` or `hisim.renovisor`. A file
+  of its own beside the component may import more, for example another file of the same device, but neither
+  `hisim.component` nor a module that defines a component, nor the simulator, post-processing, `hisim.energy_system`
+  or `hisim.renovisor`. `tests/test_subcomponent_import_lint.py` checks both.
 - **Not a sizing law.** A sizing law (`hisim/config/laws.py`: `SizingLaw`, the `*_LAW` constants) says how a
   configuration value follows from the surrounding system before the run. It is a different concept and keeps its
   name.
 - **Not every helper class is a subcomponent.** Per-step results (`BoilerFiring`, `PumpOperatingPoint`,
-  `CompressorResult`), state records (`HotWaterPriorityTimer`, `HeatPumpRunTimers`), and input bundles
+  `CompressorResult`), state records (`HotWaterPriorityTimer`, `OperatingTrack`), and input bundles
   (`PvSeriesInputs`), channel groups (`BoilerCircuitChannels`) and infrastructure (`PylpgWorkspace`) are not.
 
 ### Interface

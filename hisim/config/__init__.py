@@ -19,6 +19,8 @@ the other way round:
       ``Self`` sibling term, the ``Many`` read over every provider and its aggregation ``Sum``)
       and the sizing errors:
       *how* a sized value derives from the surrounding system.
+    - :mod:`hisim.config.law_formatter` — ``SizingLawFormatter``: deterministic rendering of
+      live ``SizingLaw`` ASTs into readable developer-English sentences for the realized audit.
     - :mod:`hisim.config.context` — the ``SizingContext`` fact snapshot and the
       ``Size`` term vocabulary over exactly its fields: *what* laws may read.
     - :mod:`hisim.config.contributions` — ``FactContribution``: what a config class
@@ -33,31 +35,30 @@ the other way round:
       description of a config class, for schema exporters, tools and tests.
     - :mod:`hisim.config.channels` — the channels an aggregating component declares it accepts
       and the record of one feed resolved onto them: the second kind of class-level declaration
-      a component makes, and the only module here that reads ``hisim.loadtypes``.
+      a component makes, and the only module here that imports ``hisim.loadtypes`` at run time.
 
 The submodules are listed in dependency order; the imports below are sorted by name, which
 changes nothing, since each module imports what it needs itself: ``names``, ``presets``, ``laws`` and ``report`` are leaves, ``context`` builds its
-``Size`` terms from ``laws``, ``sizing`` uses ``laws`` and ``presets`` (to normalize field
-rules and carry the preset stamp onto a resolved copy), ``base`` uses ``context``,
+``Size`` terms from ``laws``, ``law_formatter`` reads ``laws``, ``sizing`` uses ``laws``, ``law_formatter`` and
+``presets`` (to normalize field rules, word them for the audit and carry the preset stamp onto a resolved copy), ``base`` uses ``context``,
 ``sizing`` and ``presets`` (whose builder-name check it runs from
 ``ConfigBase.__init_subclass__``), ``engine`` uses all three sizing modules plus the
 report, and ``introspection`` reads all of the declaration modules without being read by
 any of them.
 
-**Layering rule.** No module in this package imports anything from the rest of HiSim at
-module level, with three sanctioned exceptions, each of them a module that imports nothing
-of HiSim itself and therefore cannot close a cycle. First, ``hisim.log``: consistent logging
-across the whole application beats a package-local workaround, and ``hisim/log.py``
-imports only the standard library. Second, ``hisim.loadtypes``, which
-:mod:`hisim.config.channels` reads: a channel declaration is made of load types, units and
-tags, that module is likewise pure standard library, and duplicating its enumerations here
-would give HiSim two vocabularies for one thing. Third,
-:meth:`hisim.config.context.SizingContext.for_building` imports the building package
-inside the method body: the building physics is what turns a ``BuildingConfig`` into
-sizing facts, and the building package necessarily imports ``ConfigBase`` from here,
-so a module-level import in the other direction would close an import cycle. A fourth
-appearance is not an import at all: :mod:`hisim.config.channels` names ``hisim.component``
-in annotations under ``TYPE_CHECKING``, which no runtime import follows.
+**Layering rule.** No module in this package has an import statement for the rest of HiSim,
+with two sanctioned leaf exceptions, each of them a pure standard-library module that
+imports nothing of HiSim itself and therefore cannot close a cycle. First, ``hisim.log``:
+consistent logging across the whole application beats a package-local workaround, and
+``hisim/log.py`` imports only the standard library. Second, ``hisim.loadtypes``, which
+:mod:`hisim.config.channels` reads (and :mod:`hisim.config.context` references under
+``TYPE_CHECKING``): a channel declaration is made of load types, units and tags, that
+module is likewise pure standard library, and duplicating its enumerations here would give
+HiSim two vocabularies for one thing. No module here names a module of ``hisim.components``.
+One loads them by name when it is called: ``ConfigBase.get_main_classname`` imports the
+component its class states in ``MAIN_CLASS``, which ``system_docs/module_graph.yaml``
+registers. A context with the facts of a building comes from the building package,
+``BuildingConfig.sizing_context()``.
 
 **ConfigBase annotations rule.** ``dataclasses_json`` calls ``typing.get_type_hints`` on
 every config subclass, walking the MRO and evaluating each class's own annotations in that
@@ -96,6 +97,7 @@ from hisim.config.context import ContributionContext, Size, SizingContext
 from hisim.config.contributions import FactContribution, declared_facts_of
 from hisim.config.engine import SizingFactEngine, resolve_all
 from hisim.config.introspection import ConfigDescription, ConstructorInfo, FieldInfo, ParameterInfo, PresetInfo, SizableFieldInfo, SizableFieldKind, describe_config
+from hisim.config.law_formatter import SizingLawFormatter
 from hisim.config.laws import Cardinality, ConfigSizingError, Many, Min, NothingToSizeError, Self, SizingError, SizingLaw, Sum, law
 from hisim.config.names import NameSyntax
 from hisim.config.presets import (
@@ -172,6 +174,7 @@ __all__ = [
     "SizingError",
     "SizingFactEngine",
     "SizingLaw",
+    "SizingLawFormatter",
     "SizingRecordEntry",
     "Sum",
     "auto_fields",

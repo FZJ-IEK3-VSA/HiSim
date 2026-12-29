@@ -178,6 +178,7 @@ class ParameterFileName:
                 "PLOT_MONTHLY_BAR_CHARTS",
                 "PLOT_SPECIAL_TESTING_SINGLE_DAY",
                 "MAKE_NETWORK_CHARTS",
+                "PLOT_SYSTEM_OVERVIEW",
             ),
         ),
         (
@@ -187,12 +188,6 @@ class ParameterFileName:
                 "EXPORT_TO_PKL",
                 "EXPORT_MONTHLY_RESULTS",
                 "EXPORT_RESULTS_IN_ONE_FILE",
-            ),
-        ),
-        (
-            "scenarios",
-            (
-                "PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION",
             ),
         ),
     )

@@ -67,6 +67,7 @@ components:
       heating_system: RADIATOR
       emitter_design_load_in_watt: 16780.97958297133
     inputs:
+      - RoomThermostat
       - HeatDistributionSystem
       - HeatingCurveController
       - Building

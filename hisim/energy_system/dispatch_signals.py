@@ -21,7 +21,7 @@ signal.
 
 Both refusals are this module, recorded as :class:`~hisim.energy_system.errors.WiringRefusal` records
 in the caller's list rather than raised, so that every claim of a file is judged at once; the wiring
-rule ``EF-2B`` of the setup rules (``hisim/setup_rules/wiring.py:DispatchSignalUnique``) refuses them.
+rule ``EF-2B`` of the setup rules (``hisim/energy_system/rules/wiring.py:DispatchSignalUnique``) refuses them.
 A published port counts as answering a claim when its weight is the
 claim's and its tags contain the claim's set, which is precisely the runtime lookup's own rule —
 so the question "would the aggregator find two answers?" is asked here in exactly the terms it will

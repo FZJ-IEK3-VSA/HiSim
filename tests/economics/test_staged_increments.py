@@ -18,11 +18,12 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import DeviceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset
+from hisim.economics.facts import BillingDeterminants, ExistingAsset
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.serialization import asset_from_json, asset_to_json, facts_from_json, facts_to_json
 from hisim.economics.staged import IncrementSubjects, InvestmentOverride, Stage, StagedEvaluator

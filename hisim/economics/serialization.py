@@ -16,15 +16,22 @@ import json
 import os
 from typing import Any, Dict, Optional
 
-from hisim.contracts.port_energies import PortEnergies
+from hisim import log
+from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
+from hisim.contracts.port_energies import AnnualPortEnergies, PortEnergies
+from hisim.contracts.provenance import StatedProvenance
+from hisim.contracts.tariffs import TariffContract
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics import heat_flows
 from hisim.economics.calculators.aggregation import TimelineAggregation
-from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
 from hisim.economics.exports import ExportFileNames
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import ProvenanceLedger, StatedProvenance
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import (
     AnnualEnergyQuantities,
     AnywayBasisKinds,
@@ -49,11 +56,9 @@ from hisim.economics.subsidies import (
     SubsidyContext,
     SubsidyDecision,
 )
-from hisim.economics.tariffs import TariffContract, contract_to_json, load_tariff_contract
+from hisim.economics.tariffs import contract_from_json, contract_to_json, load_tariff_contract
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource, KpiTagEnumClass
 
 
 class SerializationFileNames:
@@ -203,8 +208,9 @@ def asset_to_json(asset: ExistingAsset) -> dict:
 
     The fields are what the brownfield arithmetic needs: installation year (remaining life, first replacement,
     anyway credit), functionality, carrier, an optional like-for-like replacement price and removal cost,
-    `anyway_share` (the share of the avoided like-for-like replacement credited, "Sowieso" share) and
-    `replaced_by_asset_classes`, which marks it as replaced by the measure. Used for register entries and for the subsidy context's `existing_heating`.
+    `anyway_share` (the share of the avoided like-for-like replacement credited, "Sowieso" share),
+    `replaced_by_asset_classes`, which marks it as replaced by the measure, and the age, service life and number of units it
+    states where they are not derived from the year, the class and one unit. Used for register entries and for the subsidy context's `existing_heating`.
     """
     return {
         "asset_class": asset.asset_class.name,
@@ -222,6 +228,10 @@ def asset_to_json(asset: ExistingAsset) -> dict:
         ),
         "installation_year_request_pointer": asset.installation_year_request_pointer,
         "subject": asset.subject,
+        "stated_age_in_years": asset.stated_age_in_years,
+        "stated_service_life_in_years": asset.stated_service_life_in_years,
+        "lifetime_of_asset_class": asset.lifetime_of_asset_class.name if asset.lifetime_of_asset_class else None,
+        "count": asset.count,
     }
 
 
@@ -255,6 +265,11 @@ def asset_from_json(item: dict) -> ExistingAsset:
         installation_year_request_pointer=item.get("installation_year_request_pointer"),
         # Optional key; older files lack it.
         subject=item.get("subject"),
+        # Optional keys; older files lack them.
+        stated_age_in_years=item.get("stated_age_in_years"),
+        stated_service_life_in_years=item.get("stated_service_life_in_years"),
+        lifetime_of_asset_class=ComponentType[item["lifetime_of_asset_class"]] if item.get("lifetime_of_asset_class") else None,
+        count=item.get("count", 1),
     )
 
 
@@ -353,31 +368,6 @@ def subsidy_context_from_json(raw: dict) -> SubsidyContext:
     )
 
 
-def _attribution_from_json(raw: dict, key: str, context: str) -> Dict[str, Dict[str, float]]:
-    """Read one per-subject energy-attribution map back, refusing a negative quantity.
-
-    Used for the extract's simulated-period map and the result's annualized map. An absent key yields an empty map, and
-    the energy balance chart then skips itself.
-
-    Args:
-        raw: The decoded JSON object holding the map.
-        key: Its key in that object.
-        context: The dotted field path, for the error message.
-
-    Returns:
-        Subject to role to kWh, empty when the key is absent.
-
-    Raises:
-        ValueError: If any quantity is negative.
-    """
-    attribution = {
-        subject: {role: float(value) for role, value in by_role.items()}
-        for subject, by_role in raw.get(key, {}).items()
-    }
-    validate_energy_attribution(attribution, context)
-    return attribution
-
-
 def inputs_to_json(inputs: EvaluationInputs) -> dict:
     """Serialize `EvaluationInputs` to the ``economic_inputs.json`` structure.
 
@@ -388,18 +378,13 @@ def inputs_to_json(inputs: EvaluationInputs) -> dict:
     """
     return {
         "simulation_year": inputs.simulation_year,
+        "weather_year": inputs.weather_year,
         "simulated_period_fraction": inputs.simulated_period_fraction,
         "cost_facts": [
             {"subject": subject_facts.subject, "facts": facts_to_json(subject_facts.facts)}
             for subject_facts in inputs.cost_facts
         ],
         "billing": [billing_to_json(determinants) for determinants in inputs.billing],
-        # Per-subject energy-balance flows (simulated-period kWh per role). Nothing prices them, but they must
-        # survive the round trip or a re-priced archive would lose the household energy balance.
-        "energy_attribution_by_subject_in_kwh": {
-            subject: dict(by_role)
-            for subject, by_role in inputs.energy_attribution_by_subject_in_kwh.items()
-        },
         # Extraction failures travel with the extract, so re-pricing an archived run fails the same way as the
         # original instead of pricing a smaller system.
         "unresolved_subjects": [
@@ -449,7 +434,7 @@ def contracts_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> D
     embedded = raw.get("tariff_contracts")
     if embedded:
         for carrier_name, contract_raw in embedded.items():
-            contract = TariffContract.from_json(contract_raw)
+            contract = contract_from_json(contract_raw)
             if contract.is_default_contract:
                 continue
             contracts[EnergyCarrier(carrier_name)] = contract
@@ -469,6 +454,8 @@ def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> Eval
 
     Used by every consumer that did not run the simulation: the `evaluate`, `explain` and `report` CLI commands and
     tests with hand-written input files. Other fields fall back to their dataclass defaults.
+    The fraction is the only trace of the run's length. A run of more than a year has to be refused when its file is
+    written: here, energy of two years stored with a fraction of 1.0 reads as that of one.
 
     Args:
         raw: The parsed ``economic_inputs.json`` payload.
@@ -486,11 +473,6 @@ def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> Eval
             for item in raw.get("cost_facts", [])
         ],
         billing=[billing_from_json(item) for item in raw.get("billing", [])],
-        energy_attribution_by_subject_in_kwh=_attribution_from_json(
-            raw,
-            "energy_attribution_by_subject_in_kwh",
-            "EvaluationInputs.energy_attribution_by_subject_in_kwh",
-        ),
         unresolved_subjects=[
             UnresolvedSubject(subject=item["subject"], reason=item["reason"])
             for item in raw.get("unresolved_subjects", [])
@@ -513,7 +495,29 @@ def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> Eval
         component_sources=_component_sources_from_json(raw),
         # Optional key; an older file, and inputs built without a run, read as None.
         port_energies=None if raw.get("port_energies") is None else PortEnergies.from_json(raw["port_energies"]),
+        # Optional key; older files lack it and read back as None.
+        weather_year=_weather_year_from_json(raw),
     )
+
+
+def _weather_year_from_json(raw: dict) -> Optional[int]:
+    """Read ``weather_year`` from an ``economic_inputs.json`` payload, returning ``None`` when absent or null.
+
+    Args:
+        raw: The parsed ``economic_inputs.json`` payload.
+
+    Returns:
+        The integer weather year, or ``None``.
+
+    Raises:
+        ValueError: If the stored value is neither ``None`` nor an integer (booleans are refused).
+    """
+    value = raw.get("weather_year")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"economic_inputs.json: weather_year must be an integer or null, got {value!r}.")
+    return value
 
 
 def _useful_heat_by_carrier_in_kwh_from_json(raw: dict) -> Dict[str, float]:
@@ -821,6 +825,7 @@ def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimelin
                     payer=Actor(row["payer"]),
                     subsidy_scheme_id=row.get("subsidy_scheme_id") or None,
                     provenance_ids=provenance,
+                    heat_cost_share=float(row["heat_cost_share"]) if row.get("heat_cost_share") else None,
                 )
             )
     return timelines
@@ -912,9 +917,27 @@ def result_from_json(
         ledger: That perspective's provenance ledger, if ``cost_provenance.json`` was present.
 
     Returns:
-        The reconstructed result, equivalent to what the evaluator produced.
+        The reconstructed result, equivalent to what the evaluator produced. An older file states a cost per kWh of heat
+            that is not made of heat costs alone; it is left out with a warning.
+
+    Raises:
+        CostDataError: If the components whose costs are heat costs are not stated as a list of names.
     """
+    heat_subjects = raw.get("heat_subjects", [])
+    if not isinstance(heat_subjects, list) or not all(isinstance(subject, str) for subject in heat_subjects):
+        raise CostDataError(
+            f"lifecycle_costs.json, perspective {raw['perspective']!r}: heat_subjects is {heat_subjects!r}, not a list of names. Evaluate the run again."
+        )
     co2 = raw.get("lifecycle_co2", {})
+    heat_cost_npv = UncertainValue.optional_from_json(raw.get("heat_cost_npv_in_euro"))
+    levelized_cost_of_heat = UncertainValue.optional_from_json(raw.get("levelized_cost_of_heat_in_euro_per_kwh"))
+    if heat_cost_npv is None and levelized_cost_of_heat is not None:
+        # An older file divided the whole net present value, windows and appliances included, by the heat.
+        log.warning(
+            f"The stored results of perspective {raw['perspective']!r} state a cost per kWh of heat that is not made of heat "
+            "costs alone, so it is left out. Evaluate the run again to get the levelized cost of heat."
+        )
+        levelized_cost_of_heat = None
     equivalent_annual_cost = UncertainValue.from_json(raw["equivalent_annual_cost_in_euro"])
     # Older files have no monthly equivalent; it is the annuity over the months the aggregation divides by, so
     # it is derived rather than missing.
@@ -944,9 +967,9 @@ def result_from_json(
             UncertainValue.from_json(value) for value in raw["annual_cost_series_nominal_in_euro"]
         ],
         monthly_cost_year1_in_euro=UncertainValue.optional_from_json(raw.get("monthly_cost_year1_in_euro")),
-        levelized_cost_of_heat_in_euro_per_kwh=UncertainValue.optional_from_json(
-            raw.get("levelized_cost_of_heat_in_euro_per_kwh")
-        ),
+        levelized_cost_of_heat_in_euro_per_kwh=levelized_cost_of_heat,
+        heat_cost_npv_in_euro=heat_cost_npv,
+        heat_subjects=frozenset(heat_subjects),
         timeline=timeline if timeline is not None else CashFlowTimeline(),
         lifecycle_co2_result=LifecycleCo2Result(
             embodied_co2_in_kg=co2.get("embodied_co2_in_kg", 0.0),
@@ -995,11 +1018,9 @@ def result_from_json(
         ),
         simulated_period_fraction=raw.get("simulated_period_fraction", 1.0),
         simulation_year=raw.get("simulation_year"),
-        # Optional key; older files lack it, and the household energy balance then skips itself.
-        annual_energy_attribution_by_subject_in_kwh=_attribution_from_json(
-            raw,
-            "annual_energy_attribution_by_subject_in_kwh",
-            "LifecycleCostResult.annual_energy_attribution_by_subject_in_kwh",
+        # Optional key; older files lack it, and the household electricity balance then skips itself.
+        annual_port_energies=(
+            None if raw.get("annual_port_energies") is None else AnnualPortEnergies.from_json(raw["annual_port_energies"])
         ),
         raw_flexibility_value_by_carrier=dict(raw.get("raw_flexibility_value_by_carrier", {})),
         # Rebuilds per-subject records from the three legacy JSON keys; older files without basis/kind keep share only.

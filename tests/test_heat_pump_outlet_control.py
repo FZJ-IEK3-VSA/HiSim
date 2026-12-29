@@ -1,10 +1,11 @@
 """The heat pump holds its outlet at the set point its controller gives it, modulating down to its minimum output.
 
 In space heating the machine's secondary pump runs the nominal flow ``m`` and the compressor aims at ``P = max(m c
-(T_set - T_ret), P_min)``, up to its capacity at the outlet that power gives; the backup rod adds only the lift beyond
-the compressor's maximal outlet. The set point is the space-heating controller's target, wired by default in every
-arrangement. The tests check the law at its edges on single steps, the capacity looked up per outlet, the wiring, the
-sized fields (compressor control, minimum output, nominal flow), the start-up ramp and the refusals.
+(T_set - T_ret), P_min)``, up to its capacity at the outlet that power gives; the backup rod, unless its controller
+releases it (tests/test_heat_pump_backup_rod_release.py), adds only the lift beyond the compressor's maximal outlet.
+The set point is the space-heating controller's target, wired by default in every arrangement. The tests check the law at
+its edges on single steps, the capacity looked up per outlet, the wiring, the sized fields (compressor control, minimum
+output, nominal flow), the start-up ramp and the refusals.
 """
 
 import math
@@ -14,6 +15,7 @@ import pytest
 
 from hisim import component as cp
 from hisim.component import Component, ComponentConnection
+from hisim.component_system import BuiltSystem
 from hisim.component_wrapper import ComponentWrapper
 from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
@@ -21,15 +23,15 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, StartUpProfile
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
-from hisim.config import ComponentID, SizingContext, describe_config
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, OperatingTrack
+from hisim.config import ComponentID, SizingContext, concrete, describe_config
+from hisim.contracts.compressor_running_time import HeatPumpMode
+from hisim.contracts.setup_kind import SetupKind
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.setup_rules.components import MandatoryInputConnected
-from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump
 from tests import functions_for_testing as fft
@@ -83,7 +85,7 @@ class OutletControlCase:
                 config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep)
             )
             heat_pump.state = state
-        heat_pump.state.time_on_heating = cls.STARTED_UP_IN_SECONDS
+        heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, cls.STARTED_UP_IN_SECONDS)
         return heat_pump
 
     @classmethod
@@ -115,6 +117,7 @@ class OutletControlCase:
                 MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: source_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient: source_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: return_in_celsius,
+                MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: return_in_celsius,  # no colder water behind a buffer
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: set_point_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
                 MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: part_load_ratio,
@@ -182,11 +185,11 @@ class TestTheOutletControlLaw:
         )
 
     def test_a_return_far_below_the_set_point_runs_the_capacity_without_the_rod(self) -> None:
-        """At -7 °C a 20 °C return asked for 45 °C gets the compressor's capacity, an outlet below 45 °C and no rod.
+        """At -7 °C a 20 °C return asked for 45 °C without BackupRodReleased gets the compressor's capacity and no rod.
 
-        Catches a rod that fills a cold return's request above the capacity (it runs only above the compressor's
-        configured maximal space-heating supply, 60 °C here) and a capacity taken anywhere but at the outlet the step
-        asks for.
+        Catches a rod that fills a cold return's request above the capacity without controller release (without
+        ``BackupRodReleased=1``, it runs only above the configured maximal space-heating supply, 60 °C here) and a
+        capacity taken anywhere but at the outlet the step asks for.
         """
         heat_pump = OutletControlCase.heat_pump()
         outputs = OutletControlCase.step(heat_pump, source_in_celsius=-7.0, return_in_celsius=20.0, set_point_in_celsius=45.0)
@@ -269,15 +272,18 @@ class TestTheCapacityAtTheOutlet:
 class TestTheSpaceHeatingOutletLimit:
     """The configured maximal space-heating supply temperature: the compressor stops there and the rod covers the rest."""
 
-    def test_the_default_limit_is_75_degrees_and_appears_in_describe(self) -> None:
-        """Catches a missing or different default: 75 °C, the upper end of propane units' datasheets, described and preset."""
+    def test_the_default_limit_is_75_degrees_and_describe_explains_it(self) -> None:
+        """Catches a missing or different default: 75 °C without a refrigerant, computed by a law that describe spells out."""
         description = describe_config(MoreAdvancedHeatPumpHPLibConfig)
         fields = {field.name: field for field in description.fields}
         field_name = "maximal_space_heating_supply_temperature_in_celsius"
         assert field_name in fields
-        assert fields[field_name].default == pytest.approx(75.0)
-        assert fields[field_name].sizable is False
-        preset = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
+        assert fields[field_name].sizable is True
+        law_text = {field.name: field.law for field in description.sizable_fields}[field_name]
+        assert law_text is not None and "75 °C when unset" in law_text and "R32 60 °C" in law_text
+        preset = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
+            SizingContext(heating_load_in_watt=8000.0, heating_reference_temperature_in_celsius=-7.0)
+        )
         assert preset.maximal_space_heating_supply_temperature_in_celsius == pytest.approx(75.0)
 
     @pytest.mark.parametrize(
@@ -340,7 +346,7 @@ class TestTheSpaceHeatingOutletLimit:
         raised = MoreAdvancedHeatPumpHPLib(
             config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60)
         )
-        raised.state.time_on_heating = OutletControlCase.STARTED_UP_IN_SECONDS
+        raised.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, OutletControlCase.STARTED_UP_IN_SECONDS)
         custom = OutletControlCase.step(
             raised, source_in_celsius=0.0, return_in_celsius=55.0, set_point_in_celsius=63.0
         )
@@ -375,7 +381,7 @@ class TestTheSpaceHeatingOutletLimit:
             PositionHotWaterStorageInSystemSetup.PARALLEL,
             heating_rod_rated_electrical_power_in_watt=1000.0,
         )
-        heat_pump.state.time_on_heating = OutletControlCase.STARTED_UP_IN_SECONDS
+        heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, OutletControlCase.STARTED_UP_IN_SECONDS)
         outputs = OutletControlCase.step(
             heat_pump, source_in_celsius=0.0, return_in_celsius=55.0, set_point_in_celsius=70.0
         )
@@ -689,9 +695,13 @@ class TestTheSizedFields:
     def test_the_preset_sizes_an_inverter_at_a_quarter_of_its_power_and_its_flow_from_it(self) -> None:
         """Catches a preset that keeps the old 1800 W and 0.333 kg/s instead of sizing both from the machine."""
         config = self.resolved()
+        rated_power_in_watt = float(concrete(config.set_thermal_output_power_in_watt))
         assert config.compressor_control == CompressorControl.INVERTER
-        assert config.minimum_thermal_output_power_in_watt == pytest.approx(1945.1875, rel=1e-12)
-        assert config.massflow_nominal_secondary_side_in_kg_per_s == pytest.approx(0.3722847, rel=1e-6)
+        assert rated_power_in_watt == pytest.approx(8304.0418, rel=1e-6)
+        assert config.minimum_thermal_output_power_in_watt == pytest.approx(0.25 * rated_power_in_watt, rel=1e-12)
+        assert config.massflow_nominal_secondary_side_in_kg_per_s == pytest.approx(
+            rated_power_in_watt / (4180.0 * 5.0), rel=1e-12
+        )
 
     def test_a_brine_water_machine_is_sized_on_off_at_its_whole_power(self) -> None:
         """A brine/water machine (group 2) has no modulation range: its minimum output is its rated 7780.75 W."""
@@ -705,7 +715,7 @@ class TestTheSizedFields:
         assert config.minimum_thermal_output_power_in_watt == 2500.0
         assert config.massflow_nominal_secondary_side_in_kg_per_s == 0.5
         on_off = self.resolved(compressor_control=CompressorControl.ON_OFF)
-        assert on_off.minimum_thermal_output_power_in_watt == pytest.approx(7780.75, rel=1e-12)
+        assert on_off.minimum_thermal_output_power_in_watt == pytest.approx(8304.0418, rel=1e-6)
 
     def test_the_compressor_control_does_not_change_the_capacity_law(self) -> None:
         """Catches a compressor control that raises the capacity to its minimum output, as the old library did.
@@ -743,7 +753,7 @@ class TestTheSizedFields:
 
 
 class TestTheStartUpRamp:
-    """:meth:`MoreAdvancedHeatPumpHPLib.nominal_flow_operating_point`: the step's mean of ``1 - e^(-t / 120 s)``."""
+    """:meth:`StartUpProfile.thermal_ramp_share` at the operating point: the step's mean of ``1 - e^(-t / 120 s)``."""
 
     #: The power the operating point aims at, 0.333 kg/s over 5 K, in W.
     AIMED_POWER_IN_WATT: ClassVar[float] = 0.333 * 4180.0 * 5.0
@@ -764,8 +774,9 @@ class TestTheStartUpRamp:
             return_temperature_in_celsius=30.0,
             lift_in_kelvin=5.0,
             minimal_thermal_power_in_watt=1500.0,
-            time_on_heating_in_seconds=time_on_heating_in_seconds,
-            seconds_per_timestep=seconds_per_timestep,
+            started_up_share=StartUpProfile.thermal_ramp_share(
+                elapsed_seconds=time_on_heating_in_seconds, duration_in_seconds=seconds_per_timestep
+            ),
         )
         return (point.supply_temperature_in_celsius - 30.0) * 0.333 * 4180.0
 

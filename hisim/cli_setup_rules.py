@@ -7,7 +7,7 @@ four headings every refusal points to. ``hisim setup-rules check FILE [--stage l
 runs the rules of the ``LOAD`` and ``BUILD`` stages on an energy-system file without simulating and prints every
 fault and skip, exiting non-zero when an enforced rule found a fault.
 
-Every command reads the registry it is given, which the command line collects from the rules package, so the
+Every command reads the registry it is given, which the command line builds from ``ALL_RULES``, so the
 overview cannot disagree with the code: there is no committed page of the rules or their waivers.
 """
 
@@ -22,12 +22,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Dict, List, Optional, TextIO, Tuple
 
 from hisim.cli_exit import ExitCodes
-from hisim.setup_rules.kinds import SetupKind
+from hisim.contracts.setup_kind import SetupKind
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 
 if TYPE_CHECKING:  # pragma: no cover - imported for type checking only
-    from hisim.setup_rules.inventory import RuleRecord
     from hisim.setup_rules.registry import RuleClass, SetupRuleRegistry, StageFindings
+    from hisim.setup_rules.rule_record import RuleRecord
 
 #: The signature every verb of the command line shares: the parsed arguments, the output and the error stream.
 Verb = Callable[[argparse.Namespace, TextIO, TextIO], int]
@@ -37,7 +37,7 @@ class SetupRuleCommands:
     """The four verbs of the ``setup-rules`` noun, each answered from one registry.
 
     The registry is handed in rather than collected here, so that a test drives a verb on rules of its own; the
-    command line hands in the registry of every rule of the package (:meth:`verbs`).
+    command line hands in the registry of every rule (:meth:`verbs`).
     """
 
     #: The year of the one-day simulation parameters ``check`` builds a file's components with.
@@ -49,13 +49,14 @@ class SetupRuleCommands:
 
     @classmethod
     def verbs(cls) -> Dict[str, Verb]:
-        """Return the verbs by name, each answered from the registry of the rules package collected when it runs."""
+        """Return the verbs by name, each answered from the registry of every rule, built when it runs."""
 
         def _dispatch(method_name: str) -> Verb:
             def _run(arguments: argparse.Namespace, out: TextIO, error: TextIO) -> int:
+                from hisim.energy_system.rules import ALL_RULES  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
                 from hisim.setup_rules.registry import SetupRuleRegistry  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
-                handler: Verb = getattr(cls(SetupRuleRegistry.collect()), method_name)
+                handler: Verb = getattr(cls(SetupRuleRegistry.from_catalogue(ALL_RULES)), method_name)
                 return handler(arguments, out, error)
 
             return _run
@@ -164,6 +165,7 @@ class SetupRuleCommands:
         Raises:
             EnergySystemError: If the file cannot be read, expanded or built.
         """
+        from hisim.economics.tariffs import DatabaseTariffResolver  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.document import RawDocument  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.executor import EnergySystemExecutor  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.loader import EnergySystemReader  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
@@ -189,6 +191,7 @@ class SetupRuleCommands:
                 source_energy_system=str(path),
                 document=document,
                 source_lines=source_lines,
+                tariff_resolver=DatabaseTariffResolver(),
             )
             declared = self.registry.findings(RuleStage.LOAD, executor.declared_document(), model.setup_kind)
             if declared.faults:

@@ -1,21 +1,22 @@
-"""The compressor's control type, EN 14825's cycling term of a rating and the loss of one start.
+"""The compressor's control type, EN 14825's cycling term of a rating and the physical start-up phase.
 
-:class:`CompressorControl` says how a compressor follows a load below its capacity. :class:`PartLoadRating`
+:class:`CompressorControl` says how a compressor follows a load below its capacity. How long it runs in a step is in
+:mod:`hisim.contracts.compressor_running_time`, which the charts read too. :class:`PartLoadRating`
 carries that choice into :class:`~.seasonal_cop.StandardizedSeasonalCop`, whose bins lose efficiency to cycling
 wherever the demand lies below the machine's minimum output. :class:`En14825Cycling` holds the standard's
-degradation coefficient, the cycling test HiSim assumes for it and the start-up loss that test's whole deficit
-implies, which the heat pump component books for every compressor start. :class:`StartUpLossLedger` books that
-energy without ever raising the compressor's electricity above its full load, carrying what does not fit into the
-next running steps, and keeps every joule under the mode of the start that created it, so the heat pump adds it to
-that mode's electricity.
+degradation coefficient for the EN 14825 rating. :class:`StartUpProfile` says how much heat a compressor that has just
+started delivers and how much electricity it draws beyond that heat, and :class:`StartUpLossEnergyByMode` keeps that
+extra electricity by the mode of the step.
 """
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum, unique
-from typing import TYPE_CHECKING, ClassVar, Dict, Optional, Tuple
+from typing import TYPE_CHECKING, ClassVar, Dict, Optional
 
 from hisim.config import concrete
+from hisim.contracts.compressor_running_time import HeatPumpMode
+from hisim.hydronics import MixedNode
 
 if TYPE_CHECKING:
     from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
@@ -43,21 +44,13 @@ class CompressorControl(str, Enum):
 
 
 class En14825Cycling:
-    """EN 14825:2022's cycling degradation coefficient and the start-up loss one of its test cycles implies.
+    """EN 14825:2022's cycling degradation coefficient for the seasonal-COP rating.
 
     Cdh is the standard's degradation coefficient for a machine that cycles below its minimum output: 0.9, the
     standard's default where a manufacturer has not measured it (EHPA testing regulation for air/water heat pumps
     v2.4a), for an on/off machine, and 1.0 for an inverter, which the standard treats as lossless at part load
     (:class:`CompressorControl`). HiSim applies Cdh only inside the EN 14825 rating, never to a simulated step:
-    a simulation resolves its cycles explicitly and charges :attr:`START_UP_LOSS_TIME_IN_SECONDS` of the step's
-    full-load electricity per compressor start instead, booked without ever raising the compressor's electricity above
-    its full load (:class:`StartUpLossLedger`).
-
-    The loss is booked for every compressor control, the inverter included, although the inverter's Cdh of 1.0
-    would make the derivation below give 0 s. The two answer different questions (rework decision 5): the rating
-    answers the label, and an inverter's datasheet SCOP is measured where it modulates, so its rating points hardly
-    cycle; the simulated starts answer the run, and every start HiSim simulates is a real pressure build-up of a
-    cold machine, whatever its compressor control.
+    a simulation resolves its cycles explicitly and models each compressor start through :class:`StartUpProfile`.
     """
 
     #: hplib group 1 (air/water) is an inverter by default; every other group (2 brine/water, 3 water/water and
@@ -69,44 +62,6 @@ class En14825Cycling:
         CompressorControl.INVERTER: 1.0,
         CompressorControl.ON_OFF: 0.9,
     }
-
-    #: On-time of the Cdh cycling test the derivation assumes, in s: 10 min on and 10 min off, so the test's
-    #: part-load ratio is 0.5. Provisional: this cycle is HiSim's assumption, not a cited clause of EN 14825:2022,
-    #: whose cycling-test text is not in the repository (bead hisim-compressor-warm-up-source-8c3e).
-    CDH_TEST_CYCLE_ON_TIME_IN_SECONDS: ClassVar[float] = 600.0
-
-    #: Part-load ratio of that test cycle (on-time over cycle time), dimensionless. Provisional, as the on-time.
-    CDH_TEST_PART_LOAD_RATIO: ClassVar[float] = 0.5
-
-    #: The start-up loss of one compressor start as an equivalent time of full-load electricity, in s: 60 s.
-    #:
-    #: Derivation from the whole deficit of the Cdh test cycle (owner decision of 2026-11-07, rework decision 15).
-    #: The test runs t_on = 600 s on and t_off = 600 s off, so CR = t_on / (t_on + t_off) = 0.5, one start per
-    #: 1,200 s cycle. A machine that draws its full-load electrical power P_el for t_on + t_start_loss but only
-    #: delivers heat for t_on has a cyclic COP of COP_full * t_on / (t_on + t_start_loss), where P_el is the draw
-    #: that goes with COP_full. The rating's own term at that CR is COP_full * CR / (Cdh * CR + 1 - Cdh). Equating
-    #: the two and solving for the loss gives
-    #:
-    #:     t_start_loss = t_on * (1 - Cdh) * (1 - CR) / CR
-    #:                 = 600 s * (1 - 0.9) * (1 - 0.5) / 0.5 = 60 s.
-    #:
-    #: Nothing is subtracted for the simulation's separate start-up ramp: the ramp delays heat at a proportionally
-    #: lower electricity draw and so changes neither the electricity per kWh of heat nor a run's total, while this
-    #: term is electricity that never becomes heat. Both stay (heat-pump modulation spec, section 4.6).
-    #:
-    #: Provisional (owner decision of 2026-12-13): the 60 s rest on the assumed test cycle above, and they lie inside
-    #: the 1-2 min of full electrical power per start the rework spec's Q7 gives as the order of magnitude. A
-    #: sourced warm-up time per start replaces them (bead hisim-compressor-warm-up-source-8c3e).
-    #:
-    #: The energy is what a start owes, not what its first step draws: a step books it only up to the compressor's
-    #: full load in its mode, so a start never draws more than full load (owner decision of 2026-12-14,
-    #: :class:`StartUpLossLedger`; bead hisim-start-up-power-profile-1b4b models the start phase itself).
-    START_UP_LOSS_TIME_IN_SECONDS: ClassVar[float] = (
-        CDH_TEST_CYCLE_ON_TIME_IN_SECONDS
-        * (1.0 - DEGRADATION_COEFFICIENT[CompressorControl.ON_OFF])
-        * (1.0 - CDH_TEST_PART_LOAD_RATIO)
-        / CDH_TEST_PART_LOAD_RATIO
-    )
 
     @classmethod
     def control_of_group(cls, group_id: int) -> CompressorControl:
@@ -180,16 +135,16 @@ class PartLoadRating:
 
 @dataclass(frozen=True)
 class StartUpLossEnergyByMode:
-    """Start-up loss energies by the mode of the compressor start they belong to, in J.
+    """Extra electricity of the compressor's starts by the mode of the step that draws it, in J.
 
-    The ledger of a heat pump's start-up loss keeps what its starts created, booked and dropped this way, and a step's
-    booked energy by mode is what the heat pump adds to each mode's electricity. The modes are those of the heat
-    pump's ``on_off``: 1 space heating, 2 hot water, -1 active cooling.
+    The modes are those of the heat pump's ``on_off``: 1 space heating, 2 hot water, -1 active cooling. A start-up that
+    begins with hot water and goes on with space heating books each step's part in that step's mode: it is the heat of
+    that mode which comes late.
 
     Args:
-        space_heating_in_joule: The energy of the space-heating starts, in J.
-        hot_water_in_joule: The energy of the hot-water starts, in J.
-        cooling_in_joule: The energy of the active-cooling starts, in J.
+        space_heating_in_joule: The energy of space-heating start-up phases, in J.
+        hot_water_in_joule: The energy of hot-water start-up phases, in J.
+        cooling_in_joule: The energy of active-cooling start-up phases, in J.
     """
 
     space_heating_in_joule: float = 0.0
@@ -201,33 +156,15 @@ class StartUpLossEnergyByMode:
         """Return the energy of all three modes, in J."""
         return self.space_heating_in_joule + self.hot_water_in_joule + self.cooling_in_joule
 
-    def combined_with(self, other: "StartUpLossEnergyByMode") -> "StartUpLossEnergyByMode":
-        """Return these energies and ``other`` added mode by mode, in J.
-
-        For example, 10 J of space heating combined with 5 J of space heating and 3 J of hot water give 15 J of space
-        heating and 3 J of hot water. The ledger adds a step's booked or dropped energies to the run's this way.
-
-        Args:
-            other: The energies to add, by mode, in J.
-
-        Returns:
-            The sums by mode.
-        """
-        return StartUpLossEnergyByMode(
-            self.space_heating_in_joule + other.space_heating_in_joule,
-            self.hot_water_in_joule + other.hot_water_in_joule,
-            self.cooling_in_joule + other.cooling_in_joule,
-        )
-
-    def plus(self, *, mode: float, energy_in_joule: float) -> "StartUpLossEnergyByMode":
+    def plus(self, *, mode: HeatPumpMode, energy_in_joule: float) -> "StartUpLossEnergyByMode":
         """Return these energies with ``energy_in_joule`` added to the mode's.
 
-        For example, ``StartUpLossEnergyByMode(hot_water_in_joule=10.0).plus(mode=2, energy_in_joule=5.0)`` has
-        15 J of hot water. Adding 0 J returns the energies unchanged whatever the mode, so an off step that drops
-        nothing needs no mode.
+        For example, ``StartUpLossEnergyByMode(hot_water_in_joule=10.0).plus(mode=HeatPumpMode.DHW,
+        energy_in_joule=5.0)`` has 15 J of hot water. Adding 0 J returns the energies unchanged whatever the mode, so an
+        off step needs no mode.
 
         Args:
-            mode: The heat pump's mode of the start: 1 space heating, 2 hot water, -1 active cooling.
+            mode: The heat pump's mode: space heating, hot water or active cooling.
             energy_in_joule: The energy to add, in J, 0 or more.
 
         Returns:
@@ -240,233 +177,270 @@ class StartUpLossEnergyByMode:
             raise ValueError(f"A start-up loss energy is 0 J or more, got {energy_in_joule!r} J.")
         if energy_in_joule == 0.0:
             return self
-        if mode == 1:
+        if mode is HeatPumpMode.SPACE_HEATING:
             return StartUpLossEnergyByMode(self.space_heating_in_joule + energy_in_joule, self.hot_water_in_joule, self.cooling_in_joule)
-        if mode == 2:
+        if mode is HeatPumpMode.DHW:
             return StartUpLossEnergyByMode(self.space_heating_in_joule, self.hot_water_in_joule + energy_in_joule, self.cooling_in_joule)
-        if mode == -1:
+        if mode is HeatPumpMode.COOLING:
             return StartUpLossEnergyByMode(self.space_heating_in_joule, self.hot_water_in_joule, self.cooling_in_joule + energy_in_joule)
-        raise ValueError(f"A compressor start enters space heating (1), hot water (2) or active cooling (-1), got {mode!r}.")
+        raise ValueError(f"A compressor start enters space heating, hot water or active cooling, got {mode!r}.")
 
 
-@dataclass(frozen=True)
-class StartUpLossLedger:
-    """The start-up loss energy a heat pump's compressor starts created, still owe, booked and dropped, in J.
+class StartUpProfile:
+    """What a compressor delivers and draws while it starts: its heat rises slowly, its electricity does not.
 
-    Every start creates :attr:`En14825Cycling.START_UP_LOSS_TIME_IN_SECONDS` of the compressor's full-load electricity
-    in the mode it enters. A step books that energy only where the compressor runs and only up to its full load: the
-    compressor's running draw plus the loss never exceeds the step's full-load electricity of the mode it runs in
-    (:meth:`booked_power_in_watt`). What does not fit stays pending into the next steps the compressor runs in, and a
-    new start adds its own energy behind it. A step whose compressor does not run (off, a space-heating step at ratio
-    0, passive cooling) books nothing and drops what is pending. Owner decision of 2026-12-14: an inverter's start
-    draws at least its start/hold power and at most full load, never more (heat-pump model rework spec, Q7).
+    A run begins where the compressor starts from standstill, and where the machine turns its cycle round between
+    heating and cooling, because its other heat exchanger is then the cold one. From then on two things happen at once:
 
-    Every joule keeps the mode of the start that created it, and the heat pump adds what a step books to that mode's
-    electricity (owner decision of 2026-12-14, bead hisim-start-up-loss-spf-5e4b). The pending energy is a queue,
-    oldest start first: a step books from the front, so energy a hot-water start left pending and a later step books
-    while the compressor runs space heating still counts as hot-water electricity. A stop drops each pending part
-    under its own start's mode.
+    1. **The heat rises** along the first-order curve ``Q(t) = Q_steady * (1 - exp(-t / tau))``, while the refrigerant
+       spreads and the condenser warms up (:meth:`thermal_ramp_share`). The heat pump books the electricity of that
+       heat at the COP of the outlet the reduced heat reaches, a little better than the steady one.
+    2. **The compressor draws its commanded power from the first second**, and for the first 60 s at least its hold
+       power: ``P(t) = min(P_full, max(P_hold, P_commanded))``, with ``P_hold`` a share of its full load.
 
-    The ledger is part of the heat pump's step state, so every pass of a step starts from the ledger the step started
-    with and only the converged pass advances it. It is immutable, and :meth:`after_step` returns the next one.
+    The difference is the start-up loss (:meth:`start_up_loss_in_joule`), booked for the first 10 min: electricity that warms the compressor and its
+    circuit instead of reaching the water. For example, an inverter with 2000 W of full load that is asked for 500 W
+    draws 1000 W in its first minute; where 106.5 W of it belong to the heat, the minute loses 53.6 kJ.
 
-    Args:
-        pending: The energy created and not yet booked, as (mode of its start, energy in J) pairs, oldest first; the
-            modes are 1 space heating, 2 hot water, -1 active cooling.
-        created: The energy the starts created over the run so far, by the mode of the start, in J.
-        booked: The energy booked over the run so far, by the mode of the start, in J.
-        dropped: The energy dropped at stops over the run so far, by the mode of the start, in J.
+    The values hold for every machine of a compressor control. They come from air-source units; no source gives others
+    for a brine or water source, so those use the same.
     """
 
-    pending: Tuple[Tuple[float, float], ...] = ()
-    created: StartUpLossEnergyByMode = field(default_factory=StartUpLossEnergyByMode)
-    booked: StartUpLossEnergyByMode = field(default_factory=StartUpLossEnergyByMode)
-    dropped: StartUpLossEnergyByMode = field(default_factory=StartUpLossEnergyByMode)
+    #: The time constant ``tau`` of the heat's rise after a start, in s. Sources:
+    #: - Garde, Boyer, Pignolet-Tardan, Lucas and Brau (1997), "Multiple model approach and experimental validation of
+    #:   a residential air-to-air heat pump", CLIMA 2000, Liege (arXiv:1212.5665): single fitted start-up time constant
+    #:   of 120 s (citing 0.32-0.47 min by Murphy and > 2 min by O'Neal).
+    #: - O'Neal and Katipamula (1991, 1992), ASHRAE Transactions: single-time-constant exponential capacity rise
+    #:   ``1 - exp(-t / tau)`` while compressor electrical power reaches steady state near-instantaneously.
+    #: - Uhlmann and Bertsch (2012), "Theoretical and experimental investigation of startup and shutdown behavior of
+    #:   residential heat pumps", International Journal of Refrigeration 35(8):2138-2149 (also cited in Baster, PhD
+    #:   thesis, University of Strathclyde, 2017, section 2.3, doi:10.48730/ndz6-0r38): electrical power settles within
+    #:   ~5 s and pressure differential within < 15 s while thermal output lags behind (~60 s to approach steady state
+    #:   on a 16 kW air/water unit).
+    #: - Qiao and Laughman (2023), Mitsubishi Electric Research Laboratories Technical Report TR2023-127 ("Theoretical
+    #:   analysis of cycling losses in air source heat pump systems", International Congress of Refrigeration 2023):
+    #:   off-cycle refrigerant redistribution produces heating-capacity rise times of 168-723 s (168 s with regenerative
+    #:   accumulator, 723 s conventional); the 90 % rise time of a 120 s constant (``2.303 * 120 = 276 s``) lies
+    #:   within that range.
+    #: The 10 to 20 min an inverter's frequency ramp takes to full output is a manufacturer's compressor-protection
+    #: setting, not thermal inertia, and is not modelled.
+    THERMAL_TIME_CONSTANT_IN_SECONDS: ClassVar[float] = 120.0
 
-    #: Joules per kilowatt-hour, for :meth:`summary`.
-    JOULES_PER_KILOWATT_HOUR: ClassVar[float] = 3.6e6
+    #: How long after a start the start-up loss is booked, in s: five time constants, 10 min, when 99.33 % of the rise
+    #: is done. After it the heat closes the last 0.7 % along the same curve, and its electricity with it. The end after
+    #: five time constants is a convention, not a measurement.
+    START_UP_WINDOW_IN_SECONDS: ClassVar[float] = 5.0 * THERMAL_TIME_CONSTANT_IN_SECONDS
 
-    @property
-    def pending_energy_in_joule(self) -> float:
-        """Return the energy created and not yet booked, of every mode, in J."""
-        return sum(energy_in_joule for _mode, energy_in_joule in self.pending)
+    #: The least electricity right after a start, as a share of the full load, dimensionless, by compressor control.
+    #: Sources:
+    #: - ``INVERTER`` (0.50): IEA HPT Annex 57 Task 3 report ("Concepts for heat pump flexibility and promising
+    #:   solutions", March 2024, section 2.5.4 "Starting the heat pump compressor",
+    #:   https://heatpumpingtechnologies.org/annex57/wp-content/uploads/sites/69/2024/03/task-3reportdtifinal.pdf)
+    #:   documents inverter heat pumps starting at a fixed higher initial frequency (e.g. 40 Hz of typical 90-120 Hz
+    #:   maximum speed) before modulating down; Panasonic inverter compressor application guidelines specify holding
+    #:   50-70 rps (of ~100-120 rps maximum speed, midpoint ~50 %) for oil return after start-up, consistent with
+    #:   Danfoss VZH / CDS303 inverter start-up speed guidelines (~50 rps initial speed, >= 40 rps oil-return floor).
+    #:   The sources give speeds; taking the share of the speed for the share of the power is an estimate.
+    #: - ``ON_OFF`` (1.0): fixed-speed compressors have no speed modulation and draw full-load electrical power within
+    #:   ~5 s of start-up (Uhlmann and Bertsch 2012, Int. J. Refrig. 35(8):2138-2149; O'Neal and Katipamula 1991;
+    #:   Henderson and Rengarajan 1996).
+    HOLD_POWER_SHARE_OF_FULL_LOAD: ClassVar[Dict[CompressorControl, float]] = {
+        CompressorControl.INVERTER: 0.50,
+        CompressorControl.ON_OFF: 1.0,
+    }
 
-    @staticmethod
-    def booked_power_in_watt(
+    #: How long the compressor holds that power after a start, in s: about 1 min in Panasonic's guidelines for inverter
+    #: compressors (50-70 rps for oil return and a settled pressure), in line with the fixed-frequency start of the IEA
+    #: HPT Annex 57 Task 3 report, section 2.5.4. A fixed-speed compressor has no such setting, because it runs at its
+    #: full load all the time. For it the 60 s are an estimate without a source; they matter only where a step asks it for
+    #: less than its full load.
+    HOLD_DURATION_IN_SECONDS: ClassVar[float] = 60.0
+
+    @classmethod
+    def thermal_ramp_share(cls, *, elapsed_seconds: float, duration_in_seconds: float) -> float:
+        """Return the share of its steady heat the machine delivers over a stretch of its run, from 0 to 1.
+
+        It is the mean of ``1 - exp(-t / tau)`` from ``t0`` to ``t0 + dt``:
+        ``1 - (tau / dt) * exp(-t0 / tau) * (1 - exp(-dt / tau))``
+        (:meth:`~hisim.hydronics.MixedNode.relaxation_mean_factor`). For example, the first 60 s deliver 0.2131 and the
+        first 900 s 0.8667, which is the mean of fifteen steps of 60 s. Why the mean: the heat of a start then does not
+        depend on the step length.
+
+        Args:
+            elapsed_seconds: How long the compressor has run before, in s, 0 or more.
+            duration_in_seconds: How long the stretch is, in s, 0 or more; 0 gives the share at that moment.
+
+        Returns:
+            The mean share.
+
+        Raises:
+            ValueError: If a time is negative or not a number.
+        """
+        if not (elapsed_seconds >= 0.0 and duration_in_seconds >= 0.0):
+            raise ValueError(
+                f"A compressor's run time and its next stretch are 0 s or more, got {elapsed_seconds!r} s and {duration_in_seconds!r} s."
+            )
+        tau_in_seconds = cls.THERMAL_TIME_CONSTANT_IN_SECONDS
+        return 1.0 - math.exp(-elapsed_seconds / tau_in_seconds) * MixedNode.relaxation_mean_factor(duration_in_seconds / tau_in_seconds)
+
+    @classmethod
+    def late_heat_in_seconds(cls, *, elapsed_seconds: float, duration_in_seconds: float) -> float:
+        """Return how much heat the start-up withholds over a stretch of the run, in seconds of steady heat.
+
+        For example, a compressor that starts withholds 47.2 s of its steady heat in the first minute and 119.2 s in the
+        first 10 min; over a longer run it comes close to its time constant of 120 s.
+
+        Args:
+            elapsed_seconds: How long the compressor has run before, in s, 0 or more.
+            duration_in_seconds: How long the stretch is, in s, 0 or more.
+
+        Returns:
+            The withheld heat over the steady heat flow, in s, 0 or more.
+
+        Raises:
+            ValueError: If a time is negative or not a number.
+        """
+        return duration_in_seconds * (1.0 - cls.thermal_ramp_share(elapsed_seconds=elapsed_seconds, duration_in_seconds=duration_in_seconds))
+
+    @classmethod
+    def hold_energy_in_joule(
+        cls,
         *,
-        pending_energy_in_joule: float,
+        compressor_control: CompressorControl,
+        elapsed_seconds: float,
+        running_time_in_seconds: float,
+        commanded_electrical_power_in_watt: float,
         full_load_electrical_power_in_watt: float,
-        compressor_electrical_power_in_watt: float,
+    ) -> float:
+        """Return what the hold power adds to the commanded power over a stretch of the run, in J.
+
+        For example, an inverter with 2000 W of full load that is asked for 500 W adds 500 W for the 60 s of the hold,
+        30 kJ, however long the stretch; asked for 1200 W, which is above the 1000 W it holds, it adds nothing.
+
+        Args:
+            compressor_control: How the compressor follows a load below its capacity.
+            elapsed_seconds: How long the compressor has run before, in s, 0 or more.
+            running_time_in_seconds: How long the stretch is, in s, 0 or more.
+            commanded_electrical_power_in_watt: What the compressor draws while it runs, without the hold, in W.
+            full_load_electrical_power_in_watt: The compressor's full load in the mode, in W.
+
+        Returns:
+            The energy, 0 or more.
+
+        Raises:
+            ValueError: If a time or a power is negative or not a number.
+        """
+        if not (
+            elapsed_seconds >= 0.0
+            and running_time_in_seconds >= 0.0
+            and commanded_electrical_power_in_watt >= 0.0
+            and full_load_electrical_power_in_watt >= 0.0
+        ):
+            raise ValueError(
+                f"The hold after a start needs times and powers of 0 or more, got {elapsed_seconds=!r}, {running_time_in_seconds=!r}, "
+                f"{commanded_electrical_power_in_watt=!r}, {full_load_electrical_power_in_watt=!r}."
+            )
+        hold_power_in_watt = cls.HOLD_POWER_SHARE_OF_FULL_LOAD[compressor_control] * full_load_electrical_power_in_watt
+        held_seconds = min(elapsed_seconds + running_time_in_seconds, cls.HOLD_DURATION_IN_SECONDS) - elapsed_seconds
+        return max(hold_power_in_watt - commanded_electrical_power_in_watt, 0.0) * max(held_seconds, 0.0)
+
+    @classmethod
+    def start_up_loss_in_joule(
+        cls,
+        *,
+        compressor_control: CompressorControl,
+        elapsed_seconds: float,
+        running_time_in_seconds: float,
+        electrical_power_in_watt: float,
+        steady_electrical_power_in_watt: float,
+        full_load_electrical_power_in_watt: float,
+        estimated_starts: int,
+        minimum_running_time_in_seconds: float,
         seconds_per_timestep: float,
     ) -> float:
-        """Return the mean start-up loss power a step whose compressor runs books, in W.
+        """Return the electricity of a step's start-up that does not become heat, in J.
 
-        The step books the whole pending energy as a mean power over its length, at most the headroom between the
-        compressor's running draw and its full load in the step's mode, and never less than 0. For example, a 60 s
-        step that owes 60 s of a 2,000 W full load (120 kJ) while its compressor draws 800 W books
-        ``min(120,000 J / 60 s, 2,000 W - 800 W) = 1,200 W``; the remaining 48 kJ stay pending. At 900 s the
-        bound is the step-average one: a compressor that runs half of the step at that full load draws 1,000 W on
-        average and books ``min(120,000 J / 900 s, 1,000 W) = 133.3 W``.
+        The compressor's commanded power is what the same step would draw with the start-up over, at most the full load.
+        The loss is what the compressor draws at that power beyond the electricity of the step's heat, and what the hold
+        adds (:meth:`hold_energy_in_joule`), both only up to the end of the start-up window: a step that reaches beyond it
+        books the share of the withheld heat that falls within (:meth:`late_heat_in_seconds`). For example, the first
+        60 s of an inverter with 2000 W of full load, asked for 500 W, whose heat takes 106.5 W, lose
+        60 s * (500 - 106.5) W + 30 kJ = 53.6 kJ.
+
+        In a long step the space-heating controller estimates starts inside the step, and the heat pump those of hot-water
+        charges after such a step. Both add up fractions, so a whole start is counted once every few steps and stands for
+        a whole run, beside a start the step itself begins with. Its heat is not reduced in the step: the real machine
+        runs a little longer for the same heat. So each estimated start costs the loss of a whole run, which lasts its
+        share of the step's running time and at least the minimum running time, also where that is longer than the
+        running time in this step.
+
+        The step's electricity and its loss stay within the full load over the whole step, not over the running time, since
+        the longer run of an estimated start falls into the rest of the step. What does not fit is not booked, neither now
+        nor later; that happens only where estimated starts meet a step that already runs close to its full load.
 
         Args:
-            pending_energy_in_joule: The energy owed at this step, the step's own starts included, in J, 0 or more.
-            full_load_electrical_power_in_watt: The compressor's full-load electricity in the step's mode, in W.
-            compressor_electrical_power_in_watt: The compressor's mean running electricity in the step, in W.
+            compressor_control: How the compressor follows a load below its capacity.
+            elapsed_seconds: How long the compressor has run before the step, in s, 0 or more; 0 where it starts now.
+            running_time_in_seconds: How long it runs in this step to heat or to cool, without defrosting, in s.
+            electrical_power_in_watt: The electricity of the step's heat or cooling, the mean over the step, in W, 0 or more.
+            steady_electrical_power_in_watt: The same with the start-up over, the mean over the step, in W, 0 or more.
+            full_load_electrical_power_in_watt: The compressor's full load in the step's mode, in W, 0 or more.
+            estimated_starts: The starts estimated inside the step, 0 or more.
+            minimum_running_time_in_seconds: The machine's minimum running time, in s, 0 without one.
             seconds_per_timestep: The step length, in s.
 
         Returns:
-            The booked mean power, in W, between 0 and the headroom.
+            The loss, 0 or more; 0 in a step whose compressor does not run or only defrosts.
 
         Raises:
-            ValueError: If the pending energy or a power is negative or not a number, or the step is not positive.
+            ValueError: If an argument lies outside its range or is not a number.
         """
-        if not pending_energy_in_joule >= 0.0:
-            raise ValueError(f"A pending start-up loss is 0 J or more, got {pending_energy_in_joule!r} J.")
-        if not full_load_electrical_power_in_watt >= 0.0:
+        if not (
+            elapsed_seconds >= 0.0
+            and 0.0 <= running_time_in_seconds <= seconds_per_timestep < math.inf
+            and electrical_power_in_watt >= 0.0
+            and steady_electrical_power_in_watt >= 0.0
+            and full_load_electrical_power_in_watt >= 0.0
+            and estimated_starts >= 0
+            and minimum_running_time_in_seconds >= 0.0
+        ):
             raise ValueError(
-                f"A compressor's full-load electricity is 0 W or more, got {full_load_electrical_power_in_watt!r} W."
+                f"A start-up needs times, powers and starts of 0 or more and a running time within the step, got "
+                f"{elapsed_seconds=!r}, {running_time_in_seconds=!r}, {seconds_per_timestep=!r}, {electrical_power_in_watt=!r}, "
+                f"{steady_electrical_power_in_watt=!r}, {full_load_electrical_power_in_watt=!r}, {estimated_starts=!r}, "
+                f"{minimum_running_time_in_seconds=!r}."
             )
-        if not compressor_electrical_power_in_watt >= 0.0:
-            raise ValueError(
-                f"A compressor's running electricity is 0 W or more, got {compressor_electrical_power_in_watt!r} W."
+        if running_time_in_seconds == 0.0 or steady_electrical_power_in_watt == 0.0:
+            return 0.0
+        booked_in_joule = electrical_power_in_watt * seconds_per_timestep
+        commanded_in_joule = min(steady_electrical_power_in_watt * seconds_per_timestep, full_load_electrical_power_in_watt * running_time_in_seconds)
+        commanded_power_in_watt = commanded_in_joule / running_time_in_seconds
+        loss_in_joule = 0.0
+        window_in_seconds = min(running_time_in_seconds, cls.START_UP_WINDOW_IN_SECONDS - elapsed_seconds)
+        if window_in_seconds > 0.0:
+            share_within_window = cls.late_heat_in_seconds(elapsed_seconds=elapsed_seconds, duration_in_seconds=window_in_seconds) / (
+                cls.late_heat_in_seconds(elapsed_seconds=elapsed_seconds, duration_in_seconds=running_time_in_seconds)
             )
-        if not seconds_per_timestep > 0:
-            raise ValueError(f"A step lasts more than 0 s, got {seconds_per_timestep!r} s.")
-        headroom_in_watt = max(full_load_electrical_power_in_watt - compressor_electrical_power_in_watt, 0.0)
-        return min(pending_energy_in_joule / seconds_per_timestep, headroom_in_watt)
-
-    @staticmethod
-    def taken_oldest_first(
-        pending: Tuple[Tuple[float, float], ...], energy_in_joule: float
-    ) -> Tuple[StartUpLossEnergyByMode, Tuple[Tuple[float, float], ...]]:
-        """Return the energy taken from the front of a pending queue, by mode, and the queue left behind.
-
-        The oldest start's energy goes first; a part only partly taken stays at the front with its remainder. For
-        example, taking 150 J from ``((2, 100.0), (1, 80.0))`` takes 100 J of hot water and 50 J of space heating and
-        leaves ``((1, 30.0),)``. Taking more than the queue holds takes all of it.
-
-        Args:
-            pending: (mode of the start, energy in J) pairs, oldest first.
-            energy_in_joule: The energy to take, in J, 0 or more.
-
-        Returns:
-            The energy taken by the mode of its start, in J, and the remaining queue.
-
-        Raises:
-            ValueError: If the energy to take is negative or not a number.
-        """
-        if not energy_in_joule >= 0.0:
-            raise ValueError(f"A booked start-up loss is 0 J or more, got {energy_in_joule!r} J.")
-        taken = StartUpLossEnergyByMode()
-        remaining = list(pending)
-        left_to_take_in_joule = energy_in_joule
-        while remaining and left_to_take_in_joule > 0.0:
-            mode, part_in_joule = remaining[0]
-            share_in_joule = min(part_in_joule, left_to_take_in_joule)
-            taken = taken.plus(mode=mode, energy_in_joule=share_in_joule)
-            left_to_take_in_joule -= share_in_joule
-            if share_in_joule < part_in_joule:
-                remaining[0] = (mode, part_in_joule - share_in_joule)
-            else:
-                remaining.pop(0)
-        return taken, tuple(remaining)
-
-    def after_step(
-        self,
-        *,
-        mode: float,
-        created_energy_in_joule: float,
-        full_load_electrical_power_in_watt: float,
-        compressor_electrical_power_in_watt: float,
-        seconds_per_timestep: float,
-    ) -> Tuple[StartUpLossEnergyByMode, "StartUpLossLedger"]:
-        """Return the energy the step books, by the mode of the start it came from, in J, and the ledger after the step.
-
-        A step whose compressor draws electricity queues its own starts' energy behind what is pending and books what
-        fits under its full load (:meth:`booked_power_in_watt`), oldest start first (:meth:`taken_oldest_first`); the
-        rest stays pending. A step whose compressor draws none books nothing and drops the whole queue, each part under
-        its own start's mode. For example, a hot-water start at 60 s whose compressor already draws its full load
-        books nothing and keeps 120 kJ of hot water pending; a later space-heating step with 1,000 W of headroom books
-        60 kJ of it, still hot water, and an off step drops the rest as hot water.
-
-        Args:
-            mode: The heat pump's published mode in the step: 1 space heating, 2 hot water, -1 cooling, 0 off.
-            created_energy_in_joule: The energy of the step's own compressor starts, in J, 0 or more; 0 in a step
-                whose compressor draws no electricity.
-            full_load_electrical_power_in_watt: The compressor's full-load electricity in the step's mode, in W; any
-                value of 0 or more where nothing is owed.
-            compressor_electrical_power_in_watt: The compressor's mean running electricity in the step, in W.
-            seconds_per_timestep: The step length, in s.
-
-        Returns:
-            The energy booked in the step by mode, in J, and the ledger after the step.
-
-        Raises:
-            ValueError: If a step whose compressor draws nothing creates energy, or an argument is out of range
-                (:meth:`booked_power_in_watt`, :meth:`StartUpLossEnergyByMode.plus`).
-        """
-        created = self.created.plus(mode=mode, energy_in_joule=created_energy_in_joule)
-        pending = self.pending
-        if created_energy_in_joule > 0.0:
-            if pending and pending[-1][0] == mode:
-                pending = pending[:-1] + ((mode, pending[-1][1] + created_energy_in_joule),)
-            else:
-                pending = pending + ((mode, created_energy_in_joule),)
-        if not compressor_electrical_power_in_watt > 0.0:
-            if created_energy_in_joule > 0.0:
-                raise ValueError(
-                    f"A step whose compressor draws no electricity starts no compressor, got {created_energy_in_joule!r} J "
-                    "of start-up loss for it."
+            loss_in_joule = share_within_window * max(commanded_in_joule - booked_in_joule, 0.0) + cls.hold_energy_in_joule(
+                compressor_control=compressor_control,
+                elapsed_seconds=elapsed_seconds,
+                running_time_in_seconds=running_time_in_seconds,
+                commanded_electrical_power_in_watt=commanded_power_in_watt,
+                full_load_electrical_power_in_watt=full_load_electrical_power_in_watt,
+            )
+        if estimated_starts > 0:
+            run_in_seconds = max(running_time_in_seconds / estimated_starts, minimum_running_time_in_seconds)
+            late_heat_in_seconds = cls.late_heat_in_seconds(
+                elapsed_seconds=0.0, duration_in_seconds=min(run_in_seconds, cls.START_UP_WINDOW_IN_SECONDS)
+            )
+            loss_in_joule += estimated_starts * (
+                commanded_power_in_watt * late_heat_in_seconds
+                + cls.hold_energy_in_joule(
+                    compressor_control=compressor_control,
+                    elapsed_seconds=0.0,
+                    running_time_in_seconds=run_in_seconds,
+                    commanded_electrical_power_in_watt=commanded_power_in_watt,
+                    full_load_electrical_power_in_watt=full_load_electrical_power_in_watt,
                 )
-            dropped, _nothing_left = self.taken_oldest_first(pending, math.inf)
-            return StartUpLossEnergyByMode(), StartUpLossLedger(
-                pending=(),
-                created=created,
-                booked=self.booked,
-                dropped=self.dropped.combined_with(dropped),
             )
-        booked_power_in_watt = self.booked_power_in_watt(
-            pending_energy_in_joule=sum(energy_in_joule for _mode, energy_in_joule in pending),
-            full_load_electrical_power_in_watt=full_load_electrical_power_in_watt,
-            compressor_electrical_power_in_watt=compressor_electrical_power_in_watt,
-            seconds_per_timestep=seconds_per_timestep,
-        )
-        booked_in_step, pending = self.taken_oldest_first(pending, booked_power_in_watt * seconds_per_timestep)
-        return booked_in_step, StartUpLossLedger(
-            pending=pending,
-            created=created,
-            booked=self.booked.combined_with(booked_in_step),
-            dropped=self.dropped,
-        )
-
-    def summary(self) -> str:
-        """Return one line of what the starts owed, booked, dropped and still owe over the run, by mode, in kWh.
-
-        The heat pump logs it after the run. Every energy is split by the mode of the start it came from, and the
-        dropped share is of the created energy. For example, 10 kWh created by hot-water starts, 9 booked and 1
-        dropped read "start-up loss created 10.000 kWh (space heating 0.000, hot water 10.000, cooling 0.000 kWh),
-        booked 9.000 kWh (space heating 0.000, hot water 9.000, cooling 0.000 kWh), dropped 1.000 kWh (10.0 % of
-        created; space heating 0.000, hot water 1.000, cooling 0.000 kWh), pending at the end 0.000 kWh".
-
-        Returns:
-            The summary line.
-        """
-        per_kilowatt_hour = 1.0 / self.JOULES_PER_KILOWATT_HOUR
-
-        def by_mode(energies: StartUpLossEnergyByMode) -> str:
-            """Return the three modes' energies in kWh."""
-            return (
-                f"space heating {energies.space_heating_in_joule * per_kilowatt_hour:.3f}, "
-                f"hot water {energies.hot_water_in_joule * per_kilowatt_hour:.3f}, "
-                f"cooling {energies.cooling_in_joule * per_kilowatt_hour:.3f} kWh"
-            )
-
-        created, booked, dropped = self.created, self.booked, self.dropped
-        dropped_share_in_percent = 100.0 * dropped.total_in_joule / created.total_in_joule if created.total_in_joule > 0.0 else 0.0
-        return (
-            f"start-up loss created {created.total_in_joule * per_kilowatt_hour:.3f} kWh ({by_mode(created)}), "
-            f"booked {booked.total_in_joule * per_kilowatt_hour:.3f} kWh ({by_mode(booked)}), "
-            f"dropped {dropped.total_in_joule * per_kilowatt_hour:.3f} kWh ({dropped_share_in_percent:.1f} % of created; "
-            f"{by_mode(dropped)}), "
-            f"pending at the end {self.pending_energy_in_joule * per_kilowatt_hour:.3f} kWh"
-        )
+        return min(loss_in_joule, max(full_load_electrical_power_in_watt * seconds_per_timestep - booked_in_joule, 0.0))

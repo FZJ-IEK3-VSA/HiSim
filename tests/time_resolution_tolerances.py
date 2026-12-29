@@ -4,7 +4,7 @@
 coarse-step model on energy figures. Every wider tolerance the time-resolution tests assert is registered here as a
 :class:`RelaxedResolutionTolerance` naming its tracking bead, the measured drift and why the drift is accepted; tests
 import :data:`COARSE_STEP_ENERGY_RELATIVE_TOLERANCE` or the registered entry instead of spelling a literal tolerance
-of their own. This includes the cooling week's 6 % bound and the legacy cluster-house similarity factor and floor.
+of their own. This includes the legacy cluster-house similarity factor and floor.
 :mod:`tests.test_time_resolution_tolerances` scans the time-resolution test modules for an unregistered literal
 tolerance wider than the baseline.
 
@@ -63,6 +63,19 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
             "60 s/900 s golden comparison green until the coarse-step quantisation of the counter is resolved."
         ),
     ),
+    "heat_pump_cooling_3600s": RelaxedResolutionTolerance(
+        tolerance=0.04,
+        bead_id=TRACKING_BEAD_ID,
+        measured_drift=0.0381,
+        reason=(
+            "The first July week of the heat-pump twin at 3600 s against 60 s: 100.59 against 103.07 kWh of cooling to the "
+            "building (-2.4 %), 102.94 against 105.00 kWh from the buffer (-2.0 %) and 17.17 against 17.85 kWh of electricity "
+            "(-3.8 %), of which the losses of the compressor's starts are 0.09 kWh, since no starts are estimated inside a "
+            "cooling step. A 3600 s step holds the buffer at one temperature where the 60 s run lets it swing, and the two "
+            "shares that decide between holding and ending the cooling are estimates from this house and week. "
+            "At 900 s the 1 % baseline stands (17.67 kWh, -0.99 %)."
+        ),
+    ),
     "dhw_generator_heat_3600s": RelaxedResolutionTolerance(
         tolerance=0.015,
         bead_id=TRACKING_BEAD_ID,
@@ -74,14 +87,38 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
             "900 s the 1 % baseline stands."
         ),
     ),
+    "dhw_backup_energy_beside_a_collector_900s": RelaxedResolutionTolerance(
+        tolerance=0.015,
+        bead_id=TRACKING_BEAD_ID,
+        measured_drift=0.0143,
+        reason=(
+            "The backup's energy for hot water, net of the heat left in the tank, in the houses with a solar collector over "
+            "the first four weeks of 2021, against 60 s: the heat pump's electricity 72.21 against 71.19 kWh (+1.43 %), the "
+            "boiler's gas 215.6 against 216.4 kWh (-0.36 %). The heat pump's hot-water heat agrees within 0.1 %, so the "
+            "difference there is its COP, which a long step takes along the mean of the layers from the coil's outlet to the "
+            "sensor. Over the year the heat pump is +2.29 % and the boiler +1.14 %. The owner accepted "
+            "+2.18 % and -0.18 % for now, measured before the conductivity of the tank had its source."
+        ),
+    ),
+    "dhw_backup_energy_beside_a_collector_3600s": RelaxedResolutionTolerance(
+        tolerance=0.03,
+        bead_id=TRACKING_BEAD_ID,
+        measured_drift=0.0075,
+        reason=(
+            "The same comparison at 3600 s: the heat pump's electricity 70.65 against 71.19 kWh (-0.75 %) and the boiler's gas "
+            "217.2 against 216.4 kWh (+0.37 %) in the four weeks. Over the year they are +1.99 % and +2.83 %, because in "
+            "hour-long steps the collector gives 2.2 to 2.3 % less heat, which the backup makes up; the owner accepted "
+            "+1.06 % and +2.70 % for now, measured before the conductivity of the tank had its source."
+        ),
+    ),
     "heat_pump_starts_and_start_up_loss_900s": RelaxedResolutionTolerance(
         tolerance=0.25,
         bead_id=TRACKING_BEAD_ID,
         measured_drift=0.1042,
         reason=(
             "Owner decisions of 2026-11-26 (roadmap/heat_pump_modulation_spec.md D13): the yearly starts are an "
-            "order-of-magnitude figure, so the 900 s hysteresis-cycle estimate and the start-up loss that follows "
-            "the starts are held to within 25 % of the 60 s count; the full-year golden space-heating starts "
+            "order-of-magnitude figure, so the 900 s estimate (hysteresis cycles, and hot-water charges after them) "
+            "and the start-up loss that follows the starts are held to within 25 % of the 60 s count; the full-year golden space-heating starts "
             "measure +10.4 % at 900 s and the live four-week start-up loss stays inside the same band."
         ),
     ),
@@ -95,25 +132,24 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
             "is +2.53 %) to leave room for an end-of-period defrost event started and not finished at 60 s."
         ),
     ),
-    "cooling_building_heat_900s": RelaxedResolutionTolerance(
-        tolerance=0.06,
+    "fuel_cells_electricity_in_a_january_week_900s": RelaxedResolutionTolerance(
+        tolerance=0.09,
         bead_id=TRACKING_BEAD_ID,
-        measured_drift=0.0519,
+        measured_drift=0.0828,
         reason=(
-            "The July cooling week of the heat-pump twin delivers +5.19 % more cooling to the building at 900 s "
-            "than at 60 s (76.089 vs 80.035 kWh) with the constant nominal secondary flow: the 60 s run crosses the "
-            "20 °C switch-off and opens windows across its 5 K hysteresis band while 900 s part-load holds 20 °C. "
-            "The 3600 s divergence (-26.2 %) remains tracked in bead hisim-cooling-step-length-27a7."
+            "The two fuel cells of dynamic_components in the first week of January 2021: 81.87 against 89.26 kWh at 60 s. The "
+            "household asks for more than 3,000 W for 37 minutes of the week, in short peaks. At 60 s each peak starts the second "
+            "fuel cell, which then runs its minimum hour; the mean of 900 s never exceeds 2,718 W. Without the minimum times and "
+            "with a lowest power of 30 W the difference is 0.8 %. The owner accepted it for this example system on 2026-12-28."
         ),
     ),
-    "air_conditioner_energies": RelaxedResolutionTolerance(
-        tolerance=0.03,
-        bead_id="hisim-air-conditioner-one-percent-r2m8",
-        measured_drift=0.028,
+    "fuel_cells_electricity_in_a_january_week_3600s": RelaxedResolutionTolerance(
+        tolerance=0.145,
+        bead_id=TRACKING_BEAD_ID,
+        measured_drift=0.1382,
         reason=(
-            "While an air conditioner cycles, a step above 600 s only estimates the average of the swing of the air, and an air "
-            "0.05 K off already costs 1 % of the cooling. From May to September the house in Aachen needs 2.3 % less cooling at "
-            "900 s and 2.8 % less at 3600 s than at 60 s (roadmap/air_conditioner_spec.md, Q4)."
+            "The same comparison at 3600 s: 76.92 against 89.26 kWh, for the same reason. The owner accepted it for this example "
+            "system on 2026-12-28."
         ),
     ),
     "legacy_cluster_house_yearly_similarity": RelaxedResolutionTolerance(

@@ -92,7 +92,7 @@ class TestTheRawFrame:
     def test_the_temperature_stands_at_its_stamp_and_the_sun_in_the_middle_of_its_hour(self, tmp_path: pathlib.Path) -> None:
         """The row of 21 June 12:00 is the temperature at 12:00 and the irradiance of 11:00 to 12:00, centred on 11:30."""
         rows = CloudlessYear.rows("Bilbao")
-        frame = calculation.read_era5_data(CloudlessYear.write(tmp_path, "Bilbao", rows), 2019)
+        frame = calculation.read_era5_data(CloudlessYear.write(tmp_path, "Bilbao", rows), 2019, data_source=WeatherDataSourceEnum.ERA5)
         noon_row = rows[(rows.month == 6) & (rows.day == 21) & (rows.hour == 12)].iloc[0]
 
         assert frame.loc["2019-06-21 12:00:00+00:00", "T"] == pytest.approx(1.2)
@@ -101,7 +101,7 @@ class TestTheRawFrame:
 
     def test_the_direct_normal_irradiance_belongs_to_the_sun_of_its_own_half_hour(self, tmp_path: pathlib.Path) -> None:
         """The cloudless sky's direct normal irradiance is 800 W/m2 at every height of the sun, so every daytime hour gives about 800."""
-        frame = calculation.read_era5_data(CloudlessYear.write(tmp_path, "Bilbao", CloudlessYear.rows("Bilbao")), 2019)
+        frame = calculation.read_era5_data(CloudlessYear.write(tmp_path, "Bilbao", CloudlessYear.rows("Bilbao")), 2019, data_source=WeatherDataSourceEnum.ERA5)
 
         day = frame.loc["2019-06-21 07:30:00+00:00":"2019-06-21 17:30:00+00:00", "DNI"]  # type: ignore[misc]  # pandas slices by label
         assert day.to_numpy() == pytest.approx(800.0, rel=0.01)
@@ -116,7 +116,7 @@ class TestTheRawFrame:
         for place in ("Dublin", "Bilbao"):
             rows = CloudlessYear.rows(place)
             rows.loc[0, ["global_irradiance", "direct_irradiance", "temperature"]] = (7.0, 0.0, -3.0)
-            frame = calculation.read_era5_data(CloudlessYear.write(tmp_path, place, rows), 2019)
+            frame = calculation.read_era5_data(CloudlessYear.write(tmp_path, place, rows), 2019, data_source=WeatherDataSourceEnum.ERA5)
             assert (str(frame.index[0])[:16], str(frame.index[-1])[:16]) == ("2019-01-01 00:00", "2019-12-31 23:30")
             assert not frame.isna().any().any()
             last_and_first[place] = (frame["GHI"].iloc[-1], frame.iloc[:2].to_numpy().tolist(), frame.iloc[2:4].to_numpy().tolist())
@@ -131,31 +131,33 @@ class TestTheRawFrame:
         path.write_text(path.read_text(encoding="utf-8").replace(",utc_offset_in_hours", "", 1), encoding="utf-8")
 
         with pytest.raises(ValueError, match="states no 'utc_offset_in_hours' in its header.*how many hours the place's standard time is ahead of UTC"):
-            calculation.read_era5_data(str(path), 2019)
+            calculation.read_era5_data(str(path), 2019, data_source=WeatherDataSourceEnum.ERA5)
 
     @pytest.mark.parametrize("place", CloudlessYear.PLACES)
     def test_rows_that_are_not_the_hours_of_a_year_are_refused(self, tmp_path: pathlib.Path, place: str) -> None:
-        """A missing hour, a year that starts at 01:00 and a leap day would each put the sun at a wrong hour."""
+        """A missing hour, a year that starts at 01:00, an hour that stands twice and a leap day would each put the sun at a wrong hour."""
         rows = CloudlessYear.rows(place)
         leap_day = rows.iloc[:24].assign(month=2, day=29)
         after_february = (31 + 28) * 24
-        for faulty in (
-            rows.drop(index=5000),
-            pd.concat([rows.iloc[1:], rows.iloc[:1]]),
-            pd.concat([rows.iloc[:after_february], leap_day, rows.iloc[after_february:]]),
+        first_hours = pd.concat([rows.iloc[:1], rows.iloc[:1], rows.iloc[2:]])
+        for faulty, message in (
+            (rows.drop(index=5000), "holds 8759 rows, not the 8760 of a 365-day year"),
+            (pd.concat([rows.iloc[1:], rows.iloc[:1]]), "has '1' in its column 'hour' in line 4, where 0 is due"),
+            (first_hours, "has '0' in its column 'hour' in line 5, where 1 is due"),
+            (pd.concat([rows.iloc[:after_february], leap_day, rows.iloc[after_february:]]), "holds 8784 rows, not the 8760 of a 365-day year"),
         ):
-            with pytest.raises(ValueError, match="not the 8760 full hours of a 365-day year"):
-                calculation.read_era5_data(CloudlessYear.write(tmp_path, place, faulty), 2019)
+            with pytest.raises(ValueError, match=message):
+                calculation.read_era5_data(CloudlessYear.write(tmp_path, place, faulty), 2019, data_source=WeatherDataSourceEnum.ERA5)
 
     @pytest.mark.parametrize("column", ["temperature", "wind_speed", "pressure", "relative_humidity", "global_irradiance", "direct_irradiance"])
     def test_a_gap_or_a_missing_column_is_refused(self, tmp_path: pathlib.Path, column: str) -> None:
         """The interpolation between the hours would fill a gap from its neighbours, and nobody would see it."""
         rows = CloudlessYear.rows("Bilbao")
         with pytest.raises(ValueError, match=f"has no column '{column}'"):
-            calculation.read_era5_data(CloudlessYear.write(tmp_path, "Bilbao", rows.drop(columns=column)), 2019)
+            calculation.read_era5_data(CloudlessYear.write(tmp_path, "Bilbao", rows.drop(columns=column)), 2019, data_source=WeatherDataSourceEnum.ERA5)
         rows.loc[5000, column] = np.nan
         with pytest.raises(ValueError, match=f"no value for '{column}' in its hour 5000"):
-            calculation.read_era5_data(CloudlessYear.write(tmp_path, "Bilbao", rows), 2019)
+            calculation.read_era5_data(CloudlessYear.write(tmp_path, "Bilbao", rows), 2019, data_source=WeatherDataSourceEnum.ERA5)
 
 
 @pytest.mark.base

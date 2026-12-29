@@ -10,15 +10,14 @@ from dataclasses_json import dataclass_json
 
 from hisim import hydronics, loadtypes as lt
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
-from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
-from hisim.components.shared import SetTemperatureConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, is_auto, preset, sized_field
-from hisim.economics.facts import CostRelevance
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, HeatingMode, InandOutputType, LoadTypes, OutputAggregation, Units
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
+from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, HeatingMode, InandOutputType, LoadTypes, OutputAggregation, StatisticRole, Units
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ControllerLiftPump
+from hisim.subcomponents.valves import DiverterValve
 
 
 def require_finite_positive_power_in_watt(power_in_watt: float) -> float:
@@ -109,7 +108,7 @@ class ElectricHeatingConfig(ConfigBase):
     #: sizes from a boiler. With two generators in one scenario each is addressable as
     #: "<its name>.maximal_thermal_power_in_watt" and a consumer must say which one it means.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(facts=("maximal_thermal_power_in_watt",), compute=sizing_facts),
+        FactContribution.with_provenance({"maximal_thermal_power_in_watt": ("maximum_electric_power_w",)}, compute=sizing_facts),
     )
 
     @preset
@@ -170,6 +169,10 @@ class ElectricHeating(PhysicsComponent):
     #: The lift at which the hot-water side runs at its maximal power, in K: it regulates its power as
     #: ``P = P_max lift / 100 K``, so a 25 K lift draws a quarter of the maximal power.
     REGULATION_LIFT_AT_FULL_POWER_IN_KELVIN: ClassVar[float] = 100.0
+
+    #: The hot-water return temperature a heater without a hot-water tank uses for its idle hot-water circuit, in °C.
+    #: Its hot-water circuit never runs, so the value only marks the circuit's published supply temperature.
+    HOT_WATER_RETURN_WITHOUT_TANK_IN_CELSIUS: ClassVar[float] = 0.0
 
     # Output
     ThermalOutputShPower = "ThermalOutputShPower"
@@ -278,6 +281,7 @@ class ElectricHeating(PhysicsComponent):
             )
 
         # Outputs Space Heating
+        heater_statistic = StatisticTag(StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=float(concrete(self.config.maximum_electric_power_w)))
         self.thermal_output_power_sh_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.ThermalOutputShPower,
@@ -285,6 +289,7 @@ class ElectricHeating(PhysicsComponent):
             unit=Units.WATT,
             output_description="Thermal power output for space heating",
             energy_port=EnergyPort(EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT),
+            statistic=heater_statistic,
         )
         self.thermal_output_energy_sh_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -333,6 +338,7 @@ class ElectricHeating(PhysicsComponent):
             load_type=LoadTypes.WARM_WATER,
             unit=Units.WATT,
             output_description="Thermal power output for domestic hot water.",
+            statistic=heater_statistic,
         )
         self.thermal_output_energy_dhw_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -362,6 +368,7 @@ class ElectricHeating(PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_building())
         if self.config.with_domestic_hot_water_preparation:
             self.add_default_connections(self.get_default_connections_from_simple_dhw_storage())
+            self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
 
     def get_default_connections_from_electric_heating_controller(
         self,
@@ -415,6 +422,7 @@ class ElectricHeating(PhysicsComponent):
 
     def get_default_connections_from_simple_dhw_storage(
         self,
+        hws_classname: str = "SimpleDHWStorage",
     ) -> List[ComponentConnection]:
         """Return the default connections from the hot-water tank: the hot-water circuit's return and its flow back.
 
@@ -424,24 +432,18 @@ class ElectricHeating(PhysicsComponent):
         heats that water to its hot-water supply temperature.
 
         Returns:
-            The connections from ``SimpleDHWStorage.StepMeanWaterTemperatureToHeatGeneratorInCelsius`` to
-            ``WaterInputTemperatureDhw`` and from ``SimpleDHWStorage.WaterMassFlowRateToHeatGenerator`` to
+            The connections from ``<storage>.StepMeanWaterTemperatureToHeatGeneratorInCelsius`` to
+            ``WaterInputTemperatureDhw`` and from ``<storage>.WaterMassFlowRateToHeatGenerator`` to
             ``WaterInputMassFlowRateReturningDhw``.
         """
-
-        hws_classname = "SimpleDHWStorage"
         return [
-            ComponentConnection(
-                ElectricHeating.WaterInputTemperatureDhw,
-                hws_classname,
-                "StepMeanWaterTemperatureToHeatGeneratorInCelsius",
-            ),
-            ComponentConnection(
-                ElectricHeating.WaterInputMassFlowRateReturningDhw,
-                hws_classname,
-                "WaterMassFlowRateToHeatGenerator",
-            ),
+            ComponentConnection(ElectricHeating.WaterInputTemperatureDhw, hws_classname, "StepMeanWaterTemperatureToHeatGeneratorInCelsius"),
+            ComponentConnection(ElectricHeating.WaterInputMassFlowRateReturningDhw, hws_classname, "WaterMassFlowRateToHeatGenerator"),
         ]
+
+    def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:
+        """Return the default connections from the stratified hot-water tank."""
+        return self.get_default_connections_from_simple_dhw_storage("StratifiedDHWStorage")
 
     def i_prepare_simulation(self) -> None:
         """Validate the configured power before stepping the simulation."""
@@ -472,24 +474,26 @@ class ElectricHeating(PhysicsComponent):
         """Heat the rooms and the hot water as the controller's mode asks, and publish the heat and electricity.
 
         A direct electric heater turns its electricity into heat one to one, so every heat it publishes is also its
-        electricity. Under ``force_convergence`` the outputs of the iteration before stay.
+        electricity. It calculates in forced passes too.
 
         Raises:
             ValueError: If the mode is unknown, or the hot water takes the whole maximal power in parallel mode.
         """
-        if force_convergence:
-            return
         heating_mode = HeatingMode(stsv.get_input_value(self.heating_mode_channel))
         if heating_mode in DiverterValve.CHARGING_MODES:
             hot_water = self.hot_water_circuit_of_step(stsv, timestep)
         elif heating_mode in (HeatingMode.SPACE_HEATING, HeatingMode.OFF):
-            hot_water = hydronics.FluidStream.idle(
-                t_return_c=DualCircuitHotWater.return_temperature_in_celsius(stsv, self.water_input_temperature_dhw_channel)
-            )
+            hot_water = hydronics.FluidStream.idle(t_return_c=self.hot_water_return_temperature_in_celsius(stsv))
         else:
             raise ValueError("Unknown heating mode")
         space_heating = self.space_heating_delivery(stsv, heating_mode, hot_water.power_w)
         self.publish_heat(stsv, space_heating, hot_water)
+
+    def hot_water_return_temperature_in_celsius(self, stsv: SingleTimeStepValues) -> float:
+        """Return the tank's step-mean temperature, the return of the hot-water circuit, or the marker without a tank, in °C."""
+        if self.water_input_temperature_dhw_channel is None:
+            return self.HOT_WATER_RETURN_WITHOUT_TANK_IN_CELSIUS
+        return stsv.get_input_value(self.water_input_temperature_dhw_channel)
 
     def hot_water_circuit_of_step(self, stsv: SingleTimeStepValues, timestep: int) -> hydronics.FluidStream:
         """Return the hot-water circuit of a step that charges the tank, from the controller's lift and set point.
@@ -500,9 +504,7 @@ class ElectricHeating(PhysicsComponent):
         lift_in_kelvin = stsv.get_input_value(self.delta_temperature_for_dhw_channel)
         self._check_delta_temperature(lift_in_kelvin, timestep)
         return self.hot_water_circuit(
-            return_temperature_in_celsius=DualCircuitHotWater.return_temperature_in_celsius(
-                stsv, self.water_input_temperature_dhw_channel
-            ),
+            return_temperature_in_celsius=self.hot_water_return_temperature_in_celsius(stsv),
             lift_in_kelvin=lift_in_kelvin,
             supply_temperature_set_in_celsius=stsv.get_input_value(
                 self.supply_temperature_set_for_dhw_in_celsius_channel
@@ -828,22 +830,25 @@ class ElectricHeatingController(L1ControllerComponent):
 
         if self.config.with_domestic_hot_water_preparation:
             self.add_default_connections(self.get_default_connections_from_simple_dhw_storage())
+            self.add_default_connections(self.get_default_connections_from_stratified_dhw_storage())
 
     def get_default_connections_from_simple_dhw_storage(
         self,
-    ):
-        """Get simple_water_storage default connections."""
-
-        storage_classname = "SimpleDHWStorage"
+        storage_classname: str = "SimpleDHWStorage",
+    ) -> List[ComponentConnection]:
+        """Get DHW storage default connections."""
         return [
+            # the tank's start-of-step temperature T0: the controller decides on a value the step's iteration does not move
             ComponentConnection(
                 ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage,
                 storage_classname,
-                # the tank's start-of-step temperature T0: the controller decides on a value the step's
-                # iteration does not move
                 "WaterTemperatureAtStartOfStepInCelsius",
             ),
         ]
+
+    def get_default_connections_from_stratified_dhw_storage(self) -> List[ComponentConnection]:
+        """Get stratified DHW storage default connections."""
+        return self.get_default_connections_from_simple_dhw_storage("StratifiedDHWStorage")
 
     @staticmethod
     def get_default_connections_from_heating_curve() -> List[ComponentConnection]:
@@ -871,11 +876,11 @@ class ElectricHeatingController(L1ControllerComponent):
         # warm water should aim for 55°C, should be 60°C when leaving heat generator, see source below
         # https://www.umweltbundesamt.de/umwelttipps-fuer-den-alltag/heizen-bauen/warmwasser#undefined
         self.warm_water_temperature_aim_in_celsius: float = 60.0
-        DiverterValve.require_valid_hysteresis(
+        self.diverter_valve = DiverterValve(
+            dhw_set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
             hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
-            set_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
-            field_name="hysteresis_water_temperature_offset",
-            controller_description="The electric heater's controller",
+            with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
+            parallel_space_heating_and_dhw_option=self.config.parallel_space_heating_and_dhw_option,
         )
         # the supply temperature a hot-water charge aims at: the warm-water aim plus the hysteresis
         self.hot_water_supply_temperature_set_in_celsius: float = (
@@ -957,20 +962,10 @@ class ElectricHeatingController(L1ControllerComponent):
             The lift the hot-water charge asks for, in K; 0 when no charge runs.
         """
 
-        self.controller_mode = DiverterValve.determine_operating_mode(
-            with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
+        self.controller_mode = self.diverter_valve.determine_operating_mode(
             current_controller_mode=self.previous_controller_mode,
-            is_heating_season=is_heating_season,
-            water_temperature_input_sh_in_celsius=0,  # artificial because no sh water used
-            water_temperature_input_dhw_in_celsius=(
-                dhw_current_temperature_deg_c if self.config.with_domestic_hot_water_preparation else None
-            ),
-            set_temperatures=SetTemperatureConfig(
-                set_temperature_space_heating_in_celsius=60,  # artificial because no sh water used
-                set_temperature_dhw_in_celsius=self.warm_water_temperature_aim_in_celsius,
-                hysteresis_water_temperature_offset_in_celsius=self.config.hysteresis_water_temperature_offset,
-            ),
-            parallel_space_heating_and_dhw_option=self.config.parallel_space_heating_and_dhw_option,
+            space_heating_requested=is_heating_season,  # no water circuit whose temperature could end the request
+            dhw_storage_temperature_in_celsius=dhw_current_temperature_deg_c,
         )
 
         if self.controller_mode == HeatingMode.SPACE_HEATING:
@@ -978,10 +973,8 @@ class ElectricHeatingController(L1ControllerComponent):
 
         elif self.controller_mode == HeatingMode.DOMESTIC_HOT_WATER:
             assert dhw_current_temperature_deg_c is not None
-            delta_temperature_for_dhw_in_celsius = DualCircuitHotWater.lift_in_kelvin(
-                aim_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
-                storage_temperature_in_celsius=dhw_current_temperature_deg_c,
-                hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
+            delta_temperature_for_dhw_in_celsius = self.diverter_valve.hot_water_lift_in_kelvin(
+                storage_temperature_in_celsius=dhw_current_temperature_deg_c
             )
 
         elif self.controller_mode == HeatingMode.OFF:
@@ -989,10 +982,8 @@ class ElectricHeatingController(L1ControllerComponent):
 
         elif self.controller_mode == HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL:
             assert dhw_current_temperature_deg_c is not None
-            delta_temperature_for_dhw_in_celsius = DualCircuitHotWater.lift_in_kelvin(
-                aim_temperature_in_celsius=self.warm_water_temperature_aim_in_celsius,
-                storage_temperature_in_celsius=dhw_current_temperature_deg_c,
-                hysteresis_in_kelvin=self.config.hysteresis_water_temperature_offset,
+            delta_temperature_for_dhw_in_celsius = self.diverter_valve.hot_water_lift_in_kelvin(
+                storage_temperature_in_celsius=dhw_current_temperature_deg_c
             )
 
         else:

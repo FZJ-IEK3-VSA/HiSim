@@ -42,15 +42,17 @@ a reviewed constant of :mod:`hisim.renovisor.constants`.
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Optional, Tuple
 
+from hisim.config import concrete
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import StatedProvenance
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart, EconomicContext
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
 from hisim.economics.evaluator import SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
-from hisim.economics.provenance import StatedProvenance
-from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, MainSubjectRuleKind, StageCatalogue, StageDevice, StageDevices
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, DwellingType, SubsidyBuildingContext, SubsidyContext
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.air_conditioner_costs import AirConditionerCosts
 from hisim.renovisor.apply import AddedLayer, GeneratorRatings, MeasureRegistry
@@ -66,9 +68,11 @@ from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopeP
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import BasementInsulationArea, LayerCarbon, SimulatedEnvelope, positive_number
 from hisim.renovisor.pv_array_costs import SolarArrayCosts
+from hisim.renovisor.replaced_subjects import ReplacedSubjects
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Request
 from hisim.renovisor.simulated_purchases import PurchasePlace, PurchasePlaces, SimulatedPurchases
+from hisim.renovisor.stage_devices import StageDeviceRecords
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
@@ -122,12 +126,7 @@ class RealizedTwin:
         run_load_rules(expanded, {}, None)
         bindings = validate_classes(expanded)
         configured = configure_energy_system(expanded, bindings=bindings, simulation_parameters=simulation_parameters)
-        return cls(
-            components=tuple(
-                (binding.name, binding.component_class.__name__, configured.config_of(binding.name))
-                for binding in bindings
-            )
-        )
+        return cls(components=tuple((binding.name, binding.component_class.__name__, configured.config_of(binding.name)) for binding in bindings))
 
     def asset_classes(self) -> Dict[str, ComponentType]:
         """Every priced component of the twin -> the asset class the cost adapter extracts for it.
@@ -167,25 +166,24 @@ class RealizedTwin:
             return None if facts is None or facts.is_not_installed() else facts
         return None
 
-    def cost_facts(self, component_class: str) -> Optional[Tuple[str, ComponentCostFacts]]:
-        """The component of one class and its cost facts, as the cost adapter extracts them.
+    def cost_facts(self, component_classes: Tuple[str, ...]) -> Optional[Tuple[str, ComponentCostFacts]]:
+        """The component of one of some classes and its cost facts, as the cost adapter extracts them.
 
         Args:
-            component_class: A key of :attr:`~hisim.economics.adapter.FactsExtractors.BY_CLASS_NAME`.
+            component_classes: Keys of :attr:`~hisim.economics.adapter.FactsExtractors.BY_CLASS_NAME`, the preferred one first.
 
         Returns:
-            ``(component name, facts)`` for the first component of that class, or ``None`` when the
+            ``(component name, facts)`` for the first component of these classes, or ``None`` when the
             twin has none, when the adapter prices no variant of it
             or when it is configured at zero size, i.e. not installed.
         """
-        extractor = FactsExtractors.BY_CLASS_NAME[component_class]
-        for name, class_name, config in self.components:
-            if class_name != component_class:
-                continue
-            facts = extractor(config)
-            if facts is None or facts.is_not_installed():
-                return None
-            return name, facts
+        for component_class in component_classes:
+            extractor = FactsExtractors.BY_CLASS_NAME[component_class]
+            for name, class_name, config in self.components:
+                if class_name == component_class:
+                    facts = extractor(config)
+                    if facts is not None and not facts.is_not_installed():
+                        return name, facts
         return None
 
 
@@ -269,52 +267,6 @@ class MeasureSubjects:
             if measure_id not in costless:
                 costless.append(measure_id)
             notes.setdefault(measure_id, cls.COSTLESS[measure_id])
-
-
-class ReplacedSubjects:
-    """Which subjects of the do-nothing reference a measure's subject replaces (hisim-ryw1).
-
-    A plan row names the reference rows its subject takes over, so a reader sees that the external
-    insulation replaces the facade's like-for-like renewal rather than coming on top of it. The
-    answer is the translator's own ``replaced_by_asset_classes``, as the existing-asset register
-    states it: a subject of asset class ``C`` replaces every register entry that names ``C``, and
-    such an entry is, in the reference, the subject of the entry's own asset class -- an envelope
-    element's ``envelope_<element>`` subject, a device's component (which may carry the same name
-    as the plan's new one: a new ``PVSystem`` replaces the reference's ``PVSystem``). Nothing is
-    inferred beyond it: a register entry the reference holds no subject for names none.
-
-    The translator writes the result into the mapping report (``replaces_subjects``) and its
-    economics stage record, from where the staged command reads it.
-    """
-
-    @staticmethod
-    def derive(
-        measure_subjects: Mapping[str, ComponentType],
-        register: Optional[ExistingAssetRegister],
-        reference_subjects: Mapping[str, ComponentType],
-    ) -> Dict[str, List[str]]:
-        """Each measure subject -> the reference subjects it replaces, sorted.
-
-        Args:
-            measure_subjects: The subjects a measure created -> their asset class.
-            register: The existing-asset register of the calculation the subjects belong to.
-            reference_subjects: The do-nothing reference's subjects -> their asset class.
-
-        Returns:
-            One entry per measure subject, an empty list for one that replaces nothing.
-        """
-        assets = list(register.assets) if register is not None else []
-        replaced: Dict[str, List[str]] = {}
-        for subject, asset_class in sorted(measure_subjects.items()):
-            names = {
-                name
-                for asset in assets
-                if asset_class in asset.replaced_by_asset_classes
-                for name, reference_class in reference_subjects.items()
-                if reference_class is asset.asset_class
-            }
-            replaced[subject] = sorted(names)
-        return replaced
 
 
 class MainSubjects:
@@ -409,7 +361,7 @@ class EconomicsStageRecords:
     * ``measures``: the measures whose line the translation acted on (``used`` or
       ``approximated``), in catalogue order, an id the catalogue does not know after them;
     * ``subjects``, ``unpriced_subjects``, ``costless_subjects``, ``subject_notes``,
-      ``replaces_subjects`` and ``energy_effect_not_simulated``: copied from the report;
+      ``replaces_subjects``, ``energy_effect_not_simulated`` and ``devices``: copied from the report;
     * ``catalogue``: :meth:`CatalogueTable.ids`, :attr:`MeasureSubjects.COSTLESS` and
       :meth:`MainSubjects.rules`.
 
@@ -441,15 +393,14 @@ class EconomicsStageRecords:
             unpriced_subjects=tuple(document[MappingReport.UNPRICED_SUBJECTS_FIELD]),
             costless_subjects=tuple(document[MappingReport.COSTLESS_SUBJECTS_FIELD]),
             subject_notes=dict(document[MappingReport.SUBJECT_NOTES_FIELD]),
-            replaces_subjects={
-                subject: list(names) for subject, names in document[MappingReport.REPLACES_SUBJECTS_FIELD].items()
-            },
+            replaces_subjects={subject: list(names) for subject, names in document[MappingReport.REPLACES_SUBJECTS_FIELD].items()},
             energy_effect_not_simulated=tuple(document[MappingReport.ENERGY_EFFECT_NOT_SIMULATED_FIELD]),
             catalogue=StageCatalogue(
                 measure_ids=tuple(CatalogueTable.ids()),
                 costless_measure_ids=tuple(MeasureSubjects.COSTLESS),
                 main_subjects=MainSubjects.rules(),
             ),
+            devices=StageDevices.map_from_json(document[MappingReport.DEVICES_FIELD], MappingReport.DEVICES_FIELD),
         )
 
     @classmethod
@@ -508,12 +459,12 @@ class DwellingTypes:
 
 @dataclass
 class EconomicContextResult:
-    """What the builder produced: the context, and the two things the mapping report publishes.
+    """What the builder produced: the context, and what the mapping report publishes about the cost subjects.
 
-    The context goes to the engine and the two maps go into ``mapping_report.json``, from where
-    the staged evaluator reads them to stamp ``measure_id`` on every subject of the result
-    document and to flag the subjects nothing could price. They are produced together because
-    they are decided together: the same loop that adds an envelope cost subject knows which
+    The context goes to the engine. What :meth:`record_on` writes goes into ``mapping_report.json``, from where
+    the staged evaluator reads it to stamp ``measure_id`` on every subject of the result
+    document, to flag the subjects nothing could price and to tell a kept device from an exchanged one. They are
+    produced together because they are decided together: the same loop that adds an envelope cost subject knows which
     measure created it and whether the request carried a price for it.
 
     Attributes:
@@ -531,6 +482,9 @@ class EconomicContextResult:
             ``note``: why an unpriced subject has no price, why a costless one costs nothing.
         replaces_subjects: Measure subject -> the subjects of the do-nothing reference it
             replaces (:class:`ReplacedSubjects`), which its row of the result document states.
+        devices: Component -> which device it is, for the heat generator, the battery and every solar array of the
+            house after the package (:class:`StageDeviceRecords`); empty only for a builder driven without the
+            energy system.
         defaults: One ``(request path, value, sentence)`` per request leaf the builder had to
             default, so the mapping report can state it with the value it used. Nothing the
             builder does is silent.
@@ -555,6 +509,7 @@ class EconomicContextResult:
     costless_subjects: List[str] = field(default_factory=list)
     subject_notes: Dict[str, str] = field(default_factory=dict)
     replaces_subjects: Dict[str, List[str]] = field(default_factory=dict)
+    devices: Dict[str, StageDevice] = field(default_factory=dict)
     defaults: List[Tuple[str, Any, str]] = field(default_factory=list)
     approximations: List[Tuple[str, Any, str]] = field(default_factory=list)
     unread: List[Tuple[str, Any, str]] = field(default_factory=list)
@@ -567,13 +522,22 @@ class EconomicContextResult:
         self.costless_subjects.append(measure_id)
         self.subject_notes[measure_id] = note
 
+    def record_on(self, report: MappingReport) -> None:
+        """Write every economics map of this result onto `report`."""
+        report.set_subjects(self.subjects)
+        report.set_unpriced_subjects(self.unpriced_subjects)
+        report.set_costless_subjects(self.costless_subjects)
+        report.set_subject_notes(self.subject_notes)
+        report.set_replaces_subjects(self.replaces_subjects)
+        report.set_devices(StageDevices.map_to_json(self.devices))
+
 
 class EconomicContextBuilder:
     """Builds the economic context of one translated calculation.
 
     Everything it reads is handed in — the validated request, the applied package and the
     ``Building`` config the translator wrote — so it runs without a simulation and a test can
-    drive it with a request and nothing else.
+    drive it with a request and nothing else; only the generator's size and the equipment come from the twins.
 
     Example::
 
@@ -602,7 +566,8 @@ class EconomicContextBuilder:
             -- with its sizing resolved (:class:`RealizedTwin`). The equipment of
             :class:`TwinEquipment` is registered from it, at the size that twin realizes. ``None``
             registers none of it, which only a unit test of the other register rows does; the
-            translator always passes it.
+            translator always passes it. A house with a heat pump needs it: its size or its flow
+            temperature is read from there, and without it :meth:`build` raises a ``TranslatorError``.
         plan_twin: The twin this calculation runs, resolved the same way; for a request without
             measures it is the baseline twin itself. It says what a replacing measure installs --
             the new emitters' class -- and which of the equipment components the run has, so a
@@ -751,9 +716,7 @@ class EconomicContextBuilder:
     )
 
     #: The note a stated applicant role carries.
-    APPLICANT_ROLE_USED_NOTE: ClassVar[str] = (
-        "who signs the funding application, which decides the programmes open to the applicant"
-    )
+    APPLICANT_ROLE_USED_NOTE: ClassVar[str] = "who signs the funding application, which decides the programmes open to the applicant"
 
     #: The note an omitted applicant role carries. The schema states the default (``Absent:
     #: owner_occupier``) and the profile applies it, so it is the one ``applicant`` key whose
@@ -790,10 +753,11 @@ class EconomicContextBuilder:
         "request states no rated output the generator takes"
     )
 
+    #: The same for a heat pump, whose sizing law adds the defrost margin to the load.
+    SIZED_HEAT_PUMP_SIZE_NOTE: ClassVar[str] = "HiSim's own size: the design heat load, with a margin for defrosting where that point has frost; no output is stated"
+
     #: What it says when the request states one: ``{option}`` is the option the size is read from.
-    STATED_GENERATOR_SIZE_NOTE: ClassVar[str] = (
-        "the rated output the request states, {option}, which the run's generator is pinned to as well"
-    )
+    STATED_GENERATOR_SIZE_NOTE: ClassVar[str] = "the rated output the request states, {option}, which the run's generator is pinned to as well"
 
     #: The same for a heat pump, whose physics takes the output nearer the flow temperature the translator rates it at.
     STATED_HEAT_PUMP_SIZE_NOTE: ClassVar[str] = (
@@ -890,6 +854,11 @@ class EconomicContextBuilder:
         self._record_device_subjects(result)
         MeasureSubjects.record(self._applied, result)
         result.replaces_subjects.update(self._replaces_subjects(result, facts, register))
+        if self._plan_twin is not None and self._generator_component is not None:
+            result.devices = StageDeviceRecords.of_stage(
+                self._request.document, self._applied.occurrences, self._house, self._plan_twin, generator_component=self._generator_component,
+                purchased_sizes=purchased_sizes, installation=self._arrays.installation,
+            )
         return result
 
     # ------------------------------------------------------------------ the stated leaves
@@ -1092,9 +1061,11 @@ class EconomicContextBuilder:
 
         Where the request states a rated output the generator takes, the size is that output, as the
         run's generator takes it, so the physics and the costs size one machine
-        (:meth:`_stated_generator_size`). Otherwise the size is the building's **design heat load** --
-        the same figure the run itself sizes a *new* generator from, so the two generators are
-        compared at one capacity. It is computed here exactly as the ``Building`` component
+        (:meth:`_stated_generator_size`). A heat pump without one has the power its sizing law gives it in the
+        baseline twin, the heating load and its defrost margin; a package that changes the load or the emitters
+        may simulate it at another size, but it is the same machine, so its register row keeps this one. For any other generator the size is the building's
+        **design heat load** -- the same figure the run itself sizes a *new* generator from, so the two
+        generators are compared at one capacity. It is computed here exactly as the ``Building`` component
         computes it, through :class:`~hisim.components.building.BuildingModelParameters` over the
         translated configuration and the design temperature the translated ``Weather`` carries.
         Either is published as an ``approximated`` line of the mapping report, saying which: a
@@ -1105,9 +1076,10 @@ class EconomicContextBuilder:
             result: The result being assembled, for the approximation line.
 
         Returns:
-            The stated rated output or the design heat load, in kilowatts.
+            The stated rated output, the heat pump's sized power or the design heat load, in kilowatts.
 
         Raises:
+            TranslatorError: For a heat pump without a baseline twin that carries its size.
             TranslatorError: If the translated configuration states neither the archetype nor the
                 design temperature the load is computed from. Sizing the register nominally
                 instead would put a plausible price on the wrong boiler, which is the failure this
@@ -1117,9 +1089,12 @@ class EconomicContextBuilder:
         if stated is not None:
             result.approximations.append((self.GENERATOR_SIZE_PATH, stated[0], stated[1]))
             return stated[0]
-        load_in_kw = self._design_heat_load_in_kw()
-        result.approximations.append((self.GENERATOR_SIZE_PATH, load_in_kw, self.GENERATOR_SIZE_NOTE))
-        return load_in_kw
+        if self._original.heating.type_of_system in HeatGenerator.heat_pumps():
+            size_in_kw, note = self._baseline_heat_pump()[0] / self.WATT_PER_KILOWATT, self.SIZED_HEAT_PUMP_SIZE_NOTE
+        else:
+            size_in_kw, note = self._design_heat_load_in_kw(), self.GENERATOR_SIZE_NOTE
+        result.approximations.append((self.GENERATOR_SIZE_PATH, size_in_kw, note))
+        return size_in_kw
 
     def _stated_generator_size(self) -> Optional[Tuple[float, str]]:
         """The existing generator's rated output as the request states it and the run takes it, in kW, with its note.
@@ -1149,16 +1124,24 @@ class EconomicContextBuilder:
         stated = {option: float(getattr(heating, option)) for option in GeneratorRatings.HEAT_PUMP_OUTPUTS if getattr(heating, option) is not None}
         if not stated:
             return None
-        components = self._baseline_twin.components if self._baseline_twin is not None else ()
-        heat_pump = next((config for _name, class_name, config in components if class_name == self.HEAT_PUMP_CLASS), None)
-        if heat_pump is None:
-            raise TranslatorError(
-                "the existing heat pump's stated rated output is sized as the run takes it, at the flow temperature "
-                "its twin rates the machine at, and no baseline twin with a heat pump was given"
-            )
-        flow_in_celsius = float(heat_pump.flow_temperature_in_celsius)
+        _power_in_watt, flow_in_celsius = self._baseline_heat_pump()
         option = GeneratorRatings.written_output(stated, flow_in_celsius)
         return stated[option] / self.WATT_PER_KILOWATT, self.STATED_HEAT_PUMP_SIZE_NOTE.format(option=option, flow=flow_in_celsius)
+
+    def _baseline_heat_pump(self) -> Tuple[float, float]:
+        """Return the rated power, in W, and the flow temperature, in °C, of the heat pump the house has before any measure.
+
+        They are the ones the reference run simulates. For example, a 12 kW machine rated at 45 °C gives ``(12000.0, 45.0)``.
+
+        Raises:
+            TranslatorError: Without a baseline twin that has a heat pump.
+            ConfigSizingError: If the twin's heat pump is not sized yet.
+        """
+        twin = self._baseline_twin or RealizedTwin(())
+        heat_pump = next((config for _name, class_name, config in twin.components if class_name == self.HEAT_PUMP_CLASS), None)
+        if heat_pump is None:
+            raise TranslatorError("the existing heat pump is sized as the reference run simulates it, and no baseline twin with a heat pump was given")
+        return float(concrete(heat_pump.set_thermal_output_power_in_watt)), float(heat_pump.flow_temperature_in_celsius)
 
     def _design_heat_load_in_kw(self) -> float:
         """The building's design heat load in kilowatts, as the ``Building`` component derives it.
@@ -1333,7 +1316,7 @@ class EconomicContextBuilder:
         assets = []
         controls = self._controls(with_plan=False)
         for equipment in TwinEquipment.ALL:
-            found = self._baseline_twin.cost_facts(equipment.component_class)
+            found = self._baseline_twin.cost_facts(equipment.all_component_classes())
             if found is None:
                 continue
             component, facts = found
@@ -1342,10 +1325,10 @@ class EconomicContextBuilder:
             # Part of another system (the battery's controller, or the energy manager a heating control is): replaced when that
             # system is, dated as it is or at mid-life where the request has no year for it, and costing nothing when written off.
             owner = TwinEquipment.owner_of(equipment, self._raw_original, controls)
-            replacing_measure = equipment.measure_id if owner is None else owner.measure_id
+            replacing_measure = equipment.replacing_measure(self._measure_ids) if owner is None else owner.measure_id
             if replacing_measure in self._measure_ids:
                 plan_twin = self._plan_twin if self._plan_twin is not None else self._baseline_twin
-                successor = plan_twin.cost_facts(equipment.component_class)
+                successor = plan_twin.cost_facts(equipment.all_component_classes())
                 if successor is not None:
                     replaced = [successor[1].asset_class]
                 else:
@@ -1612,12 +1595,8 @@ class EconomicContextBuilder:
         """
         classes: Dict[str, ComponentType] = self._plan_twin.asset_classes() if self._plan_twin is not None else {}
         classes.update({facts.subject: facts.facts.asset_class for facts in envelope})
-        measure_subjects = {
-            subject: asset_class for subject, asset_class in classes.items() if result.subjects.get(subject)
-        }
-        reference: Dict[str, ComponentType] = (
-            self._baseline_twin.asset_classes() if self._baseline_twin is not None else {}
-        )
+        measure_subjects = {subject: asset_class for subject, asset_class in classes.items() if result.subjects.get(subject)}
+        reference: Dict[str, ComponentType] = self._baseline_twin.asset_classes() if self._baseline_twin is not None else {}
         for element in ThermalElement:
             if self._element_area(element) is not None:
                 reference[EnvelopeAssets.subject_of(element)] = EnvelopeAssets.of_element(element)
@@ -1894,6 +1873,8 @@ class EconomicContextBuilder:
         if self._plan_twin is not None and EnergyManagement.MEASURE in self._measure_ids and EnergyManagement.MEASURE not in result.subjects.values():
             note = EnergyManagement.nothing_bought_note(self._applied.house, self._controls(with_plan=True))
             result.declare_nothing_bought(EnergyManagement.MEASURE, note)
+        for measure_id, note in TwinEquipment.superseded_measures(self._plan_twin, self._measure_ids).items():
+            result.declare_nothing_bought(measure_id, note)
 
     #: Percent in a whole, for turning a battery's state of health into a share.
     PERCENT: ClassVar[float] = 100.0

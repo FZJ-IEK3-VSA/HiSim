@@ -3,8 +3,8 @@
 The library places every connected sub-diagram implicitly (a child's connecting tip on its parent's), so placement is a
 search over the parameters: build the diagram from the parameters, move the further trees, route the connectors,
 place the labels, check for overlaps; each finding gets one deterministic repair move (a longer branch, a longer tree
-connection, a further tree slid away, a longer trunk, a failed connector inside the chain's tree turned to one side of
-it), and the next round builds again. At most ``max_rounds`` rounds;
+connection, a further tree slid away, a longer trunk, a failed connector that no slide can help turned to one side of its
+nodes), and the next round builds again. At most ``max_rounds`` rounds;
 a round that changes nothing, or the last round, ends the search with the findings as faults. The parameters of a
 complete pin file are drawn in one round without repair moves (``PlacementSearch.draw``).
 """
@@ -24,9 +24,11 @@ from hisim.postprocessing.energy_balance.figure.geometry import Box, Direction, 
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, FlowKind, GraphBuilder, Role
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs
 from hisim.postprocessing.energy_balance.figure.labels import LabelPlacer, Overlap, OverlapCheck, PlacedLabel, Shape, TextBlock, TextMeasure
+from hisim.postprocessing.energy_balance.figure.panel import PanelBuilder, PanelLayout
 from hisim.postprocessing.energy_balance.figure.parameters import Adjustments, ConnectorParams, FrameRule, LayoutConstants, ParameterBuilder, Parameters, TextSizes
 from hisim.postprocessing.energy_balance.figure.style import SankeyStyle
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts, TextContext
+from hisim.postprocessing.energy_balance.figure.warnings import DataPanelBuilder, DataPanelSection, SankeyWarning, WarningsCollector
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,9 @@ class Layout:
         canvas: The axes limits (x0, x1, y0, y1), in u.
         caption: The caption lines.
         rounds: How many rounds the search ran.
+        warnings: The numbered warnings.
+        panel_sections: The sections of the data panel.
+        panel: The placed texts of the band below the diagram.
     """
 
     title: str
@@ -80,6 +85,9 @@ class Layout:
     canvas: Tuple[float, float, float, float]
     caption: List[str] = field(default_factory=list)
     rounds: int = 0
+    warnings: List[SankeyWarning] = field(default_factory=list)
+    panel_sections: List[DataPanelSection] = field(default_factory=list)
+    panel: PanelLayout = field(default_factory=lambda: PanelLayout(0.0, 0.0))
 
     @property
     def nothing_to_draw(self) -> bool:
@@ -286,7 +294,7 @@ class Connecting:
 class Repair:
     """One deterministic repair move per finding."""
 
-    #: A connector inside the chain's tree is turned to one common side and, when that is blocked too, to the other.
+    #: A failed connector is turned to one common side and, when that is blocked too, to the other.
     MAXIMAL_TURNS: ClassVar[int] = 2
 
     @staticmethod
@@ -378,18 +386,38 @@ class Repair:
         Adjustments.add(adjustments.pathlength, child.prior_flow, max(distance, constants.grow))
 
     @staticmethod
-    def cornered(parameters: Parameters, drawing: Drawing, link_id: int) -> bool:
+    def cornered(parameters: Parameters, drawing: Drawing, link_id: int, adjustments: Adjustments) -> bool:
         """Whether a connector found its route only by ignoring the labels and no tree slide can open a corridor for it.
 
-        Both its ends are then in the first tree (the chain's), which never slides; the label on it must move instead:
-        its branch grows past the connector. Example: in a summer week the household's body heat runs to the building
-        right beside the household's appliance loss, whose label lies on that route.
+        Either both its ends are in the first tree (the chain's), which never slides, or the tree that ``apply`` slides
+        for it has moved in an earlier round and the connector is still blind: the label then lies at its other end. The
+        label on it must move as well: its branch grows past the connector. Example: in a summer week the household's
+        body heat runs to the building right beside the household's appliance loss, whose label lies on that route.
+
+        Args:
+            parameters: The library's parameters of the round.
+            drawing: The round's drawing; ``blind`` holds the connectors routed through the labels.
+            link_id: The connector's link.
+            adjustments: The search's adjustments; ``tree_shift`` holds the trees that have moved.
+
+        Returns:
+            ``True`` when the label on the connector has to move.
         """
         if link_id not in drawing.blind:
             return False
         connector = next(c for c in parameters.connectors if c.link_id == link_id)
-        first = TreePlacement.members(parameters)[0]
-        return all(flow_id.split("|", 1)[0] in first for flow_id in (connector.source_flow, connector.target_flow))
+        root = Repair.sliding_root(TreePlacement.members(parameters), connector)
+        return root is None or root in adjustments.tree_shift
+
+    @staticmethod
+    def sliding_root(trees: Sequence[Sequence[str]], connector: ConnectorParams) -> Optional[str]:
+        """Return the root of the tree that slides for a connector: the source's, or the target's if the source is in the first tree.
+
+        The first tree (the chain's) never slides, so a connector with both ends in it has none. Example: for the household's
+        heat to the building the electricity meter's tree slides, in which the household hangs.
+        """
+        names = [flow_id.split("|", 1)[0] for flow_id in (connector.source_flow, connector.target_flow)]
+        return next((tree[0] for name in names for tree in trees[1:] if name in tree), None)
 
     @staticmethod
     def facing(axis: Direction, orientation: int, is_input: bool) -> Direction:
@@ -446,24 +474,24 @@ class Repair:
 
     @staticmethod
     def turn(parameters: Parameters, connector: ConnectorParams, adjustments: Adjustments) -> None:
-        """Move both ends of a failed connector inside the chain's tree to one common side (``turned_sides``).
+        """Move both ends of a failed connector that no slide can help to one common side (``turned_sides``, ``is_turned``).
 
-        The chain's tree never slides, so a connector between two of its nodes that finds no route stays failed under
-        every other move: its stubs face a band the tree encloses them with (the PV's heat stub stacked against the
-        meter's tail, the building's input under the household's heat). When the first common side is blocked too, the
-        second turn moves both ends to the opposite one; after ``Repair.MAXIMAL_TURNS`` the connector is left as it is,
-        so the search cannot flip it back and forth. Example: the PV's heat to the building gets ``adjustments.sides``
-        entries of ``Side.LEFT`` for its PV end and its building end. In a house with an air conditioner the meter's
-        line to it closes that side, and the next round gets ``Side.RIGHT`` for both.
+        A connector between two nodes of the chain's tree, which never slides, stays failed under every other move:
+        its stubs face a band the tree encloses them with (the PV's heat stub stacked against the meter's tail, the
+        building's input under the household's heat). When the first common side is blocked too, the second turn moves
+        both ends to the opposite one; after ``Repair.MAXIMAL_TURNS`` the connector is not turned again, so the search
+        cannot flip it back and forth. Example: the PV's heat to the building gets ``adjustments.sides`` entries of
+        ``Side.LEFT`` for its PV end and its building end. In a house with an air conditioner the meter's line to it
+        closes that side, and the next round gets ``Side.RIGHT`` for both.
 
         Args:
             parameters: The library's parameters of the round in which the route failed.
             connector: The failed connector.
             adjustments: The search's adjustments; ``sides`` holds the new side of both ends, ``turns`` counts their turns.
         """
-        ends = ((connector.source_flow, False), (connector.target_flow, True))
-        if any(adjustments.turns.get(flow_id, 0) >= Repair.MAXIMAL_TURNS for flow_id, _ in ends):
+        if not Repair.has_turn_left(connector, adjustments):
             return
+        ends = ((connector.source_flow, False), (connector.target_flow, True))
         faces = []
         for flow_id, is_input in ends:
             diagram = parameters.diagram(flow_id.split("|", 1)[0])
@@ -475,12 +503,37 @@ class Repair:
             adjustments.turns[flow_id] = adjustments.turns.get(flow_id, 0) + 1
 
     @staticmethod
+    def is_turned(trees: Sequence[Sequence[str]], connector: ConnectorParams, adjustments: Adjustments) -> bool:
+        """Return whether a failed connector is turned to another side of its nodes instead of sliding a tree for it.
+
+        No slide opens a way between two nodes of the first tree, which never slides. Between two trees the further one
+        slides first; a connector that still fails then is enclosed by a band beside it, which slides along, so it is
+        turned too. After the last turn (``MAXIMAL_TURNS``) the tree slides on. Example: the household's body heat and
+        appliance heat both enter the building from below; the first one routed closes the way of the second at any distance.
+
+        Args:
+            trees: The sub-diagrams of each tree (``TreePlacement.members``).
+            connector: The failed connector.
+            adjustments: The search's adjustments; ``tree_shift`` holds the trees that have slid, ``turns`` the turns made.
+
+        Returns:
+            ``True`` when the connector's next move is a turn.
+        """
+        root = Repair.sliding_root(trees, connector)
+        return root is None or (root in adjustments.tree_shift and Repair.has_turn_left(connector, adjustments))
+
+    @staticmethod
+    def has_turn_left(connector: ConnectorParams, adjustments: Adjustments) -> bool:
+        """Return whether both ends of a connector were turned less often than ``MAXIMAL_TURNS``."""
+        return all(adjustments.turns.get(flow_id, 0) < Repair.MAXIMAL_TURNS for flow_id in (connector.source_flow, connector.target_flow))
+
+    @staticmethod
     def apply(graph: DrawnGraph, parameters: Parameters, drawing: Drawing, findings: Sequence[Overlap], adjustments: Adjustments, constants: LayoutConstants) -> None:
         """Apply one move per finding, in the findings' order; a label or tree moves once per round.
 
-        A failed or blind connector slides a further tree at one of its ends; a failed one with both ends in the chain's
-        tree, which never slides, is turned to one side of it instead (``turn``), but not in a round that still separates
-        bands: the way may open when the nodes have moved.
+        A failed or blind connector slides a further tree at one of its ends; a failed one that no slide can help
+        (``is_turned``) is turned to one side of its nodes instead (``turn``), but not in a round that still separates bands:
+        the way may open when the nodes have moved.
         """
         moved: set = set()
         labels = {label.key: label for label in drawing.labels}
@@ -494,7 +547,7 @@ class Repair:
             if (
                 finding.kind == "label/band"
                 and finding.second.startswith("connector:")
-                and not Repair.cornered(parameters, drawing, int(finding.second.split(":", 1)[1]))
+                and not Repair.cornered(parameters, drawing, int(finding.second.split(":", 1)[1]), adjustments)
             ):
                 continue  # the next round routes the connector around this round's labels
             for key in (finding.first, finding.second) if finding.kind == "label/label" else (finding.first,):
@@ -503,6 +556,10 @@ class Repair:
                     continue
                 moved.add(key)
                 kind, target = label.grows.split(":", 1)
+                if kind == "trunk" and key.startswith("title:"):
+                    diagram = parameters.diagram(target)
+                    if not diagram.axis.is_horizontal and diagram.prior is not None and parameters.diagram(diagram.prior).axis.is_horizontal:
+                        target = diagram.prior
                 # A path grows by the label's height at least, so a label squeezed between siblings reaches free room
                 # within the bounded rounds; a trunk grows by the step.
                 amount = max(constants.grow, label.box.height) if kind == "path" else constants.grow
@@ -513,7 +570,7 @@ class Repair:
             if route.shape != "failed" and link_id not in drawing.blind:
                 continue
             connector = next(c for c in parameters.connectors if c.link_id == link_id)
-            if route.shape == "failed" and all(flow_id.split("|", 1)[0] in trees[0] for flow_id in (connector.source_flow, connector.target_flow)):
+            if route.shape == "failed" and Repair.is_turned(trees, connector, adjustments):
                 if not any(finding.kind == "band/band" for finding in findings):
                     Repair.turn(parameters, connector, adjustments)
                 continue
@@ -548,7 +605,10 @@ class PlacementSearch:
         if not graph.nodes:
             empty = Parameters(1.0, 0.0, [], [])
             return Layout(title, graph, empty, None, [], [], (0.0, 10.0, 0.0, 5.0))
-        context = TextContext(graph, inputs, style, measure, constants)
+        # The numbers of the warnings stand in the diagram too, so they follow the diagrams' order from the first round on.
+        order = [d.component for d in pinned.diagrams] if pinned is not None else [edge.placed for edge in ParameterBuilder.sub_diagram_order(graph)]
+        warnings = WarningsCollector.collect(graph, inputs, style, component_order=order)
+        context = TextContext(graph, inputs, style, measure, constants, tuple(warnings))
         sizes = PlacementSearch.text_sizes(context, {name: (s.title, s.color) for name, s in styles.items()})
         adjustments = Adjustments()
         previous: List[PlacedLabel] = []
@@ -567,11 +627,24 @@ class PlacementSearch:
             if (adjustments.signature(), PlacementSearch.label_signature(previous)) == before:
                 break
         assert layout is not None  # the loop runs at least once
+        layout.warnings = warnings
+        layout.panel_sections = DataPanelBuilder.build(graph, inputs, style, layout.parameters.kwh_per_unit)
+        PlacementSearch.add_panel(layout, measure, constants)
         if layout.overlaps:
             layout.faults.append(Fault("overlap", f"{len(layout.overlaps)} overlaps left" + ("" if pinned is not None else f" after {layout.rounds} rounds")))
         inflated = any(f.inflated for d in layout.parameters.diagrams for f in d.flows)
         layout.caption = FigureTexts.caption(graph, inputs, layout.parameters.kwh_per_unit, inflated, constants)
         return layout
+
+    @staticmethod
+    def add_panel(layout: Layout, measure: TextMeasure, constants: LayoutConstants) -> None:
+        """Place the band below the diagram, widen the canvas evenly where the band needs more, and add its overlaps to the findings."""
+        x0, x1, y0, y1 = layout.canvas
+        layout.panel = PanelBuilder.build(layout.panel_sections, layout.warnings, (x1 - x0) * constants.px_per_unit, measure)
+        widening = (layout.panel.width_px / constants.px_per_unit - (x1 - x0)) / 2
+        if widening > constants.tolerance:
+            layout.canvas = (x0 - widening, x1 + widening, y0, y1)
+        layout.overlaps = [*layout.overlaps, *layout.panel.overlaps()]
 
     @staticmethod
     def draw(inputs: SankeyInputs, parameters: Parameters, constants: Optional[LayoutConstants] = None, style: Optional[SankeyStyle] = None) -> Layout:
@@ -587,7 +660,12 @@ class PlacementSearch:
     def text_sizes(context: TextContext, styles: Mapping[str, Tuple[str, str]]) -> TextSizes:
         """Return the widths of every title block and link label, in u (the trunk and connection lengths need them)."""
         graph, constants = context.graph, context.constants
-        titles = {n.name: context.measure.size(FigureTexts.title_block(graph, n.name, styles[n.name][0], context.inputs, constants))[0] for n in graph.nodes}
+        titles = {
+            n.name: context.measure.size(
+                FigureTexts.title_block(graph, n.name, styles[n.name][0], context.inputs, constants, context.warnings)
+            )[0]
+            for n in graph.nodes
+        }
         links = {}
         for link in graph.links:
             flow = next(f for f in graph.node(link.source).flows if f.link_id == link.link_id)

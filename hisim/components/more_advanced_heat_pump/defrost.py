@@ -212,6 +212,16 @@ class AirSourceDefrost(Subcomponent):
     #: temperature of the water circuit it draws from.
     ICE_MELTING_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 0.0
 
+    #: Relative humidity of the design point a machine is sized at, in %: the EN 14511-2 A2 rating condition (2 °C dry
+    #: bulb, 1 °C wet bulb), which is also the point the two frosting constants are fitted at
+    #: (``scripts/fit_heat_pump_defrost.py``). A sizing law reads no weather series, so every site gets this humidity:
+    #: at -3 °C and 45 °C water the margin is 1.075 at 75 %, 1.104 at 84 % and 1.140 at 95 %.
+    DESIGN_RELATIVE_HUMIDITY_IN_PERCENT: ClassVar[float] = 84.0
+
+    #: Air pressure of the design point, in Pa: the ISO 2533 standard atmosphere at sea level. At 95000 Pa, about
+    #: 540 m above it, the margin at -3 °C and 45 °C water is 1.110 instead of 1.104.
+    STANDARD_ATMOSPHERIC_PRESSURE_IN_PASCAL: ClassVar[float] = 101325.0
+
     def __post_init__(self) -> None:
         """Refuse a non-finite or non-positive threshold or rated evaporator heat."""
         if not math.isfinite(self.ice_mass_threshold_in_kilogram) or self.ice_mass_threshold_in_kilogram <= 0.0:
@@ -742,6 +752,65 @@ class AirSourceDefrost(Subcomponent):
             events=0,
         )
 
+    @classmethod
+    def integrated_capacity_factor(
+        cls, *, outdoor_temperature_in_celsius: float, flow_temperature_in_celsius: float, cop_calibration_factor: float
+    ) -> float:
+        """Return the share of its rated heat an air/water heat pump delivers over whole frosting cycles at full load, dimensionless.
+
+        The outdoor air has the humidity and pressure of the EN 14511 A2 rating
+        (:attr:`DESIGN_RELATIVE_HUMIDITY_IN_PERCENT`, :attr:`STANDARD_ATMOSPHERIC_PRESSURE_IN_PASCAL`). The machine
+        heats for the share ``1 - f`` of the time at the average frost factor, and for the defrost time fraction ``f``
+        it draws heat out of the water circuit (:meth:`coarse_step` at full load). Ice threshold and evaporator heat
+        both scale with the rated power, so the factor holds for a machine of any size and is calculated for 1 W. For
+        example, at a calibration factor of 1, -7 °C outside and 52 °C water give 0.9370, -3 °C and 45 °C give 0.9059,
+        2 °C and 35 °C give 0.8465, and any temperature from 5 °C on gives 1.
+
+        Like the simulated machine, one that needs more electricity than it delivers heat takes none from the air and
+        grows no ice. A step up to the part-load threshold follows the single defrosts instead (:meth:`fine_step`).
+        From -20 to 5 °C outside and 30 to 65 °C water it delivers up to 0.6 % more at 60 s and up to 7 % more at
+        600 s, most just below 5 °C; at -7 °C and 52 °C it is 0.03 % and 0.5 %.
+
+        Args:
+            outdoor_temperature_in_celsius: Outdoor air temperature, in °C.
+            flow_temperature_in_celsius: Condenser outlet temperature, in °C, above the outdoor temperature.
+            cop_calibration_factor: The factor on the pooled COP at that flow temperature, dimensionless, above 0: 1 for
+                the pooled machine, :meth:`ScopCalibration.factor` for one with stated SCOPs.
+
+        Returns:
+            The factor, above 0 and at most 1.
+
+        Raises:
+            ValueError: If a temperature is not finite, the outdoor one is at or below the -243.04 °C pole of the
+                saturation pressure, or the water is not warmer than the outdoor air; or if the calibration factor is
+                not above 0.
+        """
+        if not -cls.MAGNUS_OFFSET_IN_CELSIUS < outdoor_temperature_in_celsius < flow_temperature_in_celsius < math.inf:
+            raise ValueError(
+                "A heat pump's design point is an outdoor temperature above -243.04 °C and a warmer, finite flow temperature, "
+                f"got {outdoor_temperature_in_celsius!r} °C outside and {flow_temperature_in_celsius!r} °C water."
+            )
+        if not cop_calibration_factor > 0.0:
+            raise ValueError(f"A COP calibration factor lies above 0, got {cop_calibration_factor!r}.")
+        frost = cls.frost_conditions(
+            DefrostAir(
+                outdoor_temperature_in_celsius=outdoor_temperature_in_celsius,
+                relative_humidity_in_percent=cls.DESIGN_RELATIVE_HUMIDITY_IN_PERCENT,
+                pressure_in_pascal=cls.STANDARD_ATMOSPHERIC_PRESSURE_IN_PASCAL,
+            )
+        )
+        frost_factor = cls.average_frost_factor(frost.humidity_ratio_difference_in_kg_per_kg)
+        cop = cop_calibration_factor * CarnotEfficiencyCop.cop(
+            HeatSourceType.AIR, outdoor_temperature_in_celsius, flow_temperature_in_celsius
+        )
+        cycle = cls.for_rated_thermal_power(1.0).coarse_step(
+            frost=frost,
+            evaporator_heat_in_watt=max(frost_factor - 1.0 / cop, 0.0),
+            running_share=1.0,
+            duration_in_seconds=cls.DEFROST_DURATION_IN_SECONDS,
+        )
+        return (1.0 - cycle.share_of_running_time) * frost_factor - cycle.heat_drawn_from_circuit_in_watt
+
 
 def operation_with_defrost(
     *,
@@ -753,7 +822,8 @@ def operation_with_defrost(
 ) -> HeatPumpOperation:
     """Return a heat pump step with its defrost share blended into its circuits, powers and outlets.
 
-    The heating operation keeps ``1 - share_of_running_time`` of its heat, electricity and flows. The reverse cycle
+    The heating operation keeps ``1 - share_of_running_time`` of its heat, electricity and flows. Cooling in the rest of
+    a long hot-water step keeps all of its own, since the machine defrosts only while it heats. The reverse cycle
     runs ``share_of_step`` of the step: its space-heating loop carries the melt heat out of the water at the nominal
     flow, and its compressor electricity sits on the space-heating electricity, beside the heat it moves, in a
     space-heating and in a hot-water step alike (decision 3 of the heat-pump model rework: the defrost heat comes from
@@ -787,23 +857,32 @@ def operation_with_defrost(
     if share == 0.0:
         return operation
     heating_share = 1.0 - contribution.share_of_running_time
-    thermal_space_heating_in_watt = heating_share * operation.thermal_power_space_heating_in_watt - contribution.heat_drawn_from_circuit_in_watt
+    space_heating_circuit_share = 1.0 if operation.cools else heating_share
+    thermal_space_heating_in_watt = (
+        space_heating_circuit_share * operation.thermal_power_space_heating_in_watt - contribution.heat_drawn_from_circuit_in_watt
+    )
     thermal_hot_water_in_watt = heating_share * operation.thermal_power_hot_water_in_watt
-    mass_flow_space_heating = heating_share * operation.mass_flow_space_heating_in_kg_per_second + share * nominal_mass_flow_in_kg_per_second
+    mass_flow_space_heating = (
+        space_heating_circuit_share * operation.mass_flow_space_heating_in_kg_per_second + share * nominal_mass_flow_in_kg_per_second
+    )
     mass_flow_hot_water = heating_share * operation.mass_flow_hot_water_in_kg_per_second
     electrical_space_heating = heating_share * operation.electrical_power_space_heating_in_watt + contribution.electrical_power_in_watt
     electrical_hot_water = heating_share * operation.electrical_power_hot_water_in_watt
     electrical_heating_rod = heating_share * operation.electrical_power_heating_rod_in_watt
     heating_electricity_in_watt = electrical_space_heating + electrical_hot_water + electrical_heating_rod
     net_heat_in_watt = thermal_space_heating_in_watt + thermal_hot_water_in_watt
+    if operation.cools:
+        net_heat_in_watt -= operation.thermal_power_space_heating_in_watt
+    brine_pump_for_cooling_in_watt = operation.brine_pump_electrical_power_for_cooling_in_watt
     return dataclasses.replace(
         operation,
         thermal_power_space_heating_in_watt=thermal_space_heating_in_watt,
         thermal_power_hot_water_in_watt=thermal_hot_water_in_watt,
         electrical_power_space_heating_in_watt=electrical_space_heating,
         electrical_power_hot_water_in_watt=electrical_hot_water,
-        electrical_power_cooling_in_watt=heating_share * operation.electrical_power_cooling_in_watt,
-        electrical_power_brine_pump_in_watt=heating_share * operation.electrical_power_brine_pump_in_watt,
+        electrical_power_brine_pump_in_watt=(
+            heating_share * (operation.electrical_power_brine_pump_in_watt - brine_pump_for_cooling_in_watt) + brine_pump_for_cooling_in_watt
+        ),
         electrical_power_heating_rod_in_watt=electrical_heating_rod,
         cop=net_heat_in_watt / heating_electricity_in_watt if heating_electricity_in_watt > 0.0 and net_heat_in_watt > 0.0 else 0.0,
         outlet_temperature_space_heating_in_celsius=_outlet_temperature_in_celsius(

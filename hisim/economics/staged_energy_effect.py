@@ -9,11 +9,11 @@ with its energy as simulated, and marks exactly those that would be others if th
 from dataclasses import replace
 from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.staged import StagedResult
 from hisim.economics.staged_figures import CostGroups
 from hisim.economics.staged_inputs import StagedInputs
-from hisim.economics.uncertainty import UncertainValue
 
 
 class MissingEnergyEffect:
@@ -45,7 +45,7 @@ class MissingEnergyEffect:
 
     Args:
         result: The priced plan.
-        measures_by_stage: Per stage, the measures of its package that change energy use without HiSim simulating it,
+        measures_by_stage: Per stage of `StagedResult.stages`, the measures of its package that change energy use without HiSim simulating it,
             as its economics stage record lists them. A stage's package repeats the measures of the stages before it.
             Empty when no stage has one.
 

@@ -19,10 +19,10 @@ from dataclasses_json import dataclass_json
 import hisim.loadtypes as lt
 from hisim import component as cp, log, utils
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
-from hisim.economics.facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.energy_port import EnergyPort
 from hisim.explicit_state_controller import ExplicitStateController
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.simulationparameters import SimulationParameters
 
 

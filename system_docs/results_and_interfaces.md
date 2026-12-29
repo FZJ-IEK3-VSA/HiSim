@@ -9,18 +9,17 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
 - **A result change is any KPI that moves beyond the golden tolerance** (§3) in a pair of
   `scripts/golden_config.json`, or a KPI that appears, disappears or changes its unit or address. The golden
   gate decides: on simulation-relevant pull requests against `main` (and stacked `bot/**` pull requests once
-  labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), `golden-check.yml` runs the
-  pairs of three weeks: January (heating), July (cooling, solar heat) and October (the heating season switching
-  off and on), and `tests-pants.yml` the same weeks beside the ordinary tests and the full-year pairs after them. January,
+  labeled `run-ci`) `tests-pants.yml` runs the
+  pairs of three weeks beside the ordinary tests: January (heating), July (cooling, solar heat) and October (the heating
+  season switching off and on), and the full-year pairs after them. January,
   October and the full year run at two step lengths, 60 s and RenoVisor's 900 s, because the part-load
   rules and the start-of-step nodes act only above 600 s; `golden_references/README.md` lists the sets. Other stacked
-  pull requests get both from `python -m scripts.pr_stack follow`, which sets the label `run-ci` or dispatches the workflows
+  pull requests get it from Seneschal (`pull_request_reviews.md`), which sets the label `run-ci` or dispatches the workflows
   when their turn comes. A fork pull
-  request never runs `tests-pants.yml` (its fork guard), so the `base` tests that read committed full-year goldens
-  only re-check those committed values on a fork rather than live code; that accepted coverage loss
-  (`hisim-ci-speed-60sv.11`) leaves fork pull requests with the live week tier of `golden-check.yml`, while branches
-  with push access and nightly `main` run the live full-year tier. `tests-pants.yml` takes a run the pull request
-  cannot have changed from the shared Pants cache; `golden-year.yml` computes every full year anew, nightly on `main`.
+  request never runs `tests-pants.yml` (its fork guard) and so no goldens, and the `base` tests that read committed
+  full-year goldens only re-check those committed values: before merging one, push its content to a branch of this
+  repository. `tests-pants.yml` takes a run the pull request cannot have changed from the shared Pants cache;
+  `golden-check.yml` computes every week and `golden-year.yml` every full year anew, nightly on `main`.
 - **A changed output that no golden KPI shows is still a result change** when the change intends it, for example
   a new output column or a component's time series that changed shape. Say so in the PR description as well.
 
@@ -40,18 +39,17 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
    |---|---|---|---|
    | gas + solar, 60 s | 358.7 -> 400.6 | 2761.5 -> 2719.9 | 426 -> 673 |
 
-3. **The goldens are blessed only in CI.** Dispatch `.github/workflows/golden-update.yml` on the pull request's
-   branch — pick that branch under *Use workflow from* in the Run workflow dialog; the reason text does not
-   choose the branch — with a reason that names the PR ("#942: the solar controller stops the pump at its own
+3. **The goldens are blessed only in CI.** `seneschal references start <number>` starts the workflow
+   `.github/workflows/golden-update.yml` on the pull request's branch, with a reason that names the PR ("#942: the solar controller stops the pump at its own
    80 °C maximum"). The workflow re-runs every pair in the CI container and opens a bless PR into that branch,
-   naming the branch it ran on. Review its per-KPI diff against the deltas the PR description announced, then
-   merge it into the branch, so the result change and its goldens reach `main` together. Why: a golden written
+   naming the branch it ran on. Compare the per-KPI diff (`seneschal references show`) with the deltas the PR
+   description announced, then `seneschal references accept` merges it into the branch, so the result change and its goldens reach `main` together. Why: a golden written
    on another machine differs in the last bits and fails the check (`roadmap/golden_ref_spec.md` §7).
    - Never commit a golden written by a local run. `scripts/golden_update.py` may run locally to inspect what a
      bless would write, with `--golden-dir` pointing at a scratch directory: by default it writes into the
      committed `golden_references/`. Nothing it writes is committed.
-   - Leave `force_rewrite` **unticked** for a normal bless: only KPIs beyond the gate's tolerance are rewritten.
-     Tick it only to retire a KPI, clear accumulated noise or repair an unreadable golden; it rewrites EVERY
+   - A normal bless rewrites only the KPIs beyond the gate's tolerance. Use `--rewrite` (`force_rewrite` in the workflow)
+     only to retire a KPI, clear accumulated noise or repair an unreadable golden; it rewrites EVERY
      value (float noise in every golden) and drops KPIs the runs no longer produce.
    - A pull request stacked on a re-blessed parent is blessed again on its own branch when its own change moves
      results.
@@ -65,7 +63,7 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
   tolerance in the KPI's own unit. The values live in `hisim/postprocessing/kpi_computation/tolerances.py`, which
   every golden comparer reads; the reasoning is `roadmap/golden_ref_spec.md` §7 (decision of hisim-declarative-systems-b3b.6). The assembly
   harness's monotone check reads only the relative tolerance there and keeps its own absolute floor
-  (`MONOTONE_ABS_FLOOR` in `hisim/energy_system/assemblies/testing/checks.py`).
+  (`MONOTONE_ABS_FLOOR` in `tests/assemblies/checks.py`).
 - **Why so tight.** On one machine HiSim is byte-exact run to run, so the relative tolerance only absorbs
   cross-platform drift in the last bits. The absolute floor exists for KPIs that are physically zero and come
   out as rounding noise (the electric-heating house's temperature deviation below 20 °C, about 1.4e-9 K·h).
@@ -83,7 +81,7 @@ steps of §5.
 | Interface | Defined in | Read by |
 |---|---|---|
 | Component output and input names | the `ComponentOutput` / `ComponentInput` field names, as class constants of the component | the connections of energy-system files and assemblies, the result CSV columns, `component_connections.json` |
-| KPI addresses | the building, the `KpiEntry` name and tag, and for a component KPI its `KpiSource` (`hisim/postprocessing/kpi_computation/kpi_structure.py`, `kpi_address.py`) | the golden references (one leaf per address), RenoVisor's `KpiSources` in `hisim/renovisor/kpis.py` (guarded by `tests/renovisor/test_kpis.py`), the cost engine |
+| KPI addresses | the building, the `KpiEntry` name and tag, and for a component KPI its `KpiSource` (`hisim/contracts/kpi_structure.py`, `hisim/contracts/kpi_address.py`) | the golden references (one leaf per address), RenoVisor's `KpiSources` in `hisim/renovisor/kpis.py` (guarded by `tests/renovisor/test_kpis.py`), the cost engine |
 | Configuration field names and preset names | the `ConfigBase` dataclasses and their `@preset` class methods | every `*.energy_system.yaml` and assembly file, the RenoVisor translator (`hisim/renovisor/translate.py`), `hisim energy-system describe` |
 | Component class paths | `MAIN_CLASS` and the module path of the class | the `class:` key of every energy-system file and assembly |
 | The energy-system file format | `schema_version` 6, with or without assemblies (`EnergySystemFile.SCHEMA_VERSION` in `hisim/energy_system/model.py`); the committed schemas `hisim/energy_system_v3.schema.json` and `hisim/assembly_v4.schema.json` | the RenoVisor translator, editors through the `$schema` line, every committed file |

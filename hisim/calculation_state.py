@@ -100,7 +100,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     # -- leaves -----------------------------------------------------------------------------------
     SurveyEntry("hisim.config.sizing:AutoSize._instance", "the singleton AUTO sentinel", "nothing, the sentinel has no state", StateKind.PURE),
     SurveyEntry("hisim.economics.report_plots:matplotlib.use()", "the headless Agg backend", "the import-time call", StateKind.PURE),
-    SurveyEntry("hisim.energy_port:EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE", "one shared energy-port value object", "nothing", StateKind.PURE),
+    SurveyEntry("hisim.contracts.energy_ports:EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE", "one shared energy-port value object", "nothing", StateKind.PURE),
     SurveyEntry("hisim.hisim_commit:HiSimCommit._git_at", "the checkout's commit per repository root", "the root path", StateKind.PURE),
     SurveyEntry(
         "hisim.hisim_main:warnings.filterwarnings()",
@@ -213,15 +213,14 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry(
         "hisim.components.weather.calculation:_declared_years",
         "the years declared in a weather file",
-        "path, mtime_ns, size, year column and skipped lines",
+        "path, mtime_ns, size and the YearLayout of the data source",
         StateKind.PURE,
     ),
     # -- economics --------------------------------------------------------------------------------
     SurveyEntry("hisim.economics.carriers:_REVENUE_SUBJECT_BY_CARRIER", "the revenue subject per energy carrier", "the carrier", StateKind.PURE),
     SurveyEntry("hisim.economics.reporting.summary:_ASSUMPTION_VALUE_FORMATS", "the display format per assumption kind", "the assumption kind", StateKind.PURE),
-    SurveyEntry("hisim.economics.uncertainty:UncertainValue.ZERO", "the shared exact-zero band", "nothing", StateKind.PURE),
+    SurveyEntry("hisim.contracts.uncertainty:UncertainValue.ZERO", "the shared exact-zero band", "nothing", StateKind.PURE),
     # -- energy system ----------------------------------------------------------------------------
-    SurveyEntry("hisim.energy_system.assemblies.testing.isolation:SIMULATION_PARAMETERS", "the isolation harness's fixed parameters", "nothing", StateKind.PURE),
     SurveyEntry("hisim.energy_system.names:NameRules._ADMITTED_EXPANDED_NAMES", "the admitted expanded component names", "the name", StateKind.PURE),
     # -- RenoVisor translator ---------------------------------------------------------------------
     SurveyEntry("hisim.renovisor.apply:MeasureRegistry.BY_ID", "the measure-application functions by measure id", "the measure id", StateKind.PURE),

@@ -9,7 +9,7 @@ separate stages with separate failure modes, each owned by its own module. What 
 order they run in, the small number of decisions that only make sense once the whole sequence is in
 view, and the two entry points a caller reaches for.
 
-The order is not arbitrary. The structural rules (``hisim/setup_rules/document.py``) run first on
+The order is not arbitrary. The structural rules (``hisim/energy_system/rules/document.py``) run first on
 the file as declared, so a disabled group or an unselected option cannot hide an invalid entry that
 only fails when someone switches the variant. Imports are then expanded before groups, and both
 before the ``LOAD`` rules run again on the expanded document, so that a switched-off component's
@@ -36,12 +36,14 @@ import datetime
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import yaml
 
 from hisim import log, simulator as sim
+from hisim.calculation_progress import ProgressCallback
 from hisim.calculation_scope import CalculationScope
+from hisim.contracts.tariffs import TariffResolver
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
@@ -51,21 +53,23 @@ from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.comments import AnnotatedEmitter, write_record
 from hisim.energy_system.configure import ConfigurationOutcome, ConfiguredSystem, configure_energy_system
 from hisim.energy_system.document import RawDocument
-from hisim.energy_system.errors import EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemFormatError
+from hisim.energy_system.errors import EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemFormatError, EnergySystemRuleError
 from hisim.energy_system.groups import ExpansionRecord, expand_groups
 from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import realize, verify_rerun
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
+from hisim.energy_system.rules.wiring import UnconsumedSource
 from hisim.energy_system.source_lines import LineIndex
 from hisim.energy_system.wiring import WiredSystem, wire_energy_system
 from hisim.postprocessingoptions import PostProcessingOptions, RemovedPostProcessingOptions
 from hisim.preparation.store import PreparedSeriesStore
+from hisim.setup_rules.hooks import RuleHooks
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
-from hisim.setup_rules.wiring import UnconsumedSource
 from hisim.simulationparameters import (
     CacheDirectoriesError,
     ComponentTraceSettings,
@@ -155,7 +159,7 @@ class SimulationParametersReader:
 
         Raises:
             EnergySystemFormatError: ``EF-07`` if a date or an option cannot be interpreted, if
-                ``PLOT_SANKEY`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
+                ``PLOT_SANKEY`` or ``WRITE_KPIS_TO_JSON`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
                 (:meth:`SimulationParameters.validated_window`), if ``weather_year`` is not a year in
                 range, if ``part_load_above_seconds`` is not a step length, if a cache directory is not an absolute
                 path, if ``component_trace`` is not a valid :class:`ComponentTraceSettings` mapping, or if
@@ -166,7 +170,7 @@ class SimulationParametersReader:
             if isinstance(prepared.get(key), str):
                 prepared[key] = datetime.datetime.fromisoformat(prepared[key])
         prepared[cls.OPTIONS_KEY] = cls._options(prepared.get(cls.OPTIONS_KEY) or [], location)
-        cls.refuse_sankey_without_kpis(prepared[cls.OPTIONS_KEY], location)
+        cls.refuse_kpi_files_without_kpis(prepared[cls.OPTIONS_KEY], location)
         try:
             if prepared.get(cls.COMPONENT_TRACE_KEY) is not None:
                 prepared[cls.COMPONENT_TRACE_KEY] = ComponentTraceSettings.from_mapping(prepared[cls.COMPONENT_TRACE_KEY])
@@ -182,25 +186,29 @@ class SimulationParametersReader:
             ) from error
 
     @staticmethod
-    def refuse_sankey_without_kpis(options: List[PostProcessingOptions], location: str) -> None:
-        """Refuses ``PLOT_SANKEY`` without ``COMPUTE_KPIS``: the figure's values come from the run's KPIs.
+    def refuse_kpi_files_without_kpis(options: List[PostProcessingOptions], location: str) -> None:
+        """Refuses ``PLOT_SANKEY`` or ``WRITE_KPIS_TO_JSON`` without ``COMPUTE_KPIS``: both write the run's KPIs.
 
         ``PLOT_SANKEY`` draws the matplotlib Sankey figure, whose metrics (self-consumption, coefficients of
-        performance) are the KPIs of the run (the matplotlib Sankey spec, D14 and §4.3).
+        performance) are the KPIs of the run, and ``WRITE_KPIS_TO_JSON`` writes them to ``all_kpis.json``. Refused
+        here, the mistake costs no simulation: the post-processing would find it only after the run.
 
         Args:
             options: The decoded post-processing options.
             location: Path of the file, used in the message.
 
         Raises:
-            EnergySystemFormatError: ``EF-07`` if ``PLOT_SANKEY`` is set and ``COMPUTE_KPIS`` is not.
+            EnergySystemFormatError: ``EF-07`` if either option is set and ``COMPUTE_KPIS`` is not.
         """
-        if PostProcessingOptions.PLOT_SANKEY in options and PostProcessingOptions.COMPUTE_KPIS not in options:
-            raise EnergySystemFormatError(
-                EnergySystemErrorId.MALFORMED_BLOCK,
-                location,
-                "PLOT_SANKEY draws the Sankey figure from the run's KPIs, so it requires COMPUTE_KPIS; add COMPUTE_KPIS or drop PLOT_SANKEY.",
-            )
+        if PostProcessingOptions.COMPUTE_KPIS in options:
+            return
+        for option in (PostProcessingOptions.PLOT_SANKEY, PostProcessingOptions.WRITE_KPIS_TO_JSON):
+            if option in options:
+                raise EnergySystemFormatError(
+                    EnergySystemErrorId.MALFORMED_BLOCK,
+                    location,
+                    f"{option.name} writes the run's KPIs, so it requires COMPUTE_KPIS; add COMPUTE_KPIS or drop {option.name}.",
+                )
 
     @classmethod
     def _options(cls, written: Any, location: str) -> List[PostProcessingOptions]:
@@ -325,6 +333,7 @@ class EnergySystemExecutor:
         assembly_resolver: Optional[AssemblyResolver] = None,
         source_lines: Optional[LineIndex] = None,
         document: Optional[Mapping[str, Any]] = None,
+        tariff_resolver: Optional[TariffResolver] = None,
     ) -> None:
         """Prepares an executor for one loaded energy system.
 
@@ -344,6 +353,9 @@ class EnergySystemExecutor:
             source_lines: The file's line index, which the source maps of its imports cite.
             document: The top-level mapping the reader built the model from, which the structural rules may point
                 into; ``None`` when the caller holds none.
+            tariff_resolver: Optional resolver injected by the driver/CLI/RenoVisor layer so
+                tariff-consuming components receive resolved contracts without ``hisim.energy_system``
+                or ``hisim.components`` importing ``hisim.economics``.
         """
         self.model = model
         self.simulation_parameters = simulation_parameters
@@ -356,6 +368,7 @@ class EnergySystemExecutor:
         self.assembly_resolver = assembly_resolver
         self.source_lines = source_lines
         self.document = document
+        self.tariff_resolver = tariff_resolver
         #: The calculation's prepared series. It is created with the executor, before anything is prepared or sized;
         #: the preparation phase fills it and the sizing reads it (``configure_energy_system``), and the simulator gets
         #: it, so the run has this one store from its preparation to its last step.
@@ -372,21 +385,14 @@ class EnergySystemExecutor:
             The built system, its simulator ready for the run.
 
         Raises:
-            EnergySystemError: For any condition of the error catalogue; the file is rejected at
-                the earliest stage that can decide it, and nothing is constructed before the
-                sizing of the whole system has succeeded.
-            SetupRuleViolation: Listing every fault of the ``LOAD`` rules on the declared or the expanded file, or
-                of the ``BUILD`` rules that read the built file, as an ``EnergySystemWiringError`` when only the
-                wiring rules found faults.
+            EnergySystemError: For any condition of the error catalogue or any setup-rule refusal
+                of the ``LOAD`` or ``BUILD`` stage; the file is rejected at the earliest stage that
+                can decide it, and nothing is constructed before the sizing of the whole system has
+                succeeded.
         """
         built = self.construct()
-        try:
-            SetupRuleRegistry.collect().run(RuleStage.BUILD, built.built_document(), built.model.setup_kind)
-        except SetupRuleViolation as violation:
-            cause = built.wired.construction_cause()
-            if cause is None:
-                raise
-            raise violation from cause
+        with EnergySystemRuleError.wrapping_violations(built.wired.construction_cause()):
+            SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.BUILD, built.built_document(), built.model.setup_kind)
         self.connect(built)
         return built
 
@@ -422,13 +428,12 @@ class EnergySystemExecutor:
             The built system, its components not yet connected and its simulator still empty (:meth:`connect`).
 
         Raises:
-            EnergySystemError: For any condition of the error catalogue.
-            SetupRuleViolation: Listing every fault of the ``LOAD`` rules, the structural rules of the declared
-                file (:meth:`declared_document`) and of the expanded file (:meth:`loaded_document`) among them.
+            EnergySystemError: For any condition of the error catalogue or any setup-rule refusal
+                of the ``LOAD`` or ``BUILD`` stage.
         """
-        SetupRuleRegistry.collect().run(RuleStage.LOAD, self.declared_document(), self.model.setup_kind)
+        self._run_load_rules(self.declared_document())
         expanded, expansion, imports = self.expand()
-        SetupRuleRegistry.collect().run(RuleStage.LOAD, self.loaded_document(expanded, imports), self.model.setup_kind)
+        self._run_load_rules(self.loaded_document(expanded, imports))
         file = self.source_energy_system or None
         try:
             bindings = validate_classes(expanded, file=file, source_map=imports.source_map)
@@ -449,6 +454,7 @@ class EnergySystemExecutor:
                 # a record expands nothing and lands nothing; its record states every output to check.
                 consuming=imports.consuming or ImportRecord.consuming_of(self.model.metadata),
                 selection=imports.selection if imports.selection else None,
+                tariff_resolver=self.tariff_resolver,
             )
             expanded = self.with_selected_feeds(expanded, wired)
         except EnergySystemCatalogueError as error:
@@ -475,6 +481,11 @@ class EnergySystemExecutor:
             rerun=self.rerun,
             imports=imports,
         )
+
+    def _run_load_rules(self, document: LoadedDocument) -> None:
+        """Run the ``LOAD`` setup rules on one document, guaranteeing every refusal is an :class:`EnergySystemError`."""
+        with EnergySystemRuleError.wrapping_violations():
+            SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.LOAD, document, self.model.setup_kind)
 
     def expand(self) -> Tuple[EnergySystemFile, ExpansionRecord, ImportRecord]:
         """Expands the file's imports, then its groups and variants: the file the run builds.
@@ -557,13 +568,12 @@ class EnergySystemExecutor:
         order decides the order of the global output list and therefore the column order of a result frame,
         so it is preserved exactly.
 
-        The file carries the metadata of the run: its ``name`` becomes the scenario name, which post-processing writes into
-        the pyam "scenario" column, its ``description`` the description of the run, and its ``setup_kind`` the simulator's.
+        The file carries the metadata of the run: its ``name`` becomes the run's scenario name,
+        its ``description`` the description of the run, and its ``setup_kind`` the simulator's.
 
         A grouped file describes more than one system, so its name alone does not identify the
-        run: the same file run twice with a different ``variants.<v>.selected`` would otherwise
-        produce two physically different runs under one scenario, which a scenario evaluation
-        would merge. The selection therefore joins the name — see :meth:`scenario_name_of`.
+        run: the same file run twice with a different ``variants.<v>.selected`` produces two
+        physically different runs. The selection therefore joins the name — see :meth:`scenario_name_of`.
 
         Args:
             model: The expanded energy system, for its name and description.
@@ -581,6 +591,7 @@ class EnergySystemExecutor:
             setup_function=model.name,
             my_simulation_parameters=self.simulation_parameters,
             prepared_series=self.prepared_series,
+            hooks=RuleHooks.for_catalogue(ALL_RULES),
         )
         simulator.scenario_name = self.scenario_name_of(model, expansion)
         simulator.description = model.description or ""
@@ -592,8 +603,7 @@ class EnergySystemExecutor:
         """Names the run: the file's own name, and the option every variant selected.
 
         A variant is a decision the file leaves open, so two runs of one grouped file can be
-        two different households. The name has to say which one ran, or a scenario evaluation
-        sums the heat pump and the gas boiler into one row. The selections are written the way
+        two different households. The name says which one ran. The selections are written the way
         a reader would name them — ``Household gas + solar [collector=large]``, and
         ``[a=x, b=y]`` when a file decides more than one thing — in the file's own order, so
         that re-running the same selection reproduces the same name exactly.
@@ -622,6 +632,7 @@ def build_energy_system(
     rerun: bool = False,
     simulation_parameters_path: Any = "",
     assembly_resolver: Optional[AssemblyResolver] = None,
+    tariff_resolver: Optional[TariffResolver] = None,
 ) -> BuiltEnergySystem:
     """Loads an energy-system file and builds everything it describes, without running it.
 
@@ -642,13 +653,15 @@ def build_energy_system(
             down, and nothing else uses it.
         assembly_resolver: Finds the assemblies the file imports; this machine's search path
             when omitted.
+        tariff_resolver: Optional resolver turning tariff contract ids into resolved contracts
+            and hourly spot series for tariff-consuming components.
 
     Returns:
         The built system, its simulator registered and wired.
 
     Raises:
-        EnergySystemError: For any condition of the error catalogue.
-        SetupRuleViolation: Listing every fault of the setup rules of the ``LOAD`` or the ``BUILD`` stage.
+        EnergySystemError: For any condition of the error catalogue or any setup-rule refusal of
+            the ``LOAD`` or ``BUILD`` stage.
     """
     path = Path(energy_system_path)
     document, origin = RawDocument.read(path)
@@ -670,6 +683,7 @@ def build_energy_system(
         assembly_resolver=assembly_resolver,
         source_lines=source_lines,
         document=document,
+        tariff_resolver=tariff_resolver,
     )
     return executor.build()
 
@@ -755,13 +769,16 @@ def simulate_energy_system(
     rerun: bool = False,
     simulation_parameters_path: Any = "",
     assembly_resolver: Optional[AssemblyResolver] = None,
+    record_directory: Optional[str] = None,
+    progress_callbacks: Sequence[ProgressCallback] = (),
+    tariff_resolver: Optional[TariffResolver] = None,
 ) -> BuiltEnergySystem:
     """Builds an energy-system file against parameters in hand, writes its run records and simulates it.
 
     The run itself, shared by :func:`run_energy_system`, which reads the parameters from a file, and by
-    callers that build them in memory (the golden runner, ``scripts/runner.py``). It does not open a
-    calculation: the caller runs it inside one (:class:`~hisim.calculation_scope.CalculationScope`), so
-    that its writes are guarded. For example, ``run_energy_system`` calls it with the parameters it read
+    callers that build them in memory (the golden runner, ``scripts/runner.py``, RenoVisor). It does not
+    open a calculation: the caller runs it inside one (:class:`~hisim.calculation_scope.CalculationScope`),
+    so that its writes are guarded. For example, ``run_energy_system`` calls it with the parameters it read
     and the path of their file, the golden runner with the parameters of a golden parameter set.
 
     Args:
@@ -772,13 +789,23 @@ def simulate_energy_system(
         simulation_parameters_path: Path of the parameters file, when the caller read them from one; the
             run record names it.
         assembly_resolver: Finds the assemblies the file imports; this machine's search path when omitted.
+        record_directory: Where the four run records go; the simulation's result directory when omitted. Inside a
+            calculation it lies in a directory the calculation may write to, for example the one it was opened
+            with (RenoVisor's output directory); the write guard refuses any other when the records are written.
+        progress_callbacks: Registered on the simulator before the time loop starts.
+        tariff_resolver: Optional resolver turning tariff contract ids into resolved contracts
+            and hourly spot series for tariff-consuming components.
 
     Returns:
         The built system, after the simulation has finished; its simulator's parameters carry the result
         directory the run wrote to.
 
     Raises:
-        EnergySystemError: For any condition of the error catalogue.
+        EnergySystemError: For any condition of the error catalogue or any refusal of the setup rules that read the
+            file, before the simulation starts.
+        SetupRuleViolation: For any fault the simulator's rules find in the components before the first step, or in the
+            results after the last, as the error of the rules' family (``EnergyPortWiringError``, ``EnergyBalanceError``).
+        StrayWriteError: Inside a calculation, if ``record_directory`` lies outside the directories it may write to.
     """
     built = build_energy_system(
         energy_system_path,
@@ -786,8 +813,14 @@ def simulate_energy_system(
         rerun=rerun,
         simulation_parameters_path=simulation_parameters_path,
         assembly_resolver=assembly_resolver,
+        tariff_resolver=tariff_resolver,
     )
-    write_records(built, built.simulator.get_simulation_parameters().result_directory)
+    write_records(
+        built,
+        record_directory if record_directory is not None else built.simulator.get_simulation_parameters().result_directory,
+    )
+    for callback in progress_callbacks:
+        built.simulator.add_progress_callback(callback)
     log.information(f"Starting the simulation of '{built.model.name}'.")
     built.simulator.run_all_timesteps()
     log.information(
@@ -803,6 +836,8 @@ def run_energy_system(
     result_directory: Optional[str] = None,
     rerun: bool = False,
     assembly_resolver: Optional[AssemblyResolver] = None,
+    progress_callbacks: Sequence[ProgressCallback] = (),
+    tariff_resolver: Optional[TariffResolver] = None,
 ) -> BuiltEnergySystem:
     """Runs one energy-system file over one simulation period and writes its results.
 
@@ -821,6 +856,9 @@ def run_energy_system(
             ``metadata`` block acceptable.
         assembly_resolver: Finds the assemblies the file imports; this machine's search path
             when omitted (the assembly test harness hands in the library under test).
+        progress_callbacks: Registered on the simulator before the time loop starts.
+        tariff_resolver: Optional resolver turning tariff contract ids into resolved contracts
+            and hourly spot series for tariff-consuming components.
 
     Returns:
         The built system, after the simulation has finished; its simulator's parameters carry
@@ -831,8 +869,10 @@ def run_energy_system(
     directories.
 
     Raises:
-        EnergySystemError: For any condition of the error catalogue, raised before the first
-            component is constructed wherever the condition allows it.
+        EnergySystemError: For any condition of the error catalogue or any refusal of the setup rules that read the
+            file, raised before the first component is constructed wherever the condition allows it.
+        SetupRuleViolation: For any fault the simulator's rules find in the components before the first step, or in the
+            results after the last, as the error of the rules' family (``EnergyPortWiringError``, ``EnergyBalanceError``).
         StrayWriteError: When the run wrote outside its result directory and the cache directories.
     """
     with CalculationScope.open(label=str(energy_system_path), run_directory=result_directory):
@@ -846,4 +886,6 @@ def run_energy_system(
             rerun=rerun,
             simulation_parameters_path=simulation_parameters_path,
             assembly_resolver=assembly_resolver,
+            progress_callbacks=progress_callbacks,
+            tariff_resolver=tariff_resolver,
         )

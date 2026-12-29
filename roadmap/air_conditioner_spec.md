@@ -2,7 +2,8 @@
 
 Status: decided (owner, 2026-12-25) and built in three steps (§9): the unit with its controller, the switch of RenoVisor, and
 the deletion of `SimpleAirConditioner`. A fourth step took the building's two extra outputs away again (Q5). The five questions of §8
-were decided on 2026-12-26; what they still ask for has a bead each (§9). Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
+were decided on 2026-12-26; what they still ask for has a bead each (§9). **The controller of §4.2 to §4.4, its ramp in D3, its terms in §3 and Q4, and the values of §4.5 are history:**
+`roadmap/air_conditioner_redesign_spec.md` replaces it with a room thermostat and measures again. Owner: Noah Pflugradt. Epic: hisim-component-physics-4g9.
 Builds on: `roadmap/hydronic_part_load_spec.md`, #1638, #1755, #1845, #1869.
 
 ## 1. Problem
@@ -52,12 +53,15 @@ of the step before, except the state the controller itself keeps. Only the first
 correct it.
 
 **D3 — At steps of up to 600 s the unit runs like a real one** (owner, 2026-12-25): with a minimum power, a ramp, a minimum
-run time and a minimum idle time. The 60 s run is the reference.
+run time and a minimum idle time. The 60 s run is the reference. *The ramp is gone since the room thermostat of
+`roadmap/air_conditioner_redesign_spec.md`; the rest stands.*
 
 **D4 — Above 600 s the part-load rule of the heat pump applies** (owner, 2026-12-25), switched by the same setting,
 `SimulationParameters.part_load_above_seconds`. It is calibrated against the 60 s reference.
 
 ## 3. Terms
+
+The first two belong to the controller that was replaced; the present one works without them.
 
 - **Air without the unit**: the indoor air temperature the current step would end with if the unit were off, in °C.
 - **Response**: how far one watt taken from the room lowers the indoor air of the current step, in K/W. The controller learns it.
@@ -161,6 +165,10 @@ temperature, and for heating with 0.65 (-3.9 % heat, -6.1 % electricity), where 
 the hysteresis. The new aim is Q2.
 
 ### 4.5 The minimum share and the efficiency at part load
+
+**This section is history.** `roadmap/air_conditioner_redesign_spec.md` §4.3 and §6.2 replace it: medians of eight makers instead of Daikin's
+series, a line between two sizes instead of the nearest one, 0.229 instead of 0.32 from 7.1 kW on, a share of its own for heating, and no scale
+factor. What still holds is that the efficiency lies on a straight line between the minimum and the nominal power.
 
 It is a parameter of the unit with a source, not a constant of the controller. Daikin's FTXP-N product sheet (ECPEN23-046,
 cooling capacity and power input at minimum, nominal and maximum) gives:

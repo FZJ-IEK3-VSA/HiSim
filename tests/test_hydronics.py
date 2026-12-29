@@ -19,8 +19,8 @@ import pytest
 
 from hisim import hydronics, loadtypes as lt
 from hisim.components import simple_water_storage
-from hisim.components.configuration import PhysicsConfig
 from hisim.hydronics import Inflow, MixedNode, NodeStep, Water
+from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 
 pytestmark = pytest.mark.base
@@ -121,6 +121,13 @@ def test_water_specific_heat_is_the_one_physics_config_states() -> None:
     assert water.specific_heat_capacity_in_joule_per_kg_per_kelvin == Water.SPECIFIC_HEAT_J_PER_KG_K
 
 
+def test_a_standing_stream_has_the_idle_temperature() -> None:
+    """A flowing stream keeps its own temperature, 0 °C included, and one without flow takes the temperature given."""
+    assert Inflow(0.2, 30.0).temperature_or_idle_c(50.0) == 30.0
+    assert Inflow(0.2, 0.0).temperature_or_idle_c(50.0) == 0.0
+    assert Inflow(0.0, 30.0).temperature_or_idle_c(50.0) == 50.0
+
+
 def test_water_density_is_the_storages_value_at_40_degrees() -> None:
     """A storage or ``PhysicsConfig`` with its own water density would give two masses for one volume.
 
@@ -137,7 +144,7 @@ def test_water_density_is_the_storages_value_at_40_degrees() -> None:
             installation_location=lt.InstallationLocation.UNHEATED_SPACE,
         ),
     )
-    assert buffer.density_water_at_40_degree_celsius_in_kg_per_liter == Water.DENSITY_KG_PER_LITER
+    assert buffer.heat_capacity_in_joule_per_kelvin == pytest.approx(500.0 * 0.992 * Water.SPECIFIC_HEAT_J_PER_KG_K)
     water = PhysicsConfig.get_properties_for_energy_carrier(lt.LoadTypes.WATER)
     assert water.density_in_kg_per_m3 == Water.DENSITY_KG_PER_M3
 
@@ -581,6 +588,8 @@ class Refusals:
         ("ua_w_per_k", math.nan, hydronics.NegativeHeatLossCoefficientError),
         ("heat_capacity_j_per_k", math.nan, hydronics.NonPositiveHeatCapacityError),
         ("dt_s", math.nan, hydronics.NonPositiveTimestepError),
+        ("ua_w_per_k", math.inf, hydronics.NegativeHeatLossCoefficientError),
+        ("heat_capacity_j_per_k", math.inf, hydronics.NonPositiveHeatCapacityError),
     ],
 )
 def test_node_constant_refusals(field: str, value: float, error: type) -> None:
@@ -594,6 +603,15 @@ def test_node_constant_refusals(field: str, value: float, error: type) -> None:
     constants[field] = value
     with pytest.raises(error):
         MixedNode.check_constants(**constants)  # type: ignore[arg-type]  # the dict mixes the argument types
+
+
+def test_loss_and_heat_capacity_are_checked_without_a_step_length() -> None:
+    """A node without a loss passes; a loss below 0 and a heat capacity of 0 are refused, each with its own error."""
+    MixedNode.check_loss_and_heat_capacity(ua_w_per_k=0.0, heat_capacity_j_per_k=8.9e5)
+    with pytest.raises(hydronics.NegativeHeatLossCoefficientError, match="ua_w_per_k"):
+        MixedNode.check_loss_and_heat_capacity(ua_w_per_k=-1.0, heat_capacity_j_per_k=8.9e5)
+    with pytest.raises(hydronics.NonPositiveHeatCapacityError, match="heat_capacity_j_per_k"):
+        MixedNode.check_loss_and_heat_capacity(ua_w_per_k=0.0, heat_capacity_j_per_k=0.0)
 
 
 def test_node_step_refuses_a_negative_inflow() -> None:

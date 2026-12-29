@@ -1,8 +1,7 @@
 """Shared runner and discovery helpers for per-run full-year golden tests.
 
 Each full-year run from ``.github/workflows/golden-year.yml`` (every ``full_year`` parameter set in
-``scripts/golden_config.json`` in ``python`` mode, plus ``composed`` mode for every setup with a
-``.composed.energy_system.yaml`` twin) lives in its own module under ``tests/golden_year/``. Keeping
+``scripts/golden_config.json``) lives in its own module under ``tests/golden_year/``. Keeping
 one run per file lets Pants shard them across runners, track each setup's exact transitive
 dependencies, and cache unchanged runs in ``bazel-remote``.
 """
@@ -28,34 +27,26 @@ def expected_golden_year_runs(repo_root: Path = REPO_ROOT) -> List[Tuple[str, st
     """Return every ``(mode, setup_id, param_id)`` run that ``golden-year.yml`` executes, sorted.
 
     Reads ``scripts/golden_config.json`` and expands the ``year`` horizon through
-    :func:`scripts.golden_matrix.build_matrix` and :func:`scripts.golden_matrix.composed_setups`,
-    matching ``scripts/golden_matrix.py --horizon year --runs --with-composed``.
+    :func:`scripts.golden_matrix.build_matrix`, matching
+    ``scripts/golden_matrix.py --horizon year --runs``.
 
     Args:
-        repo_root: Repository root holding ``scripts/golden_config.json`` and ``energy_systems/``.
+        repo_root: Repository root holding ``scripts/golden_config.json``.
 
     Returns:
-        Sorted list of ``(mode, setup_id, param_id)`` triples.
+        Sorted list of ``("python", setup_id, param_id)`` triples matching the module names.
     """
     config_path = repo_root / "scripts" / "golden_config.json"
     raw_config = json.loads(config_path.read_text(encoding="utf-8"))
-    composed = golden_matrix.composed_setups(raw_config, repo_root)
     pairs = golden_matrix.build_matrix(raw_config, horizon="year")["include"]
-    runs: List[Tuple[str, str, str]] = []
-    for pair in pairs:
-        setup_id = str(pair["setup"])
-        param_id = str(pair["param"])
-        runs.append(("python", setup_id, param_id))
-        if setup_id in composed:
-            runs.append(("composed", setup_id, param_id))
-    return sorted(runs)
+    return sorted(("python", str(pair["setup"]), str(pair["param"])) for pair in pairs)
 
 
 def golden_year_filename(mode: str, setup_id: str, param_id: str) -> str:
     """Return the canonical test module filename for one full-year golden run.
 
     Args:
-        mode: Execution mode (``"python"`` or ``"composed"``).
+        mode: Module prefix (``"python"``).
         setup_id: Setup identifier from ``scripts/golden_config.json``.
         param_id: Full-year parameter-set identifier (e.g. ``"full_year_60s"``).
 
@@ -110,16 +101,18 @@ def run_golden_year_check(setup_id: str, param_id: str, mode: str, results_root:
     Args:
         setup_id: Setup identifier from ``scripts/golden_config.json``.
         param_id: Parameter-set identifier from ``scripts/golden_config.json``.
-        mode: Execution mode (``"python"`` or ``"composed"``).
+        mode: Retained module label (must be ``"python"``).
         results_root: Temporary directory for simulation outputs and comparison reports.
 
     Raises:
-        AssertionError: If :func:`scripts.golden_check.check_modes` returns a non-zero exit code.
+        ValueError: If ``mode`` is not ``"python"``.
+        AssertionError: If :func:`scripts.golden_check.main` returns a non-zero exit code.
     """
+    if mode != "python":
+        raise ValueError(f"golden_check only has one mode; unexpected mode {mode!r}")
     config_path = REPO_ROOT / "scripts" / "golden_config.json"
     golden_dir = REPO_ROOT / "golden_references"
-    exit_code = golden_check.check_modes(
-        modes=[mode],
+    exit_code = golden_check.main(
         config_path=config_path,
         golden_dir=golden_dir,
         results_root=results_root,
@@ -129,8 +122,8 @@ def run_golden_year_check(setup_id: str, param_id: str, mode: str, results_root:
     )
     if exit_code != 0:
         check_subdir = golden_check.load_config(config_path).check_subdir
-        report_path = results_root / f"{check_subdir}{golden_check.MODE_SUFFIX[mode]}" / "report.txt"
+        report_path = results_root / check_subdir / "report.txt"
         details = report_path.read_text(encoding="utf-8") if report_path.is_file() else "(no report.txt written)"
         raise AssertionError(
-            f"Golden-year check failed for {mode} {setup_id}:{param_id} (exit {exit_code}):\n{details}"
+            f"Golden-year check failed for {setup_id}:{param_id} (exit {exit_code}):\n{details}"
         )

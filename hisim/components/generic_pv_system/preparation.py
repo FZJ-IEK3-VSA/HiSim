@@ -13,15 +13,12 @@ edit here moves no cache key.
 """
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 
-from hisim import log, utils
-from hisim.caching import CacheClient, CacheKey
-
-# The module object itself is what the cache key is fingerprinted from (``CacheKey.for_producer``).
+from hisim import utils
 from hisim.components.generic_pv_system import calculation
 from hisim.components.generic_pv_system.calculation import PVLibModuleAndInverterEnum, PvSeriesColumn, PvSeriesInputs, PvWeatherSeries
 from hisim.preparation.step import PreparedKind, PreparedResult
@@ -223,40 +220,90 @@ class PvSeriesStep:
         return None if file_key is None else str(utils.HISIMPATH["photovoltaic"][file_key])
 
     @classmethod
-    def produce_missing(cls, requests: Sequence[PvSeriesInputs], simulation_parameters: SimulationParameters) -> List[PvPowerRatioSeries]:
-        """Return the series of each request, from the cache or, on a miss, from the producer, which files them there.
+    def module_area_in_square_metre(cls, config: Any, peak_power_in_watt: float) -> float:
+        """Return the area of an array's modules, in m²: its peak power over one module's, times that module's area.
+
+        Both module numbers come from the database row the producer reads, so the area is the one the solar power on
+        the modules is computed for. For example, 4000 W of the Sandia module "Hanwha HSL60P6-PA-4-250T [2013]"
+        (1.65 m², 236.01 W) have 27.97 m².
 
         Args:
-            requests: the requests the calculation's store does not hold.
-            simulation_parameters: the run's parameters, for its cache directories.
+            config: the array's configuration, for its module and database.
+            peak_power_in_watt: the array's peak power, in W.
 
         Returns:
-            One result per request, in their order.
+            The area, in m².
+
+        Raises:
+            KeyError: if the database is not one the producer implements, or holds no module of that name.
         """
-        return [cls.series_of(request, simulation_parameters) for request in requests]
+        module = calculation.read_module_of_database(
+            module_database=config.module_database,
+            module_name=config.module_name,
+            load_module_data=config.load_module_data,
+            module_database_path=cls.database_path(config.module_database, config.load_module_data),
+        )
+        area_in_square_metre, module_peak_power_in_watt = calculation.module_area_and_peak_power(config.module_database, module)
+        return peak_power_in_watt / module_peak_power_in_watt * area_in_square_metre
+
+    @classmethod
+    def produce_missing(
+        cls, requests: Sequence[PvSeriesInputs], simulation_parameters: SimulationParameters
+    ) -> Iterator[PvPowerRatioSeries]:
+        """Yield the computed ratio series for each request missing from the disk cache, one by one.
+
+        Args:
+            requests: the requests missing from the shared disk cache.
+            simulation_parameters: unused; the requests carry every input the producer reads.
+
+        Yields:
+            PvPowerRatioSeries: one result per request, in their order.
+        """
+        del simulation_parameters
+        for request in requests:
+            yield cls.series_of(request)
 
     @staticmethod
-    def series_of(request: PvSeriesInputs, simulation_parameters: SimulationParameters) -> PvPowerRatioSeries:
-        """Return the series of one request, computing and filing them if no cache directory holds them.
-
-        The entry's key is the cache service's producer key, whose digest is also the
-        prepared key. It holds the weather's key, so an edit to the weather's calculation or data file moves it too.
+    def series_of(request: PvSeriesInputs) -> PvPowerRatioSeries:
+        """Compute the PV power ratio series of one request via the PV producer.
 
         Args:
             request: the request.
-            simulation_parameters: the run's parameters, for its cache directories.
 
         Returns:
-            PvPowerRatioSeries: the series.
+            PvPowerRatioSeries: the computed series.
         """
-        key = CacheKey.for_producer(calculation.ARTIFACT_KIND, calculation, request)
-        entry = CacheClient.from_environment().lookup_producer(key, simulation_parameters.cache_locations())
-        if entry.exists:
-            log.information(f"Get PV results from cache: {entry.path}")
-            return PvPowerRatioSeries.of_frame(read_pv_series(entry.path), request.number_of_timesteps, str(entry.path))
-        log.information(f"PV series cache miss: computing it and filing it at {entry.path}")
         frame = calculation.produce_pv_series(request)
-        # Filed right away, so that a run interrupted later still leaves its series for the next one.
-        with entry.writing() as temporary_cache_filepath:
-            write_pv_series(frame, temporary_cache_filepath)
         return PvPowerRatioSeries.of_frame(frame, request.number_of_timesteps, "the PV producer")
+
+    @staticmethod
+    def read_entry(path: str, request: PvSeriesInputs) -> PvPowerRatioSeries:
+        """Read one PV ratio series from a validated binary cache entry.
+
+        Args:
+            path: the cache entry's file path.
+            request: the request, for the expected timestep count.
+
+        Returns:
+            PvPowerRatioSeries: the series read from disk.
+        """
+        return PvPowerRatioSeries.of_frame(read_pv_series(path), request.number_of_timesteps, path)
+
+    @staticmethod
+    def write_entry(path: str, series: PvPowerRatioSeries) -> None:
+        """Write one PV ratio series to ``path`` as a binary NumPy entry for the shared disk cache.
+
+        Args:
+            path: the temporary file the disk cache then moves into place.
+            series: the computed series.
+        """
+        frame = pd.DataFrame(
+            {
+                PvSeriesColumn.AC_POWER_RATIO.value: series.ac_power_ratio,
+                PvSeriesColumn.DC_POWER_RATIO.value: series.dc_power_ratio,
+                PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value: series.solar_power_on_modules_ratio,
+            },
+            columns=[column.value for column in PvSeriesColumn],
+            copy=False,
+        )
+        write_pv_series(frame, path)

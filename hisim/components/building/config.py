@@ -84,7 +84,7 @@ class BuildingConfig(ConfigBase):
         reads=(),
         fields=("building_code",),
         description=(
-            'the cellar code (Code_CellarCond) of the TABULA row Self("building_code") names: N (an unheated cellar)'
+            "the cellar code (Code_CellarCond) of the TABULA row building_code names: N (an unheated cellar)"
             " gives unheated_space, C, P, -, NI and 0 give heated_zone"
         ),
     )
@@ -133,9 +133,9 @@ class BuildingConfig(ConfigBase):
     #: of the timestep.
     enable_opening_windows: bool = False
     #: Whether the device that delivers the rooms' heat (``ThermalPowerDelivered``) also cools them: a heat distribution
-    #: system with ``cooling_enabled``, a reversible air conditioner or heat pump. The connection does not tell, since a
+    #: system with ``cooling_enabled`` or a reversible heat pump. The connection does not tell, since a
     #: heat distribution system has the same one with and without cooling. A device that cools with this off and
-    #: ``enable_opening_windows`` on stops the run. An air conditioner beside the heating needs no statement.
+    #: ``enable_opening_windows`` on stops the run. A device on the building's channel for cooling the room air needs no statement.
     heating_device_also_cools: bool = False
     #: Whether the building's theoretical thermal demand holds both set temperatures on every day: heated below the
     #: heating set temperature and cooled above the cooling one in every step, as ISO 13790 C.4 and ANSI/ASHRAE
@@ -303,6 +303,69 @@ class BuildingConfig(ConfigBase):
             "technical_room_location": config.technical_room_location,
         }
 
+    def sizing_context(self) -> SizingContext:
+        """Return a context carrying the facts of :meth:`sizing_facts`, to size one configuration against this building alone.
+
+        For example ``PVSystemConfig.preset_rooftop("PV").resolve(building_config.sizing_context())``. An energy-system
+        run does not call it: its sizing engine reads the same facts through :attr:`SIZING_CONTRIBUTIONS`. A fact the
+        building does not contribute, such as the outside design temperature or the heating set point, is added with
+        :meth:`~hisim.config.context.SizingContext.with_facts`.
+
+        Returns:
+            SizingContext: the five building facts, every other fact absent.
+
+        Raises:
+            ConfigSizingError: If :attr:`heating_reference_temperature_in_celsius` is still ``AUTO``; without a weather it
+                has to be stated on this configuration first.
+        """
+        resolved = self.resolve(SizingContext())
+        return SizingContext(**self.sizing_facts(resolved, SizingContext()))
+
+    @staticmethod
+    def sizing_provenance(config: "BuildingConfig") -> Dict[str, Tuple[str, ...]]:
+        """Names the fields each fact of :meth:`sizing_facts` is computed from.
+
+        A TABULA building names its code and the fields that adjust the row; one of them that is ``None`` left the
+        row's value. An explicit building names the parts of its :attr:`description`. A stated
+        :attr:`max_thermal_building_demand_in_watt` is the heating load and then its only input.
+
+        Args:
+            config: This building configuration.
+
+        Returns:
+            The field names of every fact.
+        """
+        if config.description is None:
+            floor_area: Tuple[str, ...] = ("building_code", "absolute_conditioned_floor_area_in_m2", "total_base_area_in_m2")
+            apartments: Tuple[str, ...] = (*floor_area, "number_of_apartments")
+            roof_area: Tuple[str, ...] = (*floor_area, "roof_area_in_m2")
+            envelope = ("building_code", *(name for name in BuildingConfig.TABULA_OVERRIDE_FIELDS if name != "number_of_apartments"))
+        else:
+            floor_area = ("description.conditioned_floor_area_in_m2",)
+            apartments = ("description.number_of_apartments",)
+            roof_area = ("description.roof.area_in_m2",)
+            envelope = (
+                "description.floor",
+                "description.wall",
+                "description.roof",
+                "description.window",
+                "description.door",
+                "description.use_air_change_rate_per_hour",
+                "description.infiltration_air_change_rate_per_hour",
+                "description.conditioned_air_volume_in_m3",
+                "description.thermal_bridging_surcharge_in_watt_per_m2_per_kelvin",
+            )
+        heating_load: Tuple[str, ...] = ("max_thermal_building_demand_in_watt",)
+        if config.max_thermal_building_demand_in_watt is None:
+            heating_load = (*envelope, "heating_reference_temperature_in_celsius", *heating_load)
+        return {
+            "heating_load_in_watt": heating_load,
+            "number_of_apartments": apartments,
+            "conditioned_floor_area_in_m2": floor_area,
+            "roof_area_in_m2": roof_area,
+            "technical_room_location": ("technical_room_location",),
+        }
+
     #: Sizing facts this config contributes to the scenario-wide fact pool: the building is the
     #: root of the envelope fact graph, and these five are what the heaters and meters size against.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
@@ -315,6 +378,7 @@ class BuildingConfig(ConfigBase):
                 "technical_room_location",
             ),
             compute=sizing_facts,
+            provenance=sizing_provenance,
         ),
     )
 
@@ -328,6 +392,8 @@ class BuildingConfig(ConfigBase):
             requests_of=SolarGainsStep.requests_of,
             produce_missing=SolarGainsStep.produce_missing,
             key_module=solar_gains,
+            read_entry=SolarGainsStep.read_entry,
+            write_entry=SolarGainsStep.write_entry,
         ),
     )
 

@@ -9,7 +9,7 @@ from typing import Optional, TypedDict
 import pydot
 
 from hisim import log
-from hisim.component import ComponentInput, ComponentOutput
+from hisim.contracts.run_record import ComponentInputRecord, ComponentOutputRecord
 from hisim.loadtypes import OutputAggregation, Units
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 
@@ -69,7 +69,7 @@ class SystemChart:
 
         Args:
             ppdt: PostProcessingDataTransfer object containing simulation
-                results, wrapped components, and parameters needed to build
+                results, the frozen run record, and parameters needed to build
                 the system flow chart.
         """
         self.ppdt: PostProcessingDataTransfer = ppdt
@@ -132,8 +132,8 @@ class SystemChart:
     ) -> None:
         """Render a single system flow chart to a PNG file using Graphviz.
 
-        Builds a directed graph (via :meth:`_build_graph`) where each wrapped
-        component is a node and each input connection is an edge, optionally
+        Builds a directed graph (via :meth:`_build_graph`) where each
+        component of the run record is a node and each input connection is an edge, optionally
         annotating edges with labels and cumulative result values, then writes
         the rendered PNG to the simulation result directory. When Graphviz cannot
         draw it, because ``dot`` is not on ``PATH`` (``FileNotFoundError``) or failed
@@ -212,13 +212,13 @@ class SystemChart:
         """Assemble the system flow-chart digraph from ``self.ppdt`` without writing to disk.
 
         This is the pure, testable core of :meth:`make_graphviz_chart`: it only
-        reads ``self.ppdt`` (the wrapped components and the cumulative results)
+        reads ``self.ppdt`` (the frozen run record and the cumulative results)
         and returns the assembled :class:`pydot.Dot` graph. No filesystem I/O
         is performed and no Graphviz binary is invoked, so the node/edge
         construction logic can be exercised with a stub
         :class:`PostProcessingDataTransfer`.
 
-        Each wrapped component becomes a node (controllers, detected by
+        Each component of the run becomes a node (controllers, detected by
         ``"Controller" in node_name``, get a ``lightgray`` fill, other
         components ``darkgray``). Each input connection whose source object is
         set becomes an edge; its label combines the source field, target field
@@ -239,7 +239,7 @@ class SystemChart:
                 name to each node label.
             with_results: If True, appends the cumulative result value (looked
                 up via ``self.ppdt.results_cumulative.at[0, ...]``) to each
-                edge label for inputs backed by a :class:`ComponentOutput`.
+                edge label for inputs backed by a :class:`ComponentOutputRecord`.
 
         Returns:
             The assembled :class:`pydot.Dot` digraph.
@@ -253,8 +253,8 @@ class SystemChart:
             fontsize="10",
         )
         node_dict = {}
-        for component in self.ppdt.wrapped_components:
-            node_name = component.my_component.component_name
+        for component in self.ppdt.run_record.components:
+            node_name = component.component_name
 
             # for non-physical components (controller) use darker color
             if "Controller" in node_name:
@@ -263,17 +263,17 @@ class SystemChart:
                 fillcolor = "darkgray"
 
             if with_class_names:
-                node_name = f"{node_name}\n{component.my_component.__class__.__name__}"
+                node_name = f"{node_name}\n{component.class_name}"
             my_node = pydot.Node(node_name, fillcolor=fillcolor)
-            node_dict[component.my_component.component_name] = my_node
+            node_dict[component.component_name] = my_node
             graph.add_node(my_node)
         edge_labels: dict[tuple[pydot.Node, pydot.Node], list[str]] = defaultdict(list)
-        for component in self.ppdt.wrapped_components:
-            for component_input in component.component_inputs:
+        for component in self.ppdt.run_record.components:
+            for component_input in component.inputs:
                 if component_input.src_object_name is None:
                     continue
                 node_a = node_dict[component_input.src_object_name]
-                node_b = node_dict[component.my_component.component_name]
+                node_b = node_dict[component.component_name]
                 key = (node_a, node_b)
                 this_edge_label = self._format_edge_label(component_input, with_results)
                 edge_labels[key].append(this_edge_label)
@@ -288,7 +288,7 @@ class SystemChart:
 
     def _format_edge_label(
         self,
-        component_input: ComponentInput,
+        component_input: ComponentInputRecord,
         with_results: bool,
     ) -> str:
         """Build the full edge-label text for one input connection.
@@ -296,13 +296,13 @@ class SystemChart:
         Assembles the ``"<src_field> -> <field> in <unit>"`` base label from the
         input connection, optionally appends the cumulative result annotation
         (when ``with_results`` is set and the input is backed by a
-        :class:`ComponentOutput`), and finally replaces the literal ``°C``
+        :class:`ComponentOutputRecord`), and finally replaces the literal ``°C``
         unit with its HTML entity (``&#8451;``) so Graphviz renders it correctly.
 
         Args:
             component_input: The input connection whose label is being built.
             with_results: If True, append the cumulative result annotation for
-                inputs backed by a :class:`ComponentOutput`.
+                inputs backed by a :class:`ComponentOutputRecord`.
 
         Returns:
             The complete edge-label string.
@@ -319,7 +319,7 @@ class SystemChart:
 
     def _compute_result_annotation(
         self,
-        source_output: Optional[ComponentOutput],
+        source_output: Optional[ComponentOutputRecord],
     ) -> Optional[str]:
         """Build the cumulative result ``": value unit (kind)"`` suffix for an edge.
 
@@ -333,14 +333,14 @@ class SystemChart:
         annotated with its own unit and the aggregation kind. Example: ``": 1234.5 Wh (sum)"``.
 
         Args:
-            source_output: The :class:`ComponentOutput` whose run value is annotated. ``None``
-                (or any non-:class:`ComponentOutput`) yields no annotation.
+            source_output: The :class:`ComponentOutputRecord` whose run value is annotated. ``None``
+                (or any non-:class:`ComponentOutputRecord`) yields no annotation.
 
         Returns:
             The ``": <value> <unit> (<kind>)"`` suffix, or ``None`` when ``source_output`` is not
-            a :class:`ComponentOutput` or declares the aggregation ``NONE`` and so has no run value.
+            a :class:`ComponentOutputRecord` or declares the aggregation ``NONE`` and so has no run value.
         """
-        if not isinstance(source_output, ComponentOutput):
+        if not isinstance(source_output, ComponentOutputRecord):
             return None
         if source_output.aggregation == OutputAggregation.NONE:
             return None

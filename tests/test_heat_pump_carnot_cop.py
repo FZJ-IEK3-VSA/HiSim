@@ -24,7 +24,8 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import (
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpRunTimers, HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, OperatingTrack
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.simulationparameters import SimulationParameters
 from scripts.fit_heat_pump_laws import HeatPumpLawFit
 
@@ -129,10 +130,11 @@ class TestTheLaw:
         """Air groups take the air fit; brine and water groups the brine fit (no water/water data exist)."""
         assert CarnotEfficiencyCop.source_type_of(group) is source_type
 
-    def test_a_group_the_law_does_not_define_is_refused(self) -> None:
-        """Catches an unknown group silently getting some parameters."""
+    @pytest.mark.parametrize("group", [0, 7, 1.5, "1", None])
+    def test_a_group_the_law_does_not_define_is_refused(self, group: Any) -> None:
+        """Catches an unknown group silently getting some parameters, and a text that breaks the message instead."""
         with pytest.raises(ValueError, match="group is 1 to 6"):
-            CarnotEfficiencyCop.source_type_of(7)
+            CarnotEfficiencyCop.source_type_of(group)
 
 
 class TestCapacityLaw:
@@ -407,6 +409,7 @@ def heat_pump_component(
     config.minimum_thermal_output_power_in_watt = 1800.0
     config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     config.heating_reference_temperature_in_celsius = -7.0
+    config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     config.standardized_scop_en14825_w35 = scop_w35
     config.standardized_scop_en14825_w55 = scop_w55
     config.with_domestic_hot_water_preparation = with_hot_water
@@ -477,13 +480,14 @@ class TestHotWater:
             space_heating_set_temperature_without_raise_in_celsius=55.0,
             hot_water_supply_set_temperature_without_raise_in_celsius=55.0,
         )
-        timers = HeatPumpRunTimers(time_on_heating_in_seconds=3600, time_on_cooling_in_seconds=0, time_off_in_seconds=0)
+        timers = OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
         space_heating_op = heat_pump.space_heating(conditions, timers, part_load_ratio=1.0)
         hot_water_op = heat_pump.hot_water(conditions, timers, part_load_ratio=1.0)
         assert hot_water_op.outlet_temperature_hot_water_in_celsius == pytest.approx(55.0, abs=0.01)
         assert hot_water_op.cop == pytest.approx(space_heating_op.cop, rel=1e-4)
         assert hot_water_op.cop == pytest.approx(
-            CarnotEfficiencyCop.cop(HeatSourceType.AIR, 7.0, 55.0) * heat_pump.scop_calibration.factor(55.0),
+            CarnotEfficiencyCop.cop(HeatSourceType.AIR, 7.0, 55.0)
+            * heat_pump.scop_calibration.factor(outlet_temperature_in_celsius=55.0),
             rel=1e-4,
         )
 
@@ -501,7 +505,7 @@ class TestHotWater:
             space_heating_set_temperature_without_raise_in_celsius=35.0,
             hot_water_supply_set_temperature_without_raise_in_celsius=60.0,
         )
-        timers = HeatPumpRunTimers(time_on_heating_in_seconds=3600, time_on_cooling_in_seconds=0, time_off_in_seconds=0)
+        timers = OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
         operation = heat_pump.hot_water(conditions, timers, part_load_ratio=1.0)
         assert operation.outlet_temperature_hot_water_in_celsius == pytest.approx(60.0)
         assert operation.cop == pytest.approx(CarnotEfficiencyCop.cop(HeatSourceType.AIR, 7.0, 60.0))
@@ -520,7 +524,7 @@ class TestHotWater:
             space_heating_set_temperature_without_raise_in_celsius=35.0,
             hot_water_supply_set_temperature_without_raise_in_celsius=55.0,
         )
-        timers = HeatPumpRunTimers(time_on_heating_in_seconds=3600, time_on_cooling_in_seconds=0, time_off_in_seconds=0)
+        timers = OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
         operation = heat_pump.hot_water(conditions, timers, part_load_ratio=0.4)
         assert operation.mass_flow_hot_water_in_kg_per_second == pytest.approx(0.4 * heat_pump.m_dot_ref)
         assert operation.outlet_temperature_hot_water_in_celsius <= 55.0
@@ -539,8 +543,10 @@ class TestHotWater:
             space_heating_set_temperature_without_raise_in_celsius=18.0,
             hot_water_supply_set_temperature_without_raise_in_celsius=None,
         )
-        operation = heat_pump.active_cooling(conditions, part_load_ratio=1.0)
+        operation = heat_pump.active_cooling(conditions, part_load_ratio=1.0, started_up_share=1.0)
         assert operation.outlet_temperature_space_heating_in_celsius == pytest.approx(19.0)
         assert operation.eer == pytest.approx(
             CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=30.0, outlet_temperature_in_celsius=19.0)
         )
+        with pytest.raises(ValueError, match="from 0 to 1"):  # 1.5 would cool to 18 °C, below the floor
+            heat_pump.active_cooling(conditions, part_load_ratio=1.0, started_up_share=1.5)

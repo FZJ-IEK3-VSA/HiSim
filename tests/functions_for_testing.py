@@ -9,10 +9,13 @@ import yaml
 
 from hisim.caching import CacheClient, CacheEntry, CacheKey
 from hisim.component import ComponentOutput
+from hisim.component_system import BuiltSystem
 from hisim.components.example_component import ExampleComponentConfig
+from hisim.components.lpg_household import LpgHouseholdConfig
 from hisim.components.weather import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.config import ComponentID, SizingContext
+from hisim.contracts.setup_kind import SetupKind
 from hisim.energy_system.classes import ClassBinder
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import ConfigurationOutcome
@@ -22,19 +25,21 @@ from hisim.energy_system.loader import EnergySystemReader, parse_energy_system
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
 from hisim.energy_system.wiring import WiredSystem
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
-from hisim.lpg.store import LpgProfileStore
+from hisim.lpg.result_files import LpgResultReader
+from hisim.lpg.sources import ShippedProfileRequest
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.step import PreparationStep, UnsizedConfigView
 from hisim.preparation.store import PreparedSeriesStore
-from hisim.setup_rules.kinds import SetupKind
 from hisim.setup_rules.registry import SetupRuleRegistry, StageFindings
 from hisim.setup_rules.rule import RuleCodes, RuleStage, RuleSubject, SetupRule
-from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, BuiltSystem, ConfiguredDocument, LoadedDocument, RunResults
+from hisim.setup_rules.subjects import RunResults
 from hisim.simulationparameters import SimulationParameters
 
 #: Conditioned floor area of the default TABULA building (``BuildingConfig.preset_german_single_family_home``,
@@ -48,7 +53,7 @@ DEFAULT_CONDITIONED_FLOOR_AREA_IN_M2: float = 121.2
 def default_building_sizing_context() -> SizingContext:
     """The sizing context of a default-building scenario, for tests that size one component.
 
-    A real run gets its context from the building via ``SizingContext.for_building``, which
+    In a real run the building contributes this fact through ``BuildingConfig.sizing_facts``, which
     reads the TABULA catalogue; a unit test that only needs one fact states that fact instead,
     so it stays fast and its numbers are visible in the test.
 
@@ -117,7 +122,7 @@ class FamilyRules:
     tags; the energy-port tests judge the energy ports, not the loops.
     """
 
-    #: The family of the rules, the module of ``hisim/setup_rules/`` that holds them.
+    #: The family of the rules, the module of ``hisim/setup_rules/`` or ``hisim/energy_system/rules/`` that holds them.
     FAMILY: ClassVar[str]
 
     @classmethod
@@ -133,7 +138,11 @@ class FamilyRules:
         # The sample rules are a tool of the tests of the rules package.
         from tests.rules.sample_rules import SampleRules  # pylint: disable=import-outside-toplevel
 
-        chosen = list(rules) if rules is not None else [rule for rule in SetupRuleRegistry.discover() if RuleCodes.family_of(rule.__module__) == cls.FAMILY]
+        chosen = (
+            list(rules)
+            if rules is not None
+            else [rule for rule in ALL_RULES.rules if RuleCodes.family_of(rule.__module__) == cls.FAMILY]
+        )
         codes = {rule.CODE for rule in chosen}
         met = sorted({code for rule in chosen for code in rule.REQUIRES} - codes)
         return SetupRuleRegistry(chosen + [SampleRules.rule(code, f"taken-as-met-{code.lower()}") for code in met])
@@ -172,7 +181,7 @@ class ComponentRules(FamilyRules):
 
 
 class WiringRules(FamilyRules):
-    """The wiring setup rules (``hisim/setup_rules/wiring.py``) run on a built file; their faults raise ``EnergySystemWiringError``.
+    """The wiring setup rules (``hisim/energy_system/rules/wiring.py``) run on a built file; their faults raise ``EnergySystemWiringError``.
 
     A test that drives the feed resolver or the channel matcher directly holds the refusals they recorded; :meth:`refuse`
     hands them to the rules as the wiring of a file with no wire, as the build does, so the test sees the error the build
@@ -205,7 +214,7 @@ class WiringRules(FamilyRules):
 
 
 class DocumentRules(FamilyRules):
-    """The structural setup rules (``hisim/setup_rules/document.py``) run on a document; their faults raise ``EnergySystemStructureError``."""
+    """The structural setup rules (``hisim/energy_system/rules/document.py``) run on a document; their faults raise ``EnergySystemStructureError``."""
 
     FAMILY: ClassVar[str] = "document"
 
@@ -222,7 +231,7 @@ class DocumentRules(FamilyRules):
 
 
 class AssemblyRules(FamilyRules):
-    """The assembly setup rules (``hisim/setup_rules/assemblies.py``) run on what an expansion recorded; their faults raise ``EnergySystemImportsError``."""
+    """The assembly setup rules (``hisim/energy_system/rules/assemblies.py``) run on what an expansion recorded; their faults raise ``EnergySystemImportsError``."""
 
     FAMILY: ClassVar[str] = "assemblies"
 
@@ -238,7 +247,7 @@ class AssemblyRules(FamilyRules):
 
 
 class BindingRules(FamilyRules):
-    """The binding setup rules (``hisim/setup_rules/bindings.py``) run on a file written as YAML text; their faults raise ``EnergySystemClassBindingError``.
+    """The binding setup rules (``hisim/energy_system/rules/bindings.py``) run on a file written as YAML text; their faults raise ``EnergySystemClassBindingError``.
 
     The bound file is bound by the real binder and the configured file configured by the real configurator, so a test
     writes the entries that break a rule and sees what a run of the file would see.
@@ -272,7 +281,7 @@ class BindingRules(FamilyRules):
 
 
 class SizingRules(BindingRules):
-    """The sizing setup rules (``hisim/setup_rules/sizing.py``) run on a configured file; their faults raise ``EnergySystemSizingError``."""
+    """The sizing setup rules (``hisim/energy_system/rules/sizing.py``) run on a configured file; their faults raise ``EnergySystemSizingError``."""
 
     FAMILY: ClassVar[str] = "sizing"
 
@@ -536,8 +545,8 @@ class LocalLpgStandIn:
     """Answers every household the local LoadProfileGenerator would compute with a constant profile of a stated yearly sum.
 
     A test of a setup or a file in ``USE_COMPUTED_PROFILE`` mode installs it so the preparation phase stays fast, offline and
-    writes no cache entry: the profile store's ``results_of`` is replaced, so neither the cache nor the generator is
-    asked. The profile covers 366 days from 1 January 00:00 on the wall clock, as the generator's profile of a year does,
+    writes no cache entry: the household's preparation step gets this class as its producer and keeps nothing on disk, so
+    neither the cache nor the generator is asked. The profile covers 366 days from 1 January 00:00 on the wall clock, as the generator's profile of a year does,
     so the yearly electricity fact of a common year is the stated sum. It reports the two cars of the set ``Bus and two
     30 km/h Cars`` (:attr:`CARS`), which stay at home, so every recorded file that names a car finds it.
 
@@ -554,7 +563,7 @@ class LocalLpgStandIn:
 
     @classmethod
     def install(cls, monkeypatch: Any, consumption_in_kwh_per_year: float) -> List[LpgCalcSpec]:
-        """Replace the profile store's lookup and return the list that collects every calcspec asked for.
+        """Replace the producer of the household's step, take the step off the disk cache, and return the list that collects every calcspec asked for.
 
         Args:
             monkeypatch: pytest's monkeypatch fixture.
@@ -566,12 +575,21 @@ class LocalLpgStandIn:
         seen: List[LpgCalcSpec] = []
         profile = cls.profile_of(consumption_in_kwh_per_year)
 
-        def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgHouseholdResult]:
-            del store
-            seen.extend(calcspecs)
-            return [profile for _calcspec in calcspecs]
+        def produce_stand_in(requests: Sequence[Any], simulation_parameters: Any) -> List[LpgHouseholdResult]:
+            del simulation_parameters
+            answers: List[LpgHouseholdResult] = []
+            for request in requests:
+                if isinstance(request, LpgCalcSpec):
+                    seen.append(request)
+                    answers.append(profile)
+                else:
+                    assert isinstance(request, ShippedProfileRequest)
+                    answers.append(LpgResultReader.household_result(request.result_files))
+            return answers
 
-        monkeypatch.setattr(LpgProfileStore, "results_of", results_of)
+        lpg_step, run_series_step = LpgHouseholdConfig.PREPARATION_STEPS
+        stand_in_step = dataclasses.replace(lpg_step, produce_missing=produce_stand_in, read_entry=None, write_entry=None, is_cached=None)
+        monkeypatch.setattr(LpgHouseholdConfig, "PREPARATION_STEPS", (stand_in_step, run_series_step))
         return seen
 
     @classmethod

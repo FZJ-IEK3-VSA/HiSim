@@ -38,11 +38,14 @@ from typing import Optional
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy, PeerKind, PortEnergies, PortEnergy
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.audit import build_input_audit
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset, ExistingAssetRegister
+from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
@@ -51,8 +54,7 @@ from hisim.economics.reporting import build_cost_summary_markdown, build_lifecyc
 from hisim.economics.results import EvaluationMatrix, compare
 from hisim.economics.scenarios import ScenarioSet, evaluate_cube
 from hisim.economics.subsidies import ApplicantActor, ApplicantProfile, SubsidyBuildingContext, SubsidyCatalog, SubsidyContext
-from hisim.economics.uncertainty import UncertainValue
-from hisim.loadtypes import ComponentType, Units
+from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, Units
 
 pytestmark = pytest.mark.base
 
@@ -67,13 +69,13 @@ REPORT_GOLDEN = "lifecycle_report.html"
 PARAMETERS = EconomicParameters(country="DE", price_basis_year=2026)
 
 
-def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0) -> EvaluationInputs:
+def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0, gas_in_kwh: float = 0.0) -> EvaluationInputs:
     """A brownfield retrofit that exercises every report section.
 
     Banded heat-pump investment (whiskers), a second envelope subject (per-subject charts), an
     existing gas heater and old windows (removal, anyway credits, residual value), bought *and*
     sold electricity (feed-in in the year-1 bill), a subsidy context the DE catalog can price
-    (decision cards, awards table) and tenancy data (the §6.5 actor split).
+    (decision cards, awards table) and tenancy data (the §6.5 actor split). `gas_in_kwh` adds a gas bill for a stove.
     """
     heat_pump = ComponentCostFacts(
         asset_class=ComponentType.HEAT_PUMP,
@@ -119,8 +121,27 @@ def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0) -> Eval
                 carrier=EnergyCarrier.ELECTRICITY,
                 energy_bought_in_kwh=energy_kwh,
                 energy_sold_in_kwh=2500.0,
-            )
+            ),
+            *([BillingDeterminants(carrier=EnergyCarrier.NATURAL_GAS, energy_bought_in_kwh=gas_in_kwh)] if gas_in_kwh else []),
         ],
+        # The heat pump's declared ports beside the appliances': heat bears 70 % of the net electricity bill.
+        port_energies=PortEnergies(
+            ports=(
+                PortEnergy(
+                    "HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+                    None, "Building", PeerKind.COMPONENT, 15000.0,
+                ),
+                PortEnergy(
+                    "HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                    None, "ElectricityMeter", PeerKind.METER, 0.7 * energy_kwh,
+                ),
+                PortEnergy(
+                    "Occupancy", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY,
+                    None, "ElectricityMeter", PeerKind.METER, 0.3 * energy_kwh,
+                ),
+                PortEnergy("Stove", "GasDemand", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.NATURAL_GAS, None, "GasMeter", PeerKind.METER, gas_in_kwh),
+            ),
+        ),
         existing_assets=register,
         subsidy_context=SubsidyContext(
             applicant=ApplicantProfile(
@@ -176,24 +197,30 @@ PERSPECTIVES = [
     ),
 ]
 
-#: The year-1 device energy record the household energy balance is drawn from, hand-written
-#: because it is the one input of the report that no in-memory fixture produces: `bridge.py`
-#: collects it from the simulation's own output columns. A PV roof over the meter, a battery that
+#: The year-1 port record the household energy balance is drawn from, hand-written because this
+#: in-memory golden fixture does not run a simulation: a PV roof over the meter, a battery that
 #: gives back less than it took, a heat pump and the household under it.
 #:
-#: The two grid roles are **not** free: `views.energy_balance_flows` reconciles them against the
+#: The meter exchange is **not** free: `views.energy_balance_flows` reconciles it against the
 #: metered `annual_energy_quantities_by_carrier` of `make_inputs` and refuses the diagram if they
-#: disagree, so they are that fixture's bought and sold quantities exactly. The rest are chosen so
-#: that the two sides of the balance do *not* close by construction — 15,200 kWh/a in against 14,700
-#: out — because the residual terminal the balance books for the difference is part of what the
-#: golden is there to pin.
-DEVICE_ENERGY_FLOWS = {
-    "PVSystem": {"PV_GENERATION": 9000.0},
-    "Battery": {"BATTERY_CHARGE": 1400.0, "BATTERY_DISCHARGE": 1200.0},
-    "ElectricityMeter": {"GRID_IMPORT": 5200.0, "GRID_EXPORT": 2500.0},
-    "HeatPump": {"HEAT_PUMP_ELECTRICITY": 6000.0},
-    "Household": {"HOUSEHOLD_ELECTRICITY": 4800.0},
-}
+#: disagree, so it carries that fixture's bought and sold quantities exactly. The rest are chosen
+#: so that the two sides of the balance do *not* close by construction — 15,400 kWh/a in against
+#: 14,700 out — because the residual terminal the balance books for the difference is part of what
+#: the golden is there to pin.
+DEVICE_PORT_ENERGIES = AnnualPortEnergies(
+    ports=(
+        AnnualPortEnergy("PVSystem", "ElectricityOutput", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 9000.0),
+        AnnualPortEnergy("Battery", "ChargingPower", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 1400.0),
+        AnnualPortEnergy("Battery", "DischargingPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 1200.0),
+        AnnualPortEnergy("Battery", "StoredEnergyIncrease", EnergyRole.STORED_CHANGE, EnergyBalanceCarrier.ELECTRICITY, 0.0),
+        AnnualPortEnergy("HeatPump", "ElectricalInputPowerSH", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 6000.0),
+        AnnualPortEnergy("HeatPump", "ThermalPower", EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT, 15000.0),
+        AnnualPortEnergy("Household", "ElectricalPowerConsumption", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 4800.0),
+    ),
+    meters=(
+        AnnualMeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, 5200.0, 2500.0),
+    ),
+)
 
 #: The smallest scenario set that still renders section 9 (tornado + robustness): one axis, two
 #: levels, ONE_AT_A_TIME — three evaluations. Interest rate is chosen because it moves every
@@ -243,13 +270,10 @@ def fixture_rendered() -> RenderedReports:
     matrix = EvaluationMatrix()
     for perspective in PERSPECTIVES:
         result = evaluator.evaluate(inputs, perspective)
-        # The one field the evaluator cannot fill from `EvaluationInputs` here: it is collected
-        # from the simulation's output columns, which this fixture does not run. Attaching it to
-        # a freshly evaluated (and therefore unshared) result is the whole of what the bridge
-        # would have done, and it is what puts the energy balance in the golden at all.
-        result.annual_energy_attribution_by_subject_in_kwh = {
-            subject: dict(by_role) for subject, by_role in DEVICE_ENERGY_FLOWS.items()
-        }
+        # Attach the rich PV/battery/meter/load port record onto the evaluated result so the
+        # golden pins the full household electricity balance without changing the fixture's 70/30
+        # LCOH heat share in `make_inputs()`.
+        result.annual_port_energies = DEVICE_PORT_ENERGIES
         matrix.results[perspective.id] = result
 
     reference_inputs = make_inputs(energy_kwh=15000.0, investment=2000.0)
@@ -344,10 +368,10 @@ class TestFixtureIsRich:
         section that drifted back into the perspective-free chapter fails here rather than in a
         golden diff nobody reads line by line.
 
-        The energy balance used to be absent from it — its quantities come from the simulation's
-        own output columns, which `bridge.py` collects and no in-memory fixture produces, so the
+        The energy balance used to be absent from it — its quantities come from the energy
+        balance's port record of a run, which no in-memory fixture produces, so the
         section skipped itself here and the oracle pinned nothing about a diagram the report
-        draws for every real run. `DEVICE_ENERGY_FLOWS` supplies that record by hand instead,
+        draws for every real run. `DEVICE_PORT_ENERGIES` supplies that record by hand instead,
         reconciled against the fixture's own meter, and the balance is now asserted like every
         other section of its chapter.
 

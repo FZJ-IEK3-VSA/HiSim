@@ -27,12 +27,17 @@ import yaml
 
 from hisim import loadtypes as lt
 from hisim.config import ConfigurationRefusedError
-from hisim.energy_system.assemblies.model import MemberTemplate, MonotoneDeclaration, MonotoneDirection
+from hisim.energy_system.assemblies.model import MemberTemplate, MonotoneDeclaration, MonotoneDirection, TestContract
 from hisim.energy_system.assemblies.parameters import ParameterChecks
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
-from hisim.energy_system.assemblies.testing import checks
-from hisim.energy_system.assemblies.testing.checks import AssemblyCheckFailure, HeatDelivery, MemberContract, offending_pair
-from hisim.energy_system.assemblies.testing.isolation import (
+from hisim.energy_system.model import ComponentEntry
+from hisim.postprocessing.kpi_computation import tolerances
+from hisim.simulationparameters import SimulationParameters
+from scripts import golden_kpis
+from tests.assemblies import checks
+from tests.assemblies.checks import AssemblyCheckFailure, HeatDelivery, MemberContract, offending_pair
+from tests.assemblies.helpers import Library, Mocks, Real, expand_text
+from tests.assemblies.isolation import (
     SUBJECT,
     IsolationRun,
     IsolationRunError,
@@ -46,24 +51,6 @@ from hisim.energy_system.assemblies.testing.isolation import (
     run_isolation,
     unmetered_carriers,
 )
-from hisim.energy_system.assemblies.testing.partners import ServedKey, TestPartner, TestPartnerMissingError, TestPartnerRegistry, TestPartnerRegistryError
-from hisim.energy_system.assemblies.testing.samples import (
-    Dimension,
-    ParameterSpace,
-    SamplerError,
-    Tier,
-    branches,
-    deterministic_samples,
-    hypercube_samples,
-    range_value,
-    sweep,
-    sweeps,
-)
-from hisim.energy_system.model import ComponentEntry
-from hisim.postprocessing.kpi_computation import tolerances
-from hisim.simulationparameters import SimulationParameters
-from scripts import golden_kpis
-from tests.assemblies.helpers import Library, Mocks, Real, expand_text
 from tests.assemblies.mock_components import (
     MockBoiler,
     MockBoilerConfig,
@@ -74,6 +61,8 @@ from tests.assemblies.mock_components import (
     MockTank,
     MockTankConfig,
 )
+from tests.assemblies.partners import ServedKey, TestPartner, TestPartnerMissingError, TestPartnerRegistry, TestPartnerRegistryError
+from tests.assemblies.samples import Dimension, ParameterSpace, SamplerError, Tier, branches, deterministic_samples, hypercube_samples, range_value, sweep, sweeps
 
 #: A parameter box for the sampler: two numbers (one an integer), an enum, a boolean.
 BOX = f"""
@@ -831,7 +820,7 @@ def test_the_solar_collectors_weather_need_still_binds_the_registry_partner() ->
 
 
 def test_solar_thermal_orientation_parameters_expand_without_swapping_and_omit_defaults() -> None:
-    """Catches swapped azimuth/tilt wiring on heating/solar_thermal, which the winter test day never exercises."""
+    """Catches swapped azimuth/tilt wiring on heating/solar_thermal, which the contract never does, as its sweep changes only the area."""
     library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
     resolver = AssemblyResolver([library])
     registry = TestPartnerRegistry.from_directories(resolver.directories)
@@ -1202,7 +1191,7 @@ def test_a_monotone_sweep_drops_the_points_a_member_refuses(tmp_path: Path, monk
         return run_isolation(assembly, values, registry, resolver, tmp_path / f"{label[-1]}{index}", label)
 
     refusing_heater(monkeypatch, 4000.0, ConfigurationRefusedError)
-    assert checks.evaluate_monotone(run_point, space, defaults, tests.monotone[0]) == pytest.approx(
+    assert checks.evaluate_monotone(run_point, space, defaults, tests.monotone[0]).dropped == pytest.approx(
         [12500 / 3, 6000.0]
     )
     refusing_heater(monkeypatch, 1000.0, ConfigurationRefusedError)
@@ -1368,9 +1357,9 @@ def test_the_meter_probe_finds_the_residents_electricity_beside_a_boiler(tmp_pat
     assembly = resolver.resolve("heating/oil_boiler", "test")
     defaults = ParameterSpace(assembly.model).defaults()
     document = isolation_document(assembly, defaults, registry)
-    assert carriers_to_meter(document, tmp_path / "probe", resolver) == ["electricity"]
+    assert carriers_to_meter(document, tmp_path / "probe", resolver, TestContract.DEFAULT_DAY) == ["electricity"]
     metered = isolation_document(assembly, defaults, registry, ["electricity"])
-    assert carriers_to_meter(metered, tmp_path / "probe", resolver) == []
+    assert carriers_to_meter(metered, tmp_path / "probe", resolver, TestContract.DEFAULT_DAY) == []
     broken = dict(document, components={**document["components"], "Weather": {"class": "hisim.components.nowhere.Nothing"}})
-    assert carriers_to_meter(broken, tmp_path / "probe", resolver) == []
+    assert carriers_to_meter(broken, tmp_path / "probe", resolver, TestContract.DEFAULT_DAY) == []
     assert not (tmp_path / "probe").exists()

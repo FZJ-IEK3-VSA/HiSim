@@ -3,7 +3,7 @@
 Owner decision (hisim-j27e, renovisorissues #47): Irish suppliers pay for exported electricity under the Clean Export
 Guarantee (CEG), at a rate each supplier sets and the CRU requires to reflect the market value of the export (decision
 CRU202454). No rate is guaranteed for any duration, so the Irish feed-in row is MARKET_LINKED: it has no nominally
-fixed period and escalates with the ELECTRICITY rate from year 1. Germany keeps its EEG fixed tariff, nominal for 20
+fixed period and escalates with the ELECTRICITY rate from year 2 on. Germany keeps its EEG fixed tariff, nominal for 20
 years. Every feed-in revenue cites its own provenance records: the feed-in row's rate and kind with the row's sources,
 and the annualized energy sold, no longer the electricity purchase price and the energy bought.
 
@@ -19,19 +19,20 @@ from typing import Any, Dict, List
 
 import pytest
 
+from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
+from hisim.contracts.tariffs import FeedInKind
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.energy import StatedPrices, priced_contract
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
-from hisim.economics.catalog_entries import FeedInKind
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult, RateOrigin
 from hisim.economics.timeline import CashFlowEntry, CostCategory
-from hisim.economics.uncertainty import UncertainValue
 
 pytestmark = pytest.mark.base
 

@@ -35,26 +35,31 @@ Nothing reads the data year. Sun position (`produce_weather_series`: pvlib `get_
    - `get_unique_key` gets `###weather=W` **only when set**.
    - `ParameterNormalisation.normalise` and `ParameterFileWriter` write `weather_year` only when set, and `ParameterFileName` gets a `_weatherW` suffix only when set.
    - `WeatherSeriesInputs` gets `weather_year: Optional[int]`.
-   - The LPG, car and solar-thermal caches key on W when set.
+   - Everything computed from the weather keys on W when set. The household (LPG) and car profiles do not: they read no
+     weather of HiSim, so the same profiles serve every weather year.
    - Unset keys and records stay byte-identical.
 6. **Economics (PR D):**
    - `EvaluationInputs.weather_year: Optional[int]` is serialized in economic_inputs.json (read with `.get`), filled with the weather's effective year: W if set; otherwise the file's single declared year; otherwise None.
-   - The staged document echoes it when the stages carry it, else `simulation_year` as today (no change while unset).
-   - The staged "same year across stages" check also covers weather_year.
+   - The staged document echoes it, `null` when the stages do not know it. (Until 2026-12-28 this said: else `simulation_year`. That
+     published a calendar year as a weather year.)
+   - The staged "same year across stages" check also covers weather_year. Stages that all have no known year pass; a known year beside
+     an unknown one is refused.
+   - The weather notes its years when it is prepared; the economics ask it (`Component.get_weather_years`) and open no file.
 7. **RenoVisor (PR E):** `renovisor/simulation.py` `SimulationSetup.YEAR` splits into `CALENDAR_YEAR = 2019` and `WEATHER_YEAR = 2019`. The numbers are identical; the records gain a `weather_year` line. There is no request key. Later we ask RenoVisor whether they want a calendar year (e.g. = plan_start_year) and a weather choice (typical / extreme / 2045).
 8. **Order:** A and B now; C after hisim-midyear-windows-9g2.4 (reuse its "resolve a date against the delivered frame" helper and its reader anchor tests; 9g2.4's leap refusal stays for the unset case only); then D and E.
 
 ## PRs
 - **A, the parameter:**
   - `weather_year` in SimulationParameters, with validation, keys and records only when set.
-  - If set, the weather component refuses by name until PR C lands.
+  - The weather component refuses a set weather year by name; PR C replaces the refusal by the selection.
   - Tests: .simulation.yaml round trip with and without the key; `get_unique_key()` pinned identical when unset; the realized record is identical when unset.
 - **B, declared data years:**
   - `WeatherSourceFiles.data_years(source, path) -> Optional[FrozenSet[int]]`, reading the year column, None for TRY, cached per content hash.
   - `Weather.i_prepare_simulation` logs the INFO mismatch note (it also published `weather_year_effective`, which nothing read, until 2026-12-22), plus a note in the record.
   - Tests: the data_years of every shipped file (NSRDB_15MIN {2019}, DWD_10MIN {2021}, DWD_15MIN {2024}, TRY None); the note is emitted; the series are unchanged. Closes hisim-midyear-windows-9g2.1.
 - **C, select and remap:**
-  - Readers filter by year when W is set; `remap_to_calendar(raw, W, C, clock)`; the refusals.
+  - Readers filter by year when W is set (`WeatherYearSelection.rows_of`), and lay the finished frame onto C
+    (`WeatherYearSelection.on_calendar`, and `interpolated_on_calendar` for the ERA5 convention); the refusals.
   - Tests: W = C frame-equal to unset; 365→leap (29 Feb = 28 Feb, 31 Dec real); leap→365; no duplicate or missing hour around the DST dates of W and C; sun series equal for W ≠ C; cold and warm cache equal.
 - **D, the economics echo:** as in decision 6.
 - **E, RenoVisor internal 2019/2019:** as in decision 7.

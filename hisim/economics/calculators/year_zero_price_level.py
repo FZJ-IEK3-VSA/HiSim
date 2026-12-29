@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import ClassVar, Dict, FrozenSet, Mapping, Sequence, Set, Tuple
 
+from hisim.contracts.tariffs import TariffContract
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import DeviceCosting
 from hisim.economics.calculators.escalation import RecordedRate, carrier_escalation_rate, escalation_factor, resolve_feed_in_escalation_rate
 from hisim.economics.carriers import revenue_subject
@@ -17,9 +19,7 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.subsidies import BenefitKind
-from hisim.economics.tariffs import TariffContract
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
-from hisim.economics.uncertainty import UncertainValue
 
 
 @dataclass
@@ -190,7 +190,7 @@ class YearZeroPriceLevel:
         elif category is CostCategory.ANYWAY_COST_CREDIT:
             factor = self.credit_factors[subject]
         elif category is CostCategory.SUBSIDY:
-            # Valued on the year-0 cost already (``build_subsidy_flows(cost_factor=...)``).
+            # Valued on the year-0 cost already (``SubsidizedPurchase.cost_factor``).
             factor = 1.0
         elif category in (CostCategory.MAINTENANCE, CostCategory.FIXED_OPERATION, CostCategory.ENERGY_STANDING):
             factor = self.factor(params.general_price_escalation_rate)

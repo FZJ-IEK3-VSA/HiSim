@@ -10,15 +10,17 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import pytest
 
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import installation_verdict
 from hisim.economics.evaluator import EconomicEvaluator, SubjectCostFacts
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext
 from hisim.economics.staged import IncrementSubjects, Stage, StagedEvaluator, StagedResult
 from hisim.economics.staged_register import PlannedPart, StagedRegister
+from hisim.economics.staged_standing_units import StandingUnits
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from tests.economics.synthetic_stages import SyntheticPlan, brownfield_perspective, device_facts, entry_signature, state_inputs, write_database
 
@@ -117,8 +119,8 @@ class TestASecondPartOfOneClass:
             Plans.stage(3, [foundation, basement], [replaced]),
         )
         assert Plans.purchases(result) == {"foundation": [(1, 9000.0), (11, 9000.0)], "basement": [(3, 25180.0), (13, 25180.0)]}
-        # The floor entry is written off once, by the measure that replaced it: 4 to 5 of 20 years used.
-        assert result.per_stage[1].sunk_cost_written_off_in_euro.best_estimate == pytest.approx(800.0)
+        # The floor of 2020 is written off once, 5 of its 10 years old in year 1 (2025): half of 1,000 euro.
+        assert result.per_stage[1].sunk_cost_written_off_in_euro.best_estimate == pytest.approx(500.0)
         assert result.per_stage[2].sunk_cost_written_off_in_euro.best_estimate == 0.0
 
     def test_an_energy_management_system_beside_a_battery_controller(self, evaluate):
@@ -154,7 +156,8 @@ class TestAPartThatLeaves:
         """
         old, new = Plans.part("old", Plans.CONTROLLER, 500.0), Plans.part("new", Plans.CONTROLLER, 700.0)
         stages = [Plans.stage(0, []), Plans.stage(2, [old]), Plans.stage(6, [new])]
-        register = StagedRegister.of_stage([stage.inputs for stage in stages], [0, 2, 6], [{}, {"old": 1.0}, {"new": 1.0}], frozenset(), SyntheticPlan.YEAR)
+        charged = [{}, {"old": 1.0}, {"new": 1.0}]
+        register = StagedRegister.of_stage([stage.inputs for stage in stages], [0, 2, 6], charged, frozenset(), SyntheticPlan.YEAR, StandingUnits())
         assert [(asset.subject, asset.stated_age_in_years) for asset in register.assets] == [("new", 4)]
         verdict = installation_verdict(Plans.CONTROLLER, InstallationContext.BROWNFIELD, register, "new")
         assert verdict.is_new_investment and verdict.replaced_asset is register.assets[0]
@@ -163,7 +166,7 @@ class TestAPartThatLeaves:
         """Two new parts of the class arrive as the old one leaves: the first replaces it, the second is only bought."""
         old, first, second = (Plans.part(name, Plans.CONTROLLER, 500.0) for name in ("old", "first", "second"))
         inputs = [Plans.stage(0, parts).inputs for parts in ([], [old], [first, second])]
-        register = StagedRegister.of_stage(inputs, [0, 2, 6], [{}, {"old": 1.0}, {"first": 1.0, "second": 1.0}], frozenset(), SyntheticPlan.YEAR)
+        register = StagedRegister.of_stage(inputs, [0, 2, 6], [{}, {"old": 1.0}, {"first": 1.0, "second": 1.0}], frozenset(), SyntheticPlan.YEAR, StandingUnits())
         assert [asset.subject for asset in register.assets] == ["first"]
 
     def test_two_old_parts_are_replaced_by_two_new_ones(self):
@@ -171,14 +174,14 @@ class TestAPartThatLeaves:
         old = [Plans.part(name, Plans.CONTROLLER, 500.0, size) for name, size in (("a", 1.0), ("b", 2.0))]
         new = [Plans.part(name, Plans.CONTROLLER, 500.0) for name in ("c", "d")]
         inputs = [Plans.stage(0, parts).inputs for parts in ([], old, new)]
-        register = StagedRegister.of_stage(inputs, [0, 2, 6], [{}, {"a": 1.0, "b": 1.0}, {"c": 1.0, "d": 1.0}], frozenset(), SyntheticPlan.YEAR)
+        register = StagedRegister.of_stage(inputs, [0, 2, 6], [{}, {"a": 1.0, "b": 1.0}, {"c": 1.0, "d": 1.0}], frozenset(), SyntheticPlan.YEAR, StandingUnits())
         assert [(asset.subject, asset.size) for asset in register.assets] == [("c", 1.0), ("d", 2.0)]
 
     def test_two_old_parts_replaced_by_one_are_refused(self):
         """One subject replaces one asset: the verdict names both old parts instead of dropping one in silence."""
         old = [Plans.part(name, Plans.CONTROLLER, 500.0) for name in ("a", "b")]
         inputs = [Plans.stage(0, parts).inputs for parts in ([], old, [Plans.part("c", Plans.CONTROLLER, 500.0)])]
-        register = StagedRegister.of_stage(inputs, [0, 2, 6], [{}, {"a": 1.0, "b": 1.0}, {"c": 1.0}], frozenset(), SyntheticPlan.YEAR)
+        register = StagedRegister.of_stage(inputs, [0, 2, 6], [{}, {"a": 1.0, "b": 1.0}, {"c": 1.0}], frozenset(), SyntheticPlan.YEAR, StandingUnits())
         with pytest.raises(ValueError, match="2 register entries are replaced by"):
             installation_verdict(Plans.CONTROLLER, InstallationContext.BROWNFIELD, register, "c")
 
@@ -310,7 +313,7 @@ class TestMoreOfAPart:
         ]
         split = StagedEvaluator.split_increments(stages)
         charged = [{}, {"charger": 1.0}, {self.INCREMENT: 1.0}, {"other": 1.0}]
-        register = StagedRegister.of_stage([stage.inputs for stage in split], [0, 1, 4, 6], charged, frozenset(), SyntheticPlan.YEAR)
+        register = StagedRegister.of_stage([stage.inputs for stage in split], [0, 1, 4, 6], charged, frozenset(), SyntheticPlan.YEAR, StandingUnits())
         assert [(asset.subject, asset.stated_age_in_years) for asset in register.assets] == [("other", 5)]
 
     @pytest.mark.parametrize(

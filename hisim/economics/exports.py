@@ -15,11 +15,11 @@ import json
 import os
 from typing import Any, Dict, List, Mapping, Optional
 
+from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.economics import views
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import EvaluationMatrix, HeatCostNaming, VariantComparison
 from hisim.economics.timeline import Actor, discount_factor
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 
 
 class ExportFileNames:
@@ -159,8 +159,10 @@ def write_cash_flow_timeline(matrix: EvaluationMatrix, result_directory: str) ->
                 "discounted_best_estimate",
                 "discounted_max",
                 "provenance_ids",
-                # Last column, so anything reading this file positionally is unaffected.
+                # New columns come last, so anything reading this file positionally is unaffected.
                 "subject_kind",
+                # The share of the amount the levelized cost of heat counts; empty when it is unknown.
+                "heat_cost_share",
             ]
         )
         for perspective, result in matrix.results.items():
@@ -184,6 +186,7 @@ def write_cash_flow_timeline(matrix: EvaluationMatrix, result_directory: str) ->
                         discounted.maximum,
                         " ".join(str(record_id) for record_id in entry.provenance_ids),
                         entry.subject_kind.value,
+                        "" if entry.heat_cost_share is None else entry.heat_cost_share,
                     ]
                 )
     return path
@@ -240,8 +243,8 @@ def build_lifecycle_kpi_entries(
 ) -> List[KpiEntry]:
     """Build the namespaced lifecycle KPI list; every monetary KPI carries its band.
 
-    Per perspective: equivalent annual cost, net present cost over the horizon, year-1 monthly cost, system cost per
-    unit of heat, one KPI per applied subsidy scheme and the total support. Then the per-actor net present costs of
+    Per perspective: equivalent annual cost, net present cost over the horizon, year-1 monthly cost, levelized cost of
+    heat, one KPI per applied subsidy scheme and the total support. Then the per-actor net present costs of
     `actor_kpi_entries` and, with a comparison, the NPV delta, discounted payback and warm-rent figures. The HTML
     report's KPI table and `lifecycle_kpis.json` both use this list. A KPI whose band is None is omitted, not published
     as zero. The discounted payback (a range across the three worlds, in the description) and the warm-rent-neutral

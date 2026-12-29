@@ -49,7 +49,7 @@ class DynamicConnectionResolver:
     that is not an aggregator, a participant port that does not exist, a feed matching no channel,
     two feeds measuring the same port, a derived name colliding with an existing port — and an
     aggregator with any of them is left untouched and gets no wire; the wiring rules of the setup
-    rules (``hisim/setup_rules/wiring.py``) refuse them, every one of a build at once. It also
+    rules (``hisim/energy_system/rules/wiring.py``) refuse them, every one of a build at once. It also
     records which ports it created, so that a rule can refuse an explicit wire reaching into one of
     them.
 

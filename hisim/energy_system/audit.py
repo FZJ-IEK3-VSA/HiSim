@@ -16,12 +16,15 @@ feed, with the weight, the tags and the port names resolution derived rather tha
 The switches are two, so that section answers for both: which groups were off, and which option
 each variant selected together with the components that selection brought into the system.
 
+Where a law read a number that another component computed from its own configuration, such as the
+building's heating load, ``computed_facts`` says from which fields and values it was computed.
+
 A third artifact travels with the two: the flat wire log, one entry per connection in the same
 ``From``/``To`` shape the older machinery appends when connection logging is switched on. It is
 written here in one deterministic pass instead of wire by wire, so that downstream tooling reads
 one format regardless of which executor produced the run.
 
-What an audit *is* — the shapes of its four answers — lives next door in
+What an audit *is* — the shapes of its answers — lives next door in
 :mod:`hisim.energy_system.audit_records`, because the comment renderer of a record reads the same
 shapes and must not have to reach through the collector to get at them. This module is the
 collecting and the writing: nothing here is recomputed and no stage is run twice, which is what
@@ -85,11 +88,10 @@ class AuditBuilder:
             feeds.
         """
         expansion = self.built.expansion
+        components = tuple(self.component(name) for name in self.built.model.all_components())
         return AuditRecord(
             system=self.built.model.name,
-            components=tuple(
-                self.component(name) for name in self.built.model.all_components()
-            ),
+            components=components,
             disabled_groups=expansion.disabled_groups,
             variant_selections=tuple(
                 {
@@ -124,7 +126,40 @@ class AuditBuilder:
             resolution=ConfigBlockWriter.plain(
                 self.built.configured.report.to_dict(), self.RESOLUTION_LABEL, self.RESOLUTION_LABEL
             ),
+            computed_facts=self.computed_facts(components),
         )
+
+    def computed_facts(
+        self, components: Tuple[ComponentAudit, ...]
+    ) -> Tuple[Tuple[str, Tuple[Tuple[str, Any], ...]], ...]:
+        """Collects what every contributed fact that a sized field read was computed from.
+
+        Example: a heat pump sized from ``Building.heating_load_in_watt`` gives the entry of that name with
+        ``Building.building_code``, the U-values, the areas and the design temperature. ``None`` says that nobody stated
+        that field: the TABULA row gave its value, or, for the building's maximum demand, the load was computed. An
+        input whose component is the fact's own is a field of that component's configuration, also where a fact has
+        the same name (``Building.roof_area_in_m2``).
+
+        A fact that is the field of the same name, unchanged, has no entry: the input of the sized field already names
+        the field.
+
+        Args:
+            components: The per-component audits already built for this run.
+
+        Returns:
+            ``(fact, ((source, plain value), ...))`` pairs in the order the facts were contributed.
+        """
+        read = {source for component in components for sized in component.sized_fields for source, _value in sized.inputs}
+        facts: List[Tuple[str, Tuple[Tuple[str, Any], ...]]] = []
+        for sweep in self.built.configured.report.sweeps:
+            for record in sweep.contributed:
+                name = f"{record.producer}.{record.fact}"
+                if name not in read or record.inputs is None or record.inputs == ((name, record.value),):
+                    continue
+                facts.append(
+                    (name, tuple((source, ConfigBlockWriter.plain(value, record.producer, record.fact)) for source, value in record.inputs))
+                )
+        return tuple(facts)
 
     def component(self, name: str) -> ComponentAudit:
         """Builds the audit of one component.
@@ -236,6 +271,7 @@ class AuditBuilder:
             SizedField(
                 field=entry.field,
                 law=entry.law,
+                sentence=entry.sentence,
                 kind=SizableFieldKind.CONSTANT.value if not entry.inputs else SizableFieldKind.LAW.value,
                 inputs=tuple(
                     (source, ConfigBlockWriter.plain(value, name, entry.field))

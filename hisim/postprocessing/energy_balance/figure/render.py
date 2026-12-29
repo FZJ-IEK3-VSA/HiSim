@@ -15,14 +15,17 @@ from typing import Any, ClassVar, Dict, List, Sequence
 
 import matplotlib
 import numpy as np
-from matplotlib.patches import PathPatch, Polygon
+from matplotlib.patches import PathPatch, Polygon, Rectangle
 from matplotlib.path import Path as MplPath
 
 from hisim.postprocessing.energy_balance.figure.connectors import Bands
 from hisim.postprocessing.energy_balance.figure.graph import FlowKind
+from hisim.postprocessing.energy_balance.figure.labels import PlacedLabel, TextMeasure
+from hisim.postprocessing.energy_balance.figure.panel import PanelLayout
 from hisim.postprocessing.energy_balance.figure.parameters import LayoutConstants
 from hisim.postprocessing.energy_balance.figure.search import Layout
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts
+from hisim.postprocessing.energy_balance.figure.warnings import WarningsCollector
 
 
 class SankeyFigure:
@@ -38,12 +41,15 @@ class SankeyFigure:
     CAPTION_LINE_IN: ClassVar[float] = 0.19
     #: The mean width of a caption character, in px (9 pt DejaVu Sans).
     CAPTION_PX_PER_CHARACTER: ClassVar[float] = 7.6
+    #: The fill and the outline of the box of warnings.
+    WARNING_BG: ClassVar[str] = "#fff8e1"
+    WARNING_BORDER: ClassVar[str] = "#f57c00"
     #: The file names written into the output directory.
     STEM: ClassVar[str] = "overall"
 
     @staticmethod
     def finish(layout: Layout, constants: LayoutConstants) -> Any:
-        """Draw the connectors, residual marks, labels, title and caption onto the last round's figure and size it."""
+        """Draw connectors, residual marks, labels, the arrows of undelivered hot water, the band below the diagram, title and caption."""
         drawing = layout.drawing
         assert drawing is not None  # a layout with something to draw has a drawing
         figure, axes = drawing.figure, drawing.axes
@@ -52,9 +58,10 @@ class SankeyFigure:
         axes_in = (y1 - y0) * constants.px_per_unit / constants.dpi
         caption = SankeyFigure.wrap_caption(layout.caption, width_in * constants.dpi)
         caption_in = SankeyFigure.CAPTION_IN + max(0, len(caption) - 2) * SankeyFigure.CAPTION_LINE_IN
-        height_in = SankeyFigure.TITLE_IN + axes_in + caption_in
+        panel_in = layout.panel.height_px / constants.dpi
+        height_in = SankeyFigure.TITLE_IN + axes_in + panel_in + caption_in
         figure.set_size_inches(width_in, height_in)
-        axes.set_position((0.0, caption_in / height_in, 1.0, axes_in / height_in))
+        axes.set_position((0.0, (caption_in + panel_in) / height_in, 1.0, axes_in / height_in))
         axes.set_xlim(x0, x1)
         axes.set_ylim(y0, y1)
         for link_id, route in sorted(drawing.routes.items()):
@@ -73,9 +80,19 @@ class SankeyFigure:
                 )
                 axes.add_patch(Polygon(head, closed=True, facecolor=layout.parameters.diagram(source).color, edgecolor=SankeyFigure.OUTLINE, linewidth=0.6, zorder=2.1))
         SankeyFigure.mark_residuals(layout, axes, constants)
-        units_per_pt = constants.dpi / 72.0 / constants.px_per_unit
-        for label in drawing.labels:
-            line_height = label.block.font_pt * 1.25 * units_per_pt
+        SankeyFigure.draw_labels(axes, drawing.labels, constants.dpi / 72.0 / constants.px_per_unit)
+        SankeyFigure.draw_unmet_arrows(drawing.labels, axes)
+        if panel_in > 0.0:
+            SankeyFigure.draw_panel(figure, layout.panel, caption_in / height_in, panel_in / height_in, constants)
+        figure.text(0.5, 1 - 0.28 / height_in, layout.title, ha="center", va="center", fontsize=14)
+        figure.text(0.005, 0.08 / height_in, "\n".join(caption), fontsize=9, color="#555555", ha="left", va="bottom", linespacing=1.5)
+        return figure
+
+    @staticmethod
+    def draw_labels(axes: Any, labels: Sequence[PlacedLabel], units_per_pt: float) -> None:
+        """Write every label line by line into its box, on axes on which a point is ``units_per_pt`` units long."""
+        for label in labels:
+            line_height = label.block.font_pt * TextMeasure.LINE_HEIGHT_FACTOR * units_per_pt
             x = {"left": label.box.x0, "right": label.box.x1}.get(label.align, label.box.centre[0])
             for k, text in enumerate(label.block.lines):
                 weight = "bold" if k < label.block.bold_lines else "normal"
@@ -90,9 +107,30 @@ class SankeyFigure:
                     fontweight=weight,
                     zorder=6,
                 )
-        figure.text(0.5, 1 - 0.28 / height_in, layout.title, ha="center", va="center", fontsize=14)
-        figure.text(0.005, 0.08 / height_in, "\n".join(caption), fontsize=9, color="#555555", ha="left", va="bottom", linespacing=1.5)
-        return figure
+
+    @staticmethod
+    def draw_unmet_arrows(labels: Sequence[PlacedLabel], axes: Any) -> None:
+        """Draw the red arrow below every note on hot water a tank did not deliver, in the room its label keeps for it."""
+        for label in labels:
+            if not label.key.startswith(WarningsCollector.UNMET_KEY):
+                continue
+            x, base = label.box.centre[0], label.box.y0
+            arrow = {"arrowstyle": "->", "color": FigureTexts.ERROR_RED, "lw": 1.6}
+            axes.annotate("", xy=(x, base + FigureTexts.UNMET_ARROW), xytext=(x, base), arrowprops=arrow, zorder=7)
+
+    @staticmethod
+    def draw_panel(figure: Any, panel: PanelLayout, bottom: float, height: float, constants: LayoutConstants) -> None:
+        """Draw the data panel and the box of warnings on axes in pixels, at a bottom and height given as shares of the figure."""
+        axes = figure.add_axes((0.0, bottom, 1.0, height))
+        axes.set_xlim(0.0, panel.width_px)
+        axes.set_ylim(-panel.height_px, 0.0)
+        axes.axis("off")
+        if panel.warning_box is not None:
+            box = panel.warning_box
+            axes.add_patch(
+                Rectangle((box.x0, box.y0), box.x1 - box.x0, box.y1 - box.y0, facecolor=SankeyFigure.WARNING_BG, edgecolor=SankeyFigure.WARNING_BORDER, linewidth=1.2)
+            )
+        SankeyFigure.draw_labels(axes, panel.texts, constants.dpi / 72.0)
 
     @staticmethod
     def arrowhead(base: Sequence[float], dx: float, dy: float, width: float, constants: LayoutConstants) -> List[Any]:
@@ -264,5 +302,9 @@ class LayoutFile:
             ],
             "overlaps": [{"kind": o.kind, "first": o.first, "second": o.second} for o in layout.overlaps],
             "faults": [{"kind": f.kind, "message": f.message} for f in layout.faults],
+            "warnings": [
+                {"number": w.number, "severity": w.severity.value, "component": w.component, "kind": w.kind, "value": w.value_text, "range": w.range_text}
+                for w in layout.warnings
+            ],
         }
         return json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"

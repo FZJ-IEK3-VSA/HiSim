@@ -198,6 +198,7 @@ def test_an_explicit_wire_connects_exactly_the_two_ports_it_names(tmp_path: Path
       emitter_design_supply_class: CONVENTIONAL
     inputs:
       - building
+      - thermostat
       - heating_curve
 """
     )
@@ -365,6 +366,29 @@ def test_a_wire_naming_an_input_the_consumer_does_not_have_is_rejected(tmp_path:
     assert failure.value.error_id.value == "EF-22"
     assert "TemperatureOutsideAir" in str(failure.value)
     assert "Valid inputs:" in str(failure.value)
+
+
+@pytest.mark.base
+def test_a_wire_into_a_retired_input_for_a_device_s_heat_is_told_about_the_channels(tmp_path: Path) -> None:
+    """Catches a refusal that lists the building's inputs only, from which nobody learns how a cooling device is connected now."""
+    entries = (
+        Systems.WEATHER
+        + """  building:
+    class: hisim.components.building.Building
+    preset: german_single_family_home
+    inputs:
+      - input: HeatRemovedByAirConditionerInWatt
+        from: weather.TemperatureOutside
+"""
+    )
+
+    with pytest.raises(EnergySystemWiringError) as failure:
+        Systems.build(entries, tmp_path)
+
+    assert failure.value.error_id.value == "EF-22"
+    message = str(failure.value)
+    assert "HeatRemovedByAirConditionerInWatt" in message
+    assert "'heating_of_room_air' (tags HEATING_OF_ROOM_AIR), 'cooling_of_room_air' (tags COOLING_OF_ROOM_AIR)" in message
 
 
 @pytest.mark.base

@@ -445,7 +445,7 @@ class WeatherConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.weather.Weather"
 
     component_id: ComponentID
-    #: The station's display name, which labels the region a run is reported under.
+    #: The station's display name.
     location: str
     #: The weather data on this machine, as the reader named by ``data_source`` expects it: a path
     #: with the extension for the sub-hourly readers, the stem for the ones that append their own.
@@ -484,8 +484,8 @@ class WeatherConfig(ConfigBase):
     #: Every scenario has exactly one weather, so the bare fact ``heating_reference_temperature_in_celsius`` binds
     #: to this contribution without any consumer naming a source.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(
-            facts=("heating_reference_temperature_in_celsius",), compute=design_temperature_facts
+        FactContribution.with_provenance(
+            {"heating_reference_temperature_in_celsius": ("heating_reference_temperature_in_celsius",)}, compute=design_temperature_facts
         ),
     )
 
@@ -496,6 +496,8 @@ class WeatherConfig(ConfigBase):
             requests_of=WeatherSeriesStep.requests_of,
             produce_missing=WeatherSeriesStep.produce_missing,
             key_module=calculation,
+            read_entry=WeatherSeriesStep.read_entry,
+            write_entry=WeatherSeriesStep.write_entry,
         ),
     )
 
@@ -590,9 +592,8 @@ class WeatherConfig(ConfigBase):
         :attr:`hisim.components.weather.calculation.WeatherSourceFiles.SUFFIXES`, and read from there
         rather than restated here.
 
-        The ``location`` of the result is the file's own stem. It is a label — it names the region a
-        run is reported under — and for a file outside the catalogue the only honest label
-        the call carries is the file's name.
+        The ``location`` of the result is the file's own stem. It is a label, and for a
+        file outside the catalogue the only honest label the call carries is the file's name.
 
         Args:
             name: Instance name of the component being configured; it becomes its identity.

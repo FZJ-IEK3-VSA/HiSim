@@ -7,6 +7,7 @@ frost derate inside (``scripts/fit_heat_pump_defrost.py``), and both scale with 
 the defrost-free reference: no configuration switch turns the physics off.
 """
 
+import dataclasses
 import math
 from typing import Callable, ClassVar, Dict, List, NamedTuple
 
@@ -16,12 +17,12 @@ import pytest
 
 from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotEfficiencyCop, HeatSourceType
-from hisim.components.more_advanced_heat_pump.cycling import StartUpLossLedger
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir, DefrostContribution, DefrostState, FrostConditions, operation_with_defrost
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions
-from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions, OperatingTrack
+from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopCalibration
 from hisim.config import ComponentID, SizingContext
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.simulationparameters import SimulationParameters
 from scripts.fit_heat_pump_defrost import Fit, duty_for_cop_ratio, fit, seasonal_share
 from tests import functions_for_testing as fft
@@ -85,10 +86,9 @@ class SteadyAir:
             config=config,
             my_simulation_parameters=SimulationParameters.full_year(year=2021, seconds_per_timestep=seconds_per_timestep),
         )
-        self.heat_pump.state.on_off_previous = 1
-        self.heat_pump.state.published_on_off_previous = 1
-        self.heat_pump.state.time_on_heating = 600
-        self.heat_pump.state.published_time_on_heating = 600
+        started_track = OperatingTrack(HeatPumpMode.SPACE_HEATING, 600)
+        self.heat_pump.state.control = started_track
+        self.heat_pump.state.published = started_track
         self.values: Dict[str, float] = {
             MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1.0,
             MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: outdoor_temperature_in_celsius,
@@ -693,7 +693,7 @@ class TestTheMachine:
     """The heat pump stepped at A2, at both step lengths and three sizes."""
 
     #: The SCOP calibration factors of the 8 kW air/water machine rated W35 4.5 / W55 3.3, by rating application.
-    SCOP_FACTORS: ClassVar[Dict[ScopApplication, float]] = {ScopApplication.W35: 1.0145729, ScopApplication.W55: 0.9848219}
+    SCOP_CALIBRATION: ClassVar[ScopCalibration] = ScopCalibration(factor_at_w35_anchor=1.0145729, factor_at_w55_anchor=0.9848219)
 
     @pytest.mark.parametrize("seconds_per_timestep", [60, 900])
     def test_a2_defrosting_keeps_ninety_percent_of_the_defrost_free_cop(self, seconds_per_timestep: int) -> None:
@@ -714,7 +714,8 @@ class TestTheMachine:
     def test_half_the_load_collects_half_the_frost_per_hour(self, seconds_per_timestep: int) -> None:
         """Owner decision of 2026-12-15: ice grows with the evaporator heat the machine draws, so half the load frosts half as fast.
 
-        At 60 s the ice of one step at ratio 0.5 is half the ice at ratio 1; at 900 s the defrost time of the step is.
+        At 60 s the ice of one step at ratio 0.5 is half the ice at ratio 1. At 900 s the defrost time of the step is,
+        within 5 %: the machine modulates down and runs the whole step at half the evaporator load.
         """
         frost: Dict[float, float] = {}
         for ratio in (1.0, 0.5):
@@ -724,7 +725,7 @@ class TestTheMachine:
                 MoreAdvancedHeatPumpHPLib.DefrostTimeInSeconds
             ]
         assert frost[1.0] > 0.0
-        assert frost[0.5] == pytest.approx(frost[1.0] / 2.0, rel=1e-9)
+        assert frost[0.5] == pytest.approx(frost[1.0] / 2.0, rel=1e-9 if seconds_per_timestep == 60 else 0.05)
 
     def test_inverter_modulation_at_full_running_share_reduces_coarse_defrost_fraction(self) -> None:
         """Inverter modulation at running_share=1 lowers evaporator_load_ratio and cuts coarse defrost time."""
@@ -747,13 +748,19 @@ class TestTheMachine:
         coarse = cop_multiplier(900, part_load_ratio=part_load_ratio)
         assert coarse == pytest.approx(fine, rel=0.01)
 
-    @pytest.mark.parametrize("part_load_ratio", [1.0, 0.4, 0.2])
-    def test_a_coarse_part_load_step_keeps_one_minus_the_time_fraction_of_its_gross_heat(self, part_load_ratio: float) -> None:
-        """V2: the heating part over the dry run's heat is 1 - f at every running share, not 1 - f r."""
-        dry = SteadyAir(seconds_per_timestep=900, relative_humidity_in_percent=0.0, part_load_ratio=part_load_ratio).step()
-        humid = SteadyAir(seconds_per_timestep=900, relative_humidity_in_percent=84.0, part_load_ratio=part_load_ratio).step()
-        gross_in_watt = humid[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] + humid[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt]
-        assert gross_in_watt / dry[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] == pytest.approx(1.0 - 0.090317, abs=1e-3)
+    @pytest.mark.parametrize("part_load_ratio", [1.0, 0.5, 0.25])
+    def test_the_two_step_lengths_lose_the_same_share_of_their_heat_to_defrosting(self, part_load_ratio: float) -> None:
+        """At 60 s and 900 s the heat before the defrost's own draw is the same share of the dry run's: 0.910, 0.953, 0.976.
+
+        Catches a 900 s defrost that takes a machine modulating down for one that runs at full output in part of the step:
+        it would lose 9 % of the heat at every ratio.
+        """
+        gross_shares = []
+        for seconds_per_timestep in (60, 900):
+            dry = run_hours(72.0, seconds_per_timestep, 0.0, part_load_ratio=part_load_ratio)
+            humid = run_hours(72.0, seconds_per_timestep, 84.0, part_load_ratio=part_load_ratio)
+            gross_shares.append((humid.heat_in_kilowatt_hour + humid.defrost_heat_in_kilowatt_hour) / dry.heat_in_kilowatt_hour)
+        assert gross_shares[1] == pytest.approx(gross_shares[0], abs=0.002)
 
     def test_the_ice_mass_is_saved_and_restored_with_the_component_state(self) -> None:
         """An unrestored ice mass makes a converged step grow ice on every pass and defrost far too often."""
@@ -793,10 +800,8 @@ class TestTheMachine:
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
         steady.values[MoreAdvancedHeatPumpHPLib.OnOffSwitchSH] = 0.0
         steady.publish_values()
-        steady.heat_pump.state.on_off_previous = 0
-        steady.heat_pump.state.published_on_off_previous = 0
-        steady.heat_pump.state.time_on_heating = 0
-        steady.heat_pump.state.time_off = 3600
+        steady.heat_pump.state.control = OperatingTrack(HeatPumpMode.OFF, 3600)
+        steady.heat_pump.state.published = OperatingTrack.idle()
         steady.heat_pump.state.defrost = DefrostState(1.2, 60.0, 5e5)
         outputs = steady.step()
         assert outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] == 0.0
@@ -807,10 +812,8 @@ class TestTheMachine:
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0, outdoor_temperature_in_celsius=6.0)
         steady.values[MoreAdvancedHeatPumpHPLib.OnOffSwitchSH] = 0.0
         steady.publish_values()
-        steady.heat_pump.state.on_off_previous = 0
-        steady.heat_pump.state.published_on_off_previous = 0
-        steady.heat_pump.state.time_on_heating = 0
-        steady.heat_pump.state.time_off = 3600
+        steady.heat_pump.state.control = OperatingTrack(HeatPumpMode.OFF, 3600)
+        steady.heat_pump.state.published = OperatingTrack.idle()
         steady.heat_pump.state.defrost = DefrostState(2.1, 180.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
         outputs = steady.step()
         assert outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] == 0.0
@@ -819,7 +822,7 @@ class TestTheMachine:
     def test_a_defrost_event_counts_as_running_time_and_not_as_a_start(self) -> None:
         """The reverse cycle keeps the compressor on: TimeOnHeating grows and the start counter does not."""
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
-        previous_time_on: float = steady.heat_pump.state.published_time_on_heating
+        previous_time_on: float = steady.heat_pump.state.published.time_on_heating_in_seconds
         counters = []
         defrost_steps = 0
         for step in range(40 * 30):
@@ -833,18 +836,29 @@ class TestTheMachine:
         assert defrost_steps > 0
         assert set(counters) == {0.0}
 
-    def test_the_start_up_loss_stays_within_the_full_load_less_the_defrost_draw(self) -> None:
-        """A defrost is no start, but its electricity is compressor draw: a pending loss books only the headroom above it."""
+    def test_a_defrost_step_does_not_book_start_up_excess_or_exceed_full_load(self) -> None:
+        """A reverse-cycle defrost is no start: even during an active start-up phase it books 0 excess and stays below full load."""
         steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
         steady.heat_pump.state.defrost = DefrostState(2.0, 180.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
-        steady.heat_pump.state.start_up_loss = StartUpLossLedger(pending=((1.0, 1.0e6),))
+        steady.heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, 60)
         _, defrost_electricity_in_watt = AirSourceDefrost.defrost_rates_in_watt(coil_heat_in_joule=Air.A2_EVENT_COIL_HEAT_IN_JOULE)
         outputs = steady.step()
         full_load_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt]
-        booked_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
-        assert booked_in_watt == pytest.approx(full_load_in_watt - defrost_electricity_in_watt, rel=1e-9)
-        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] == pytest.approx(full_load_in_watt, rel=1e-9)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == 0.0
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] == pytest.approx(defrost_electricity_in_watt, rel=1e-9)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] <= full_load_in_watt
         assert outputs[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 0.0
+
+    def test_a_start_up_beside_a_defrost_draws_the_commanded_power_for_the_rest_of_the_step(self) -> None:
+        """The last 20 s of a defrost leave 40 s of heating, which cost the same in the second minute of a run as a day later."""
+        hp, outputs = MoreAdvancedHeatPumpHPLib, []
+        for heated_in_seconds in (60, 86400):
+            steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
+            steady.heat_pump.state.defrost = DefrostState(2.0, 20.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
+            steady.heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, heated_in_seconds)
+            outputs.append(steady.step())
+        assert outputs[0][hp.ElectricalInputPowerSH] == pytest.approx(outputs[1][hp.ElectricalInputPowerSH], rel=1e-9)
+        assert outputs[0][hp.ElectricalInputPowerStartUpLoss] > 0.0 == outputs[1][hp.ElectricalInputPowerStartUpLoss]
 
     def test_a_brine_machine_never_defrosts_and_its_answers_are_bit_identical(self) -> None:
         """Humid air must not change a brine machine's result by one bit."""
@@ -857,11 +871,11 @@ class TestTheMachine:
         """The rating and its calibration come from the defrost-free machine, whatever the weather later does."""
         dry = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=0.0, scop_pair=True)
         humid = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0, scop_pair=True)
-        factors = dry.heat_pump.scop_calibration.factors
-        assert factors == pytest.approx(self.SCOP_FACTORS, rel=1e-6)
-        assert humid.heat_pump.scop_calibration.factors == factors
+        calibration = dry.heat_pump.scop_calibration
+        assert dataclasses.asdict(calibration) == pytest.approx(dataclasses.asdict(self.SCOP_CALIBRATION), rel=1e-6)
+        assert humid.heat_pump.scop_calibration == calibration
         humid.step()
-        assert humid.heat_pump.scop_calibration.factors == factors
+        assert humid.heat_pump.scop_calibration == calibration
 
 
 class TestTheKpis:
@@ -879,6 +893,8 @@ class TestTheKpis:
     FRAME: ClassVar[Dict[str, List[float]]] = {
         MoreAdvancedHeatPumpHPLib.HeatPumpOnOffState: [1.0, 1.0, 1.0, -1.0],
         MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH: [4000.0, -2000.0, 6000.0, -3000.0],
+        MoreAdvancedHeatPumpHPLib.ThermalPowerDrawnForCooling: [0.0, 0.0, 0.0, 3000.0],
+        MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioSh: [1.0, 1.0, 1.0, 1.0],
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH: [1000.0, 400.0, 1600.0, 0.0],
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling: [0.0, 0.0, 0.0, 1000.0],
         MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt: [0.0, 2000.0, 400.0, 0.0],
@@ -909,18 +925,26 @@ class TestTheKpis:
         assert MoreAdvancedHeatPumpHPLib.NUMBER_OF_DEFROSTS_KPI not in values
 
     def test_the_mode_decides_heating_and_cooling_never_the_sign(self) -> None:
-        """A defrost step's negative heat in a heating mode is subtracted from the heating; only mode -1 cools."""
+        """A defrost step's negative heat in a heating mode is subtracted from the heating."""
         heating, cooling = MoreAdvancedHeatPumpHPLib.space_heating_and_cooling_energies_in_kilowatt_hour(
             space_heating_thermal_power_in_watt=np.array([4000.0, -2000.0, -3000.0, 0.0]),
             on_off_state=np.array([1.0, 2.0, -1.0, 0.0]),
+            cooling_power_drawn_in_watt=np.array([0.0, 0.0, 3000.0, 0.0]),
             seconds_per_timestep=900.0,
         )
         assert (heating, cooling) == pytest.approx((0.5, 0.75))
         _, no_cooling = MoreAdvancedHeatPumpHPLib.space_heating_and_cooling_energies_in_kilowatt_hour(
-            space_heating_thermal_power_in_watt=np.array([4000.0, -2000.0]), on_off_state=np.array([1.0, 1.0]), seconds_per_timestep=900.0
+            space_heating_thermal_power_in_watt=np.array([4000.0, -2000.0]), on_off_state=np.array([1.0, 1.0]),
+            cooling_power_drawn_in_watt=np.zeros(2), seconds_per_timestep=900.0,
         )
         assert no_cooling == 0.0 and math.copysign(1.0, no_cooling) == 1.0, "a machine that never cools reports +0, not -0"
         with pytest.raises(ValueError, match="mode of every step"):
             MoreAdvancedHeatPumpHPLib.space_heating_and_cooling_energies_in_kilowatt_hour(
-                space_heating_thermal_power_in_watt=np.array([1.0, 2.0]), on_off_state=np.array([1.0]), seconds_per_timestep=60.0
+                space_heating_thermal_power_in_watt=np.array([1.0, 2.0]), on_off_state=np.array([1.0]),
+                cooling_power_drawn_in_watt=np.zeros(2), seconds_per_timestep=60.0,
+            )
+        with pytest.raises(ValueError, match="1 values of the heat drawn for cooling"):
+            MoreAdvancedHeatPumpHPLib.space_heating_and_cooling_energies_in_kilowatt_hour(
+                space_heating_thermal_power_in_watt=np.array([1.0, 2.0]), on_off_state=np.array([1.0, 1.0]),
+                cooling_power_drawn_in_watt=np.zeros(1), seconds_per_timestep=60.0,
             )

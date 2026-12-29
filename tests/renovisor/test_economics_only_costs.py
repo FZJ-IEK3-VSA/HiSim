@@ -11,20 +11,24 @@ from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequ
 
 import pytest
 
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
+from hisim.config import SizingContext
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.contracts.provenance import ParameterOrigin
 from hisim.economics.bridge import EconomicContext
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants, resolve_device
 from hisim.economics.database import CostDatabase
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
+from hisim.economics.facts import ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext
-from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import apply
 from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.cooling import AirConditioning
-from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult
+from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextResult, RealizedTwin
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.economics_only_costs import ClassChoice, CostPart, EconomicsOnlyCosts, Renewal, SizeBasis
 from hisim.renovisor.layers import SimulatedEnvelope
@@ -86,6 +90,14 @@ def request_with(
     document["home_inventory"]["already_performed_measures"].update(stage_zero or {})
     document["home_inventory"]["building_config"]["general"].update(general or {})
     return Request.parse(document)
+
+
+def heat_pump_twin() -> RealizedTwin:
+    """A stand-in for the baseline twin of a house with a heat pump: a 12 kW machine, sized at 7 °C, where it has no defrost margin."""
+    config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
+        SizingContext(heating_load_in_watt=12000.0, heating_reference_temperature_in_celsius=7.0)
+    )
+    return RealizedTwin((("heating-HeatPump", EconomicContextBuilder.HEAT_PUMP_CLASS, config),))
 
 
 def acting_on(*measure_ids: str) -> Whitelist:

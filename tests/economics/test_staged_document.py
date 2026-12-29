@@ -18,6 +18,8 @@ from typing import Any, ClassVar, Dict
 
 import pytest
 
+from hisim.contracts.kpi_structure import KpiAddressStep
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.staged import StagedEvaluator
@@ -25,10 +27,8 @@ from hisim.economics.staged_document import CostGroup, MeasureWithoutRowError, S
 from hisim.economics.staged_parameters import PlanYearBounds, StagedParameters
 from hisim.economics.subsidies import PayoutKind
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.economics.views import carrier_year_one_bills
 from hisim.loadtypes import ComponentType
-from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep
 from tests.economics.synthetic_stages import (
     SyntheticPlan,
     always_eligible_catalog,
@@ -364,11 +364,10 @@ class TestTheDocumentShape:
     def test_every_year_knows_its_stage_and_no_calendar_year_without_a_start_year(self, document):
         """A plan that names no start year dates nothing — least of all from its weather year.
 
-        The stages' ``simulation_year`` is the year of the weather they were simulated with; a
-        2026 plan dated from it put its payback in 2021 (renovisorissues #57).
+        A 2026 plan dated from the year its stages were simulated in once put its payback in 2021.
         """
         assert document["parameters"]["plan_start_year"] is None
-        assert document["parameters"]["weather_year"] == SyntheticPlan.YEAR
+        assert document["parameters"]["weather_year"] == SyntheticPlan.WEATHER_YEAR
         for variant in ("reference", "plan"):
             assert all(row["calendar_year"] is None for row in document[variant]["annual"])
         stages = {row["year"]: row["stage"] for row in document["plan"]["annual"]}
@@ -383,7 +382,7 @@ class TestTheDocumentShape:
         )
         document = StagedDocument(result, parameters, perspective).write(tmp_path / "dated.json")
         assert document["parameters"]["plan_start_year"] == start
-        assert document["parameters"]["weather_year"] == SyntheticPlan.YEAR
+        assert document["parameters"]["weather_year"] == SyntheticPlan.WEATHER_YEAR
         for variant in ("reference", "plan"):
             assert [row["calendar_year"] for row in document[variant]["annual"]] == [
                 start + row["year"] for row in document[variant]["annual"]
@@ -528,9 +527,9 @@ class TestTheDocumentShape:
         """
         import jsonschema
 
-        assert document["schema_version"] == 14
+        assert document["schema_version"] == 15
         StagedDocument.validate(document)
-        for older in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
+        for older in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
             with pytest.raises(jsonschema.ValidationError):
                 StagedDocument.validate({**document, "schema_version": older})
 
@@ -785,12 +784,12 @@ class TestLifeAndAge:
     def test_a_subject_a_stage_bought_is_installed_in_that_stages_year(self, document):
         """The facade is insulated in year 0 and the heat pump in year 4 of a 2024 plan."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        simulation_year = document["parameters"]["weather_year"]
+        year_zero = document["parameters"]["price_basis_year"]
         envelope = rows[SyntheticPlan.ENVELOPE_SUBJECT]
         heat_pump = rows[SyntheticPlan.HEAT_PUMP_SUBJECT]
-        assert (envelope["installation_year"], envelope["installation_year_origin"]) == (simulation_year, "stage")
+        assert (envelope["installation_year"], envelope["installation_year_origin"]) == (year_zero, "stage")
         assert (heat_pump["installation_year"], heat_pump["installation_year_origin"]) == (
-            simulation_year + 4,
+            year_zero + 4,
             "stage",
         )
 
@@ -1589,8 +1588,9 @@ class TestACostlessPartKeepsItsRow:
 
     def _with_controller(self, stage):
         """The stage with a kept, costless controller whose renewal falls after the horizon."""
+        from hisim.contracts.cost_facts import ComponentCostFacts
         from hisim.economics.evaluator import SubjectCostFacts  # pylint: disable=import-outside-toplevel
-        from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister  # pylint: disable=import-outside-toplevel
+        from hisim.economics.facts import ExistingAsset, ExistingAssetRegister  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 
         zero = UncertainValue.exact(0.0)
@@ -1651,7 +1651,7 @@ class TestACostlessPartKeepsItsRow:
 
     def test_the_companion_class_travels_with_the_facts(self) -> None:
         """``lifetime_of_asset_class`` survives ``economic_inputs.json``; an older file reads as none."""
-        from hisim.economics.facts import ComponentCostFacts  # pylint: disable=import-outside-toplevel
+        from hisim.contracts.cost_facts import ComponentCostFacts  # pylint: disable=import-outside-toplevel
         from hisim.economics.serialization import facts_from_json, facts_to_json  # pylint: disable=import-outside-toplevel
         from hisim.loadtypes import Units  # pylint: disable=import-outside-toplevel
 

@@ -35,7 +35,7 @@ xarray
 pygfunction
 pyloadprofilegenerator==0.2.0
 pydantic
-# Assembly test harness (hisim/energy_system/assemblies/testing): the seeded Latin hypercube sample of an
+# Assembly test harness (tests/assemblies): the seeded Latin hypercube sample of an
 # assembly's parameter box (scipy.stats.qmc.LatinHypercube). Several components already use scipy.
 scipy>=1.18.1
 # Energy-system files (hisim/energy_system): the YAML read and write path. Also the worked-example

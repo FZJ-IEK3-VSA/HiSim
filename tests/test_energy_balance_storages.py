@@ -7,18 +7,16 @@ both of its members tag on their channels, and the balance derives its heat once
 temperatures both members read, ``m c (T_sup - T_ret) dt``: the generator's loop into the buffer and into the hot-water tank, the
 buffer's loop to the heat distribution system. The buffer (``SimpleHotWaterStorage``) takes its generators'
 loops in, gives the distribution loop out, loses its standby heat outdoors (owner decision Q-F) and stores the
-change of its heat; the tank (``SimpleDHWStorage``) takes its charging loops in, gives the hot water drawn at the
-taps to that boundary node, loses its standby heat outdoors and stores the change; the distribution system
+change of its heat; the tank (``SimpleDHWStorage``, or ``StratifiedDHWStorage`` in the two solar houses) takes its
+charging loops in, gives the hot water drawn at the taps to that boundary node, loses its standby heat outdoors and stores the change; the distribution system
 (``HeatDistribution``) takes the buffer's loop in and gives its heat to the building, space-heating heat up to the
 building's input, which the building books as received (PR 4 of the spec).
 
 The second January week at 900 s of the gas, heat-pump, gas-and-solar and heat-pump-and-solar households, each run
 once per module: the run finishing proves every declared balance closes in every step (the check fails the run
 otherwise); the tests read its report and its Sankey graph. The chains without a buffer are run too: district
-heating and ``gas_boiler_household``, whose distribution system publishes its heat one step late and, in the boiler
-house, runs a flow of its own beside the boiler's on the same loop. There it declares no ports yet (beads
-hisim-pnw7 and hisim-boiler-circuit-flow-gap-g2mx) and is drawn as undeclared; the tank of the district-heating
-house closes all the same.
+heating and ``gas_boiler_household``, whose distribution system books its pipe water as a store of its own and closes
+as well.
 """
 
 import json
@@ -65,7 +63,7 @@ class Expected:
     #: The distribution loop, named by its mass flow, which the distribution system pumps.
     DISTRIBUTION_LOOP: ClassVar[str] = "loop HeatDistributionSystem.WaterMassFlowHDS"
 
-    #: The households without a buffer, whose distribution system declares no ports yet.
+    #: The households without a buffer, whose distribution system stores heat in its pipe water.
     WITHOUT_BUFFER: ClassVar[Tuple[str, ...]] = ("household_district_heating_building_sizer", "gas_boiler_household")
 
 
@@ -175,7 +173,7 @@ def test_the_distribution_system_takes_the_buffer_s_loop_and_heats_the_building(
 @pytest.mark.extendedbase2
 def test_the_distribution_loop_statistics_show_the_floor_heating_design_supply(twin: Tuple[str, Path]) -> None:
     """The week's distribution loop carries the floor heating's 35 °C limit and no other loop declares one."""
-    _, results = twin
+    setup, results = twin
     loops = report_of(results)["statistics"]["loops"]
     entry = loops[Expected.DISTRIBUTION_LOOP]
     assert (entry["supplier"], entry["receiver"], entry["carrier"]) == (
@@ -186,12 +184,15 @@ def test_the_distribution_loop_statistics_show_the_floor_heating_design_supply(t
     assert set(entry["columns"]) == {"mass_flow", "supply_temperature", "return_temperature"}
     assert entry["columns"]["mass_flow"] == "HeatDistributionSystem.WaterMassFlowHDS"
     assert entry["design_supply_limit_in_celsius"] == 35.0
-    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    assert entry["design_limit_source"] == "FLOORHEATING design point 35.0/28.0 °C"
     assert entry["steps_with_flow"] > 0
     assert entry["hours_with_flow"] == pytest.approx(entry["steps_with_flow"] * 0.25)
     assert 0.0 < entry["hours_with_flow"] <= 168.0
     assert 0.0 <= entry["hours_above_design_supply"] <= entry["hours_with_flow"]
     assert entry["supply_mean_flow_weighted_in_celsius"] <= entry["supply_p99_flow_weighted_in_celsius"]
+    # only the heat pump, which takes heat out of the buffer to defrost, has cooling steps
+    cooling_loops = {label for label, other in loops.items() if "cooling" in other}
+    assert cooling_loops == ({Expected.SPACE_HEATING_LOOP["heating-HeatPump"]} if "heatpump" in setup else set())
     limit_keys = {"design_supply_limit_in_celsius", "design_limit_source", "hours_above_design_supply"}
     assert all(not limit_keys & set(other) for label, other in loops.items() if label != Expected.DISTRIBUTION_LOOP)
 
@@ -241,29 +242,38 @@ def test_the_connected_diagram_runs_from_the_generators_through_the_storages(twi
 
 @pytest.mark.extendedbase2
 @pytest.mark.parametrize("setup", Expected.WITHOUT_BUFFER)
-def test_without_a_buffer_the_distribution_system_is_undeclared_and_the_tank_closes(
+def test_without_a_buffer_the_distribution_system_declares_its_pipe_water_node_and_closes(
     setup: str, tmp_path: Path
 ) -> None:
-    """The district-heating and the boiler house run; their distribution system is drawn as undeclared.
+    """The district-heating and the boiler house close every component and link without any undeclared node.
 
-    Without a buffer the distribution system publishes the previous step's heat (hisim-pnw7), and in
-    ``gas_boiler_household`` the boiler books a flow of its own on the loop the distribution system pumps
-    (hisim-boiler-circuit-flow-gap-g2mx), so its balance would not close; it declares no ports until they land. The
-    generator's space-heating circuit ends at it as an undeclared node, and a tank, where there is one, closes. Its
-    distribution loop still declares the floor heating's design supply, so the loop's statistics state the limit.
+    Without a buffer ``HeatDistribution`` models its pipe water with :class:`hisim.components.pipe_water_node.PipeWaterNode`
+    and declares its fluid loop, emitter delivery and pipe-water ``stored_change`` port (hisim-pnw7,
+    hisim-boiler-circuit-flow-gap-g2mx). Every component and link closes per step, no component is undeclared, and the
+    distribution loop still declares the floor heating's design supply.
     """
     results = run_household(tmp_path, setup)
     report = report_of(results)
     distribution = "hds" if setup == "gas_boiler_household" else "HeatDistributionSystem"
-    assert distribution in {item["component"] for item in report["undeclared"]}
+    assert not report["undeclared"]
     assert not report["loop_faults"]
+    assert report["verdict"] == "closes"
+    hds_entry = balance_entry(results, distribution)
+    closes_in_every_step(hds_entry)
+    assert port_roles(hds_entry) == {
+        f"loop {distribution}.WaterMassFlowHDS": ("consumption", "space_heating_heat"),
+        "HeatDeliveredInWatt": ("production", "space_heating_heat"),
+        "HeatDrawnForCoolingInWatt": ("consumption", "cooling"),
+        "ThermalEnergyIncreaseInPipeWater": ("stored_change", "space_heating_heat"),
+    }
     generator = "boiler" if setup == "gas_boiler_household" else "heating-Generator"
     links = overall_links(results)
-    assert ("space_heating_heat", generator, f"undeclared: {distribution}") in links
+    assert ("space_heating_heat", generator, distribution) in links
+    assert ("space_heating_heat", distribution, "building" if setup == "gas_boiler_household" else "Building") in links
     entry = report["statistics"]["loops"][f"loop {distribution}.WaterMassFlowHDS"]
     assert (entry["supplier"], entry["receiver"]) == (generator, distribution)
     assert entry["design_supply_limit_in_celsius"] == 35.0
-    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    assert entry["design_limit_source"] == "FLOORHEATING design point 35.0/28.0 °C"
     assert 0.0 <= entry["hours_above_design_supply"] <= entry["hours_with_flow"]
     if setup == "household_district_heating_building_sizer":
         closes_in_every_step(balance_entry(results, "dhw-DHWStorage"))

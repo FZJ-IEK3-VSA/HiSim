@@ -7,9 +7,13 @@ the request.
 
 Two of the choices are worth their own sentence.
 
-**The year is 2019**, because the weather files HiSim ships for Dublin and Amsterdam are 2019
-files (Open-Meteo). Simulating a 2021 house against 2019 weather would be a silent
-mismatch between the period a result names and the weather it was computed with.
+**The calendar year and the weather year are both 2019**, stated separately on
+:class:`SimulationSetup` as :attr:`~SimulationSetup.CALENDAR_YEAR` and
+:attr:`~SimulationSetup.WEATHER_YEAR`. The weather files HiSim ships for RenoVisor's stations
+(Dublin, Amsterdam and the Spanish provinces) are 2019 Open-Meteo files, so passing
+``weather_year=2019`` selects that year explicitly and records ``weather_year: 2019`` in
+``realized.simulation.yaml`` while keeping the simulated numbers identical and without adding a
+request key.
 
 **``country`` is the dwelling's**. The lifecycle engine receives an ``EconomicParameters`` for the
 same country, which is what :class:`EconomicSetup` attaches; operational CO2 and all cost figures
@@ -58,8 +62,11 @@ class SimulationSetup:
     read from the request but the output directory the caller chose.
     """
 
-    #: The weather year the shipped Open-Meteo files cover.
-    YEAR: ClassVar[int] = 2019
+    #: The calendar year a RenoVisor calculation runs on.
+    CALENDAR_YEAR: ClassVar[int] = 2019
+
+    #: The weather year selected from the shipped Open-Meteo files.
+    WEATHER_YEAR: ClassVar[int] = 2019
 
     #: The resolution every RenoVisor calculation runs at.
     SECONDS_PER_TIMESTEP: ClassVar[int] = 900
@@ -104,15 +111,15 @@ class SimulationSetup:
             country: The dwelling's country code.
 
         Returns:
-            The parameters, with the result directory created, the post-processing options set
-            and the lifecycle costs required.
+            The parameters, with ``weather_year`` set to :attr:`WEATHER_YEAR`, the result
+            directory created, the post-processing options set and the lifecycle costs required.
 
         Raises:
             ValueError: When ``cache_directory`` is relative.
         """
-        start = datetime.datetime(cls.YEAR, 1, 1)
+        start = datetime.datetime(cls.CALENDAR_YEAR, 1, 1)
         days = period.days
-        end = datetime.datetime(cls.YEAR + 1, 1, 1) if days is None else start + datetime.timedelta(days=days)
+        end = datetime.datetime(cls.CALENDAR_YEAR + 1, 1, 1) if days is None else start + datetime.timedelta(days=days)
         results = output_directory / cls.RESULTS_DIRECTORY
         os.makedirs(results, exist_ok=True)
         parameters = SimulationParameters(
@@ -123,6 +130,7 @@ class SimulationSetup:
             result_directory=str(results),
             post_processing_options=list(cls.POST_PROCESSING),
             logging_level=cls.LOGGING_LEVEL,
+            weather_year=cls.WEATHER_YEAR,
         )
         # The payload's money and lifecycle CO2 come from the cost engine, so a calculation whose
         # engine fails is a failed calculation (exit 5, the engine's error named), not a finished

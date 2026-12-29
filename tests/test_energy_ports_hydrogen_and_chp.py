@@ -16,14 +16,14 @@ steps tested here; two branches that drop hydrogen without releasing it, and hyd
 are bead hisim-hydrogen-tank-drops-hn7k.
 """
 
+import dataclasses
 from typing import Callable, Dict, Optional, Tuple
 
 import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.component import Component
-from hisim.components.advanced_fuel_cell import CHP, CHPConfig
-from hisim.components.configuration import PhysicsConfig
+from hisim.components.advanced_fuel_cell import CHP, CHPConfig, CHPOperatingMode
 from hisim.components.generic_chp.chp import CHPConfig as SimpleCHPConfig, SimpleCHP
 from hisim.components.generic_electrolyzer_and_h2_storage import (
     AdvancedElectrolyzer,
@@ -36,6 +36,7 @@ from hisim.components.generic_fuel_cell import FuelCell, FuelCellConfig
 from hisim.components.transformer_rectifier import Transformer, TransformerConfig
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_port import EnergyPort
+from hisim.physics_constants import PhysicsConfig
 from hisim.postprocessing.energy_balance.ports import Peer, PeerKind, Wiring
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -58,6 +59,7 @@ class OneStep:
             component: A component built with :meth:`parameters`.
         """
         self.component = component
+        component.i_prepare_simulation()
         self.sources: Dict[str, cp.ComponentOutput] = {}
         for component_input in component.inputs:
             source = cp.ComponentOutput(
@@ -270,17 +272,18 @@ def test_the_fuel_cell_turns_hydrogen_into_electricity_and_loses_the_rest() -> N
     assert step.residual_in_watt(values) == pytest.approx(0.0, abs=1e-6)
 
 
-@pytest.mark.parametrize(("gas_type", "fuel_carrier"), [("Hydrogen", lt.EnergyBalanceCarrier.HYDROGEN), ("Methan", lt.EnergyBalanceCarrier.NATURAL_GAS)])
-def test_the_modulating_chp_burns_its_fuel_into_electricity_heat_and_loss(gas_type: str, fuel_carrier: lt.EnergyBalanceCarrier) -> None:
-    """At full load the hydrogen preset burns 7,000 W for 1,200 W of electricity and 2,200 W of heat, losing 3,600 W.
+@pytest.mark.parametrize(
+    ("gas_type", "fuel_carrier"),
+    [(lt.LoadTypes.GREEN_HYDROGEN, lt.EnergyBalanceCarrier.HYDROGEN), (lt.LoadTypes.GAS, lt.EnergyBalanceCarrier.NATURAL_GAS)],
+)
+def test_the_modulating_chp_burns_its_fuel_into_electricity_heat_and_loss(gas_type: lt.LoadTypes, fuel_carrier: lt.EnergyBalanceCarrier) -> None:
+    """At full load the hydrogen preset burns 7,368 W for 3,000 W of electricity and 4,000 W of heat, losing 368 W.
 
     The fuel port's carrier follows the configured gas, and it sits on the mass flow the CHP draws, ``GasDemandReal`` in
     kg/s. Catches a fuel port of the wrong carrier, a fuel counted by another heating value than the one the CHP
     draws its mass flow by, and a loss that does not close the step.
     """
-    config = CHPConfig.preset_hydrogen("CHP")
-    config.gas_type = gas_type
-    config.operating_mode = "heat"
+    config = dataclasses.replace(CHPConfig.preset_hydrogen("CHP"), gas_type=gas_type, operating_mode=CHPOperatingMode.HEAT)
     step = OneStep(CHP(OneStep.parameters(), config))
     assert step.ports() == {
         CHP.ElectricityOutput: (lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ELECTRICITY),
@@ -289,10 +292,10 @@ def test_the_modulating_chp_burns_its_fuel_into_electricity_heat_and_loss(gas_ty
         CHP.ConversionLossInWatt: (lt.EnergyRole.LOSS, fuel_carrier),
     }
     values = step.run({CHP.ControlSignal: 1.0, CHP.MassflowInputTemperature: 40.0}, timestep=100)
-    assert values[CHP.ElectricityOutput] == pytest.approx(1200.0, rel=1e-12)
-    assert values[CHP.ThermalOutputPower] == pytest.approx(2200.0, rel=1e-9)
-    assert values[CHP.GasDemandReal] * EnergyPort.lower_heating_value_in_joule_per_kg(fuel_carrier) == pytest.approx(7000.0, rel=1e-9)
-    assert values[CHP.ConversionLossInWatt] == pytest.approx(3600.0, rel=1e-9)
+    assert values[CHP.ElectricityOutput] == pytest.approx(3000.0, rel=1e-12)
+    assert values[CHP.ThermalOutputPower] == pytest.approx(4000.0, rel=1e-9)
+    assert values[CHP.GasDemandReal] * EnergyPort.lower_heating_value_in_joule_per_kg(fuel_carrier) == pytest.approx(7000.0 / 0.95, rel=1e-9)
+    assert values[CHP.ConversionLossInWatt] == pytest.approx(7000.0 / 0.95 - 7000.0, rel=1e-9)
     assert step.residual_in_watt(values) == pytest.approx(0.0, abs=1e-6)
 
 

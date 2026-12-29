@@ -18,7 +18,7 @@ from types import MappingProxyType
 from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from hisim.energy_system.imports_model import BindingVerbs, ImportEntry, InstanceEntry
-from hisim.energy_system.model import ComponentEntry, EnergySystemFile
+from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor.base_models import load_base_model
 from hisim.renovisor.request import SemanticChecks
 from hisim.renovisor.vocabulary import HeatGenerator
@@ -150,7 +150,7 @@ class AssemblyComposer:
     #: The import that carries the energy manager, which the generator's shifting ports bind to.
     ENERGY_MANAGER_IMPORT: ClassVar[str] = "control"
 
-    #: The import that carries the air conditioner, and the building's port that reads it.
+    #: The import that carries the air conditioner.
     COOLING_IMPORT: ClassVar[str] = "cooling"
 
     @classmethod
@@ -174,40 +174,28 @@ class AssemblyComposer:
         site = load_base_model(cls.SITES_DIRECTORY / blueprint.site_shape.file_name)
         imports = cls._imports(blueprint, with_solar_thermal, with_cooling)
         order = {name: place for place, name in enumerate(cls._evaluation_order(blueprint, with_solar_thermal, with_cooling), start=1)}
-        components = site.components if with_cooling else {name: cls._without_port(entry, cls.COOLING_IMPORT) for name, entry in site.components.items()}
         return site.model_copy(
             update={
-                "components": {name: entry.model_copy(update={"order": order[name]}) for name, entry in components.items()},
+                "components": {name: entry.model_copy(update={"order": order[name]}) for name, entry in site.components.items()},
                 "imports": {name: entry.model_copy(update={"order": order[name]}) for name, entry in imports.items()},
-            }
-        )
-
-    @staticmethod
-    def _without_port(entry: ComponentEntry, port: str) -> ComponentEntry:
-        """Return a site component without one of its ports, its place among the inputs and its binding.
-
-        Example: the ``Building`` of a house without an air conditioner has no port ``cooling``.
-        """
-        return entry.model_copy(
-            update={
-                "ports": {name: value for name, value in entry.ports.items() if name != port},
-                "placeholders": tuple(placed for placed in entry.placeholders if placed.placeholder.port != port),
-                "verbs": entry.verbs.model_copy(
-                    update={"optional_bind": {name: partner for name, partner in entry.verbs.optional_bind.items() if name != port}}
-                ),
             }
         )
 
     @classmethod
     def _imports(cls, blueprint: GeneratorBlueprint, with_solar_thermal: bool, with_cooling: bool) -> Dict[str, ImportEntry]:
-        """Return the imports of one house by name, without their place in the evaluation order."""
+        """Return the imports of one house by name, without their place in the evaluation order.
+
+        A solar collector charges the cooler lower part of the hot-water tank through a coil of its own, so a house with one has
+        the tank whose water is simulated in layers. Every other house has the tank of one temperature.
+        """
+        cylinder = "dhw/stratified_cylinder" if with_solar_thermal else "dhw/indirect_cylinder"
         entries = [
             ImportEntry(
                 name="heating",
                 assembly=blueprint.heating_assembly,
                 verbs=BindingVerbs(optional_bind=dict.fromkeys(blueprint.ems_ports, cls.ENERGY_MANAGER_IMPORT)),
             ),
-            ImportEntry(name="dhw", assembly="dhw/indirect_cylinder", verbs=BindingVerbs(bind={"circuit": "heating.dhw"})),
+            ImportEntry(name="dhw", assembly=cylinder, verbs=BindingVerbs(bind={"circuit": "heating.dhw"})),
             ImportEntry(name="pv", assembly="pv/array", instances={"pv_system": InstanceEntry(name="pv_system")}),
             ImportEntry(name="battery", assembly="storage/battery", instances={"battery": InstanceEntry(name="battery")}),
             ImportEntry(name=cls.ENERGY_MANAGER_IMPORT, assembly="control/ems_self_consumption"),

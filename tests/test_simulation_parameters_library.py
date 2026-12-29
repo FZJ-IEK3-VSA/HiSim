@@ -12,6 +12,7 @@ committed.
 
 from __future__ import annotations
 
+import datetime
 from pathlib import Path
 from typing import ClassVar, List, Tuple
 
@@ -102,7 +103,11 @@ def test_a_library_file_loads_and_names_only_live_options(path: Path) -> None:
         ("WRITE_NETWORK_CHARTS_TO_REPORT", "HiSim writes no PDF report any more. Delete the option"),
         ("WRITE_COMPONENT_CONFIGS_TO_JSON", "Every run writes realized.energy_system.yaml; delete the option."),
         ("WRITE_CONFIGS_FOR_SCENARIO_EVALUATION_TO_JSON", "Every run writes realized.energy_system.yaml; delete the option."),
-        ("WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER", "Delete the option, and use WRITE_KPIS_TO_JSON for the KPIs of the run."),
+        ("WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER", "Delete the option, and use COMPUTE_KPIS with WRITE_KPIS_TO_JSON for the KPIs of the run."),
+        (
+            "PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION",
+            "Delete the option, and use COMPUTE_KPIS with WRITE_KPIS_TO_JSON, or EXPORT_TO_CSV, for the results of the run.",
+        ),
     ],
 )
 def test_a_file_that_names_a_removed_option_is_told_what_became_of_it(name: str, advice: str, tmp_path: Path) -> None:
@@ -148,11 +153,10 @@ def test_a_library_file_is_exactly_what_the_writer_would_write(path: Path) -> No
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("paths", [Library.files(), Library.json_files()], ids=["yaml", "json"])
-def test_no_two_library_files_describe_the_same_run(paths: List[Path]) -> None:
-    """Catches a second file for a run its directory already has, for example the same options in another order."""
+def test_no_two_library_files_describe_the_same_run() -> None:
+    """Catches a second file for a run, in YAML or JSON, for example the same options in another order."""
     seen: dict = {}
-    for path in paths:
+    for path in [*Library.files(), *Library.json_files()]:
         normalised = ParameterNormalisation.normalise(SimulationParametersReader.read(path))
         key = repr(sorted(normalised.items(), key=lambda item: item[0]))
         assert key not in seen, f"{path.name} and {seen[key]} describe the same run"
@@ -172,7 +176,7 @@ def test_the_library_covers_the_run_shapes_the_repository_talks_about() -> None:
 
     assert "one_day_15min_export.simulation.yaml" in names
     assert "one_week_minutely_kpis.simulation.yaml" in names
-    assert "2021_15min_kpis_scenarios.simulation.yaml" in names
+    assert "2021_15min_kpis.simulation.yaml" in names
     assert "2021_minutely_kpis_export.simulation.yaml" in names
 
 
@@ -180,8 +184,19 @@ def test_the_library_covers_the_run_shapes_the_repository_talks_about() -> None:
 def test_retired_post_processing_option_numbers_are_never_reused() -> None:
     """Catches a new option with the number of a removed one, which would give an old option set another meaning."""
     live_numbers = {int(option) for option in PostProcessingOptions}
-    removed_numbers = {9, 10, 11, 12, 14, 15, 17, 18, 21, 22, 25}
+    removed_numbers = {9, 10, 11, 12, 14, 15, 17, 18, 20, 21, 22, 25}
     assert live_numbers.isdisjoint(removed_numbers)
+
+
+@pytest.mark.base
+def test_the_number_of_a_removed_option_is_refused() -> None:
+    """Catches a removed option given by its number, 20 for the scenario evaluation, being ignored without a word."""
+    start, end = datetime.datetime(2021, 1, 1), datetime.datetime(2021, 1, 2)
+
+    with pytest.raises(ValueError, match="20 is not a valid PostProcessingOptions"):
+        SimulationParameters(start_date=start, end_date=end, seconds_per_timestep=900, post_processing_options=[20])
+    accepted = SimulationParameters(start_date=start, end_date=end, seconds_per_timestep=900, post_processing_options=[19])
+    assert accepted.post_processing_options == [PostProcessingOptions.COMPUTE_KPIS]
 
 
 @pytest.mark.base
@@ -227,6 +242,7 @@ def test_options_compare_as_a_sorted_set() -> None:
     [
         ("2021-01-01T00:00:00", "2021-01-02T00:00:00", 900, ("EXPORT_TO_CSV",), "one_day_15min_export"),
         ("2021-01-01T00:00:00", "2022-01-01T00:00:00", 60, ("PLOT_LINE",), "2021_minutely_plots"),
+        ("2021-01-01T00:00:00", "2022-01-01T00:00:00", 60, ("PLOT_SYSTEM_OVERVIEW",), "2021_minutely_plots"),
         ("2021-01-01T00:00:00", "2021-01-08T00:00:00", 3600, (), "one_week_hourly_plain"),
         (
             "2021-03-01T00:00:00",

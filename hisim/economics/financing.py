@@ -13,8 +13,8 @@ import enum
 from dataclasses import dataclass, field
 from typing import ClassVar, Dict, List, Optional, Tuple
 
-from hisim.economics.provenance import StatedProvenance
-from hisim.economics.uncertainty import UncertainValue
+from hisim.contracts.provenance import StatedProvenance
+from hisim.contracts.uncertainty import UncertainValue
 
 
 class LoanType(str, enum.Enum):

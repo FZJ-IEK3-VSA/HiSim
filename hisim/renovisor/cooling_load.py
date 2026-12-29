@@ -1,5 +1,6 @@
 """The cooling a translated house needs, from which an air conditioner of unstated size is sized."""
 
+import datetime
 from typing import ClassVar
 
 from hisim.components.building.design_cooling_load import CoolingLoadYear, DesignCoolingLoad
@@ -44,7 +45,12 @@ class HouseCoolingLoad:
         information = SimulatedEnvelope(building, site["heating_reference_temperature_in_celsius"]).information()
         store = PreparedSeriesStore()
         configurations = [weather, information.buildingconfig]
-        parameters = SimulationParameters.full_year(SimulationSetup.YEAR, cls.SECONDS_PER_TIMESTEP)
+        parameters = SimulationParameters(
+            datetime.datetime(SimulationSetup.CALENDAR_YEAR, 1, 1),
+            datetime.datetime(SimulationSetup.CALENDAR_YEAR + 1, 1, 1),
+            cls.SECONDS_PER_TIMESTEP,
+            weather_year=SimulationSetup.WEATHER_YEAR,
+        )
         running = CalculationDirectories.running()
         parameters.cache_directories = [] if running is None else list(running.cache_directories)
         PreparationPhase.run(configurations, parameters, store)

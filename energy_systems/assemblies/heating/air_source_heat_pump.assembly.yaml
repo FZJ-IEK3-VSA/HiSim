@@ -21,7 +21,7 @@ description: Air-to-water heat pump (hplib) with a parallel space-heating buffer
 parameters:
   thermal_power_in_watt:
     {type: float, unit: WATT, default: AUTO, range: {min: 1000, max: 40000},
-     description: Rated thermal output; AUTO is the building's heating load.}
+     description: Rated thermal output; AUTO is the building's heating load with a margin for defrosting. The range holds for a stated power.}
      # range: narrowed lower end to 1 kW (so 50 l/kW AUTO buffer stays >= 50 l), upper end 40 kW (D35)
   flow_temperature_in_celsius:
     {type: float, unit: CELSIUS, default: 52.0, range: {min: 12, max: 90},
@@ -49,6 +49,13 @@ parameters:
     {type: float, unit: LITER, default: AUTO, range: {min: 50, max: 2000},
      description: Buffer volume; AUTO is 50 l per kW of the heat pump.}
      # range: covers the request's 50 to 1000 l buffer box and the 50 l/kW AUTO law over 1 kW to 40 kW (D35)
+  refrigerant:
+    {type: enum, values: [R290, R32, R410A, R407C, R744], default: none,
+     description: "Working fluid of the vapour-compression cycle; picks the compressor supply limit when maximal_space_heating_supply_temperature_in_celsius is AUTO (none defaults to 75 °C, R290)."}
+  maximal_space_heating_supply_temperature_in_celsius:
+    {type: float, unit: CELSIUS, default: AUTO, range: {min: 27, max: 90},
+     description: "Maximal compressor space-heating supply temperature; AUTO follows refrigerant (75 °C when unset)."}
+     # range: a range includes its ends, and the component refuses 26 °C, the highest plausible room set point, but not 90 °C
 
 components:
   ControllerSH:
@@ -78,6 +85,8 @@ components:
       heating_rod_rated_electrical_power_in_watt: {$param: heating_rod_power_in_watt}
       standardized_scop_en14825_w35: {$param: scop_en14825_w35}
       standardized_scop_en14825_w55: {$param: scop_en14825_w55}
+      refrigerant: {$param: refrigerant}
+      maximal_space_heating_supply_temperature_in_celsius: {$param: maximal_space_heating_supply_temperature_in_celsius}
     inputs:
       - ControllerSH                                        # the space-heating set point, CompressorStartsInStep
       - ControllerDHW                                       # StateDHW, SupplyTemperatureSetForDHWInCelsius
@@ -117,7 +126,7 @@ interface:
     electricity_for_dhw: {carrier: electricity, outputs: [HeatPump.ElectricalInputPowerDHW]}
     ems_modifier:     {into: [ControllerSH], partner: L2GenericEnergyManagementSystem, optional: true}
     ems_modifier_dhw: {into: [ControllerDHW], partner: L2GenericEnergyManagementSystem, optional: true}
-    dhw_temperature:  {into: [ControllerDHW], partner: SimpleDHWStorage}
+    dhw_temperature:  {into: [ControllerDHW], partner: [SimpleDHWStorage, StratifiedDHWStorage]}
                       # the DHW L1's measured variable, the cylinder temperature: a need, not an end of the circuit
   provides:
     space_heating:    {circuit: space_heating, member: Buffer}
@@ -176,6 +185,8 @@ tests:
       # the heating curve's supply temperature plus the energy manager's raise, at which the charge ends the buffer
     - {output: ControllerSH.CoolingSupplyTemperatureFloorInCelsius, unit: CELSIUS, min: 19, max: 19}
       # the heating curve's condensation floor (19 °C), which the controller forwards to guard the cooling outlet
+    - {output: ControllerSH.BackupRodReleased, unit: BINARY, min: 0, max: 1}
+      # binary L1 release signal for the heat pump's backup heating rod on a sustained capacity shortfall
     - {output: ControllerSH.TargetTemperatureWithoutRaiseInCelsius, unit: CELSIUS, min: 0, max: 100}
       # the same target without the energy manager's raise; equal to it with no raise
     - {output: ControllerSH.OwnNeedElectricalPowerInWatt, unit: WATT, min: 0, max: 40000}
@@ -213,6 +224,7 @@ tests:
     - {output: Buffer.WaterTemperatureToHeatDistribution, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureToHeatGenerator, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureToSecondaryHeatGenerator, unit: CELSIUS, min: 0, max: 100}
+    - {output: Buffer.HeatDistributionReturnTemperatureInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterMeanTemperatureInStorage, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureAtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureAtEndOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}

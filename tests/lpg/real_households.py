@@ -12,6 +12,7 @@ from hisim.loadtypes import LpgSourceKind
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgHouseholdResult
 from hisim.lpg.store import LpgProfileStore
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.step import FailedRequest
 from hisim.simulationparameters import SimulationParameters
 
@@ -69,7 +70,7 @@ class RealHouseholds:
             "Occupancy", [Households.CHR01_Couple_both_at_Work] * count, data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
         )
         calcspecs = LpgCalcSpec.numbered(LpgHouseholdConfig.calcspecs_of_the_households(config, parameters))
-        return [cls.checked(answer) for answer in LpgProfileStore.produce_household_results(calcspecs, parameters)]
+        return [cls.checked(answer) for answer in PreparedDiskCache.resolve(LpgHouseholdConfig.PREPARATION_STEPS[0], calcspecs, parameters)]
 
     @classmethod
     def checked(cls, answer: Union[LpgHouseholdResult, FailedRequest]) -> LpgHouseholdResult:

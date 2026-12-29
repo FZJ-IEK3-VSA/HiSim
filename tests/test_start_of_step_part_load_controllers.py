@@ -108,6 +108,7 @@ class Boiler:
     TANK_AT_ITS_AIM: ClassVar[Dict[str, float]] = {
         GenericBoilerController.WaterTemperatureInputFromDHWStorage: 60.0,
         GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius: 60.0,
+        GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius: 60.0,
     }
 
 
@@ -272,6 +273,7 @@ def test_the_rest_of_a_hot_water_step_charges_the_buffer_within_the_budget(
         {
             Boiler.C.WaterTemperatureInputFromDHWStorage: 50.0,
             Boiler.C.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius: 60.03,
+            Boiler.C.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius: 50.0,
             Boiler.C.ActualPartLoadRatioDhw: actual_hot_water_ratio,
             Boiler.C.WaterTemperatureInputFromWaterStorage: 30.0,
             Boiler.C.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 36.0,
@@ -294,7 +296,7 @@ def test_the_distribution_controller_cuts_the_draw_at_the_room_temperature() -> 
     """A buffer that a whole step's draw ends at 12 °C, and at 30 °C without it, with the room at 20 °C, gets 0.556.
 
     ``(30 − 20) / (30 − 12) = 0.556``: the largest fraction that keeps the buffer at the room's temperature. The
-    valve opens for heating on the building's positive demand in the heating season.
+    valve opens for heating because the room, at 19 °C in this pass, is below its set point in the heating season.
     """
     controller_class = heat_distribution_system.HeatDistributionController
     controller = controller_class(
@@ -310,7 +312,9 @@ def test_the_distribution_controller_cuts_the_draw_at_the_room_temperature() -> 
     outputs = ControllerPass.outputs(
         controller,
         {
-            controller_class.TheoreticalThermalBuildingDemand: 3000.0,
+            controller_class.TemperatureIndoorAir: 19.0,
+            controller_class.EffectiveSetHeatingTemperatureInCelsius: 20.0,
+            controller_class.EffectiveSetCoolingTemperatureInCelsius: 25.0,
             controller_class.HeatingSeason: 1.0,
             controller_class.TemperatureIndoorAirAtStartOfStepInCelsius: 20.0,
             controller_class.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 12.0,
@@ -325,7 +329,7 @@ def test_the_distribution_controller_cuts_the_draw_at_the_room_temperature() -> 
 def test_a_forced_distribution_pass_cuts_the_draw_from_its_held_state() -> None:
     """Catches a forced pass that holds the last ratio, or decides afresh, instead of applying the floor rule to its held state.
 
-    A free pass opens the valve for heating. A forced pass then sees no demand, which would close a free valve, and a
+    A free pass opens the valve for heating. A forced pass then sees a room at 25 °C, which would close a free valve, and a
     buffer that a whole step's draw ends at 16 °C, 30 °C without it, with the room at 20 °C. It keeps the held state 1
     and cuts the draw by the floor rule on this pass's temperatures: ``(30 − 20) / (30 − 16) = 0.714``.
     """
@@ -341,6 +345,8 @@ def test_a_forced_distribution_pass_cuts_the_draw_from_its_held_state() -> None:
         ),
     )
     buffer = {
+        controller_class.EffectiveSetHeatingTemperatureInCelsius: 20.0,
+        controller_class.EffectiveSetCoolingTemperatureInCelsius: 25.0,
         controller_class.HeatingSeason: 1.0,
         controller_class.TemperatureIndoorAirAtStartOfStepInCelsius: 20.0,
         controller_class.ActualPartLoadRatio: 1.0,
@@ -349,7 +355,7 @@ def test_a_forced_distribution_pass_cuts_the_draw_from_its_held_state() -> None:
         controller,
         {
             **buffer,
-            controller_class.TheoreticalThermalBuildingDemand: 3000.0,
+            controller_class.TemperatureIndoorAir: 19.0,
             controller_class.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 12.0,
             controller_class.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius: 30.0,
         },
@@ -358,7 +364,7 @@ def test_a_forced_distribution_pass_cuts_the_draw_from_its_held_state() -> None:
         controller,
         {
             **buffer,
-            controller_class.TheoreticalThermalBuildingDemand: 0.0,
+            controller_class.TemperatureIndoorAir: 25.0,
             controller_class.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 16.0,
             controller_class.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius: 30.0,
         },

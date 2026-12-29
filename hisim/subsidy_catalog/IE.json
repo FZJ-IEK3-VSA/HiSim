@@ -63,6 +63,7 @@
         "kind": "LUMP_SUM",
         "amount": 2000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -158,6 +159,7 @@
         "kind": "LUMP_SUM",
         "amount": 2500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -239,6 +241,7 @@
         "kind": "LUMP_SUM",
         "amount": 1500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -334,6 +337,7 @@
         "kind": "LUMP_SUM",
         "amount": 1900
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -415,6 +419,7 @@
         "kind": "LUMP_SUM",
         "amount": 1400
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -510,6 +515,7 @@
         "kind": "LUMP_SUM",
         "amount": 1800
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -591,6 +597,7 @@
         "kind": "LUMP_SUM",
         "amount": 1100
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -686,6 +693,7 @@
         "kind": "LUMP_SUM",
         "amount": 1400
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -776,6 +784,7 @@
         "kind": "LUMP_SUM",
         "amount": 3000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -861,6 +870,7 @@
         "kind": "LUMP_SUM",
         "amount": 2000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -946,6 +956,7 @@
         "kind": "LUMP_SUM",
         "amount": 1500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1030,6 +1041,7 @@
         "kind": "LUMP_SUM",
         "amount": 1800
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1045,6 +1057,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_WELFARE_DETACHED"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_DETACHED",
+          "IE_SEAI_EXTERNAL_WALL_DETACHED"
         ]
       },
       "payout": {
@@ -1121,6 +1137,7 @@
         "kind": "LUMP_SUM",
         "amount": 2300
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1136,6 +1153,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_DETACHED"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_DETACHED",
+          "IE_SEAI_EXTERNAL_WALL_DETACHED"
         ]
       },
       "payout": {
@@ -1207,6 +1228,7 @@
         "kind": "LUMP_SUM",
         "amount": 1300
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1222,6 +1244,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_WELFARE_SEMI_DETACHED"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_SEMI_DETACHED",
+          "IE_SEAI_EXTERNAL_WALL_SEMI_DETACHED"
         ]
       },
       "payout": {
@@ -1298,6 +1324,7 @@
         "kind": "LUMP_SUM",
         "amount": 1700
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1313,6 +1340,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_SEMI_DETACHED"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_SEMI_DETACHED",
+          "IE_SEAI_EXTERNAL_WALL_SEMI_DETACHED"
         ]
       },
       "payout": {
@@ -1384,6 +1415,7 @@
         "kind": "LUMP_SUM",
         "amount": 850
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1399,6 +1431,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_WELFARE_MID_TERRACE"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_MID_TERRACE",
+          "IE_SEAI_EXTERNAL_WALL_MID_TERRACE"
         ]
       },
       "payout": {
@@ -1475,6 +1511,7 @@
         "kind": "LUMP_SUM",
         "amount": 1100
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1490,6 +1527,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_MID_TERRACE"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_MID_TERRACE",
+          "IE_SEAI_EXTERNAL_WALL_MID_TERRACE"
         ]
       },
       "payout": {
@@ -1561,6 +1602,7 @@
         "kind": "LUMP_SUM",
         "amount": 700
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1576,6 +1618,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_WELFARE_APARTMENT"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_APARTMENT",
+          "IE_SEAI_EXTERNAL_WALL_APARTMENT"
         ]
       },
       "payout": {
@@ -1652,6 +1698,7 @@
         "kind": "LUMP_SUM",
         "amount": 900
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1667,6 +1714,10 @@
         "combined_rate_cap": null,
         "excludes": [
           "IE_SEAI_CAVITY_WALL_APARTMENT"
+        ],
+        "not_after": [
+          "IE_SEAI_INTERNAL_WALL_APARTMENT",
+          "IE_SEAI_EXTERNAL_WALL_APARTMENT"
         ]
       },
       "payout": {
@@ -1738,6 +1789,7 @@
         "kind": "LUMP_SUM",
         "amount": 4500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1751,7 +1803,10 @@
       "cumulation": {
         "group": "IE_SEAI_GRANTS",
         "combined_rate_cap": null,
-        "excludes": []
+        "excludes": [],
+        "not_after": [
+          "IE_SEAI_EXTERNAL_WALL_DETACHED"
+        ]
       },
       "payout": {
         "kind": "UPFRONT_GRANT"
@@ -1822,6 +1877,7 @@
         "kind": "LUMP_SUM",
         "amount": 3500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1835,7 +1891,10 @@
       "cumulation": {
         "group": "IE_SEAI_GRANTS",
         "combined_rate_cap": null,
-        "excludes": []
+        "excludes": [],
+        "not_after": [
+          "IE_SEAI_EXTERNAL_WALL_SEMI_DETACHED"
+        ]
       },
       "payout": {
         "kind": "UPFRONT_GRANT"
@@ -1906,6 +1965,7 @@
         "kind": "LUMP_SUM",
         "amount": 2000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -1919,7 +1979,10 @@
       "cumulation": {
         "group": "IE_SEAI_GRANTS",
         "combined_rate_cap": null,
-        "excludes": []
+        "excludes": [],
+        "not_after": [
+          "IE_SEAI_EXTERNAL_WALL_MID_TERRACE"
+        ]
       },
       "payout": {
         "kind": "UPFRONT_GRANT"
@@ -1990,6 +2053,7 @@
         "kind": "LUMP_SUM",
         "amount": 1500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2003,7 +2067,10 @@
       "cumulation": {
         "group": "IE_SEAI_GRANTS",
         "combined_rate_cap": null,
-        "excludes": []
+        "excludes": [],
+        "not_after": [
+          "IE_SEAI_EXTERNAL_WALL_APARTMENT"
+        ]
       },
       "payout": {
         "kind": "UPFRONT_GRANT"
@@ -2069,6 +2136,7 @@
         "kind": "LUMP_SUM",
         "amount": 8000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2148,6 +2216,7 @@
         "kind": "LUMP_SUM",
         "amount": 6000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2227,6 +2296,7 @@
         "kind": "LUMP_SUM",
         "amount": 3500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2306,6 +2376,7 @@
         "kind": "LUMP_SUM",
         "amount": 3000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2406,6 +2477,7 @@
         "kind": "LUMP_SUM",
         "amount": 3500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2484,6 +2556,7 @@
         "kind": "LUMP_SUM",
         "amount": 4000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2562,6 +2635,7 @@
         "kind": "LUMP_SUM",
         "amount": 3000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2640,6 +2714,7 @@
         "kind": "LUMP_SUM",
         "amount": 1800
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2718,6 +2793,7 @@
         "kind": "LUMP_SUM",
         "amount": 1500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2792,6 +2868,7 @@
         "kind": "LUMP_SUM",
         "amount": 1600
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2874,6 +2951,7 @@
         "kind": "LUMP_SUM",
         "amount": 6500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -2952,6 +3030,7 @@
         "kind": "LUMP_SUM",
         "amount": 4500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -3041,6 +3120,7 @@
         "kind": "LUMP_SUM",
         "amount": 2000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -3126,6 +3206,7 @@
         "kind": "LUMP_SUM",
         "amount": 1000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -3210,6 +3291,7 @@
         "kind": "LUMP_SUM",
         "amount": 4000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -3277,6 +3359,7 @@
         "kind": "LUMP_SUM",
         "amount": 200
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "PLANNING"
@@ -3423,6 +3506,7 @@
         "kind": "LUMP_SUM",
         "amount": 1200
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -3495,6 +3579,7 @@
         "kind": "LUMP_SUM",
         "amount": 1500
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",
@@ -3567,6 +3652,7 @@
         "kind": "LUMP_SUM",
         "amount": 1000
       },
+      "once_per_dwelling": true,
       "eligible_cost": {
         "categories": [
           "INVESTMENT",

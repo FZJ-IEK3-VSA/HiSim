@@ -99,6 +99,8 @@ def test_the_producer_obeys_the_layering_rule() -> None:
         "hisim.components",
         "hisim.components.weather",
         "hisim.components.weather.calculation",
+        # Weather-year selection and calendar-year remapping: pure pandas/stdlib helper of the producer.
+        "hisim.components.weather.year_remapping",
         # The daily average's block length: the one exact number of timesteps per day the window
         # contract also uses. Standard library only and a few lines long, so it is rarely edited.
         "hisim.simulation_day",
@@ -278,19 +280,28 @@ def test_the_content_hash_covers_every_file_the_reader_may_open(tmp_path: pathli
 
 @pytest.mark.base
 def test_the_component_reads_the_same_series_from_the_cache_as_from_the_producer(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A warm run and a cold run are the same run, value for value.
+    """A warm run and a cold run are the same run, bit for bit.
 
     The component's thirteen series are what the simulation consumes, and they must not depend on whether
     the frame came out of the producer or off the disk -- otherwise the golden references would only
     describe whichever of the two CI happened to take.
 
-    Catches: a column read on one path and not the other, and a CSV round trip that loses precision.
+    Catches: a column read on one path and not the other, a warm run recomputing instead of hitting the
+    cache, and a CSV round trip that loses precision.
     """
     cold = _prepared_weather(tmp_path)
+
+    def _must_not_recompute(_inputs: WeatherSeriesInputs) -> Any:
+        raise AssertionError("warm run recomputed weather series instead of taking the cache hit")
+
+    monkeypatch.setattr(calculation, "produce_weather_series", _must_not_recompute)
     warm = _prepared_weather(tmp_path)
 
+    assert warm.year_series.standard_time_labels.equals(cold.year_series.standard_time_labels)
+    assert warm.year_series.standard_time_labels.dtype == cold.year_series.standard_time_labels.dtype
+    assert warm.year_series.standard_time_labels.name == cold.year_series.standard_time_labels.name
     for name in WeatherYearSeries.COLUMN_PER_SERIES:
         assert getattr(cold.year_series, name).tobytes() == getattr(warm.year_series, name).tobytes(), name
 

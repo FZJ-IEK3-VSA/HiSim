@@ -1,16 +1,20 @@
-""" L2 Controller for PtX Buffer Battery operation. """
+"""L2 controller that splits renewable power between a power-to-X plant and a battery."""
 
+from __future__ import annotations
+
+import math
 from dataclasses import dataclass
 from enum import Enum, unique
-from typing import Any, ClassVar, Dict, List
+from typing import Any, ClassVar, NamedTuple, Union, assert_never
 
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.component import ComponentInput, ComponentOutput, L2ControllerComponent, SingleTimeStepValues
-from hisim.components.generic_electrolyzer_h2 import read_electrolyzer_variant
+from hisim.components.generic_electrolyzer_h2 import check_electrolyzer_load_band, read_electrolyzer_variant
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
-from hisim.economics.facts import CostRelevance
+from hisim.contracts.cost_facts import CostRelevance
+from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -36,6 +40,88 @@ class PtxOperationMode(str, Enum):
     MINIMUM_LOAD = "MinimumLoad"
     STANDBY_LOAD = "StandbyLoad"
     STANDBY_AND_OFF_LOAD = "StandbyandOffLoad"
+
+
+@unique
+class PtxLoadRegime(Enum):
+    """Operating band into which the current renewable electrical load falls.
+
+    Derived each step from the offered renewable load and the configured load thresholds
+    ``[standby_load, min_load]``.
+    """
+
+    #: Offered renewable load lies strictly below ``standby_load``, so standby needs the battery.
+    BELOW_STANDBY = "BELOW_STANDBY"
+    #: Offered renewable load lies in ``[standby_load, min_load)`` (covers standby without draining the battery).
+    STANDBY_BAND = "STANDBY_BAND"
+    #: Offered renewable load is at or above ``min_load``.
+    ACTIVE_BAND = "ACTIVE_BAND"
+
+
+@unique
+class PtxOperatingPhase(Enum):
+    """Timerless operating phases of :class:`PTXController`.
+
+    Together with :class:`PtxTimedStandby`, these three phases form the four-state tagged union
+    :data:`PtxMachineState`. Only :class:`PtxTimedStandby` carries an elapsed-time counter, so a stale
+    standby timer cannot exist outside battery-backed standby in ``STANDBY_AND_OFF_LOAD`` mode.
+    """
+
+    #: Plant runs at active load (nominal load or clamped part-load).
+    RUNNING = "RUNNING"
+    #: Plant is held at ``standby_load`` without an active shutdown timeout.
+    STANDBY = "STANDBY"
+    #: Plant is switched off (``0.0`` kW to plant and ``0.0`` kW to battery) after standby timeout.
+    OFF = "OFF"
+
+
+class PtxTimedStandby(NamedTuple):
+    """Battery-backed standby state tracking elapsed hold duration before shutdown.
+
+    Entered only in :attr:`PtxOperationMode.STANDBY_AND_OFF_LOAD` while offered renewable load lies
+    strictly below ``standby_load``.
+    """
+
+    #: Time spent in battery-backed standby since the offer fell below ``standby_load``, this step included, in s.
+    elapsed_standby_time_in_seconds: float
+
+
+#: Tagged-union state of the L2 PtX controller's state machine.
+PtxMachineState = Union[PtxOperatingPhase, PtxTimedStandby]
+
+
+class PtxLoadEvaluation(NamedTuple):
+    """Result of classifying one step's offered renewable load against the plant's load band."""
+
+    #: Load regime used by :meth:`PTXController.next_state`.
+    load_regime: PtxLoadRegime
+    #: Electrical load sent to the plant when the resulting state is :attr:`PtxOperatingPhase.RUNNING`, in kW.
+    running_load_in_kilowatt: float
+
+
+class PtxCommand(NamedTuple):
+    """Power split between the PtX plant and the buffer battery published by :class:`PTXController`."""
+
+    #: Electrical power directed to the PtX plant, in kW.
+    load_to_system_in_kilowatt: float
+    #: Electrical power directed to the buffer battery (positive charges, negative discharges), in kW.
+    power_to_battery_in_kilowatt: float
+
+
+class PTXControllerState(NamedTuple):
+    """Complete immutable state of :class:`PTXController` across timesteps.
+
+    The published power split is not part of it: it follows from the machine state and the offered load
+    (:meth:`PTXController.command_for_state`), so the two always agree. A ``NamedTuple`` is cheap to build in every
+    pass.
+    """
+
+    #: Current operating state of the explicit state machine (phase or timed standby variant).
+    machine_state: PtxMachineState
+    #: Cumulative electrical energy exchanged with the buffer battery across timesteps, in kWh.
+    total_energy_to_battery_in_kwh: float = 0.0
+    #: The renewable load the step was decided on, in kW.
+    res_load_in_kilowatt: float = 0.0
 
 
 @dataclass_json
@@ -69,20 +155,23 @@ class PTXControllerConfig(ConfigBase):
     standby_load: float
     #: Which of the four control laws of :class:`PtxOperationMode` the plant is driven by.
     operation_mode: PtxOperationMode
+    #: How long the battery holds the plant in standby before it is switched off, in s; only
+    #: :attr:`PtxOperationMode.STANDBY_AND_OFF_LOAD` reads it. An assumption: no data sheet or standard stands behind it.
+    standby_operation_time_in_seconds: float = 3600.0
 
     def __post_init__(self) -> None:
-        """Normalises the operation mode into a :class:`PtxOperationMode` member.
+        """Refuse a plant or a mode that cannot be, see :meth:`check`."""
+        self.check()
 
-        The mode is wire format: a configuration read from JSON, from HDF5 or written by
-        hand arrives carrying the plain string the field has always been serialized as,
-        while a caller in Python passes the member. Both are accepted here and both leave
-        as the member, so only one kind of value ever reaches the control law. A value
-        that names no mode is refused where it was written, instead of travelling into a
-        controller that has no branch for it.
+    def check(self) -> None:
+        """Turn the operation mode into its enum member and refuse values no plant can have.
+
+        A configuration file spells the mode as a string, for example ``"StandbyLoad"``. :class:`PTXController` checks
+        again when it is built, because a configuration can be changed after it was made.
 
         Raises:
-            ValueError: For an ``operation_mode`` that is neither a member of
-                :class:`PtxOperationMode` nor one of the members' wire values.
+            ValueError: If the mode is unknown, unless ``0 < standby_load <= min_load <= nom_load <= max_load``, or if
+                ``standby_operation_time_in_seconds`` is negative; every value has to be stated and finite.
         """
         try:
             self.operation_mode = PtxOperationMode(self.operation_mode)
@@ -91,12 +180,24 @@ class PTXControllerConfig(ConfigBase):
                 f"Unknown PtX controller operation mode {self.operation_mode!r}. "
                 f"Write one of {[mode.value for mode in PtxOperationMode]}."
             ) from None
+        check_electrolyzer_load_band(
+            name=self.component_id.name,
+            standby_load_in_kilowatt=self.standby_load,
+            min_load_in_kilowatt=self.min_load,
+            nom_load_in_kilowatt=self.nom_load,
+            max_load_in_kilowatt=self.max_load,
+        )
+        if not 0.0 <= self.standby_operation_time_in_seconds < math.inf:
+            raise ValueError(
+                f"{self.component_id.name}: standby_operation_time_in_seconds must be at least 0 s and finite, "
+                f"got {self.standby_operation_time_in_seconds} s."
+            )
 
     #: the manufacturer-table fields this controller is built from, checked before any is read.
     TABLE_FIELDS: ClassVar[tuple[str, ...]] = ("nom_load", "min_load", "max_load", "standby_load")
 
     @staticmethod
-    def read_config(electrolyzer_name: str) -> Dict[str, Any]:
+    def read_config(electrolyzer_name: str) -> dict[str, Any]:
         """Returns the manufacturer table's row for that device, refusing a name it does not carry.
 
         The lookup is the electrolyzer module's own, so this controller, the L1 controller and the
@@ -149,8 +250,9 @@ class PTXControllerConfig(ConfigBase):
             with any other instance.
 
         Raises:
-            ValueError: If no device of that name is in the table, or its row lacks one of the
-                four loads this controller reads.
+            ValueError: If no device of that name is in the table, its row lacks one of the four
+                loads this controller reads, or the row's loads are not a band, for example because
+                its standby load is not known.
         """
         row = cls.read_config(electrolyzer_name)
         return cls(
@@ -163,14 +265,28 @@ class PTXControllerConfig(ConfigBase):
         )
 
 
-class PTXController(L2ControllerComponent):
-    """PtX  Controller."""
+class PTXController(ExplicitStateController[PTXControllerState], L2ControllerComponent):
+    """Splits renewable power between a power-to-X plant and a battery.
+
+    In each step :meth:`evaluate_load` says which band the offered load falls into, :meth:`next_state` what the plant
+    then does, and :meth:`command_for_state` how the power is split. The battery takes what the plant leaves and covers
+    what it lacks.
+
+    The memory is the immutable :class:`PTXControllerState`; :class:`~hisim.explicit_state_controller.ExplicitStateController`
+    saves and restores it and holds the decision in forced passes.
+
+    In :attr:`PtxOperationMode.STANDBY_AND_OFF_LOAD` the plant is held in standby from the battery for
+    ``standby_operation_time_in_seconds`` before it is switched off. The time is rounded up to whole steps: 3600 s are
+    60 steps of 60 s or 4 steps of 900 s.
+    """
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
+    #: Seconds per hour, used to integrate battery power in kW into cumulative energy in kWh.
+    SECONDS_PER_HOUR: ClassVar[float] = 3600.0
+
     # Inputs
     RESLoad = "RESLoad"
-    StateOfCharge = "StateOfCharge"
 
     # Outputs
     PowerToBattery = "PowerToBattery"
@@ -183,7 +299,17 @@ class PTXController(L2ControllerComponent):
         config: PTXControllerConfig,
         my_display_config: DisplayConfig | None = None,
     ) -> None:
-        """Initialize the class."""
+        """Initialize the PtX L2 controller with its load band and channels.
+
+        Args:
+            my_simulation_parameters: Simulation timing parameters, providing ``seconds_per_timestep``.
+            config: Load-band and operating-mode configuration for the controlled PtX plant.
+            my_display_config: Display metadata for post-processing; defaults to a fresh :class:`DisplayConfig`.
+
+        Raises:
+            ValueError: If the configuration was changed after it was made and is not possible any more.
+        """
+        config.check()
         if my_display_config is None:
             my_display_config = DisplayConfig()
         self.ptx_controller_config = config
@@ -193,6 +319,7 @@ class PTXController(L2ControllerComponent):
         self.max_load = config.max_load
         self.standby_load = config.standby_load
         self.operation_mode = config.operation_mode
+        self.standby_operation_time_in_seconds = config.standby_operation_time_in_seconds
 
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
@@ -204,27 +331,13 @@ class PTXController(L2ControllerComponent):
             my_display_config=my_display_config,
         )
 
-        # =================================================================================================================================
-        # Input channels
-
         self.load_input: ComponentInput = self.add_input(
             self.component_name,
             PTXController.RESLoad,
             lt.LoadTypes.ELECTRICITY,
-            lt.Units.KILOWATT,  # for EMS
+            lt.Units.KILOWATT,
             True,
         )
-
-        self.soc: ComponentInput = self.add_input(
-            self.component_name,
-            PTXController.StateOfCharge,
-            lt.LoadTypes.ANY,
-            lt.Units.PERCENT,
-            False,
-        )
-
-        # =================================================================================================================================
-        # Output channels
 
         self.load_to_battery: ComponentOutput = self.add_output(
             self.component_name,
@@ -250,126 +363,215 @@ class PTXController(L2ControllerComponent):
             output_description="distributes RES load to the system",
         )
 
-        # =================================================================================================================================
-        # Initialize variables
-        self.system_state = "OFF"
-        self.threshold_exceeded = False
-        self.standby_time_count = 0.0
-        self.total_energy_to_battery = 0.0
+    def initial_state(self) -> PTXControllerState:
+        """Return the state before the first step: standby, with no energy exchanged with the battery.
 
-        self.system_state_previous = self.system_state
-        self.threshold_exceeded_previous = self.threshold_exceeded
-        self.standby_time_count_previous = self.standby_time_count
-        self.total_energy_to_battery_previous = self.total_energy_to_battery
+        Starts in timerless :attr:`PtxOperatingPhase.STANDBY` (zero elapsed battery-backed standby time)
+        so that ``STANDBY_AND_OFF_LOAD`` holds standby for the full ``standby_operation_time_in_seconds``
+        before switching off if step 0 starts below ``standby_load``.
+        """
+        return PTXControllerState(machine_state=PtxOperatingPhase.STANDBY)
 
-    def system_operation(self, operation_mode: PtxOperationMode, res_load: float) -> tuple[float, float]:
-        """System operation."""
-        if operation_mode == PtxOperationMode.NOMINAL_LOAD:
-            load_to_system = self.nom_load
-            power_to_battery = res_load - self.nom_load  # postive battery charge, negative battery discharges
+    @staticmethod
+    def evaluate_load(
+        *,
+        operation_mode: PtxOperationMode,
+        res_load_in_kilowatt: float,
+        nom_load_in_kilowatt: float,
+        min_load_in_kilowatt: float,
+        max_load_in_kilowatt: float,
+        standby_load_in_kilowatt: float,
+    ) -> PtxLoadEvaluation:
+        """Return the load regime and active running load in kW for one step's offered renewable power.
 
-        elif operation_mode == PtxOperationMode.MINIMUM_LOAD:
-            if self.min_load <= res_load <= self.max_load:
-                load_to_system = res_load
-                power_to_battery = 0.0
-            elif res_load < self.min_load:
-                load_to_system = self.min_load
-                power_to_battery = res_load - self.min_load
-            else:
-                load_to_system = self.max_load
-                power_to_battery = res_load - self.max_load
+        Classifies ``res_load_in_kilowatt`` into ``ACTIVE_BAND`` (``>= min_load_in_kilowatt``),
+        ``STANDBY_BAND`` (``[standby_load_in_kilowatt, min_load_in_kilowatt)``), or ``BELOW_STANDBY``
+        (``< standby_load_in_kilowatt``). In ``NOMINAL_LOAD`` the active running load is always
+        ``nom_load_in_kilowatt``; in every other mode it is ``res_load_in_kilowatt`` clamped to
+        ``[min_load_in_kilowatt, max_load_in_kilowatt]``.
 
-        elif operation_mode == PtxOperationMode.STANDBY_LOAD:
-            if self.min_load <= res_load <= self.max_load:
-                load_to_system = res_load
-                power_to_battery = 0.0
-            elif self.max_load < res_load:
-                load_to_system = self.max_load
-                power_to_battery = res_load - self.max_load
-            else:
-                # standby_load <= res_load < min_load and res_load < standby_load:
-                load_to_system = self.standby_load
-                power_to_battery = res_load - self.standby_load  # if
+        Args:
+            operation_mode: Configured L2 operating law.
+            res_load_in_kilowatt: Offered renewable electrical power for the step, in kW.
+            nom_load_in_kilowatt: Nominal electrical load of the plant, in kW.
+            min_load_in_kilowatt: Minimum active load of the plant, in kW.
+            max_load_in_kilowatt: Maximum active load of the plant, in kW.
+            standby_load_in_kilowatt: Standby load threshold of the plant, in kW.
 
-        elif operation_mode == PtxOperationMode.STANDBY_AND_OFF_LOAD:
-            if self.min_load <= res_load <= self.max_load:
-                self.standby_time_count = 0.0
-                load_to_system = res_load
-                power_to_battery = 0.0
-            elif self.max_load < res_load:
-                self.standby_time_count = 0.0
-                load_to_system = self.max_load
-                power_to_battery = res_load - self.max_load
-            elif self.standby_load <= res_load < self.min_load:
-                self.standby_time_count = 0.0
-                load_to_system = self.standby_load
-                power_to_battery = res_load - self.standby_load
-            else:  # res_load <= self.standby_load
-                standby_operation_time = 3600.0  # 7200.0
-                if self.standby_time_count >= standby_operation_time:
-                    load_to_system = 0.0
-                    power_to_battery = 0.0
-                else:
-                    load_to_system = self.standby_load
-                    power_to_battery = res_load - self.standby_load
-                    self.standby_time_count += self.my_simulation_parameters.seconds_per_timestep
+        Returns:
+            A :class:`PtxLoadEvaluation` carrying the classified :class:`PtxLoadRegime` and active
+            running load target in kW.
 
+        Raises:
+            ValueError: If the offered power is negative or not a number: a source offers power, it never draws it here.
+        """
+        if not res_load_in_kilowatt >= 0.0:
+            raise ValueError(f"The renewable power offered to the PtX plant must be at least 0 kW, got {res_load_in_kilowatt} kW.")
+        if res_load_in_kilowatt >= min_load_in_kilowatt:
+            load_regime = PtxLoadRegime.ACTIVE_BAND
+        elif res_load_in_kilowatt >= standby_load_in_kilowatt:
+            load_regime = PtxLoadRegime.STANDBY_BAND
         else:
-            # Unreachable for every member above; it only guards a member added
-            # later that nobody wrote a branch for.
-            raise ValueError(f"PtX controller: unknown operation mode {operation_mode!r}")
+            load_regime = PtxLoadRegime.BELOW_STANDBY
 
-        return load_to_system, power_to_battery
+        match operation_mode:
+            case PtxOperationMode.NOMINAL_LOAD:
+                running_load_in_kilowatt = nom_load_in_kilowatt
+            case (
+                PtxOperationMode.MINIMUM_LOAD
+                | PtxOperationMode.STANDBY_LOAD
+                | PtxOperationMode.STANDBY_AND_OFF_LOAD
+            ):
+                running_load_in_kilowatt = min(max(res_load_in_kilowatt, min_load_in_kilowatt), max_load_in_kilowatt)
+            case _:
+                assert_never(operation_mode)
+
+        return PtxLoadEvaluation(
+            load_regime=load_regime,
+            running_load_in_kilowatt=running_load_in_kilowatt,
+        )
+
+    @staticmethod
+    def next_state(
+        *,
+        previous_state: PtxMachineState,
+        operation_mode: PtxOperationMode,
+        load_regime: PtxLoadRegime,
+        seconds_per_timestep: float,
+        max_standby_time_in_seconds: float,
+    ) -> PtxMachineState:
+        """Return what the plant does in a step, from what it did in the step before and the offered load.
+
+        For example, with steps of 900 s and a longest standby of 3600 s, a running plant whose offer falls below the
+        standby load is ``PtxTimedStandby(900.0)`` in the first step, ``PtxTimedStandby(3600.0)`` in the fourth and
+        ``OFF`` in the fifth. With a longest standby of 0 s it is ``OFF`` in the first.
+
+        Args:
+            previous_state: What the plant did in the step before.
+            operation_mode: The configured control law.
+            load_regime: The band the offered load falls into.
+            seconds_per_timestep: The step length, in s.
+            max_standby_time_in_seconds: How long the battery holds the plant in standby, in s.
+
+        Returns:
+            The state of the step.
+        """
+        if operation_mode in (PtxOperationMode.NOMINAL_LOAD, PtxOperationMode.MINIMUM_LOAD) or load_regime is PtxLoadRegime.ACTIVE_BAND:
+            return PtxOperatingPhase.RUNNING
+        if operation_mode is PtxOperationMode.STANDBY_LOAD or load_regime is PtxLoadRegime.STANDBY_BAND:
+            return PtxOperatingPhase.STANDBY
+        if previous_state is PtxOperatingPhase.OFF:
+            return PtxOperatingPhase.OFF
+        elapsed_in_seconds = previous_state.elapsed_standby_time_in_seconds if isinstance(previous_state, PtxTimedStandby) else 0.0
+        if elapsed_in_seconds >= max_standby_time_in_seconds:
+            return PtxOperatingPhase.OFF
+        return PtxTimedStandby(elapsed_in_seconds + seconds_per_timestep)
+
+    @staticmethod
+    def command_for_state(
+        *,
+        machine_state: PtxMachineState,
+        res_load_in_kilowatt: float,
+        running_load_in_kilowatt: float,
+        standby_load_in_kilowatt: float,
+    ) -> PtxCommand:
+        """Return the plant and buffer-battery power targets in kW for a PtX machine state.
+
+        ``RUNNING`` sends ``running_load_in_kilowatt`` to the plant and the surplus or deficit
+        ``res_load_in_kilowatt - running_load_in_kilowatt`` to the battery; ``STANDBY`` and
+        :class:`PtxTimedStandby` hold the plant at ``standby_load_in_kilowatt`` with the difference
+        routed to or from the battery; ``OFF`` sends ``0.0`` kW to both plant and battery.
+
+        Args:
+            machine_state: Controller state after transitioning for the current step.
+            res_load_in_kilowatt: Offered renewable electrical power for the step, in kW.
+            running_load_in_kilowatt: Active load target used when ``machine_state`` is ``RUNNING``, in kW.
+            standby_load_in_kilowatt: Standby load target used during standby states, in kW.
+
+        Returns:
+            A :class:`PtxCommand` with ``load_to_system_in_kilowatt`` and ``power_to_battery_in_kilowatt``,
+            both in kW.
+        """
+        match machine_state:
+            case PtxOperatingPhase.RUNNING:
+                return PtxCommand(
+                    load_to_system_in_kilowatt=running_load_in_kilowatt,
+                    power_to_battery_in_kilowatt=res_load_in_kilowatt - running_load_in_kilowatt,
+                )
+            case PtxOperatingPhase.STANDBY | PtxTimedStandby():
+                return PtxCommand(
+                    load_to_system_in_kilowatt=standby_load_in_kilowatt,
+                    power_to_battery_in_kilowatt=res_load_in_kilowatt - standby_load_in_kilowatt,
+                )
+            case PtxOperatingPhase.OFF:
+                return PtxCommand(
+                    load_to_system_in_kilowatt=0.0,
+                    power_to_battery_in_kilowatt=0.0,
+                )
+            case _:
+                assert_never(machine_state)
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
-        pass
 
-    def i_save_state(self) -> None:
-        """Saves the state."""
-        self.system_state_previous = self.system_state
-        self.threshold_exceeded_previous = self.threshold_exceeded
-        self.standby_time_count_previous = self.standby_time_count
-        self.total_energy_to_battery_previous = self.total_energy_to_battery
+    def evaluate_offer(self, res_load_in_kilowatt: float) -> PtxLoadEvaluation:
+        """Return :meth:`evaluate_load` of an offered renewable load, in kW, for the configured mode and load band."""
+        return self.evaluate_load(
+            operation_mode=self.operation_mode,
+            res_load_in_kilowatt=res_load_in_kilowatt,
+            nom_load_in_kilowatt=self.nom_load,
+            min_load_in_kilowatt=self.min_load,
+            max_load_in_kilowatt=self.max_load,
+            standby_load_in_kilowatt=self.standby_load,
+        )
 
-    def i_restore_state(self) -> None:
-        """Restores the state."""
-        self.system_state = self.system_state_previous
-        self.threshold_exceeded = self.threshold_exceeded_previous
-        self.standby_time_count = self.standby_time_count_previous
-        self.total_energy_to_battery = self.total_energy_to_battery_previous
+    def decide(self, *, timestep: int, stsv: SingleTimeStepValues, state: PTXControllerState) -> PTXControllerState:
+        """Evaluate the offered renewable load and return the next machine state with the battery energy.
 
-    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Simulate the component."""
-        if force_convergence:
-            return
+        Args:
+            timestep: The step; not used.
+            stsv: The values of the pass, with the offered load in kW.
+            state: The state at the start of the step.
 
-        res_load = stsv.get_input_value(self.load_input)
-
-        """ Only for household testing
-        if self.system_state == "OFF" and soc < 0.2:
-            power_to_battery = res_load
-            load_to_system = 0.0
-        elif self.system_state == "OFF" and soc >= 0.2:
-            (load_to_system, power_to_battery) = self.system_operation(
-                self.operation_mode, res_load
-            )
-            self.system_state = "ON"
-        else:
-            (load_to_system, power_to_battery) = self.system_operation(
-                self.operation_mode, res_load
-            )
-            self.system_state = "ON"
-
+        Returns:
+            The state of this pass.
         """
-        (load_to_system, power_to_battery) = self.system_operation(self.operation_mode, res_load)
+        res_load_in_kilowatt = stsv.get_input_value(self.load_input)
+        evaluation = self.evaluate_offer(res_load_in_kilowatt)
+        next_machine_state = self.next_state(
+            previous_state=state.machine_state,
+            operation_mode=self.operation_mode,
+            load_regime=evaluation.load_regime,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+            max_standby_time_in_seconds=self.standby_operation_time_in_seconds,
+        )
+        command = self.command_for_state(
+            machine_state=next_machine_state,
+            res_load_in_kilowatt=res_load_in_kilowatt,
+            running_load_in_kilowatt=evaluation.running_load_in_kilowatt,
+            standby_load_in_kilowatt=self.standby_load,
+        )
+        energy_delta_in_kwh = command.power_to_battery_in_kilowatt * (
+            self.my_simulation_parameters.seconds_per_timestep / self.SECONDS_PER_HOUR
+        )
+        return PTXControllerState(
+            machine_state=next_machine_state,
+            total_energy_to_battery_in_kwh=state.total_energy_to_battery_in_kwh + energy_delta_in_kwh,
+            res_load_in_kilowatt=res_load_in_kilowatt,
+        )
 
-        self.total_energy_to_battery += power_to_battery * (self.my_simulation_parameters.seconds_per_timestep / 3600)
+    def publish(self, *, stsv: SingleTimeStepValues, state: PTXControllerState) -> None:
+        """Write the power split that follows from the state, and its battery energy."""
+        command = self.command_for_state(
+            machine_state=state.machine_state,
+            res_load_in_kilowatt=state.res_load_in_kilowatt,
+            running_load_in_kilowatt=self.evaluate_offer(state.res_load_in_kilowatt).running_load_in_kilowatt,
+            standby_load_in_kilowatt=self.standby_load,
+        )
+        stsv.set_output_value(self.load_to_battery, command.power_to_battery_in_kilowatt)
+        stsv.set_output_value(self.load_to_system, command.load_to_system_in_kilowatt)
+        stsv.set_output_value(self.energy_to_battery, state.total_energy_to_battery_in_kwh)
 
-        stsv.set_output_value(self.load_to_battery, power_to_battery)
-        stsv.set_output_value(self.load_to_system, load_to_system)
-        stsv.set_output_value(self.energy_to_battery, self.total_energy_to_battery)
-
-    def write_to_report(self) -> List[str]:
-        """Writes a report."""
+    def write_to_report(self) -> list[str]:
+        """Return configuration report lines for the PtX controller."""
         return self.ptx_controller_config.get_string_dict()

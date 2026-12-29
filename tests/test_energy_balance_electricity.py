@@ -27,6 +27,9 @@ from typing import Any, ClassVar, Dict, Set, Tuple
 
 import pytest
 
+from hisim import loadtypes as lt
+from hisim.config.channels import PortTypeCompatibility
+from hisim.postprocessing.energy_balance.ports import Wiring
 from hisim.postprocessing.energy_balance.sankey import NodeKind, SankeyDrawing
 from tests.test_energy_balance_generators import balance_entry, port_roles, run_household
 
@@ -205,7 +208,9 @@ def test_the_drawn_overall_view_starts_the_pv_at_its_electricity_and_merges_its_
     pv_ports = {port["output"]: port["total_kwh"] for port in balance_entry(results, "pv-pv_system-PVSystem")["ports"]}
     pv_dc = pv_ports["ElectricityOutput"] + pv_ports["HeatLossInWatt"] + pv_ports["HeatToHeatedZoneInWatt"]
     assert drawn[("sun", "pv-pv_system-PVSystem")].kilowatt_hours == pytest.approx(pv_dc, rel=1e-9)
-    assert (results / "energy_sankeys" / "overall.html").exists()
+    # Plotly overall.html is retired (spec D13); per-carrier electricity.html remains alongside energy_sankey.json.
+    assert not (results / "energy_sankeys" / "overall.html").exists()
+    assert (results / "energy_sankeys" / "electricity.html").exists()
 
     kinds = {node["name"]: NodeKind(node["kind"]) for node in diagrams["overall"]["nodes"]}
     threshold = SankeyDrawing.SMALL_FLOW_SHARE * max(link.kilowatt_hours for link in drawing.links)
@@ -242,3 +247,12 @@ def test_every_loss_goes_to_unconverted_sunlight_or_heat_loss_to_outdoors_and_no
     assert {"unconverted sunlight", "heat loss to outdoors"} <= nodes
     assert "outdoors" not in nodes
     assert '"outdoors"' not in json.dumps(report)
+
+
+@pytest.mark.base
+def test_the_balance_compares_load_types_as_the_wiring_does() -> None:
+    """Catches the two spellings of the rule drifting apart; an unknown type fits everything only in the balance."""
+    for first in lt.LoadTypes:
+        assert Wiring.load_types_agree(first, None) and Wiring.load_types_agree(None, first)
+        for second in lt.LoadTypes:
+            assert Wiring.load_types_agree(first, second) == PortTypeCompatibility.load_types_agree(first, second), (first, second)

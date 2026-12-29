@@ -26,14 +26,14 @@ What follows is one call into the sizing kernel for the whole system. The file's
 ``sizing_sources`` blocks are handed over as the kernel's per-consumer mapping — a plain
 translation, since the format was designed to carry exactly what the kernel asks for — and the
 kernel's failure modes come back as the sizing rules of the setup rules
-(:mod:`hisim.setup_rules.sizing`) classify them, located at the entry that caused them, its own
+(:mod:`hisim.energy_system.rules.sizing`) classify them, located at the entry that caused them, its own
 message kept verbatim because it already names the candidates and prints the block an author can
 paste. A provider nobody read is not a failure but a warning: it is legal, occasionally intended,
 and always worth saying out loud.
 
 An entry whose value does not decode or whose path names an unregistered variable does not stop
 the stage: its error is recorded (:class:`EntryRefusal`), the other entries are built, and the
-binding rules (:mod:`hisim.setup_rules.bindings`) refuse every recorded entry at once; the sizing
+binding rules (:mod:`hisim.energy_system.rules.bindings`) refuse every recorded entry at once; the sizing
 kernel then does not run, since it sizes the whole system or nothing.
 """
 
@@ -49,18 +49,19 @@ from hisim.config.report import ResolutionReport
 from hisim.energy_system.bindings import ClassBinding, ClassBindings
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.codec import ConfigValueCodec
-from hisim.energy_system.errors import EnergySystemBindingError, EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemPreparationError
+from hisim.energy_system.errors import EnergySystemBindingError, EnergySystemCatalogueError, EnergySystemErrorId, EnergySystemPreparationError, EnergySystemRuleError
 from hisim.energy_system.model import EnergySystemFile
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
+from hisim.energy_system.rules import ALL_RULES
+from hisim.energy_system.rules.document import NoAbsolutePath
+from hisim.energy_system.rules.sizing import UnconsumedFact
+from hisim.energy_system.rules.subjects import ConfiguredDocument
 from hisim.energy_system.sizing_bridge import SizingOutcome, resolve_sizing, sizing_sources_bridge
 from hisim.preparation.phase import PreparationError, PreparationPhase
 from hisim.preparation.plan import PreparationPlanError
 from hisim.preparation.store import PreparedSeriesStore
-from hisim.setup_rules.document import NoAbsolutePath
 from hisim.setup_rules.registry import SetupRuleRegistry
-from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
-from hisim.setup_rules.sizing import UnconsumedFact
-from hisim.setup_rules.subjects import ConfiguredDocument
+from hisim.setup_rules.rule import RuleStage
 
 if TYPE_CHECKING:
     from hisim.energy_system.assemblies.record import SourceMap
@@ -575,7 +576,8 @@ class EntryConfigurator:
             overrides nothing.
 
         Raises:
-            EnergySystemBindingError: ``EF-1A`` for a value that does not fit its field.
+            EnergySystemBindingError: ``EF-1A`` for a value that does not fit its field, or that the configuration
+                class refuses, keeping its message.
         """
         entry = self.binding.entry
         if not entry.config:
@@ -584,7 +586,14 @@ class EntryConfigurator:
             key: self.codec.decode(key, value, f"components.{entry.name}.config.{key}", entry.name)
             for key, value in entry.config.items()
         }
-        return replace_config(config, **decoded)
+        try:
+            return replace_config(config, **decoded)
+        except Exception as error:  # pylint: disable=broad-except
+            raise EnergySystemBindingError(
+                EnergySystemErrorId.UNDECODABLE_VALUE,
+                f"components.{entry.name}.config",
+                f"the config overrides of '{entry.name}' are refused by {self.binding.config_class.__name__}: {error}",
+            ) from error
 
     def _expand_paths(self, config: Any) -> Any:
         """Turns the portable ``${var}`` spelling of the path fields into local paths.
@@ -679,16 +688,13 @@ def configure_energy_system(
             ``EF-4J`` for a group of fields sized together stated only in part and ``EF-4X`` for a
             failure that matches none, keeping the kernel's own message and naming the file
             location that caused it; raised from the kernel's exception.
+        EnergySystemRuleError: Listing the faults when they belong to more than one family of rules, or to a rule that
+            names no error of its own.
     """
     resolved_bindings = bindings if bindings is not None else validate_classes(model, file=file, source_map=source_map)
     resolver = path_resolver if path_resolver is not None else PathResolver.default()
     outcome = ConfigurationOutcome.attempt(model, resolved_bindings, resolver, simulation_parameters, prepared_series)
     subject = ConfiguredDocument(model=model, outcome=outcome, file=file, source_map=source_map)
-    try:
-        SetupRuleRegistry.collect().run(RuleStage.BUILD, subject, model.setup_kind)
-    except SetupRuleViolation as violation:
-        cause = outcome.cause()
-        if cause is None:
-            raise
-        raise violation from cause
+    with EnergySystemRuleError.wrapping_violations(outcome.cause()):
+        SetupRuleRegistry.from_catalogue(ALL_RULES).run(RuleStage.BUILD, subject, model.setup_kind)
     return outcome.configured()

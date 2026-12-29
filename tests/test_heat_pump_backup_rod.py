@@ -1,10 +1,11 @@
-"""The heat pump's backup heating rod: it runs only on the compressor's outlet limit and adds only the lift beyond it.
+"""The heat pump's backup heating rod while its controller has not released it: it adds only the lift beyond the outlet limit.
 
 The rod sits inside the heat pump, its rated power is the sized field ``heating_rod_rated_electrical_power_in_watt``
 (9 kW, at most the machine's rated thermal power), and it heats at a COP of 1 where the required outlet exceeds the
 compressor's maximal outlet, the configured maximal space-heating supply temperature (60 °C in these tests) or the
 hot-water compressor ceiling; a request above the
-compressor's capacity is not filled by it (owner decision of 2026-11-26). Its electricity is the
+compressor's capacity is not filled by it (owner decision of 2026-11-26) until the space-heating controller releases it,
+which tests/test_heat_pump_backup_rod_release.py checks. Its electricity is the
 output ``ElectricalInputPowerHeatingRod`` with its own energy port and part of the heat pump's total. The tests check the
 pure share between compressor and rod (:meth:`BackupHeatingRod.heating`), the compressor's maximal outlet, the heat pump
 in one step at 60 s and at 900 s, the sizing law, the KPI split and that the SCOP rating knows no rod.
@@ -23,10 +24,11 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPum
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW
 from hisim.components.more_advanced_heat_pump.cycling import PartLoadRating
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, OperatingTrack
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, StandardizedSeasonalCop
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
-from hisim.config import SizingContext
+from hisim.config import SizingContext, concrete
+from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 from hisim.simulationparameters import SimulationParameters
 from tests.test_heat_pump_dhw_controller import dhw_controller_with_fake_inputs
@@ -60,6 +62,8 @@ class RodCase:
         maximal_outlet_in_celsius: float = 75.0,
         required_outlet_in_celsius: float = REQUIRED_OUTLET_IN_CELSIUS,
         required_outlet_without_raise_in_celsius: float = REQUIRED_OUTLET_IN_CELSIUS,
+        return_in_celsius: float = RETURN_IN_CELSIUS,
+        released: bool = False,
     ) -> RodAssistedHeating:
         """Return the circuit's step shared between a compressor and a rod.
 
@@ -70,6 +74,8 @@ class RodCase:
             maximal_outlet_in_celsius: The compressor's maximal outlet, in °C.
             required_outlet_in_celsius: The raised outlet the step asks for, in °C.
             required_outlet_without_raise_in_celsius: The outlet the step needs without a raise, in °C.
+            return_in_celsius: The circuit's return temperature, in °C.
+            released: Whether the space-heating controller released the rod for a capacity shortfall.
 
         Returns:
             The step.
@@ -78,13 +84,14 @@ class RodCase:
             RodHeatingCircuit(
                 part_load_ratio=part_load_ratio,
                 mass_flow_in_kg_per_second=cls.MASS_FLOW_IN_KG_PER_SECOND,
-                return_temperature_in_celsius=cls.RETURN_IN_CELSIUS,
+                return_temperature_in_celsius=return_in_celsius,
                 required_outlet_temperature_in_celsius=required_outlet_in_celsius,
                 required_outlet_temperature_without_raise_in_celsius=required_outlet_without_raise_in_celsius,
             ),
             compressor_thermal_capacity_in_watt=capacity_in_watt,
             compressor_maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
             compressor_cop=2.5,
+            capacity_shortfall_released=released,
         )
 
 
@@ -98,13 +105,13 @@ class TestTheShareBetweenCompressorAndRod:
         assert heating.compressor_thermal_power_in_watt == pytest.approx(8360.0)
         assert heating.compressor_electrical_power_in_watt == pytest.approx(8360.0 / 2.5)
         assert heating.outlet_temperature_in_celsius == 65.0
-        assert heating.compressor_running_share == pytest.approx(1.0)
+        assert heating.compressor_share_of_full_output == pytest.approx(1.0)
 
     def test_a_request_above_the_capacity_below_the_maximal_outlet_runs_no_rod(self) -> None:
-        """8360 W asked of a 6 kW compressor that reaches 75 °C: the rod stays off and the outlet falls short.
+        """8360 W asked of a 6 kW compressor that reaches 75 °C without controller release: rod stays off, outlet falls short.
 
-        Catches a rod that fills a request above the capacity, which under outlet control is a control target: a cold
-        return after a hot-water charge would run the rod where no real unit's rod runs.
+        Catches a rod that fills a transient request above the capacity when ``capacity_shortfall_released`` is false:
+        a cold return after a hot-water charge would otherwise run the rod where no real unit's rod runs.
         """
         heating = RodCase.heating(capacity_in_watt=6000.0)
         assert heating.compressor_thermal_power_in_watt == pytest.approx(6000.0)
@@ -127,9 +134,20 @@ class TestTheShareBetweenCompressorAndRod:
         heating = RodCase.heating(maximal_outlet_in_celsius=58.0)
         assert heating.compressor_thermal_power_in_watt == 0.0
         assert heating.compressor_electrical_power_in_watt == 0.0
-        assert heating.compressor_running_share == 0.0
+        assert heating.compressor_share_of_full_output == 0.0
         assert heating.heating_rod_electrical_power_in_watt == pytest.approx(8360.0)
         assert heating.cop == pytest.approx(1.0)
+
+    def test_a_rod_only_step_leaves_no_rounding_rest_to_the_compressor(self) -> None:
+        """At a limit of 58 °C a 60.1 to 62 °C lift is the rod's alone; a rest of 1e-13 W would count as a compressor start."""
+        rod_only = [
+            RodCase.heating(
+                part_load_ratio=ratio / 100.0, maximal_outlet_in_celsius=58.0,
+                required_outlet_in_celsius=outlet, required_outlet_without_raise_in_celsius=outlet,
+            )
+            for ratio in range(1, 101) for outlet in (60.1, 61.3, 62.0)
+        ]
+        assert {heating.compressor_thermal_power_in_watt for heating in rod_only} == {0.0}
 
     def test_what_the_rod_cannot_cover_is_not_delivered(self) -> None:
         """A 2 kW rod beside a compressor that stops at 62 °C delivers 5344 W of the 8360 W, at an outlet of 63.20 °C."""
@@ -194,7 +212,7 @@ class TestTheShareBetweenCompressorAndRod:
         runs for 0.4 of the step.
         """
         heating = RodCase.heating(part_load_ratio=0.4, maximal_outlet_in_celsius=62.0)
-        assert heating.compressor_running_share == pytest.approx(0.4)
+        assert heating.compressor_share_of_full_output == pytest.approx(0.4)
 
     def test_a_rod_rated_above_the_shortfall_adds_no_more_than_the_shortfall(self) -> None:
         """The rod is capped by the lift beyond the maximal outlet, not run at its rating: 9 kW rated, 5016 W drawn."""
@@ -299,7 +317,7 @@ class TestTheCompressorsMaximalOutlet:
             my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60),
         )
         heat_pump.state = base.state
-        heat_pump.state.time_on_heating = 10**6
+        heat_pump.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, 10**6)
         return heat_pump
 
     @staticmethod
@@ -356,6 +374,7 @@ class TestTheCompressorsMaximalOutlet:
                 MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 0.0,
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 0.0,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 58.0,
+                MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: 58.0,  # no colder water behind a buffer
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 70.0,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
                 MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
@@ -397,6 +416,7 @@ class OneStep:
                 MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: source_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient: source_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: return_in_celsius,
+                MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: return_in_celsius,  # no colder water behind a buffer
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: set_point_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
                 MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
@@ -553,7 +573,7 @@ class RaisedOutletCase:
         heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
         config = heat_pump.config
         assert isinstance(config, MoreAdvancedHeatPumpHPLibConfig)
-        return float(config.maximal_space_heating_supply_temperature_in_celsius)
+        return float(concrete(config.maximal_space_heating_supply_temperature_in_celsius))
 
     @staticmethod
     def hot_water_limit_in_celsius() -> float:
@@ -576,6 +596,7 @@ class RaisedOutletCase:
                 MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: cls.SOURCE_IN_CELSIUS,
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient: cls.SOURCE_IN_CELSIUS,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: cls.SPACE_HEATING_RETURN_IN_CELSIUS,
+                MoreAdvancedHeatPumpHPLib.EmitterReturnTemperatureSH: cls.SPACE_HEATING_RETURN_IN_CELSIUS,  # no colder water behind a buffer
                 MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: set_point_in_celsius,
                 cls.SPACE_HEATING_WITHOUT_RAISE: set_point_without_raise_in_celsius,
                 MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
@@ -747,8 +768,9 @@ class TestTheRodIgnoresTheEnergyManagersRaise:
 class TestTheRodsSize:
     """The sizing law of ``heating_rod_rated_electrical_power_in_watt``."""
 
-    #: The building's heating load in W and the rod's rated power the law gives, in W.
-    ROWS: ClassVar[List[Tuple[float, float]]] = [(16000.0, 9000.0), (9000.0, 9000.0), (6000.0, 6000.0)]
+    #: The building's heating load in W and the rod's rated power the law gives, in W. The last machine is smaller than
+    #: 9 kW: the load times the defrost margin of -7 °C outside and 52 °C water, 1.067255.
+    ROWS: ClassVar[List[Tuple[float, float]]] = [(16000.0, 9000.0), (9000.0, 9000.0), (6000.0, 6403.53)]
 
     @pytest.mark.parametrize(("heating_load_in_watt", "rated_electrical_power_in_watt"), ROWS)
     def test_nine_kilowatts_at_most_the_machines_thermal_power(
@@ -758,7 +780,7 @@ class TestTheRodsSize:
         config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
             SizingContext(heating_load_in_watt=heating_load_in_watt, heating_reference_temperature_in_celsius=-7.0)
         )
-        assert config.heating_rod_rated_electrical_power_in_watt == rated_electrical_power_in_watt
+        assert config.heating_rod_rated_electrical_power_in_watt == pytest.approx(rated_electrical_power_in_watt, abs=0.01)
 
     def test_a_stated_rod_is_kept(self) -> None:
         """A preset or request that states the rod keeps it: 3 kW stays 3 kW beside a 16 kW machine."""
@@ -785,12 +807,12 @@ class TestTheRodsSize:
             ratings.append(
                 (
                     StandardizedSeasonalCop.of(
-                        heat_pump.heatpump,
-                        ScopApplication.W55,
-                        heat_pump.scop_calibration,
+                        heatpump=heat_pump.heatpump,
+                        application=ScopApplication.W55,
+                        calibration=heat_pump.scop_calibration,
                         part_load=PartLoadRating.of_config(config),
                     ),
-                    dict(heat_pump.scop_calibration.factors),
+                    heat_pump.scop_calibration,
                 )
             )
         assert ratings[0] == ratings[1]
@@ -824,7 +846,7 @@ def test_the_cop_with_the_rod_is_heat_over_all_electricity() -> None:
         compressor_thermal_power_in_watt=3344.0,
         compressor_electrical_power_in_watt=3344.0 / 2.5,
         heating_rod_electrical_power_in_watt=5016.0,
-        compressor_running_share=1.0,
+        compressor_share_of_full_output=1.0,
         mass_flow_in_kg_per_second=0.4,
         outlet_temperature_in_celsius=65.0,
     )

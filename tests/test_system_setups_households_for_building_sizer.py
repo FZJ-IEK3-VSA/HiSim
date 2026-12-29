@@ -32,9 +32,9 @@ from hisim.caching import CacheSettings
 from hisim.calculation_scope import CalculationScope
 from hisim.components import lpg_household as lpg_connector
 from hisim.energy_system.executor import build_energy_system, simulate_energy_system
-from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.simulationparameters import SimulationParameters
 from tests.functions_for_testing import LocalLpgStandIn
 from tests.testing_utils import TestingUtils
@@ -46,8 +46,7 @@ ENERGY_SYSTEMS_DIR: Path = Path(__file__).resolve().parents[1] / "energy_systems
 def _make_building_sizer_simulation_parameters(result_directory: str) -> SimulationParameters:
     """Build one-day simulation parameters with the building-sizer post-processing options.
 
-    The option set matches what the building sizer expects: scenario-evaluation
-    outputs, OpEx/CapEx/KPI computation and writing the KPIs to JSON. Results are
+    The option set computes KPIs and writes them to JSON. Results are
     written to ``result_directory`` so each test can verify its own artefacts in
     isolation.
     """
@@ -55,9 +54,6 @@ def _make_building_sizer_simulation_parameters(result_directory: str) -> Simulat
         year=2024, seconds_per_timestep=60 * 15
     )
     my_simulation_parameters.result_directory = result_directory
-    my_simulation_parameters.post_processing_options.append(
-        PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION
-    )
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_KPIS)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.WRITE_KPIS_TO_JSON)
     return my_simulation_parameters
@@ -374,5 +370,5 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
     config = lpg_connector.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     config.data_acquisition_mode = lpg_connector.LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     [calcspec] = lpg_connector.LpgHouseholdConfig.calcspecs_of_the_households(config, parameters)
-    entry = LpgProfileStore(parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1)).entry_of(calcspec)
+    entry = PreparedDiskCache.lookup(LpgProfileStore.key_of(calcspec), parameters.cache_locations())
     assert Path(entry.path).parent == cache_directory

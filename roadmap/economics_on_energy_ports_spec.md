@@ -100,7 +100,7 @@ components/electricity_meter.py 2, loadtypes.py 1 (docstring), validation.py 1, 
 system_setups/economic_example/ (2 files, 2 each). Tests: 310 occurrences in 41 files (largest:
 test_economics_data_and_integration.py 27, test_economics_database.py 27, economics/test_staged.py 37,
 economics/test_clean_export_guarantee.py 15, test_economics_data_serialization.py 15, test_economics_engine.py 14,
-economics/test_staged_parameters.py 13, tests/worked_example_runners.py 12). Docs: roadmap/cost_spec.md 6,
+economics/test_staged_parameters.py 15, tests/worked_example_runners.py 12). Docs: roadmap/cost_spec.md 6,
 hisim/economics/README.md:382, roadmap/cost_module_issues.md 1, roadmap/hisim_seams_spec.html 1 (lists `EnergyCarrier`
 among the types that move to contracts). Module graph: two baseline entries under hisim-seam-contracts-3f1a
 (tests/module_graph_baseline.yaml:57 electricity_meter, :158 tariff_provider import `hisim.economics.carriers`).

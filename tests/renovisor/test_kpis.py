@@ -609,6 +609,13 @@ def test_the_emissions_are_read_from_a_file_of_the_present_version_only(tmp_path
         assert accounting is not None and accounting.annual_operational_in_kg() == 1400.0
 
 
+def test_malformed_lifecycle_costs_json_is_refused_by_lifecycle_co2(tmp_path: Path) -> None:
+    """Syntactically damaged lifecycle_costs.json raises CostDataError instead of returning None."""
+    (tmp_path / LifecycleCo2.FILE_NAME).write_text('{"schema_version": 1, ', encoding="utf-8")
+    with pytest.raises(CostDataError, match="lifecycle_costs.json is damaged"):
+        LifecycleCo2.load(tmp_path)
+
+
 def comfort_document(below: float, above: float, unit: str = Building.DEGREE_HOURS_UNIT) -> KpiDocument:
     """Return a KPI document with the two degree-hour sums the comfort grades read.
 

@@ -105,6 +105,8 @@ class TestKindsAndIntervals:
         assert CapacityCharge(kind="ANNUAL_PEAK").kind is CapacityChargeKind.ANNUAL_PEAK  # type: ignore[arg-type]
         feed_in = FeedIn(kind="MARKET_LINKED")  # type: ignore[arg-type]
         assert feed_in.kind is FeedInKind.MARKET_LINKED
+        contract = make_contract(TariffSupply(kind=SupplyKind.FLAT))
+        assert dataclasses.replace(contract, carrier="LPG").carrier is EnergyCarrier.LPG  # type: ignore[arg-type]
         assert feed_in.fixed_period_in_years == 0
 
     def test_a_capacity_charge_on_another_carrier_than_electricity_is_refused(self) -> None:
@@ -114,6 +116,8 @@ class TestKindsAndIntervals:
         assert dataclasses.replace(contract, capacity_charge=charge).capacity_charge is charge
         with pytest.raises(CostDataError, match="not NATURAL_GAS, so it can have no capacity charge"):
             dataclasses.replace(contract, carrier=EnergyCarrier.NATURAL_GAS, capacity_charge=charge)
+        with pytest.raises(dataclasses.FrozenInstanceError):  # nor does it get one afterwards
+            contract.capacity_charge = charge  # type: ignore[misc]
 
     def test_an_unknown_kind_is_refused(self) -> None:
         """A misspelt kind names no member."""

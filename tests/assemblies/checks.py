@@ -496,7 +496,7 @@ class HeatDelivery:
     A component's heat input (load type ``HEATING``) is *served* by every other component of the system whose class
     its class's default connections name for that input. A served input left unconnected loses that heat. Example:
     beside ``heating/electric_resistive`` the ``Building``'s optional ``ThermalPowerDelivered`` is served by the
-    subject's heater (``ElectricHeating.ThermalOutputShPower``); unconnected, the heater follows the building's demand
+    subject's heater (``ElectricHeating.ThermalOutputShPower``); unconnected, the heater heats
     all day while the room air falls from 20.7 to 8.9 °C (hisim-fob3). Because the input is optional, nothing else
     refuses that system.
 

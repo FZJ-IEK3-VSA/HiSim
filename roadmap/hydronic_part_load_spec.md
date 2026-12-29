@@ -128,8 +128,10 @@ Owner, 2026-10-15, after stage D made the space-heating buffer a start-of-step s
 21. **The part-load mode for start-of-step stores, above 600 s, for the boiler and district-heating chain.** The
     space-heating buffer publishes its end temperature and, per circuit, its end temperature without that circuit
     (`WaterTemperatureAtEndOfStepWithout{HeatGenerator,SecondaryHeatGenerator,HeatDistribution}InCelsius`). The end
-    temperature of a start-of-step store is exactly linear in each circuit's ratio, so the rules of
-    `part_load.StartOfStepPartLoadRule` are exact given the other circuits' ratios: each lands in one pass once the
+    temperature of a start-of-step store is linear in each circuit's heat draw (and thus in its ratio for circuits
+    without a pipe-water store, while `HeatDistribution`'s pipe-water draw is curved in `r` and mapped from the allowed
+    draw via `PartLoadCommand.draw_budget_in_watt` and `PipeWaterNode.running_fraction_for_draw`), so the rules of
+    `part_load.StartOfStepPartLoadRule` are exact given the other circuits' draws: each lands in one pass once the
     others stand, and together they settle within a few passes, where the rule of decision 11 alternates under a draw
     (hisim-hydronics-fxix.17). The boiler's controller raises the buffer to the heating curve's supply temperature, also from a
     buffer at that temperature that its draw would empty (a steady charge at full power: the controller asks for a 0.1 K

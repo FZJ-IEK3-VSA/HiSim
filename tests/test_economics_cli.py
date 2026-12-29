@@ -376,3 +376,27 @@ class TestCliAndExports:
         ]) == 0
         assert os.path.isfile(tmp_path / "scenario_cube.csv")
         assert os.path.isfile(tmp_path / "scenario_cube.json")
+
+    def test_evaluate_refreshes_economic_inputs_price_basis_year_for_staged(self, tmp_path):
+        """Re-pricing a stage directory keeps economic_inputs.json aligned with lifecycle_costs.json."""
+        from hisim.economics.__main__ import main
+        from hisim.economics.serialization import read_stored_country, read_stored_price_basis_year, write_inputs
+        from hisim.economics.staged_cli import StagedCli
+
+        facts = ComponentCostFacts(asset_class=ComponentType.HEAT_PUMP, size=10.0, size_unit=Units.KILOWATT)
+        inputs = EvaluationInputs(
+            simulation_year=2021,
+            simulated_period_fraction=1.0,
+            cost_facts=[SubjectCostFacts("HeatPump", facts)],
+            billing=[BillingDeterminants(carrier=EnergyCarrier.ELECTRICITY, energy_bought_in_kwh=4000.0)],
+        )
+        # Simulate an older extract recorded at 2024, then re-price with unset price_basis_year (resolves to 2026).
+        write_inputs(inputs, str(tmp_path), country="DE", price_basis_year=2024)
+        parameters_path = write_parameters_file(tmp_path, country="DE")
+        assert main(["evaluate", str(tmp_path), "--parameters", parameters_path]) == 0
+
+        assert read_stored_country(str(tmp_path)) == "DE"
+        assert read_stored_price_basis_year(str(tmp_path)) == 2026
+        _stored, country, basis_year = StagedCli.stored_assumptions([tmp_path])
+        assert country == "DE"
+        assert basis_year == 2026

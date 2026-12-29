@@ -52,9 +52,8 @@ def test_production_without_consumption_computes_injection_and_self_consumption(
     """Catches a zero-consumption energy balance crashing self-consumption and grid-injection KPIs (T: #641).
 
     A system can produce without consuming anything the meters see — a bare generation chain
-    feeding a converter, like the electrolyzer setup. The computation must finish and write
-    grid injection, self-consumption, and self-consumption rate without emitting the retired
-    ``Self-sufficiency rate of electricity`` KPI.
+    feeding a converter, like the electrolyzer setup. 1 kW over two minutes is then all injected
+    and nothing of it self-consumed.
     """
     preparation = _bare_preparation("BUI1")
     frame = pd.DataFrame(
@@ -68,16 +67,15 @@ def test_production_without_consumption_computes_injection_and_self_consumption(
 
     preparation.compute_self_consumption_and_injection(
         result_dataframe=frame,
-        electricity_production_in_kilowatt_hour=0.5,
+        electricity_production_in_kilowatt_hour=1 / 30,
         building_objects_in_district="BUI1",
         kpi_tag=KpiTagEnumClass.GENERAL,
     )
 
     collected = preparation.kpi_collection_dict_unsorted["BUI1"]
-    assert "Self-sufficiency rate of electricity" not in collected
-    assert "Grid injection of electricity" in collected
-    assert "Self-consumption of electricity" in collected
-    assert "Self-consumption rate of electricity" in collected
+    assert collected["Grid injection of electricity"]["value"] == pytest.approx(1 / 30, abs=1e-12)
+    assert collected["Self-consumption of electricity"]["value"] == 0.0
+    assert collected["Self-consumption rate of electricity"]["value"] == 0.0
 
 
 @pytest.mark.base
@@ -158,11 +156,38 @@ def test_an_undefined_relative_grid_demand_gives_an_undefined_self_sufficiency()
 
 
 @pytest.mark.base
+def test_a_self_sufficiency_over_100_percent_is_refused() -> None:
+    """Catches a negative grid import, here -1 % of the consumption, published as a self-sufficiency of 101 %."""
+    with pytest.raises(ValueError, match="self-sufficiency rate should not be over 100 %"):
+        _bare_preparation("BUI1").compute_self_sufficiency_according_to_solar_htw_berlin(
+            relative_electricity_demand_in_percent=-1.0, building_objects_in_district="BUI1", kpi_tag=KpiTagEnumClass.GENERAL
+        )
+
+
+@pytest.mark.base
+def test_the_electricity_meters_are_found_by_their_tag_and_added_up() -> None:
+    """Catches a meter with a name of its own being overlooked, one of two meters dropped, and a gas meter read as one."""
+    preparation = _bare_preparation("BUI1")
+    electricity, gas = KpiTagEnumClass.ELECTRICITY_METER, KpiTagEnumClass.GAS_METER
+    assert preparation.get_electricity_to_and_from_grid_from_electricity_meter("BUI1") == (None, None)
+
+    preparation.kpi_collection_dict_unsorted["BUI1"] = _keyed(
+        [
+            _component_entry("Total energy from grid", 40.0, "meter", unit="kWh", tag=electricity),
+            _component_entry("Total energy to grid", 5.0, "meter", unit="kWh", tag=electricity),
+            _component_entry("Total energy from grid", 2.0, "ElectricityMeter", unit="kWh", tag=electricity),
+            _component_entry("Total energy from grid", 900.0, "GasMeter", unit="kWh", tag=gas),
+        ]
+    )
+    assert preparation.get_electricity_to_and_from_grid_from_electricity_meter("BUI1") == (42.0, 5.0)
+
+
+@pytest.mark.base
 def test_the_total_energy_self_sufficiency_of_no_consumption_is_undefined() -> None:
     """Catches a total-energy self-sufficiency of a system without any consumption reported as a number.
 
-    Both ways the figure is undefined return ``None``: an electricity rate that is itself undefined, and a total
-    consumption of zero across electricity, gas and other fuels, which would otherwise be a ZeroDivisionError.
+    Both ways the figure is undefined return ``None``: electricity is consumed and its rate is undefined, or the total
+    consumption is zero across electricity, gas and other fuels, which would otherwise be a ZeroDivisionError.
     """
     preparation = _bare_preparation("BUI1")
 
@@ -183,6 +208,19 @@ def test_the_total_energy_self_sufficiency_of_no_consumption_is_undefined() -> N
 
     assert undefined_electricity_rate is None
     assert no_consumption is None
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("electricity_consumption_in_kwh", [0.0, -1e-12])
+def test_a_house_without_electricity_consumption_keeps_the_self_sufficiency_of_its_gas(electricity_consumption_in_kwh: float) -> None:
+    """Catches the electricity rate, undefined at 0 kWh or a rounding residue below it, taking the known 50 % of the gas with it."""
+    assert _bare_preparation("BUI1").get_total_energy_self_sufficiency(
+        self_sufficency_rate_for_electricity_in_percent=None,
+        total_electricity_consumption_in_kwh=electricity_consumption_in_kwh,
+        gas_demand_from_grid_in_kwh=50.0,
+        total_gas_consumption_in_kwh=100.0,
+        other_fuel_consumption_in_kwh=0.0,
+    ) == pytest.approx(50.0)
 
 
 def _source(component_name: str) -> KpiSource:
@@ -533,13 +571,106 @@ class TestBatteryLosses:
             )
 
     @pytest.mark.base
-    def test_the_standby_is_taken_out_of_the_charging_power_and_never_makes_it_negative(self) -> None:
-        """Catches standby booked as charging: 2004 W and an idle battery's 4 W, with 8 W of standby, charge 2000 W."""
+    def test_the_losses_of_every_step_follow_the_same_rule(self) -> None:
+        """Catches a rule for steps apart from the one for runs: 2 kWh in, 1.5 kept lose 0.5; 1 kWh out of 1.2 loses 0.2."""
+        losses = KpiHelperClass.compute_storage_losses_in_kilowatt_hour(
+            charged_energy_in_kilowatt_hour=pd.Series([2.0, 0.0]),
+            discharged_energy_in_kilowatt_hour=pd.Series([0.0, 1.0]),
+            stored_energy_increase_in_kilowatt_hour=pd.Series([1.5, -1.2]),
+        )
+        assert list(losses) == pytest.approx([0.5, 0.2], abs=1e-12)
+        with pytest.raises(ValueError, match="magnitudes"):
+            KpiHelperClass.compute_storage_losses_in_kilowatt_hour(
+                charged_energy_in_kilowatt_hour=pd.Series([2.0, 0.0]),
+                discharged_energy_in_kilowatt_hour=pd.Series([0.0, -1.0]),
+                stored_energy_increase_in_kilowatt_hour=pd.Series([1.5, -1.2]),
+            )
+
+    @pytest.mark.base
+    def test_the_standby_is_taken_out_of_the_charging_power(self) -> None:
+        """Catches standby booked as charging: 2000 W and an idle battery's 4 W, with 4 W of standby, charge 2000 W."""
         charging, discharging = KpiHelperClass.battery_charging_and_discharging_power_in_watt(
-            pd.DataFrame({"A": [2004.0, 4.0, -1000.0], "B": [4.0, 4.0, -500.0]}), pd.Series([8.0, 8.0, 0.0])
+            pd.DataFrame({"A": [2000.0, 4.0, -1000.0], "B": [4.0, 4.0, -500.0]}), pd.Series([4.0, 8.0, 0.0])
         )
         assert list(charging) == [2000.0, 0.0, 0.0]
         assert list(discharging) == [0.0, 0.0, 1500.0]
+
+    @pytest.mark.base
+    def test_rounding_makes_no_charging_power_negative(self) -> None:
+        """Catches a charging power below 0, or a refusal, where the standby exceeds the power by the rounding of floats."""
+        charging, _ = KpiHelperClass.battery_charging_and_discharging_power_in_watt(
+            pd.DataFrame({"A": [0.1], "B": [0.2]}), pd.Series([0.1 + 0.2 + 1e-16 * 4])
+        )
+        assert list(charging) == [0.0]
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("power_in_watt", "standby_in_watt", "index", "message"),
+        [
+            ([100.0, 100.0], [0.0, -50.0], [0, 1], r"in step 1 it is -50.0 W of 100.0 W"),
+            ([100.0, 8.0], [0.0, 20.0], [0, 1], r"in step 1 it is 20.0 W of 8.0 W"),
+            ([100.0, -500.0], [0.0, 4.0], [0, 1], r"in step 1 it is 4.0 W of 0.0 W"),
+            ([100.0, float("nan")], [0.0, 0.0], [0, 1], r"in step 1 it is 0.0 W of nan W"),
+            ([100.0, 100.0], [0.0, 0.0], [1, 2], "not given for the same steps"),
+        ],
+    )
+    def test_a_standby_that_is_no_part_of_the_power_is_refused(
+        self, power_in_watt: List[float], standby_in_watt: List[float], index: List[int], message: str
+    ) -> None:
+        """Catches a negative standby raising the charging, one too large hidden as 0 W, and steps that do not match."""
+        with pytest.raises(ValueError, match=message):
+            KpiHelperClass.battery_charging_and_discharging_power_in_watt(
+                pd.DataFrame({"A": power_in_watt}), pd.Series(standby_in_watt, index=index)
+            )
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("charging_in_watt", "index", "seconds", "message"),
+        [
+            ([3000.0, -1000.0], [0, 1], 1800, "the lowest is -1000.0 W"),
+            ([3000.0, float("nan")], [0, 1], 1800, "at least 0 in every step"),
+            ([3000.0, 0.0], [1, 2], 1800, "not given for the same steps"),
+            ([3000.0, 0.0], [0, 1], 0, "longer than 0 s"),
+        ],
+    )
+    def test_powers_that_give_no_energy_are_refused(
+        self, charging_in_watt: List[float], index: List[int], seconds: int, message: str
+    ) -> None:
+        """Catches a signed power whose sum is still positive, steps that do not match, and a time step of 0 s."""
+        with pytest.raises(ValueError, match=message):
+            KpiHelperClass.battery_energies_in_kilowatt_hour(
+                charging_power_in_watt=pd.Series(charging_in_watt, index=index),
+                discharging_power_in_watt=pd.Series([0.0, 0.0], index=index),
+                stored_energy_increase_in_watt_hour=pd.Series([500.0, 0.0]),
+                time_resolution_in_seconds=seconds,
+            )
+
+    @pytest.mark.base
+    def test_what_a_producer_draws_is_not_less_production(self) -> None:
+        """Catches one array's night draw taken off another's generation: 2000 W beside -10 W are 2000 W."""
+        generated = KpiHelperClass.generated_power_in_watt(pd.DataFrame({"A": [2000.0, -10.0], "B": [-10.0, -10.0]}, index=[5, 6]))
+        assert generated.to_dict() == {5: 2000.0, 6: 0.0}
+        assert KpiHelperClass.generated_power_in_watt(pd.DataFrame(index=[5, 6])).to_dict() == {5: 0.0, 6: 0.0}
+
+    @pytest.mark.base
+    def test_an_output_is_found_by_component_name_and_unit(self) -> None:
+        """Catches the column of another component, of another output or in another unit, and one of two that are the same."""
+        def output(component_name: str, field_name: str, unit: Units) -> ComponentOutput:
+            return ComponentOutput(component_name, field_name, LoadTypes.ELECTRICITY, unit, component_id=ComponentID(component_name))
+
+        outputs = [output("A", "Power", Units.WATT), output("B", "Energy", Units.WATT), output("B", "Power", Units.WATT)]
+        results = pd.DataFrame([[1.0, 2.0, 3.0]])
+
+        def series(among: List[ComponentOutput], unit: Units) -> List[float]:
+            return list(
+                KpiHelperClass.output_series(all_outputs=among, results=results, component_name="B", field_name="Power", unit=unit)
+            )
+
+        assert series(outputs, Units.WATT) == [3.0]
+        with pytest.raises(ValueError, match="Power in kW once; the run has it 0 times"):
+            series(outputs, Units.KILOWATT)
+        with pytest.raises(ValueError, match="Power in W once; the run has it 2 times"):
+            series([outputs[2], outputs[1], outputs[2]], Units.WATT)
 
     @pytest.mark.base
     def test_the_energies_of_a_battery_come_from_its_powers_and_stored_energy(self) -> None:
@@ -550,26 +681,6 @@ class TestBatteryLosses:
             stored_energy_increase_in_watt_hour=pd.Series([1900.0, -1150.0]),
             time_resolution_in_seconds=1800,
         ) == pytest.approx((2.0, 1.0, 0.25), abs=1e-12)
-
-    @pytest.mark.base
-    def test_the_battery_kpis_read_the_stored_energy_column(self) -> None:
-        """Catches the battery KPIs dropping the stored-energy column of the result frame.
-
-        One hour at 60 s steps charging 10 kW (10 kWh) while the cells gain 150 Wh per step (9 kWh): the losses are
-        1 kWh. Without the column, the KPI books the 9 kWh the battery holds at the end as lost.
-        """
-        preparation = _bare_preparation("BUI1")
-        frame = pd.DataFrame(
-            {
-                "battery_charge": [10_000.0] * 60,
-                "battery_discharge": [0.0] * 60,
-                "battery_stored_energy_increase_in_watt_hour": [150.0] * 60,
-            }
-        )
-        charged, discharged, losses = preparation.compute_battery_kpis(result_dataframe=frame)
-        assert charged == pytest.approx(10.0, rel=1e-9)
-        assert discharged == 0.0
-        assert losses == pytest.approx(1.0, rel=1e-9)
 
 
 class TestElectricityKpisReadTheDeclaredUnit:

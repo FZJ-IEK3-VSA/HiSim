@@ -4,7 +4,7 @@ A port without an entry is drawn with the name of the port the energy comes from
 its boundary node; without either it is drawn with its field name, such as ``DefrostHeatToAmbientInWatt``. The test looks up
 each port as a flow without either. The ports come from two places:
 from every component the sweep builds, and from the source text, because a component can declare a port only in some
-configurations (the heat distribution stores heat in its pipes only without a buffer in front of it).
+configurations.
 """
 
 import ast
@@ -39,7 +39,11 @@ def ports_of_the_sweep() -> Iterator[Port]:
 
 
 def ports_of_a_source(source: str) -> Iterator[Port]:
-    """Yield the port of every call with an ``energy_port=`` whose field name is a constant of the class (``self.HeatLossInWatt``)."""
+    """Yield the port of every call with an ``energy_port=``: its field name as a string, or as a constant (``self.HeatLossInWatt``).
+
+    A constant that the class itself does not assign, such as an inherited one, stands for its own name. A field name in a
+    variable, as in the building's loop over its heat flows, cannot be read here; the sweep has to build such a port.
+    """
     for definition in (node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ClassDef)):
         constants: Dict[str, str] = {}
         for statement in definition.body:
@@ -52,6 +56,8 @@ def ports_of_a_source(source: str) -> Iterator[Port]:
             name = keywords.get("field_name") or (call.args[1] if len(call.args) > 1 else None)
             if "energy_port" in keywords and isinstance(name, ast.Attribute):
                 yield definition.name, constants.get(name.attr, name.attr)
+            elif "energy_port" in keywords and isinstance(name, ast.Constant):
+                yield definition.name, str(name.value)
 
 
 def is_raw(name: str) -> bool:
@@ -59,17 +65,19 @@ def is_raw(name: str) -> bool:
     return re.search(r"[a-z][A-Z]", name) is not None
 
 
-def test_ports_of_a_source_reads_the_constant() -> None:
-    """The scan resolves the class constant and takes a port only from a call with an energy port."""
+def test_ports_of_a_source_reads_every_way_to_name_a_port() -> None:
+    """Catches a scan that skips a port: it reads constants and strings and ignores calls without an energy port or with a variable."""
     source = (
         "class A:\n"
         "    LOSS = 'HeatLossInWatt'\n"
         "    def __init__(self):\n"
         "        self.add_output(self.name, self.LOSS, energy_port=port)\n"
         "        self.add_output(field_name=self.Other, energy_port=port)\n"
+        "        self.add_output(self.name, 'PumpHeatInWatt', energy_port=port)\n"
+        "        self.add_output(self.name, name, energy_port=port)\n"
         "        self.add_output(self.name, self.State)\n"
     )
-    assert list(ports_of_a_source(source)) == [("A", "HeatLossInWatt"), ("A", "Other")]
+    assert list(ports_of_a_source(source)) == [("A", "HeatLossInWatt"), ("A", "Other"), ("A", "PumpHeatInWatt")]
 
 
 def test_no_energy_port_is_drawn_with_its_field_name() -> None:

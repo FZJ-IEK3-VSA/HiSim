@@ -1,4 +1,4 @@
-"""The checks of the inventory that read a system: its components, its connections, its results, its run and its house."""
+"""The checks of the inventory that read a system: its components, its energy ports and fluid loops, its results and meters, its costs, its run and its house."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from hisim.setup_rules.rule_record import RuleNature, RuleRecord
 
 
 class SystemRecords:
-    """Every check of the components as added, as connected and after the run, the middle part of ``Inventory.RECORDS``."""
+    """Every check of the components, of their connections, of the results, the costs and the run, and of the house, the middle part of ``Inventory.RECORDS``."""
 
     RECORDS: ClassVar[Tuple[RuleRecord, ...]] = (
         RuleRecord(
@@ -81,9 +81,10 @@ class SystemRecords:
             ),
         ),
         RuleRecord(
-            rule_id="components.dynamic_feed_fits_channel", nature=RuleNature.LAW, when="build (the call)", enforcement="E",
+            rule_id="components.dynamic_feed_fits_channel", nature=RuleNature.LAW, when="build (the call and input connection)", enforcement="E",
             checks="a feed wired in Python selects one channel of the aggregator and has its load type, unit and carrier",
-            lives="hisim/dynamic_component.py:DynamicComponent._refuse_unfit_feed", note="the imperative twin of EF-28 and EF-30",
+            lives="hisim/dynamic_component.py:DynamicComponent._refuse_unfit_feed; hisim/dynamic_component.py:DynamicComponent.refuse_unfit_connected_feeds",
+            note="the imperative twin of EF-28 and EF-30; checked at wiring and again on the bound source output in ComponentWrapper.connect_inputs",
         ),
         RuleRecord(
             rule_id="components.dispatch_port_unique", nature=RuleNature.LAW, when="build (the call)", enforcement="E",
@@ -118,6 +119,16 @@ class SystemRecords:
             ),
         ),
         RuleRecord(
+            rule_id="components.metered_exchanges_readable", codes=("CB-15",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
+            when="build, on the components as added, before the run prepares anything", enforcement="E",
+            checks=(
+                "no component declares a carrier or an output in two metered exchanges; with lifecycle costs requested, a METER "
+                "declares an exchange and a FREE_OF_COST component none"
+            ),
+            lives="hisim/setup_rules/components.py:MeteredExchangesReadable",
+            note="the energy balance and the bill read the exchanges through the same functions (hisim/contracts/metering.py)",
+        ),
+        RuleRecord(
             rule_id="components.source_output_registered", codes=("CB-10",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
             when="build", enforcement="E", checks="every connected input's source output belongs to an added component",
             lives="hisim/setup_rules/components.py:SourceOutputRegistered",
@@ -140,12 +151,6 @@ class SystemRecords:
             rule_id="components.not_empty", codes=("CB-14",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
             when="build, on the components as added, before the run prepares anything", enforcement="E",
             checks="the run has at least one component and one column", lives="hisim/setup_rules/components.py:NotEmpty",
-        ),
-        RuleRecord(
-            rule_id="components.priced_run_within_a_year", codes=("CB-15",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
-            when="build, on the components as added, before the run prepares anything", enforcement="E",
-            checks="with COMPUTE_LIFECYCLE_COSTS or an option implying it: the run simulates 366 days at most",
-            lives="hisim/setup_rules/components.py:PricedRunWithinAYear",
         ),
         RuleRecord(
             rule_id="energy_ports.loop_pairing", codes=("EP-01",), nature=RuleNature.LAW, target="energy_ports", stage=RuleStage.BUILD,
@@ -229,6 +234,11 @@ class SystemRecords:
             enforcement="E", checks="exactly one member pumps", lives="hisim/setup_rules/fluid_loops.py:OnePumpOwner",
         ),
         RuleRecord(
+            rule_id="fluid_loops.without_circuit_loop_connected", codes=("FL-09",), nature=RuleNature.LAW, target="fluid_loops", stage=RuleStage.BUILD,
+            when="build", enforcement="E", checks="a reader of a storage's end-temperature-without-circuit output reads a connected loop",
+            lives="hisim/setup_rules/fluid_loops.py:WithoutCircuitLoopConnected",
+        ),
+        RuleRecord(
             rule_id="results.finite", codes=("AR-01",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN, when="after the run, first",
             enforcement="E", checks="no result column holds NaN or inf unless its output declares may_be_non_finite; one column per output",
             lives="hisim/setup_rules/results.py:Finite",
@@ -249,7 +259,7 @@ class SystemRecords:
         RuleRecord(
             rule_id="results.component_balance_closes", codes=("AR-04",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
             when="after the run", enforcement="E",
-            checks="per component, consumption − production − loss − stored change ≤ max(1e-6 kWh, 0.1 % of throughput) over the run and per step (Tolerance)",
+            checks="per component, |consumption − production − loss − stored change| ≤ max(1e-6 kWh, 0.1 % of throughput) over the run and per step (Tolerance)",
             lives="hisim/setup_rules/results.py:ComponentBalanceCloses",
             note="the balance is computed by hisim/postprocessing/energy_balance/check.py:BalanceCheck.balance, run",
         ),
@@ -314,34 +324,35 @@ class SystemRecords:
         ),
         RuleRecord(
             rule_id="results.component_declared", codes=("AR-10",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN, when="after the run",
-            enforcement="E (since hisim-sankey-enforcement-4f03)", checks="a component declares ports or is exempt with a reason",
+            enforcement="E", checks="a component declares ports or is exempt with a reason",
             lives="hisim/setup_rules/results.py:ComponentDeclared",
-            note="waived for demo; enforces MT-01/MT-02 in non-demo runs; found by hisim/postprocessing/energy_balance/ports.py:DeclaredPorts.collect",
+            note="waived for demo; the undeclared components are found by hisim/postprocessing/energy_balance/ports.py:DeclaredPorts.collect",
         ),
         RuleRecord(
             rule_id="results.heating_only_loop_never_cools", codes=("AR-11",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
             when="after the run", enforcement="E",
-            checks="no supplier of a fluid loop that may not cool (a member says may_cool=False) removes more than 1 W from its water in a step",
+            checks="no supplier of a fluid loop that may not cool (a member says may_cool=False) removes more than 1 W from its fluid in a step",
             lives="hisim/setup_rules/results.py:HeatingOnlyLoopNeverCools",
             note=(
                 "added after the inventory (bead hisim-false-cooling-edge-7130), the heating-only check of §3.4 and §3.5 of "
-                "roadmap/fluid_loops_spec.md; the steps are found by hisim/postprocessing/energy_balance/ports.py:"
-                "DeclaredPorts.cooling_beyond_the_noise, which books a negative heat within the noise as the loop's heat"
+                "roadmap/fluid_loops_spec.md; a negative heat within the noise is no cooling, and the balance books it as the "
+                "loop's heat (hisim/postprocessing/energy_balance/ports.py:DeclaredPorts.book_by_the_supplier_s_sign)"
             ),
         ),
         RuleRecord(
             rule_id="results.fluid_loop_mass_conserved", codes=("AR-12",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
             when="after the run", enforcement="E",
-            checks="at every member of every closed fluid loop, outgoing mass flow equals incoming mass flow within 1e-4 kg/s in every step",
+            checks="every member of a fluid loop sends on the mass flow that arrives at it, within 1e-4 kg/s in every step, at the pump owner 1e-4 kg/s "
+            "for each of the other members",
             lives="hisim/setup_rules/results.py:FluidLoopMassConserved",
-            note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7); raises FluidLoopConservationError(EnergyBalanceError)",
+            note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7); raises FluidLoopConservationError, a kind of EnergyBalanceError",
         ),
         RuleRecord(
             rule_id="results.fluid_loop_energy_conserved", codes=("AR-13",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN,
             when="after the run", enforcement="L",
-            checks="at every member of every closed fluid loop naming a booked_heat_output, booked thermal power equals m c dT within max(1 W, 0.1 %) in every step",
+            checks="the heat a member of a fluid loop tags as booked is the heat its fluid carries, within max(1 W, 0.1 %, m c 1e-4 K) in every step",
             lives="hisim/setup_rules/results.py:FluidLoopEnergyConserved",
-            note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7), switched off (ENFORCED=False) until bead hisim-fluid-loop-energy-check-on-lpv9",
+            note="added after the inventory (bead hisim-fluid-loop-post-run-check-vnw7); only logs until bead hisim-fluid-loop-energy-check-on-lpv9",
         ),
         RuleRecord(
             rule_id="costs.lifecycle_engine", nature=RuleNature.LAW, when="post-processing", enforcement="E / L",
@@ -394,24 +405,24 @@ class SystemRecords:
             rule_id="house.room_temperature_controllers_need_building", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
             checks=(
                 "room-temperature controllers need a building: mandatory indoor temperature: AirConditioner, AirConditionerController, "
-                "L1CHPController, IdealizedElectricHeaterController"
+                "L1CHPController, ElectricHeatingController, IdealizedElectricHeaterController"
             ),
-            lives="hisim/components/air_conditioner.py, generic_chp/controller.py, idealized_electric_heater.py",
+            lives="hisim/components/air_conditioner.py, generic_chp/controller.py, generic_electric_heating.py, idealized_electric_heater.py",
             note="right for any heated building",
         ),
         RuleRecord(
             rule_id="house.heating_season_input", nature=RuleNature.BUILDING, when="build", enforcement="E",
             checks=(
-                "heating-season input: boiler, district heating, electric heating, heat-pump space heating and HDS "
+                "heating-season input: boiler, district heating, electric heating, idealized heater, heat-pump space heating and HDS "
                 "controllers read HeatingSeason from the heating curve, which decides it from the weather's three-day "
                 "past mean at the configured heating limit (default 15 °C); every building reads it too, mandatory "
                 "(CB-06, EF-31): its demand heats only in the heating season and cools only outside it; the window "
                 "controller reads it, because occupants leave the windows shut beside a cooling device only outside it"
             ),
             lives=(
-                "hisim/components/generic_boiler/boiler.py, generic_district_heating.py, generic_electric_heating.py, "
-                "more_advanced_heat_pump/controller_space_heating.py, heating_curve.py:HeatingCurveController.is_heating_season, "
-                "weather/calculation.py:calculate_previous_three_days_average_outside_temperature, "
+                "hisim/components/generic_boiler/boiler.py, generic_district_heating.py, generic_electric_heating.py, idealized_electric_heater.py, "
+                "more_advanced_heat_pump/controller_space_heating.py, "
+                "heating_curve.py:HeatingCurveController.is_heating_season, weather/calculation.py:calculate_previous_three_days_average_outside_temperature, "
                 "building/building.py:Building.__init__, window_controller.py:WindowController.__init__"
             ),
             note="a process-heat boiler has no season; a commercial building has one",

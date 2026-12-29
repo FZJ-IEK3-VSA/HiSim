@@ -1,7 +1,7 @@
 """Cost-fact contracts that components and meters declare for the lifecycle cost engine.
 
-Components declare what they are (asset class, size, technical attributes) and meters declare what crossed the system
-boundary; prices, lifetimes and emission factors come from the cost engine's data files. Keeping these contracts in
+Components declare what they are (asset class, size, technical attributes); what crossed the system boundary the meters
+declare with ``metered_exchanges()``. Prices, lifetimes and emission factors come from the cost engine's data files. Keeping these contracts in
 ``hisim.contracts`` lets ``hisim.component``, every component class, and ``hisim.setup_rules`` declare and validate
 cost relevance without importing ``hisim.economics``.
 """
@@ -12,11 +12,9 @@ import enum
 import json
 import math
 from dataclasses import dataclass, field
-from datetime import timedelta
 from types import MappingProxyType
 from typing import Any, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple, Union
 
-from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
@@ -88,39 +86,30 @@ class CostRelevance(str, enum.Enum):
 
     UNDECLARED = "UNDECLARED"
     PRICED = "PRICED"  # must return ComponentCostFacts
-    FREE_OF_COST = "FREE_OF_COST"  # controllers, weather, idealized devices
-    METER = "METER"  # must provide EnergyFlowFacts / BillingDeterminants
-
-
-class PricedPeriod:
-    """How long a run with lifecycle costs may simulate: one year at most, a leap year included."""
-
-    LONGEST: ClassVar[timedelta] = timedelta(days=366)
+    FREE_OF_COST = "FREE_OF_COST"  # controllers, weather, idealized devices, meters of heat inside the house; no exchange
+    METER = "METER"  # must declare metered_exchanges(), from which the cost engine bills
 
     @classmethod
-    def refusal(cls, duration: timedelta) -> Optional[str]:
-        """Return the sentence that refuses lifecycle costs for a run of this length, or None for a run of up to a year.
+    def declared_by(cls, component_class: type) -> "CostRelevance":
+        """Return the cost role a class declares, as the member also where the class wrote its text.
 
-        The cost model takes the energy of the run as the energy of one year and scales a shorter run up to it. It has
-        no rule for a second simulated year. For example, 730 days are refused, 366 days are not. The setup rule
-        ``CB-15`` (``hisim/setup_rules/components.py``) and the bridge share the sentence.
+        For example, a class with ``cost_relevance = "METER"`` gives ``METER``, and one without the attribute gives
+        ``UNDECLARED``.
 
         Args:
-            duration: The time the run simulates.
-        """
-        if duration <= cls.LONGEST:
-            return None
-        return (
-            f"The run simulates {duration / timedelta(days=1):g} days and asks for lifecycle costs, which are computed from the energy of "
-            f"one year ({cls.LONGEST.days} days at most). Shorten the simulated time, or take the lifecycle cost options out of the run."
-        )
+            component_class: A component's class.
 
-    @classmethod
-    def require(cls, duration: timedelta) -> None:
-        """Refuse a run longer than a year with a ``CostDataError`` that holds the sentence of :meth:`refusal`."""
-        refusal = cls.refusal(duration)
-        if refusal is not None:
-            raise CostDataError(refusal)
+        Raises:
+            CostDataError: If what the class declares is no cost role, such as ``"meter"``.
+        """
+        declared = getattr(component_class, "cost_relevance", cls.UNDECLARED)
+        try:
+            return cls(declared)
+        except ValueError as err:
+            raise CostDataError(
+                f"{component_class.__name__} (module {component_class.__module__}) declares cost_relevance {declared!r}, which is none of "
+                f"{', '.join(member.value for member in cls)}."
+            ) from err
 
 
 def describe_undeclared_class_name(class_name: str, module_name: str) -> str:
@@ -180,30 +169,6 @@ def describe_unpriceable_class(component_class: type) -> str:
     )
 
 
-def missing_meter_column_error(component_name: str, field_name: str, role: str) -> CostDataError:
-    """Return the error for a meter output that the meter's class declares but the run does not contain.
-
-    A meter is the only place a carrier is billed from, so a missing column must not be skipped: the bill would
-    silently lack a flow. The error makes the meter an unresolved subject and the evaluation refuses to price the rest.
-    It lives here so both the bridge (reading via `metered_exchanges()`) and a meter implementing `get_energy_flow_facts` raise
-    the same error; a component may not import the bridge.
-
-    Args:
-        component_name: The meter instance whose column is missing.
-        field_name: The output field name that was looked for.
-        role: What the column carries, in plain words ("bought energy", "peak power").
-
-    Returns:
-        The `CostDataError`; the caller raises it so the traceback points at the lookup.
-    """
-    return CostDataError(
-        f"Meter {component_name}: the {role} column {field_name!r} declared by its class "
-        "is not among this run's outputs, so the flow it measures cannot be read. Billing the "
-        "carrier without it would publish a bill that silently omits that flow, so the meter "
-        "becomes an unresolved subject and the evaluation aborts instead (D7)."
-    )
-
-
 def coerce_uncertain(
     value: Optional[Union[float, int, UncertainValue]],
 ) -> Optional[UncertainValue]:
@@ -232,7 +197,7 @@ class ComponentCostFacts:
     of the request as a request value. A field without a statement is the setup's own (CONFIG_OVERRIDE).
 
     Envelope measures (insulation, windows, doors, ventilation) use the same type, sized in m², wrapped in
-    `hisim.economics.evaluator.SubjectCostFacts` and injected into `EvaluationInputs` directly.
+    `hisim.economics.facts.SubjectCostFacts` and injected into `EvaluationInputs` directly.
     """
 
     #: Size units the cost database can price against.
@@ -384,8 +349,8 @@ class ComponentCostFacts:
             )
         if self.purchase_cost_override_in_euro is not None and self.purchase_cost_override_in_euro.minimum < 0:
             raise ValueError("purchase_cost_override_in_euro must be non-negative in every slot.")
-        if self.lifetime_override_in_years is not None and self.lifetime_override_in_years <= 0:
-            raise ValueError("lifetime_override_in_years must be > 0.")
+        if self.lifetime_override_in_years is not None and not 0.0 < self.lifetime_override_in_years < math.inf:
+            raise ValueError(f"lifetime_override_in_years must be finite and > 0, got {self.lifetime_override_in_years!r}.")
         if self.lifetime_of_asset_class is not None and not isinstance(self.lifetime_of_asset_class, ComponentType):
             raise ValueError(f"lifetime_of_asset_class must be a ComponentType, got {self.lifetime_of_asset_class!r}.")
         if not 0.0 < self.share_of_energy_sold <= 1.0:
@@ -515,33 +480,3 @@ class ComponentCostFacts:
         overrides.
         """
         return any(getattr(self, name) is not None for name in self.OVERRIDE_FIELDS)
-
-
-@dataclass
-class EnergyFlowFacts:
-    """Energy a meter measured at a carrier boundary over the simulated period.
-
-    Meter components (`ElectricityMeter`, `GasMeter`, `FuelMeter`, `HeatingMeter`, the EMS as district meter) report
-    it. Only metered energy is billed, so an internal flow between components can never be counted twice. Quantities
-    are exact floats, since the simulation measures them. `simulated_cost_in_euro` and
-    `simulated_revenue_in_euro` hold the integral of load × price for dynamic tariffs and are used instead of energy ×
-    average price when set. Totals cover the simulated period; the evaluator annualizes a shorter period with a
-    warning.
-    """
-
-    carrier: EnergyCarrier
-    energy_bought_in_kwh: float  # simulated-period total, integrated by the meter
-    energy_sold_in_kwh: float = 0.0
-    # Optional: cost already computed against a dynamic tariff during simulation; if set, used
-    # as the year-1 cost instead of energy * static price.
-    simulated_cost_in_euro: Optional[float] = None
-    simulated_revenue_in_euro: Optional[float] = None
-
-    def __post_init__(self) -> None:
-        """Reject a NaN or infinite energy total so it cannot spread into every KPI.
-
-        Raises:
-            ValueError: If either energy total is NaN or infinite.
-        """
-        if not math.isfinite(self.energy_bought_in_kwh) or not math.isfinite(self.energy_sold_in_kwh):
-            raise ValueError("Energy flows must be finite.")

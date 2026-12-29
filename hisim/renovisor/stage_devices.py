@@ -1,127 +1,108 @@
-"""Device identities for a translated RenoVisor stage, for stage-to-stage exchange comparison.
+"""Which heat generator, battery and solar arrays a translated stage has, so that a later stage can be compared with it.
 
-Each stage of a staged plan is translated from its own request against the unrenovated building, so two
-stages can put two different devices under one component name and asset class: an air-source heat pump in
-stage 1 and a ground-source heat pump in stage 2 (both `heating-HeatPump` of class `HEAT_PUMP`), a 5 kWh
-battery with 2,500 W in stage 1 and 5,000 W in stage 2 (`storage-Battery` of class `BATTERY`), or solar
-arrays on one roof face with different module area shares. Recording each device's identity in the
-stage's `EconomicsStageRecord` lets `python -m hisim.economics staged` tell a kept device apart from an
-exchanged one.
+Every stage of a plan is translated from a request of its own and compared with the building, never with the stage before.
+So two stages can put two different devices under one component name and asset class: an air-source heat pump in stage 1 and
+a ground-source heat pump in stage 2 (both `heating-HeatPump` of class `HEAT_PUMP`), a 5 kWh battery with 2,500 W in stage 1
+and with 5,000 W in stage 2 (`battery-battery-Battery` of class `BATTERY`), or two solar arrays on different shares of one
+roof face. The stage's `EconomicsStageRecord` therefore says which device each one is, and
+`python -m hisim.economics staged` tells a kept device from an exchanged one by it.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Optional
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, Mapping, Optional, Sequence
 
-from hisim.economics.facts import ExistingAssetRegister
+from hisim.economics.solar_faces import SolarFaceRecords
 from hisim.economics.staged_record import BatteryDevice, HeatGeneratorDevice, PvArrayDevice, StageDevice
-from hisim.loadtypes import ComponentType
-from hisim.renovisor.constants import BatteryLaw
 from hisim.renovisor.economics_assets import DeviceAssets
-from hisim.renovisor.request import House
+from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.pv_arrays import PvInstallation
+from hisim.renovisor.request import House, Measure
+from hisim.renovisor.whitelist import TranslatorError
+
+if TYPE_CHECKING:
+    from hisim.renovisor.economics import RealizedTwin
 
 
 class StageDeviceRecords:
-    """Builds the per-subject `StageDevice` map of one translated RenoVisor calculation."""
+    """Says which device each heat generator, battery and solar array of one translated calculation is."""
+
+    HEATING_MEASURE: ClassVar[str] = "heating_system"
+    HEATING_TYPE: ClassVar[str] = "type_of_system"
+
+    #: What a battery is refused with that the energy system or its prices do not know.
+    UNKNOWN_BATTERY_MESSAGE: ClassVar[str] = (
+        "the house has a battery, and {component} has no {missing}, so the economics stage record cannot say which battery it is"
+    )
 
     @classmethod
-    def of_stage(
-        cls,
-        house: House,
-        generator_component: Optional[str],
-        plan_twin: Optional[Any],
-        purchased_sizes: Mapping[str, float],
-        array_devices: Mapping[str, PvArrayDevice],
-    ) -> Dict[str, StageDevice]:
-        """Return subject -> `StageDevice` for the heat generator, battery and solar arrays of one stage.
+    def generator_type(cls, document: Mapping[str, Any], occurrences: Sequence[Measure], house: House) -> str:
+        """Return the type of the heat generator after the plan, as the request spells it.
+
+        The house model writes some types as another one it can simulate, `electric_storage_heater` as `electric_heating`.
+        The two are different purchases, so the request's word counts.
 
         Args:
-            house: The renovated house model.
-            generator_component: The space-heating generator's component name in the twin, or None.
-            plan_twin: The realized twin (`RealizedTwin`) for this stage, or None in unit tests without one.
-            purchased_sizes: Rated battery capacity by subject when faded by state of health.
-            array_devices: Solar PV array identities by component name (`SolarArrayCosts.devices`).
-
-        Returns:
-            Mapping from cost subject name to its `StageDevice` identity.
+            document: The request.
+            occurrences: The measures of the plan the translation acts on.
+            house: The renovated house, whose type stands where the request states none.
         """
-        devices: Dict[str, StageDevice] = {}
-        if generator_component:
-            devices[generator_component] = HeatGeneratorDevice(type_of_system=house.heating.type_of_system.value)
-        battery_device = cls._battery(house, plan_twin, purchased_sizes)
-        if battery_device is not None:
-            devices[DeviceAssets.of_measure("battery_system").component] = battery_device
-        devices.update(array_devices)
-        return devices
+        stated = (document[InventoryPaths.ROOT].get("already_performed_measures") or {}).get(cls.HEATING_MEASURE)
+        planned = next((measure.options for measure in occurrences if measure.id == cls.HEATING_MEASURE), None)
+        options = planned if planned is not None else stated if isinstance(stated, Mapping) else {}
+        return str(options.get(cls.HEATING_TYPE) or house.heating.type_of_system.value)
 
-    @staticmethod
-    def _battery(
-        house: House, plan_twin: Optional[Any], purchased_sizes: Mapping[str, float]
-    ) -> Optional[BatteryDevice]:
-        """Return the battery's rated capacity (kWh) and inverter power (W), or None when the house has none."""
+    @classmethod
+    def battery(cls, house: House, plan_twin: "RealizedTwin", purchased_sizes: Mapping[str, float]) -> Optional[BatteryDevice]:
+        """Return the battery's rated capacity and its power, or None when the house has no battery.
+
+        The energy system holds the usable capacity. Of a battery that states its state of health, the rated one is the size
+        it is priced at. Example: 10 kWh at 80 % is simulated with 8 kWh and is a battery of 10 kWh.
+
+        Args:
+            house: The renovated house.
+            plan_twin: The energy system of the stage.
+            purchased_sizes: The size a part is priced at where it is not the simulated one, by component.
+
+        Raises:
+            TranslatorError: If the energy system lacks the battery of the house, or the prices lack its rated capacity.
+        """
         if house.battery is None:
             return None
         component = DeviceAssets.of_measure("battery_system").component
-        if plan_twin is not None:
-            config = next((cfg for name, _cls, cfg in plan_twin.components if name == component), None)
-            if config is None:
-                return None
-            capacity_in_kwh = purchased_sizes.get(component, float(config.custom_battery_capacity_generic_in_kilowatt_hour))
-            power_in_watt = float(config.custom_pv_inverter_power_generic_in_watt)
-        else:
-            stated_capacity = house.battery.custom_battery_capacity_generic_in_kilowatt_hour
-            if stated_capacity is None:
-                return None
-            capacity_in_kwh = float(stated_capacity)
-            power_in_watt = (
-                float(house.battery.power_in_watt)
-                if house.battery.power_in_watt is not None
-                else capacity_in_kwh * BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR
-            )
-        return BatteryDevice(capacity_in_kwh=capacity_in_kwh, power_in_watt=power_in_watt) if capacity_in_kwh > 0.0 and power_in_watt > 0.0 else None
-
-
-class ReplacedSubjects:
-    """Which subjects of the do-nothing reference a measure's subject replaces (hisim-ryw1).
-
-    A plan row names the reference rows its subject takes over, so a reader sees that the external
-    insulation replaces the facade's like-for-like renewal rather than coming on top of it. The
-    answer is the translator's own ``replaced_by_asset_classes``, as the existing-asset register
-    states it: a subject of asset class ``C`` replaces every register entry that names ``C``, and
-    such an entry is, in the reference, the subject of the entry's own asset class -- an envelope
-    element's ``envelope_<element>`` subject, a device's component (which may carry the same name
-    as the plan's new one: a new ``PVSystem`` replaces the reference's ``PVSystem``). Nothing is
-    inferred beyond it: a register entry the reference holds no subject for names none.
-
-    The translator writes the result into the mapping report (``replaces_subjects``) and its
-    economics stage record, from where the staged command reads it.
-    """
+        config = next((config for name, _class_name, config in plan_twin.components if name == component), None)
+        if config is None:
+            raise TranslatorError(cls.UNKNOWN_BATTERY_MESSAGE.format(component=component, missing="component in the energy system"))
+        has_faded = house.battery.state_of_health_in_percent is not None
+        rated_capacity_in_kwh = purchased_sizes.get(component) if has_faded else config.custom_battery_capacity_generic_in_kilowatt_hour
+        if rated_capacity_in_kwh is None:
+            raise TranslatorError(cls.UNKNOWN_BATTERY_MESSAGE.format(component=component, missing="rated capacity it is priced at"))
+        return BatteryDevice(capacity_in_kwh=rated_capacity_in_kwh, power_in_watt=config.custom_pv_inverter_power_generic_in_watt)
 
     @staticmethod
-    def derive(
-        measure_subjects: Mapping[str, ComponentType],
-        register: Optional[ExistingAssetRegister],
-        reference_subjects: Mapping[str, ComponentType],
-    ) -> Dict[str, List[str]]:
-        """Each measure subject -> the reference subjects it replaces, sorted.
+    def arrays(installation: PvInstallation) -> Dict[str, PvArrayDevice]:
+        """Return the face record of every solar array the house has after the plan, by component."""
+        return {array.component: PvArrayDevice(SolarFaceRecords.stated(array.record)) for array in installation.after}
+
+    @classmethod
+    def of_stage(
+        cls, document: Mapping[str, Any], occurrences: Sequence[Measure], house: House, plan_twin: "RealizedTwin", *,
+        generator_component: str, purchased_sizes: Mapping[str, float], installation: PvInstallation,
+    ) -> Dict[str, StageDevice]:
+        """Return the devices of one stage by component, which is the name of their cost subject.
 
         Args:
-            measure_subjects: The subjects a measure created -> their asset class.
-            register: The existing-asset register of the calculation the subjects belong to.
-            reference_subjects: The do-nothing reference's subjects -> their asset class.
-
-        Returns:
-            One entry per measure subject, an empty list for one that replaces nothing.
+            document: The request.
+            occurrences: The measures of the plan the translation acts on.
+            house: The renovated house.
+            plan_twin: The energy system of the stage.
+            generator_component: The component of the space-heating generator.
+            purchased_sizes: The size a part is priced at where it is not the simulated one, by component.
+            installation: The solar arrays before and after the plan.
         """
-        assets = list(register.assets) if register is not None else []
-        replaced: Dict[str, List[str]] = {}
-        for subject, asset_class in sorted(measure_subjects.items()):
-            names = {
-                name
-                for asset in assets
-                if asset_class in asset.replaced_by_asset_classes
-                for name, reference_class in reference_subjects.items()
-                if reference_class is asset.asset_class
-            }
-            replaced[subject] = sorted(names)
-        return replaced
+        generator = HeatGeneratorDevice(cls.generator_type(document, occurrences, house))
+        devices: Dict[str, StageDevice] = {generator_component: generator, **cls.arrays(installation)}
+        battery = cls.battery(house, plan_twin, purchased_sizes)
+        if battery is not None:
+            devices[DeviceAssets.of_measure("battery_system").component] = battery
+        return devices

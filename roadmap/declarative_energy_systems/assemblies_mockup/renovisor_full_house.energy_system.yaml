@@ -270,7 +270,7 @@ imports:
     assembly: mobility/electric_vehicle
     instances:
       car_1: {installation_year: 2023}              # car_name: the translator's choice, here the default
-      car_2: {installation_year: 2026}              # † a second car needs its own source_weight and car_name (G12)
+      car_2: {installation_year: 2026}              # † a second car needs its own car_name (G12)
     bind: {usage: Occupancy}                        # † the usage need couples through the SimRepository today (G12)
     # charging: controllable (target ElectricityTargetFromEMS, optional), driven by the EMS at the class's car weight;
     # without an EMS the L1 charges on its own

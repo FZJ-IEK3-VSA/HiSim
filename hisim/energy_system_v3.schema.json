@@ -448,52 +448,69 @@
                 "additionalProperties": false,
                 "properties": {
                   "min_operation_time_in_seconds": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "min_idle_time_in_seconds": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "gas_type": {
-                    "type": "string"
+                    "enum": [
+                      "GREEN_HYDROGEN",
+                      "GAS"
+                    ]
                   },
                   "operating_mode": {
-                    "type": "string"
-                  },
-                  "is_modulating": {
-                    "type": "boolean"
+                    "enum": [
+                      "HEAT",
+                      "ELECTRICITY",
+                      "BOTH"
+                    ]
                   },
                   "p_el_min": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 30
                   },
                   "p_th_min": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "eff_el_min": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "eff_th_min": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "mass_flow_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "p_el_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "p_th_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "eff_el_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "eff_th_max": {
-                    "type": "number"
-                  },
-                  "temperature_max": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 1.0
                   },
                   "delta_temperature": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   }
                 }
               },
@@ -1783,22 +1800,28 @@
                 "additionalProperties": false,
                 "properties": {
                   "nom_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "min_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "max_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "standby_load": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   },
                   "warm_start_time": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "cold_start_time": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   }
                 }
               },
@@ -2167,6 +2190,9 @@
                       "STANDBY_LOAD",
                       "STANDBY_AND_OFF_LOAD"
                     ]
+                  },
+                  "standby_operation_time_in_seconds": {
+                    "type": "number"
                   }
                 }
               },
@@ -2204,15 +2230,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "nom_output": {
-                    "type": "number"
-                  },
-                  "min_output": {
-                    "type": "number"
-                  },
-                  "max_output": {
-                    "type": "number"
-                  },
                   "standby_load": {
                     "type": "number"
                   },
@@ -2221,6 +2238,9 @@
                       "STANDBY_LOAD",
                       "STANDBY_AND_OFF_LOAD"
                     ]
+                  },
+                  "standby_operation_time_in_seconds": {
+                    "type": "number"
                   }
                 }
               },
@@ -3434,34 +3454,13 @@
                   },
                   "fuel": {
                     "enum": [
-                      "ANY",
                       "ELECTRICITY",
-                      "IRRADIANCE",
-                      "SPEED",
-                      "HEATING",
-                      "COOLING",
-                      "TEMPERATURE",
-                      "PRESSURE",
-                      "HUMIDITY",
-                      "TIME",
-                      "PRICE",
-                      "GAS",
-                      "AIR",
-                      "GREEN_HYDROGEN",
-                      "OXYGEN",
-                      "WATER",
-                      "WARM_WATER",
-                      "DIESEL",
-                      "OIL",
-                      "PELLETS",
-                      "WOOD_CHIPS",
-                      "DISTRICTHEATING",
-                      "ON_OFF",
-                      "ACTIVATION"
+                      "DIESEL"
                     ]
                   },
                   "consumption_per_km": {
-                    "type": "number"
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
                   }
                 }
               },
@@ -4798,9 +4797,6 @@
                         "const": "AUTO"
                       }
                     ]
-                  },
-                  "cooling_enabled": {
-                    "type": "boolean"
                   }
                 }
               },
@@ -6758,22 +6754,6 @@
                   "received_carrier": {
                     "enum": [
                       "ELECTRICITY",
-                      "NATURAL_GAS",
-                      "HEATING_OIL",
-                      "PELLETS",
-                      "WOOD_CHIPS",
-                      "HYDROGEN",
-                      "DIESEL",
-                      "DISTRICT_HEAT",
-                      "SPACE_HEATING_HEAT",
-                      "DOMESTIC_HOT_WATER_HEAT",
-                      "COOLING",
-                      "AMBIENT_HEAT",
-                      "SOLAR",
-                      "ROOM_HEAT",
-                      "DRIVING",
-                      "VEHICLE_ELECTRICITY",
-                      "VEHICLE_DIESEL",
                       "WIND_ELECTRICITY"
                     ]
                   }

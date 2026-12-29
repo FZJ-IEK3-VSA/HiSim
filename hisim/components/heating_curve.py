@@ -151,7 +151,10 @@ class HeatingCurveControllerConfig(ConfigBase):
             The configuration, with the emitter type and its design point pinned, the rating's law set and every other
             field still ``AUTO``.
         """
-        radiator = EmitterDesign.for_type_and_class(lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL)
+        radiator = EmitterDesign.for_type_and_class(
+            heat_distribution_system_type=lt.HeatDistributionSystemType.RADIATOR,
+            design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
+        )
         return cls(
             component_id=ComponentID(name=name),
             heat_distribution_system_type=lt.HeatDistributionSystemType.RADIATOR,
@@ -233,7 +236,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         #: The emitters' design point: the type's exponent at the supply and return the heat-distribution controller
         #: resolved from the type and its generator's design-supply class.
         self.emitter_design = EmitterDesign.at(
-            concrete(config.heat_distribution_system_type),
+            heat_distribution_system_type=concrete(config.heat_distribution_system_type),
             maximal_supply_temperature_in_celsius=float(concrete(config.emitter_design_supply_temperature_in_celsius)),
             maximal_return_temperature_in_celsius=float(concrete(config.emitter_design_return_temperature_in_celsius)),
         )

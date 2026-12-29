@@ -10,7 +10,7 @@ looks the finished series up. What is left here is the component around that ser
 system and the Building take their part of the series in the preparation phase too, not from this component.
 """
 
-from typing import Any, ClassVar, FrozenSet, Optional
+from typing import Any, ClassVar, FrozenSet, Optional, Tuple
 
 from hisim import loadtypes as lt, log, utils
 from hisim.component import ComponentOutput, DataSourceComponent, SingleTimeStepValues
@@ -231,6 +231,10 @@ class Weather(DataSourceComponent):
         #: The row of the series the run's timestep 0 reads; 0 for a run starting on 1 January.
         #: Timestep ``t`` reads row ``window_offset_in_timesteps + t``. Set in i_prepare_simulation.
         self.window_offset_in_timesteps: int = 0
+        #: The calendar years of the weather data in ascending order: the selected ``weather_year``, else every year the
+        #: data file declares; empty when the data belongs to no calendar year or its year cannot be read. Set in
+        #: i_prepare_simulation.
+        self.weather_years: Tuple[int, ...]
 
     def write_to_report(self):
         """Write configuration to the report."""
@@ -293,42 +297,34 @@ class Weather(DataSourceComponent):
         self.window_offset_in_timesteps = self.year_series.run_window_offset(self.my_simulation_parameters)
         self.note_the_weather_year()
 
-    def declared_weather_years(self) -> Optional[FrozenSet[int]]:
-        """Return the calendar years declared by this weather source's data file, or ``None`` if yearless or unreadable.
-
-        Delegates to :meth:`WeatherSourceFiles.data_years`. Sources with no calendar year (such as DWD TRY or EPW)
-        and files that cannot be opened or parsed return ``None`` rather than failing, so an unset ``weather_year``
-        leaves the effective year unknown.
-
-        Returns:
-            Optional[FrozenSet[int]]: The distinct calendar years declared by the file, or ``None``.
-        """
-        try:
-            return WeatherSourceFiles.data_years(self.weather_config.data_source, self.weather_config.source_path)
-        except (OSError, ValueError, UnicodeDecodeError):
-            return None
+    def get_weather_years(self) -> Tuple[int, ...]:
+        """Return the calendar years of the weather data the run was simulated with, as the preparation noted them."""
+        return self.weather_years
 
     def note_the_weather_year(self) -> None:
-        """Log at INFO when the weather file's year differs from the run's calendar year.
+        """Record the years of the weather data and log at INFO when they differ from the run's calendar year.
 
         When ``weather_year`` is set, the producer selected that year's rows and remapped them onto the
         calendar year by same date; a mismatch is noted as a date remapping. When ``weather_year`` is
         unset, the readers lay the file's rows onto the calendar year by position and a mismatch between
-        the file's declared years and the calendar year is noted at INFO (never a warning).
+        the file's declared years and the calendar year is noted at INFO (never a warning). The years are
+        kept for :meth:`get_weather_years`, so nothing opens the file again after the run.
         """
         calendar_year = self.my_simulation_parameters.year
         weather_year = self.my_simulation_parameters.weather_year
         if weather_year is not None:
+            self.weather_years = (weather_year,)
             if weather_year != calendar_year:
                 log.information(f"weather of {weather_year} remapped onto {calendar_year} by date")
             return
         try:
             declared = WeatherSourceFiles.data_years(self.weather_config.data_source, self.weather_config.source_path)
-        except (ValueError, UnicodeDecodeError) as error:
+        except (ValueError, OverflowError) as error:
             # Unset, the year is only reported, never used: a file whose year cannot be read runs as it
             # always has, with its year unknown.
             log.information(f"the weather data file declares no readable year ({error}); its year is unknown")
             declared = None
+        self.weather_years = tuple(sorted(declared or ()))
         if declared is not None and calendar_year not in declared:
             log.information(self.positional_weather_note(declared, calendar_year))
 

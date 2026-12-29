@@ -27,12 +27,6 @@ from hisim.caching.keys import CacheKey
 from hisim.config import sizable_fields
 
 
-def always_cached(request: Any) -> bool:
-    """Return ``True``: by default every request of a disk-cached preparation step is stored on disk."""
-    del request
-    return True
-
-
 class PreparedKind(enum.Enum):
     """What a prepared result is. The value is the artifact kind of the result's cache key.
 
@@ -89,22 +83,6 @@ class FailedRequest:
 
 
 @dataclass(frozen=True)
-class CountedResult:
-    """Pairs a computed result with a callback the shared disk cache invokes once the entry is saved on disk.
-
-    A producer that does not count newly computed entries yields the result itself; one that counts them (such as
-    :class:`hisim.lpg.store.LpgProfileStore`, which appends each delivered household to
-    ``<cache>/lpg/newly_computed/<process id>.jsonl``) yields a ``CountedResult`` so the shared disk cache writes
-    the entry atomically and invokes :attr:`on_saved` immediately, before asking the producer for the next request.
-    """
-
-    #: The computed result, which the disk cache writes and the phase files in the store.
-    result: Any
-    #: Called with the cache directory once the entry is atomically on disk; skipped if saving fails.
-    on_saved: Callable[[str], object]
-
-
-@dataclass(frozen=True)
 class PreparationStep:
     """One declared computation of the phase: a kind, the kinds it reads, how its requests are made, produced and cached.
 
@@ -113,13 +91,16 @@ class PreparationStep:
     - ``requests_of(config, simulation_parameters, upstream)`` returns the step's requests, frozen dataclasses with a
       canonical JSON, usually one. ``config`` is the :class:`UnsizedConfigView` of the configuration; ``upstream`` maps
       each kind in :attr:`reads` to the provider's results in their order.
-    - ``produce_missing(requests, simulation_parameters)`` yields or returns one answer per request, in their order:
-      the result, a :class:`CountedResult`, or a :class:`FailedRequest`. For a disk-cached step, the shared disk cache
-      (:class:`hisim.preparation.disk_cache.PreparedDiskCache`) looks up hits, locks misses, looks up again, calls
-      ``produce_missing`` for what is still missing, and saves each yielded result as soon as it arrives.
-    - ``read_entry(path, request)`` and ``write_entry(path, result)``, when both are set, turn on disk caching across
-      runs through :class:`hisim.preparation.disk_cache.PreparedDiskCache`. When both are ``None``, results live only
-      in the calculation's in-memory :class:`hisim.preparation.store.PreparedSeriesStore`.
+    - ``produce_missing(requests, simulation_parameters)`` returns or yields one answer per request, in their order: the
+      result or a :class:`FailedRequest`. It gets only distinct requests whose results are not there yet, those kept
+      on disk and the others in calls of their own. For requests kept on disk, a generator is asked for its next answer,
+      and for its end, only once the last one is saved.
+    - ``write_entry(path, result)`` and ``read_entry(path, request)`` keep the step's results on disk, for the next runs
+      and for other processes (:class:`hisim.preparation.disk_cache.PreparedDiskCache`). What is read must equal what was
+      written bit for bit, so that a run gives the same results with a cold and a warm cache. The entry's layout is part
+      of the key only if the functions stand in :attr:`key_module`; elsewhere a new layout needs a change there too, or
+      old entries would be read as new ones. A step without them keeps its results in the calculation's
+      :class:`hisim.preparation.store.PreparedSeriesStore` only.
     """
 
     #: The name of the class attribute in which a configuration class declares its steps.
@@ -141,30 +122,43 @@ class PreparationStep:
     #: reads, or ``None`` if the configuration states none. Without a name the plan takes the only provider and refuses
     #: several. Example: a ``CarDriving`` states the occupancy its car belongs to, so a house may hold one occupancy per flat.
     provider_name_of: Optional[Callable[[Any], Optional[str]]] = None
-    #: Optional disk-cache reader: ``read_entry(path, request) -> result``. Set together with :attr:`write_entry`.
+    #: Optional: reads a cache entry, ``read_entry(path, request) -> result``. Stated together with :attr:`write_entry`.
     read_entry: Optional[Callable[[str, Any], Any]] = None
-    #: Optional disk-cache writer: ``write_entry(path, result) -> None``, writing to the temporary file the shared disk
-    #: cache moves into place atomically. Set together with :attr:`read_entry`.
+    #: Optional: writes a cache entry, ``write_entry(path, result)``, to a temporary file the disk cache then moves into
+    #: place. Stated together with :attr:`read_entry`.
     write_entry: Optional[Callable[[str, Any], None]] = None
-    #: Decides which requests of a disk-cached step are looked up, locked and written on disk; defaults to every
-    #: request. The LPG step leaves shipped profiles out, because they are read directly from their bundled files.
-    is_cached: Callable[[Any], bool] = always_cached
+    #: Optional: tells which requests of a step with a cache entry are kept on disk; without it, all are. The LPG step
+    #: leaves the shipped profiles out: they are read from their own files, whose paths are part of their key and differ
+    #: between machines. The producer gets such requests in a call of their own.
+    is_cached: Optional[Callable[[Any], bool]] = None
 
     def __post_init__(self) -> None:
-        """Refuse a step that states only one half of its disk-cache format.
+        """Refuse a step that states a part of what the disk cache needs.
 
         Raises:
-            ValueError: if only one of :attr:`read_entry` and :attr:`write_entry` is provided.
+            ValueError: if only one of :attr:`read_entry` and :attr:`write_entry` is provided, or :attr:`is_cached`
+                without them.
         """
         if (self.read_entry is None) != (self.write_entry is None):
-            raise ValueError(
-                f"The preparation step {self.kind.name} must state both read_entry and write_entry, or neither."
-            )
+            raise ValueError(f"The preparation step {self.kind.name} must state both read_entry and write_entry, or neither.")
+        if self.is_cached is not None and self.read_entry is None:
+            raise ValueError(f"The preparation step {self.kind.name} states is_cached, but no read_entry and write_entry.")
 
     @property
     def uses_disk_cache(self) -> bool:
-        """Return whether this step shares its results on disk across runs."""
+        """Whether the step keeps results on disk across runs."""
         return self.read_entry is not None
+
+    def keeps_on_disk(self, request: Any) -> bool:
+        """Return whether the result of a request is kept in the disk cache.
+
+        Example: the LPG step keeps a computed household there and not a shipped profile; the household's run series, a
+        step without a cache entry, keeps nothing there.
+
+        Args:
+            request: one request of :attr:`requests_of`.
+        """
+        return self.uses_disk_cache and (self.is_cached is None or self.is_cached(request))
 
     def cache_key_of(self, request: Any) -> CacheKey:
         """Return the producer cache key of a request (:meth:`CacheKey.for_producer`).

@@ -105,10 +105,10 @@ tests:
     - {output: Collector.OperatingTimeInSeconds, unit: SECONDS, min: 0, max: 3600}
       # active solar pump operating time in the step, in s
     - {output: Collector.NumberOfStarts, unit: ANY, min: 0, max: 10}
-      # solar pump starts in the step (exact off-to-on at <= 600 s, estimated above 600 s)
+      # solar pump starts in the step (off-to-on changes; an estimate, maybe a fraction, in steps above the part-load threshold)
   monotone:
     - {parameter: area_in_m2, kpi: Total thermal energy delivered, member: Collector, direction: increasing}
-      # a larger collector delivers more heat: 0.0, 7.8, 9.9 and 10.8 kWh measured at 0.01, 33, 67 and 100 m²
+      # a larger collector delivers more heat: 0.0, 8.2, 9.9 and 10.3 kWh measured at 0.01, 33, 67 and 100 m²
   expect:
     - {kpi: Total thermal energy delivered, member: Collector, min: 1.5, max: 3}
-      # 2.3 kWh measured at the defaults (4 m², one apartment) on the test day
+      # 2.5 kWh measured at the defaults (4 m², one apartment) on the test day

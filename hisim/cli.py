@@ -190,22 +190,22 @@ class SankeyCommand:
 
         With ``--pins`` the figure is drawn from that pin file; with ``--graph`` only the drawn graph is printed
         (every node with its role and parent, the chain, the residuals). Returns 0 when the layout has no fault, 4 when
-        it has faults (``overall.layout_error.json`` lists them), 2 when the directory lacks an input.
+        it has faults (``overall.layout_error.json`` lists them), 2 when the directory lacks an input or one lacks a value.
         """
         from hisim.postprocessing.energy_balance.figure import FigureFiles, GraphBuilder, SankeyInputError, SankeyInputs, draw_overall  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         directory = Path(arguments.result_directory)
+        target = Path(arguments.out) if arguments.out else directory / FigureFiles.SUBDIRECTORY
         try:
             inputs = SankeyInputs.from_result_directory(directory)
+            if arguments.graph:
+                for line in cls.graph_lines(GraphBuilder.build(inputs)):
+                    log.console(line, stream=out)
+                return ExitCodes.OK
+            layout, written = draw_overall(inputs, target, Path(arguments.pins) if arguments.pins else None)
         except SankeyInputError as error:
             log.console(str(error), stream=error_stream)
             return ExitCodes.USAGE
-        if arguments.graph:
-            for line in cls.graph_lines(GraphBuilder.build(inputs)):
-                log.console(line, stream=out)
-            return ExitCodes.OK
-        target = Path(arguments.out) if arguments.out else directory / FigureFiles.SUBDIRECTORY
-        layout, written = draw_overall(inputs, target, Path(arguments.pins) if arguments.pins else None)
         if layout.nothing_to_draw:
             log.console(f"{directory}: the overall view has no component to draw; no figure written.", stream=out)
             return ExitCodes.OK
@@ -237,40 +237,63 @@ class ComponentRecordCommands:
     """The two verbs of the ``component-record`` noun, for the documents ``RECORD_<ClassName>.md`` beside the components."""
 
     @staticmethod
-    def write(arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
+    def _import_component_class(class_path: str) -> type:
+        """Import ``class_path`` and verify that it names a :class:`~hisim.component.Component` subclass."""
+        from hisim.component import Component  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
+        found = ClassLookup.imported(class_path)
+        if not issubclass(found, Component):
+            raise ValueError(f"'{class_path}' is not a Component subclass.")
+        return found
+
+    @classmethod
+    def write(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Writes the generated tables of one component class into its record, which is created if there is none."""
         from hisim.component_record import ComponentRecord, ComponentRecordError  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         try:
-            component_class = ClassLookup.imported(arguments.class_path)
+            component_class = cls._import_component_class(arguments.class_path)
+            path = ComponentRecord.path_of(component_class)
         except ValueError as error:
             log.console(str(error), stream=error_stream)
             return ExitCodes.USAGE
-        path = ComponentRecord.path_of(component_class)
         try:
-            ComponentRecord.write(component_class, path)
-        except ComponentRecordError as error:
+            ComponentRecord.write(component_class, path, also_built_with=arguments.also_built_with)
+        except (ComponentRecordError, OSError) as error:
             log.console(f"{path}: {error}", stream=error_stream)
             return ExitCodes.FILE_REJECTED
         log.console(f"Wrote {path}.", stream=out)
         return ExitCodes.OK
 
-    @staticmethod
-    def check(arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:  # pylint: disable=unused-argument
-        """Compares the tables of every record of the repository with what its class gives now, and prints the differences."""
+    @classmethod
+    def check(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
+        """Compares the tables of one or every record of the repository with what its class gives now."""
         from hisim.component_record import ComponentRecord  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
-        paths = sorted((ComponentRecord.REPOSITORY / "hisim").rglob("RECORD_*.md"))
+        if arguments.class_path is not None:
+            try:
+                target_class = cls._import_component_class(arguments.class_path)
+                target_path = ComponentRecord.path_of(target_class)
+            except ValueError as error:
+                log.console(str(error), stream=error_stream)
+                return ExitCodes.USAGE
+            if not target_path.is_file():
+                log.console(f"{target_path}: no component record exists.", stream=error_stream)
+                return ExitCodes.FILE_REJECTED
+            paths = [target_path]
+        else:
+            paths = ComponentRecord.record_paths()
         faults = 0
         for path in paths:
-            text = path.read_text(encoding="utf-8")
             try:
+                text = path.read_bytes().decode("utf-8")
                 class_path = ComponentRecord.class_path_in(text)
-                component_class = ClassLookup.imported(class_path)
-                if ComponentRecord.path_of(component_class) != path:
-                    raise ValueError(f"the record of {class_path} belongs in {ComponentRecord.path_of(component_class)}.")
+                component_class = cls._import_component_class(class_path)
+                expected_path = ComponentRecord.path_of(component_class)
+                if expected_path != path:
+                    raise ValueError(f"the record of {class_path} belongs in {expected_path}.")
                 difference = ComponentRecord.difference(text, component_class)
-            except ValueError as error:
+            except (ValueError, OSError, TypeError) as error:
                 difference = str(error)
             else:
                 if difference:
@@ -378,7 +401,21 @@ def build_parser() -> argparse.ArgumentParser:
     record_verbs = records.add_subparsers(dest="verb")
     write = record_verbs.add_parser("write", help="write a component's tables into its RECORD_<ClassName>.md")
     write.add_argument("class_path", metavar="CLASS", help="<module>.<ClassName> of the component")
-    record_verbs.add_parser("check", help="fail when a record's tables differ from what its class gives now")
+    write.add_argument(
+        "--also-built-with",
+        action="append",
+        default=[],
+        metavar="MAPPING",
+        help="extra YAML mapping of fields to record in section 2 and probe",
+    )
+    check = record_verbs.add_parser("check", help="fail when a record's tables differ from what its class gives now")
+    check.add_argument(
+        "class_path",
+        nargs="?",
+        default=None,
+        metavar="CLASS",
+        help="<module>.<ClassName> of one component; omit to check every record",
+    )
 
     kpis = nouns.add_parser("kpis", help="read a run's all_kpis.json by address")
     kpi_verbs = kpis.add_subparsers(dest="verb")

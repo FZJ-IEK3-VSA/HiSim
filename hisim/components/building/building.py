@@ -152,7 +152,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
     # Inputs -> window controller
     #: The share of the step the windows are open, from 0 to 1. Mandatory in a building whose occupants open windows
-    #: (``enable_opening_windows``); in every other one it stays unconnected and the windows shut.
+    #: (``enable_opening_windows``); in every other one it must stay unconnected and any wired source is refused.
     WindowOpenShareOfStep = "WindowOpenShareOfStep"
 
     # Inputs -> room thermostat. The building reads the room band of its RoomThermostat (L2); with the heating curve's
@@ -323,8 +323,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         #: The inputs of the devices' heat, gathered at the first simulated step, once the wiring has grown them;
         #: see :meth:`i_simulate`.
         self.device_heat_inputs = DeviceHeatInputs()
-        #: What the output :attr:`RoomsHaveACoolingDevice` publishes, set with them.
-        self.rooms_have_a_cooling_device: float = 0.0
 
         self.build()
 
@@ -923,7 +921,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             self.warn_about_unconnected_internal_heat_gains()
             # The wiring has grown every dynamic input by now.
             self.device_heat_inputs = DeviceHeatChannels.inputs_of(self)
-            self.rooms_have_a_cooling_device = float(bool(self.device_heat_inputs.cooling_room_air) or self.buildingconfig.heating_device_also_cools)
             self.internal_heat_gain_inputs_checked = True
 
         # Gets inputs
@@ -994,13 +991,14 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             open_windows_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin + self.airing_conductance_in_watt_per_kelvin)
         window_open_share_of_step = stsv.get_input_value(self.window_open_share_of_step_channel)
         airing_conductance_of_step_in_watt_per_kelvin = window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
+        if not self.buildingconfig.enable_opening_windows and (self.window_open_share_of_step_channel.source_output is not None or window_open_share_of_step != 0.0):
+            raise ValueError(
+                f"The windows of {self.component_name!r} are to be open for a share of {window_open_share_of_step} at step {timestep}, "
+                "or a window controller feeds them, while enable_opening_windows is False.")
         if window_open_share_of_step == 0.0:
             step_result = shut_windows_result
-        elif not (self.buildingconfig.enable_opening_windows and 0.0 < window_open_share_of_step <= 1.0):
-            raise ValueError(
-                f"The windows of {self.component_name!r} are to be open for a share of {window_open_share_of_step} of timestep {timestep}: "
-                "it lies between 0 and 1, and is 0 without enable_opening_windows."
-            )
+        elif not 0.0 < window_open_share_of_step <= 1.0:
+            raise ValueError(f"The windows of {self.component_name!r} are to be open for a share of {window_open_share_of_step} at step {timestep}: must be in [0, 1].")
         elif window_open_share_of_step == 1.0:
             step_result = open_windows_result
         else:
@@ -1157,7 +1155,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         stsv.set_output_value(self.total_heat_flow_rates_thermal_mass_channel, total_thermal_mass_heat_flux_in_watt)
         stsv.set_output_value(self.air_temperature_with_shut_windows_channel, shut_windows_result[2])
         stsv.set_output_value(self.air_temperature_with_open_windows_channel, open_windows_result[2])
-        stsv.set_output_value(self.rooms_have_a_cooling_device_channel, self.rooms_have_a_cooling_device)
+        has_cooling = float(bool(self.device_heat_inputs.cooling_room_air) or self.buildingconfig.heating_device_also_cools)
+        stsv.set_output_value(self.rooms_have_a_cooling_device_channel, has_cooling)
         stsv.set_output_value(self.ventilation_loss_channel, heat_losses.ventilation_in_watt)
         stsv.set_output_value(self.airing_loss_channel, heat_losses.airing_in_watt)
         stsv.set_output_value(self.transmission_loss_windows_and_doors_channel, heat_losses.windows_and_doors_in_watt)

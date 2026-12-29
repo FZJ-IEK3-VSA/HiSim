@@ -79,6 +79,15 @@ class StressScenarios:
         """Move the house to Seville, into the Spanish archetype of the shipped air-conditioned house, and let it air."""
         cls._move(document, LocationEnum.SEVILLE, cls.SEVILLE_DESIGN_TEMPERATURE_IN_CELSIUS, "ES.ME.SFH.04.Gen.ReEx.001.003")
         cls._configure(document, "Building", {"enable_opening_windows": True})
+        document["components"]["WindowController"] = {
+            "order": 8,
+            "class": "hisim.components.window_controller.WindowController",
+            "preset": "standard",
+            "inputs": ["Weather", "RoomThermostat", "HeatingCurveController", "Building"],
+        }
+        building_inputs = document["components"]["Building"].setdefault("inputs", [])
+        if "WindowController" not in building_inputs:
+            building_inputs.append("WindowController")
 
     @classmethod
     def all(cls) -> Dict[str, ScenarioSpec]:

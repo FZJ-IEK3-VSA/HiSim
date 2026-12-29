@@ -231,7 +231,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 32.30687162905754
+    "value": 32.059776272682534
   },
   "BUI1.Building.Solar energy gains (Building)": {
     "building": "BUI1",
@@ -629,14 +629,6 @@
     "unit": "%",
     "value": 99.9856978612937
   },
-  "BUI1.General.Self-sufficiency rate of electricity": {
-    "building": "BUI1",
-    "name": "Self-sufficiency rate of electricity",
-    "source": null,
-    "tag": "General",
-    "unit": "%",
-    "value": 91.23362664570296
-  },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
     "name": "Total electricity consumption",
@@ -983,6 +975,36 @@
     "tag": "Pellet Boiler",
     "unit": "kWh",
     "value": 117.5
+  },
+  "BUI1.Pellet Boiler.Number of starts (ConventionalPelletBoiler)": {
+    "building": "BUI1",
+    "name": "Number of starts",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalPelletBoiler",
+      "name": "ConventionalPelletBoiler",
+      "path": []
+    },
+    "tag": "Pellet Boiler",
+    "unit": "-",
+    "value": 39.0
+  },
+  "BUI1.Pellet Boiler.Operating hours (ConventionalPelletBoiler)": {
+    "building": "BUI1",
+    "name": "Operating hours",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "ConventionalPelletBoiler",
+      "name": "ConventionalPelletBoiler",
+      "path": []
+    },
+    "tag": "Pellet Boiler",
+    "unit": "h",
+    "value": 20.9
   },
   "BUI1.Pellet Boiler.Thermal energy delivered for domestic hot water (ConventionalPelletBoiler)": {
     "building": "BUI1",

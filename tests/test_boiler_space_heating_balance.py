@@ -1,8 +1,8 @@
 """A boiler books the space heating its buffer receives: booked heat against delivered heat, loss and content change.
 
 The boiler books the heat its space-heating water carries, ``m c (T_sup - T_ret)``. The buffer it charges passes that
-heat on to the heat distribution system, which gives it to the rooms and the water in its pipes, loses some through its
-walls and keeps the rest as a change of its content. Over a winter day at 60 s, the reference step, the boiler's booked
+heat on to the heat distribution system, which gives it to the rooms and the water in its pipes; the buffer loses some
+through its walls and keeps the rest as a change of its content. Over a winter day at 60 s, the reference step, the boiler's booked
 heat closes against the sum of those. The pellet and wood-chip twins did not: their on/off controller asked for full power on a lift that shrank to
 a few mK while the buffer reached its set temperature, the boiler sized its flow to that lift (hundreds of kg/s) and
 booked its full heat, and the buffer, which mixes a step's inflow into its water, took in only a small part of it.

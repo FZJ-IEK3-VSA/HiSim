@@ -86,9 +86,11 @@ class UnknownAge:
         return cls._database
 
     @classmethod
-    def price_basis_year(cls) -> int:
-        """The price basis year a RenoVisor run prices at, as the engine derives it."""
-        return effective_price_basis_year(EconomicParameters(), cls.database())
+    def price_basis_year(cls, country: str, database: Optional[CostDatabase] = None) -> int:
+        """The price basis year a RenoVisor run of this country prices at, as the engine derives it."""
+        return effective_price_basis_year(
+            EconomicParameters(country=country), cls.database() if database is None else database
+        )
 
     @classmethod
     def service_life(cls, asset_class: ComponentType, year: int, country: str) -> Tuple[float, bool]:
@@ -121,13 +123,13 @@ class UnknownAge:
 
         Args:
             asset_class: The asset's class, whose service life halves.
-            country: The calculation's country, for the database lookup.
+            country: The calculation's country, for the database lookup and the basis year.
             construction_year: The building's, the earliest year the asset can be from.
 
         Returns:
             ``(installation year, mapping-report note)``.
         """
-        basis = cls.price_basis_year()
+        basis = cls.price_basis_year(country)
         life, is_fallback = cls.service_life(asset_class, basis, country)
         year = max(construction_year, basis - int(round(life / 2.0)))
         if country not in cls.database().devices:

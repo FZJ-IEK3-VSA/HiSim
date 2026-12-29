@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
-from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.provenance import StatedProvenance
@@ -459,20 +459,16 @@ class SubsidyDecision:
         """
         return SubsidyCodecs.DECISION.as_json(self)
 
-    @classmethod
-    def from_json(cls, raw: Mapping[str, Any]) -> "SubsidyDecision":
-        """Read one measure's decision back: the applied schemes, the rejected ones with their reason, and the undetermined ones."""
-        return SubsidyCodecs.DECISION.from_json(raw)
-
 
 class SubsidyCodecs:
-    """How :class:`SubsidyAward` and :class:`SubsidyDecision` stand in the result files."""
+    """How :class:`SubsidyAward` and :class:`SubsidyDecision` stand in the result files, which HiSim writes with every key."""
 
     AWARD: ClassVar[DataclassCodec[SubsidyAward]] = DataclassCodec(
-        SubsidyAward, per_slot_fields={"caps_binding_per_slot": PerSlotSpec(none_as_empty=True)}
+        SubsidyAward, requires_every_key=True, per_slot_fields={"caps_binding_per_slot": PerSlotSpec(none_as_empty=True)}
     )
     DECISION: ClassVar[DataclassCodec[SubsidyDecision]] = DataclassCodec(
         SubsidyDecision,
+        requires_every_key=True,
         exclude_fields=("maximum_by_scheme",),
         # The best estimate's combination is `applied` itself, so the file holds the other two slots only.
         per_slot_fields={

@@ -97,7 +97,7 @@ def _perspective_section_html(matrix: EvaluationMatrix, context: _ChapterContext
     Putting all perspectives on one axis makes the expected orderings visible: a gross view above its net counterpart,
     operating-only below brownfield, the macroeconomic row differing from the financial one only by transfers and CO2
     damage. A violation points at the engine or the perspective bundle. The table gives NPV, equivalent annual cost,
-    monthly cost in year 1 and system cost per unit of heat per perspective, as bands. A sunk-cost column marked
+    monthly cost in year 1 and levelized cost of heat (LCOH) per perspective, as bands. A sunk-cost column marked
     "(info)" appears only when some perspective wrote off residual book value, since sunk cost is kept out of the
     decision KPIs.
 
@@ -433,7 +433,7 @@ def _kpi_section_html(matrix: EvaluationMatrix, context: _ChapterContext) -> str
 def _levelized_heat_cost_caption(matrix: EvaluationMatrix) -> str:
     """Write out the levelized cost of heat as its division, including what the numerator covers.
 
-    The figure divides the perspective's heat-cost NPV alone (`HeatCostAttribution`) by the annual delivered heat.
+    The figure divides the perspective's heat-cost NPV alone (`calculators.heat_cost`) by the annual heat.
     The caption leads with the computed form, equivalent annual heat cost over annual heat demand, and gives the
     discounted-sum form of the LCOH literature as the equivalent second reading. Each perspective that publishes the
     figure divides its own heat-cost NPV, so each gets its own line; the caption collapses to one sentence only when
@@ -459,7 +459,7 @@ def _levelized_heat_cost_caption(matrix: EvaluationMatrix) -> str:
     return (
         lead
         + "Each perspective divides the NPV of its own heat costs, annualized with the annuity "
-        f"factor, by the heat it delivered. {HeatCostNaming.COUNTED}:{lines}</p>"
+        f"factor, by its annual heat. {HeatCostNaming.COUNTED}:{lines}</p>"
     )
 
 
@@ -468,7 +468,6 @@ def _derivation_sentence(derivation: views.LevelizedHeatCostDerivation) -> str:
 
     The annual form first, then the equivalent discounted-sum form, then what the numerator covers.
     """
-    inferred = _inferred_demand_note(derivation)
     return (
         f"{_fmt(derivation.equivalent_annual_heat_cost_in_euro)} EUR/a &divide; "
         f"{derivation.annual_heat_demand_in_kwh:,.0f} kWh/a = "
@@ -478,7 +477,7 @@ def _derivation_sentence(derivation: views.LevelizedHeatCostDerivation) -> str:
         f"perspective {_esc(derivation.perspective_id)}, {_fmt(derivation.heat_cost_npv_in_euro)} "
         f"EUR, annualized with the annuity factor {derivation.annuity_factor:.6f} to "
         f"{_fmt(derivation.equivalent_annual_heat_cost_in_euro)} EUR/a. {HeatCostNaming.COUNTED}"
-        f"{_namely_clause(derivation)}{inferred}"
+        f"{_namely_clause(derivation)}"
     )
 
 
@@ -493,7 +492,7 @@ def _derivation_division(derivation: views.LevelizedHeatCostDerivation) -> str:
         f"<b>{derivation.levelized_cost_in_euro_per_kwh:.4f} EUR/kWh</b> (heat-cost NPV "
         f"{_fmt(derivation.heat_cost_npv_in_euro)} EUR &divide; discounted heat sum "
         f"{derivation.discounted_heat_in_kwh:,.0f} kWh, annuity factor "
-        f"{derivation.annuity_factor:.6f}).{_inferred_demand_note(derivation)}"
+        f"{derivation.annuity_factor:.6f})."
     )
 
 
@@ -507,16 +506,6 @@ def _subjects_counted_clause(derivation: views.LevelizedHeatCostDerivation) -> s
     """Return the subjects the numerator covers, ending a list line."""
     subjects = ", ".join(derivation.attributed_subjects)
     return f" Subjects counted: {_esc(subjects)}." if subjects else ""
-
-
-def _inferred_demand_note(derivation: views.LevelizedHeatCostDerivation) -> str:
-    """Return a note on where the heat demand came from when it was not recorded but derived back from the result."""
-    if not derivation.demand_inferred_from_published:
-        return ""
-    return (
-        " This result stored no heat demand, so the denominator is divided back out of the "
-        "published figure: the division reproduces it by construction rather than checking it."
-    )
 
 
 def _components_section_html(matrix: EvaluationMatrix, context: _ChapterContext) -> str:

@@ -1,51 +1,53 @@
 """Which cash flows are heat costs: the numerator of the levelized cost of heat (LCOH), read from energy ports.
 
-The LCOH is the net present value of an evaluation's heat costs, annualized and divided by its annual delivered heat
-(rooms plus hot water). It counts heat costs only, by owner decisions of 2026-11-13, 2026-11-25 (D1, D3 of
-``roadmap/economics_on_energy_ports_spec.md``) and 2026-12-26 (Option B on ``hisim-lcoh-heat-costs-only-9f07``):
+The LCOH is the net present value of an evaluation's heat costs, annualized and divided by its annual heat: the demand
+the setup declares, else the heat delivered (rooms plus hot water). Which cash flow is a heat cost, and with which share,
+follows from what the components declare on their energy ports; no component, asset class or device is named here:
 
-- **Heat subjects**: components that declare a ``PRODUCTION`` or ``STORED_CHANGE`` port of a heat carrier
-  (``SPACE_HEATING_HEAT`` or ``DOMESTIC_HOT_WATER_HEAT``) or tag a heat fluid loop. Pure heat subjects count at 1.0;
-  multi-output devices (CHP producing heat + electricity; reversible heat pumps / air conditioners heating + cooling)
-  count by their stage useful-output heat share ``H / (H + O)`` (D3).
-- **Priced carriers**: each priced carrier's charges (working, standing, capacity and CO2 price, excluding feed-in
-  revenue) count by the carrier's heat share: heat subjects' net consumption of the carrier divided by all consumers'
-  net consumption. For electricity, this allocates the net electricity bill after PV self-consumption and the
-  electricity standing charge proportionally by ``heating_electricity_kwh / total_electricity_consumption_kwh`` so PV
-  visibly improves heat-pump LCOH while leaving a gas-boiler house's LCOH unchanged (Option B).
-- **Excluded**: appliance electricity, EV charging, cooling-only devices, PV, batteries, feed-in revenue, building
-  envelope, meters, loan flows, replacement reserve and macroeconomic CO2 damage.
+- **Heat subjects** (`heat_flows.heat_subjects`: heat generators, storages, emitters) count with all their own cash
+  flows. A device that also has another useful output, a combined heat and power unit (CHP) its electricity and a
+  reversible heat pump its cooling, counts with the heat in its useful output, ``H / (H + O)``. Cooling is useful as far
+  as it reaches the rooms.
+- **Carriers** count with the share of their consumption that heat subjects have. In a house whose heat pump takes
+  4,000 of 6,000 kWh of electricity, two thirds of the net electricity bill, standing charge included, is a heat cost.
+  The bill is net of the self-consumed PV electricity, so a PV system lowers the cost of heat of a heat pump and leaves
+  that of a gas boiler as it is.
+- **Nothing else** counts: appliances, cars, cooling-only devices, PV, batteries, the revenue of the electricity fed
+  in, the building envelope, meters, loans, the replacement reserve and the macroeconomic CO2 damage.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
 from hisim import loadtypes as lt
-from hisim.contracts.carriers import EnergyCarrier
+from hisim.contracts.carriers import EnergyCarrier, PricedCarriers
+from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.energy_ports import EnergyPort
-from hisim.contracts.port_energies import MeterEnergy, PortEnergies, PortEnergy
+from hisim.contracts.port_energies import PortEnergies, PortEnergy
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import heat_flows
-from hisim.economics.codec import DataclassCodec
 from hisim.economics.heat_flows import HeatFlowRules
-from hisim.economics.timeline import CashFlowTimeline, CostCategory, SubjectKind, discount_factor
+from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
 
 
 @dataclass(frozen=True)
 class StageHeatAttribution:
-    """One simulation stage's port-derived heat attribution: heat subjects and per-carrier heat shares.
+    """The heat shares of one simulated state of the house.
+
+    Example: a house with a heat pump taking 4,000 of 6,000 kWh of electricity has the subject weights
+    ``{"HeatPump": 1.0}`` and the electricity share 0.667.
 
     Attributes:
-        subject_weights: Heat subject name -> share of its own cash flows that is heat cost, dimensionless in [0, 1].
-            Pure heat subjects have weight 1.0; multi-output heat devices (CHP, reversible heat pump / air conditioner)
-            have their stage useful-output heat share ``H / (H + O)`` (D3). Non-heat subjects are absent.
-        carrier_shares: Timeline carrier subject name (``EnergyCarrier.value``) -> share of that carrier's bill that is
-            heat cost, dimensionless in [0, 1]. Export revenue subjects are absent (weight 0).
+        subject_weights: Heat subject -> the share of its own cash flows that is a heat cost, 0 to 1. A component that
+            is no heat subject is absent.
+        carrier_shares: The timeline subject of a bought carrier (``EnergyCarrier.value``) -> the share of its bill
+            that is a heat cost, 0 to 1; 0 when no heat subject takes it. A carrier whose share the ports do not tell is
+            absent (`HeatCostAttribution.carrier_share`).
     """
 
     subject_weights: Mapping[str, float]
@@ -54,438 +56,454 @@ class StageHeatAttribution:
 
 @dataclass(frozen=True)
 class HeatCostBasis:
-    """What the levelized cost of heat of one evaluation needs besides its timeline.
+    """The shares by which the cash flows of one evaluation are heat costs.
+
+    A staged plan has the shares of every stage, and each cash flow counts with those of the stage that booked it. For
+    example, a CHP with a heat share of 0.7 in stage 0 is enlarged by stage 1, in which its share is 0.3: the
+    enlargement counts with 0.3 although the house still runs as stage 0 in the year it is bought, and the maintenance of that
+    year, which stage 0 books, with 0.7. The residual value of a purchase counts with the share of the purchase.
 
     Attributes:
-        annual_heat_demand_in_kwh: Annual useful heat the figure divides by, in kWh/a; for a staged plan the
-            equivalent annual heat of its horizon. None or zero suppresses the figure.
-        subject_weights_by_year: For each year 0..T, heat subject name -> weight in [0, 1]. None when the attribution
-            is unknown (no port record or a meter disagrees with its ports), which suppresses the figure.
-        carrier_shares_by_year: For each year 0..T, timeline carrier subject name -> heat share in [0, 1]. None when
-            unknown.
-        fallback_subject_weights: Union of heat subject weights across the evaluation's stage(s) (G8), used when a heat
-            subject books a flow in a year whose active stage did not simulate it (e.g. a reference boiler removed or
-            replaced in a later stage).
+        stages: The heat shares of every stage, one for an ordinary evaluation. None when they are unknown, because a
+            stage has no port record or nothing in it makes heat, which suppresses the levelized cost of heat.
+        stage_by_entry: The stage that booked each entry of the timeline, in timeline order; empty when there is only
+            one stage.
+        increment_bases: The subject an enlargement is bought as -> the subject it enlarges, whose share it takes, since
+            the simulation knows only the enlarged device.
     """
 
-    annual_heat_demand_in_kwh: Optional[float]
-    subject_weights_by_year: Optional[Tuple[Mapping[str, float], ...]]
-    carrier_shares_by_year: Optional[Tuple[Mapping[str, float], ...]]
-    fallback_subject_weights: Mapping[str, float] = field(default_factory=dict)
+    stages: Optional[Tuple[StageHeatAttribution, ...]]
+    stage_by_entry: Tuple[int, ...] = ()
+    increment_bases: Mapping[str, str] = MappingProxyType({})
 
-    @property
-    def heat_subjects(self) -> FrozenSet[str]:
-        """Return every component subject recognized as a heat subject across the evaluation."""
-        subjects = set(self.fallback_subject_weights)
-        if self.subject_weights_by_year is not None:
-            for by_subject in self.subject_weights_by_year:
-                subjects.update(by_subject)
-        return frozenset(subjects)
-
-    @property
-    def is_known(self) -> bool:
-        """Whether the heat-cost attribution is known (port records were complete)."""
-        return self.subject_weights_by_year is not None and self.carrier_shares_by_year is not None
+    def __post_init__(self) -> None:
+        """Refuse an empty stage tuple; unknown shares are represented by None."""
+        if self.stages is not None and not self.stages:
+            raise ValueError("HeatCostBasis.stages cannot be empty; use None when heat shares are unknown.")
 
     @classmethod
-    def unknown(cls, annual_heat_demand_in_kwh: Optional[float] = None) -> "HeatCostBasis":
-        """Return a heat-cost basis with unknown port-derived attribution, which suppresses LCOH."""
-        return cls(
-            annual_heat_demand_in_kwh=annual_heat_demand_in_kwh,
-            subject_weights_by_year=None,
-            carrier_shares_by_year=None,
-        )
+    def for_single_stage(cls, port_energies: Optional[PortEnergies]) -> "HeatCostBasis":
+        """Return the basis of an evaluation of one simulated state of the house.
 
-    def to_json(self) -> Dict[str, Any]:
-        """Serialize the heat-cost basis for ``lifecycle_costs.json`` so LCOH recomputes identically on reload."""
-        return HeatCostCodecs.BASIS.as_json(self)
-
-    @classmethod
-    def from_json(cls, raw: Mapping[str, Any]) -> "HeatCostBasis":
-        """Rebuild a basis from what `to_json` returned."""
-        return HeatCostCodecs.BASIS.from_json(raw)
-
-    @classmethod
-    def for_single_stage(
-        cls,
-        annual_heat_demand_in_kwh: Optional[float],
-        port_energies: Optional[PortEnergies],
-        horizon: int,
-    ) -> "HeatCostBasis":
-        """Build the heat-cost basis for a single-stage evaluation over years 0..horizon."""
+        Args:
+            port_energies: The run's port record, or None for inputs stored without one.
+        """
         attribution = HeatCostAttribution.of_stage(port_energies)
-        if attribution is None:
-            return cls(
-                annual_heat_demand_in_kwh=annual_heat_demand_in_kwh,
-                subject_weights_by_year=None,
-                carrier_shares_by_year=None,
-            )
-        years = horizon + 1
-        return cls(
-            annual_heat_demand_in_kwh=annual_heat_demand_in_kwh,
-            subject_weights_by_year=(attribution.subject_weights,) * years,
-            carrier_shares_by_year=(attribution.carrier_shares,) * years,
-            fallback_subject_weights=attribution.subject_weights,
-        )
+        return cls(None if attribution is None else (attribution,))
 
     @classmethod
     def for_staged_plan(
         cls,
-        annual_heat_demand_in_kwh: Optional[float],
-        stage_port_energies: Sequence[Optional[PortEnergies]],
-        active_by_year: Sequence[int],
-        installed_by_year: Sequence[int],
-        in_period_indices: Sequence[int],
-        increment_bases: Mapping[str, str] = MappingProxyType({}),
+        port_energies_by_stage: Sequence[Optional[PortEnergies]],
+        stage_by_entry: Sequence[int],
+        increment_bases: Mapping[str, str],
     ) -> "HeatCostBasis":
-        """Build the heat-cost basis for a staged plan across its horizon years 0..T.
+        """Return the basis of a staged plan, whose shares are unknown as soon as those of one stage are, or without a stage.
 
-        Heat subjects are united across every stage starting within the horizon (G8). In each year ``y``, carrier
-        shares come from the active stage ``active_by_year[y]``; component weights prefer ``active_by_year[y]``, then
-        ``installed_by_year[y]``, then the union fallback. Any increment subject inherits its base subject's weight.
+        Args:
+            port_energies_by_stage: The port record of every stage that starts within the horizon.
+            stage_by_entry: The stage that booked each entry of the plan's timeline.
+            increment_bases: The subject an enlargement is bought as -> the subject it enlarges; empty for a plan that
+                enlarges nothing.
         """
-        by_stage: Dict[int, StageHeatAttribution] = {}
-        for index in in_period_indices:
-            attribution = HeatCostAttribution.of_stage(stage_port_energies[index])
+        stages: List[StageHeatAttribution] = []
+        for port_energies in port_energies_by_stage:
+            attribution = HeatCostAttribution.of_stage(port_energies)
             if attribution is None:
-                return cls(
-                    annual_heat_demand_in_kwh=annual_heat_demand_in_kwh,
-                    subject_weights_by_year=None,
-                    carrier_shares_by_year=None,
-                )
-            by_stage[index] = attribution
+                return cls(None)
+            stages.append(attribution)
+        return cls(tuple(stages) or None, tuple(stage_by_entry), increment_bases)
 
-        fallback: Dict[str, float] = {}
-        for index in in_period_indices:
-            fallback.update(by_stage[index].subject_weights)
-        for increment, base in increment_bases.items():
-            if base in fallback:
-                fallback[increment] = fallback[base]
+    @property
+    def heat_subjects(self) -> FrozenSet[str]:
+        """Return the components whose cash flows are heat costs in some stage, wholly or in part, enlargements included."""
+        simulated = frozenset(subject for stage in self.stages or () for subject, weight in stage.subject_weights.items() if weight > 0.0)
+        return simulated.union(name for name, base in self.increment_bases.items() if base in simulated)
 
-        subject_weights_by_year: List[Mapping[str, float]] = []
-        carrier_shares_by_year: List[Mapping[str, float]] = []
-        for active_index, installed_index in zip(active_by_year, installed_by_year, strict=True):
-            active_attr = by_stage[active_index]
-            installed_attr = by_stage[installed_index]
-            merged_subjects: Dict[str, float] = {**installed_attr.subject_weights, **active_attr.subject_weights}
-            for increment, base in increment_bases.items():
-                if base in merged_subjects:
-                    merged_subjects[increment] = merged_subjects[base]
-            subject_weights_by_year.append(merged_subjects)
-            carrier_shares_by_year.append(active_attr.carrier_shares)
+    def marked(self, timeline: CashFlowTimeline) -> CashFlowTimeline:
+        """Return the timeline with every entry's share that is a heat cost (`CashFlowEntry.heat_cost_share`).
 
-        return cls(
-            annual_heat_demand_in_kwh=annual_heat_demand_in_kwh,
-            subject_weights_by_year=tuple(subject_weights_by_year),
-            carrier_shares_by_year=tuple(carrier_shares_by_year),
-            fallback_subject_weights=fallback,
+        Args:
+            timeline: The full timeline of the evaluation, in the order `stage_by_entry` was made for.
+
+        Returns:
+            A copy; its shares are None when the heat shares are unknown.
+
+        Raises:
+            ValueError: If the plan has several stages and the timeline another length than `stage_by_entry`.
+            CostDataError: If the timeline bills a carrier whose share is not known.
+        """
+        if self.stages is None:
+            return replace(timeline, entries=[replace(entry, heat_cost_share=None) for entry in timeline.entries])
+        stage_by_entry = self.stage_by_entry
+        if len(self.stages) == 1 and not stage_by_entry:
+            stage_by_entry = (0,) * len(timeline.entries)
+        if len(stage_by_entry) != len(timeline.entries):
+            raise ValueError(f"The timeline has {len(timeline.entries)} entries, but the booking stage of {len(stage_by_entry)} is given.")
+        return replace(
+            timeline,
+            entries=[
+                replace(entry, heat_cost_share=self._share_of(entry, self.stages[: stage + 1]))
+                for entry, stage in zip(timeline.entries, stage_by_entry, strict=True)
+            ],
         )
 
+    def _share_of(self, entry: CashFlowEntry, stages: Sequence[StageHeatAttribution]) -> float:
+        """Return the share of one entry that is a heat cost, by the shares of the stage that booked it.
 
-class HeatCostCodecs:
-    """How :class:`HeatCostBasis` stands in ``lifecycle_costs.json``."""
+        A component the stage did not simulate, such as a boiler it removes, counts with the share of the last stage
+        before it that did. A later stage never decides, since what it changes is not yet there. A component that no
+        stage so far knows as a heat subject counts with 0, as does the feed-in revenue.
 
-    BASIS: ClassVar[DataclassCodec[HeatCostBasis]] = DataclassCodec(HeatCostBasis)
+        Args:
+            entry: The cash flow.
+            stages: The shares of the stages up to the one that booked the entry, which is the last.
+        """
+        if entry.category is CostCategory.FEED_IN_REVENUE:
+            return 0.0
+        if entry.subject_kind is SubjectKind.CARRIER:
+            if entry.subject not in stages[-1].carrier_shares:
+                raise CostDataError(
+                    f"The house is billed for {entry.subject}, but its energy ports do not tell which share of it goes into heating: nothing "
+                    "took any in the simulated period, and either no component declares that it takes it, or heating devices and others do. So "
+                    "no levelized cost of heat can be computed. Simulate a period in which it is used, or declare the port of its consumer."
+                )
+            return stages[-1].carrier_shares[entry.subject]
+        subject = self.increment_bases.get(entry.subject, entry.subject)
+        for attribution in reversed(stages):
+            if subject in attribution.subject_weights:
+                return attribution.subject_weights[subject]
+        return 0.0
 
 
-@dataclass(frozen=True)
-class HeatCostNpvResult:
-    """The heat-cost NPV and the subjects whose entries entered it with non-zero weight."""
+class HeatCosts:
+    """Selects and weighs the marked entries of a timeline that the levelized cost of heat is made of.
 
-    heat_cost_npv_in_euro: UncertainValue
-    counted_subjects: Tuple[str, ...]
+    The figure, its explanation, the published list of its inputs and the report's caption all read them here.
+    """
+
+    @staticmethod
+    def entries(timeline: CashFlowTimeline) -> List[CashFlowEntry]:
+        """Return the entries with a `heat_cost_share` above 0, in timeline order."""
+        return [entry for entry in timeline.entries if entry.heat_cost_share]
+
+    @classmethod
+    def subjects(cls, timeline: CashFlowTimeline) -> Tuple[str, ...]:
+        """Return the components and carriers with a heat cost, in timeline order."""
+        return tuple(CashFlowTimeline(entries=cls.entries(timeline)).subjects())
+
+    @classmethod
+    def npv(cls, timeline: CashFlowTimeline, interest_rate: float) -> UncertainValue:
+        """Return the net present value of the heat costs: every entry times its share, discounted as `CashFlowTimeline.npv` does.
+
+        Example: a heat pump of 16,000 euro in year 0 and an electricity bill of 1,200 euro in year 1, two thirds of it
+        for the heat pump, give 16,800 euro without interest.
+
+        Args:
+            timeline: A timeline marked by `HeatCostBasis.marked`, scoped to the payer the figure is stated for.
+            interest_rate: Nominal discount rate as a fraction.
+        """
+        return CashFlowTimeline(entries=[entry.scaled(entry.heat_cost_share or 0.0) for entry in cls.entries(timeline)]).npv(interest_rate)
 
 
 class HeatCostAttribution:
-    """Port-based rules deciding which cash flows are heat costs and with what weight."""
+    """The rules that read the heat shares of a simulated house from its port record."""
 
-    #: Mapping from every priced balance carrier (``EnergyPort.METERED_CARRIERS``) to its timeline carrier subject
-    #: (``EnergyCarrier.value``). Bridges the spelling difference ``DISTRICT_HEAT`` vs ``DISTRICT_HEATING`` until
-    #: ``hisim-economics-ports-25a0.5`` merges the enums.
-    CARRIER_TIMELINE_SUBJECT: ClassVar[Mapping[lt.EnergyBalanceCarrier, str]] = MappingProxyType(
-        {
-            lt.EnergyBalanceCarrier.ELECTRICITY: EnergyCarrier.ELECTRICITY.value,
-            lt.EnergyBalanceCarrier.NATURAL_GAS: EnergyCarrier.NATURAL_GAS.value,
-            lt.EnergyBalanceCarrier.HEATING_OIL: EnergyCarrier.HEATING_OIL.value,
-            lt.EnergyBalanceCarrier.PELLETS: EnergyCarrier.PELLETS.value,
-            lt.EnergyBalanceCarrier.WOOD_CHIPS: EnergyCarrier.WOOD_CHIPS.value,
-            lt.EnergyBalanceCarrier.HYDROGEN: EnergyCarrier.HYDROGEN.value,
-            lt.EnergyBalanceCarrier.DIESEL: EnergyCarrier.DIESEL.value,
-            lt.EnergyBalanceCarrier.DISTRICT_HEAT: EnergyCarrier.DISTRICT_HEATING.value,
-        }
-    )
+    #: The role and carrier of a port at which a component cools: it takes up the heat it removes.
+    COOLING_DONE: ClassVar[Tuple[lt.EnergyRole, lt.EnergyBalanceCarrier]] = (lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.COOLING)
+
+    @classmethod
+    def balance_carriers(cls) -> Dict[EnergyCarrier, lt.EnergyBalanceCarrier]:
+        """Return, for every bought carrier, the carrier its consumers declare on their energy ports: `PricedCarriers` read backwards.
+
+        Example: natural gas and LPG are both burned by the simulated gas boiler, whose port states ``NATURAL_GAS``, so
+        both map to it. Only the feed-in is absent, which is sold and not bought.
+        """
+        return {priced: carrier for carrier, purchases in PricedCarriers.BY_BALANCE_CARRIER.items() for priced in purchases}
 
     @staticmethod
-    def disagreeing_meters(port_energies: PortEnergies) -> Tuple[MeterEnergy, ...]:
-        """Return every priced-carrier meter whose published exchange disagrees with the declared ports.
+    def completeness_problems(port_energies: PortEnergies) -> Tuple[Tuple[str, str], ...]:
+        """Return ``(meter, reason)`` for every meter whose reading is not what the declared ports consumed.
 
-        By the completeness rule (``roadmap/economics_on_energy_ports_spec.md`` §3), a disagreeing meter means an
-        undeclared consumer or producer moved energy, so no carrier heat share can be known.
+        Then a consumer or producer is missing on the ports and no share of the carrier can be known, so the bridge
+        records each as an unresolved subject and the cost run fails.
         """
         return tuple(
-            meter
+            (
+                meter.meter,
+                f"The meter {meter.meter} read another amount of {meter.carrier.name} than the components declare on their "
+                "energy ports. A consumer or producer is not declared, so the share of the carrier that goes into heating, "
+                "and with it the levelized cost of heat, cannot be known.",
+            )
             for meter in port_energies.meters
             if meter.carrier in EnergyPort.METERED_CARRIERS and not meter.agrees
         )
 
     @classmethod
-    def completeness_problems(cls, port_energies: PortEnergies) -> Tuple[Tuple[str, str], ...]:
-        """Return ``(meter_name, reason)`` for every priced-carrier meter disagreeing with declared ports."""
-        return tuple(
-            (
-                meter.meter,
-                f"Meter {meter.meter} for {meter.carrier.name} disagrees with the declared energy ports "
-                "(completeness rule): an undeclared consumer or producer moved energy, so the carrier's "
-                "heat share for the levelized cost of heat cannot be known.",
+    def _ports_of_heat_subjects(cls, port_energies: PortEnergies) -> Dict[str, List[PortEnergy]]:
+        """Return the ports of every heat subject, with its cooling reduced to the part that reaches the rooms.
+
+        Example: a heat pump defrosts during a hot-water charge and draws 0.2 kWh out of the heating buffer. The record
+        has this as cooling the heat pump does, but no room gets cooler, so the port is returned with 0 kWh.
+        """
+        ports: Dict[str, List[PortEnergy]] = {subject: [] for subject in heat_flows.heat_subjects(port_energies)}
+        cooling = [port for port in port_energies.ports if (port.role, port.carrier) == cls.COOLING_DONE]
+        for port in port_energies.ports:
+            if port.subject not in ports:
+                continue
+            if (port.role, port.carrier) != cls.COOLING_DONE:
+                ports[port.subject].append(port)
+                continue
+            share = cls._share_from_the_rooms(port.peer, cooling, frozenset(ports))
+            per_step = port.energy_per_step_in_kwh
+            ports[port.subject].append(
+                replace(
+                    port,
+                    energy_of_simulated_period_in_kwh=share * port.energy_of_simulated_period_in_kwh,
+                    energy_per_step_in_kwh=None if per_step is None else share * per_step,
+                )
             )
-            for meter in cls.disagreeing_meters(port_energies)
-        )
-
-    @staticmethod
-    def _is_heat_output_port(port: PortEnergy) -> bool:
-        """Whether ``port`` delivers useful heat out of its component."""
-        return port.role is lt.EnergyRole.PRODUCTION and port.carrier in HeatFlowRules.HEAT_CARRIERS
-
-    @staticmethod
-    def _is_other_useful_output_port(port: PortEnergy) -> bool:
-        """Whether ``port`` is a non-heat useful output of a multi-output heat device (D3): electricity or cooling."""
-        if port.role is lt.EnergyRole.PRODUCTION and port.carrier is lt.EnergyBalanceCarrier.ELECTRICITY:
-            return True
-        return port.role is lt.EnergyRole.CONSUMPTION and port.carrier is lt.EnergyBalanceCarrier.COOLING
+        return ports
 
     @classmethod
-    def _useful_output_split(
-        cls,
-        ports_of_subject: Sequence[PortEnergy],
-    ) -> Tuple[float, Optional[np.ndarray]]:
-        """Return ``(stage_share, per_step_share)`` for one heat subject under D3.
+    def _share_from_the_rooms(
+        cls, giver: str, cooling: Sequence[PortEnergy], heat_subjects: FrozenSet[str], passed: FrozenSet[str] = frozenset()
+    ) -> float:
+        """Return how much of the heat that cooling devices take from a component came out of the rooms, 0 to 1.
 
-        Pure heat subjects (no electricity production and no cooling moved) have ``stage_share == 1.0`` and
-        ``per_step_share is None``. Multi-output devices (CHP, reversible heat pump / air conditioner) compute
-        ``stage_share = H / (H + O)`` (1.0 when total useful output is 0) and, when every useful-output port carries
-        its per-step array, ``s_t = H_t / (H_t + O_t)`` with standby steps (``H_t + O_t == 0``) falling back to
-        ``stage_share``.
+        A component that is no heat subject, such as the building, gives the heat of its rooms. A buffer or a
+        distribution system in between passes on what it took out of the rooms itself. For example, a buffer that took
+        82 kWh from the distribution system in summer and gave the heat pump 84 kWh has 0.98; one that took nothing
+        gave heat of the heating water and has 0. The whole period counts, because a buffer passes the heat on later.
+
+        Args:
+            giver: The component the heat is taken from.
+            cooling: Every port of the record at which a component takes heat up as cooling.
+            heat_subjects: The heat subjects of the record.
+            passed: The components between the cooling device and `giver`. Heat that comes back to one of them is not from
+                the rooms.
         """
-        heat_ports = [port for port in ports_of_subject if cls._is_heat_output_port(port)]
-        other_ports = [port for port in ports_of_subject if cls._is_other_useful_output_port(port)]
-        if not other_ports:
-            return 1.0, None
-        other_total = sum(max(0.0, port.energy_of_simulated_period_in_kwh) for port in other_ports)
-        other_has_steps = any(
-            port.energy_per_step_in_kwh is not None and bool(np.any(port.energy_per_step_in_kwh > 0.0))
-            for port in other_ports
+        if giver not in heat_subjects:
+            return 1.0
+        if giver in passed:
+            return 0.0
+        given_in_kwh = sum(max(0.0, port.energy_of_simulated_period_in_kwh) for port in cooling if port.peer == giver)
+        from_rooms_in_kwh = sum(
+            max(0.0, port.energy_of_simulated_period_in_kwh) * cls._share_from_the_rooms(port.peer, cooling, heat_subjects, passed | {giver})
+            for port in cooling
+            if port.subject == giver
         )
-        if other_total <= 0.0 and not other_has_steps:
-            return 1.0, None
-        heat_total = sum(max(0.0, port.energy_of_simulated_period_in_kwh) for port in heat_ports)
-        useful_total = heat_total + other_total
-        stage_share = (heat_total / useful_total) if useful_total > 0.0 else 1.0
+        return min(1.0, from_rooms_in_kwh / given_in_kwh) if given_in_kwh > 0.0 else 0.0
 
-        useful_ports = [*heat_ports, *other_ports]
-        if not all(port.energy_per_step_in_kwh is not None for port in useful_ports):
-            return stage_share, None
-        first_array = useful_ports[0].energy_per_step_in_kwh
-        assert first_array is not None
-        n_steps = len(first_array)
-        heat_steps = np.zeros(n_steps, dtype=float)
-        for port in heat_ports:
-            assert port.energy_per_step_in_kwh is not None
-            heat_steps = heat_steps + np.maximum(0.0, port.energy_per_step_in_kwh)
-        other_steps = np.zeros(n_steps, dtype=float)
-        for port in other_ports:
-            assert port.energy_per_step_in_kwh is not None
-            other_steps = other_steps + np.maximum(0.0, port.energy_per_step_in_kwh)
-        useful_steps = heat_steps + other_steps
-        positive = useful_steps > 0.0
-        safe_denominator = np.where(positive, useful_steps, 1.0)
-        per_step_share = np.where(positive, heat_steps / safe_denominator, stage_share)
-        return stage_share, per_step_share
+    @classmethod
+    def _useful_outputs(cls, ports: Sequence[PortEnergy]) -> Tuple[List[PortEnergy], List[PortEnergy]]:
+        """Return a heat subject's ports that give out useful heat, and those of its other useful output.
+
+        The other output is the electricity it produces or the cooling it does, which is the heat it takes up.
+        """
+        heat = [port for port in ports if port.role is lt.EnergyRole.PRODUCTION and port.carrier in HeatFlowRules.HEAT_CARRIERS]
+        other = [
+            port for port in ports
+            if (port.role, port.carrier) in ((lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ELECTRICITY), cls.COOLING_DONE)
+        ]
+        return heat, other
+
+    @classmethod
+    def heat_share_of_useful_output(cls, ports: Sequence[PortEnergy]) -> float:
+        """Return the heat in a heat subject's useful output over the simulated period, ``H / (H + O)``.
+
+        Example: a CHP that gave out 7,000 kWh of heat and 3,000 kWh of electricity has 0.7. A device without another
+        useful output has 1, and so has one that never ran (but see `heat_subject_weights`).
+
+        Args:
+            ports: The heat subject's ports, its cooling reduced to what reaches the rooms.
+        """
+        heat_in_kwh, other_in_kwh = (
+            sum(max(0.0, port.energy_of_simulated_period_in_kwh) for port in output) for output in cls._useful_outputs(ports)
+        )
+        return heat_in_kwh / (heat_in_kwh + other_in_kwh) if other_in_kwh > 0.0 else 1.0
+
+    @staticmethod
+    def _heat_carriers_made(ports: Sequence[PortEnergy], receives_heat: bool) -> FrozenSet[lt.EnergyBalanceCarrier]:
+        """Return the heat carriers a component makes, by its declared ports; none for one that only passes heat on.
+
+        Args:
+            ports: The component's ports.
+            receives_heat: Whether it is the receiving end of a heat loop, as a buffer or a distribution system is.
+        """
+        if receives_heat or any(port.role is lt.EnergyRole.CONSUMPTION and port.carrier in HeatFlowRules.HEAT_CARRIERS for port in ports):
+            return frozenset()
+        return frozenset(port.carrier for port in ports if port.role is lt.EnergyRole.PRODUCTION and port.carrier in HeatFlowRules.HEAT_CARRIERS)
+
+    @classmethod
+    def heat_subject_weights(cls, port_energies: PortEnergies) -> Dict[str, float]:
+        """Return the share of every heat subject's own cash flows that is a heat cost, by name.
+
+        It is the heat in its useful output (`heat_share_of_useful_output`). A device that gave out nothing in the
+        simulated period has no such share. It counts fully, because a boiler that does not run in a simulated summer
+        week still heats the house. The exception is a device that can cool and stood still while something else is
+        there to make its heat, for example an air conditioner nobody uses in a house with a gas boiler: it counts with
+        0. Something else is a component that makes the same heat and either cannot cool or gave some out.
+
+        Args:
+            port_energies: The run's record.
+        """
+        ports_by_subject = cls._ports_of_heat_subjects(port_energies)
+        receivers = {tag.subject for tag in port_energies.loop_tags if tag.carrier in HeatFlowRules.HEAT_CARRIERS and not tag.supplies}
+        made = {subject: cls._heat_carriers_made(ports, subject in receivers) for subject, ports in ports_by_subject.items()}
+        can_cool = {subject for subject, ports in ports_by_subject.items() if any((port.role, port.carrier) == cls.COOLING_DONE for port in ports)}
+        ran = {
+            subject for subject, ports in ports_by_subject.items()
+            if any(port.energy_of_simulated_period_in_kwh > 0.0 for output in cls._useful_outputs(ports) for port in output)
+        }
+        made_by_others = {
+            subject: frozenset(carrier for other in made if other != subject and (other in ran or other not in can_cool) for carrier in made[other])
+            for subject in can_cool - ran
+        }
+        return {
+            subject: 0.0 if made[subject] & made_by_others.get(subject, frozenset()) else cls.heat_share_of_useful_output(ports_by_subject[subject])
+            for subject in sorted(ports_by_subject)
+        }
+
+    @classmethod
+    def _heat_share_per_step(cls, ports: Sequence[PortEnergy], share_of_period: float) -> Optional[np.ndarray]:
+        """Return the heat in a heat subject's useful output of every step, or None if a port has no energy per step.
+
+        A step without useful output (standby) takes the share of the whole period.
+        """
+        heat_ports, other_ports = cls._useful_outputs(ports)
+        if any(port.energy_per_step_in_kwh is None for port in (*heat_ports, *other_ports)):
+            return None
+        heat = np.sum([np.maximum(0.0, port.energy_per_step_in_kwh) for port in heat_ports if port.energy_per_step_in_kwh is not None], axis=0)
+        other = np.sum([np.maximum(0.0, port.energy_per_step_in_kwh) for port in other_ports if port.energy_per_step_in_kwh is not None], axis=0)
+        useful = heat + other
+        share: np.ndarray = np.divide(heat, useful, out=np.full_like(useful, share_of_period), where=useful > 0.0)
+        return share
 
     @classmethod
     def with_heat_attribution(cls, port_energies: PortEnergies) -> PortEnergies:
-        """Return ``port_energies`` with per-port heat energy populated from per-step arrays where available.
+        """Return the record with the energy that went into heating on the ports of devices with two useful outputs.
 
-        Called at extraction (``bridge.build_evaluation_inputs``) while per-step arrays are still in memory so
-        ``economic_inputs.json`` persists the per-step D3 split for re-pricing without writing full-year arrays.
-        Records without per-step arrays are returned unchanged.
+        Such a device does not take its electricity or fuel in proportion to its output of the year. For example, an air
+        conditioner that heats with 10 kWh in winter and cools with 5 kWh in summer gave out as much heat as cooling,
+        but took 10 of 15 kWh for the heat. So its consumption is split step by step while the run is in memory;
+        ``economic_inputs.json`` keeps only the result.
+
+        Args:
+            port_energies: The run's record with its energy per step.
+
+        Returns:
+            The record with `PortEnergy.heat_energy_of_simulated_period_in_kwh` filled. A record without such a device, or
+                without energy per step, is returned as it is.
         """
-        subjects = heat_flows.heat_subjects(port_energies)
-        if not subjects:
+        share_per_step: Dict[str, np.ndarray] = {}
+        ports_by_subject = cls._ports_of_heat_subjects(port_energies)
+        for subject, share_of_period in cls.heat_subject_weights(port_energies).items():
+            if 0.0 < share_of_period < 1.0:
+                share = cls._heat_share_per_step(ports_by_subject[subject], share_of_period)
+                if share is not None:
+                    share_per_step[subject] = share
+        if not share_per_step:
             return port_energies
-        ports_by_subject: Dict[str, List[PortEnergy]] = {}
-        for port in port_energies.ports:
-            ports_by_subject.setdefault(port.subject, []).append(port)
-
-        splits: Dict[str, Tuple[float, Optional[np.ndarray]]] = {
-            subject: cls._useful_output_split(ports_by_subject.get(subject, ()))
-            for subject in subjects
-        }
-        updated_ports: List[PortEnergy] = []
-        changed = False
-        for port in port_energies.ports:
-            if (
-                port.subject in subjects
+        return replace(
+            port_energies,
+            ports=tuple(
+                replace(port, heat_energy_of_simulated_period_in_kwh=float(np.sum(share_per_step[port.subject] * port.energy_per_step_in_kwh)))
+                if port.subject in share_per_step
                 and port.role is lt.EnergyRole.CONSUMPTION
                 and port.carrier in EnergyPort.METERED_CARRIERS
-                and port.heat_energy_of_simulated_period_in_kwh is None
                 and port.energy_per_step_in_kwh is not None
-            ):
-                stage_share, per_step_share = splits[port.subject]
-                if per_step_share is not None:
-                    heat_kwh = float(np.sum(per_step_share * port.energy_per_step_in_kwh))
-                else:
-                    heat_kwh = stage_share * port.energy_of_simulated_period_in_kwh
-                updated_ports.append(replace(port, heat_energy_of_simulated_period_in_kwh=heat_kwh))
-                changed = True
-            else:
-                updated_ports.append(port)
-        if not changed:
-            return port_energies
-        return replace(port_energies, ports=tuple(updated_ports))
+                else port
+                for port in port_energies.ports
+            ),
+        )
 
-    @classmethod
-    def _port_heat_consumption_in_kwh(
-        cls,
-        port: PortEnergy,
-        stage_share: float,
-        per_step_share: Optional[np.ndarray],
-    ) -> float:
-        """Return the portion of one priced-carrier consumption port attributed to heat, in kWh."""
-        if port.heat_energy_of_simulated_period_in_kwh is not None:
-            return port.heat_energy_of_simulated_period_in_kwh
-        if per_step_share is not None and port.energy_per_step_in_kwh is not None:
-            return float(np.sum(per_step_share * port.energy_per_step_in_kwh))
-        return stage_share * port.energy_of_simulated_period_in_kwh
+    @staticmethod
+    def _energy_for_heat_in_kwh(port: PortEnergy, share_of_period: float) -> float:
+        """Return how much of a heat subject's consumption at one port went into heating, in kWh.
+
+        Raises:
+            CostDataError: If the device has two useful outputs and the record does not say what went into the heat.
+        """
+        if share_of_period in (0.0, 1.0):
+            return share_of_period * port.energy_of_simulated_period_in_kwh
+        if port.heat_energy_of_simulated_period_in_kwh is None:
+            raise CostDataError(
+                f"{port.subject} has two useful outputs, and its port record does not state how much of the {port.carrier.name} "
+                f"at {port.port!r} went into heating, so no levelized cost of heat can be computed. Simulate the house again."
+            )
+        return port.heat_energy_of_simulated_period_in_kwh
 
     @classmethod
     def of_stage(cls, port_energies: Optional[PortEnergies]) -> Optional[StageHeatAttribution]:
-        """Compute one stage's heat-subject weights and per-carrier heat shares from its port record.
+        """Return the heat shares of one simulated state of the house.
 
-        Returns None when ``port_energies`` is None or when any priced-carrier meter disagrees with the declared ports
-        (completeness rule).
+        A component consumes a carrier with what it takes minus what it gives back, so a home battery consumes its
+        losses, a car battery all it is charged with, and a PV system nothing.
+
+        Args:
+            port_energies: The run's port record, or None for inputs stored without one.
+
+        Returns:
+            The shares, or None when there is no record or nothing in the house makes heat.
+
+        Raises:
+            CostDataError: If a meter read another amount than the ports declare (`completeness_problems`), or the
+                record has neither the heat part of a device with two useful outputs nor the energy per step to split it by.
         """
         if port_energies is None:
             return None
-        if cls.disagreeing_meters(port_energies):
+        problems = cls.completeness_problems(port_energies)
+        if problems:
+            raise CostDataError(" ".join(reason for _meter, reason in problems))
+        subject_weights = cls.heat_subject_weights(port_energies)
+        if not any(weight > 0.0 for weight in subject_weights.values()):
             return None
-
-        subjects = heat_flows.heat_subjects(port_energies)
-        ports_by_subject: Dict[str, List[PortEnergy]] = {}
-        for port in port_energies.ports:
-            ports_by_subject.setdefault(port.subject, []).append(port)
-
-        splits: Dict[str, Tuple[float, Optional[np.ndarray]]] = {
-            subject: cls._useful_output_split(ports_by_subject.get(subject, ()))
-            for subject in subjects
-        }
-        subject_weights: Dict[str, float] = {subject: splits[subject][0] for subject in sorted(subjects)}
-
-        # Per priced carrier: group net consumption by subject (consumption minus production; consumers only).
-        total_by_carrier: Dict[lt.EnergyBalanceCarrier, float] = {}
-        heat_by_carrier: Dict[lt.EnergyBalanceCarrier, float] = {}
-        for subject, subject_ports in ports_by_subject.items():
-            by_carrier: Dict[lt.EnergyBalanceCarrier, List[PortEnergy]] = {}
-            for port in subject_ports:
-                if port.carrier in EnergyPort.METERED_CARRIERS and port.role in (
-                    lt.EnergyRole.CONSUMPTION,
-                    lt.EnergyRole.PRODUCTION,
-                ):
-                    by_carrier.setdefault(port.carrier, []).append(port)
-            for carrier, carrier_ports in by_carrier.items():
-                consumption_kwh = sum(
-                    port.energy_of_simulated_period_in_kwh
-                    for port in carrier_ports
-                    if port.role is lt.EnergyRole.CONSUMPTION
-                )
-                production_kwh = sum(
-                    port.energy_of_simulated_period_in_kwh
-                    for port in carrier_ports
-                    if port.role is lt.EnergyRole.PRODUCTION
-                )
-                net_kwh = consumption_kwh - production_kwh
-                if net_kwh <= 0.0:
-                    continue
-                total_by_carrier[carrier] = total_by_carrier.get(carrier, 0.0) + net_kwh
-                if subject in splits:
-                    stage_share, per_step_share = splits[subject]
-                    heat_cons_kwh = sum(
-                        cls._port_heat_consumption_in_kwh(port, stage_share, per_step_share)
-                        for port in carrier_ports
-                        if port.role is lt.EnergyRole.CONSUMPTION
-                    )
-                    heat_net_kwh = max(0.0, min(net_kwh, heat_cons_kwh))
-                    heat_by_carrier[carrier] = heat_by_carrier.get(carrier, 0.0) + heat_net_kwh
-
-        carrier_shares: Dict[str, float] = {}
-        for carrier, timeline_subject in cls.CARRIER_TIMELINE_SUBJECT.items():
-            total_kwh = total_by_carrier.get(carrier, 0.0)
-            if total_kwh > 0.0:
-                carrier_shares[timeline_subject] = heat_by_carrier.get(carrier, 0.0) / total_kwh
-            else:
-                carrier_shares[timeline_subject] = 0.0
-
+        port_energies = cls.with_heat_attribution(port_energies)
+        carrier_shares = {carrier: cls.carrier_share(port_energies.ports, of_ports, subject_weights) for carrier, of_ports in cls.balance_carriers().items()}
         return StageHeatAttribution(
             subject_weights=subject_weights,
-            carrier_shares=carrier_shares,
+            carrier_shares={carrier.value: share for carrier, share in carrier_shares.items() if share is not None},
         )
 
     @classmethod
-    def entry_weight(
-        cls,
-        subject: str,
-        subject_kind: SubjectKind,
-        category: CostCategory,
-        year: int,
-        basis: HeatCostBasis,
-    ) -> float:
-        """Return the dimensionless weight in [0, 1] of one timeline entry in the heat-cost numerator.
+    def carrier_share(cls, ports: Sequence[PortEnergy], carrier: lt.EnergyBalanceCarrier, subject_weights: Mapping[str, float]) -> Optional[float]:
+        """Return the share of one bought carrier that went into heating, 0 to 1, or None if the ports do not tell.
 
-        Feed-in revenue is never a heat cost (Option B: PV benefits heat via the reduced net electricity bill, not
-        export revenue). Carrier charges use ``basis.carrier_shares_by_year[year]``; component cash flows use
-        ``basis.subject_weights_by_year[year]`` with fallback to ``basis.fallback_subject_weights`` (G8).
-        """
-        if not basis.is_known:
-            return 0.0
-        if category is CostCategory.FEED_IN_REVENUE:
-            return 0.0
-        assert basis.subject_weights_by_year is not None and basis.carrier_shares_by_year is not None
-        if subject_kind is SubjectKind.CARRIER:
-            return basis.carrier_shares_by_year[year].get(subject, 0.0)
-        year_weights = basis.subject_weights_by_year[year]
-        if subject in year_weights:
-            return year_weights[subject]
-        return basis.fallback_subject_weights.get(subject, 0.0)
+        A component consumes what it takes minus what it gives back, and one that gives back more than it takes is no
+        consumer. Of a device with two useful outputs the part of its net consumption counts that its heat had in what it
+        took. For example, a CHP that takes 100 kWh of electricity, 90 of them for its heat, and produces 50 has
+        consumed 50 kWh, 45 of them for heat.
 
-    @classmethod
-    def heat_cost_npv(
-        cls,
-        timeline: CashFlowTimeline,
-        basis: HeatCostBasis,
-        interest_rate: float,
-    ) -> HeatCostNpvResult:
-        """Return the discounted net present value of the heat costs on a scoped timeline, and the subjects counted.
-
-        Every entry is weighted by :meth:`entry_weight` and discounted from its year to year 0, slot by slot, as
-        ``CashFlowTimeline.npv`` discounts.
+        A carrier nobody took in the simulated period has no such share, but its standing charge is billed all the same.
+        Then the components that declare to take it decide: gas for a boiler that did not run has the boiler's weight.
 
         Args:
-            timeline: The perspective's scoped timeline.
-            basis: Known heat-cost attribution for the evaluation's horizon.
-            interest_rate: Nominal discount rate as a fraction.
+            ports: The ports of the record, with the heat part of devices with two useful outputs.
+            carrier: The carrier as the ports name it.
+            subject_weights: Heat subject -> the share of its own cash flows that is a heat cost.
 
         Returns:
-            ``HeatCostNpvResult`` with the discounted NPV band and the distinct subjects that entered with weight > 0,
-            in first-appearance order.
+            The share. None when nobody took any and either no component declares to take it, or components of different
+                weights do.
         """
-        total = UncertainValue.exact(0.0)
-        counted: List[str] = []
-        seen = set()
-        for entry in timeline.entries:
-            weight = cls.entry_weight(entry.subject, entry.subject_kind, entry.category, entry.year, basis)
-            if weight <= 0.0:
+        taken: Dict[str, List[PortEnergy]] = {}
+        given_in_kwh: Dict[str, float] = {}
+        for port in ports:
+            if port.carrier is carrier and port.role is lt.EnergyRole.CONSUMPTION:
+                taken.setdefault(port.subject, []).append(port)
+            elif port.carrier is carrier and port.role is lt.EnergyRole.PRODUCTION:
+                given_in_kwh[port.subject] = given_in_kwh.get(port.subject, 0.0) + port.energy_of_simulated_period_in_kwh
+        consumed_in_kwh = for_heat_in_kwh = 0.0
+        for subject, of_subject in taken.items():
+            taken_in_kwh = sum(port.energy_of_simulated_period_in_kwh for port in of_subject)
+            net_in_kwh = taken_in_kwh - given_in_kwh.get(subject, 0.0)
+            if net_in_kwh <= 0.0 or taken_in_kwh <= 0.0:
                 continue
-            total = total + entry.amount_in_euro.scale(weight * discount_factor(interest_rate, entry.year))
-            if entry.subject not in seen:
-                seen.add(entry.subject)
-                counted.append(entry.subject)
-        return HeatCostNpvResult(heat_cost_npv_in_euro=total, counted_subjects=tuple(counted))
+            consumed_in_kwh += net_in_kwh
+            into_heat_in_kwh = sum(cls._energy_for_heat_in_kwh(port, subject_weights.get(subject, 0.0)) for port in of_subject)
+            for_heat_in_kwh += net_in_kwh * into_heat_in_kwh / taken_in_kwh
+        if consumed_in_kwh > 0.0:
+            return min(1.0, for_heat_in_kwh / consumed_in_kwh)
+        weights = {subject_weights.get(subject, 0.0) for subject in taken}
+        return weights.pop() if len(weights) == 1 else None

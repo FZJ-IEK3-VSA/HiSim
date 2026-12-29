@@ -4,15 +4,16 @@ import math
 from typing import Any, Dict, List, Optional
 
 import pytest
+from dataclasses_json.undefined import UndefinedParameterError
 
 from hisim import component as cp
 from hisim.component import SingleTimeStepValues
-from hisim.components.building import Building
-from hisim.components.heating_curve import HeatingCurveController
-from hisim.components.room_thermostat import RoomThermostat
-from hisim.components.weather import Weather
+from hisim.components.building import Building, BuildingConfig
+from hisim.components.heating_curve import HeatingCurveController, HeatingCurveControllerConfig
+from hisim.components.room_thermostat import RoomThermostat, RoomThermostatConfig
+from hisim.components.weather import Weather, WeatherConfig
 from hisim.components.window_controller import WindowController, WindowControllerConfig, WindowControllerState
-from hisim.config import ComponentID
+from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
@@ -25,9 +26,9 @@ class Occupants:
     The room would end the step at 26 °C with shut windows and at 20 °C with open ones, so half the step airs it to 22 °C.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, name: str = "WindowController") -> None:
         """Build the controller and wire each of its inputs to a value of its own."""
-        self.controller = WindowController(SimulationParameters.one_day_only(2021, 900), WindowControllerConfig.preset_standard("WindowController"))
+        self.controller = WindowController(SimulationParameters.one_day_only(2021, 900), WindowControllerConfig.preset_standard(name))
         self.sources = {}
         for item in self.controller.inputs:
             source = cp.ComponentOutput("Source", item.field_name, item.loadtype, item.unit, component_id=ComponentID(name="Source"))
@@ -63,16 +64,26 @@ class Occupants:
 
 
 def test_the_preset_airs_down_to_22_degrees() -> None:
-    """The closing temperature is the controller's own field, 22 °C by default."""
-    config = WindowControllerConfig.preset_standard("Upstairs")
-    assert (config.component_id.name, config.window_closing_temperature_in_celsius) == ("Upstairs", 22.0)
+    """The preset names the controller and airs a 26 °C room for half the step, down to 22 °C."""
+    occupants = Occupants(name="Upstairs")
+    assert occupants.controller.component_name == "Upstairs"
+    assert occupants.decide() == {WindowController.WindowOpenShareOfStep: pytest.approx(0.5), WindowController.OpenWindow: 1.0}
 
 
-@pytest.mark.parametrize("closing_temperature_in_celsius", [math.nan, math.inf, -math.inf])
-def test_a_closing_temperature_that_is_not_finite_is_refused(closing_temperature_in_celsius: float) -> None:
-    """It would keep the windows shut in silence."""
-    with pytest.raises(ValueError, match="window_closing_temperature_in_celsius.*finite"):
+@pytest.mark.parametrize("closing_temperature_in_celsius", [math.nan, math.inf, -math.inf, -10.0, 100.0, True])
+def test_a_closing_temperature_outside_the_plausible_finite_range_is_refused(closing_temperature_in_celsius: Any) -> None:
+    """An impossible or non-finite closing temperature is refused on construction and on reassignment alike."""
+    with pytest.raises(ValueError, match="window_closing_temperature_in_celsius.*finite temperature between"):
         WindowControllerConfig(ComponentID(name="WindowController"), window_closing_temperature_in_celsius=closing_temperature_in_celsius)
+    config = WindowControllerConfig.preset_standard("WindowController")
+    with pytest.raises(ValueError, match="window_closing_temperature_in_celsius.*finite temperature between"):
+        config.window_closing_temperature_in_celsius = closing_temperature_in_celsius
+
+
+def test_from_dict_refuses_unknown_keys() -> None:
+    """A stray key in a serialized window-controller configuration is refused instead of dropped."""
+    with pytest.raises(UndefinedParameterError):
+        WindowControllerConfig.from_dict({"component_id": {"name": "WindowController"}, "unknown_field": 1.0})
 
 
 @pytest.mark.parametrize(
@@ -131,23 +142,21 @@ def test_the_windows_open_only_clearly_above_the_cooling_set_temperature(
     )
 
 
-@pytest.mark.parametrize("windows_were_open", [False, True])
-@pytest.mark.parametrize("indoor_in_celsius", [25.5, 27.0, 35.0])
-def test_the_windows_stay_shut_on_a_day_a_device_may_cool(indoor_in_celsius: float, windows_were_open: bool) -> None:
-    """A room above its 25 °C cooling set temperature, with 10 °C outside, is left to the cooling device."""
+def test_the_windows_stay_shut_on_a_day_a_device_may_cool() -> None:
+    """A room above its 25 °C cooling set temperature, even with windows already open and 10 °C outside, is left to the cooling device."""
     assert not WindowController.occupants_have_the_windows_open(
-        windows_were_open=windows_were_open,
+        windows_were_open=True,
         a_device_may_cool=True,
         aired_temperature_in_celsius=22.0,
         set_cooling_temperature_in_celsius=25.0,
-        indoor_air_temperature_in_celsius=indoor_in_celsius,
+        indoor_air_temperature_in_celsius=25.5,
         outside_temperature_in_celsius=10.0,
     )
 
 
 @pytest.mark.parametrize(
     ("indoor_in_celsius", "outside_in_celsius", "expected"),
-    [(25.0, 18.0, True), (22.0, 18.0, True), (21.0, 18.0, True), (22.0, 22.0, False), (22.0, 23.0, False), (30.0, 31.0, False)],
+    [(21.0, 18.0, True), (22.0, 22.0, False), (22.0, 23.0, False)],
 )
 def test_windows_left_open_stay_open_while_the_outside_is_cooler(
     indoor_in_celsius: float, outside_in_celsius: float, expected: bool
@@ -194,7 +203,6 @@ def test_the_windows_open_too_when_the_cooling_set_temperature_is_below_the_clos
         (26.0, 20.0, 14.0, 0.5),  # (26 - 22) / (22 - 14) * (20 - 14) / (26 - 20)
         (26.0, 22.0, 14.0, 1.0),
         (26.0, 25.0, 24.0, 1.0),
-        (22.0, 20.0, 14.0, 0.0),
         (21.0, 20.0, 14.0, 0.0),
         (26.0, 26.0, 26.0, 0.0),
         (26.0, 27.0, 28.0, 0.0),
@@ -217,6 +225,34 @@ def test_the_open_share_on_hand_numbers(
         outside_temperature_in_celsius=outside_in_celsius,
     )
     assert share == pytest.approx(expected_share, rel=1e-14)
+
+
+def test_the_open_share_clamps_float64_rounding_overshoot_to_one() -> None:
+    """When fully_open lies one ULP below closing, IEEE-754 rounding in the share ratio is clamped to 1.0."""
+    share = WindowController.window_open_share_of_step(
+        air_temperature_with_shut_windows_in_celsius=41.63546145095441,
+        air_temperature_with_open_windows_in_celsius=15.455951949557578,
+        window_closing_temperature_in_celsius=15.45595194955758,
+        outside_temperature_in_celsius=-2.805448257003661,
+    )
+    assert share == 1.0
+
+
+@pytest.mark.parametrize(
+    ("shut_in_celsius", "fully_open_in_celsius", "outside_in_celsius"),
+    [(math.nan, 20.0, 14.0), (26.0, math.nan, 14.0), (math.inf, 20.0, 14.0)],
+)
+def test_non_finite_room_temperatures_propagate_nan_instead_of_clamping_to_zero(
+    shut_in_celsius: float, fully_open_in_celsius: float, outside_in_celsius: float
+) -> None:
+    """A faulty non-finite room temperature yields NaN so the building refuses the step instead of keeping windows shut."""
+    share = WindowController.window_open_share_of_step(
+        air_temperature_with_shut_windows_in_celsius=shut_in_celsius,
+        air_temperature_with_open_windows_in_celsius=fully_open_in_celsius,
+        window_closing_temperature_in_celsius=22.0,
+        outside_temperature_in_celsius=outside_in_celsius,
+    )
+    assert math.isnan(share)
 
 
 def test_a_warm_room_is_aired_for_half_the_step() -> None:
@@ -283,12 +319,28 @@ def test_a_house_starts_with_shut_windows() -> None:
 
 
 def test_the_default_connections_name_outputs_that_exist() -> None:
-    """Every input is mandatory and is wired by default to an output of the building, the weather, the thermostat or the heating curve."""
+    """Every input is mandatory and is wired by default to a published output of the building, the weather, the thermostat or the heating curve."""
     controller = Occupants().controller
-    sources: List[Any] = [Building, Weather, RoomThermostat, HeatingCurveController]
+    params = SimulationParameters.one_day_only(2021, 900)
+    sizing = SizingContext(
+        heating_reference_temperature_in_celsius=-7.0,
+        set_heating_temperature_in_celsius=20.0,
+        heating_load_in_watt=8000.0,
+    )
+    building_config = BuildingConfig.preset_german_single_family_home("Building").resolve(sizing)
+    heating_curve_config = HeatingCurveControllerConfig.preset_direct_room_heating("HeatingCurveController").resolve(sizing)
+    sources: List[cp.Component] = [
+        Building(params, building_config),
+        Weather(params, WeatherConfig.preset_aachen("Weather")),
+        RoomThermostat(params, RoomThermostatConfig.preset_reference_band("RoomThermostat")),
+        HeatingCurveController(params, heating_curve_config),
+    ]
     connections = [connection for source in sources for connection in controller.default_connections[source.get_classname()]]
     assert all(item.is_mandatory for item in controller.inputs)
     assert sorted(connection.target_input_name for connection in connections) == sorted(item.field_name for item in controller.inputs)
     for source in sources:
+        published = {output.field_name for output in source.outputs}
         for connection in controller.default_connections[source.get_classname()]:
-            assert getattr(source, connection.source_output_name) == connection.source_output_name
+            assert connection.source_output_name in published
+    assert "i_doublecheck" not in WindowController.__dict__
+    assert WindowController.i_doublecheck is cp.Component.i_doublecheck

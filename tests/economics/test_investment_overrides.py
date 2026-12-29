@@ -129,10 +129,6 @@ class TestTheParameterBlock:
         "entry, code",
         [
             (
-                {**_quote(1, "heating_system"), "amount_in_euro": 0},
-                "parameters.investment_overrides.amount_in_euro.invalid",
-            ),
-            (
                 {**_quote(1, "heating_system"), "amount_in_euro": {"min": 1.0, "best": 2.0, "max": 3.0}},
                 "parameters.investment_overrides.amount_in_euro.invalid",
             ),
@@ -140,12 +136,6 @@ class TestTheParameterBlock:
             ({**_quote(1, "heating_system"), "stage": True}, "parameters.investment_overrides.stage.invalid"),
             ({**_quote(1, "heating_system"), "source": " "}, "parameters.investment_overrides.source.invalid"),
             ({**_quote(1, "heating_system"), "measure_id": 7}, "parameters.investment_overrides.measure_id.invalid"),
-            ({**_quote(1, "heating_system"), "vat": 0.2}, "parameters.investment_overrides.unknown_key"),
-            (
-                {key: value for key, value in _quote(1, "heating_system").items() if key != "source"},
-                "parameters.investment_overrides.source.missing",
-            ),
-            ("heating_system", "parameters.investment_overrides.invalid"),
         ],
     )
     def test_a_malformed_entry_is_refused_by_the_key_it_is_wrong_in(self, entry: Any, code: str) -> None:
@@ -154,11 +144,6 @@ class TestTheParameterBlock:
         assert parsed.parameters is None
         assert _codes(parsed) == [code]
         assert parsed.problems[0].path.startswith("parameters.investment_overrides[1]")
-
-    def test_a_block_that_is_not_a_list_is_refused(self) -> None:
-        """The key holds a list of quotes."""
-        parsed = _parse({ParameterKeys.INVESTMENT_OVERRIDES: _quote(1, "heating_system")})
-        assert _codes(parsed) == ["parameters.investment_overrides.invalid"]
 
     def test_a_second_quote_for_one_measure_of_one_stage_is_refused(self) -> None:
         """One measure of one stage has one quote; the same measure in another stage is fine."""

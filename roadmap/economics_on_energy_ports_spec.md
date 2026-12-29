@@ -100,7 +100,7 @@ components/electricity_meter.py 2, loadtypes.py 1 (docstring), validation.py 1, 
 system_setups/economic_example/ (2 files, 2 each). Tests: 310 occurrences in 41 files (largest:
 test_economics_data_and_integration.py 27, test_economics_database.py 27, economics/test_staged.py 37,
 economics/test_clean_export_guarantee.py 15, test_economics_data_serialization.py 15, test_economics_engine.py 14,
-economics/test_staged_parameters.py 13, tests/worked_example_runners.py 12). Docs: roadmap/cost_spec.md 6,
+economics/test_staged_parameters.py 15, tests/worked_example_runners.py 12). Docs: roadmap/cost_spec.md 6,
 hisim/economics/README.md:382, roadmap/cost_module_issues.md 1, roadmap/hisim_seams_spec.html 1 (lists `EnergyCarrier`
 among the types that move to contracts). Module graph: two baseline entries under hisim-seam-contracts-3f1a
 (tests/module_graph_baseline.yaml:57 electricity_meter, :158 tariff_provider import `hisim.economics.carriers`).
@@ -428,15 +428,20 @@ PR 6a is dropped (D4); its 6b and 6c are PR 6 and PR 7 here.
 - `lifecycle_costs.json` changes one field's shape (a HiSim export, not in the partner schema).
 
 **PR 5. Bills come from the meters' declared exchanges; `MeterOutputContracts` goes** (hisim-economics-ports-25a0.4). No
-figure changes.
+bill changes: the energy is summed as the energy balance sums it, so it may differ from before in the last digit. Energy
+a gas meter passes out now appears as sold, where before it was left out; without feed-in terms it earns nothing.
 - Scope: `bridge._billing_determinants` (600-679) reads `metered_exchanges()` (carrier, import, export; peaks from the
   electricity import in W). Removes adapter.py:25-38, 211-364, the electricity meter's `get_energy_flow_facts` override
   (electricity_meter.py:682-739). `HeatingMeter` loses its billing row (G2, D7).
 - Tests: `tests/test_economics_adapter_contract.py` (its meter half goes), `test_economics_extraction.py`, a bill
   equality test on a short run (same kWh, same peaks).
 - The base hook `Component.get_energy_flow_facts` and `EnergyFlowFacts` go as well, since no component implements the
-  hook any more. A meter that declares no exchange becomes an unresolved subject; `HeatingMeter` counts heat inside the
-  house and is declared `FREE_OF_COST`.
+  hook any more. This was not part of the bead's list: it was done in the review of the pull request, because the hook
+  had no implementation left to call. A tariff that needs more than energy and peaks gets its own way in with its task.
+- A cost role that contradicts the exchanges, a carrier or an output declared twice is refused before the run by the setup
+  rule `CB-15` and, for a run that did not pass it, as an unresolved subject. `HeatingMeter` counts heat inside the house
+  and is declared `FREE_OF_COST`.
+- No energy manager is a meter: a house with one is billed through its electricity meter.
 
 **PR 6. The published carrier names follow the merged model: the feed-in is electricity's export direction, district
 heating is `DISTRICT_HEAT`** (hisim-economics-ports-25a0.5). Partner (D4).
@@ -480,7 +485,7 @@ bridge.py; PR 6 and PR 7 come last, when fewer `EnergyCarrier` sites are left.
 ### 5.2 Interactions with hisim-legacy-cost-cutover-7300
 
 - No dependency either way. The legacy path neither prices a heat cost nor reads the economics tables.
-- PR 5 leaves the billed kWh bit-identical, so `cost_parity_report.csv` keeps its deltas (the cutover's exit criterion).
+- PR 5 leaves the billed kWh the same but for rounding in the last digit, so `cost_parity_report.csv` keeps its deltas (the cutover's exit criterion).
 - Both touch `bridge.py` (`write_parity_from_stored_inputs`, 1213) and `postprocessing_main.py`: merge conflicts only.
 - The cutover removes the components' legacy carrier and price tables in `configuration.py`; after PR 7 nothing else
   names a carrier twice.

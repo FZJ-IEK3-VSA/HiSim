@@ -509,6 +509,8 @@ class MockElectricityMeter(MockComponent, MeterComponent):
     :meth:`metered_exchanges`, as the real meter does.
     """
 
+    cost_relevance = CostRelevance.METER
+
     def __init__(self, my_simulation_parameters: SimulationParameters, config: MockElectricityMeterConfig) -> None:
         """Builds the meter and its default connection from the heater's electricity output."""
         super().__init__(my_simulation_parameters, config)

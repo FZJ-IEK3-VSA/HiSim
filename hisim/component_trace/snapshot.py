@@ -91,6 +91,9 @@ class StateSnapshot:
     def restore(cls, component: Any, snapshot: Dict[str, Scalar], keys: Optional[Iterable[str]] = None) -> None:
         """Set the component's attributes back to a snapshot's values.
 
+        Fields of a frozen dataclass or ``NamedTuple`` are applied together in one replacement so cross-field
+        invariants on immutable records see the complete restored state rather than half-updated intermediates.
+
         Args:
             component: The component the snapshot was taken of, or one built the same way.
             snapshot: The snapshot.
@@ -99,24 +102,47 @@ class StateSnapshot:
         Raises:
             KeyError: If a path does not lead to an attribute of the component.
         """
+        tree: Dict[str, Any] = {}
         for key in snapshot if keys is None else keys:
-            *parents, name = key.split(".")
-            chain = [component]
-            for parent in parents:
-                chain.append(getattr(chain[-1], parent))
-            target = chain[-1]
-            if not hasattr(target, name):
-                raise KeyError(f"The snapshot path {key!r} leads to no attribute of {type(component).__name__}.")
-            value = cls._typed_like(getattr(target, name), snapshot[key])
-            # A frozen dataclass is a value, possibly shared: it is replaced in its parent, never changed in place.
-            for depth in range(len(chain) - 1, -1, -1):
-                holder = chain[depth]
-                if depth > 0 and _is_immutable_record(holder):
-                    value = holder._replace(**{name: value}) if _is_named_tuple(holder) else dataclasses.replace(holder, **{name: value})
-                    name = parents[depth - 1]
-                    continue
-                setattr(holder, name, value)
-                break
+            parts = key.split(".")
+            node = tree
+            for part in parts[:-1]:
+                branch = node.setdefault(part, {})
+                if not isinstance(branch, dict):
+                    raise KeyError(f"The snapshot path {key!r} conflicts with a scalar attribute of {type(component).__name__}.")
+                node = branch
+            node[parts[-1]] = (cls._NOT_SCALAR, key, snapshot[key])
+        cls._apply(component, tree, depth=0, root_name=type(component).__name__)
+
+    @classmethod
+    def _apply(cls, target: Any, tree: Dict[str, Any], *, depth: int, root_name: str) -> Any:
+        """Apply a nested update tree bottom-up, replacing immutable records atomically."""
+        updates: Dict[str, Any] = {}
+        for name, entry in tree.items():
+            if isinstance(entry, tuple) and len(entry) == 3 and entry[0] is cls._NOT_SCALAR:
+                _, full_key, raw_value = entry
+                if not hasattr(target, name):
+                    raise KeyError(f"The snapshot path {full_key!r} leads to no attribute of {root_name}.")
+                updates[name] = cls._typed_like(getattr(target, name), raw_value)
+            else:
+                if not hasattr(target, name):
+                    first_key = cls._first_key(entry)
+                    raise KeyError(f"The snapshot path {first_key!r} leads to no attribute of {root_name}.")
+                updates[name] = cls._apply(getattr(target, name), entry, depth=depth + 1, root_name=root_name)
+        if depth > 0 and _is_immutable_record(target):
+            return target._replace(**updates) if _is_named_tuple(target) else dataclasses.replace(target, **updates)
+        for name, value in updates.items():
+            setattr(target, name, value)
+        return target
+
+    @classmethod
+    def _first_key(cls, tree: Dict[str, Any]) -> str:
+        """Return the first leaf dotted path stored under a nested update subtree."""
+        for entry in tree.values():
+            if isinstance(entry, tuple) and len(entry) == 3 and entry[0] is cls._NOT_SCALAR:
+                return str(entry[1])
+            return cls._first_key(entry)
+        return ""
 
     @classmethod
     def _walk(cls, obj: Any, prefix: str, depth: int, found: Dict[str, Scalar], seen: set) -> None:

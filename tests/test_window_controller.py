@@ -21,14 +21,14 @@ pytestmark = pytest.mark.base
 
 
 class Occupants:
-    """The controller alone, reading whatever a test writes: at first a 26 °C room on a day outside the heating season, 14 °C outside.
+    """The controller alone, reading whatever a test writes: at first a 26 °C room on a day outside the heating season, 14 °C outside."""
 
-    The room would end the step at 26 °C with shut windows and at 20 °C with open ones, so half the step airs it to 22 °C.
-    """
-
-    def __init__(self, name: str = "WindowController") -> None:
+    def __init__(self, name: str = "WindowController", seconds_per_timestep: int = 900) -> None:
         """Build the controller and wire each of its inputs to a value of its own."""
-        self.controller = WindowController(SimulationParameters.one_day_only(2021, 900), WindowControllerConfig.preset_standard(name))
+        self.controller = WindowController(
+            SimulationParameters.one_day_only(2021, seconds_per_timestep),
+            WindowControllerConfig.preset_standard(name),
+        )
         self.sources = {}
         for item in self.controller.inputs:
             source = cp.ComponentOutput("Source", item.field_name, item.loadtype, item.unit, component_id=ComponentID(name="Source"))
@@ -38,9 +38,8 @@ class Occupants:
         self.stsv = SingleTimeStepValues(fft.get_number_of_outputs([*self.sources.values(), self.controller]))
         self.timestep = 0
         self.read(
+            TemperatureIndoorAir=26.0,
             TemperatureIndoorAirAtStartOfStepInCelsius=26.0,
-            TemperatureIndoorAirWithShutWindowsInCelsius=26.0,
-            TemperatureIndoorAirWithOpenWindowsInCelsius=20.0,
             TemperatureOutside=14.0,
             EffectiveSetHeatingTemperatureInCelsius=20.0,
             EffectiveSetCoolingTemperatureInCelsius=25.0,
@@ -63,11 +62,15 @@ class Occupants:
         self.timestep += 1
 
 
-def test_the_preset_airs_down_to_22_degrees() -> None:
-    """The preset names the controller and airs a 26 °C room for half the step, down to 22 °C."""
+def test_the_preset_airs_a_warm_room() -> None:
+    """The preset names the controller and opens the windows of a 26 °C room with 14 °C outside."""
     occupants = Occupants(name="Upstairs")
     assert occupants.controller.component_name == "Upstairs"
-    assert occupants.decide() == {WindowController.WindowOpenShareOfStep: pytest.approx(0.5), WindowController.OpenWindow: 1.0}
+    expected_share = WindowController.PROPORTIONAL_GAIN * (26.0 - 22.0) / (26.0 - 14.0)
+    assert occupants.decide() == {
+        WindowController.WindowOpenShareOfStep: pytest.approx(expected_share),
+        WindowController.OpenWindow: 1.0,
+    }
 
 
 @pytest.mark.parametrize("closing_temperature_in_celsius", [math.nan, math.inf, -math.inf, -10.0, 100.0, True])
@@ -198,68 +201,67 @@ def test_the_windows_open_too_when_the_cooling_set_temperature_is_below_the_clos
 
 
 @pytest.mark.parametrize(
-    ("shut_in_celsius", "fully_open_in_celsius", "outside_in_celsius", "expected_share"),
+    ("indoor_in_celsius", "outside_in_celsius", "integral_start", "seconds_per_timestep", "expected_share", "expected_integral"),
     [
-        (26.0, 20.0, 14.0, 0.5),  # (26 - 22) / (22 - 14) * (20 - 14) / (26 - 20)
-        (26.0, 22.0, 14.0, 1.0),
-        (26.0, 25.0, 24.0, 1.0),
-        (21.0, 20.0, 14.0, 0.0),
-        (26.0, 26.0, 26.0, 0.0),
-        (26.0, 27.0, 28.0, 0.0),
-        (26.0, 20.0, 23.0, 1.0),
-        (26.0, 20.0, 21.0, 0.0),
+        (26.0, 14.0, 0.0, 900, 0.25 / 3.0, 1.0 / 3.0),
+        (26.0, 14.0, 0.0, 60, 0.25 / 3.0, (60.0 / 900.0) / 3.0),
+        (26.0, 14.0, 0.0, 3600, 0.25 / 3.0, 1.0 / 3.0),
+        (22.0, 14.0, 0.4, 900, 0.4, 0.4),
+        (26.0, 24.0, 0.0, 900, 1.0, 1.0),
+        (26.0, 22.0, 0.0, 900, 1.0, 1.0),
+        (21.0, 14.0, 0.0, 900, 0.0, 0.0),
+        (26.0, 26.0, 0.5, 900, 0.0, 0.0),
+        (26.0, 28.0, 0.5, 900, 0.0, 0.0),
+        (24.0, 25.0, 0.5, 900, 0.0, 0.0),
+        (26.0, 14.0, 0.95, 900, 1.0, 0.95),  # anti-windup holds integral at upper saturation
+        (22.0 + 1e-6, 14.0, 0.0, 900, 0.0, 0.0),  # below CLOSED_THRESHOLD snaps closed
     ],
 )
-def test_the_open_share_on_hand_numbers(
-    shut_in_celsius: float, fully_open_in_celsius: float, outside_in_celsius: float, expected_share: float
+def test_the_opening_step_on_hand_numbers(
+    indoor_in_celsius: float,
+    outside_in_celsius: float,
+    integral_start: float,
+    seconds_per_timestep: int,
+    expected_share: float,
+    expected_integral: float,
 ) -> None:
-    """Toward 22 °C the share is partial between the two air temperatures, 1 when out of reach and 0 when not needed or useless.
-
-    The last two rows are what a first pass may read, the outside of its step with the room of the step before: outside air above
-    22 °C, and outside air above that of the open room. Catches: a wrong ratio, a share outside [0, 1] and a division by zero where open windows change nothing.
-    """
-    share = WindowController.window_open_share_of_step(
-        air_temperature_with_shut_windows_in_celsius=shut_in_celsius,
-        air_temperature_with_open_windows_in_celsius=fully_open_in_celsius,
-        window_closing_temperature_in_celsius=22.0,
+    """Toward 22 °C the PI law modulates smoothly, saturates to 1 when outside >= target, shuts when outside >= room, and avoids windup."""
+    share, next_integral = WindowController.window_opening_step(
+        indoor_air_temperature_in_celsius=indoor_in_celsius,
         outside_temperature_in_celsius=outside_in_celsius,
+        aired_temperature_in_celsius=22.0,
+        integral_bias_at_step_start=integral_start,
+        seconds_per_timestep=seconds_per_timestep,
     )
     assert share == pytest.approx(expected_share, rel=1e-14)
-
-
-def test_the_open_share_clamps_float64_rounding_overshoot_to_one() -> None:
-    """When fully_open lies one ULP below closing, IEEE-754 rounding in the share ratio is clamped to 1.0."""
-    share = WindowController.window_open_share_of_step(
-        air_temperature_with_shut_windows_in_celsius=41.63546145095441,
-        air_temperature_with_open_windows_in_celsius=15.455951949557578,
-        window_closing_temperature_in_celsius=15.45595194955758,
-        outside_temperature_in_celsius=-2.805448257003661,
-    )
-    assert share == 1.0
+    assert next_integral == pytest.approx(expected_integral, rel=1e-14)
 
 
 @pytest.mark.parametrize(
-    ("shut_in_celsius", "fully_open_in_celsius", "outside_in_celsius"),
-    [(math.nan, 20.0, 14.0), (26.0, math.nan, 14.0), (math.inf, 20.0, 14.0)],
+    ("indoor_in_celsius", "outside_in_celsius"),
+    [(math.nan, 14.0), (math.nan, 23.0), (math.inf, 14.0), (math.inf, 23.0), (26.0, math.nan)],
 )
 def test_non_finite_room_temperatures_propagate_nan_instead_of_clamping_to_zero(
-    shut_in_celsius: float, fully_open_in_celsius: float, outside_in_celsius: float
+    indoor_in_celsius: float, outside_in_celsius: float
 ) -> None:
-    """A faulty non-finite room temperature yields NaN so the building refuses the step instead of keeping windows shut."""
-    share = WindowController.window_open_share_of_step(
-        air_temperature_with_shut_windows_in_celsius=shut_in_celsius,
-        air_temperature_with_open_windows_in_celsius=fully_open_in_celsius,
-        window_closing_temperature_in_celsius=22.0,
+    """A faulty non-finite temperature yields NaN so the building refuses the step instead of keeping windows shut."""
+    share, _ = WindowController.window_opening_step(
+        indoor_air_temperature_in_celsius=indoor_in_celsius,
         outside_temperature_in_celsius=outside_in_celsius,
+        aired_temperature_in_celsius=22.0,
+        integral_bias_at_step_start=0.0,
+        seconds_per_timestep=900,
     )
     assert math.isnan(share)
 
 
-def test_a_warm_room_is_aired_for_half_the_step() -> None:
-    """The controller publishes the share and that the windows are open, and both are 0 in a room of 24 °C."""
+def test_a_warm_room_is_aired_and_a_cool_room_stays_shut() -> None:
+    """The controller publishes a positive share and OpenWindow=1 for a 26 °C room, and 0 for a 24 °C room."""
     occupants = Occupants()
-    assert occupants.decide() == {WindowController.WindowOpenShareOfStep: pytest.approx(0.5), WindowController.OpenWindow: 1.0}
-    occupants.read(TemperatureIndoorAirAtStartOfStepInCelsius=24.0)
+    warm = occupants.decide()
+    assert 0.0 < warm[WindowController.WindowOpenShareOfStep] < 1.0
+    assert warm[WindowController.OpenWindow] == 1.0
+    occupants.read(TemperatureIndoorAirAtStartOfStepInCelsius=24.0, TemperatureIndoorAir=24.0)
     assert occupants.decide() == {WindowController.WindowOpenShareOfStep: 0.0, WindowController.OpenWindow: 0.0}
 
 
@@ -274,16 +276,19 @@ def test_a_cooling_device_keeps_the_windows_shut_outside_the_heating_season(
 
 
 def test_windows_stay_open_into_the_next_step_while_they_are_needed() -> None:
-    """After a step with a share the windows are open at 22 °C too; after a step that needed none they are shut."""
+    """After an airing step the windows hold their integral bias at 22 °C; once cooled enough to shut, they stay shut below 25 °C."""
     occupants = Occupants()
     occupants.decide()
     occupants.next_step()
-    occupants.read(TemperatureIndoorAirAtStartOfStepInCelsius=22.0)
-    assert occupants.decide()[WindowController.WindowOpenShareOfStep] == pytest.approx(0.5)
-    occupants.read(TemperatureIndoorAirWithShutWindowsInCelsius=21.9)
-    assert occupants.decide() == {WindowController.WindowOpenShareOfStep: 0.0, WindowController.OpenWindow: 1.0}
+    occupants.read(TemperatureIndoorAirAtStartOfStepInCelsius=22.0, TemperatureIndoorAir=22.0)
+    held = occupants.decide()
+    assert held[WindowController.OpenWindow] == 1.0
+    assert held[WindowController.WindowOpenShareOfStep] == pytest.approx(1.0 / 3.0)
+    # Cool the room well below 22 °C so the controller winds down and shuts the windows.
+    occupants.read(TemperatureIndoorAir=15.0)
+    assert occupants.decide() == {WindowController.WindowOpenShareOfStep: 0.0, WindowController.OpenWindow: 0.0}
     occupants.next_step()
-    occupants.read(TemperatureIndoorAirWithShutWindowsInCelsius=26.0)
+    occupants.read(TemperatureIndoorAirAtStartOfStepInCelsius=24.0, TemperatureIndoorAir=24.0)
     assert occupants.decide()[WindowController.OpenWindow] == 0.0
 
 
@@ -292,30 +297,35 @@ def test_the_heat_stored_by_the_energy_manager_stays_in_the_house_for_the_season
     occupants = Occupants()
     occupants.read(HeatingSeason=1.0, EffectiveSetHeatingTemperatureInCelsius=24.0)
     raised = occupants.decide()[WindowController.WindowOpenShareOfStep]
-    assert raised == pytest.approx((26.0 - 25.0) / (25.0 - 14.0) * (20.0 - 14.0) / (26.0 - 20.0))
+    assert raised == pytest.approx(WindowController.PROPORTIONAL_GAIN * (26.0 - 25.0) / (26.0 - 14.0))
     occupants.next_step()
     occupants.read(EffectiveSetHeatingTemperatureInCelsius=20.0)
-    assert occupants.decide()[WindowController.WindowOpenShareOfStep] == raised
+    # Integral accumulated from step 0's error (1/12) plus proportional term (0.25/12) against the remembered 25 °C target.
+    expected_next = (1.0 / 12.0) + WindowController.PROPORTIONAL_GAIN * (1.0 / 12.0)
+    assert occupants.decide()[WindowController.WindowOpenShareOfStep] == pytest.approx(expected_next)
     occupants.read(HeatingSeason=0.0)
-    assert occupants.decide()[WindowController.WindowOpenShareOfStep] == pytest.approx(0.5)
+    # Outside the heating season the memory resets and the target returns to 22 °C.
+    assert occupants.decide()[WindowController.WindowOpenShareOfStep] == pytest.approx(
+        (1.0 / 12.0) + WindowController.PROPORTIONAL_GAIN * (26.0 - 22.0) / (26.0 - 14.0)
+    )
 
 
 def test_every_free_pass_decides_from_the_start_of_the_step_and_a_forced_one_repeats_the_last() -> None:
     """Passes with other room temperatures leave no trace; a forced pass publishes the last free one, whatever it reads."""
     occupants = Occupants()
     first = occupants.decide()
-    occupants.read(TemperatureIndoorAirWithShutWindowsInCelsius=21.0)
+    occupants.read(TemperatureIndoorAir=21.0)
     assert occupants.decide()[WindowController.WindowOpenShareOfStep] == 0.0
-    occupants.read(TemperatureIndoorAirWithShutWindowsInCelsius=26.0)
+    occupants.read(TemperatureIndoorAir=26.0)
     assert occupants.decide() == first
-    occupants.read(TemperatureIndoorAirWithShutWindowsInCelsius=21.0)
+    occupants.read(TemperatureIndoorAir=21.0)
     assert occupants.decide(force_convergence=True) == first
     assert occupants.controller.state_of_last_free_pass.open_share_of_step == first[WindowController.WindowOpenShareOfStep]
 
 
 def test_a_house_starts_with_shut_windows() -> None:
-    """And without a memory of any heating."""
-    assert Occupants().controller.initial_state() == WindowControllerState(False, 0.0, None)
+    """And without an integral bias or a memory of any heating."""
+    assert Occupants().controller.initial_state() == WindowControllerState(False, 0.0, 0.0, None)
 
 
 def test_the_default_connections_name_outputs_that_exist() -> None:

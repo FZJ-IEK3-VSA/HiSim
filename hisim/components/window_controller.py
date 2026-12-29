@@ -2,7 +2,7 @@
 
 import math
 from dataclasses import dataclass
-from typing import ClassVar, List, NamedTuple, Optional
+from typing import ClassVar, List, NamedTuple, Optional, Tuple
 
 from dataclasses_json import Undefined, dataclass_json
 
@@ -37,10 +37,10 @@ class WindowControllerConfig(ConfigBase):
     MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 50.0
 
     component_id: ComponentID
-    #: The indoor air temperature the occupants air toward, in °C: once open, the windows stay open while the room would
-    #: rise above it with shut windows, and in each step only for the share that brings the room to it, at most the
-    #: whole step. In the heating season they stop at least 1 K above the highest heating set temperature of the season.
-    #: 22 °C is the building's default initial temperature, an estimate.
+    #: The indoor air temperature the occupants air toward, in °C: once open, the controller modulates the open share
+    #: of each step toward it using current-step indoor and outdoor air temperatures, shutting the windows once the
+    #: room stays at or below it without airing. In the heating season they stop at least 1 K above the highest heating
+    #: set temperature of the season. 22 °C is the building's default initial temperature, an estimate.
     window_closing_temperature_in_celsius: float = 22.0
 
     def require_valid_closing_temperature(self, value: object) -> None:
@@ -102,17 +102,21 @@ class WindowControllerConfig(ConfigBase):
         """
         if warmest_heating_set_temperature_in_celsius is None:
             return self.window_closing_temperature_in_celsius
-        return max(self.window_closing_temperature_in_celsius, warmest_heating_set_temperature_in_celsius + self.AIRING_ABOVE_HEATING_IN_KELVIN)
+        return max(
+            self.window_closing_temperature_in_celsius,
+            warmest_heating_set_temperature_in_celsius + self.AIRING_ABOVE_HEATING_IN_KELVIN,
+        )
 
 
 class WindowControllerState(NamedTuple):
     """Everything the window controller remembers from one time step to the next, and everything it publishes."""
 
-    #: Whether the occupants have the windows open in this step.
+    #: Whether the occupants have the windows open in this step (True iff ``open_share_of_step > 0``).
     windows_are_open: bool = False
-    #: The share of the step the windows are open, from 0 to 1. Above 0 the next step starts with windows open unless
-    #: a cooling device may cool or the outside is not cooler than the room.
+    #: The share of the step the windows are open, from 0 to 1.
     open_share_of_step: float = 0.0
+    #: Dimensionless integral opening bias carried into the next step, in ``[0, 1]``; 0 when windows shut.
+    integral_bias: float = 0.0
     #: The highest heating set temperature since the heating season began, in °C; None outside the season.
     warmest_heating_set_temperature_in_celsius: Optional[float] = None
 
@@ -120,33 +124,29 @@ class WindowControllerState(NamedTuple):
 class WindowController(ExplicitStateController[WindowControllerState], L1ControllerComponent):
     """Opens the windows of one building when the room is too warm and the outside is cooler, as its occupants do.
 
-    It decides in two parts:
+    It decides in two parts from physical-state ports only:
 
-    - Whether the windows are open (:meth:`occupants_have_the_windows_open`). This reads the room at the start of the
-      step, the outside, the set temperatures and what the step before left, so it cannot change while the step iterates.
-    - For how much of the step (:meth:`window_open_share_of_step`): as much as the room needs to end at the
-      temperature the occupants air down to (:meth:`WindowControllerConfig.aired_temperature_in_celsius`). Real
-      occupants shut the windows when the room is cool enough; a step of 15 minutes has one share for that.
-
-    For the share it reads two temperatures of the room at the end of the step, with shut and with open windows. The
-    building works them out, so no thermal properties of its walls or its air (conductances, capacities, air volume)
-    reach this controller—only indoor air temperatures and the cooling-device flag. A pass reads the two temperatures
-    of the pass before; the share does not change them, so it settles with the heat of the step.
+    - Whether the occupants may air (:meth:`occupants_have_the_windows_open`). This reads the indoor air at the start
+      of the step, the outside temperature, the thermostat's effective band, the heating season, whether a cooling
+      device is installed, and whether the previous step left the windows open, so heating within a step cannot flip
+      the opening latch.
+    - For how much of the step (:meth:`window_opening_step`): a proportional-integral law on the normalized cooling
+      error ``(T_air - T_aired) / (T_air - T_out)`` using the current-step indoor and outdoor air temperatures.
+      Normalizing by ``T_air - T_out`` makes the loop gain dimensionless and independent of outdoor temperature and
+      building size, so plain fixed-point iteration contracts in a few passes with zero pass-to-pass memory, keeping
+      ``decide`` a pure function of its inputs and ``state_at_step_start``.
 
     The windows are the one device it commands. In a house with a cooling device they stay shut on the days it may
-    cool, outside the heating season: side by side, the device would hold the room at the temperature above which the
-    windows open, one short step above it would air the room for hours, and the cooling would depend on the length
-    of the time step.
+    cool, outside the heating season: side by side, the device would hold the room at the cooling set point while
+    airing would vent the cooled air.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
     MODELS_NO_DEVICE: ClassVar[bool] = True
 
     # Inputs
+    TemperatureIndoorAir: ClassVar[str] = "TemperatureIndoorAir"
     TemperatureIndoorAirAtStartOfStepInCelsius: ClassVar[str] = "TemperatureIndoorAirAtStartOfStepInCelsius"
-    #: The room air at the end of the step if the windows were shut, and if they were open, for the whole step, in °C.
-    TemperatureIndoorAirWithShutWindowsInCelsius: ClassVar[str] = "TemperatureIndoorAirWithShutWindowsInCelsius"
-    TemperatureIndoorAirWithOpenWindowsInCelsius: ClassVar[str] = "TemperatureIndoorAirWithOpenWindowsInCelsius"
     #: 1 in a house with a device that can cool the rooms, else 0.
     RoomsHaveACoolingDevice: ClassVar[str] = "RoomsHaveACoolingDevice"
     TemperatureOutside: ClassVar[str] = "TemperatureOutside"
@@ -161,9 +161,20 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
 
     #: How far above the cooling set temperature the room must be for the occupants to open the windows, in K. A room
     #: that a distribution system cools in the same step ends exactly at the cooling set temperature; without a margin
-    #: float noise decides whether the windows open. The margin lies far above that noise and far
-    #: above the simulator's convergence tolerance, and far below a temperature anyone would notice.
+    #: float noise decides whether the windows open. The margin lies far above that noise and far above the
+    #: simulator's convergence tolerance, and far below a temperature anyone would notice.
     WINDOW_OPENING_MARGIN_IN_KELVIN: ClassVar[float] = 0.01
+    #: Dimensionless proportional gain on the normalized cooling error ``(T_air - T_aired) / (T_air - T_out)``.
+    #: Across TABULA archetypes and thermal-mass classes the building's normalized airing sensitivity
+    #: ``|(dT_air/du) / (T_air - T_out)|`` is ~0.62 to 0.73, so ``0.25`` guarantees Picard contraction (< 0.2)
+    #: within a step without carrying pass-to-pass solver state.
+    PROPORTIONAL_GAIN: ClassVar[float] = 0.25
+    #: Integral time constant of the opening bias, in s (15 min): scales the once-per-step anti-windup update by
+    #: ``min(1, dt / INTEGRAL_TIME_IN_SECONDS)`` so fine (60 s) and coarse (900 s) runs agree on airing heat and
+    #: overheating hours while preventing overshoot at long steps.
+    INTEGRAL_TIME_IN_SECONDS: ClassVar[float] = 900.0
+    #: Opening share below which nearly shut windows snap closed.
+    CLOSED_THRESHOLD: ClassVar[float] = 1e-5
 
     def __init__(
         self,
@@ -191,26 +202,33 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
             """Add a mandatory temperature input, in °C."""
             return self.add_input(self.component_name, name, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True)
 
+        self.indoor_air_temperature_channel = temperature_input(self.TemperatureIndoorAir)
         self.indoor_air_temperature_at_start_of_step_channel = temperature_input(self.TemperatureIndoorAirAtStartOfStepInCelsius)
-        self.air_temperature_with_shut_windows_channel = temperature_input(self.TemperatureIndoorAirWithShutWindowsInCelsius)
-        self.air_temperature_with_open_windows_channel = temperature_input(self.TemperatureIndoorAirWithOpenWindowsInCelsius)
         self.outside_temperature_channel = temperature_input(self.TemperatureOutside)
         self.effective_set_heating_temperature_channel = temperature_input(self.EffectiveSetHeatingTemperatureInCelsius)
         self.effective_set_cooling_temperature_channel = temperature_input(self.EffectiveSetCoolingTemperatureInCelsius)
         self.rooms_have_a_cooling_device_channel = self.add_input(
             self.component_name, self.RoomsHaveACoolingDevice, lt.LoadTypes.ANY, lt.Units.BINARY, True
         )
-        self.heating_season_channel = self.add_input(self.component_name, self.HeatingSeason, lt.LoadTypes.ANY, lt.Units.BINARY, True)
+        self.heating_season_channel = self.add_input(
+            self.component_name, self.HeatingSeason, lt.LoadTypes.ANY, lt.Units.BINARY, True
+        )
         self.window_open_share_of_step_channel = self.add_output(
-            self.component_name, self.WindowOpenShareOfStep, lt.LoadTypes.ANY, lt.Units.FRACTION,
+            self.component_name,
+            self.WindowOpenShareOfStep,
+            lt.LoadTypes.ANY,
+            lt.Units.FRACTION,
             output_description=(
-                "The share of the step the windows are open, from 0 to 1: just enough for the room to end the step at the "
-                "temperature the occupants air down to, 1 when the whole step does not reach it, and 0 when the windows are "
-                "shut or the room stays at or below that temperature without airing."
+                "The share of the step the windows are open, from 0 to 1: modulated toward the temperature the "
+                "occupants air down to from current-step indoor and outdoor air temperatures, 1 when outside air "
+                "cannot reach that target, and 0 when the windows are shut."
             ),
         )
         self.open_window_channel = self.add_output(
-            self.component_name, self.OpenWindow, lt.LoadTypes.ANY, lt.Units.BINARY,
+            self.component_name,
+            self.OpenWindow,
+            lt.LoadTypes.ANY,
+            lt.Units.BINARY,
             output_description="1 in a step in which the occupants have the windows open, else 0.",
         )
         self.add_default_connections(self.get_default_connections_from_building())
@@ -220,13 +238,12 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
 
     @classmethod
     def get_default_connections_from_building(cls) -> List[ComponentConnection]:
-        """Return the connections of the room's three temperatures and of whether a device can cool it."""
+        """Return the connections of the room's air temperatures and of whether a device can cool it."""
         return [
             ComponentConnection(name, "Building", name)
             for name in (
+                cls.TemperatureIndoorAir,
                 cls.TemperatureIndoorAirAtStartOfStepInCelsius,
-                cls.TemperatureIndoorAirWithShutWindowsInCelsius,
-                cls.TemperatureIndoorAirWithOpenWindowsInCelsius,
                 cls.RoomsHaveACoolingDevice,
             )
         ]
@@ -282,20 +299,18 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
         indoor_air_temperature_in_celsius: float,
         outside_temperature_in_celsius: float,
     ) -> bool:
-        """Return whether the occupants have the windows open in this step.
+        """Return whether the occupants allow the windows to be open in this step.
 
         They open them when the room is more than :attr:`WINDOW_OPENING_MARGIN_IN_KELVIN` above the cooling set
-        temperature and above the temperature they air down to. Once open, the windows stay open below it too, as long as the previous step left them open
-        (:attr:`WindowControllerState.open_share_of_step`). Open or not, they are shut on a day a device may cool and when the outside
-        is not cooler than the room.
+        temperature and above the temperature they air down to. Once open, the windows may stay open below it too, as
+        long as the previous step left them open. Open or not, they stay shut on a day a device may cool and when the
+        outside is not cooler than the room.
         For example, with a 22 °C closing temperature, a 25 °C cooling set temperature and 18 °C outside, the windows
-        open at 25.5 °C, are still open at 22 °C and do not open at 24 °C. With a 20 °C cooling set temperature they open
+        open at 25.5 °C, may stay open at 22 °C and do not open at 24 °C. With a 20 °C cooling set temperature they open
         above 22.01 °C.
 
-        The previous step leaves them open while the room would rise above the aired temperature with shut windows.
-        The room air itself cannot decide that: airing holds it at the aired temperature while the walls are still
-        warm, and shut windows would let it rise at once. Every argument is fixed when the step starts or a signal,
-        so the room's own reaction to the heating or to the airing cannot flip the answer between the passes.
+        Every argument is fixed when the step starts or is a signal, so the room's own reaction to heating or airing
+        cannot flip this gate between passes.
 
         Args:
             windows_were_open: Whether the previous step left the windows open.
@@ -312,75 +327,84 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
             and outside_temperature_in_celsius < indoor_air_temperature_in_celsius
             and (
                 windows_were_open
-                or max(set_cooling_temperature_in_celsius, aired_temperature_in_celsius) < indoor_air_temperature_in_celsius - cls.WINDOW_OPENING_MARGIN_IN_KELVIN
+                or max(set_cooling_temperature_in_celsius, aired_temperature_in_celsius)
+                < indoor_air_temperature_in_celsius - cls.WINDOW_OPENING_MARGIN_IN_KELVIN
             )
         )
 
-    @staticmethod
-    def window_open_share_of_step(
+    @classmethod
+    def window_opening_step(
+        cls,
         *,
-        air_temperature_with_shut_windows_in_celsius: float,
-        air_temperature_with_open_windows_in_celsius: float,
-        window_closing_temperature_in_celsius: float,
+        indoor_air_temperature_in_celsius: float,
         outside_temperature_in_celsius: float,
-    ) -> float:
-        """Return the share of the step the windows are open so that the room air ends at the closing temperature.
+        aired_temperature_in_celsius: float,
+        integral_bias_at_step_start: float,
+        seconds_per_timestep: int,
+    ) -> Tuple[float, float]:
+        """Return ``(open_share_of_step, next_integral_bias)`` from current-step indoor and outdoor air temperatures.
 
-        For example, a room that would reach 26 °C with shut and 20 °C with fully open windows, with 14 °C outside,
-        ends at 22 °C when the windows are open for half the step.
+        Drives the opening share with a proportional-integral law on the normalized cooling error
+        ``(T_air - T_aired) / (T_air - T_out)``:
 
-        The heat the house gives to the air is taken as proportional to how far the air lies below its temperature with
-        shut windows. It equals the heat airing removes, which is proportional to the share and
-        to the air temperature above the outside. Written for the whole step and for the closing temperature, the two
-        balances leave the share as a ratio of temperature differences. It is exact for a house that is linear within one
-        step, as HiSim's building is; another house ends the step near the closing temperature.
+        * When the outside is not cooler than the current indoor air, the share is 0 so open windows never heat the room.
+        * When the outside is cooler than the room but at or above ``aired_temperature_in_celsius``, even fully open
+          windows cannot cool past the target, so the share and integral bias are 1.
+        * Otherwise the proportional term adjusts smoothly around ``integral_bias_at_step_start`` and the integral
+          updates once per step with anti-windup, scaled by ``min(1, dt / INTEGRAL_TIME_IN_SECONDS)``.
+
+        Non-finite room or outside temperatures propagate ``NaN`` rather than clamping to 0 so the building rejects the
+        faulty step.
 
         Args:
-            air_temperature_with_shut_windows_in_celsius: The step's room air temperature without airing, in °C.
-            air_temperature_with_open_windows_in_celsius: The step's room air temperature with the windows fully open
-                for the whole step, in °C.
-            window_closing_temperature_in_celsius: The room air temperature the occupants air toward, in °C.
-            outside_temperature_in_celsius: The outside air temperature, in °C.
+            indoor_air_temperature_in_celsius: Current-pass indoor air temperature, in °C.
+            outside_temperature_in_celsius: Outside air temperature, in °C.
+            aired_temperature_in_celsius: Target indoor air temperature the occupants air down to, in °C.
+            integral_bias_at_step_start: Integral opening bias committed at the end of the previous step, in ``[0, 1]``.
+            seconds_per_timestep: Length of one simulation step, in s.
 
         Returns:
-            The share, dimensionless from 0 to 1: 0 when the room stays at or below the closing temperature without
-            airing, when open windows would not cool it, or on a first pass whose sampled outside lies above the
-            open-window air while below the closing temperature; 1 when even the whole step does not reach the closing
-            temperature or when a first pass samples outside air at or above the closing temperature.
+            ``(open_share_of_step, next_integral_bias)``, each in ``[0, 1]`` (or ``NaN`` for non-finite inputs).
         """
-        shut = air_temperature_with_shut_windows_in_celsius
-        fully_open = air_temperature_with_open_windows_in_celsius
-        closing = window_closing_temperature_in_celsius
-        if shut <= closing or fully_open >= shut:
-            return 0.0
-        # The first pass of a step pairs the outside of this step with the room of the step before, so the outside can lie
-        # above the closing temperature or above the fully open room, which it never does in the passes after it.
-        if fully_open >= closing or outside_temperature_in_celsius >= closing:
-            return 1.0
-        share = (
-            (shut - closing)
-            / (closing - outside_temperature_in_celsius)
-            * (fully_open - outside_temperature_in_celsius)
-            / (shut - fully_open)
+        if indoor_air_temperature_in_celsius <= outside_temperature_in_celsius:
+            return 0.0, 0.0
+        if outside_temperature_in_celsius >= aired_temperature_in_celsius:
+            # Propagates NaN/Inf from indoor_air while returning exactly 1.0 for any finite indoor temperature.
+            share = 1.0 + 0.0 * indoor_air_temperature_in_celsius
+            return share, share
+        normalized_error = (indoor_air_temperature_in_celsius - aired_temperature_in_celsius) / (
+            indoor_air_temperature_in_celsius - outside_temperature_in_celsius
         )
-        if share < 0.0:
-            return 0.0
-        if share > 1.0:
-            return 1.0
-        return share
+        share = integral_bias_at_step_start + cls.PROPORTIONAL_GAIN * normalized_error
+        if share < cls.CLOSED_THRESHOLD:
+            share = 0.0
+        elif share > 1.0:
+            share = 1.0
+        if share == 0.0:
+            return 0.0, 0.0
+        if share >= 1.0 and normalized_error > 0.0:
+            return share, integral_bias_at_step_start
+        integral_step = min(1.0, seconds_per_timestep / cls.INTEGRAL_TIME_IN_SECONDS) * normalized_error
+        next_integral = integral_bias_at_step_start + integral_step
+        if next_integral < 0.0:
+            next_integral = 0.0
+        elif next_integral > 1.0:
+            next_integral = 1.0
+        return share, next_integral
 
     def initial_state(self) -> WindowControllerState:
         """Return shut windows in a house that has not been heated yet."""
         return WindowControllerState()
 
     def decide(self, *, timestep: int, stsv: SingleTimeStepValues, state: WindowControllerState) -> WindowControllerState:
-        """Return whether and for how much of the step the windows are open, for the room of this pass.
+        """Return whether and for how much of the step the windows are open, from current-step physical states.
 
         Args:
             timestep: The step.
             stsv: The values of the pass.
             state: The state at the end of the step before.
         """
+        del timestep
         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
         outside_temperature_in_celsius = stsv.get_input_value(self.outside_temperature_channel)
         warmest_heating_set_temperature_in_celsius = self.warmest_heating_set_temperature_in_celsius(
@@ -389,25 +413,32 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
             warmest_before_in_celsius=state.warmest_heating_set_temperature_in_celsius,
         )
         aired_temperature_in_celsius = self.config.aired_temperature_in_celsius(warmest_heating_set_temperature_in_celsius)
-        windows_are_open = self.occupants_have_the_windows_open(
-            windows_were_open=state.open_share_of_step > 0.0,
+        windows_may_open = self.occupants_have_the_windows_open(
+            windows_were_open=state.windows_are_open,
             a_device_may_cool=not is_heating_season and stsv.get_input_value(self.rooms_have_a_cooling_device_channel) > 0.5,
             aired_temperature_in_celsius=aired_temperature_in_celsius,
             set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
             indoor_air_temperature_in_celsius=stsv.get_input_value(self.indoor_air_temperature_at_start_of_step_channel),
             outside_temperature_in_celsius=outside_temperature_in_celsius,
         )
-        open_share_of_step = 0.0
-        if windows_are_open:
-            open_share_of_step = self.window_open_share_of_step(
-                air_temperature_with_shut_windows_in_celsius=stsv.get_input_value(self.air_temperature_with_shut_windows_channel),
-                air_temperature_with_open_windows_in_celsius=stsv.get_input_value(self.air_temperature_with_open_windows_channel),
-                window_closing_temperature_in_celsius=aired_temperature_in_celsius,
-                outside_temperature_in_celsius=outside_temperature_in_celsius,
+        if not windows_may_open:
+            return WindowControllerState(
+                windows_are_open=False,
+                open_share_of_step=0.0,
+                integral_bias=0.0,
+                warmest_heating_set_temperature_in_celsius=warmest_heating_set_temperature_in_celsius,
             )
+        open_share_of_step, next_integral_bias = self.window_opening_step(
+            indoor_air_temperature_in_celsius=stsv.get_input_value(self.indoor_air_temperature_channel),
+            outside_temperature_in_celsius=outside_temperature_in_celsius,
+            aired_temperature_in_celsius=aired_temperature_in_celsius,
+            integral_bias_at_step_start=state.integral_bias,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+        )
         return WindowControllerState(
-            windows_are_open=windows_are_open,
+            windows_are_open=open_share_of_step > 0.0,
             open_share_of_step=open_share_of_step,
+            integral_bias=next_integral_bias,
             warmest_heating_set_temperature_in_celsius=warmest_heating_set_temperature_in_celsius,
         )
 

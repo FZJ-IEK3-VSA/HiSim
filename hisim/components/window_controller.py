@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass
 from typing import ClassVar, List, NamedTuple, Optional
 
-from dataclasses_json import dataclass_json
+from dataclasses_json import Undefined, dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.component import ComponentConnection, ComponentInput, L1ControllerComponent, SingleTimeStepValues
@@ -14,13 +14,15 @@ from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
 
 
-@dataclass_json
+@dataclass_json(undefined=Undefined.RAISE)
 @dataclass
 class WindowControllerConfig(ConfigBase):
     """Configuration of the window controller: the room temperature the occupants air down to.
 
-    The temperature above which they open the windows is the cooling set temperature of the room thermostat
-    (:class:`hisim.components.room_thermostat.RoomThermostat`). The named default is :meth:`preset_standard`::
+    They open the windows once the room is more than :attr:`WindowController.WINDOW_OPENING_MARGIN_IN_KELVIN` above
+    both the cooling set temperature of the room thermostat (:class:`hisim.components.room_thermostat.RoomThermostat`)
+    and the temperature they air down to (:meth:`aired_temperature_in_celsius`). The named default is
+    :meth:`preset_standard`::
 
         WindowControllerConfig.preset_standard("WindowController")
     """
@@ -30,6 +32,9 @@ class WindowControllerConfig(ConfigBase):
     #: How far above the highest heating set temperature of the season the occupants stop airing in the heating season, in K.
     #: Assumed. At the set temperature itself the heating would replace what the windows let out.
     AIRING_ABOVE_HEATING_IN_KELVIN: ClassVar[float] = 1.0
+    #: Plausible indoor air temperature range for ``window_closing_temperature_in_celsius``, in °C.
+    MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 0.0
+    MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 50.0
 
     component_id: ComponentID
     #: The indoor air temperature the occupants air toward, in °C: once open, the windows stay open while the room would
@@ -38,17 +43,40 @@ class WindowControllerConfig(ConfigBase):
     #: 22 °C is the building's default initial temperature, an estimate.
     window_closing_temperature_in_celsius: float = 22.0
 
-    def __post_init__(self) -> None:
-        """Refuse a closing temperature that is not finite: it would keep the windows shut or give a meaningless share.
+    def require_valid_closing_temperature(self, value: object) -> None:
+        """Refuse a closing temperature that is not a finite indoor temperature in °C.
 
         Raises:
-            ValueError: If ``window_closing_temperature_in_celsius`` is not finite.
+            ValueError: If ``value`` is not a finite number between :attr:`MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS`
+                and :attr:`MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS`.
         """
-        if not math.isfinite(self.window_closing_temperature_in_celsius):
+        component_id = self.__dict__.get("component_id")
+        label = repr(component_id.name) if component_id is not None else "WindowController"
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not self.MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS <= value <= self.MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS
+        ):
             raise ValueError(
-                f"The window controller {self.component_id.name!r} has window_closing_temperature_in_celsius="
-                f"{self.window_closing_temperature_in_celsius!r}, which must be a finite temperature in °C."
+                f"The window controller {label} has window_closing_temperature_in_celsius={value!r}, "
+                f"which must be a finite temperature between {self.MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS} "
+                f"and {self.MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS} °C."
             )
+
+    def __setattr__(self, name: str, value: object) -> None:
+        """Validate ``window_closing_temperature_in_celsius`` on construction and reassignment alike."""
+        if name == "window_closing_temperature_in_celsius":
+            self.require_valid_closing_temperature(value)
+        super().__setattr__(name, value)
+
+    def __post_init__(self) -> None:
+        """Refuse a closing temperature outside the plausible finite indoor range.
+
+        Raises:
+            ValueError: If ``window_closing_temperature_in_celsius`` is not a finite temperature in range.
+        """
+        self.require_valid_closing_temperature(self.window_closing_temperature_in_celsius)
 
     @preset
     @classmethod
@@ -82,7 +110,8 @@ class WindowControllerState(NamedTuple):
 
     #: Whether the occupants have the windows open in this step.
     windows_are_open: bool = False
-    #: The share of the step the windows are open, from 0 to 1. Above 0 they stay open into the next step.
+    #: The share of the step the windows are open, from 0 to 1. Above 0 the next step starts with windows open unless
+    #: a cooling device may cool or the outside is not cooler than the room.
     open_share_of_step: float = 0.0
     #: The highest heating set temperature since the heating season began, in °C; None outside the season.
     warmest_heating_set_temperature_in_celsius: Optional[float] = None
@@ -100,8 +129,9 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
       occupants shut the windows when the room is cool enough; a step of 15 minutes has one share for that.
 
     For the share it reads two temperatures of the room at the end of the step, with shut and with open windows. The
-    building works them out, so nothing about its walls or its air reaches this controller. A pass reads the two
-    temperatures of the pass before; the share does not change them, so it settles with the heat of the step.
+    building works them out, so no thermal properties of its walls or its air (conductances, capacities, air volume)
+    reach this controller—only indoor air temperatures and the cooling-device flag. A pass reads the two temperatures
+    of the pass before; the share does not change them, so it settles with the heat of the step.
 
     The windows are the one device it commands. In a house with a cooling device they stay shut on the days it may
     cool, outside the heating season: side by side, the device would hold the room at the temperature above which the
@@ -314,8 +344,9 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
 
         Returns:
             The share, dimensionless from 0 to 1: 0 when the room stays at or below the closing temperature without
-            airing or when open windows would not cool it, 1 when even the whole step does not reach the closing
-            temperature.
+            airing, when open windows would not cool it, or on a first pass whose sampled outside lies above the
+            open-window air while below the closing temperature; 1 when even the whole step does not reach the closing
+            temperature or when a first pass samples outside air at or above the closing temperature.
         """
         shut = air_temperature_with_shut_windows_in_celsius
         fully_open = air_temperature_with_open_windows_in_celsius
@@ -332,7 +363,11 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
             * (fully_open - outside_temperature_in_celsius)
             / (shut - fully_open)
         )
-        return min(1.0, max(0.0, share))
+        if share < 0.0:
+            return 0.0
+        if share > 1.0:
+            return 1.0
+        return share
 
     def initial_state(self) -> WindowControllerState:
         """Return shut windows in a house that has not been heated yet."""
@@ -370,7 +405,11 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
                 window_closing_temperature_in_celsius=aired_temperature_in_celsius,
                 outside_temperature_in_celsius=outside_temperature_in_celsius,
             )
-        return WindowControllerState(windows_are_open, open_share_of_step, warmest_heating_set_temperature_in_celsius)
+        return WindowControllerState(
+            windows_are_open=windows_are_open,
+            open_share_of_step=open_share_of_step,
+            warmest_heating_set_temperature_in_celsius=warmest_heating_set_temperature_in_celsius,
+        )
 
     def publish(self, *, stsv: SingleTimeStepValues, state: WindowControllerState) -> None:
         """Write the share of the step the windows are open, and whether they are open.
@@ -384,9 +423,6 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
 
     def i_prepare_simulation(self) -> None:
         """Do nothing: the controller has nothing to prepare."""
-
-    def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
-        """Do nothing: the controller moves no energy."""
 
     def write_to_report(self) -> List[str]:
         """Return the configuration for the report."""

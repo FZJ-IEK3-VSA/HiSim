@@ -10,18 +10,25 @@ air exchange; here the two run together. The controller alone is tested in ``tes
 
 import dataclasses
 import math
+from pathlib import Path
 from typing import Dict, List, NamedTuple
 
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
+from dataclasses_json.undefined import UndefinedParameterError
 
 from hisim import component as cp
 from hisim.caching import CacheSettings
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
-from hisim.components.window_controller import WindowController
+from hisim.components.window_controller import WindowController, WindowControllerConfig
+from hisim.energy_system.errors import EnergySystemWiringError
+from hisim.energy_system.executor import build_energy_system
 from hisim.preparation.step import PreparedResult
+from hisim.setup_rules.components import MandatoryInputConnected
+from hisim.setup_rules.rule import BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.aired_house import AiredHouse
@@ -131,6 +138,14 @@ class AiredBuilding:
         )
         stored_in_watt = outputs[Building.ThermalMassStoredEnergyIncreaseInWattHour] * 3600.0 / SyntheticDayProfiles.SECONDS_PER_TIMESTEP
         return entering_in_watt - losses_in_watt - stored_in_watt
+
+    def expected_airing_conductance_in_watt_per_kelvin(self) -> float:
+        """Compute the airing conductance independently from the TABULA row's room height, floor area and air-change rate."""
+        information = self.building.model_parameters
+        assert information.tabula_facts is not None
+        row = TabulaBuildingDerivation.lookup_row(information.tabula_facts.buildingcode)
+        air_volume_in_m3 = float(row["h_room"].values[0]) * information.scaled_conditioned_floor_area_in_m2
+        return float(0.34 * Building.AIRING_AIR_CHANGE_RATE_PER_HOUR * air_volume_in_m3)
 
 
 @pytest.mark.base
@@ -252,7 +267,7 @@ def test_a_partly_open_step_ends_at_the_closing_temperature_and_books_its_heat(r
     assert 0.0 < share < 1.0
     assert outputs[Building.TemperatureIndoorAir] == pytest.approx(22.0, abs=1e-12)
     assert outputs[Building.AiringLossInWatt] == pytest.approx(
-        share * aired.building.airing_conductance_in_watt_per_kelvin * (22.0 - outside_in_celsius), rel=1e-9
+        share * aired.expected_airing_conductance_in_watt_per_kelvin() * (22.0 - outside_in_celsius), rel=1e-9
     )
     assert outputs[Building.VentilationLossInWatt] > 0.0
     assert aired.residual_in_watt(outputs) == pytest.approx(0.0, abs=1e-6)
@@ -358,8 +373,8 @@ def test_a_building_that_does_not_open_windows_keeps_them_shut(redirected_solar_
 
 @pytest.mark.base
 @pytest.mark.parametrize("enable_opening_windows", [True, False])
-def test_a_building_whose_occupants_open_windows_must_have_a_window_controller(enable_opening_windows: bool) -> None:
-    """The share is a mandatory input of a building that opens windows, so the setup rules refuse one without a controller, and of no other."""
+def test_a_building_whose_occupants_open_windows_must_have_a_window_controller(enable_opening_windows: bool, tmp_path: Path) -> None:
+    """The share is a mandatory input of a building that opens windows, so EF-31 and CB-06 refuse one without a controller, and of no other."""
     building = Building(
         config=AiredBuilding.config(enable_opening_windows=enable_opening_windows), my_simulation_parameters=OneDaySnapshot.simulation_parameters()
     )
@@ -368,6 +383,21 @@ def test_a_building_whose_occupants_open_windows_must_have_a_window_controller(e
     assert (connection.target_input_name, connection.source_class_name, connection.source_output_name) == (
         Building.WindowOpenShareOfStep, WindowController.get_classname(), WindowController.WindowOpenShareOfStep
     )
+    built_system = BuiltSystem(components=(building,), outputs=tuple(building.outputs))
+    cb06_ports = {fault.port for fault in MandatoryInputConnected().check(built_system)}
+    assert (Building.WindowOpenShareOfStep in cb06_ports) is enable_opening_windows
+    if enable_opening_windows:
+        root = Path(__file__).resolve().parents[1]
+        source = root / "energy_systems" / "household_gas_building_sizer.composed.energy_system.yaml"
+        doc = yaml.safe_load(source.read_text(encoding="utf-8").replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"))
+        del doc["components"]["WindowController"]
+        doc["components"]["Building"]["inputs"] = [item for item in doc["components"]["Building"]["inputs"] if item != "WindowController"]
+        es_path = tmp_path / "no_window_controller.composed.energy_system.yaml"
+        es_path.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+        with pytest.raises(EnergySystemWiringError) as failure:
+            build_energy_system(es_path, SimulationParameters.one_day_only(2021, 900))
+        assert failure.value.error_id.value == "EF-31"
+        assert Building.WindowOpenShareOfStep in str(failure.value)
 
 
 @pytest.mark.base
@@ -386,6 +416,33 @@ def test_the_building_refuses_a_share_it_cannot_open_its_windows_for(
 
 
 @pytest.mark.base
+def test_a_building_with_opening_windows_disabled_refuses_a_wired_window_controller(redirected_solar_gain_cache) -> None:
+    """A real WindowController wired to a building with enable_opening_windows=False is refused even when its share is 0."""
+    del redirected_solar_gain_cache
+    aired = AiredBuilding(AiredBuilding.config(enable_opening_windows=False), 26.0, 26.0)
+    controller = WindowController(aired.building.my_simulation_parameters, WindowControllerConfig.preset_standard("WindowController"))
+    aired.building.window_open_share_of_step_channel.source_output = controller.window_open_share_of_step_channel
+    with pytest.raises(ValueError, match="enable_opening_windows is False"):
+        aired.building.i_simulate(AiredBuilding.TIMESTEP, aired.stsv, False)
+
+
+@pytest.mark.base
+def test_building_config_refuses_non_bool_opening_flag_and_moved_closing_temperature_key() -> None:
+    """A non-bool enable_opening_windows or a stale window_closing_temperature_in_celsius key in from_dict is refused."""
+    with pytest.raises(ValueError, match="enable_opening_windows.*must be a bool"):
+        dataclasses.replace(AiredBuilding.config(), enable_opening_windows="false")  # type: ignore[arg-type]  # non-bool string tests runtime validation
+    with pytest.raises(UndefinedParameterError):
+        BuildingConfig.from_dict(
+            {
+                "component_id": {"name": "Building"},
+                "building_code": "DE.N.SFH.09.Gen.ReEx.001.002",
+                "building_heat_capacity_class": "medium",
+                "window_closing_temperature_in_celsius": 24.0,
+            }
+        )
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("share", [0.0, 0.25, 1.0])
 def test_the_building_opens_its_windows_as_far_as_it_is_told(share: float, redirected_solar_gain_cache) -> None:
     """The airing loss is the share of the airing conductance times the room above the outside; the ends are the two published temperatures."""
@@ -399,7 +456,7 @@ def test_the_building_opens_its_windows_as_far_as_it_is_told(share: float, redir
     air_in_celsius = outputs[Building.TemperatureIndoorAir]
     outside_in_celsius = SyntheticDayProfiles.outdoor_temperature_in_celsius(AiredBuilding.TIMESTEP)
     assert outputs[Building.AiringLossInWatt] == pytest.approx(
-        share * aired.building.airing_conductance_in_watt_per_kelvin * (air_in_celsius - outside_in_celsius)
+        share * aired.expected_airing_conductance_in_watt_per_kelvin() * (air_in_celsius - outside_in_celsius)
     )
     shut = outputs[Building.TemperatureIndoorAirWithShutWindowsInCelsius]
     fully_open = outputs[Building.TemperatureIndoorAirWithOpenWindowsInCelsius]
@@ -544,30 +601,34 @@ def test_a_raise_does_not_outlast_the_heating_season(redirected_solar_gain_cache
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("force_convergence", [False, True])
-def test_the_windows_do_not_change_with_the_heat_of_a_step(force_convergence: bool, redirected_solar_gain_cache) -> None:
-    """Solved with other delivered heats, a step keeps its windows open, and the last solution repeats the first one bit for bit.
+def test_the_windows_do_not_change_with_the_heat_of_a_step(redirected_solar_gain_cache) -> None:
+    """Solved with other delivered heats, a step keeps its windows open, repeats the first solution bit for bit, and holds its decision when forced.
 
-    A heater delivers 5 kW in the first and the last one. The one without that heat needs no airing and leaves the
-    windows shut for the next step; the restore before the next one opens them again. Catches: a decision that reads this pass's heat, and windows missing from
-    the saved or the restored state.
+    A heater delivers 5 kW in the first and third unforced passes. The unheated pass needs no airing and leaves the
+    windows shut for the next step; the restore before the third opens them again. A forced pass after the 5 kW pass
+    with 0 W delivered holds the controller's last free decision instead of deciding anew.
     """
     del redirected_solar_gain_cache
     aired = AiredBuilding(AiredBuilding.config(), 22.0, 21.0, windows_are_open=True)
     aired.set_input("thermal_power_delivered_channel", 5000.0)
-    first = aired.simulate_step(force_convergence=force_convergence)
+    first = aired.simulate_step(force_convergence=False)
     mass_in_celsius = aired.building.state.thermal_mass_temperature_in_celsius
     assert 0.0 < first[WindowController.WindowOpenShareOfStep] < 1.0
     assert aired.house.state_of_the_windows.open_share_of_step > 0.0
     aired.set_input("thermal_power_delivered_channel", 0.0)
-    unheated = aired.simulate_step(force_convergence=force_convergence)
+    unheated = aired.simulate_step(force_convergence=False)
     assert unheated[WindowController.OpenWindow] == 1.0
     assert unheated[WindowController.WindowOpenShareOfStep] == 0.0
     assert aired.house.state_of_the_windows.open_share_of_step == 0.0
     aired.set_input("thermal_power_delivered_channel", 5000.0)
-    assert aired.simulate_step(force_convergence=force_convergence) == first
+    assert aired.simulate_step(force_convergence=False) == first
     assert aired.building.state.thermal_mass_temperature_in_celsius == mass_in_celsius
     assert aired.house.state_of_the_windows.open_share_of_step > 0.0
+    aired.set_input("thermal_power_delivered_channel", 0.0)
+    forced = aired.simulate_step(force_convergence=True)
+    assert forced[WindowController.OpenWindow] == first[WindowController.OpenWindow]
+    assert forced[WindowController.WindowOpenShareOfStep] == first[WindowController.WindowOpenShareOfStep]
+    assert aired.house.state_of_the_windows.open_share_of_step == first[WindowController.WindowOpenShareOfStep]
 
 
 class HotWeekResult(NamedTuple):

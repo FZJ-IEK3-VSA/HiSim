@@ -839,8 +839,8 @@ class HeatDistribution(cp.PhysicsComponent):
             if self.pump is not None
             else stsv.get_input_value(self.water_mass_flow_rate_hp_in_kg_per_second_channel)
         )
-        if not math.isfinite(full_mass_flow_in_kg_per_second) or full_mass_flow_in_kg_per_second < 0.0:
-            raise NegativeMassFlowError(f"{self.component_name}: mass flow in step {timestep} must be finite and >= 0 kg/s, got {full_mass_flow_in_kg_per_second!r}.")
+        if not full_mass_flow_in_kg_per_second >= 0.0:
+            raise NegativeMassFlowError(f"{self.component_name}: mass flow in step {timestep} must be >= 0 kg/s, got {full_mass_flow_in_kg_per_second!r}.")
         valve_is_closed = state_controller == 0 or valve_opening <= 0.0
         emitter_mass_flow_in_kg_per_second = 0.0 if valve_is_closed else full_mass_flow_in_kg_per_second * valve_opening
 

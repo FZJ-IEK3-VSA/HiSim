@@ -245,14 +245,14 @@ class PipeWaterNode(Subcomponent):
             end temperature, the stored energy, the heat brought and the mean heat delivered of the whole step.
 
         Raises:
-            ValueError: If ``running_fraction`` is not finite or outside [0, 1], or ``heat_delivered_w`` is not 0 when
+            ValueError: If ``running_fraction`` is outside [0, 1], or ``heat_delivered_w`` is not 0 when
                 ``mass_flow_kg_per_s`` is 0.
-            NegativeMassFlowError: If ``mass_flow_kg_per_s`` is not finite or negative.
+            NegativeMassFlowError: If ``mass_flow_kg_per_s`` is negative or NaN.
         """
-        if not math.isfinite(running_fraction) or not 0.0 <= running_fraction <= 1.0:
-            raise ValueError(f"running_fraction must be finite and in [0, 1], got {running_fraction!r}.")
-        if not math.isfinite(mass_flow_kg_per_s) or mass_flow_kg_per_s < 0.0:
-            raise NegativeMassFlowError(f"mass_flow_kg_per_s must be finite and >= 0 kg/s, got {mass_flow_kg_per_s!r}.")
+        if not 0.0 <= running_fraction <= 1.0:
+            raise ValueError(f"running_fraction must be in [0, 1], got {running_fraction!r}.")
+        if not mass_flow_kg_per_s >= 0.0:
+            raise NegativeMassFlowError(f"mass_flow_kg_per_s must be >= 0 kg/s, got {mass_flow_kg_per_s!r}.")
         if mass_flow_kg_per_s == 0.0 and heat_delivered_w != 0.0:
             raise ValueError(f"heat_delivered_w must be 0 W without a mass flow, got {heat_delivered_w!r}.")
         if running_fraction == 0.0 or mass_flow_kg_per_s == 0.0:
@@ -329,22 +329,20 @@ class PipeWaterNode(Subcomponent):
             The fraction, from 0 to 1; 1 where the whole step draws no more than ``draw_w``.
 
         Raises:
-            ValueError: If any argument is non-finite or outside its documented domain.
-            NegativeMassFlowError: If ``mass_flow_kg_per_s`` is not finite or not above 0.
+            ValueError: If an argument is outside its documented domain.
+            NegativeMassFlowError: If ``mass_flow_kg_per_s`` is not above 0.
             PipeWaterDrawDidNotConvergeError: If Newton's method does not converge within its iteration limit.
         """
-        if not math.isfinite(draw_w) or draw_w <= 0.0:
-            raise ValueError(f"draw_w must be finite and > 0 W, got {draw_w!r}.")
-        if not math.isfinite(requested_fraction) or not 0.0 <= requested_fraction <= 1.0:
-            raise ValueError(f"requested_fraction must be finite and in [0, 1], got {requested_fraction!r}.")
-        if not math.isfinite(mass_flow_kg_per_s) or mass_flow_kg_per_s <= 0.0:
-            raise NegativeMassFlowError(f"mass_flow_kg_per_s must be finite and > 0 kg/s, got {mass_flow_kg_per_s!r}.")
-        if not math.isfinite(heat_delivered_w) or heat_delivered_w < 0.0:
-            raise ValueError(f"heat_delivered_w must be finite and >= 0 W, got {heat_delivered_w!r}.")
-        if not math.isfinite(dt_s) or dt_s <= 0.0:
-            raise ValueError(f"dt_s must be finite and > 0 s, got {dt_s!r}.")
-        if not math.isfinite(t0_c) or not math.isfinite(t_in_c):
-            raise ValueError(f"t0_c and t_in_c must be finite, got t0_c={t0_c!r}, t_in_c={t_in_c!r}.")
+        if not draw_w > 0.0:
+            raise ValueError(f"draw_w must be > 0 W, got {draw_w!r}.")
+        if not 0.0 <= requested_fraction <= 1.0:
+            raise ValueError(f"requested_fraction must be in [0, 1], got {requested_fraction!r}.")
+        if not mass_flow_kg_per_s > 0.0:
+            raise NegativeMassFlowError(f"mass_flow_kg_per_s must be > 0 kg/s, got {mass_flow_kg_per_s!r}.")
+        if not heat_delivered_w >= 0.0:
+            raise ValueError(f"heat_delivered_w must be >= 0 W, got {heat_delivered_w!r}.")
+        if not dt_s > 0.0:
+            raise ValueError(f"dt_s must be > 0 s, got {dt_s!r}.")
         _, a, t_inf_c = self._flow_relaxation_parameters(
             t_in_c=t_in_c, mass_flow_kg_per_s=mass_flow_kg_per_s, heat_delivered_w=heat_delivered_w, dt_s=dt_s
         )

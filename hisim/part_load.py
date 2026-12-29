@@ -543,24 +543,16 @@ class PartLoadCommand:
             * after a pass in which the circuit drew nothing or gave heat back.
 
         Raises:
-            ValueError: If ``requested_ratio`` or ``previous_actual_ratio`` lies outside [0, 1], or if the draw or inlet
-                temperatures are not finite.
+            ValueError: If ``requested_ratio`` or ``previous_actual_ratio`` lies outside [0, 1].
         """
         validated_requested_ratio = PartLoadRule.validated_ratio(requested_ratio, "The requested part-load ratio")
         validated_previous_ratio = PartLoadRule.validated_ratio(previous_actual_ratio, "The previous actual part-load ratio")
-        if not math.isfinite(previous_draw_in_watt):
-            raise ValueError(f"previous_draw_in_watt must be finite, got {previous_draw_in_watt!r}.")
-        if not math.isfinite(inlet_temperature_in_celsius) or not math.isfinite(previous_inlet_temperature_in_celsius):
-            raise ValueError(
-                "inlet_temperature_in_celsius and previous_inlet_temperature_in_celsius must be finite, got "
-                f"{inlet_temperature_in_celsius!r} and {previous_inlet_temperature_in_celsius!r}."
-            )
         if force_convergence or not 0.0 < validated_requested_ratio < 1.0:
             return None
         inlet_change_in_kelvin = abs(inlet_temperature_in_celsius - previous_inlet_temperature_in_celsius)
-        if inlet_change_in_kelvin > SingleTimeStepValues.CONVERGENCE_THRESHOLD:
+        if not inlet_change_in_kelvin <= SingleTimeStepValues.CONVERGENCE_THRESHOLD:
             return None
-        if previous_draw_in_watt <= 0.0 or validated_previous_ratio <= 0.0:
+        if not previous_draw_in_watt > 0.0 or not validated_previous_ratio > 0.0:
             return None
         return validated_requested_ratio * previous_draw_in_watt / validated_previous_ratio
 

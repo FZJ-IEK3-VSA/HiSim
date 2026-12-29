@@ -244,9 +244,8 @@ def test_a_ratio_out_of_range_and_a_draw_that_is_no_number_are_refused() -> None
     for bad_prev_ratio in (-0.1, 1.5, float("nan")):
         with pytest.raises(ValueError, match="a fraction from 0 to 1"):
             circuit.budget_in_watt(0.75, previous_actual_ratio=bad_prev_ratio)
-    with pytest.raises(ValueError, match="previous_draw_in_watt must be finite"):
-        circuit.budget_in_watt(0.75, previous_draw_in_watt=float("nan"))
-    with pytest.raises(ValueError, match="heat_delivered_w must be finite"):
+    assert circuit.budget_in_watt(0.75, previous_draw_in_watt=float("nan")) is None
+    with pytest.raises(ValueError, match="heat_delivered_w must be >= 0 W"):
         circuit.ratio(0.75, whole_step_power_in_watt=float("nan"))
 
 

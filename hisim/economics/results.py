@@ -9,12 +9,14 @@ positive, revenue and support negative; display figures that show support as pos
 
 from __future__ import annotations
 
+import copy
 import enum
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from functools import cached_property
-from typing import TYPE_CHECKING, Annotated, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Type
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Type
 
 from pydantic import BaseModel, BeforeValidator, Field, StrictInt
 
@@ -23,7 +25,7 @@ from hisim.contracts.port_energies import AnnualPortEnergies
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
-from hisim.economics.calculators.aggregation import build_breakdowns, levelized_cost_of_heat
+from hisim.economics.calculators.aggregation import build_breakdowns
 from hisim.economics.calculators.heat_cost import HeatCosts
 from hisim.economics.codec import DataclassCodec, FiniteFloat, PerSlotSpec, SchemaVersions, UncertainField, contract_field, enum_field, file_model, validated
 from hisim.economics.engine_defaults import EngineDefaults
@@ -371,9 +373,9 @@ class LifecycleCostResult:
     A perspective is one accounting frame, such as the tenant's view with subsidies. Every euro figure is a
     LOW/BEST_ESTIMATE/HIGH band. The result stores the full `timeline` and its context: what a timeline does not say,
     such as the parameters, the CO2 masses, the subsidy decisions, the provenance `ledger` and the energy volumes.
-    Every KPI (`DERIVED_AGGREGATE_KEYS`) is a cached property, calculated from the two at its first read, so a KPI
-    always matches the cash flows behind it. The result holds its timeline `fixed`, and nothing may change the context
-    once the result exists; `dataclasses.replace` gives a new result with KPIs of its own. `sunk_cost_written_off_in_euro` is reported
+    Every KPI (`DERIVED_AGGREGATE_KEYS`) is derived from the two at its first read, so a KPI always matches the cash
+    flows behind it. The dataclass fields and `timeline` are frozen (callers must treat the nested context objects as
+    read-only once the result exists); `dataclasses.replace` gives a new result with KPIs of its own. `sunk_cost_written_off_in_euro` is reported
     but excluded from NPV, since a sunk cost must not distort a forward-looking comparison. `timeline` holds the full
     allocated timeline so the zero-sum check stays possible; the perspective's figures use `scoped_timeline()`, filtered
     to `scope_payer`.
@@ -424,8 +426,9 @@ class LifecycleCostResult:
     # timeline (all payers, for the zero-sum invariant and payer pivots); consumers that
     # present "this perspective's flows" must filter by this payer — see `scoped_timeline()`.
     scope_payer: Actor = Actor.SYSTEM
-    #: Asset class and KPI tag per component, for `component_breakdowns`. The breakdown of a component without an entry has
-    #: neither, and the cost overview shows the component by its name instead of its asset class.
+    #: Asset class and KPI tag per component, for `component_breakdowns`. A component without an entry has neither
+    #: asset class nor KPI tag and is left out of the cost overview's device list; a component with one is named by
+    #: its KPI tag (when unique) or its subject name.
     subject_metadata: Dict[str, SubjectMetadata] = field(default_factory=dict)
     #: The annual heat the levelized cost of heat divides by, in kWh: the declared demand or the measured useful heat, per
     #: year; for a staged plan the equivalent annual heat of its horizon (`PlanSideFigures.equivalent_annual_heat`). None
@@ -483,23 +486,39 @@ class LifecycleCostResult:
     replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Fix the cash flows, and refuse a result whose levelized cost of heat would be wrong or missing without a word.
+        """Fix the cash flows, and refuse a reserved perspective id or a result with broken heat-cost context.
 
         Raises:
-            CostDataError: If `annual_heat_demand_in_kwh` is negative or not finite, if only some cash flows state their
-                `heat_cost_share`, or if none does although there are `heat_subjects`.
+            ValueError: If `perspective_id` is `SchemaVersions.KEY`.
+            CostDataError: If `annual_heat_demand_in_kwh` is not a finite non-negative number, if only some cash flows
+                state their `heat_cost_share`, or if none does although there are `heat_subjects`.
         """
-        heat = self.annual_heat_demand_in_kwh
-        if heat is not None and not 0.0 <= heat < math.inf:
-            raise CostDataError(f"The annual heat demand of the perspective {self.perspective_id!r} is {heat!r} kWh; it has to be a finite number of at least 0.")
-        states_a_share = {entry.heat_cost_share is not None for entry in self.timeline.entries}
-        if len(states_a_share) > 1:
-            raise CostDataError(f"Only some cash flows of the perspective {self.perspective_id!r} state which share of them is a heat cost.")
-        if self.heat_subjects and states_a_share == {False}:
-            raise CostDataError(
-                f"No cash flow of the perspective {self.perspective_id!r} states which share of it is a heat cost, although "
-                f"{', '.join(sorted(self.heat_subjects))} makes heat. `HeatCostBasis.marked` gives the timeline its shares."
+        if self.perspective_id == SchemaVersions.KEY:
+            raise ValueError(
+                f"No perspective can have the id {self.perspective_id!r}: lifecycle_costs.json states its schema version under this key."
             )
+        heat = self.annual_heat_demand_in_kwh
+        if heat is not None:
+            try:
+                heat_float = float(heat) if not isinstance(heat, bool) and isinstance(heat, (int, float)) else math.nan
+            except OverflowError:
+                heat_float = math.nan
+            if not 0.0 <= heat_float < math.inf:
+                raise CostDataError(
+                    f"The annual heat demand of the perspective {self.perspective_id!r} is {heat!r} kWh; it has to be a finite number of at least 0."
+                )
+        entries = self.timeline.entries
+        if entries:
+            first_has_share = entries[0].heat_cost_share is not None
+            if any((entry.heat_cost_share is not None) != first_has_share for entry in entries[1:]):
+                raise CostDataError(
+                    f"Only some cash flows of the perspective {self.perspective_id!r} state which share of them is a heat cost."
+                )
+            if self.heat_subjects and not first_has_share:
+                raise CostDataError(
+                    f"No cash flow of the perspective {self.perspective_id!r} states which share of it is a heat cost, although "
+                    f"{', '.join(sorted(self.heat_subjects))} makes heat. `HeatCostBasis.marked` gives the timeline its shares."
+                )
         object.__setattr__(self, "timeline", self.timeline.fixed())
 
     @cached_property
@@ -534,37 +553,43 @@ class LifecycleCostResult:
         """
         return self.equivalent_annual_cost_in_euro.scale(1.0 / self.MONTHS_PER_YEAR)
 
+    def __deepcopy__(self, memo: Dict[int, Any]) -> "LifecycleCostResult":
+        """Deep-copy the stored fields and drop cached KPIs so read-only cached views remain copyable."""
+        return type(self)(**{item.name: copy.deepcopy(getattr(self, item.name), memo) for item in fields(self)})
+
     @cached_property
-    def npv_by_category(self) -> Dict[CostCategory, UncertainValue]:
+    def npv_by_category(self) -> Mapping[CostCategory, UncertainValue]:
         """Return the discounted NPV of the scoped timeline pivoted by `CostCategory`, in EUR."""
-        return dict(self._scoped.npv_by(self.parameters.interest_rate, lambda entry: entry.category))
+        return MappingProxyType(dict(self._scoped.npv_by(self.parameters.interest_rate, lambda entry: entry.category)))
 
     @cached_property
-    def npv_by_component(self) -> Dict[str, UncertainValue]:
+    def npv_by_component(self) -> Mapping[str, UncertainValue]:
         """Return the discounted NPV of the scoped timeline pivoted by subject, in EUR."""
-        return dict(self._scoped.npv_by(self.parameters.interest_rate, lambda entry: entry.subject))
+        return MappingProxyType(dict(self._scoped.npv_by(self.parameters.interest_rate, lambda entry: entry.subject)))
 
     @cached_property
-    def npv_by_payer(self) -> Dict[Actor, UncertainValue]:
+    def npv_by_payer(self) -> Mapping[Actor, UncertainValue]:
         """Return the discounted NPV of the full timeline pivoted by `Actor`, in EUR."""
-        return dict(self.timeline.npv_by(self.parameters.interest_rate, lambda entry: entry.payer))
+        return MappingProxyType(dict(self.timeline.npv_by(self.parameters.interest_rate, lambda entry: entry.payer)))
 
     @cached_property
-    def component_breakdowns(self) -> Dict[str, ComponentCostBreakdown]:
+    def component_breakdowns(self) -> Mapping[str, ComponentCostBreakdown]:
         """Return per-subject cost breakdowns pivoted from the scoped timeline."""
-        return build_breakdowns(
-            self._scoped,
-            self.subject_metadata,
-            self.lifecycle_co2_result,
-            self.parameters.interest_rate,
-            self.parameters.annuity_factor(),
-            self.parameters.observation_period_in_years,
+        return MappingProxyType(
+            build_breakdowns(
+                self._scoped,
+                self.subject_metadata,
+                self.lifecycle_co2_result,
+                self.parameters.interest_rate,
+                self.parameters.annuity_factor(),
+                self.parameters.observation_period_in_years,
+            )
         )
 
     @cached_property
-    def annual_cost_series_nominal_in_euro(self) -> List[UncertainValue]:
+    def annual_cost_series_nominal_in_euro(self) -> Tuple[UncertainValue, ...]:
         """Return the undiscounted nominal cash flow per year 0..T of the scoped timeline, in EUR."""
-        return self._scoped.nominal_annual_series(self.parameters.observation_period_in_years)
+        return tuple(self._scoped.nominal_annual_series(self.parameters.observation_period_in_years))
 
     @cached_property
     def monthly_cost_year1_in_euro(self) -> Optional[UncertainValue]:
@@ -594,7 +619,9 @@ class LifecycleCostResult:
     @cached_property
     def levelized_cost_of_heat_in_euro_per_kwh(self) -> Optional[UncertainValue]:
         """Return the levelized cost of heat in EUR/kWh, or None when the heat costs or the annual heat are absent."""
-        return levelized_cost_of_heat(self.heat_cost_npv_in_euro, self.annual_heat_demand_in_kwh, self.parameters.annuity_factor())
+        if self.heat_cost_npv_in_euro is None or not self.annual_heat_demand_in_kwh:
+            return None
+        return self.heat_cost_npv_in_euro.scale(self.parameters.annuity_factor() / self.annual_heat_demand_in_kwh)
 
     # ------------------------------------------------------------------ provenance (§3.10)
 
@@ -743,11 +770,22 @@ class EvaluationMatrix:
 
     results: Dict[str, LifecycleCostResult] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        """Refuse a perspective keyed under `SCHEMA_VERSION_KEY`."""
+        if self.SCHEMA_VERSION_KEY in self.results:
+            raise ValueError(
+                f"No perspective can have the id {self.SCHEMA_VERSION_KEY!r}: lifecycle_costs.json states its schema version under this key."
+            )
+
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json: the schema version, then one entry per perspective id.
 
         The perspectives keep the bundle order, so report tables and charts are stable across runs.
         """
+        if self.SCHEMA_VERSION_KEY in self.results:
+            raise ValueError(
+                f"No perspective can have the id {self.SCHEMA_VERSION_KEY!r}: lifecycle_costs.json states its schema version under this key."
+            )
         return {
             self.SCHEMA_VERSION_KEY: self.SCHEMA_VERSION,
             **{perspective: result.to_json() for perspective, result in self.results.items()},
@@ -820,8 +858,8 @@ def _subject_alignment_key(result: LifecycleCostResult, subject: str) -> str:
 
 
 def _cumulative_savings_curve(
-    reference_series: List[UncertainValue],
-    variant_series: List[UncertainValue],
+    reference_series: Sequence[UncertainValue],
+    variant_series: Sequence[UncertainValue],
     slot: Slot,
     interest: float,
     horizon: int,

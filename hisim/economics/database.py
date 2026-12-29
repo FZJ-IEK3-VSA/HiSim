@@ -18,7 +18,9 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from hisim import log
+from hisim.contracts.carriers import PricedCarriers
 from hisim.contracts.cost_errors import CostDataError
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.evidence_vocabulary import PriceScope
 from hisim.contracts.provenance import ParameterOrigin, ParameterProvenance
 from hisim.contracts.tariffs import FeedInKind
@@ -507,17 +509,15 @@ class CostDatabase:
         return min(years) if years else None
 
     #: The fuel each fuel carrier is, for its heating value and its calorific basis (`CalorificBasis.reported_for`).
+    #: It follows from what each load type counts as (`EnergyPort.FUEL_CARRIERS`) and is bought as (`PricedCarriers`): LPG is
+    #: burned by the simulated gas boiler, so it is GAS, and its row quotes kWh on the gross calorific value as natural gas.
     #: A carrier missing here burns nothing: electricity, its feed-in and district heating.
     FUEL_LOAD_TYPES: ClassVar[Mapping[EnergyCarrier, LoadTypes]] = MappingProxyType(
         {
-            EnergyCarrier.NATURAL_GAS: LoadTypes.GAS,
-            EnergyCarrier.HYDROGEN: LoadTypes.GREEN_HYDROGEN,
-            # LPG is burned by the simulated gas boiler and its row quotes kWh, on the gross calorific value as natural gas.
-            EnergyCarrier.LPG: LoadTypes.GAS,
-            EnergyCarrier.HEATING_OIL: LoadTypes.OIL,
-            EnergyCarrier.PELLETS: LoadTypes.PELLETS,
-            EnergyCarrier.WOOD_CHIPS: LoadTypes.WOOD_CHIPS,
-            EnergyCarrier.DIESEL: LoadTypes.DIESEL,
+            priced: load_type
+            for load_type, carrier in EnergyPort.FUEL_CARRIERS.items()
+            if load_type not in (LoadTypes.ELECTRICITY, LoadTypes.DISTRICTHEATING)
+            for priced in PricedCarriers.BY_BALANCE_CARRIER[carrier]
         }
     )
 

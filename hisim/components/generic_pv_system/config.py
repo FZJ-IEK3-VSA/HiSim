@@ -217,6 +217,8 @@ class PVSystemConfig(ConfigBase):
             requests_of=PvSeriesStep.requests_of,
             produce_missing=PvSeriesStep.produce_missing,
             key_module=calculation,
+            read_entry=PvSeriesStep.read_entry,
+            write_entry=PvSeriesStep.write_entry,
         ),
     )
 

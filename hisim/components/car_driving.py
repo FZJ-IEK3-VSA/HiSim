@@ -10,16 +10,13 @@ after the LoadProfileGenerator ran and before sizing, and puts its series onto t
 """
 
 from dataclasses import dataclass
-from typing import Any, ClassVar, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import component as cp, loadtypes as lt, log
-from hisim.caching import CacheClient, CacheKey
-
-# The module object itself is what the cache key is fingerprinted from (``CacheKey.for_producer``).
+from hisim import component as cp, loadtypes as lt
 from hisim.components import generic_car_profile
 from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
@@ -161,41 +158,61 @@ class CarDrivingStep:
         return car
 
     @classmethod
-    def produce_missing(cls, requests: Sequence[CarProfileInputs], simulation_parameters: SimulationParameters) -> List[CarDrivingSeries]:
-        """Return the series of each request, from the cache or, on a miss, from the producer, which files them there.
+    def produce_missing(
+        cls, requests: Sequence[CarProfileInputs], simulation_parameters: SimulationParameters
+    ) -> Iterator[CarDrivingSeries]:
+        """Yield the computed driving series for each request missing from the disk cache, one by one.
 
         Args:
-            requests: the requests the calculation's store does not hold.
-            simulation_parameters: the run's parameters, for its cache directories.
+            requests: the requests missing from the shared disk cache.
+            simulation_parameters: unused; the requests carry every input the producer reads.
 
-        Returns:
-            One result per request, in their order.
+        Yields:
+            CarDrivingSeries: one result per request, in their order.
         """
-        return [cls.series_of(request, simulation_parameters) for request in requests]
+        del simulation_parameters
+        for request in requests:
+            yield cls.series_of(request)
 
     @staticmethod
-    def series_of(request: CarProfileInputs, simulation_parameters: SimulationParameters) -> CarDrivingSeries:
-        """Return the series of one request, computing and filing them if no cache directory holds them.
+    def series_of(request: CarProfileInputs) -> CarDrivingSeries:
+        """Compute the driving series of one request via the car profile producer.
 
         Args:
             request: the request.
-            simulation_parameters: the run's parameters, for its cache directories.
 
         Returns:
-            CarDrivingSeries: the series.
+            CarDrivingSeries: the computed series.
         """
-        key = CacheKey.for_producer(CarProfileInputs.ARTIFACT_KIND, generic_car_profile, request)
-        entry = CacheClient.from_environment().lookup_producer(key, simulation_parameters.cache_locations())
-        if entry.exists:
-            log.information(f"The driving series of {request.car_name} is taken from the cache: {entry.path}")
-            # pandas gives back the very float that was written, since its version 3.1.
-            return CarDrivingSeries.of_frame(pd.read_csv(entry.path), request.timesteps, str(entry.path))
-        log.information(f"The driving series of {request.car_name} is not in the cache: computing it and filing it at {entry.path}")
         frame = produce_car_profile(request)
-        series = CarDrivingSeries.of_frame(frame, request.timesteps, "the car's producer")
-        with entry.writing() as temporary_cache_filepath:
-            frame.to_csv(temporary_cache_filepath, index=False)
-        return series
+        return CarDrivingSeries.of_frame(frame, request.timesteps, "the car's producer")
+
+    @staticmethod
+    def read_entry(path: str, request: CarProfileInputs) -> CarDrivingSeries:
+        """Read one car driving series from a validated CSV cache entry.
+
+        Args:
+            path: the cache entry's file path.
+            request: the request, for the expected timestep count.
+
+        Returns:
+            CarDrivingSeries: the series read from disk.
+        """
+        # pandas gives back the very float that was written, since its version 3.1.
+        return CarDrivingSeries.of_frame(pd.read_csv(path), request.timesteps, path)
+
+    @staticmethod
+    def write_entry(path: str, series: CarDrivingSeries) -> None:
+        """Write one car driving series to ``path`` as CSV for the shared disk cache.
+
+        Args:
+            path: the temporary file the disk cache then moves into place.
+            series: the computed series.
+        """
+        frame = pd.DataFrame(
+            {CarProfileInputs.LOCATION_COLUMN: series.location_code, CarProfileInputs.DISTANCE_COLUMN: series.driven_distance_in_meter}, copy=False
+        )
+        frame.to_csv(path, index=False)
 
 
 @dataclass_json
@@ -234,6 +251,8 @@ class CarDrivingConfig(ConfigBase):
             requests_of=CarDrivingStep.requests_of,
             produce_missing=CarDrivingStep.produce_missing,
             key_module=generic_car_profile,
+            read_entry=CarDrivingStep.read_entry,
+            write_entry=CarDrivingStep.write_entry,
         ),
     )
 

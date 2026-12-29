@@ -17,6 +17,7 @@ from hisim.components.weather.calculation import WeatherSeriesInputs
 from hisim.components.weather.preparation import WeatherSeriesStep, WeatherYearSeries
 from hisim.energy_system.configure import ConfigurationOutcome
 from hisim.energy_system.errors import EnergySystemPreparationError
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.preparation.step import PreparationStep, PreparedKind
 from hisim.preparation.store import PreparedSeriesStore, SeriesNotPreparedError
 from hisim.simulationparameters import SimulationParameters
@@ -149,10 +150,11 @@ def test_the_series_of_a_miss_are_computed_once_and_a_hit_gives_the_same_bits(tm
 
     monkeypatch.setattr(calculation, "produce_weather_series", produce)
     parameters = Given.day(tmp_path)
+    [step] = PreparationStep.steps_of(WeatherConfig)
     [request] = WeatherSeriesStep.requests_of(WeatherConfig.preset_aachen("Weather"), parameters, {})
 
-    cold = WeatherSeriesStep.series_of(request, parameters)
-    [warm] = WeatherSeriesStep.produce_missing([request], parameters)
+    [cold] = PreparedDiskCache.resolve(step, [request], parameters)
+    [warm] = PreparedDiskCache.resolve(step, [request], parameters)
 
     assert computed == [request]
     assert list(cold.standard_time_labels) == list(warm.standard_time_labels)
@@ -163,9 +165,9 @@ def test_the_series_of_a_miss_are_computed_once_and_a_hit_gives_the_same_bits(tm
 
 def test_produce_missing_answers_the_requests_in_their_order(monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches two weathers of one calculation given each other's series."""
-    monkeypatch.setattr(WeatherSeriesStep, "series_of", lambda request, _parameters: request)
+    monkeypatch.setattr(WeatherSeriesStep, "series_of", lambda request: request)
 
-    assert WeatherSeriesStep.produce_missing(["b", "a"], SimulationParameters.one_day_only(year=2021)) == ["b", "a"]  # type: ignore[list-item, comparison-overlap]
+    assert list(WeatherSeriesStep.produce_missing(["b", "a"], SimulationParameters.one_day_only(year=2021))) == ["b", "a"]  # type: ignore[list-item, comparison-overlap]
 
 
 def test_the_series_are_read_only_views_and_a_foreign_frame_is_refused() -> None:

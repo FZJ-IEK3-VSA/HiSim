@@ -11,6 +11,7 @@ from hisim.caching import CacheClient, CacheEntry, CacheKey
 from hisim.component import ComponentOutput
 from hisim.component_system import BuiltSystem
 from hisim.components.example_component import ExampleComponentConfig
+from hisim.components.lpg_household import LpgHouseholdConfig
 from hisim.components.weather import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.config import ComponentID, SizingContext
@@ -29,7 +30,8 @@ from hisim.energy_system.rules.subjects import BoundDocument, BuiltDocument, Con
 from hisim.energy_system.wiring import WiredSystem
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
-from hisim.lpg.store import LpgProfileStore
+from hisim.lpg.result_files import LpgResultReader
+from hisim.lpg.sources import ShippedProfileRequest
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.preparation.phase import PreparationPhase
@@ -543,8 +545,8 @@ class LocalLpgStandIn:
     """Answers every household the local LoadProfileGenerator would compute with a constant profile of a stated yearly sum.
 
     A test of a setup or a file in ``USE_COMPUTED_PROFILE`` mode installs it so the preparation phase stays fast, offline and
-    writes no cache entry: the profile store's ``results_of`` is replaced, so neither the cache nor the generator is
-    asked. The profile covers 366 days from 1 January 00:00 on the wall clock, as the generator's profile of a year does,
+    writes no cache entry: the household's preparation step gets this class as its producer and keeps nothing on disk, so
+    neither the cache nor the generator is asked. The profile covers 366 days from 1 January 00:00 on the wall clock, as the generator's profile of a year does,
     so the yearly electricity fact of a common year is the stated sum. It reports the two cars of the set ``Bus and two
     30 km/h Cars`` (:attr:`CARS`), which stay at home, so every recorded file that names a car finds it.
 
@@ -561,7 +563,7 @@ class LocalLpgStandIn:
 
     @classmethod
     def install(cls, monkeypatch: Any, consumption_in_kwh_per_year: float) -> List[LpgCalcSpec]:
-        """Replace the profile store's lookup and return the list that collects every calcspec asked for.
+        """Replace the producer of the household's step, take the step off the disk cache, and return the list that collects every calcspec asked for.
 
         Args:
             monkeypatch: pytest's monkeypatch fixture.
@@ -573,12 +575,21 @@ class LocalLpgStandIn:
         seen: List[LpgCalcSpec] = []
         profile = cls.profile_of(consumption_in_kwh_per_year)
 
-        def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgHouseholdResult]:
-            del store
-            seen.extend(calcspecs)
-            return [profile for _calcspec in calcspecs]
+        def produce_stand_in(requests: Sequence[Any], simulation_parameters: Any) -> List[LpgHouseholdResult]:
+            del simulation_parameters
+            answers: List[LpgHouseholdResult] = []
+            for request in requests:
+                if isinstance(request, LpgCalcSpec):
+                    seen.append(request)
+                    answers.append(profile)
+                else:
+                    assert isinstance(request, ShippedProfileRequest)
+                    answers.append(LpgResultReader.household_result(request.result_files))
+            return answers
 
-        monkeypatch.setattr(LpgProfileStore, "results_of", results_of)
+        lpg_step, run_series_step = LpgHouseholdConfig.PREPARATION_STEPS
+        stand_in_step = dataclasses.replace(lpg_step, produce_missing=produce_stand_in, read_entry=None, write_entry=None, is_cached=None)
+        monkeypatch.setattr(LpgHouseholdConfig, "PREPARATION_STEPS", (stand_in_step, run_series_step))
         return seen
 
     @classmethod

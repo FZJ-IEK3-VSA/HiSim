@@ -32,9 +32,9 @@ from hisim.caching import CacheSettings
 from hisim.calculation_scope import CalculationScope
 from hisim.components import lpg_household as lpg_connector
 from hisim.energy_system.executor import build_energy_system, simulate_energy_system
-from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.preparation.disk_cache import PreparedDiskCache
 from hisim.simulationparameters import SimulationParameters
 from tests.functions_for_testing import LocalLpgStandIn
 from tests.testing_utils import TestingUtils
@@ -370,5 +370,5 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
     config = lpg_connector.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     config.data_acquisition_mode = lpg_connector.LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     [calcspec] = lpg_connector.LpgHouseholdConfig.calcspecs_of_the_households(config, parameters)
-    entry = LpgProfileStore(parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1)).entry_of(calcspec)
+    entry = PreparedDiskCache.lookup(LpgProfileStore.key_of(calcspec), parameters.cache_locations())
     assert Path(entry.path).parent == cache_directory

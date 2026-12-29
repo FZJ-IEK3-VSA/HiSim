@@ -68,8 +68,8 @@ rules:
         # its calculations computed below the cache directory (PylpgWorkspace.binary_root and
         # PylpgWorkspace.work_root), where the local source writes each calculation's request
         # (calcspec.json), the service source unpacks the results it downloads there and the profile
-        # store writes its count of newly computed profiles (<cache>/lpg/newly_computed/) and its lock
-        # files (<cache>/lpg/locks/).
+        # store writes its count of newly computed profiles (<cache>/lpg/newly_computed/). The disk cache
+        # of the prepared series makes its lock files (<cache>/locks/).
         - /hisim/caching/
         - /hisim/components/building/preparation.py
         - /hisim/components/car_driving.py
@@ -80,6 +80,9 @@ rules:
         - /hisim/lpg/sources.py
         - /hisim/lpg/store.py
         - /hisim/lpg/workspace.py
+        - /hisim/preparation/disk_cache.py
+        # Opens the lock files that disk_cache.py and the profile generator's workspace name, to lock them.
+        - /hisim/preparation/file_locks.py
         # Developer tools, never part of a calculation: each writes the file or directory its
         # caller names (schema export, the RenoVisor map, capability document,
         # refurbishment-variants document, contract refresh and verification report, the profiler,

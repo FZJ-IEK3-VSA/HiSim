@@ -89,7 +89,7 @@ class ComponentWrapper:
         """Freeze this wrapped component's economics declarations and scalars into :class:`ComponentEconomicsRecord`."""
         component = self.my_component
         component_class = type(component)
-        relevance: CostRelevance = getattr(component_class, "cost_relevance", CostRelevance.UNDECLARED)
+        relevance = CostRelevance.declared_by(component_class)
         declared_cost_facts: Optional[ComponentCostFacts] = None
         declared_cost_facts_error: Optional[str] = None
         if relevance not in (CostRelevance.UNDECLARED, CostRelevance.FREE_OF_COST):
@@ -101,6 +101,12 @@ class ComponentWrapper:
                     declared_cost_facts = None
                 except CostDataError as err:
                     declared_cost_facts_error = str(err)
+        metered_exchanges: Tuple[MeteredExchange, ...] = ()
+        metered_exchanges_error: Optional[str] = None
+        try:
+            metered_exchanges = MeteredExchange.declared_by(component)
+        except ValueError as err:
+            metered_exchanges_error = str(err)
         contract = getattr(component, "contract", None)
         capacity_charge = getattr(contract, "capacity_charge", None)
         carrier = getattr(contract, "carrier", None)
@@ -114,7 +120,8 @@ class ComponentWrapper:
             kpi_source=component.kpi_source(),
             declared_cost_facts=declared_cost_facts,
             declared_cost_facts_error=declared_cost_facts_error,
-            metered_exchanges=MeteredExchange.declared_by(component),
+            metered_exchanges=metered_exchanges,
+            metered_exchanges_error=metered_exchanges_error,
             config_scalars=self._freeze_config_scalars(getattr(component, "config", None)),
             capacity_billing_interval=billing_interval,
             weather_years=component.get_weather_years(),

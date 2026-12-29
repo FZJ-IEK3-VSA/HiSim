@@ -245,7 +245,7 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
         kpis = json.load(file)["Lifecycle costs"]
     assert any("Equivalent annual cost" in name for name in kpis)
 
-    # Bill equality check (hisim-economics-ports-25a0.4): the billed electricity kWh match the
+    # The billed electricity kWh match the
     # energy balance's MeterEnergy totals from ElectricityMeter.metered_exchanges().
     with open(result_directory / "economic_inputs.json", encoding="utf-8") as file:
         extract = json.load(file)
@@ -257,6 +257,12 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
     assert extract["billing"][0]["energy_sold_in_kwh"] == pytest.approx(
         extract["port_energies"]["meters"][0]["export_of_simulated_period_in_kwh"], rel=1e-12
     )
+    # Over a step of one hour a watt is a watt-hour, so the columns of the meter add up to both by hand.
+    results = my_sim.results_data_frame
+    for billed, output in (("energy_bought_in_kwh", "ElectricityFromGridInWatt"), ("energy_sold_in_kwh", "ElectricityToGridInWatt")):
+        (column,) = [name for name in results.columns if name.startswith("ElectricityMeter - ") and f"- {output} " in name]
+        assert extract["billing"][0][billed] == pytest.approx(results[column].sum() / 1000.0), billed
+    assert extract["billing"][0]["energy_bought_in_kwh"] > 0.0
 
 
 # --------------------------------------------------------------------- bridge policy (no run)

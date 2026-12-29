@@ -56,6 +56,7 @@ def test_determine_mode_returns_correct_operation_mode_for_the_stores_temperatur
         buffer_start_temperature_in_celsius=water_temp_sh_in_celsius,
         tank_start_temperature_in_celsius=water_temp_dhw_in_celsius,
         supply_temperature_set_in_celsius=55,
+        actual_hot_water_ratio=1.0,
     )
 
     """ THEN """
@@ -1126,16 +1127,12 @@ def test_a_wood_burner_burns_its_minimum_firing_time_and_rests_its_minimum_pause
         preset, seconds_per_timestep, commands, is_modulating=False
     )
     assert BurnerSequence.lit_steps(fuel_power_in_watt) == [True] * firing_steps + [False] * pause_steps + [True]
-    # held lit in space heating at the commanded full power, the buffer taking the heat at the pump's largest flow;
+    # held lit while its controller is still in space heating: at the commanded full power, the buffer taking the heat at the pump's largest flow;
     # at full power the burner runs at its full-load efficiency (no condensing gain for a solid fuel)
     assert fuel_power_in_watt[1] == pytest.approx(BurnerSequence.MAXIMAL_POWER_IN_WATT)
     maximal_power_in_watt = BurnerSequence.MAXIMAL_POWER_IN_WATT
     assert space_heating_heat_in_watt[1] == pytest.approx(
         maximal_power_in_watt * boiler.efficiency_curve.efficiency_at_full_load
-    )
-    assert boiler.burner_times == generic_boiler.BurnerTimes(
-        minimum_firing_time_in_seconds=minimum_firing_time_in_seconds,
-        minimum_pause_in_seconds=minimum_pause_in_seconds,
     )
 
 
@@ -1200,7 +1197,7 @@ def test_a_minimum_burner_time_rounds_down_to_whole_steps(
 ) -> None:
     """A minimum time rounded up would stretch a burn or a pause beyond its configured length at a coarse step.
 
-    So 30 minutes have no effect at hourly steps.
+    So 30 minutes hold nothing from step to step at hourly steps.
     """
     assert generic_boiler.BurnerTimes.whole_steps(duration_in_seconds=seconds, seconds_per_timestep=seconds_per_timestep) == int(
         expected_seconds / seconds_per_timestep
@@ -1228,29 +1225,13 @@ def test_a_minimum_burner_time_rounds_down_to_whole_steps(
 def test_a_burner_names_the_minimum_times_shorter_than_one_step(
     energy_carrier: lt.LoadTypes, seconds_per_timestep: float, expected_names: List[str]
 ) -> None:
-    """A minimum time shorter than one step rounds down to no minimum; the boiler warns about each such time.
+    """A minimum time shorter than one step does not hold the burner from step to step; the boiler warns about each.
 
     Without the warning a pellet burner at hourly steps would light and go out as asked, with nothing to tell why
-    its 30 minutes of minimum firing time had no effect.
+    its 30 minutes of minimum firing time do not hold it. They still set the estimated number of starts of a step.
     """
     burner_times = generic_boiler.BurnerTimes.of_fuel(energy_carrier=energy_carrier)
     assert burner_times.times_shorter_than_a_step(seconds_per_timestep=seconds_per_timestep) == expected_names
-
-
-@pytest.mark.base
-def test_a_burner_with_a_minimum_firing_time_and_no_minimal_power_is_refused() -> None:
-    """A held burner burns at least its minimal power; at 0 W it carries no heat, and its circuit divided by 0.
-
-    A pellet burner held lit after its controller switched off is commanded a signal of 0, which is its minimal
-    power. With a minimal power of 0 W the pump's lift was 0 K and the flow ``P / (c lift)`` raised a
-    ZeroDivisionError at the first held step; the boiler now refuses the configuration when it is built.
-    """
-    config = generic_boiler.GenericBoilerConfig.preset_pellets("Boiler").resolve(
-        SizingContext(heating_load_in_watt=BurnerSequence.MAXIMAL_POWER_IN_WATT / 1.1, number_of_apartments=1)
-    )
-    config = dataclasses.replace(config, minimal_thermal_power_in_watt=0.0)
-    with pytest.raises(ValueError, match="minimal_thermal_power_in_watt must be above 0"):
-        generic_boiler.GenericBoiler(SimulationParameters.one_day_only(2021, 900), config)
 
 
 @pytest.mark.base

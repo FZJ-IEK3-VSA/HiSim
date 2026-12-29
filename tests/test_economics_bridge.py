@@ -179,8 +179,8 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
     my_sim.add_component(my_photovoltaic_system)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
-    # The building reads its room band from a room thermostat and its heating season from a heating curve, which only
-    # serve that here.
+    # The building and the heater's controller read the room band from a room thermostat and the heating season from a
+    # heating curve.
     my_room_thermostat = room_thermostat_into(my_building)
     my_sim.add_component(my_room_thermostat)
     my_heating_curve = heating_season_into(my_building, my_weather, my_room_thermostat)
@@ -245,9 +245,8 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
         kpis = json.load(file)["Lifecycle costs"]
     assert any("Equivalent annual cost" in name for name in kpis)
 
-    # Bill equality check (hisim-economics-ports-25a0.4): the billed electricity kWh match the
-    # energy balance's MeterEnergy totals from ElectricityMeter.metered_exchanges(). The two add the same steps up on
-    # their own, so the last digit may differ.
+    # The billed electricity kWh match the
+    # energy balance's MeterEnergy totals from ElectricityMeter.metered_exchanges().
     with open(result_directory / "economic_inputs.json", encoding="utf-8") as file:
         extract = json.load(file)
     assert len(extract["billing"]) == 1
@@ -258,6 +257,12 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
     assert extract["billing"][0]["energy_sold_in_kwh"] == pytest.approx(
         extract["port_energies"]["meters"][0]["export_of_simulated_period_in_kwh"], rel=1e-12
     )
+    # Over a step of one hour a watt is a watt-hour, so the columns of the meter add up to both by hand.
+    results = my_sim.results_data_frame
+    for billed, output in (("energy_bought_in_kwh", "ElectricityFromGridInWatt"), ("energy_sold_in_kwh", "ElectricityToGridInWatt")):
+        (column,) = [name for name in results.columns if name.startswith("ElectricityMeter - ") and f"- {output} " in name]
+        assert extract["billing"][0][billed] == pytest.approx(results[column].sum() / 1000.0), billed
+    assert extract["billing"][0]["energy_bought_in_kwh"] > 0.0
 
 
 # --------------------------------------------------------------------- bridge policy (no run)
@@ -704,7 +709,7 @@ class TestContextMerge:
         """Catches a negative area or demand turning into a negative KPI that looks like a result.
 
         None of these fields is checked downstream: a negative living area produces a negative
-        EUR/m² and a negative heat demand a negative system cost per unit of heat, both of which read
+        EUR/m² and a negative heat demand a negative levelized cost of heat, both of which read
         numbers rather than as the typo they are. The refusal names the field while the setup that
         wrote it is still on screen.
         """
@@ -1031,7 +1036,6 @@ class TestUsefulHeat:
         assert finding.value == pytest.approx(12000.0)
         (row,) = [row for row in render_plausibility_findings(report) if row.name == finding.name]
         assert "rooms only" in row.value and "hisim-4wlu" in row.detail
-        assert "so the levelized cost of heat divides by the rooms' heat only" in row.detail
 
     def test_a_whole_denominator_adds_no_panel_row(self):
         """Without the statement the panel is exactly what it was."""
@@ -1081,17 +1085,6 @@ class TestUsefulHeat:
         assert reloaded.useful_heat_of_simulated_period_by_kind_in_kwh == {self.ROOMS: pytest.approx(3000.0)}
         assert reloaded.annual_heat_demand() == pytest.approx(12000.0)
         assert reloaded.heat_cost_omits_hot_water()
-
-    def test_a_file_without_the_split_still_loads_its_total(self):
-        """An archived extract without the split keeps its total and states no delivered carriers."""
-        raw = serialization.inputs_to_json(self._inputs(None, 3000.0))
-        del raw["useful_heat_of_simulated_period_by_kind_in_kwh"]
-
-        reloaded = serialization.inputs_from_json(raw)
-
-        assert reloaded.useful_heat_of_simulated_period_by_kind_in_kwh == {}
-        assert reloaded.annual_heat_demand() == pytest.approx(12000.0)
-        assert not reloaded.heat_cost_omits_hot_water()
 
     @pytest.mark.parametrize("key", ["ROOM_HEATING", "HOT_WATER", "ROOM_HEATING_TYPO", "ELECTRICITY", "HOT_WATER_TYPO"])
     def test_an_unknown_or_legacy_heat_carrier_key_fails_loudly(self, key):

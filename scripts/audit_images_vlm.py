@@ -371,9 +371,9 @@ class GroundTruth:
         costs draws the headline perspective without naming it in its file name, and sums the categories to bars, so its bars
         and devices are there as well. Costs that cannot be read are left out, and the reason stands in their place.
         """
-        results = {} if self.run.costs is None else self.run.costs.results
-        if self.run.costs is None or not results:
+        if self.run.costs is None or not self.run.costs.results:
             return {"perspectives": {}, "why_no_costs": self.run.why_no_costs or "the run evaluated no perspective"}
+        results = self.run.costs.results
         stem = PurePosixPath(image).stem
         overview = cost_overview_of(self.run.costs) if stem == COST_CHART_STEM else None
         drawn: Optional[str]

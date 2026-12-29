@@ -47,8 +47,7 @@ def fixture_database() -> CostDatabase:
 
 def _gas_result(database: CostDatabase, parameters: EconomicParameters) -> LifecycleCostResult:
     """Evaluate the report fixture (a heat pump and windows replacing registered assets) with a gas bill added."""
-    inputs = make_inputs()
-    inputs.billing.append(BillingDeterminants(carrier=EnergyCarrier.NATURAL_GAS, energy_bought_in_kwh=12000.0))
+    inputs = make_inputs(gas_in_kwh=12000.0)
     perspective = Perspective(id="brownfield", installation_context=InstallationContext.BROWNFIELD, subsidy_mode=SubsidyMode.none())
     return EconomicEvaluator(database, parameters).evaluate(inputs, perspective)
 

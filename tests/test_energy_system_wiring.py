@@ -518,6 +518,7 @@ def test_a_mandatory_input_nothing_feeds_is_rejected(tmp_path: Path) -> None:
 
     assert failure.value.error_id.value == "EF-31"
     assert "hds_controller.HeatingSeason" in str(failure.value)
+    assert "a component of the class HeatingCurveController feeds it by default" in str(failure.value)
 
 
 @pytest.mark.base

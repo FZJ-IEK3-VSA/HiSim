@@ -127,6 +127,10 @@ def test_tolerance_distinguishes_run_and_step_shares_and_validates_inputs() -> N
     assert tol.closes_over_the_run(0.5, 100.0) is True
     assert tol.closes_over_the_run(1.5, 100.0) is False
     assert tol.steps_that_fail(np.array([0.05, 0.2]), np.array([100.0, 100.0])).tolist() == [False, True]
+    assert tol.steps_that_fail(
+        np.array([float("nan"), 0.0, 0.0, float("inf")]),
+        np.array([100.0, float("nan"), float("inf"), float("inf")]),
+    ).tolist() == [True, True, True, True]
     assert tol.closes_over_the_run(5e-7, float("nan")) is False
     assert tol.closes_over_the_run(float("nan"), 100.0) is False
     assert tol.closes_over_the_run(0.0, float("inf")) is False
@@ -142,7 +146,7 @@ def test_tolerance_distinguishes_run_and_step_shares_and_validates_inputs() -> N
         with pytest.raises(ValueError, match="finite non-negative"):
             Tolerance(**bad_kwargs)  # type: ignore[arg-type]  # intentional runtime validation check
     with pytest.raises(TypeError):
-        Tolerance(1e-3, 1e-3, 1e-6)  # type: ignore[misc]  # intentional keyword-only check
+        Tolerance(1e-3, 1e-3, 1e-6)  # type: ignore[misc]  # pylint: disable=too-many-function-args  # intentional keyword-only check
 
 
 @pytest.mark.base

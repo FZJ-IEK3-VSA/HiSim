@@ -71,8 +71,9 @@ class Tolerance:
 
     def steps_that_fail(self, residual_in_kilowatt_hour: np.ndarray, throughput_in_kilowatt_hour: np.ndarray) -> np.ndarray:
         """For each step whether more is missing than the larger of the fixed amount and the share of the step's throughput."""
+        finite = np.isfinite(residual_in_kilowatt_hour) & np.isfinite(throughput_in_kilowatt_hour)
         limit_in_kilowatt_hour = np.maximum(self.absolute_in_kilowatt_hour, self.step_relative * throughput_in_kilowatt_hour)
-        return np.asarray(np.abs(residual_in_kilowatt_hour) > limit_in_kilowatt_hour)
+        return np.asarray(~finite | (np.abs(residual_in_kilowatt_hour) > limit_in_kilowatt_hour))
 
     def as_dict(self) -> Dict[str, float]:
         """The tolerance as the report states it."""

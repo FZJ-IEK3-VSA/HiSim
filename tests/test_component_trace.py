@@ -596,3 +596,27 @@ def test_a_traced_run_records_every_call_and_replays_on_its_components(tmp_path:
 
     run_energy_system(ENERGY_SYSTEM, ONE_DAY_AT_900_S, result_directory=str(tmp_path / "untraced"))
     assert not (tmp_path / "untraced" / "traces").exists()
+
+
+@pytest.mark.base
+def test_restore_replaces_immutable_records_atomically() -> None:
+    """``StateSnapshot.restore`` updates all fields of a ``NamedTuple`` together so cross-field invariants hold."""
+
+    class _CoupledFields(NamedTuple):
+        active: int
+        opening: float
+
+    class Coupled(_CoupledFields):
+        def __new__(cls, active: int, opening: float) -> "Coupled":
+            if (active == 0) != (opening == 0.0):
+                raise ValueError(f"active={active} and opening={opening} disagree")
+            return super().__new__(cls, active, opening)
+
+        def _replace(self, **kwargs: Any) -> "Coupled":  # type: ignore[override]  # pylint: disable=arguments-differ
+            return type(self)(**{**self._asdict(), **kwargs})
+
+    holder = types.SimpleNamespace(decision=Coupled(0, 0.0))
+    StateSnapshot.restore(holder, {"decision.active": 1, "decision.opening": 0.4})
+    assert holder.decision == Coupled(1, 0.4)
+    StateSnapshot.restore(holder, {"decision.active": 0, "decision.opening": 0.0})
+    assert holder.decision == Coupled(0, 0.0)

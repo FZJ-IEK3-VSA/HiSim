@@ -19,7 +19,7 @@ from hisim.components.building.envelope import EnvelopeRadiationParameters
 from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.preparation import SolarGainsStep
 from hisim.components.building.tabula_derivation import HeatCapacityClass, TabulaBuildingDerivation
-from hisim.config import ComponentID, ConfigBase, FactContribution, OwnFields, Sizable, Size, SizingContext, SizingLaw, constructor, law, preset, sized_field
+from hisim.config import ComponentID, ConfigBase, FactContribution, OwnFields, Sizable, Size, SizingContext, SizingLaw, concrete, constructor, law, preset, sized_field
 from hisim.preparation.step import PreparationStep, PreparedKind
 
 
@@ -28,7 +28,7 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
 
     The law behind the ``technical_room_location`` field of :class:`BuildingConfig`: it reads the row the sibling
     field ``building_code`` names, takes its cellar code (``Code_CellarCond``) and maps it by
-    :attr:`BuildingModelParameters.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION`. For example, the row
+    :attr:`TabulaBuildingDerivation.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION`. For example, the row
     ``DE.N.SFH.09.Gen.ReEx.001.002`` (cellar code ``N``, an unheated cellar) gives an unheated space, and
     ``DE.N.SFH.11.Gen.ReEx.001.002`` (``-``, no cellar) the heated zone. The house's own row is the one source HiSim
     has about where its technical room is; a construction year would only guess it.
@@ -51,8 +51,8 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
             "An explicit building has no TABULA row to derive its technical room from: pin technical_room_location to "
             "'heated_zone' or 'unheated_space'."
         )
-    cellar_code = BuildingModelParameters.cellar_code_of(building_code)
-    return BuildingModelParameters.technical_room_location_of_cellar_code(cellar_code)
+    cellar_code = TabulaBuildingDerivation.cellar_code_of(building_code)
+    return TabulaBuildingDerivation.technical_room_location_of_cellar_code(cellar_code)
 
 
 @dataclass_json
@@ -273,11 +273,28 @@ class BuildingConfig(ConfigBase):
             return self.window_closing_temperature_in_celsius
         return max(self.window_closing_temperature_in_celsius, heated_up_to_in_celsius + self.AIRING_ABOVE_HEATING_IN_KELVIN)
 
+    def model_parameters(self) -> BuildingModelParameters:
+        """Derive the building description if needed and compute its :class:`BuildingModelParameters`.
+
+        The description and, for a TABULA building, its facts come from
+        :meth:`TabulaBuildingDerivation.description_and_facts_of`. The outside design temperature is resolved before derivation so an unsized configuration fails
+        immediately.
+        """
+        heating_reference_temperature_in_celsius = concrete(self.heating_reference_temperature_in_celsius)
+        description, tabula_facts = TabulaBuildingDerivation.description_and_facts_of(self)
+        return BuildingModelParameters(
+            description=description,
+            heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
+            max_thermal_building_demand_in_watt=self.max_thermal_building_demand_in_watt,
+            envelope_radiation_parameters=self.envelope_radiation_parameters(),
+            tabula_facts=tabula_facts,
+        )
+
     @staticmethod
     def sizing_facts(config: "BuildingConfig", ctx: SizingContext) -> dict:
         """Contributes the building-scope facts every other component sizes against.
 
-        Runs the TABULA/EPISCOPE lookup once, through :class:`BuildingModelParameters`, and
+        Runs the TABULA/EPISCOPE lookup once, through :meth:`model_parameters`, and
         snapshots the quantities derived from it — the heating load, the apartment count, the
         conditioned floor area and the roof area. The room set points belong to the L1 thermostat,
         not to the building. Doing it here rather than per consumer is what keeps the
@@ -294,7 +311,7 @@ class BuildingConfig(ConfigBase):
             dict: the five facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
-        information = BuildingModelParameters(config=config)
+        information = config.model_parameters()
         return {
             "heating_load_in_watt": information.max_thermal_building_demand_in_watt,
             "number_of_apartments": information.number_of_apartments,

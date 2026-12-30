@@ -10,7 +10,7 @@ element's conductance equals the sum of its sub-elements' conductances. Rows who
 positive-area sub-elements share one ``b`` stay bit-identical.
 """
 
-import dataclasses
+import math
 from types import SimpleNamespace
 from typing import Optional, Sequence, Tuple, cast
 
@@ -100,26 +100,21 @@ def _weighted_factor(sub_elements: Sequence[Tuple[float, float, float]]) -> floa
 
 
 def _information_for_synthetic_row(row: pd.DataFrame, building_code: str) -> BuildingModelParameters:
-    """Derive a synthetic row and compute its envelope conductances without monkeypatching TABULA."""
-    derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
-    derivation.buildingconfig = _minimal_config(building_code)
-    derivation.buildingdata_ref = row
-    derivation.buildingcode = building_code
-    derivation.get_building_area_parameters()
-    derivation.get_building_heat_transfer_parameters()
-    derivation.get_constants()
-    derivation.description = derivation.building_description()
-    information = BuildingModelParameters.__new__(BuildingModelParameters)
-    information.description = derivation.description
-    information._take_the_tabula_facts(derivation)  # pylint: disable=protected-access
-    information.set_envelope_conductances()
-    return information
+    """Derive a synthetic row and compute its model parameters without monkeypatching TABULA."""
+    config = _minimal_config(building_code)
+    description, tabula_facts = TabulaBuildingDerivation.derive_from_row(config, row)
+    return BuildingModelParameters(
+        description=description,
+        heating_reference_temperature_in_celsius=-7.0,
+        envelope_radiation_parameters=config.envelope_radiation_parameters(),
+        tabula_facts=tabula_facts,
+    )
 
 
 @pytest.mark.base
 def test_wall_adjustment_factor_is_u_area_weighted_and_conductance_matches_sub_elements() -> None:
     """DE.N.SFH.05's wall mixes b=1 and b=0; its factor is weighted and its conductance equals the sub-element sum."""
-    information = BuildingModelParameters(_minimal_config(GERMAN_HOME_CODE))
+    information = _minimal_config(GERMAN_HOME_CODE).model_parameters()
     row = _row_for_code(GERMAN_HOME_CODE)
     wall_sub_elements = _sub_elements(row, "Wall")
     positive_wall_sub_elements = [(u, a, b) for u, a, b in wall_sub_elements if a > 0]
@@ -132,7 +127,8 @@ def test_wall_adjustment_factor_is_u_area_weighted_and_conductance_matches_sub_e
     assert information.element_values()["wall"].adjustment_factor == pytest.approx(expected_factor)
     assert information.facade_adjustment_factor_from_tabula != 1.0
 
-    scaling_factor = information.scaling_factor_according_to_conditioned_living_area
+    assert information.tabula_facts is not None
+    scaling_factor = information.tabula_facts.scaling_factor_according_to_conditioned_living_area
     expected_conductance = sum(
         u_value * (area * scaling_factor) * adjustment_factor
         for u_value, area, adjustment_factor in positive_wall_sub_elements
@@ -149,7 +145,7 @@ def test_wall_adjustment_factor_is_u_area_weighted_and_conductance_matches_sub_e
 @pytest.mark.base
 def test_floor_adjustment_factor_is_u_area_weighted_at_nsfh01() -> None:
     """AT.N.SFH.01's floor has b=1 and b=0.5 sub-areas; the weighted factor is about 0.585, not 1.0."""
-    information = BuildingModelParameters(_minimal_config(AUSTRIAN_HOME_CODE))
+    information = _minimal_config(AUSTRIAN_HOME_CODE).model_parameters()
     floor_sub_elements = _sub_elements(_row_for_code(AUSTRIAN_HOME_CODE), "Floor")
     assert len([sub_element for sub_element in floor_sub_elements if sub_element[1] > 0]) == 2
 
@@ -159,8 +155,9 @@ def test_floor_adjustment_factor_is_u_area_weighted_at_nsfh01() -> None:
     assert information.element_values()["floor"].adjustment_factor == pytest.approx(expected_factor)
     assert information.floor_adjustment_factor_from_tabula != 1.0
 
+    assert information.tabula_facts is not None
     expected_conductance = sum(
-        u_value * (area * information.scaling_factor_according_to_conditioned_living_area) * adjustment_factor
+        u_value * (area * information.tabula_facts.scaling_factor_according_to_conditioned_living_area) * adjustment_factor
         for u_value, area, adjustment_factor in floor_sub_elements
         if area > 0
     )
@@ -183,7 +180,7 @@ def test_single_b_among_positive_area_sub_elements_is_bit_identical(
     expected_conductance_in_watt_per_kelvin: float,
 ) -> None:
     """A row whose positive-area sub-elements share one b keeps main's factor and conductance exactly."""
-    information = BuildingModelParameters(_minimal_config(building_code))
+    information = _minimal_config(building_code).model_parameters()
     if element == "floor":
         actual_factor = information.floor_adjustment_factor_from_tabula
         actual_conductance = information.heat_conductance_floor_in_watt_per_kelvin
@@ -245,14 +242,14 @@ def test_configured_u_value_keeps_the_fixed_adjustment_factor() -> None:
     """A configured U-value keeps the fixed factor (wall 1.0, floor 0.5) whatever the row's factors are."""
     german_config = _minimal_config(GERMAN_HOME_CODE)
     german_config.facade_u_value_in_watt_per_m2_per_kelvin = 0.2
-    german = BuildingModelParameters(german_config)
+    german = german_config.model_parameters()
     assert german.facade_adjustment_factor_from_tabula == 1.0
     assert german.element_values()["wall"].adjustment_factor == 1.0
     assert not german.element_values()["wall"].adjustment_factor_from_tabula_row
 
     austrian_config = _minimal_config(AUSTRIAN_HOME_CODE)
     austrian_config.floor_u_value_in_watt_per_m2_per_kelvin = 0.3
-    austrian = BuildingModelParameters(austrian_config)
+    austrian = austrian_config.model_parameters()
     assert austrian.floor_adjustment_factor_from_tabula == 0.5
     assert austrian.element_values()["floor"].adjustment_factor == 0.5
     assert not austrian.element_values()["floor"].adjustment_factor_from_tabula_row
@@ -316,34 +313,26 @@ def test_zero_u_weight_with_differing_factors_raises_named_value_error() -> None
 )
 def test_zero_u_rows_with_a_shared_factor_keep_working(building_code: str, element: str, expected_factor: float) -> None:
     """TABULA rows with positive area, zero U and one shared b build and keep that factor."""
-    information = BuildingModelParameters(_minimal_config(building_code))
+    information = _minimal_config(building_code).model_parameters()
 
     assert information.element_values()[element].adjustment_factor == expected_factor
 
 
 @pytest.mark.base
-def test_zero_area_element_returns_the_largest_adjustment_factor() -> None:
-    """With no positive-area sub-element, the method keeps today's largest column factor without dividing."""
+def test_an_element_without_a_positive_area_takes_the_largest_factor_and_an_empty_cell_is_refused() -> None:
+    """With empty area cells no sub-element counts, so the largest factor stands; the description refuses the building."""
     row = _row_for_code(GERMAN_HOME_CODE)
-    row["A_Floor_1"] = 0.0
-    row["A_Floor_2"] = 0.0
-    row["U_Actual_Floor_1"] = 1.0
-    row["U_Actual_Floor_2"] = 2.0
+    row["A_Floor_1"] = math.nan
+    row["A_Floor_2"] = math.nan
     row["b_Transmission_Floor_1"] = 0.7
     row["b_Transmission_Floor_2"] = 0.3
-    derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
-    derivation.buildingconfig = _minimal_config(GERMAN_HOME_CODE)
-    derivation.buildingdata_ref = row
-    floor_with_zero_area_guard = dataclasses.replace(
-        TabulaBuildingDerivation.FLOOR_ELEMENT, keep_u_value_when_reference_area_is_zero=True
-    )
+    config = _minimal_config(GERMAN_HOME_CODE)
 
-    u_value, adjustment_factor = derivation._element_u_value_and_adjustment_factor(  # pylint: disable=protected-access
-        floor_with_zero_area_guard
-    )
+    heat_transfer = TabulaBuildingDerivation.derive_heat_transfer(config, row, 2.1)
 
-    assert u_value == 1.0
-    assert adjustment_factor == 0.7
+    assert heat_transfer.floor_adjustment_factor_from_tabula == 0.7
+    with pytest.raises(ValueError, match=rf"^TABULA building {GERMAN_HOME_CODE}: OpaqueElementDescription\.area_in_m2 must be a finite number"):
+        TabulaBuildingDerivation.derive_from_row(config, row)
 
 
 @pytest.mark.base
@@ -358,26 +347,22 @@ def test_generic_example_rows_keep_the_factor_between_the_positive_area_extremes
     )
     assert len(generic_rows) > 0
     elements = (
-        ("floor", TabulaBuildingDerivation.FLOOR_ELEMENT, "Floor", 2),
-        ("wall", TabulaBuildingDerivation.WALL_ELEMENT, "Wall", 3),
-        ("roof", TabulaBuildingDerivation.ROOF_ELEMENT, "Roof", 2),
+        ("floor", "Floor", 2),
+        ("facade", "Wall", 3),
+        ("roof", "Roof", 2),
     )
     checked = 0
     for building_code, row in generic_rows.iterrows():
         row_view = {column: SimpleNamespace(values=[value]) for column, value in row.items()}
-        derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
-        derivation.buildingconfig = _minimal_config(building_code)
-        derivation.buildingdata_ref = row_view
-        for element_name, descriptor, column_element, sub_element_count in elements:
+        heat_transfer = TabulaBuildingDerivation.derive_heat_transfer(_minimal_config(building_code), row_view, 2.0)
+        for element_name, column_element, sub_element_count in elements:
             positive_area_factors = [
                 float(row[f"b_Transmission_{column_element}_{index}"])
                 for index in range(1, sub_element_count + 1)
                 if float(row[f"A_{column_element}_{index}"]) > 0
             ]
             assert positive_area_factors, (building_code, element_name)
-            _, adjustment_factor = derivation._element_u_value_and_adjustment_factor(  # pylint: disable=protected-access
-                descriptor
-            )
+            adjustment_factor = getattr(heat_transfer, f"{element_name}_adjustment_factor_from_tabula")
             assert min(positive_area_factors) <= adjustment_factor <= max(positive_area_factors), (
                 building_code,
                 element_name,

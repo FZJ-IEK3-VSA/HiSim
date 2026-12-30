@@ -19,7 +19,8 @@ import pandas as pd
 
 from hisim.components.building import solar_gains
 from hisim.components.building.model_parameters import BuildingModelParameters
-from hisim.components.building.solar_gains import SolarGainsInputs
+from hisim.components.building.solar_gains import OpaqueSurfaceGeometry, SolarGainsInputs, WindowGeometry
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.preparation.step import PreparedKind, PreparedResult
 from hisim.simulationparameters import SimulationParameters
 
@@ -80,6 +81,30 @@ class SolarGainsStep:
         "apparent_zenith_in_degrees",
     )
 
+    @staticmethod
+    def solar_geometries_of(config: Any) -> Tuple[Tuple[WindowGeometry, ...], Tuple[OpaqueSurfaceGeometry, ...]]:
+        """Return the windows, walls and roof planes of a building whose configuration is not sized yet.
+
+        They are those of the building description, the building's own or the one derived from its TABULA row, which
+        reads no sized field. The model parameters also need the outside design temperature, which the sizing takes from
+        the weather, for the heating load; no window, wall or roof depends on it.
+
+        Args:
+            config: the building configuration, or a view of it that refuses its sized fields.
+
+        Returns:
+            The same geometries :meth:`BuildingModelParameters.window_geometries` and
+            :meth:`BuildingModelParameters.opaque_surface_geometries` give for the sized configuration.
+
+        Raises:
+            ZeroReferenceWindowAreaError: if the TABULA row cannot distribute the windows it is asked for.
+            UnclearRoofError: if the TABULA row does not say how its roof lies.
+            ValueError: if the description is refused by its ranges, or an element would pass on more radiation than it
+                receives (:meth:`BuildingModelParameters.refuse_an_inward_share_above_one`).
+        """
+        description, _ = TabulaBuildingDerivation.description_and_facts_of(config)
+        return BuildingModelParameters.solar_geometries_of_description(description, config.envelope_radiation_parameters())
+
     @classmethod
     def requests_of(
         cls, config: Any, simulation_parameters: SimulationParameters, upstream: Mapping[PreparedKind, Tuple[PreparedResult, ...]]
@@ -87,7 +112,7 @@ class SolarGainsStep:
         """Return the request of a building: its windows, walls and roof, the run's window and the weather's key and series.
 
         The windows, walls and roof planes follow from the building description or the TABULA row with the stated areas and
-        U-values (:meth:`hisim.components.building.BuildingModelParameters.solar_geometries_of`), none of which is sized. A
+        U-values (:meth:`solar_geometries_of`), none of which is sized. A
         window's U-value is not among their numbers: it decides what the windows lose, not what the sun brings in. A wall's
         is, because it decides how much of the absorbed radiation reaches the inside.
 
@@ -111,7 +136,7 @@ class SolarGainsStep:
         [weather] = upstream[PreparedKind.WEATHER_SERIES]
         offset = weather.result.run_window_offset(simulation_parameters)
         window = slice(offset, offset + simulation_parameters.timesteps)
-        windows, opaque_surfaces = BuildingModelParameters.solar_geometries_of(config)
+        windows, opaque_surfaces = cls.solar_geometries_of(config)
         weather_series: Dict[str, Any] = {name: getattr(weather.result, name)[window] for name in cls.WEATHER_SERIES}
         return [
             SolarGainsInputs(

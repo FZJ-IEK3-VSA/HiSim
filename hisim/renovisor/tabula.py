@@ -56,9 +56,8 @@ from types import MappingProxyType
 from typing import ClassVar, Collection, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from hisim import utils
-from hisim.components.building import BuildingConfig, BuildingModelParameters
+from hisim.components.building import BuildingConfig, UnclearRoofError
 from hisim.components.building.tabula_corrections import TabulaCorrections
-from hisim.components.building.tabula_derivation import UnclearRoofError
 from hisim.renovisor.vocabulary import RetrofitStatus, TabulaBuildingType, ThermalElement
 
 
@@ -548,7 +547,7 @@ class ArchetypeEnvelope:
         config.door_area_in_m2 = door_area_in_m2
         config.heating_reference_temperature_in_celsius = cls.DESIGN_TEMPERATURE_IN_CELSIUS
         try:
-            information = BuildingModelParameters(config)
+            information = config.model_parameters()
         except UnclearRoofError as error:
             raise TabulaUnresolvable(str(error)) from error
         values = information.element_values()

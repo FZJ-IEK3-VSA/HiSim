@@ -16,7 +16,6 @@ import pandas as pd
 from hisim import component as cp, loadtypes as lt, log, utils
 from hisim.components.building.config import BuildingConfig
 from hisim.components.building.device_channels import DeviceHeatChannels, DeviceHeatInputs
-from hisim.components.building.model_parameters import BuildingModelParameters
 from hisim.components.building.preparation import SolarGainSeries
 from hisim.components.building.rc_network import BuildingRcNetwork
 from hisim.components.building.state import BuildingState
@@ -310,9 +309,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         #: :meth:`warn_about_unconnected_internal_heat_gains`.
         self.internal_heat_gain_inputs_checked: bool = False
 
-        self.model_parameters = BuildingModelParameters(
-            config=self.buildingconfig,
-        )
+        self.model_parameters = self.buildingconfig.model_parameters()
         #: The floor's transmission adjustment factor b, dimensionless, from which the cellar temperature follows.
         self.floor_adjustment_factor: float = self.model_parameters.element_values()["floor"].adjustment_factor
         # The cellar temperature refuses a factor outside [0, 1]; evaluating it once here refuses it when the building
@@ -1725,11 +1722,11 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         list_of_kpi_entries.append(specific_heating_load_in_watt_per_m2_entry)
 
         # An explicit building has no TABULA row, so no reference value to compare with.
-        if self.buildingconfig.building_code is not None:
+        if self.model_parameters.tabula_facts is not None:
             specific_heating_demand_ref_in_watt_per_m2_entry = KpiEntry(
                 name="Tabula reference energy need for heating",
                 unit="kWh/m2",
-                value=self.model_parameters.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year,
+                value=self.model_parameters.tabula_facts.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year,
                 tag=KpiTagEnumClass.BUILDING,
                 description=self.component_name,
             )

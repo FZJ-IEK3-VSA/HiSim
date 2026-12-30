@@ -46,7 +46,7 @@ beside `building_code` is an unknown key and refused (R4).
 **D4 — `building_heat_capacity_class` becomes `Optional`: mandatory and one of its five names with a code, refused with
 a description** (decided by the author of the spec, 2026-11-26). The class only feeds the C_m and A_m of a TABULA building; a stated class beside
 explicit C_m and A_m would be ignored silently, and a misspelt class dies today with a bare `KeyError` in
-`get_constants`. Consequence: R2 and R3. `for_tabula_code` keeps its argument default `"medium"`, a documented archetype
+`get_constants` (now `TabulaBuildingDerivation.derive_constants`). Consequence: R2 and R3. `for_tabula_code` keeps its argument default `"medium"`, a documented archetype
 default. No committed file needs a change: the presets state the class, the building-sizer probes set the code on the
 sizer's `ArchetypeConfig` whose setups copy the class only when stated, and the three tests that build `BuildingConfig`
 directly state it.
@@ -206,18 +206,20 @@ door estimate, windows per direction, class table                │
            (U·A·b, H_ve, sums, constants, windows, maximum demand)
 ```
 
-- The TABULA building derivation is today's pipeline (`get_building_from_tabula`, `get_building_area_parameters`,
-  `get_building_heat_transfer_parameters`, the class table of `get_constants`, `get_number_of_apartments`), in one
+- The TABULA building derivation is one pipeline (`lookup_row`, `derive_areas`, `derive_heat_transfer`,
+  `derive_constants` with its class table and `get_number_of_apartments`, `build_description`), in one
   class whose `description` is the `BuildingDescription`. The flat overrides act here and only here. The rule "a configured
   U-value fixes b" with the floor's 0.5, the door estimate for `A_Door_1 = 0`, the thermal-bridging surcharge 0 read as
   0.1, the window rescaling over the reference window area and the apartment count derived from the row, truncated by
   `int()` and at least one (D16), stay here and reach no explicit building.
 - The model parameters read the description and the behaviour fields of the configuration (set temperatures, initial
   temperature, the maximum-demand override, the heating reference temperature); nothing else.
-- The switch is one line in `BuildingModelParameters.__init__`: the configuration's description, or the TABULA building
-  derivation. The constructor signature `BuildingModelParameters(config)` stays, so the five constructions in the package
-  (`building.py`, `config.py` `sizing_facts`, `config/context.py`, `renovisor/layers.py`, `renovisor/tabula.py`) and the
-  tests are untouched.
+- The switch is `TabulaBuildingDerivation.description_and_facts_of(config)`: the configuration's description, or the one
+  derived from its TABULA row with its `TabulaBuildingFacts`. `BuildingConfig.model_parameters()` hands
+  `BuildingModelParameters` this description, the design temperature, the maximum-demand override, the radiation parameters
+  and the facts; the class reads no configuration and no TABULA row, and refuses facts that belong to another description.
+  The Building, the sizing and RenoVisor call `config.model_parameters()`; the preparation of the solar gains, which runs
+  before the design temperature is known, takes the description alone.
 - `BuildingModelParameters.description` is a public attribute, the one object the verification suite reads.
 
 ### 4.2 The description
@@ -326,8 +328,9 @@ Exactly today's expressions in today's order of operations, for both specificati
   the run's initial temperature;
 - refusal R7 unless 0 < H_tr,op < H_tr,ms, with both numbers in the message (D7).
 
-What only a TABULA building has stays set by the TABULA building derivation: `buildingdata_ref`, `windows_directions`,
-`scaled_window_areas_in_m2`, `window_scaling_factor`, `tabula_ref_*`; an explicit building has none of them.
+What only a TABULA building has stays set by the TABULA building derivation: `windows_directions`, `scaled_window_areas_in_m2`,
+`window_scaling_factor`, `tabula_ref_*`; an explicit building has none of them.
+They are the fields of `TabulaBuildingFacts`, the attribute `tabula_facts` of the model parameters.
 
 ### 4.5 Configuration
 

@@ -15,9 +15,10 @@ from typing import Any, Dict, Optional
 import pandas as pd
 import pytest
 
-from hisim.components.building import BuildingConfig, BuildingModelParameters, SkyFacingSurfaceDescription
+from hisim.components.building import BuildingConfig, BuildingModelParameters, SkyFacingSurfaceDescription, UnclearRoofError
 from hisim.components.building.envelope import EnvelopeRadiationParameters
-from hisim.components.building.tabula_derivation import TabulaBuildingDerivation, UnclearRoofError
+from hisim.components.building.preparation import SolarGainsStep
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import ComponentID
 
 #: The default German single-family home: TR, share 1; wall 1 141.2 m² with U 0.234, wall 2 8.7 m² with b 0; roof
@@ -49,7 +50,7 @@ def _derivation(building_code: str, **overrides: Any) -> TabulaBuildingDerivatio
 def _model_parameters(building_code: str, **overrides: Any) -> BuildingModelParameters:
     """Return the model parameters of a code at its row's floor area, with a heating reference temperature and overrides."""
     config = BuildingConfig.for_tabula_code("Building", building_code=building_code)
-    return BuildingModelParameters(dataclasses.replace(config, heating_reference_temperature_in_celsius=-7.0, **overrides))
+    return dataclasses.replace(config, heating_reference_temperature_in_celsius=-7.0, **overrides).model_parameters()
 
 
 def _quarters(area_in_m2: float, u_value: float, tilt: float, shading: float, sky_view: float = 1.0) -> tuple:
@@ -205,7 +206,7 @@ def test_the_model_parameters_and_the_preparation_refuse_such_an_element() -> No
         heating_reference_temperature_in_celsius=-7.0,
         external_surface_resistance_in_m2_kelvin_per_watt=2.0,
     )
-    for refuses in (BuildingModelParameters, BuildingModelParameters.solar_geometries_of):
+    for refuses in (BuildingConfig.model_parameters, SolarGainsStep.solar_geometries_of):
         with pytest.raises(ValueError, match="of the windows .* exceeds 1"):
             refuses(config)
 

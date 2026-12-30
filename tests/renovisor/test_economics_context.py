@@ -458,9 +458,7 @@ def _without_element_areas(document: Dict[str, Any]) -> Dict[str, Any]:
 
 def _building_areas(translated: Any) -> Any:
     """The ``BuildingModelParameters`` of the translated twin's realized ``Building``, as the run builds it."""
-    from hisim.components.building import BuildingModelParameters  # pylint: disable=import-outside-toplevel
-
-    return BuildingModelParameters(_realized(translated.model, "Building"))
+    return _realized(translated.model, "Building").model_parameters()
 
 
 @pytest.mark.base
@@ -1236,7 +1234,7 @@ class TestTheTables:
         archetype and the country's design temperature, which is the definition the mapping report
         publishes.
         """
-        from hisim.components.building import BuildingConfig, BuildingModelParameters
+        from hisim.components.building import BuildingConfig
 
         built = _built(_mockup(), _building())
         register = built.context.existing_assets
@@ -1248,7 +1246,7 @@ class TestTheTables:
             absolute_conditioned_floor_area_in_m2=140.0,
         )
         config.heating_reference_temperature_in_celsius = MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS
-        expected_in_kw = BuildingModelParameters(config).max_thermal_building_demand_in_watt / 1000.0
+        expected_in_kw = config.model_parameters().max_thermal_building_demand_in_watt / 1000.0
 
         assert boiler.size == pytest.approx(expected_in_kw)
         assert boiler.size > 1.0, "a whole house is not heated by one kilowatt"

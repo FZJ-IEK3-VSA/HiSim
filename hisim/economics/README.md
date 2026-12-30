@@ -298,7 +298,13 @@ evaluation — and re-evaluates, saying so on stdout, when one of them is.
 
 Without `--parameters`, every subcommand prices with the parameters the run itself was priced
 under: they are stored on each result in `lifecycle_costs.json` and read back automatically,
-subsidy catalog included. A directory carrying neither a `--parameters` file nor a stored
+subsidy catalog included. The file states a `schema_version` at its top, beside the perspective ids. A file
+of another version (an older HiSim wrote none) is refused by every subcommand that reads it; the simulation has to run
+again, or `evaluate <dir> --parameters <file>` prices the stored inputs again. `report` calculates the figures from
+`cash_flow_timeline.csv`, which has to stand beside `lifecycle_costs.json`, and refuses the pair if the figures written
+in the JSON are others, or if one of the two files is damaged. The context the figures need besides the cash flows, such as the
+annual heat (`annual_heat_demand_in_kwh`) and the asset class of each component (`subject_metadata`), stands in the JSON once
+per perspective. A directory carrying neither a `--parameters` file nor a stored
 evaluation is an error, never a run at the engine defaults. A `subsidy_catalog_path` that cannot
 be resolved is an error too, in the CLI and in the postprocessing bridge alike — a named catalog
 is never silently replaced by a run priced without subsidies.
@@ -435,7 +441,8 @@ simulation).
 | `tariffs.py` | The catalog and spot-series loaders, `DatabaseTariffResolver`, the pure `apply_tariff` billing function, the §8.5 decomposition and the tariff counterfactual (§8). |
 | `actors.py` | Allocation rulesets: trivial owner-occupier, `DE_2024` (BetrKV split, CO2KostAufG tier table, modernization levy), zero-sum invariant (§6). |
 | `evaluator.py` | **The core.** `EconomicEvaluator` builds the timeline (investment, replacements, residual value, maintenance, energy projection, subsidies, financing, CO2 damage) and evaluates perspectives. `EvaluationInputs` is the full input record. |
-| `results.py` | `LifecycleCostResult`, `ComponentCostBreakdown`, `LifecycleCo2Result`, `EvaluationMatrix`, `VariantComparison` + `compare()` (slot-wise deltas, per-slot payback years and their range by value, `PaybackEnvelope`, warm-rent neutrality) (§3.7). |
+| `result_records.py` | The records a result is made of: `ComponentCostBreakdown`, `SubjectMetadata`, `LifecycleCo2Result`, `EmbodiedCo2Basis`, `AnnualEnergyQuantities`. |
+| `results.py` | `LifecycleCostResult` (the timeline and its context; every KPI is derived from them at its first read), `EvaluationMatrix`, `VariantComparison` + `compare()` (slot-wise deltas, per-slot payback years and their range by value, `PaybackEnvelope`, warm-rent neutrality) (§3.7). |
 | `scenarios.py` | Scenario sets (FACTORIAL / ONE_AT_A_TIME), parameter axes and data overlays, the evaluation cube, tornado / break-even / robustness helpers, cube exports (§4.6). |
 | `staged.py` | `Stage`, `StagedResult`, `StagedEvaluator`: one renovation plan spread over several years, priced as a **splice** of per-stage evaluations, with each earlier stage's equipment ageing into the next stage's register. Adds no money of its own -- a plan of one stage equals `EconomicEvaluator` entry for entry. |
 | `staged_side_figures.py` | `PlanSideFigures`: the plan's figures outside its timeline -- its CO2 accounting, the heat its levelized cost of heat divides by and the ids of that heat and of its sunk cost -- composed from the per-stage results by the stage active in each year. |

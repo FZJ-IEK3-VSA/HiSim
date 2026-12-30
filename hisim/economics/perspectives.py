@@ -132,7 +132,7 @@ class ActorScope(str, enum.Enum):
         }[self]
 
 
-@dataclass
+@dataclass(frozen=True)
 class Perspective:
     """One perspective: an id plus the five dimensions.
 
@@ -149,12 +149,24 @@ class Perspective:
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cost_database", "perspectives_default.json"
     )
 
+    #: The key of the schema version in ``lifecycle_costs.json``, which stands beside the perspective ids and so is none.
+    SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
+
     id: str
     installation_context: InstallationContext
     actor_scope: ActorScope = ActorScope.SYSTEM
     subsidy_mode: SubsidyMode = field(default_factory=SubsidyMode.full)
     financing: Optional[FinancingPlan] = None  # None = cash purchase
     accounting: Accounting = Accounting.FINANCIAL
+
+    def __post_init__(self) -> None:
+        """Refuse the one id under which no result can be stored.
+
+        Raises:
+            ValueError: If `id` is `SCHEMA_VERSION_KEY`.
+        """
+        if self.id == self.SCHEMA_VERSION_KEY:
+            raise ValueError(f"No perspective can have the id {self.id!r}: lifecycle_costs.json states its schema version under this key.")
 
     @classmethod
     def from_json(cls, raw: dict) -> "Perspective":
@@ -172,7 +184,7 @@ class Perspective:
 
         Raises:
             KeyError: If `id` or `context` is missing.
-            ValueError: If a dimension value is not a member of its enum.
+            ValueError: If a dimension value is not a member of its enum, or `id` is `SCHEMA_VERSION_KEY`.
         """
         subsidy_raw = raw.get("subsidies", "FULL")
         if isinstance(subsidy_raw, dict):

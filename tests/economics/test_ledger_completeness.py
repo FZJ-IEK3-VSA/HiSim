@@ -135,13 +135,13 @@ class TestDatabaseReadTracker:
     def test_an_unrecorded_read_inside_an_evaluation_is_a_problem(self, tracker, monkeypatch):
         """A calculator reading the battery row's VAT rate, which the fixture never prices, leaves no record."""
         database = CostDatabase()
-        aggregate = evaluator_module.aggregate_timeline
+        original = evaluator_module.annual_energy_quantities
 
-        def reading_aggregate(*args, **kwargs):
+        def reading_quantities(*args, **kwargs):
             assert database.get_device_entry(ComponentType.BATTERY, 2026, "DE").vat_rate is not None
-            return aggregate(*args, **kwargs)
+            return original(*args, **kwargs)
 
-        monkeypatch.setattr(evaluator_module, "aggregate_timeline", reading_aggregate)
+        monkeypatch.setattr(evaluator_module, "annual_energy_quantities", reading_quantities)
         EconomicEvaluator(database, PARAMETERS).evaluate(make_inputs(), PERSPECTIVES[0])
         assert len(tracker.problems) == 1 and "BATTERY" in tracker.problems[0] and "vat_rate without a record" in tracker.problems[0]
 

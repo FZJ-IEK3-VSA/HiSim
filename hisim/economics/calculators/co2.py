@@ -17,7 +17,7 @@ from hisim.economics.calculators.energy import CarrierEmissions, EnergyFlowResul
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.results import LifecycleCo2Result
+from hisim.economics.result_records import LifecycleCo2Result
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 
 #: Difference in kg per kWh below which two records of the same carrier count as carrying the

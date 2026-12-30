@@ -19,6 +19,7 @@ from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
+from hisim.economics.results import EvaluationMatrix
 from hisim.economics.serialization import facts_from_json, facts_to_json, write_inputs
 from hisim.economics.staged import InvestmentOverride, Stage, StagedEvaluator, StagedResult
 from hisim.economics.staged_cli import StageMapping
@@ -352,9 +353,8 @@ class TestTheStagedCommand:
             job = directory / name
             job.mkdir()
             write_inputs(stage.inputs, str(job))
-            (job / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(
-                json.dumps({"brownfield_gross": {"parameters": parameters.to_dict()}}), encoding="utf-8"
-            )
+            stored_evaluation = {EvaluationMatrix.SCHEMA_VERSION_KEY: EvaluationMatrix.SCHEMA_VERSION, "brownfield_gross": {"parameters": parameters.to_dict()}}
+            (job / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(json.dumps(stored_evaluation), encoding="utf-8")
             StageReports.write(job, **report)
         quotes = [{"stage": 1, "measure_id": Windows.NEW, "amount_in_euro": 15000.0, "source": "glazier"}] if quoted else []
         (directory / "parameters.json").write_text(json.dumps({"investment_overrides": quotes}), encoding="utf-8")

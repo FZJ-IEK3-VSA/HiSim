@@ -132,17 +132,15 @@ class TestInputAudit:
         reduced and had no second number to multiply it by. The basis is the escalated
         like-for-like cost the share scaled, which is exactly what the row now carries beside it.
         """
-        import copy
+        from dataclasses import replace
 
         from hisim.economics.audit import build_input_audit, write_cost_audit
 
         inputs = make_inputs()
-        # A copy, because the matrix fixture is module-scoped and every other test in this file
-        # reads the same results.
-        result = copy.copy(next(iter(matrix.results.values())))
-        result.anyway_credits = {
-            "HeatPump": AnywayCredit(share=0.3, basis_in_euro=9000.0)
-        }
+        result = replace(
+            next(iter(matrix.results.values())),
+            anyway_credits={"HeatPump": AnywayCredit(share=0.3, basis_in_euro=9000.0)},
+        )
         audit = build_input_audit(
             inputs, database, EconomicParameters(country="DE", price_basis_year=2026), result
         )
@@ -402,6 +400,8 @@ class TestAwardsOfEveryPayoutKindAreReported:
         offers all five kinds for one measure and the renderers are what is under test here: they
         must describe an award by its payout kind, whatever produced it.
         """
+        from dataclasses import replace
+
         from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidyDecision
 
         evaluator = EconomicEvaluator(database, EconomicParameters(country="DE", price_basis_year=2026))
@@ -410,43 +410,45 @@ class TestAwardsOfEveryPayoutKindAreReported:
             perspective for perspective in select_applicable(load_default_bundle(), has_register=False)
             if perspective.id == "greenfield_net"
         )
-        result = evaluator.evaluate(make_inputs(), perspective)
-        result.subsidy_decisions = [
-            SubsidyDecision(
-                measure_subject="HeatPump",
-                applied=[
-                    SubsidyAward(
-                        scheme_id="GRANT_SCHEME",
-                        payout_kind=PayoutKind.UPFRONT_GRANT,
-                        upfront_amount=UncertainValue(3000.0, 2000.0, 4000.0),
-                    ),
-                    SubsidyAward(
-                        scheme_id="TAX_CREDIT_SCHEME",
-                        payout_kind=PayoutKind.TAX_CREDIT_SCHEDULE,
-                        schedule_amounts=[UncertainValue.exact(721.14)] * 2 + [UncertainValue.exact(618.12)],
-                    ),
-                    SubsidyAward(
-                        scheme_id="LOAN_SCHEME",
-                        payout_kind=PayoutKind.LOAN_TERMS,
-                        loan_interest_rate=0.009,
-                        loan_term_in_years=20,
-                        loan_repayment_grant_share=0.25,
-                    ),
-                    SubsidyAward(
-                        scheme_id="OPERATIONAL_SCHEME",
-                        payout_kind=PayoutKind.OPERATIONAL,
-                        operational_rate_per_kwh=0.08,
-                        operational_carrier=EnergyCarrier.ELECTRICITY,
-                        operational_duration_years=10,
-                    ),
-                    SubsidyAward(
-                        scheme_id="VAT_SCHEME",
-                        payout_kind=PayoutKind.VAT_REDUCTION,
-                        reduced_vat_rate=0.07,
-                    ),
-                ],
-            )
-        ]
+        result = replace(
+            evaluator.evaluate(make_inputs(), perspective),
+            subsidy_decisions=[
+                SubsidyDecision(
+                    measure_subject="HeatPump",
+                    applied=[
+                        SubsidyAward(
+                            scheme_id="GRANT_SCHEME",
+                            payout_kind=PayoutKind.UPFRONT_GRANT,
+                            upfront_amount=UncertainValue(3000.0, 2000.0, 4000.0),
+                        ),
+                        SubsidyAward(
+                            scheme_id="TAX_CREDIT_SCHEME",
+                            payout_kind=PayoutKind.TAX_CREDIT_SCHEDULE,
+                            schedule_amounts=[UncertainValue.exact(721.14)] * 2 + [UncertainValue.exact(618.12)],
+                        ),
+                        SubsidyAward(
+                            scheme_id="LOAN_SCHEME",
+                            payout_kind=PayoutKind.LOAN_TERMS,
+                            loan_interest_rate=0.009,
+                            loan_term_in_years=20,
+                            loan_repayment_grant_share=0.25,
+                        ),
+                        SubsidyAward(
+                            scheme_id="OPERATIONAL_SCHEME",
+                            payout_kind=PayoutKind.OPERATIONAL,
+                            operational_rate_per_kwh=0.08,
+                            operational_carrier=EnergyCarrier.ELECTRICITY,
+                            operational_duration_years=10,
+                        ),
+                        SubsidyAward(
+                            scheme_id="VAT_SCHEME",
+                            payout_kind=PayoutKind.VAT_REDUCTION,
+                            reduced_vat_rate=0.07,
+                        ),
+                    ],
+                )
+            ],
+        )
         matrix.results[perspective.id] = result
         return matrix
 

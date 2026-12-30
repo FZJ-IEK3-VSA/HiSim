@@ -26,7 +26,8 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.results import EmbodiedCo2Basis, LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.result_records import EmbodiedCo2Basis, LifecycleCo2Result
+from hisim.economics.results import LifecycleCostResult
 from hisim.economics.serialization import result_from_json
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_side_figures import PlanSideFigures
@@ -92,10 +93,10 @@ class TestOperationalCo2:
     def test_the_ids_survive_the_json_round_trip_and_an_older_file_loads_without_them(self, result):
         """`lifecycle_costs.json` carries them under `lifecycle_co2`, beside the embodied ids."""
         raw = result.to_json()
-        restored = result_from_json(raw, None, result.ledger)
+        restored = result_from_json(raw, result.timeline, result.ledger)
         assert restored.lifecycle_co2_result.operational_provenance_ids_by_carrier == result.lifecycle_co2_result.operational_provenance_ids_by_carrier
         del raw["lifecycle_co2"]["operational_provenance_ids_by_carrier"]
-        assert result_from_json(raw, None, None).lifecycle_co2_result.operational_provenance_ids_by_carrier == {}
+        assert result_from_json(raw, result.timeline, None).lifecycle_co2_result.operational_provenance_ids_by_carrier == {}
 
 
 class TestSunkCost:
@@ -114,9 +115,9 @@ class TestSunkCost:
     def test_the_ids_survive_the_json_round_trip(self, result):
         """Written beside `sunk_cost_written_off_in_euro`; an older file loads with an empty map."""
         raw = result.to_json()
-        assert result_from_json(raw, None, result.ledger).sunk_cost_provenance_ids_by_subject == result.sunk_cost_provenance_ids_by_subject
+        assert result_from_json(raw, result.timeline, result.ledger).sunk_cost_provenance_ids_by_subject == result.sunk_cost_provenance_ids_by_subject
         del raw["sunk_cost_provenance_ids_by_subject"]
-        assert result_from_json(raw, None, None).sunk_cost_provenance_ids_by_subject == {}
+        assert result_from_json(raw, result.timeline, None).sunk_cost_provenance_ids_by_subject == {}
 
 
 class TestDeliveredHeat:

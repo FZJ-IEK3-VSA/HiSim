@@ -145,7 +145,7 @@ class TestTheCarriers:
         """A house whose one consumer is a heat generator: its bill of 500 EUR is a heat cost, whatever it burns."""
         record = PortEnergies(ports=(_port("Generator", GIVES, HEAT, 900.0), _port("Generator", TAKES, HeatCostAttribution.balance_carriers()[carrier], 1000.0)))
         timeline = CashFlowTimeline(entries=[_entry(1, 500.0, CostCategory.ENERGY_WORKING, carrier.value, SubjectKind.CARRIER)])
-        assert HeatCosts.npv(HeatCostBasis.for_single_stage(900.0, record).marked(timeline), 0.0).best_estimate == pytest.approx(500.0)
+        assert HeatCosts.npv(HeatCostBasis.for_single_stage(record).marked(timeline), 0.0).best_estimate == pytest.approx(500.0)
 
     def test_a_home_battery_consumes_its_losses_and_a_car_its_charge(self):
         """4,000 of 8,000 kWh: heat pump 4,000, appliances 2,000, car 1,900, battery 1,000 in and 900 out; PV consumes nothing."""
@@ -268,7 +268,7 @@ class TestDevicesThatStoodStill:
         for carrier in ("NATURAL_GAS", "HEATING_OIL"):
             bill = CashFlowTimeline(entries=[_entry(1, 150.0, CostCategory.ENERGY_STANDING, carrier, SubjectKind.CARRIER)])
             with pytest.raises(CostDataError, match=f"billed for {carrier}"):
-                HeatCostBasis.for_single_stage(1.0, record).marked(bill)
+                HeatCostBasis.for_single_stage(record).marked(bill)
 
 
 class TestTheCoolingThatReachesTheRooms:
@@ -378,7 +378,7 @@ class TestDevicesWithTwoUsefulOutputs:
     def test_a_unit_that_only_cooled_is_no_heat_subject_of_the_evaluation(self):
         """Its price does not enter the cost of heat, so an unknown price must not withhold the figure."""
         cooled = (_port("Unit", GIVES, HEAT, 0.0), _port("Unit", TAKES, COOLING, 900.0), _port("Unit", TAKES, POWER, 300.0))
-        assert HeatCostBasis.for_single_stage(12000.0, _heat_pump_house(*cooled)).heat_subjects == {"HeatPump"}
+        assert HeatCostBasis.for_single_stage(_heat_pump_house(*cooled)).heat_subjects == {"HeatPump"}
 
 
 class TestUnknownShares:
@@ -388,14 +388,14 @@ class TestUnknownShares:
     def test_no_record_or_no_heat_gives_no_figure(self, record):
         """Inputs stored without port energies, and a house in which nothing makes heat."""
         assert HeatCostAttribution.of_stage(record) is None
-        basis = HeatCostBasis.for_single_stage(10000.0, record)
+        basis = HeatCostBasis.for_single_stage(record)
         assert basis.stages is None and basis.heat_subjects == frozenset()
         marked = basis.marked(CashFlowTimeline(entries=[_entry(0, 100.0, CostCategory.INVESTMENT, "HeatPump")]))
         assert [entry.heat_cost_share for entry in marked.entries] == [None]
 
     def test_one_stage_without_a_record_leaves_the_plan_without_a_figure(self):
         """The heat costs of some years only are not the plan's heat costs."""
-        assert HeatCostBasis.for_staged_plan(10000.0, [_boiler_house(), None], [0, 1], {}).stages is None
+        assert HeatCostBasis.for_staged_plan([_boiler_house(), None], [0, 1], {}).stages is None
 
     def test_a_house_whose_only_heat_subject_just_cooled_has_no_figure(self):
         """No cost is a heat cost there, which is not the same as heat that costs nothing."""
@@ -450,7 +450,7 @@ class TestTheMarkedTimeline:
             (1, _entry(10, -2000.0, CostCategory.RESIDUAL_VALUE, "CHP#increment_stage1")),
         ]
         basis = HeatCostBasis.for_staged_plan(
-            10000.0, [_chp_house(7000.0, 3000.0), _chp_house(3000.0, 7000.0)], [stage for stage, _entry_ in booked], {"CHP#increment_stage1": "CHP"}
+            [_chp_house(7000.0, 3000.0), _chp_house(3000.0, 7000.0)], [stage for stage, _entry_ in booked], {"CHP#increment_stage1": "CHP"}
         )
         entries = [entry for _stage, entry in booked]
         assert self._marked(basis, entries) == pytest.approx([0.7, 0.7, 0.3, 0.3, 0.7, 0.3, 0.3])
@@ -459,7 +459,7 @@ class TestTheMarkedTimeline:
 
     def test_a_device_the_booking_stage_does_not_simulate_counts_as_in_the_stage_that_does(self):
         """Stage 1 removes the boiler and books the removal under the boiler's name, which only stage 0 knows."""
-        basis = HeatCostBasis.for_staged_plan(10000.0, [_boiler_house(), _heat_pump_house()], [1], {})
+        basis = HeatCostBasis.for_staged_plan([_boiler_house(), _heat_pump_house()], [1], {})
         assert self._marked(basis, [_entry(4, 500.0, CostCategory.REMOVAL, "Boiler")]) == [1.0]
 
     def test_a_later_stage_does_not_decide_what_an_earlier_one_books(self):
@@ -469,13 +469,13 @@ class TestTheMarkedTimeline:
         """
         heating_tank = _boiler_house(_port("Tank", STORES, HEAT, 5.0))
         spent = [_entry(year, 80.0, CostCategory.MAINTENANCE, "Tank") for year in (1, 6)]
-        basis = HeatCostBasis.for_staged_plan(10000.0, [_boiler_house(), heating_tank], [0, 1], {"Tank#increment_stage1": "Tank"})
+        basis = HeatCostBasis.for_staged_plan([_boiler_house(), heating_tank], [0, 1], {"Tank#increment_stage1": "Tank"})
         assert self._marked(basis, spent) == [0.0, 1.0]
         assert self._marked(basis, [replace(entry, subject="Tank#increment_stage1") for entry in spent]) == [0.0, 1.0]
 
     def test_other_components_and_the_electricity_sold_do_not_count(self):
         """Windows, PV and the revenue; the revenue also when it is booked under the electricity bought."""
-        basis = HeatCostBasis.for_single_stage(12000.0, _heat_pump_house())
+        basis = HeatCostBasis.for_single_stage(_heat_pump_house())
         entries = [
             _entry(0, 9000.0, CostCategory.INVESTMENT, "Windows"),
             _entry(0, 8000.0, CostCategory.INVESTMENT, "PV"),
@@ -488,19 +488,19 @@ class TestTheMarkedTimeline:
     def test_a_carrier_without_a_share_is_refused(self):
         """A bill nobody knows the consumers of must not silently count as no heat cost."""
         with pytest.raises(CostDataError, match="billed for COAL"):
-            HeatCostBasis.for_single_stage(1.0, _boiler_house()).marked(
+            HeatCostBasis.for_single_stage(_boiler_house()).marked(
                 CashFlowTimeline(entries=[_entry(1, 1.0, CostCategory.ENERGY_WORKING, "COAL", SubjectKind.CARRIER)])
             )
 
     def test_a_timeline_the_stages_were_not_recorded_for_is_refused(self):
         """Two stages for one entry: some entry would be weighed with a foreign stage's share."""
-        basis = HeatCostBasis.for_staged_plan(1.0, [_boiler_house(), _boiler_house()], [0, 1], {})
+        basis = HeatCostBasis.for_staged_plan([_boiler_house(), _boiler_house()], [0, 1], {})
         with pytest.raises(ValueError, match="1 entries, but the booking stage of 2"):
             basis.marked(CashFlowTimeline(entries=[_entry(0, 1.0, CostCategory.INVESTMENT, "Boiler")]))
 
     def test_the_heat_costs_are_the_entries_times_their_shares_discounted(self):
         """16,000 EUR in year 0 and two thirds of 1,200 EUR in year 1, at 0 % and at 25 % interest."""
-        timeline = HeatCostBasis.for_single_stage(12000.0, _heat_pump_house()).marked(
+        timeline = HeatCostBasis.for_single_stage(_heat_pump_house()).marked(
             CashFlowTimeline(
                 entries=[
                     _entry(0, 16000.0, CostCategory.INVESTMENT, "HeatPump"),
@@ -755,7 +755,7 @@ class TestAPlanWithPriceRisesAndInterest:
 
 
 class TestTheStoredResult:
-    """What the files keep of the heat costs, and what a file from before them gives."""
+    """What the files keep of the heat costs."""
 
     @pytest.fixture(name="result", scope="class")
     def fixture_result(self) -> LifecycleCostResult:
@@ -786,14 +786,13 @@ class TestTheStoredResult:
     @pytest.mark.parametrize("heat_subjects", [None, "HeatPump", [1]])
     def test_a_file_that_does_not_list_the_heat_subjects_is_refused(self, result, heat_subjects):
         """A single name would otherwise be read as its letters."""
-        with pytest.raises(CostDataError, match="lifecycle_costs.json, perspective 'new_house': heat_subjects is"):
+        with pytest.raises(CostDataError, match="lifecycle_costs.json, perspective 'new_house' is damaged .*heat_subjects is"):
             result_from_json({**result.to_json(), "heat_subjects": heat_subjects}, result.timeline, result.ledger)
 
-    def test_an_older_file_loses_its_whole_household_figure(self, result):
-        """It divided windows and appliances by the heat as well; under the same name it would be read as heat costs."""
+    @pytest.mark.parametrize("key", ["heat_cost_npv_in_euro", "heat_cost_subjects", "heat_subjects"])
+    def test_a_file_without_the_heat_costs_is_refused(self, result, key):
+        """An older HiSim divided windows and appliances by the heat as well; under the same name that would be read as heat costs."""
         raw = result.to_json()
-        for key in ("heat_cost_npv_in_euro", "heat_cost_subjects", "heat_subjects"):
-            del raw[key]
-        older = result_from_json(raw, result.timeline, result.ledger)
-        assert older.levelized_cost_of_heat_in_euro_per_kwh is None and older.heat_cost_npv_in_euro is None
-        assert older.total_npv_in_euro == result.total_npv_in_euro
+        del raw[key]
+        with pytest.raises(CostDataError, match=key):
+            result_from_json(raw, result.timeline, result.ledger)

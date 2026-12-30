@@ -469,6 +469,42 @@ def test_a_run_without_a_file_skips_its_checks_with_the_reason(tmp_path: Path) -
     assert set(log.passed()) == {check.check_id for check in of_the_kpis_alone}
     assert "balance_report.json" in next(entry.reason for entry in log.skipped if entry.check_id == Checks.BALANCE_VERDICT.check_id)
     assert log.family_status()[Family.ECONOMICS] == "SKIP"
+    assert {entry.reason for entry in log.skipped if entry.family == Family.ECONOMICS} == {"the run wrote no lifecycle_costs.json"}
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "name, content, reason",
+    [
+        ("lifecycle_costs.json", "{}", "schema_version is None, this HiSim reads 1"),
+        ("lifecycle_costs.json", '{"schema_version": 1, ', "lifecycle_costs.json is damaged"),
+        ("cash_flow_timeline.csv", None, "No cash_flow_timeline.csv"),
+        ("economic_inputs.json", None, "the run wrote no economic_inputs.json"),
+    ],
+    ids=["older version", "malformed json", "no cash flows", "no inputs"],
+)
+def test_costs_that_cannot_be_read_are_skipped_with_the_reason(tmp_path: Path, name: str, content: Optional[str], reason: str) -> None:
+    """Catches an audit that stops at a run of an older HiSim, and a reason that names three files where one is missing."""
+    house = CleanHouse.build().write(tmp_path / "house")
+    if content is None:
+        (house / name).unlink()
+    else:
+        (house / name).write_text(content, encoding="utf-8")
+    log = AuditLog("house")
+    run_checks(RunData.load(house), log)
+    assert not log.findings
+    reasons = {entry.reason for entry in log.skipped if entry.family == Family.ECONOMICS}
+    assert len(reasons) == 1 and reason in reasons.pop()
+
+
+@pytest.mark.base
+def test_a_run_without_its_cash_flows_lacks_a_file(tmp_path: Path) -> None:
+    """Catches a run whose costs nobody can read back and that nevertheless counts as complete."""
+    house = CleanHouse.build().write(tmp_path / "house")
+    before = runner.SimulationParametersFile.missing_files(house, with_lifecycle_costs=True)
+    (house / "cash_flow_timeline.csv").unlink()
+    assert "cash_flow_timeline.csv" not in before
+    assert "cash_flow_timeline.csv" in runner.SimulationParametersFile.missing_files(house, with_lifecycle_costs=True)
 
 
 @pytest.mark.base

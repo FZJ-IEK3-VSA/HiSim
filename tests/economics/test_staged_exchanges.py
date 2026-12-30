@@ -21,6 +21,7 @@ from hisim.economics.__main__ import main
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
+from hisim.economics.results import EvaluationMatrix
 from hisim.economics.serialization import write_inputs
 from hisim.economics.staged import Stage, StagedEvaluationError
 from hisim.economics.staged_exchanges import ExchangedSubjects
@@ -96,7 +97,8 @@ class BoilerPlans:
             directory = tmp_path / f"stage{index}"
             directory.mkdir()
             write_inputs(cls.stage(boiler).inputs, str(directory))
-            (directory / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(json.dumps({"brownfield_net": {"parameters": stored.to_dict()}}), encoding="utf-8")
+            stored_evaluation = {EvaluationMatrix.SCHEMA_VERSION_KEY: EvaluationMatrix.SCHEMA_VERSION, "brownfield_net": {"parameters": stored.to_dict()}}
+            (directory / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(json.dumps(stored_evaluation), encoding="utf-8")
             StageReports.write(
                 directory, subjects={cls.PLACE: cls.MEASURE if index else None}, replaces_subjects={cls.PLACE: [cls.PLACE]} if index else {},
                 subject_notes={cls.PLACE: f"the boiler of stage {index}"},

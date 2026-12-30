@@ -56,7 +56,7 @@ class StageHeatAttribution:
 
 @dataclass(frozen=True)
 class HeatCostBasis:
-    """What the levelized cost of heat of one evaluation needs besides its timeline.
+    """The shares by which the cash flows of one evaluation are heat costs.
 
     A staged plan has the shares of every stage, and each cash flow counts with those of the stage that booked it. For
     example, a CHP with a heat share of 0.7 in stage 0 is enlarged by stage 1, in which its share is 0.3: the
@@ -64,36 +64,36 @@ class HeatCostBasis:
     year, which stage 0 books, with 0.7. The residual value of a purchase counts with the share of the purchase.
 
     Attributes:
-        annual_heat_demand_in_kwh: The annual heat the figure divides by, in kWh; for a staged plan the equivalent
-            annual heat of its horizon. None or zero suppresses the figure.
         stages: The heat shares of every stage, one for an ordinary evaluation. None when they are unknown, because a
-            stage has no port record or nothing in it makes heat, which suppresses the figure.
+            stage has no port record or nothing in it makes heat, which suppresses the levelized cost of heat.
         stage_by_entry: The stage that booked each entry of the timeline, in timeline order; empty when there is only
             one stage.
         increment_bases: The subject an enlargement is bought as -> the subject it enlarges, whose share it takes, since
             the simulation knows only the enlarged device.
     """
 
-    annual_heat_demand_in_kwh: Optional[float]
     stages: Optional[Tuple[StageHeatAttribution, ...]]
     stage_by_entry: Tuple[int, ...] = ()
     increment_bases: Mapping[str, str] = MappingProxyType({})
 
+    def __post_init__(self) -> None:
+        """Refuse an empty stage tuple; unknown shares are represented by None."""
+        if self.stages is not None and not self.stages:
+            raise ValueError("HeatCostBasis.stages cannot be empty; use None when heat shares are unknown.")
+
     @classmethod
-    def for_single_stage(cls, annual_heat_demand_in_kwh: Optional[float], port_energies: Optional[PortEnergies]) -> "HeatCostBasis":
+    def for_single_stage(cls, port_energies: Optional[PortEnergies]) -> "HeatCostBasis":
         """Return the basis of an evaluation of one simulated state of the house.
 
         Args:
-            annual_heat_demand_in_kwh: The annual heat the figure divides by, in kWh.
             port_energies: The run's port record, or None for inputs stored without one.
         """
         attribution = HeatCostAttribution.of_stage(port_energies)
-        return cls(annual_heat_demand_in_kwh, None if attribution is None else (attribution,))
+        return cls(None if attribution is None else (attribution,))
 
     @classmethod
     def for_staged_plan(
         cls,
-        annual_heat_demand_in_kwh: Optional[float],
         port_energies_by_stage: Sequence[Optional[PortEnergies]],
         stage_by_entry: Sequence[int],
         increment_bases: Mapping[str, str],
@@ -101,7 +101,6 @@ class HeatCostBasis:
         """Return the basis of a staged plan, whose shares are unknown as soon as those of one stage are, or without a stage.
 
         Args:
-            annual_heat_demand_in_kwh: The equivalent annual heat of the plan, in kWh.
             port_energies_by_stage: The port record of every stage that starts within the horizon.
             stage_by_entry: The stage that booked each entry of the plan's timeline.
             increment_bases: The subject an enlargement is bought as -> the subject it enlarges; empty for a plan that
@@ -111,9 +110,9 @@ class HeatCostBasis:
         for port_energies in port_energies_by_stage:
             attribution = HeatCostAttribution.of_stage(port_energies)
             if attribution is None:
-                return cls(annual_heat_demand_in_kwh, None)
+                return cls(None)
             stages.append(attribution)
-        return cls(annual_heat_demand_in_kwh, tuple(stages) or None, tuple(stage_by_entry), increment_bases)
+        return cls(tuple(stages) or None, tuple(stage_by_entry), increment_bases)
 
     @property
     def heat_subjects(self) -> FrozenSet[str]:

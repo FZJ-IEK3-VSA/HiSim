@@ -14,7 +14,7 @@ from hisim.economics.exports import ExportFileNames
 from hisim.economics.plausibility import CheckStatus, run_plausibility_checks
 from hisim.economics.reporting.summary import render_plausibility_findings
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult
-from hisim.economics.serialization import SerializationFileNames, read_inputs, read_results
+from hisim.economics.serialization import SerializationFileNames, read_inputs
 from hisim.economics.timeline import CostCategory
 from hisim.loadtypes import ComponentType
 from scripts.plausibility_audit_lib.catalogue import AuditLog, Check, Checks, Evidence, Family
@@ -29,7 +29,7 @@ class EconomicsChecks:
 
     @classmethod
     def run(cls, run: RunData, log: AuditLog, lifecycle_skipped_reason: Optional[str]) -> None:
-        """Judge prices, report checks and grants; all are skipped for a run without lifecycle costs.
+        """Judge prices, report checks and grants; all are skipped, with the reason, for a run without readable lifecycle costs.
 
         Args:
             run: The files of the run.
@@ -37,12 +37,12 @@ class EconomicsChecks:
             lifecycle_skipped_reason: Why the runner left the lifecycle costs out, when it did.
         """
         directory = str(run.results_dir)
-        matrix = read_results(directory)
+        matrix = run.costs
         if matrix is None or not matrix.results or not (run.results_dir / SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME).is_file():
-            missing = f"the run has no {ExportFileNames.LIFECYCLE_COSTS_FILE_NAME} or no {SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME}"
+            reason = run.why_no_costs or f"the run wrote no {SerializationFileNames.ECONOMIC_INPUTS_FILE_NAME} or evaluated no perspective"
             for check in Checks.all():
                 if check.family == Family.ECONOMICS:
-                    log.skip(check, lifecycle_skipped_reason or missing)
+                    log.skip(check, lifecycle_skipped_reason or reason)
             return
         inputs = read_inputs(directory)
         cls._measure_costs(matrix, log)
@@ -130,9 +130,6 @@ class DevicePriceChecks:
                     log.skip(check, reason or "", device.subject)
                 continue
             cls._judge_unit_price(run, log, device, investment, row)
-            if not result.timeline.entries:
-                log.skip(Checks.MAINTENANCE_RATE, f"the run has no {ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} with the yearly costs", device.subject)
-                continue
             cls._judge_maintenance(run, log, device, cls.first_year_maintenance_in_euro(result, device.subject) / investment, row)
 
     @staticmethod

@@ -42,9 +42,12 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 from hisim.components.building.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.kpi_names import ElectricityRateKpiNames
 from hisim.contracts.provenance import ParameterProvenance
 from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.results import EvaluationMatrix
+from hisim.economics.serialization import require_schema_version
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
 from hisim.renovisor.constants import ComfortGrades, GradeScale
 from hisim.renovisor.economics_only import EconomicsOnly
@@ -527,6 +530,7 @@ class LifecycleCo2:
             CO2 absent with the reason rather than fall back to the German factors.
 
         Raises:
+            CostDataError: If the lifecycle result is damaged or not of the schema version this HiSim reads.
             ValueError: If the run wrote a lifecycle result but no provenance ledger of its perspective, so the
                 figure's inputs could not be listed.
         """
@@ -535,8 +539,13 @@ class LifecycleCo2:
             return None
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except OSError:
             return None
+        except ValueError as error:
+            raise CostDataError(
+                f"{path} is damaged ({type(error).__name__}: {error}). Run the economic evaluation again."
+            ) from error
+        require_schema_version(document, expected=EvaluationMatrix.SCHEMA_VERSION, source=str(path))
         perspective = cls._perspective(document)
         if perspective is None:
             return None

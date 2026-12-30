@@ -15,12 +15,10 @@ from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy, LoopTag
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
-from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.electricity_balance import EnergyBalanceFlows, EnergyBalanceNode, EnergyBalanceNodeKind, has_energy_balance
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import ActorScope
-from hisim.economics.results import AnnualEnergyQuantities, CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.result_records import AnnualEnergyQuantities, LifecycleCo2Result
+from hisim.economics.results import CashFlowTimeline, LifecycleCostResult
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
@@ -56,32 +54,12 @@ def _make_result(
     parameters = EconomicParameters(observation_period_in_years=20, interest_rate=0.03)
     timeline = CashFlowTimeline()
     timeline.extend(entries)
-    aggregation = aggregate_timeline(
-        timeline=timeline,
-        actor_scope=ActorScope.SYSTEM,
-        facts_by_subject={},
-        co2_result=LifecycleCo2Result(),
-        parameters=parameters,
-        heat=HeatCostBasis(annual_heat_demand_in_kwh=None, stages=None),
-    )
     return LifecycleCostResult(
         perspective_id="test",
         parameters=parameters,
-        total_npv_in_euro=aggregation.total_npv_in_euro,
-        equivalent_annual_cost_in_euro=aggregation.equivalent_annual_cost_in_euro,
-        monthly_equivalent_cost_in_euro=aggregation.monthly_equivalent_cost_in_euro,
-        npv_by_category=aggregation.npv_by_category,
-        npv_by_component=aggregation.npv_by_component,
-        npv_by_payer=aggregation.npv_by_payer,
-        component_breakdowns=aggregation.component_breakdowns,
-        annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
-        monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
-        heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
-        levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-        heat_subjects=aggregation.heat_subjects,
         timeline=timeline,
         lifecycle_co2_result=LifecycleCo2Result(),
-        scope_payer=aggregation.scope_payer,
+        scope_payer=Actor.SYSTEM,
         annual_port_energies=port_energies,
         annual_energy_quantities_by_carrier=quantities or {},
     )

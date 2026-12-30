@@ -30,7 +30,6 @@ from hisim import log
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.provenance import ParameterOrigin
 from hisim.contracts.uncertainty import UncertainValue
-from hisim.economics.calculators.aggregation import aggregate_timeline
 from hisim.economics.calculators.context_resolution import installation_verdict
 from hisim.economics.calculators.energy import StatedPrices, priced_contract, year_one_co2_price_per_kwh
 from hisim.economics.calculators.escalation import resolve_carrier_escalation_rate
@@ -48,6 +47,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.quantities import Quantities
+from hisim.economics.result_records import SubjectMetadata
 from hisim.economics.results import (
     AnywayCredit,
     LifecycleCostResult,
@@ -2160,8 +2160,8 @@ class StagedEvaluator:
     ) -> LifecycleCostResult:
         """Turn the spliced timeline into a result, as an ordinary evaluation does.
 
-        The KPIs come from `aggregate_timeline`, the same function `EconomicEvaluator.evaluate` calls, so every figure
-        is a filter of the spliced timeline. CO2 masses, the sunk cost, the heat and their ids (`PlanSideFigures`) and
+        `LifecycleCostResult` derives the KPIs, as for an ordinary evaluation, so every figure is a filter of the spliced
+        timeline. CO2 masses, the sunk cost, the heat and their ids (`PlanSideFigures`) and
         subsidy decisions (concatenated) cannot come from a timeline; physical context (areas, period, energy volumes) is taken from the stage active where it
         is read.
 
@@ -2178,7 +2178,7 @@ class StagedEvaluator:
         Returns:
             The plan's `LifecycleCostResult`.
         """
-        timeline, active = spliced.timeline, years.active
+        active = years.active
         horizon = parameters.observation_period_in_years
         # Year 1 is where the document's energy table and the monthly figure are read, so the
         # physical context comes from the state the house is in then.
@@ -2188,31 +2188,12 @@ class StagedEvaluator:
         co2 = PlanSideFigures.splice_co2(per_stage, [stage.from_year for stage in stages], charged_by_stage, years)
         equivalent_heat = PlanSideFigures.equivalent_annual_heat([stage.inputs.annual_heat_demand() for stage in stages], active, parameters)
         increment_bases = {name: base for name in facts_by_subject if (base := IncrementSubjects.base_of(name)) is not None}
-        aggregation = aggregate_timeline(
-            timeline=timeline,
-            actor_scope=perspective.actor_scope,
-            facts_by_subject=facts_by_subject,
-            co2_result=co2,
-            parameters=parameters,
-            heat=HeatCostBasis.for_staged_plan(equivalent_heat, [stage.inputs.port_energies for stage in stages], spliced.stage_by_entry, increment_bases),
-        )
+        heat = HeatCostBasis.for_staged_plan([stage.inputs.port_energies for stage in stages], spliced.stage_by_entry, increment_bases)
         anyway_credits: Dict[str, AnywayCredit] = {key: value for result in per_stage for key, value in result.anyway_credits.items()}
         return LifecycleCostResult(
             perspective_id=perspective.id,
             parameters=per_stage[0].parameters,
-            total_npv_in_euro=aggregation.total_npv_in_euro,
-            equivalent_annual_cost_in_euro=aggregation.equivalent_annual_cost_in_euro,
-            monthly_equivalent_cost_in_euro=aggregation.monthly_equivalent_cost_in_euro,
-            npv_by_category=aggregation.npv_by_category,
-            npv_by_component=aggregation.npv_by_component,
-            npv_by_payer=aggregation.npv_by_payer,
-            component_breakdowns=aggregation.component_breakdowns,
-            annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
-            monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
-            heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
-            levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-            heat_subjects=aggregation.heat_subjects,
-            timeline=aggregation.timeline,
+            timeline=heat.marked(spliced.timeline),
             lifecycle_co2_result=co2,
             subsidy_decisions=[decision for result in per_stage for decision in result.subsidy_decisions],
             # Each stage writes off what *it* tears out, and an asset an earlier stage removed is
@@ -2223,7 +2204,10 @@ class StagedEvaluator:
             delivered_heat_provenance_ids=PlanSideFigures.delivered_heat_ids(per_stage, active, horizon) if equivalent_heat else [],
             ledger=ledger,
             source_resolver=per_stage[0].source_resolver,
-            scope_payer=aggregation.scope_payer,
+            scope_payer=perspective.actor_scope.to_actor(),
+            subject_metadata=SubjectMetadata.from_facts_map(facts_by_subject),
+            annual_heat_demand_in_kwh=equivalent_heat,
+            heat_subjects=heat.heat_subjects,
             annual_energy_quantities_by_carrier=dict(year_one.annual_energy_quantities_by_carrier),
             reference_areas=ReferenceAreas(
                 heated_floor_area_in_m2=last.reference_areas.heated_floor_area_in_m2,
@@ -2234,12 +2218,5 @@ class StagedEvaluator:
             annual_port_energies=year_one.annual_port_energies,
             anyway_credits=anyway_credits,
             modernization_levy=spliced.modernization_levy,
-            # The plan's heat demand is the one its heat-cost figure divided by — the equivalent
-            # annual heat of the whole horizon, not the last stage's — so the published assumption
-            # and the heat-cost derivation that reads it state the division the KPI made.
-            assumptions=(
-                replace(last.assumptions, annual_heat_demand_in_kwh=equivalent_heat)
-                if last.assumptions is not None
-                else None
-            ),
+            assumptions=last.assumptions,
         )

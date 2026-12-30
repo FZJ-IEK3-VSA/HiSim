@@ -29,7 +29,8 @@ from hisim.economics.financing import FinancingPlan, LoanType
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.result_records import LifecycleCo2Result
+from hisim.economics.results import LifecycleCostResult
 from hisim.economics.sources import Authorship, SourceEntry, SourceRegistry
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidyCatalog, SubsidyDecision

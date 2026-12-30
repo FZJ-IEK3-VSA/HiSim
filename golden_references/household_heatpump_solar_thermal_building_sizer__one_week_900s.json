@@ -7,6 +7,21 @@
     "unit": "kWh",
     "value": 24.764906366360716
   },
+  "BUI1.Battery.Battery charging energy (Battery)": {
+    "building": "BUI1",
+    "name": "Battery charging energy",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery",
+      "name": "Battery",
+      "path": []
+    },
+    "tag": "Battery",
+    "unit": "kWh",
+    "value": 24.764906366360716
+  },
   "BUI1.Battery.Battery discharging energy": {
     "building": "BUI1",
     "name": "Battery discharging energy",
@@ -15,10 +30,40 @@
     "unit": "kWh",
     "value": 30.328139707862196
   },
+  "BUI1.Battery.Battery discharging energy (Battery)": {
+    "building": "BUI1",
+    "name": "Battery discharging energy",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery",
+      "name": "Battery",
+      "path": []
+    },
+    "tag": "Battery",
+    "unit": "kWh",
+    "value": 30.328139707862196
+  },
   "BUI1.Battery.Battery losses": {
     "building": "BUI1",
     "name": "Battery losses",
     "source": null,
+    "tag": "Battery",
+    "unit": "kWh",
+    "value": 2.9367666577299936
+  },
+  "BUI1.Battery.Battery losses (Battery)": {
+    "building": "BUI1",
+    "name": "Battery losses",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery",
+      "name": "Battery",
+      "path": []
+    },
     "tag": "Battery",
     "unit": "kWh",
     "value": 2.9367666577299936
@@ -1485,6 +1530,21 @@
     "tag": "Residents",
     "unit": "kWh",
     "value": 45.491218666666676
+  },
+  "BUI1.Rooftop PV.PV production (PVSystem)": {
+    "building": "BUI1",
+    "name": "PV production",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "PVSystem",
+      "name": "PVSystem",
+      "path": []
+    },
+    "tag": "Rooftop PV",
+    "unit": "kWh",
+    "value": 68.48062726210067
   },
   "BUI1.Solar Thermal.Energy consumption for doemstic hot water (SolarThermalSystem)": {
     "building": "BUI1",

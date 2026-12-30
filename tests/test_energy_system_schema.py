@@ -934,3 +934,43 @@ def test_every_committed_twin_validates_except_on_a_class_the_schema_does_not_of
     for error in errors_of(validator, document):
         assert error.absolute_path and error.absolute_path[-1] == "class", error.message
         assert isinstance(error.instance, str) and error.instance not in offered, error.message
+
+
+@pytest.mark.base
+def test_component_class_scan_skips_lazy_facade_attribute_whose_submodule_cannot_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Catches a missing optional dependency behind a lazy package's __getattr__ aborting schema discovery."""
+    import importlib  # pylint: disable=import-outside-toplevel
+    import pkgutil  # pylint: disable=import-outside-toplevel
+    import types  # pylint: disable=import-outside-toplevel
+
+    from hisim.components.generic_boiler import GenericBoiler  # pylint: disable=import-outside-toplevel
+
+    class PartiallyBrokenLazyPackage(types.ModuleType):
+        """Stand-in lazy package with one broken attribute and one working component."""
+
+        def __dir__(self) -> list[str]:
+            return ["BrokenBattery", "GenericBoiler"]
+
+        def __getattr__(self, name: str) -> object:
+            if name == "BrokenBattery":
+                raise ImportError("optional dependency bslib missing")
+            if name == "GenericBoiler":
+                return GenericBoiler
+            raise AttributeError(name)
+
+    fake_pkg = PartiallyBrokenLazyPackage("hisim.components.generic_boiler.boiler")
+    real_import = importlib.import_module
+    monkeypatch.setattr(
+        pkgutil,
+        "walk_packages",
+        lambda _path, _prefix: [pkgutil.ModuleInfo(None, "hisim.components.generic_boiler.boiler", False)],  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr(
+        importlib,
+        "import_module",
+        lambda name, *args, **kwargs: fake_pkg if name == "hisim.components.generic_boiler.boiler" else real_import(name, *args, **kwargs),
+    )
+
+    assert ComponentClassScan.collect() == (GenericBoiler,)

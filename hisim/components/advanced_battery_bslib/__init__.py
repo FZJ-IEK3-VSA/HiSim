@@ -21,9 +21,11 @@ imported from ``parameters``.
 from __future__ import annotations
 
 import importlib
-from typing import TYPE_CHECKING, Any, Dict, List
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from typing import Any, Dict, List
+
     from hisim.components.advanced_battery_bslib.battery import Battery, BatteryConfig, BatteryState
 
 #: Public names re-exported from one of the package's submodules, and where each lives.

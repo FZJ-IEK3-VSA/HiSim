@@ -210,6 +210,7 @@ class ClassBinder:
         module_path, class_name = class_path.rsplit(".", 1)
         try:
             module = importlib.import_module(module_path)
+            imported = getattr(module, class_name, None)
         except ImportError as error:
             return CatalogueRefusal(
                 EnergySystemErrorId.CLASS_NOT_IMPORTABLE,
@@ -217,7 +218,6 @@ class ClassBinder:
                 f"the module '{module_path}' of '{name}' cannot be imported: {error}.",
                 cause=error,
             )
-        imported = getattr(module, class_name, None)
         if imported is None:
             return CatalogueRefusal(
                 EnergySystemErrorId.CLASS_NOT_IMPORTABLE,

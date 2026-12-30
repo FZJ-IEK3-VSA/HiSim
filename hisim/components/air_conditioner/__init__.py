@@ -18,9 +18,11 @@ the package paths an energy-system file records; the other parts are imported fr
 from __future__ import annotations
 
 import importlib
-from typing import TYPE_CHECKING, Any, Dict, List
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from typing import Any, Dict, List
+
     from hisim.components.air_conditioner.air_conditioner import (
         AirConditioner,
         AirConditionerConfig,

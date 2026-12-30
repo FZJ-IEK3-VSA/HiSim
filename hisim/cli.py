@@ -36,7 +36,7 @@ import importlib
 import json
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, TextIO, Type
+from typing import TYPE_CHECKING, ClassVar, Dict, List, Mapping, Optional, Sequence, TextIO, Type
 
 from hisim import log
 from hisim.cli_exit import ExitCodes
@@ -59,6 +59,14 @@ class ClassLookup:
     to its configuration through the same constructor annotation the validator reads.
     """
 
+    #: Configuration class paths whose defining module moved or was renamed, each with what to use instead.
+    RENAMED_CONFIG_CLASSES: ClassVar[Mapping[str, str]] = {
+        "hisim.components.car_driving.CarDrivingConfig": "Use 'hisim.components.generic_car.CarDrivingConfig'.",
+        "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerControllerConfig": (
+            "Use 'hisim.components.generic_electrolyzer_h2.ElectrolyzerControllerConfig'."
+        ),
+    }
+
     @staticmethod
     def imported(path: str) -> type:
         """Imports the class a dotted path names, for example ``hisim.components.csvloader.CSVLoader``.
@@ -73,12 +81,14 @@ class ClassLookup:
             raise ValueError(f"'{path}' is not a dotted path; write '<module>.<ClassName>'.")
         if path in ClassBinder.RENAMED_CLASSES:
             raise ValueError(f"'{path}' was renamed. {ClassBinder.RENAMED_CLASSES[path]}")
+        if path in ClassLookup.RENAMED_CONFIG_CLASSES:
+            raise ValueError(f"'{path}' was renamed. {ClassLookup.RENAMED_CONFIG_CLASSES[path]}")
         module_path, class_name = path.rsplit(".", 1)
         try:
             module = importlib.import_module(module_path)
+            found = getattr(module, class_name, None)
         except Exception as error:  # pylint: disable=broad-except  # surface any module import failure as a lookup ValueError
             raise ValueError(f"the module '{module_path}' cannot be imported: {error}.") from error
-        found = getattr(module, class_name, None)
         if not isinstance(found, type):
             raise ValueError(f"the module '{module_path}' has no class '{class_name}'.")
         return found

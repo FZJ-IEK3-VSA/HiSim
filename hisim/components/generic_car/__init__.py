@@ -21,9 +21,11 @@ file records; the other parts are imported from their own module.
 from __future__ import annotations
 
 import importlib
-from typing import TYPE_CHECKING, Any, Dict, List
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from typing import Any, Dict, List
+
     from hisim.components.generic_car.car import Car, CarConfig
     from hisim.components.generic_car.driving import CarDriving, CarDrivingConfig
 

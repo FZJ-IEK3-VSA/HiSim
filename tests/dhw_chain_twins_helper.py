@@ -19,7 +19,7 @@ from hisim.components.generic_district_heating import DistrictHeating
 from hisim.components.generic_electric_heating import ElectricHeating
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig
-from hisim.components.solar_thermal_system import SolarThermalSystem
+from hisim.components.solar_thermal_system import SolarThermalSystem, SolarThermalSystemConfig
 from hisim.components.stratified_dhw_storage import StratifiedDHWStorage, StratifiedDHWStorageConfig
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 
@@ -191,7 +191,11 @@ class DhwTwins:
     def window(cls, name: str) -> Tuple[str, str]:
         """The simulated window: :attr:`SOLAR_WINDOW` for a file with a solar collector, :attr:`WINTER_DAY` else."""
         text = (cls.ROOT / "energy_systems" / f"{name}.energy_system.yaml").read_text(encoding="utf-8")
-        has_collector = SolarThermalSystem.get_full_classname() in text or "solar_thermal" in name
+        has_collector = (
+            SolarThermalSystemConfig.MAIN_CLASS in text
+            or SolarThermalSystem.get_full_classname() in text
+            or "solar_thermal" in name
+        )
         return cls.SOLAR_WINDOW if has_collector else cls.WINTER_DAY
 
     @classmethod

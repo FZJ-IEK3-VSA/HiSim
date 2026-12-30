@@ -83,7 +83,7 @@ class TestGateSelection:
         assert not template_gates.run_renovisor
         assert not template_gates.run_docs
 
-        record_gates = ci_changes.classify_paths(["hisim/components/RECORD_Battery.md"])
+        record_gates = ci_changes.classify_paths(["hisim/components/advanced_battery_bslib/RECORD_Battery.md"])
         assert record_gates == ci_changes.GateSelection(
             run_tests=True,
             run_goldens=False,

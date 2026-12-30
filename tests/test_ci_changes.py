@@ -76,6 +76,23 @@ class TestGateSelection:
         assert html_gates.run_renovisor
         assert not html_gates.run_goldens
 
+        template_gates = ci_changes.classify_paths(["roadmap/templates/component_record_template.md"])
+        assert template_gates.run_tests
+        assert template_gates.run_quality
+        assert not template_gates.run_goldens
+        assert not template_gates.run_renovisor
+        assert not template_gates.run_docs
+
+        record_gates = ci_changes.classify_paths(["hisim/components/RECORD_Battery.md"])
+        assert record_gates == ci_changes.GateSelection(
+            run_tests=True,
+            run_goldens=False,
+            run_renovisor=False,
+            run_docs=False,
+            run_worked_examples=False,
+            run_quality=True,
+        )
+
     def test_test_only_pr_runs_tests_and_quality_but_skips_goldens_and_docs(self) -> None:
         """Editing an ordinary test file runs pytest and linters without 265 min of golden-year."""
         gates = ci_changes.classify_paths(["tests/test_economics_bridge.py", ".beads/issues.jsonl"])

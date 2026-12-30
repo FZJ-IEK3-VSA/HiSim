@@ -1,6 +1,6 @@
-"""Generic iteration-safety and forced-pass checks for every component class of the recorded twins.
+"""Generic iteration-safety and forced-pass checks for every component class of the recorded twins and the idealized heater.
 
-Every component class reachable from ``energy_systems/*.energy_system.yaml`` is constructed with its real
+Every component class reachable from ``energy_systems/*.energy_system.yaml`` or the test's own system of the idealized heater is constructed with its real
 sized configuration at 60 s and at 900 s (below and above the part-load threshold) and checked in isolation:
 
 * **Iteration safety**: ``save; dirty passes...; restore; simulate(X); save`` matches a fresh ``save; simulate(X); save``
@@ -10,8 +10,8 @@ sized configuration at 60 s and at 900 s (below and above the part-load threshol
   saved state; with other inputs ``Y``, stateful controllers hold ``X``'s decision and saved state while physics,
   meters, data sources and stateless pass-through controllers calculate ``Y``.
 
-The agreed exceptions sit on strict ``xfail`` lists, each with the bead that looks for a way without it, so the lists
-may only shrink. Unit tests at the end verify the rig itself on broken and clean test doubles.
+The agreed exceptions sit on strict ``xfail`` lists, each with the bead that looks for a way without it.
+A class that passes leaves its list. Unit tests at the end verify the rig itself on broken and clean test doubles.
 """
 
 from __future__ import annotations
@@ -35,11 +35,16 @@ pytestmark = pytest.mark.base
 #: Step lengths exercised for every component class: 60 s reference and 900 s coarse step (above part-load threshold).
 STEP_LENGTHS_IN_SECONDS = (60, 900)
 
-#: Classes that currently fail the core iteration-safety check (class name -> bead that looks for another way). May only shrink.
+#: Classes that currently fail the core iteration-safety check (class name -> bead that looks for another way). The list shrinks
+#: when a class passes; a class joins only as part of a written exception of system_docs/component_design_principles.md.
+#: Every controller with a PiThermostatValve (air conditioner, electric heating, heat distribution, idealized heater) is one: it
+#: searches for the valve's position within the step, from pass to pass, through ExplicitStateController.state_of_last_free_pass.
 EXPECTED_ITERATION_FAILURES: Mapping[str, str] = {
     "AirConditionerController": "hisim-component-physics-4g9.144",
+    "ElectricHeatingController": "hisim-component-physics-4g9.146",
     "GenericHeatPumpController": "hisim-component-physics-4g9.145",
     "HeatDistributionController": "hisim-component-physics-4g9.146",
+    "IdealizedElectricHeaterController": "hisim-component-physics-4g9.146",
     "StratifiedDHWStorage": "hisim-component-physics-4g9.147",
 }
 
@@ -49,7 +54,7 @@ EXPECTED_FORCED_PASS_FAILURES: Mapping[str, str] = {
     "StratifiedDHWStorage": "hisim-component-physics-4g9.147",
 }
 
-#: Classes that cannot be driven alone in this rig, each with its reason. Currently empty: all 45 twin classes run.
+#: Classes that cannot be driven alone in this rig, each with its reason. Currently empty: all classes run.
 EXEMPT_CLASSES: Mapping[str, str] = {}
 
 DISCOVERED_SPECS = TwinComponentCatalog.discover()

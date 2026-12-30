@@ -4,7 +4,7 @@ from typing import List, Tuple
 
 import pytest
 
-from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
+from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveDecision, PiValveSecantMemory
 
 pytestmark = pytest.mark.base
 
@@ -43,17 +43,108 @@ class TestPiThermostatValve:
         assert valve.next_integral(
             integral=-0.3, error_in_kelvin=-1.0, opening=0.0, seconds_per_timestep=900
         ) == pytest.approx(-0.3)
+        # A device with only 70 % of its power left is saturated there: more heat cannot come, so the integral waits,
+        # whereas just below that ceiling positive error still integrates.
+        assert valve.next_integral(
+            integral=0.4, error_in_kelvin=1.0, opening=0.7, seconds_per_timestep=900, largest_opening=0.7
+        ) == pytest.approx(0.4)
+        assert valve.next_integral(
+            integral=0.4, error_in_kelvin=1.0, opening=0.6, seconds_per_timestep=900, largest_opening=0.7
+        ) == pytest.approx(0.525)
         # Clamped to [-1, 1]
         assert valve.next_integral(
             integral=0.95, error_in_kelvin=2.0, opening=0.5, seconds_per_timestep=900
         ) == pytest.approx(1.0)
-        # Outside the heating season nothing is carried into the next one
+        # Outside the heating season nothing is carried into the next one (without cooling)
+        half_open = PiValveDecision(state=1, opening=0.5, integral_heating=0.5, integral_cooling=0.0, secant=PiValveSecantMemory())
         out_of_season = valve.decide_step(
-            room_temperature_in_celsius=19.0, set_heating_temperature_in_celsius=20.0, set_cooling_temperature_in_celsius=25.0,
-            is_heating_season=False, cooling_enabled=False, integral_heating=0.5, integral_cooling=0.0, previous_state=1,
-            previous_opening=0.5, previous_secant=PiValveSecantMemory(), timestep=1, seconds_per_timestep=900,
+            room_temperature_in_celsius=19.0, set_heating_temperature_in_celsius=20.0, set_cooling_temperature_in_celsius=None,
+            is_heating_season=False, at_step_start=half_open, last_pass=half_open, timestep=1, seconds_per_timestep=900,
         )
-        assert (out_of_season.state, out_of_season.opening, out_of_season.integral_heating) == (0, 0.0, 0.0)
+        assert out_of_season == PiValveDecision.shut()
+        # Outside the heating season with cooling enabled, heating integral resets to 0 and cooling integrates
+        cooling = valve.decide_step(
+            room_temperature_in_celsius=25.5, set_heating_temperature_in_celsius=20.0, set_cooling_temperature_in_celsius=25.0,
+            is_heating_season=False, at_step_start=half_open, last_pass=half_open, timestep=1, seconds_per_timestep=900,
+        )
+        assert cooling.state == -1
+        assert cooling.opening > 0.0
+        assert cooling.integral_heating == 0.0
+        assert cooling.integral_cooling == pytest.approx(0.0625)
+
+    def test_a_shut_valve_keeps_only_the_integral_it_is_given(self) -> None:
+        """Catches a shut valve that is a little open, or that forgets the integral a controller keeps for later."""
+        assert PiValveDecision.shut() == PiValveDecision(
+            state=0, opening=0.0, integral_heating=0.0, integral_cooling=0.0, secant=PiValveSecantMemory()
+        )
+        assert PiValveDecision.shut(integral_heating=0.3) == PiValveDecision(
+            state=0, opening=0.0, integral_heating=0.3, integral_cooling=0.0, secant=PiValveSecantMemory()
+        )
+
+    @pytest.mark.parametrize(
+        ("kwargs", "match"),
+        [
+            ({"state": 2, "opening": 0.5}, "state"),
+            ({"state": True, "opening": 0.5}, "state"),
+            ({"state": 1, "opening": 1.5}, "opening"),
+            ({"state": 1, "opening": float("nan")}, "opening"),
+            ({"state": 1, "opening": 0.0}, "state must be 0"),
+            ({"state": 0, "opening": 0.2}, "state must be 0"),
+            ({"state": 0, "opening": 0.0, "integral_heating": 1.5}, "integral_heating"),
+            ({"state": 0, "opening": 0.0, "integral_cooling": float("nan")}, "integral_cooling"),
+        ],
+    )
+    def test_pi_valve_decision_enforces_domain_invariants(self, kwargs: dict, match: str) -> None:
+        """Refuses illegal valve directions, openings, state/opening mismatches or unbounded integrals."""
+        params = {
+            "state": 0,
+            "opening": 0.0,
+            "integral_heating": 0.0,
+            "integral_cooling": 0.0,
+            "secant": PiValveSecantMemory(),
+            **kwargs,
+        }
+        with pytest.raises(ValueError, match=match):
+            PiValveDecision(**params)
+        with pytest.raises(ValueError, match="integral_heating"):
+            PiValveDecision.shut(integral_heating=2.0)
+
+    @pytest.mark.parametrize("bad_largest", [-0.1, 1.1, float("nan"), float("inf")])
+    def test_next_integral_refuses_invalid_largest_opening(self, bad_largest: float) -> None:
+        """Refuses a largest_opening outside [0, 1] or non-finite rather than silently disabling anti-windup."""
+        valve = PiThermostatValve()
+        with pytest.raises(ValueError, match="largest_opening"):
+            valve.next_integral(
+                integral=0.0, error_in_kelvin=1.0, opening=0.5, seconds_per_timestep=900, largest_opening=bad_largest
+            )
+
+    @pytest.mark.parametrize(
+        ("room", "heat_set", "cool_set", "heating_season"),
+        [
+            (float("nan"), 20.0, None, True),
+            (19.0, float("nan"), None, True),
+            (float("inf"), 20.0, None, True),
+            (float("nan"), 20.0, 25.0, False),
+            (26.0, 20.0, float("nan"), False),
+        ],
+    )
+    def test_decide_step_refuses_non_finite_temperatures(
+        self, room: float, heat_set: float, cool_set: float | None, heating_season: bool
+    ) -> None:
+        """Refuses NaN or infinite room/set-point temperatures instead of returning a finite shut decision with integral -1."""
+        valve = PiThermostatValve()
+        shut = PiValveDecision.shut()
+        with pytest.raises(ValueError, match="finite"):
+            valve.decide_step(
+                room_temperature_in_celsius=room,
+                set_heating_temperature_in_celsius=heat_set,
+                set_cooling_temperature_in_celsius=cool_set,
+                is_heating_season=heating_season,
+                at_step_start=shut,
+                last_pass=shut,
+                timestep=0,
+                seconds_per_timestep=900,
+            )
 
     def test_bracketed_secant_converges_for_high_loop_gain_plant(self) -> None:
         """A plant with loop gain G = 4 (where plain iteration diverges) converges within a few secant passes."""
@@ -235,37 +326,34 @@ class TestPiThermostatValve:
         """
         valve = PiThermostatValve()
         capacity_in_watt_seconds_per_kelvin, loss_in_watt_per_kelvin, power_in_watt = 6e6, 150.0, 4000.0
-        room_in_celsius, integral = 20.0, 0.0
-        state, opening, secant = 1, opening_at_the_start, PiValveSecantMemory()
+        room_in_celsius = 20.0
+        at_step_start = PiValveDecision.shut()
+        last_pass = at_step_start._replace(state=1, opening=opening_at_the_start)
         rooms, openings, integrals = [], [], []
         for timestep in range(22 * 3600 // seconds_per_timestep):
             sun_in_watt = 6000.0 if timestep * seconds_per_timestep < 8 * 3600 else 0.0
             for _ in range(30):
-                rise = seconds_per_timestep * (power_in_watt * opening + sun_in_watt) / capacity_in_watt_seconds_per_kelvin
+                rise = seconds_per_timestep * (power_in_watt * last_pass.opening + sun_in_watt) / capacity_in_watt_seconds_per_kelvin
                 room_at_end = (room_in_celsius + rise) / (1.0 + seconds_per_timestep * loss_in_watt_per_kelvin / capacity_in_watt_seconds_per_kelvin)
                 decision = valve.decide_step(
                     room_temperature_in_celsius=room_at_end,
                     set_heating_temperature_in_celsius=20.0,
-                    set_cooling_temperature_in_celsius=25.0,
+                    set_cooling_temperature_in_celsius=None,
                     is_heating_season=True,
-                    cooling_enabled=False,
-                    integral_heating=integral,
-                    integral_cooling=0.0,
-                    previous_state=state,
-                    previous_opening=opening,
-                    previous_secant=secant,
+                    at_step_start=at_step_start,
+                    last_pass=last_pass,
                     timestep=timestep,
                     seconds_per_timestep=seconds_per_timestep,
                 )
-                settled = decision.opening == opening
-                state, opening, secant = decision.state, decision.opening, decision.secant
+                settled = decision.opening == last_pass.opening
+                last_pass = decision
                 if settled:
                     break
             assert settled
-            room_in_celsius, integral = room_at_end, decision.integral_heating
+            room_in_celsius, at_step_start = room_at_end, last_pass
             rooms.append(room_in_celsius)
-            openings.append(opening)
-            integrals.append(integral)
+            openings.append(last_pass.opening)
+            integrals.append(last_pass.integral_heating)
         return rooms, openings, integrals
 
     @pytest.mark.parametrize("opening_at_the_start", [0.4, 3e-4, 2e-4, 5e-5])

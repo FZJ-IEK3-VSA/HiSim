@@ -38,8 +38,8 @@ def _build_components(
 ]:
     """Build the weather, idealized heater, building, and occupancy components.
 
-    The heater is configured with a narrow heating/cooling band so that it supplies
-    exactly the building's theoretical thermal demand.
+    The heater has no band of its own: its controller, which the caller adds, holds the
+    room thermostat's band.
     """
     # Set Fake Heater set temperatures
 
@@ -93,7 +93,7 @@ def _connect_components(
 
     The building consumes irradiance/temperature from the weather, internal gains
     from occupancy, and the delivered thermal power from the idealized heater. The
-    heater in turn reads the building's theoretical thermal demand.
+    heater's own controller is wired by the caller.
     """
     # Building
     my_building.connect_input(
@@ -167,8 +167,8 @@ def test_house_with_idealized_electric_heater_for_heating_test(
     """Test that an idealized electric heater holds indoor temperature within setpoints.
 
     Builds a one-week household simulation (weather, occupancy, building, and an
-    idealized electric heater that supplies exactly the building's theoretical
-    thermal demand) and asserts that the resulting indoor air temperature stays
+    idealized electric heater whose controller holds the room thermostat's band)
+    and asserts that the resulting indoor air temperature stays
     between the configured heating and cooling set temperatures at every timestep.
 
     Args:
@@ -234,10 +234,13 @@ def test_house_with_idealized_electric_heater_for_heating_test(
     # The room thermostat owns the reference band the building holds, 20 °C heating and 25 °C cooling.
     my_room_thermostat = room_thermostat_into(my_building)
     my_sim.add_component(my_room_thermostat)
-    # The building reads its room band from a room thermostat and its heating season from a heating curve, which only
-    # serve that here.
-    my_sim.add_component(heating_season_into(my_building, my_weather, my_room_thermostat))
-    my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
+    # The building reads its room band from a room thermostat and its heating season from a heating curve, which also
+    # drive the idealized heater's PI room-thermostat controller.
+    my_heating_curve = heating_season_into(my_building, my_weather, my_room_thermostat)
+    my_sim.add_component(my_heating_curve)
+    my_sim.add_component(
+        controller_between(my_building, my_idealized_electric_heater, my_room_thermostat, my_heating_curve)
+    )
     my_sim.add_component(my_idealized_electric_heater)
     # The electricity of the occupancy and the heater passes a meter: with the weather exempt, no component of this
     # run is undeclared, so the energy balance fails an electricity port no meter reads (owner decision Q-H).

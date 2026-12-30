@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import math
+import numbers
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Set, Tuple, Type, TypeVar, Union
 
@@ -389,6 +391,34 @@ def concrete(value: Any) -> Any:
     if _needs_sizing(value):
         raise ConfigSizingError(f"expected a concrete value, got the unresolved {value!r}")
     return value
+
+
+def require_positive_power_or_unsized(power_in_watt: Any, field_name: str) -> None:
+    """Refuse a configured power that is not a finite number above 0 W; a power still to be sized passes.
+
+    Intended for required ``sized_field`` declarations (not plain float fields): a configuration calls it in its
+    ``__post_init__``, which runs for a value from a file, from Python code and from the sizing alike. For example,
+    8000.0, ``AUTO`` and ``None`` pass (vacuous values are resolved by sizing or refused by :func:`auto_fields` at
+    component build), and 0.0, -5.0, NaN, infinity, ``10**400``, ``True`` and ``"8 kW"`` are refused.
+
+    Args:
+        power_in_watt: The power, in W, or a value that says it is still to be sized: ``AUTO``, a sizing law, or ``None``
+            or a blank string, which the component refuses as unsized when it is built (:func:`auto_fields`).
+        field_name: The configuration class and field, for the message, for example ``ElectricHeatingConfig.maximum_electric_power_w``.
+
+    Raises:
+        ValueError: If the power is stated and is not a finite number above 0 W.
+    """
+    if _needs_sizing(power_in_watt) or _is_vacuous(power_in_watt):
+        return
+    if isinstance(power_in_watt, bool) or not isinstance(power_in_watt, numbers.Real):
+        raise ValueError(f"{field_name} must be a finite power above 0 W, got {power_in_watt!r}.")
+    try:
+        numeric_power = float(power_in_watt)
+    except OverflowError as error:
+        raise ValueError(f"{field_name} must be a finite power above 0 W, got {power_in_watt!r}.") from error
+    if not 0.0 < numeric_power < math.inf:
+        raise ValueError(f"{field_name} must be a finite power above 0 W, got {power_in_watt!r}.")
 
 
 def sizable_fields(config_class: type) -> Mapping[str, SizingLaw]:
@@ -777,7 +807,8 @@ def resolve_config(
         ConfigSizingError: If a law reads a fact the context does not carry, names a
             sibling field that does not exist, sits in a cycle of sibling reads, or a
             function law raises; or if the config states only some fields of a group its
-            class sizes together (:class:`SizedTogether`).
+            class sizes together (:class:`SizedTogether`); or if the config refuses the
+            sized values with a ``ValueError``.
     """
     laws = sizable_fields(type(config))
     if not laws:
@@ -826,7 +857,10 @@ def resolve_config(
         record.append(_resolution_entry(field_name, effective_law, value, ctx, own, fact_sources))
     # replace_config rather than dataclasses.replace: the resolved copy must keep the preset
     # stamp, which is an attribute and not a field.
-    result = replace_config(config, **resolved)
+    try:
+        result = replace_config(config, **resolved)
+    except ValueError as error:
+        raise ConfigSizingError(f"{type(config).__name__} refuses the sized values: {error}") from error
     setattr(result, "sizing_record", tuple(record))  # noqa: B010  # runtime-attached attribute on generic ConfigT
     if record:
         key = getattr(getattr(config, "component_id", None), "key", type(config).__name__)

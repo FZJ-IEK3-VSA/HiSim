@@ -52,7 +52,7 @@ import pandas as pd
 import pvlib
 
 from hisim.caching.keys import KeyMaterial
-from hisim.components.weather.year_remapping import WeatherYearSelection, YearLayout
+from hisim.components.weather.year_remapping import WeatherYearSelection, YearLayout, integer_minute_in_range
 from hisim.simulation_day import SimulationDay
 from hisim.window_offset import WindowOffset
 
@@ -1255,11 +1255,8 @@ def read_nsrdb_data(filepath: str, year: int, *, weather_year: Optional[int] = N
     layout = WeatherSourceFiles.year_layout(WeatherDataSourceEnum.NSRDB)
     selection = WeatherYearSelection(year, weather_year)
     file_path = filepath + ".dat"
-    minute_dtype = {layout.constant_minute_column: object} if layout.constant_minute_column is not None else None
-    raw_table = pd.read_csv(file_path, sep=",", skiprows=layout.skipped_lines, dtype=minute_dtype)
+    raw_table = pd.read_csv(file_path, sep=",", skiprows=layout.skipped_lines, dtype={"Minute": object})
     sampling_minute = layout.constant_minute_of(raw_table, file_path)
-    if layout.constant_minute_column is not None:
-        raw_table[layout.constant_minute_column] = sampling_minute
     data = selection.rows_of(raw_table, layout, file_path)
     data = in_standard_time(
         data,
@@ -1352,7 +1349,8 @@ def in_standard_time(
     Raises:
         ValueError: if the rows are not a whole year, or if ``minutes_to_first_label`` is not an integer in 0..59.
     """
-    if isinstance(minutes_to_first_label, bool) or not isinstance(minutes_to_first_label, int) or not 0 <= minutes_to_first_label < 60:
+    first_label_minute = integer_minute_in_range(minutes_to_first_label)
+    if first_label_minute is None:
         raise ValueError(f"minutes_to_first_label must be an integer in 0..59, got {minutes_to_first_label!r}.")
     rows_per_hour = next((len(rows) // hours for hours in (365 * 24, 366 * 24) if len(rows) and len(rows) % hours == 0), None)
     if rows_per_hour is None:
@@ -1362,7 +1360,7 @@ def in_standard_time(
     moved = rows.iloc[source_hours * rows_per_hour + source_rows % rows_per_hour].copy()
     moved.index = pd.date_range(
         pd.Timestamp(f"{year}-01-01", tz=datetime.timezone(datetime.timedelta(hours=place_offset_in_hours)))
-        + pd.Timedelta(minutes=minutes_to_first_label),
+        + pd.Timedelta(minutes=first_label_minute),
         periods=len(rows),
         freq=pd.Timedelta(hours=1) / rows_per_hour,
     )

@@ -1757,11 +1757,12 @@ class HeatDistributionController(ExplicitStateController[PiValveDecision], cp.L1
         )
 
     def publish(self, *, stsv: cp.SingleTimeStepValues, state: PiValveDecision) -> None:
-        """Write ``State``, ``ValveOpening`` and the requested part-load ratio for ``state``.
+        """Write ``State``, ``ValveOpening`` and the requested ratio for ``state`` (:meth:`publish_fraction`).
 
-        Heating (1): the largest fraction that keeps the buffer at or above the room's start-of-step temperature.
-        Cooling (-1): the whole step, since a cooling circuit raises the buffer. Shut (0): nothing. Forced passes go
-        through :meth:`publish_forced` so the requested ratio is held rather than recomputed.
+        A forced pass publishes the state of the last unforced pass through this method too: the opening is held, and the
+        fraction of the step is still set by the floor of the buffer. Why: the floor is a limit of the water, not a decision that
+        could cycle, and with the other controllers held the rule settles in one pass. Holding the fraction as well would let a
+        forced step drain the buffer far below the room.
 
         Args:
             stsv: The step's values.
@@ -1769,30 +1770,20 @@ class HeatDistributionController(ExplicitStateController[PiValveDecision], cp.L1
         """
         stsv.set_output_value(self.state_channel, state.state)
         stsv.set_output_value(self.valve_opening_channel, state.opening)
-        if state.state == -1:
-            stsv.set_output_value(self.part_load.requested_ratio_channel, 1.0)
-        else:
-            self.part_load.publish_lowering(
-                stsv, device_runs=state.state == 1, floor_temperature_in_celsius=stsv.get_input_value(self.room_temperature_at_start_of_step_channel)
-            )
+        self.publish_fraction(stsv, state.state)
 
-    def publish_forced(self, *, stsv: cp.SingleTimeStepValues, state: PiValveDecision) -> None:
-        """Write the outputs of a forced pass: hold ``State``, ``ValveOpening`` and the circuit's part-load ratio.
+    def publish_fraction(self, stsv: cp.SingleTimeStepValues, state: int) -> None:
+        """Publish the requested ratio, the fraction of the step the circuit is to run, for this pass's valve state.
 
-        Above the part-load threshold with a buffer wired, a heating pass publishes the actual ratio the circuit ran
-        (:meth:`~hisim.part_load.StartOfStepPartLoadControl.publish_held`), so a forced step with nonlinear pipe-water
-        draw settles without oscillating between ratios.
-
-        Args:
-            stsv: The step's values.
-            state: The state of the last unforced pass.
+        Heating (1): the largest fraction that keeps the buffer at or above the room's start-of-step temperature.
+        Cooling (-1): the whole step, since a cooling circuit raises the buffer. Shut (0): nothing.
         """
-        stsv.set_output_value(self.state_channel, state.state)
-        stsv.set_output_value(self.valve_opening_channel, state.opening)
-        if state.state == 1 and self.part_load.runs_fractions():
-            self.part_load.publish_held(stsv)
-        else:
-            stsv.set_output_value(self.part_load.requested_ratio_channel, 0.0 if state.state == 0 else 1.0)
+        if state == -1:
+            stsv.set_output_value(self.part_load.requested_ratio_channel, 1.0)
+            return
+        self.part_load.publish_lowering(
+            stsv, device_runs=state == 1, floor_temperature_in_celsius=stsv.get_input_value(self.room_temperature_at_start_of_step_channel)
+        )
 
     def get_component_kpi_entries(
         self,

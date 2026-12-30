@@ -18,12 +18,9 @@ from typing import Any, ClassVar, Dict, List, Optional
 import pytest
 
 from hisim.component import ComponentOutput, SingleTimeStepValues
-from hisim.components.heat_distribution_system import EmitterLawDidNotConvergeError, HeatDistribution, HeatDistributionController, HeatDistributionControllerConfig
-from hisim.config import SizingContext
+from hisim.components.heat_distribution_system import EmitterLawDidNotConvergeError, HeatDistribution
 from hisim.hydronics import Water
-from hisim.loadtypes import DesignSupplyClass
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadRule
-from hisim.simulationparameters import SimulationParameters
 from tests.part_load_rigs import AllInputsRig
 from tests.test_heat_distribution_pump import HdsRig
 from tests.test_heat_distribution_standing_convection import run_twin_over_window
@@ -240,58 +237,6 @@ def test_a_cooling_pass_after_a_heating_pass_keeps_its_requested_ratio() -> None
     rig.hds.i_restore_state()
     cooled_zero = AllInputsRig.step(rig.hds, rig.stsv, rig.fakes, zero_exchange_cooling)
     assert cooled_zero[HeatDistribution.ActualPartLoadRatio] == pytest.approx(0.4)
-
-
-@pytest.mark.base
-def test_heat_distribution_controller_holds_ratio_in_forced_passes_with_warm_pipe_water() -> None:
-    """Catches a forced pass recomputing RequestedPartLoadRatio from live buffer temperatures and oscillating."""
-    config = HeatDistributionControllerConfig.preset_building_derived("HeatDistributionController").resolve(
-        SizingContext(
-            heating_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
-            set_heating_temperature_in_celsius=20.0,
-            generator_design_supply_class=DesignSupplyClass.LOW_TEMPERATURE,
-        )
-    )
-    controller = HeatDistributionController(
-        config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 3600)
-    )
-    stsv, fakes = AllInputsRig.build(controller)
-    # Mark the buffer end-temperature input as connected so StartOfStepPartLoadControl.runs_fractions() is True.
-    controller.part_load.end_temperature_channel.source_output = fakes[controller.part_load.end_temperature_channel.field_name]
-    controller.i_restore_state()
-    base = {
-        HeatDistributionController.HeatingSeason: 1.0,
-        HeatDistributionController.TemperatureIndoorAir: 19.5,
-        HeatDistributionController.TemperatureIndoorAirAtStartOfStepInCelsius: 20.0,
-        HeatDistributionController.EffectiveSetHeatingTemperatureInCelsius: 20.0,
-        HeatDistributionController.EffectiveSetCoolingTemperatureInCelsius: 24.0,
-        controller.part_load.end_temperature_channel.field_name: 19.0,
-        controller.part_load.end_temperature_without_circuit_channel.field_name: 22.0,
-        controller.part_load.actual_ratio_channel.field_name: 0.81,
-    }
-    free_out = AllInputsRig.step(controller, stsv, fakes, base, timestep=1, force_convergence=False)
-    assert free_out[HeatDistributionController.State] == 1
-    # In forced passes, varying buffer end temperature must not recompute or alternate RequestedPartLoadRatio.
-    forced_above = AllInputsRig.step(
-        controller,
-        stsv,
-        fakes,
-        {**base, controller.part_load.end_temperature_channel.field_name: 20.5},
-        timestep=1,
-        force_convergence=True,
-    )
-    forced_below = AllInputsRig.step(
-        controller,
-        stsv,
-        fakes,
-        {**base, controller.part_load.end_temperature_channel.field_name: 18.5},
-        timestep=1,
-        force_convergence=True,
-    )
-    assert forced_above[HeatDistributionController.RequestedPartLoadRatio] == pytest.approx(0.81)
-    assert forced_below[HeatDistributionController.RequestedPartLoadRatio] == pytest.approx(0.81)
-    assert forced_above[HeatDistributionController.ValveOpening] == free_out[HeatDistributionController.ValveOpening]
-    assert forced_below[HeatDistributionController.ValveOpening] == free_out[HeatDistributionController.ValveOpening]
 
 
 @pytest.mark.base

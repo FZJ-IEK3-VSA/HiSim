@@ -8,6 +8,7 @@ import numbers
 from typing import Any, List, Optional, Tuple
 
 import hisim.component as cp
+import hisim.dynamic_component as dcp
 import hisim.loadtypes as lt
 from hisim import log
 from hisim.contracts.cost_errors import CostDataError
@@ -294,7 +295,10 @@ class ComponentWrapper:
         the first step: ``CB-04`` two concretely differing load types, ``CB-05`` two concretely
         differing units, ``CB-06`` a mandatory input that names no registered output. Two cases are
         only logged here: a unit ``Units.ANY`` on one side only (the units might not fit), and a
-        mandatory input marked ``allow_unconnected_mandatory`` that stays unconnected.
+        mandatory input marked ``allow_unconnected_mandatory`` that stays unconnected. For a
+        :class:`~hisim.dynamic_component.DynamicComponent` declaring channels, each connected dynamic
+        feed's actual source output is also verified against its channel and configured carrier
+        (:meth:`~hisim.dynamic_component.DynamicComponent.refuse_unfit_connected_feeds`).
 
         Args:
             all_outputs: Global list of all ComponentOutput objects to match against.
@@ -336,3 +340,6 @@ class ComponentWrapper:
                     "This mandatory input is marked as allow_unconnected_mandatory, so the simulation proceeds without it. "
                     "Likely, the source component does not provide this output in the current configuration."
                 )
+
+        if isinstance(self.my_component, dcp.DynamicComponent):
+            self.my_component.refuse_unfit_connected_feeds()

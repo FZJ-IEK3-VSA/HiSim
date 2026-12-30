@@ -267,25 +267,28 @@ Removing the duplicate occupancy feed from `household_gas_solar_thermal.py` (F-4
 regeneration ran. Regenerated. *The gates exist for exactly this: a setup and its twins move together, and a
 human will forget.*
 
-### F-36 — the imperative wiring path checks tags but never units **[reported]** → hisim-declarative-systems-b3b.8
-The two build paths now share one participant vocabulary — every aggregator's ``CHANNELS``
-declaration — but only the declarative path enforces the whole declaration. A feed resolved from an
-energy-system file passes ``ChannelMatcher.match_and_validate``, which checks tags, carrier *and
-unit*: a power output feeding an energy channel is refused with ``EF-30``
-(``tests/test_meter_channels.py::test_the_matcher_refuses_a_feed_in_the_wrong_unit`` pins exactly
+### F-36 — the imperative wiring path checks tags but never units **[reported, closed]** → hisim-declarative-systems-b3b.8
+At the time of the finding, the two build paths shared one participant vocabulary — every aggregator's
+``CHANNELS`` declaration — but only the declarative path enforced the whole declaration. A feed resolved
+from an energy-system file passed ``ChannelMatcher.match_and_validate``, which checked tags, carrier *and
+unit*: a power output feeding an energy channel was refused with ``EF-30``
+(``tests/test_meter_channels.py::test_the_matcher_refuses_a_feed_in_the_wrong_unit`` pinned exactly
 that — a ``WATT`` feed into ``FuelMeter``'s ``WATT_HOUR`` consumption channel). The imperative
-path checks none of it: ``add_component_input_and_connect`` records tags and unit on the created
-port, and ``get_channel_inputs`` selects participants by tag subset alone, so the byte-identical
-wiring that the declarative path refuses is silently accepted when a setup writes it by hand.
-Concretely, using the repository's own pinned example: wire a heat source whose output is
-``HEAT_CONSUMPTION``-tagged but denominated in ``WATT`` into the fuel meter imperatively, and
-``i_simulate`` sums watts as watt-hours — at a 60-second resolution the priced fuel energy is
-overstated sixty-fold, a plausible-looking number that means nothing, which is precisely the
-failure mode the channel declarations were introduced to end. *To be fixed later, as its own
-change: the natural seam is unit/carrier validation at imperative wiring time (where the matched
-channel is known), not inside ``get_channel_inputs`` — a lookup that silently drops mismatched
-inputs would trade a wrong sum for a silently smaller one. The blast radius over existing setups
-is unknown until tried, which is why it is a finding and not a patch.*
+path checked none of it: ``add_component_input_and_connect`` recorded tags and unit on the created
+port, and ``get_channel_inputs`` selected participants by tag subset alone, so the byte-identical
+wiring that the declarative path refused was silently accepted when a setup wrote it by hand.
+Concretely, using the repository's own pinned example: wiring a heat source whose output was
+``HEAT_CONSUMPTION``-tagged but denominated in ``WATT`` into the fuel meter imperatively made
+``i_simulate`` sum watts as watt-hours — at a 60-second resolution the priced fuel energy was
+overstated sixty-fold, a plausible-looking number that meant nothing, which was precisely the
+failure mode the channel declarations were introduced to end.
+**Closed 2026-12-27:** a feed wired in Python must select exactly one declared channel and have its load type,
+unit and carrier (``DynamicComponent._refuse_unfit_feed``, plus ``DynamicComponent.refuse_unfit_connected_feeds``
+when ``ComponentWrapper.connect_inputs`` binds ``source_output``), by the same selection rule
+(``DynamicConnectionChannel.most_specific_matches``) and the same carrier rule (``configured_carrier`` of the fuel
+and gas meter returning ``ConfiguredCarrier``) as a feed of an energy-system file. It is refused with
+``UnfitComponentFeedError``, which names ``EF-28`` or ``EF-30``, before any port is created (or when the source
+output is bound). No existing production wiring had to change.
 
 ### F-34 — a failed recording leaves an unbuildable file in the tree **[verified]** → hisim-declarative-systems-b3b.9
 `record_all_setups.py` writes the file and then verifies it builds, and on failure leaves it "in place for

@@ -1,13 +1,16 @@
 """Selecting the channel an aggregator feed belongs to, and checking the feed against it.
 
-Matching a feed to a channel is a small rule with a large consequence, which is why it lives in
-a module of its own rather than as a method on the channel. The rule is *most-specific subset*:
-every channel whose tags are a subset of the feed's effective tags is a candidate, and the
+Matching a feed to a channel follows the *most-specific subset* rule, implemented once in
+:meth:`hisim.config.channels.DynamicConnectionChannel.most_specific_matches` so both declarative
+file resolution here and imperative Python wiring share it without violating the module graph.
+Every channel whose tags are a subset of the feed's effective tags is a candidate, and the
 candidate with the largest tag set wins, because a more specific declaration expresses a more
 precise reading of the same participant. Subset rather than equality is what lets a participant
 carry extra descriptive tags that no channel consumes and that survive as metadata for
 postprocessing; largest-wins is what routes a battery to a storage channel while an ordinary
-controllable consumer falls to the generic one.
+controllable consumer falls to the generic one. This module applies that shared rule to written
+feeds, records ``EF-28`` refusals when zero or multiple channels win, and runs the port-type and
+dispatch validations (``EF-29``, ``EF-30``).
 
 Channel tag sets must therefore be *nested*, never merely overlapping. Two equally specific
 candidates leave the feed's meaning undecidable, and rather than pick one by declaration order
@@ -75,8 +78,8 @@ class ChannelMatcher:
             The winning channel, or ``None`` when the feed was refused.
         """
         feed_tags = frozenset(feed.effective_tags)
-        candidates = [channel for channel in channels if channel.matches(feed_tags)]
-        if not candidates:
+        winners = DynamicConnectionChannel.most_specific_matches(channels, feed_tags)
+        if not winners:
             refusals.append(
                 WiringRefusal(
                     EnergySystemErrorId.NO_CHANNEL_MATCH,
@@ -89,8 +92,6 @@ class ChannelMatcher:
                 )
             )
             return None
-        widest = max(len(channel.tags) for channel in candidates)
-        winners = [channel for channel in candidates if len(channel.tags) == widest]
         if len(winners) > 1:
             refusals.append(
                 WiringRefusal(

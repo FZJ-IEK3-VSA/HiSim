@@ -7,9 +7,9 @@ Status: **decided by cmf on 2026-09-27**. Base: origin/main @ faa88f3b.
 
 `Weather.build_calculation_inputs` hands `year=C` to `WeatherSeriesInputs`. Every reader in `hisim/components/weather/calculation.py` stamps the file's rows onto C **by position** (`pd.date_range(f"{year}-01-01 …", periods=N)`):
 
-(The anchors below are those of September. Since 2026-12-22 every reader anchors its rows on 1 January in the place's
-standard time, `in_standard_time`, at 00:00 or, for hourly sources, at the minute their rows carry -- 00:30 for the
-test reference years, EPW and mid-hour NSRDB files, or each file's declared `Minute` for hourly NSRDB such as 00:10 for Seville.)
+(The anchors below are those of September. Since 2026-12-22 the readers that shift rows into the place's standard time
+via `in_standard_time` anchor on 1 January at 00:00, or for hourly NSRDB files at each file's declared `Minute` -- 00:30
+for mid-hour NSRDB files and 00:10 for Seville; the test reference years and EPW already anchored directly at 00:30.)
 
 | source | reader | anchor | data year in file | shipped |
 |---|---|---|---|---|

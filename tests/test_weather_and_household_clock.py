@@ -168,7 +168,7 @@ def fixture_household_standard_time(tmp_path_factory: pytest.TempPathFactory) ->
 def test_the_year_of_every_file_stands_in_the_places_standard_time(case: str) -> None:
     """The labels a reader gives the rows show the place's standard time, and the sun shines most around the true solar noon.
 
-    The shipped files stay within 20 minutes of it (every hourly NSRDB file, Seville included, within 2 minutes), and rows an
+    The shipped files stay within 15 minutes of it (every hourly NSRDB file, Seville included, within 2 minutes), and rows an
     hour off show as 60.
     """
     config = Cases.all()[case]
@@ -187,7 +187,7 @@ def test_the_year_of_every_file_stands_in_the_places_standard_time(case: str) ->
     true_height = pvlib.solarposition.get_solarposition(instants, latitude, longitude)["elevation"].to_numpy()
     minutes_late = TrueClock.minutes_after_solar_noon(year["GHI"].to_numpy()[: len(rows)], true_height)
 
-    max_minutes_late = 2.0 if config.data_source == WeatherDataSourceEnum.NSRDB else 25.0
+    max_minutes_late = 2.0 if config.data_source == WeatherDataSourceEnum.NSRDB else 15.0
     assert hours_off == 0.0 and abs(minutes_late) < max_minutes_late, (
         f"the labels are up to {hours_off:.0f} hours off the place's standard time, and on clear days the sun shines most "
         f"{minutes_late:+.0f} minutes from the true solar noon"

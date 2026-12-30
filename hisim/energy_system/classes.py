@@ -253,15 +253,19 @@ class ClassBinder:
         Returns:
             The names of the component classes defined in it, sorted.
         """
-        return tuple(
-            sorted(
-                attribute_name
-                for attribute_name in dir(module)
-                if isinstance(attribute := getattr(module, attribute_name), type)
+        found: List[str] = []
+        for attribute_name in dir(module):
+            try:
+                attribute = getattr(module, attribute_name)
+            except Exception:  # pylint: disable=broad-except  # a broken lazy attribute must not hide EF-10
+                continue
+            if (
+                isinstance(attribute, type)
                 and issubclass(attribute, Component)
                 and f"{attribute.__module__}.".startswith(f"{module.__name__}.")
-            )
-        )
+            ):
+                found.append(attribute_name)
+        return tuple(sorted(found))
 
     @classmethod
     def _config_class_of(cls, component_class: type, location: str, name: str) -> Union[type, CatalogueRefusal]:

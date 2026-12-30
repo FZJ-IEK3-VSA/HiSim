@@ -64,10 +64,15 @@ class ClassLookup:
         """Imports the class a dotted path names, for example ``hisim.components.csvloader.CSVLoader``.
 
         Raises:
-            ValueError: If the path has no module part, its module cannot be imported, or the module has no such class.
+            ValueError: If the path has no module part, names a renamed class, its module cannot be imported,
+                or the module has no such class.
         """
+        from hisim.energy_system.classes import ClassBinder  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         if "." not in path:
             raise ValueError(f"'{path}' is not a dotted path; write '<module>.<ClassName>'.")
+        if path in ClassBinder.RENAMED_CLASSES:
+            raise ValueError(f"'{path}' was renamed. {ClassBinder.RENAMED_CLASSES[path]}")
         module_path, class_name = path.rsplit(".", 1)
         try:
             module = importlib.import_module(module_path)

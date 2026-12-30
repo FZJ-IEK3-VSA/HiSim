@@ -15,8 +15,8 @@ import sys
 
 import pytest
 
-from hisim.components import heating_curve
-from hisim.components.heat_distribution_system import heat_distribution_system
+from hisim.components import heat_distribution_system, heating_curve
+from hisim.components.heat_distribution_system import heat_distribution_system as heat_distribution_system_module
 
 
 @pytest.mark.base
@@ -24,6 +24,7 @@ from hisim.components.heat_distribution_system import heat_distribution_system
     ("module", "name"),
     [
         (heat_distribution_system, "HeatDistributionSystemType"),
+        (heat_distribution_system_module, "HeatDistributionSystemType"),
         (heating_curve, "HeatDistributionSystemType"),
     ],
 )

@@ -36,7 +36,7 @@ from hisim import component as cp, loadtypes as lt
 from hisim.caching import CacheEntryMetadata
 from hisim.components.building import Building, BuildingConfig, solar_gains
 from hisim.components.building.preparation import SolarGainSeries, SolarGainsStep
-from hisim.components.generic_car import CarDriving, CarDrivingConfig, profile as car_profile
+from hisim.components.generic_car import CarDriving, CarDrivingConfig, driving as car_driving
 from hisim.components.generic_car.driving import CarDrivingSeries, CarDrivingStep
 from hisim.components.generic_car.profile import CarProfileInputs
 from hisim.components.generic_pv_system import PvSeriesColumn, PVSystem, PVSystemConfig, calculation as pv_calculation
@@ -415,7 +415,7 @@ def test_cold_and_cached_runs_agree_bit_for_bit_for_every_disk_cached_kind(
         [car_request] = CarDrivingStep.requests_of(car_config, parameters, lpg_upstream)
         assert_valid_cache_entry(cache_directory, kind, CarDrivingConfig.PREPARATION_STEPS[0].cache_key_of(car_request).material)
 
-        monkeypatch.setattr(car_profile, "produce_car_profile", _fail_if_called("produce_car_profile"))
+        monkeypatch.setattr(car_driving, "produce_car_profile", _fail_if_called("produce_car_profile"))
         monkeypatch.setattr(LocalPylpgSource, "answer_of", _fail_if_called("LocalPylpgSource.answer_of"))
         warm_store = PreparedSeriesStore()
         PreparationPhase.run([occupancy_config, car_config], parameters, warm_store)
@@ -765,7 +765,7 @@ def test_component_outputs_are_bit_identical_between_cold_and_warm_cache(
     monkeypatch.setattr(WeatherSeriesStep, "series_of", _fail_if_called("WeatherSeriesStep.series_of"))
     monkeypatch.setattr(pv_calculation, "produce_pv_series", _fail_if_called("produce_pv_series"))
     monkeypatch.setattr(solar_gains, "produce_solar_gains", _fail_if_called("produce_solar_gains"))
-    monkeypatch.setattr(car_profile, "produce_car_profile", _fail_if_called("produce_car_profile"))
+    monkeypatch.setattr(car_driving, "produce_car_profile", _fail_if_called("produce_car_profile"))
     monkeypatch.setattr(LocalPylpgSource, "answer_of", _fail_if_called("LocalPylpgSource.answer_of"))
     warm_outputs = build_and_step()
 

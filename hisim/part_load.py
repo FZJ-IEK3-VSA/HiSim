@@ -577,7 +577,7 @@ class StartOfStepPartLoadRule:
     temperature at any ratio follows ``T_wo + r (T_end − T_wo) / r_actual`` and solving this line lands in one pass.
     For a distribution circuit with pipe water, the same ratio line defines the allowed heat draw, which the circuit
     maps to its running fraction through :meth:`PartLoadCommand.draw_budget_in_watt` and
-    :meth:`hisim.components.pipe_water_node.PipeWaterNode.running_fraction_for_draw` so it still lands on the store aim.
+    :meth:`hisim.components.heat_distribution_system.pipe_water_node.PipeWaterNode.running_fraction_for_draw` so it still lands on the store aim.
     :class:`PartLoadRule` draws the same line through the end temperatures of a step-mean store, whose rise flattens
     with the ratio, and needs a few passes.
 

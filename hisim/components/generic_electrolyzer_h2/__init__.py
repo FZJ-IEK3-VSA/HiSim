@@ -8,13 +8,13 @@ The package's modules:
 
 ``controller`` imports ``electrolyzer``, never the other way round.
 
-This ``__init__`` re-exports the component classes, their configurations, the controller's state and the table's reader, which
+This ``__init__`` re-exports the component classes, their configurations and the table's reader, which
 the power-to-gas energy manager uses too. So ``hisim.components.generic_electrolyzer_h2.Electrolyzer`` and
 ``hisim.components.generic_electrolyzer_h2.ElectrolyzerController`` are the package paths an energy-system file records;
 the controller's other parts are imported from ``controller``.
 """
 
-from hisim.components.generic_electrolyzer_h2.controller import ElectrolyzerController, ElectrolyzerControllerConfig, ElectrolyzerControllerState
+from hisim.components.generic_electrolyzer_h2.controller import ElectrolyzerController, ElectrolyzerControllerConfig
 from hisim.components.generic_electrolyzer_h2.electrolyzer import Electrolyzer, ElectrolyzerConfig, check_electrolyzer_load_band, read_electrolyzer_variant
 
 __all__ = [
@@ -22,7 +22,6 @@ __all__ = [
     "ElectrolyzerConfig",
     "ElectrolyzerController",
     "ElectrolyzerControllerConfig",
-    "ElectrolyzerControllerState",
     "check_electrolyzer_load_band",
     "read_electrolyzer_variant",
 ]

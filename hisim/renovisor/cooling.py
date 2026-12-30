@@ -7,7 +7,7 @@ decides which it is.
 
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
-from hisim.components.air_conditioner.rating import TypicalSplitUnits
+from hisim.components.air_conditioner import TypicalSplitUnits
 from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.apply_types import HousePaths
 from hisim.renovisor.cooling_load import HouseCoolingLoad

@@ -6,7 +6,7 @@ tests cover
 
 * the allowed draw and the running fraction the circuit uses when its draw changes, mostly because its room valve moves,
   while the buffer is held at that floor (:meth:`hisim.part_load.PartLoadCommand.draw_budget_in_watt` and
-  :meth:`hisim.components.pipe_water_node.PipeWaterNode.running_fraction_for_draw`): the rule alone, the rule iterated
+  :meth:`hisim.components.heat_distribution_system.pipe_water_node.PipeWaterNode.running_fraction_for_draw`): the rule alone, the rule iterated
   with a buffer, and the heat distribution system that applies it;
 * the number of steps the simulator has to force in ``household_gas_building_sizer`` at 3600 s over the year and at 900 s
   over a winter fortnight, with a closing energy balance and the same heat at both step lengths.

@@ -117,6 +117,12 @@ registries:
   hisim.caching:
     may_load: []
     reason: the package's lazy facade (PEP 562) imports its own submodules on first access
+  hisim.components.advanced_battery_bslib:
+    may_load: []
+    reason: the package's lazy facade (PEP 562) imports its own submodules on first access
+  hisim.components.air_conditioner:
+    may_load: []
+    reason: the package's lazy facade (PEP 562) imports its own submodules on first access
   hisim.components.building:
     may_load: []
     reason: the package's lazy facade (PEP 562) imports its own submodules on first access
@@ -126,7 +132,13 @@ registries:
   hisim.components.generic_pv_system:
     may_load: []
     reason: the package's lazy facade (PEP 562) imports its own submodules on first access
+  hisim.components.heat_distribution_system:
+    may_load: []
+    reason: the package's lazy facade (PEP 562) imports its own submodules on first access
   hisim.components.shared:
+    may_load: []
+    reason: the package's lazy facade (PEP 562) imports its own submodules on first access
+  hisim.components.solar_thermal_system:
     may_load: []
     reason: the package's lazy facade (PEP 562) imports its own submodules on first access
   hisim.components.weather:

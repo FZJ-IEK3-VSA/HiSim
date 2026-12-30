@@ -197,6 +197,8 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         reset_name=SCOPED_BY_WRITE_GUARD,
     ),
     # -- components -------------------------------------------------------------------------------
+    SurveyEntry("hisim.components.advanced_battery_bslib:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
+    SurveyEntry("hisim.components.air_conditioner:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.building:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry(
         "hisim.components.building.tabula_derivation:TabulaBuildingDerivation._housing_reference_dataframe",
@@ -219,9 +221,11 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.components.generic_car:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.generic_pv_system:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.generic_pv_system.calculation:DATABASE_FILE_KEYS", "pvlib database keys per enum member", "the enum member", StateKind.PURE),
+    SurveyEntry("hisim.components.heat_distribution_system:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.lpg.workspace:PylpgWorkspace._release", "the pylpg release read from its source", "nothing, fixed for the process", StateKind.PURE),
     SurveyEntry("hisim.components.simple_heat_source:SimpleHeatSourceConfig.from_dict", "the legacy-field alias reader", "nothing", StateKind.PURE),
     SurveyEntry("hisim.components.simple_heat_source:_LEGACY_CONFIG_FIELD_ALIASES", "the legacy config-field aliases", "the legacy field name", StateKind.PURE),
+    SurveyEntry("hisim.components.solar_thermal_system:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.weather:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry(
         "hisim.components.weather.calculation:_declared_years",

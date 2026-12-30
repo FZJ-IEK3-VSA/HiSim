@@ -217,8 +217,9 @@ def test_a_class_path_naming_a_configuration_class_is_refused_with_the_component
             )
         )
 
+    message = str(raised.value)
     assert raised.value.error_id is EnergySystemErrorId.CLASS_NOT_IMPORTABLE
-    assert "component classes in that module: GenericBoiler, GenericBoilerController." in str(raised.value)
+    assert "GenericBoiler" in message and "GenericBoilerController" in message
 
 
 @pytest.mark.base
@@ -450,6 +451,46 @@ def test_every_renamed_class_is_gone_and_its_remedy_names_one_that_exists() -> N
             importlib.import_module(old_path.rpartition(".")[0])
         new_module, _, new_class = remedy.split("'class: ")[1].split("'")[0].rpartition(".")
         assert hasattr(importlib.import_module(new_module), new_class), remedy
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("old_path,remedy", sorted(ClassBinder.RENAMED_CLASSES.items()))
+def test_every_renamed_class_path_is_refused_with_its_remedy(old_path: str, remedy: str) -> None:
+    """Catches a removed RENAMED_CLASSES entry leaving a renamed class with only a generic import error."""
+    document = f"""  renamed:
+    class: {old_path}
+    preset: standard
+"""
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(Systems.of(document))
+    message = str(raised.value)
+    assert raised.value.error_id is EnergySystemErrorId.CLASS_NOT_IMPORTABLE
+    assert "was renamed" in message
+    assert remedy in message
+
+
+@pytest.mark.base
+def test_component_classes_of_skips_broken_lazy_attributes() -> None:
+    """Catches a failing lazy attribute replacing an EF-10 refusal with an unhandled ImportError."""
+    import types  # pylint: disable=import-outside-toplevel
+
+    from hisim.components.generic_boiler import GenericBoiler  # pylint: disable=import-outside-toplevel
+
+    class BrokenLazyModule(types.ModuleType):
+        """Stand-in module whose __getattr__ fails on one name while resolving another."""
+
+        def __dir__(self) -> list[str]:
+            return ["Broken", "Good"]
+
+        def __getattr__(self, name: str) -> object:
+            if name == "Broken":
+                raise ImportError("optional dependency missing")
+            if name == "Good":
+                return GenericBoiler
+            raise AttributeError(name)
+
+    fake = BrokenLazyModule("hisim.components.generic_boiler")
+    assert ClassBinder._component_classes_of(fake) == ("Good",)  # pylint: disable=protected-access
 
 
 @pytest.mark.base

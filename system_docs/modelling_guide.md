@@ -100,7 +100,7 @@ Today HiSim mixes conventions:
 | Hot water drawn at the tap | positive (`ThermalPowerConsumptionDHW`, stated in its description since #909) | `hisim/components/simple_water_storage.py` |
 | Grid balance of the energy manager | signed net, positive for a surplus to the grid, in an output whose description states no sign (`TotalElectricityToOrFromGrid`) | `hisim/components/controller_l2_energy_management_system.py` |
 | Grid exchange of the electricity meter | import and export both `>= 0` (`ElectricityFromGrid*`, `ElectricityToGrid*`), consumption and production both `>= 0`: the sums of the electricity `CONSUMPTION` and `PRODUCTION` ports it reads, stated in the descriptions since hisim-component-physics-4g9.39 | `hisim/components/electricity_meter.py` |
-| Battery power | signed (`AcBatteryPowerUsed`), the description states no sign | `hisim/components/advanced_battery_bslib/battery.py` |
+| Battery power | signed (`AcBatteryPowerUsed`), positive while charging or idling, negative while discharging (stated in its description) | `hisim/components/advanced_battery_bslib/battery.py` |
 | Building heat demand | signed, positive for heating and negative for cooling (`TheoreticalThermalBuildingDemand`), the description states no sign | `hisim/components/building/building.py` |
 
 The rule for new code (and for an existing output when it is next touched, `component_design_principles.md`,

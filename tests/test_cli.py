@@ -96,6 +96,17 @@ def test_describe_prints_the_presets_sizable_fields_and_facts_of_a_class(capsys)
 
 
 @pytest.mark.base
+def test_describe_refuses_a_renamed_class_with_its_new_path(capsys) -> None:
+    """Catches the CLI lookup reporting only a missing module when a class was renamed."""
+    code = main(["energy-system", "describe", "hisim.components.car_driving.CarDriving"])
+    err = capsys.readouterr().err
+
+    assert code == ExitCodes.USAGE
+    assert "was renamed" in err
+    assert "hisim.components.generic_car.CarDriving" in err
+
+
+@pytest.mark.base
 def test_describe_shows_a_preset_the_law_that_preset_assigns(capsys) -> None:
     """A preset that computes a field its own way says so beside that preset (F-18).
 

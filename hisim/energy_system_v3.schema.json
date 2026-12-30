@@ -3364,12 +3364,6 @@
                   "set_temperature_difference_for_full_power": {
                     "type": "number"
                   },
-                  "minimum_runtime_in_seconds": {
-                    "type": "number"
-                  },
-                  "minimum_resting_time_in_seconds": {
-                    "type": "number"
-                  },
                   "with_domestic_hot_water_preparation": {
                     "type": "boolean"
                   },

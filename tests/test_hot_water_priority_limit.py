@@ -223,9 +223,6 @@ class BoilerControllerSteps:
 
     """The boiler's controller stepped over a charge on fake inputs, a namespace."""
 
-    #: The first step number: the controller keeps the burner off for its minimum resting time from step 0.
-    FIRST_TIMESTEP = 100
-
     @staticmethod
     def run(
         seconds_per_timestep: int,
@@ -235,6 +232,7 @@ class BoilerControllerSteps:
         lift_per_step_in_kelvin: float,
         maximum_priority_time_in_seconds: float = 900.0,
         space_heating_interval_in_seconds: float = 900.0,
+        actual_hot_water_ratio: float = 1.0,
     ) -> Tuple[List[HeatingMode], List[float]]:
         """Return the controller's mode and the toy tank's start temperature on every step.
 
@@ -248,6 +246,8 @@ class BoilerControllerSteps:
             lift_per_step_in_kelvin: How much a charging step warms the tank, K.
             maximum_priority_time_in_seconds: The configured maximum priority time, s.
             space_heating_interval_in_seconds: The configured space-heating interval, s.
+            actual_hot_water_ratio: The share of the step the boiler reports it ran for hot water; 0 while its burner
+                keeps its minimum pause.
 
         Returns:
             The modes and the tank temperatures, one per step.
@@ -276,12 +276,11 @@ class BoilerControllerSteps:
                     GenericBoilerController.WaterTemperatureInputFromDHWStorage: tank_in_celsius,
                     GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius: tank_in_celsius,
                     GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromDHWStorageInCelsius: tank_in_celsius,
-                    GenericBoilerController.ActualPartLoadRatioDhw: 1.0,
+                    GenericBoilerController.ActualPartLoadRatioDhw: actual_hot_water_ratio,
                     GenericBoilerController.SpaceHeatingSupplyTemperatureSetInCelsius: 40.0,
                     GenericBoilerController.HeatingSeason: 1.0 if heating_season else 0.0,
                 },
-                # past the controller's resting time from the start of the run
-                timestep=timestep + BoilerControllerSteps.FIRST_TIMESTEP,
+                timestep=timestep,
             )
             mode = HeatingMode(int(outputs[GenericBoilerController.OperatingMode]))
             modes.append(mode)
@@ -322,6 +321,15 @@ def test_the_boiler_at_60_s_charges_15_steps_heats_15_and_resumes() -> None:
     assert modes[:41] == [hot_water] * 15 + [space_heating] * 15 + [hot_water] * 11
     assert tanks[41] >= 60.0
     assert hot_water not in modes[41:]
+
+
+@pytest.mark.base
+def test_steps_in_which_the_burner_stays_out_do_not_use_up_the_charge_s_priority() -> None:
+    """Catches a wood-chip burner's 30-minute pause that spends the 15 minutes of priority before the burner lights."""
+    modes, _ = BoilerControllerSteps.run(
+        60, steps=30, heating_season=True, lift_per_step_in_kelvin=0.0, actual_hot_water_ratio=0.0
+    )
+    assert modes == [HeatingMode.DOMESTIC_HOT_WATER] * 30
 
 
 @pytest.mark.base

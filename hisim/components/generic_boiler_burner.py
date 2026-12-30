@@ -1,5 +1,6 @@
 """Burner modulation, combustion efficiency curve, firing value object, and minimum burner times."""
 
+import dataclasses
 import math
 from dataclasses import dataclass
 from enum import Enum, unique
@@ -632,74 +633,114 @@ class BurnerState(NamedTuple):
 class BurnerTimes(Subcomponent):
     """A burner's minimum firing time and minimum pause: the device's protection against short cycling.
 
-    A wood pellet or wood chip burner cannot simply switch off: once lit it runs through ignition, a stabilisation of
-    the fire and, when it stops, a burn-out of the fuel left on the grate, each lasting minutes. Lit, it therefore
-    keeps burning for at least its minimum firing time even when its controller asks it to stop; out, it does not
-    light again before its minimum pause has passed. Both are counted in whole timesteps, rounded down, the way the
-    boiler's controller counts its own minimum times: 1800 s are 2 steps of 900 s and 30 steps of 60 s, and 600 s at
-    900 s per step are 0 steps, no minimum. A modulating gas, oil or hydrogen burner follows its heat demand within its
-    power band and has neither (0 s).
+    Lit, a burner keeps burning for at least its minimum firing time even when its controller asks it to stop; out, it
+    does not light again before its minimum pause has passed. Every start costs fuel, emissions and wear, so boilers
+    of every fuel ship with such times. The pause of a gas, oil or hydrogen burner holds back a start for space heating
+    only: a hot-water charge lights it at once, as the makers' manuals say. A pellet or wood-chip burner pauses whatever
+    it is asked for, since its new ignition takes its time either way.
 
-    The times per fuel are class constants. Pellets: a measured pellet boiler cycle has about 10.5 minutes of
-    start-up (purge, fuel fill, ignition, stabilisation) and 10 minutes of burn-out plus 3 minutes of post-combustion
-    ventilation (McDowell, Yousef, Siegenthaler and Butcher, "A new detailed model of wood pellet boilers", SimBuild
-    2020, Table 1), so a start that is stopped at once still occupies the burner for about 24 minutes; the minimum
-    firing time is 30 minutes and the minimum pause 15 minutes. Wood chips burn on a larger fuel bed that ignites and
-    burns out more slowly: 60 and 30 minutes. Both pairs are the times the repository's pellet and wood-chip setups
-    already gave their controllers.
+    The burner keeps both times in whole timesteps, rounded down (:meth:`whole_steps`): 1800 s are 2 steps of 900 s and
+    30 steps of 60 s. A time shorter than one step does not hold the burner from step to step; above the part-load
+    threshold it still sets the estimated number of starts of a step (:class:`hisim.part_load.PartLoadRunTimeEstimator`).
+    So the gas, oil and hydrogen times hold in full at 60 s and not at 900 s.
+
+    The times per fuel are class constants. Each states its source beside it, or that it is an estimate without one.
+
+    Two simplifications of the gas, oil and hydrogen pause (the boiler logs them, :meth:`limits_at_step_length`):
+
+    * It is one value at every supply temperature. Vaillant's pause gets shorter as the supply temperature rises: its
+      factory setting of 20 minutes gives 16.5 minutes at a set point of 30 °C, 9.5 at 50 °C and 1 at 75 °C.
+    * It acts beside a space-heating buffer too, where Weishaupt sets 0 minutes.
+
+    A house without a buffer gets no heat during the pause: for up to 10 minutes the pump circulates water that nobody
+    heats, as with the real boiler, and the rooms cool a little.
     """
 
-    #: A pellet burner's minimum firing time, in s.
+    #: A gas or oil burner's minimum firing time, in s: "Mindestbrennerlaufzeit", factory setting 120 s, range 0 to
+    #: 300 s, for single-stage, two-stage and modulating burners (Buderus, Serviceanleitung of the boiler control unit
+    #: Logamatic 4211, 6301 9671, 04/2003, pages 43 and 45). The manuals named below for the pauses state no time a
+    #: burner is certain to burn: Broetje's "Brennerlaufzeit Minimum" (1 minute) only raises the switch-off point.
+    #: Hydrogen: no source found; an estimate, taken like gas.
+    GAS_AND_OIL_MINIMUM_FIRING_TIME_IN_SECONDS: ClassVar[float] = 120.0
+    #: A gas burner's minimum pause, in s: "Brennertaktsperre Heizbetrieb", factory setting 10 min, range 0 to 30 min
+    #: (Weishaupt, Montage- und Betriebsanleitung WTC-GW 15 ... 32-B, 83307201, 1/2025-01, pages 72 and 178). It lies
+    #: between two other makers' settings: 3 min in Broetje's EcoTherm Plus WGB 15-38 E (Installationshandbuch 396 284,
+    #: 06.10, page 66) and Vaillant's "Brennersperrzeit" of 20 min, shortened with the supply temperature (Installations-
+    #: und Wartungsanleitung ecoTEC plus VC DE .../5-5, 0020107252_14, page 24).
+    #: Hydrogen: no source found; an estimate, taken like gas.
+    GAS_MINIMUM_PAUSE_IN_SECONDS: ClassVar[float] = 10 * 60.0
+    #: An oil burner's minimum pause, in s: "Brennertaktsperre", factory setting 5 min, range 1 to 15 min (Weishaupt,
+    #: Montage- und Betriebsanleitung WTC-OB 18-B, 83311001, 1/2019-03, pages 43 and 49), and "Brennerpausenzeit
+    #: Minimum", 5 min (Broetje, Installationshandbuch NovoCondens WOB 20 V1.2, 7304882-01, 09.11, pages 50 and 82).
+    OIL_MINIMUM_PAUSE_IN_SECONDS: ClassVar[float] = 5 * 60.0
+    #: A pellet burner's minimum firing time, in s. A start that is stopped at once occupies the burner for about 24
+    #: minutes: 10.5 minutes of start-up (purge, fuel fill, ignition, stabilisation), 10 minutes of burn-out and 3
+    #: minutes of post-combustion ventilation (McDowell, Yousef, Siegenthaler and Butcher, "A new detailed model of
+    #: wood pellet boilers", SimBuild 2020, Table 1); rounded up to 30 minutes.
     PELLET_MINIMUM_FIRING_TIME_IN_SECONDS: ClassVar[float] = 30 * 60.0
-    #: A pellet burner's minimum pause, in s.
+    #: A pellet burner's minimum pause, in s: an estimate, rounded up from the burn-out and the ventilation above.
     PELLET_MINIMUM_PAUSE_IN_SECONDS: ClassVar[float] = 15 * 60.0
-    #: A wood chip burner's minimum firing time, in s.
+    #: A wood chip burner's minimum firing time, in s: an estimate without a source, twice a pellet burner's, since a
+    #: larger fuel bed ignites and burns out more slowly.
     WOOD_CHIP_MINIMUM_FIRING_TIME_IN_SECONDS: ClassVar[float] = 60 * 60.0
-    #: A wood chip burner's minimum pause, in s.
+    #: A wood chip burner's minimum pause, in s: an estimate without a source, twice a pellet burner's, as above.
     WOOD_CHIP_MINIMUM_PAUSE_IN_SECONDS: ClassVar[float] = 30 * 60.0
 
     #: The shortest time the burner burns once lit, in s, at least 0.
     minimum_firing_time_in_seconds: float
     #: The shortest time the burner stays out once it went out, in s, at least 0.
     minimum_pause_in_seconds: float
+    #: Whether the pause also holds back a start for hot water; otherwise it holds back a start for space heating only.
+    pause_holds_back_hot_water: bool
 
     def __post_init__(self) -> None:
-        """Refuse a minimum time that is negative or not finite.
+        """Refuse a minimum time that is negative, not finite or a truth value.
 
         Raises:
-            ValueError: If the minimum firing time or the minimum pause is not finite or below 0 s.
+            ValueError: If the minimum firing time or the minimum pause is no finite number of at least 0 s.
         """
         for name, time_in_seconds in (
             ("minimum_firing_time_in_seconds", self.minimum_firing_time_in_seconds),
             ("minimum_pause_in_seconds", self.minimum_pause_in_seconds),
         ):
-            if not 0.0 <= time_in_seconds < math.inf:
+            if isinstance(time_in_seconds, bool) or not 0.0 <= time_in_seconds < math.inf:
                 raise ValueError(f"BurnerTimes.{name} must be finite and at least 0 s, got {time_in_seconds!r}.")
 
     @classmethod
     def of_fuel(cls, *, energy_carrier: lt.LoadTypes) -> "BurnerTimes":
-        """Return the minimum times of a burner of this fuel: pellets and wood chips have them, every other fuel none.
+        """Return the minimum times of a burner of this fuel.
 
-        For example, ``BurnerTimes.of_fuel(energy_carrier=lt.LoadTypes.PELLETS)`` gives 1800 s and 900 s,
-        ``lt.LoadTypes.GAS`` 0 s and 0 s.
+        For example, ``BurnerTimes.of_fuel(energy_carrier=lt.LoadTypes.PELLETS)`` gives 1800 s and 900 s with a pause
+        for hot water too, ``lt.LoadTypes.GAS`` 120 s and 600 s with a pause for space heating only.
 
         Args:
             energy_carrier: The fuel the boiler burns.
 
         Returns:
             The burner's minimum firing time and minimum pause.
+
+        Raises:
+            ValueError: If the carrier has no minimum times here, so that a new fuel does not get none unnoticed.
         """
-        if energy_carrier == lt.LoadTypes.PELLETS:
-            return cls(
-                minimum_firing_time_in_seconds=cls.PELLET_MINIMUM_FIRING_TIME_IN_SECONDS,
-                minimum_pause_in_seconds=cls.PELLET_MINIMUM_PAUSE_IN_SECONDS,
+        gas = (cls.GAS_AND_OIL_MINIMUM_FIRING_TIME_IN_SECONDS, cls.GAS_MINIMUM_PAUSE_IN_SECONDS, False)
+        times_by_carrier = {
+            lt.LoadTypes.GAS: gas,
+            lt.LoadTypes.GREEN_HYDROGEN: gas,  # an estimate: no source states a hydrogen burner's times
+            lt.LoadTypes.OIL: (cls.GAS_AND_OIL_MINIMUM_FIRING_TIME_IN_SECONDS, cls.OIL_MINIMUM_PAUSE_IN_SECONDS, False),
+            lt.LoadTypes.PELLETS: (cls.PELLET_MINIMUM_FIRING_TIME_IN_SECONDS, cls.PELLET_MINIMUM_PAUSE_IN_SECONDS, True),
+            lt.LoadTypes.WOOD_CHIPS: (cls.WOOD_CHIP_MINIMUM_FIRING_TIME_IN_SECONDS, cls.WOOD_CHIP_MINIMUM_PAUSE_IN_SECONDS, True),
+        }
+        if energy_carrier not in times_by_carrier:
+            raise ValueError(
+                f"No burner minimum times for the carrier {energy_carrier.value}, only for "
+                f"{', '.join(carrier.value for carrier in times_by_carrier)}."
             )
-        if energy_carrier == lt.LoadTypes.WOOD_CHIPS:
-            return cls(
-                minimum_firing_time_in_seconds=cls.WOOD_CHIP_MINIMUM_FIRING_TIME_IN_SECONDS,
-                minimum_pause_in_seconds=cls.WOOD_CHIP_MINIMUM_PAUSE_IN_SECONDS,
-            )
-        return cls(minimum_firing_time_in_seconds=0.0, minimum_pause_in_seconds=0.0)
+        firing_time_in_seconds, pause_in_seconds, pause_holds_back_hot_water = times_by_carrier[energy_carrier]
+        return cls(
+            minimum_firing_time_in_seconds=firing_time_in_seconds,
+            minimum_pause_in_seconds=pause_in_seconds,
+            pause_holds_back_hot_water=pause_holds_back_hot_water,
+        )
 
     @classmethod
     def resolved(
@@ -709,24 +750,24 @@ class BurnerTimes(Subcomponent):
         minimum_firing_time_in_seconds: Optional[float] = None,
         minimum_pause_in_seconds: Optional[float] = None,
     ) -> "BurnerTimes":
-        """Return burner minimum times for ``energy_carrier``, applying any explicit non-None overrides."""
-        defaults = cls.of_fuel(energy_carrier=energy_carrier)
-        return cls(
-            minimum_firing_time_in_seconds=(
-                defaults.minimum_firing_time_in_seconds
-                if minimum_firing_time_in_seconds is None
-                else minimum_firing_time_in_seconds
-            ),
-            minimum_pause_in_seconds=(
-                defaults.minimum_pause_in_seconds
-                if minimum_pause_in_seconds is None
-                else minimum_pause_in_seconds
-            ),
-        )
+        """Return the minimum times of a burner of ``energy_carrier``, with each stated time in place of the fuel's.
+
+        For example, pellets with a stated pause of 60 s give 1800 s and 60 s. What the pause holds back stays the
+        fuel's.
+        """
+        times = cls.of_fuel(energy_carrier=energy_carrier)
+        if minimum_firing_time_in_seconds is not None:
+            times = dataclasses.replace(times, minimum_firing_time_in_seconds=minimum_firing_time_in_seconds)
+        if minimum_pause_in_seconds is not None:
+            times = dataclasses.replace(times, minimum_pause_in_seconds=minimum_pause_in_seconds)
+        return times
 
     @staticmethod
     def whole_steps(*, duration_in_seconds: float, seconds_per_timestep: float) -> int:
         """Return how many whole timesteps a duration in seconds holds at a step length, rounded down.
+
+        For example, 600 s hold 10 steps of 60 s and no step of 900 s. Rounded up, a pause or a burn would last longer
+        than configured: a pause of 10 minutes would keep the heat off for an hour at hourly steps.
 
         The burner asks this in every pass of a step, so nothing is checked here: the durations are checked when the
         times are built, and the step length by :class:`~hisim.simulationparameters.SimulationParameters`, which
@@ -750,15 +791,13 @@ class BurnerTimes(Subcomponent):
         )
 
     def times_shorter_than_a_step(self, *, seconds_per_timestep: float) -> List[str]:
-        """Return the names of the minimum times that are above 0 but shorter than one step, so hold no step.
+        """Return the names of the minimum times that are above 0 but shorter than one step.
 
-        The burner counts its minimum times in whole steps, rounded down, so a pellet burner's 30 minutes of minimum
-        firing time and 15 minutes of minimum pause hold nothing at hourly steps: the burner then lights and goes out
-        as asked. Above the part-load threshold they still set how many starts a step is counted with
-        (:class:`hisim.part_load.PartLoadRunTimeEstimator`). For example,
+        Such a time does not hold the burner from step to step: at hourly steps a pellet burner lights and goes out as
+        asked, whatever its 30 and 15 minutes. Above the part-load threshold it still sets the estimated number of
+        starts of a step (:class:`hisim.part_load.PartLoadRunTimeEstimator`). For example,
         ``BurnerTimes.of_fuel(energy_carrier=lt.LoadTypes.PELLETS).times_shorter_than_a_step(seconds_per_timestep=3600.0)``
-        is ``["minimum firing time", "minimum pause"]``, and at 900 s it is empty. The boiler logs one warning per name,
-        the way the controller warns about its own minimum times (:meth:`GenericBoilerController.whole_timesteps`).
+        is ``["minimum firing time", "minimum pause"]``, and at 900 s it is empty.
 
         Args:
             seconds_per_timestep: The step length, in s.
@@ -780,39 +819,69 @@ class BurnerTimes(Subcomponent):
             if 0 < seconds < seconds_per_timestep
         ]
 
+    def limits_at_step_length(self, *, seconds_per_timestep: float) -> List[str]:
+        """Return a sentence for each limit of these times at a step length, which the boiler logs once when it is built.
+
+        A limit is a minimum time shorter than one step (:meth:`times_shorter_than_a_step`), or a pause for space
+        heating only that holds at least one step, since it is simplified (:class:`BurnerTimes`). For example, a gas
+        burner has one sentence at 60 s, on its simplified pause, and two at 900 s, one for each time that is shorter
+        than the step. A pellet burner has none at either.
+
+        Args:
+            seconds_per_timestep: The step length, in s.
+
+        Returns:
+            The sentences, possibly none.
+
+        Raises:
+            ValueError: If ``seconds_per_timestep`` is not finite or not above 0 s.
+        """
+        limits = [
+            f"the burner's {name} is shorter than one timestep of {seconds_per_timestep} s, so it does not hold the "
+            "burner from step to step; above the part-load threshold it still sets the estimated number of starts of a step."
+            for name in self.times_shorter_than_a_step(seconds_per_timestep=seconds_per_timestep)
+        ]
+        if not self.pause_holds_back_hot_water and self.minimum_pause_in_seconds >= seconds_per_timestep:
+            limits.append(
+                f"the burner's minimum pause of {self.minimum_pause_in_seconds:g} s is a simplification: it is as long at "
+                "every supply temperature and beside a buffer, where a real boiler shortens it or has none."
+            )
+        return limits
+
     def burner_is_lit(
         self,
         *,
+        committed: BurnerState,
         asked_to_burn: bool,
-        was_lit: bool,
-        time_in_state_in_seconds: float,
+        asked_for_hot_water: bool,
         seconds_per_timestep: float,
     ) -> bool:
         """Return whether the burner burns in this step: as asked, unless a minimum time holds it lit or out.
 
         A burner lit for less than its minimum firing time burns on although it is not asked to; a burner out for less
-        than its minimum pause stays out although it is asked to burn. For example, with 1800 s and 900 s at 900 s per
-        step, a burner lit for 900 s burns on, one lit for 1800 s stops when asked, and one out for 900 s lights when
-        asked; with 1800 s of pause it would stay out.
+        than its minimum pause stays out although it is asked to burn, except for hot water where the pause does not
+        hold it back (:attr:`pause_holds_back_hot_water`). For example, with a pellet burner's 1800 s and 900 s at
+        900 s per step, a burner lit for 900 s burns on, one lit for 1800 s stops when asked, and one out for 900 s
+        lights when asked. A gas burner out for 60 s lights for hot water and stays out for space heating.
 
         Args:
+            committed: The burner's state at the end of the previous step.
             asked_to_burn: Whether the controller's command would burn fuel in this step.
-            was_lit: Whether the burner was lit at the end of the previous step.
-            time_in_state_in_seconds: How long the burner had been in that state at the end of the previous step, in s.
+            asked_for_hot_water: Whether it would burn fuel for hot water, alone or beside space heating.
             seconds_per_timestep: The step length, in s, finite and above 0; not checked here (:meth:`whole_steps`).
 
         Returns:
             Whether the burner burns in this step.
         """
-        if was_lit and time_in_state_in_seconds < self.whole_steps_in_seconds(
-            duration_in_seconds=self.minimum_firing_time_in_seconds, seconds_per_timestep=seconds_per_timestep
-        ):
+        if committed.is_lit:
+            return asked_to_burn or committed.seconds_in_state < self.whole_steps_in_seconds(
+                duration_in_seconds=self.minimum_firing_time_in_seconds, seconds_per_timestep=seconds_per_timestep
+            )
+        if asked_for_hot_water and not self.pause_holds_back_hot_water:
             return True
-        if not was_lit and time_in_state_in_seconds < self.whole_steps_in_seconds(
+        return asked_to_burn and committed.seconds_in_state >= self.whole_steps_in_seconds(
             duration_in_seconds=self.minimum_pause_in_seconds, seconds_per_timestep=seconds_per_timestep
-        ):
-            return False
-        return asked_to_burn
+        )
 
 
 class BoilerEfficiencySources:

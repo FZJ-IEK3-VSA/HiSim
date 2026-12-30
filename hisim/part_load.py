@@ -63,10 +63,8 @@ Terms:
   (for example ``ActualPartLoadRatioDhw``) and its controller reads it as an input. It is the requested ratio while
   the device follows its controller, the ratio that draws the power the controller allows in a pass in which the power of
   a circuit whose store is held at its floor changed (:meth:`PartLoadCommand.requested_ratio_for_draw`), 1 when the device
-  itself enforces a whole-step run against its controller (a minimum running time kept inside the device), and 0 while
-  it does not run. A minimum running time kept by the controller, as the boiler's is, is not such a run: the
-  controller keeps its device in the mode, and the rule's requested ratio decides how much of the step it fires, 0 for
-  a store that starts at or above the target.
+  itself enforces a whole-step run against its controller (a minimum running time kept inside the device, as the
+  boiler's is), and 0 while it does not run.
 * **Target band**: the end-of-step temperatures the rule accepts, from the target to the target plus
   :attr:`PartLoadRule.TARGET_BAND_IN_KELVIN`. Landing at or just above the target makes the controller end the charge
   on the next step, as a fine-step run does.
@@ -425,8 +423,7 @@ class PartLoadCommand:
     it ran with as an output, a port quantity its controller reads: the requested ratio while it follows its
     controller, the ratio of :meth:`requested_ratio_for_draw` in a pass in which the power of a circuit whose store is
     held at its floor changed, 1 for a run it enforces itself against its controller (a minimum running time kept inside the device,
-    which runs the whole step), and 0 while it does not run. A minimum running time its controller keeps is not such a
-    run: the controller requests the rule's ratio for it like for any other step.
+    which runs the whole step), and 0 while it does not run.
 
     A device may declare the requested-ratio input optional, for a device that also runs without the controller that
     sends it; an unwired input requests the whole step (:meth:`requested_ratio`).
@@ -1011,7 +1008,7 @@ class PartLoadRunTimeEstimator:
 
     In a longer step that the device runs only in part (share ``tau`` between 0 and 1) it cycles inside the step:
 
-    * with a minimum run or idle time, as a pellet burner has, its shortest possible cycle at that share lasts
+    * with a minimum run or idle time, as a burner has, its shortest possible cycle at that share lasts
       ``max(t_run_min / tau, t_idle_min / (1 - tau))``, and the step counts its length over that cycle. For example,
       30 and 15 minutes at a share of 0.5 give a cycle of 60 minutes, 0.25 starts in 15 minutes;
     * with neither, as a solar pump, the step counts 1 start.

@@ -11,7 +11,8 @@ It imports only the standard library and pandas, because it belongs to the impor
 
 import calendar
 from dataclasses import dataclass
-from typing import NamedTuple, Optional, Tuple
+from numbers import Integral
+from typing import Any, NamedTuple, Optional, Tuple
 
 import pandas as pd
 
@@ -23,12 +24,16 @@ __maintainer__ = "Noah Pflugradt"
 __status__ = "development"
 
 
-class YearLayout(NamedTuple):
-    """How the rows of one kind of weather file state the time they belong to, and how many a year has.
+def integer_minute_in_range(value: object) -> Optional[int]:
+    """Return ``int(value)`` when ``value`` is a non-boolean integer in 0..59, else ``None``."""
+    if isinstance(value, bool) or not isinstance(value, Integral):
+        return None
+    minute = int(value)
+    return minute if 0 <= minute < 60 else None
 
-    Example: a quarter-hourly NSRDB file has two lines above its column header, four rows an hour, and the columns
-    ``Year``, ``Month``, ``Day``, ``Hour`` and ``Minute``.
-    """
+
+class _YearLayoutFields(NamedTuple):
+    """Fields of :class:`YearLayout`."""
 
     #: The name of the year column.
     year_column: str
@@ -48,6 +53,141 @@ class YearLayout(NamedTuple):
     first_hour: int = 0
     #: How many days the file may hold when its rows are laid onto the calendar year by position.
     days_by_position: Tuple[int, ...] = (365,)
+    #: The name of the minute column when every row of the file shares one constant sampling minute in 0..59, or ``None``.
+    constant_minute_column: Optional[str] = None
+
+
+class YearLayout(_YearLayoutFields):
+    """How the rows of one kind of weather file state the time they belong to, and how many a year has.
+
+    Example: a quarter-hourly NSRDB file has two lines above its column header, four rows an hour, and the columns
+    ``Year``, ``Month``, ``Day``, ``Hour`` and ``Minute``.
+    """
+
+    def __new__(
+        cls,
+        year_column: str,
+        month_column: str,
+        day_column: str,
+        hour_column: str,
+        minute_column: Optional[str],
+        skipped_lines: int,
+        rows_per_hour: int,
+        first_hour: int = 0,
+        days_by_position: Tuple[int, ...] = (365,),
+        constant_minute_column: Optional[str] = None,
+    ) -> "YearLayout":
+        """Construct a layout after enforcing that minute-column policies do not conflict."""
+        if minute_column is not None and constant_minute_column is not None:
+            raise ValueError("YearLayout cannot declare both minute_column and constant_minute_column.")
+        if constant_minute_column is not None and rows_per_hour != 1:
+            raise ValueError(
+                f"YearLayout constant_minute_column requires rows_per_hour == 1, got {rows_per_hour}."
+            )
+        return super().__new__(
+            cls,
+            year_column,
+            month_column,
+            day_column,
+            hour_column,
+            minute_column,
+            skipped_lines,
+            rows_per_hour,
+            first_hour,
+            days_by_position,
+            constant_minute_column,
+        )
+
+    def _replace(self, **kwargs: Any) -> "YearLayout":  # type: ignore[override]  # pylint: disable=arguments-differ
+        """Return a new layout with selected fields replaced, re-enforcing invariants."""
+        return type(self)(**{**self._asdict(), **kwargs})
+
+    @staticmethod
+    def parse_minute_cell(raw_value: object) -> Optional[int]:
+        """Return the integer minute in 0..59 a single cell states, or ``None`` if the cell is not one.
+
+        Accepts non-boolean integers (``numbers.Integral``) in 0..59 and ASCII digit strings (with optional
+        surrounding whitespace, such as ``"30"`` or ``" 30 "``) representing an integer in 0..59. Booleans,
+        floating-point values (including integral floats such as ``30.0``), strings that are not plain ASCII
+        digits (such as ``"1e1"`` or ``"30.0"``), negative numbers, values above 59, blank cells and non-numeric
+        text all return ``None``.
+
+        Args:
+            raw_value: one cell from a weather file's minute column.
+
+        Returns:
+            Optional[int]: the parsed minute in 0..59, or ``None``.
+        """
+        minute = integer_minute_in_range(raw_value)
+        if minute is not None:
+            return minute
+        if isinstance(raw_value, str):
+            token = raw_value.strip()
+            if token.isascii() and token.isdigit():
+                stripped = token.lstrip("0") or "0"
+                if len(stripped) <= 2:
+                    parsed = int(stripped)
+                    return parsed if parsed < 60 else None
+        return None
+
+    def constant_minute_of(self, rows: pd.DataFrame, filepath: str) -> int:
+        """Return the one constant integer sampling minute in 0..59 shared by every row of the file.
+
+        Example: an hourly NSRDB file carries ``30`` in every row of its ``Minute`` column, and the PVGIS Seville
+        file carries ``10``.
+
+        Args:
+            rows: all rows of the file, indexed by their row in the file, counted from 0.
+            filepath: the file, for the error.
+
+        Returns:
+            int: the file's constant sampling minute, in 0..59.
+
+        Raises:
+            ValueError: if this layout names no constant minute column, the column is missing or empty, or any row
+                holds anything other than the one constant integer in 0..59 (including booleans, floats, blank cells,
+                or text that is not a plain ASCII integer in 0..59). The message names the offending raw cell and its
+                line in the file.
+        """
+        if self.constant_minute_column is None:
+            raise ValueError(f"The layout of {filepath!r} declares no constant minute column.")
+        column = self.constant_minute_column
+        if column not in rows.columns:
+            raise ValueError(
+                f"The weather file {filepath!r} has no column {column!r}, so the sampling minute of its rows cannot be read."
+            )
+        if rows.empty:
+            raise ValueError(f"The weather file {filepath!r} has no rows in its column {column!r}.")
+        series = rows[column]
+        first_raw = series.iloc[0]
+        first_parsed = self.parse_minute_cell(first_raw)
+        if (
+            first_parsed is not None
+            and (isinstance(first_raw, str) or pd.api.types.is_integer_dtype(series.dtype))
+            and not series.isna().any()
+            and bool((series == first_raw).all())
+        ):
+            return first_parsed
+        first_minute: Optional[int] = None
+        first_line = 0
+        for row_index, raw_value in zip(rows.index, series, strict=True):
+            line = self.line_of(int(row_index))
+            parsed = self.parse_minute_cell(raw_value)
+            if parsed is None:
+                raise ValueError(
+                    f"The weather file {filepath!r} has {str(raw_value)!r} in its column {column!r} in line {line}, "
+                    "which is not an integer minute in 0..59."
+                )
+            if first_minute is None:
+                first_minute = parsed
+                first_line = line
+            elif parsed != first_minute:
+                raise ValueError(
+                    f"The weather file {filepath!r} has {str(raw_value)!r} in its column {column!r} in line {line}, "
+                    f"different from {first_minute} in line {first_line}; every row must share one constant minute in 0..59."
+                )
+        assert first_minute is not None
+        return first_minute
 
     def years_of(self, years: pd.Series, filepath: str) -> pd.Series:
         """Return the year column as numbers, after checking that every cell holds a year.
@@ -106,8 +246,9 @@ class YearLayout(NamedTuple):
             filepath: the file, for the error.
 
         Raises:
-            ValueError: if a column is missing, or a row states another date. The message names the first such line and what
-                is due there.
+            ValueError: if a column is missing, a row states another date, or a declared
+                :attr:`constant_minute_column` is not one constant integer in 0..59. The message names the first
+                such line and what is due there.
         """
         due = pd.date_range(f"{year}-01-01", periods=len(rows), freq=pd.Timedelta(hours=1) / self.rows_per_hour)
         dates = {self.month_column: due.month, self.day_column: due.day, self.hour_column: due.hour + self.first_hour}
@@ -127,6 +268,8 @@ class YearLayout(NamedTuple):
                 f"{self.line_of(int(rows.index[position]))}, where {expected[column].iloc[position]} is due, for the row of "
                 f"{due[position]:%d %B %H:%M}. The rows have to be a whole year in order."
             )
+        if self.constant_minute_column is not None:
+            self.constant_minute_of(rows, filepath)
 
 
 @dataclass(frozen=True)
@@ -170,8 +313,9 @@ class WeatherYearSelection:
             filepath: the file, for the errors.
 
         Returns:
-            pd.DataFrame: the rows with a new index from 0. Without a weather year ``data`` itself, of which only the number
-            of rows is checked (:meth:`YearLayout.check_row_count`).
+            pd.DataFrame: the rows with a new index from 0. Without a weather year ``data`` itself, of which the number
+            of rows (:meth:`YearLayout.check_row_count`) and any declared :attr:`YearLayout.constant_minute_column`
+            (:meth:`YearLayout.constant_minute_of`) are checked.
 
         Raises:
             ValueError: if a column of the layout is missing, a cell of the year column holds no year, the file does not
@@ -180,6 +324,8 @@ class WeatherYearSelection:
         """
         if self.weather_year is None:
             layout.check_row_count(len(data), filepath)
+            if layout.constant_minute_column is not None:
+                layout.constant_minute_of(data, filepath)
             return data
         if layout.year_column not in data.columns:
             raise ValueError(

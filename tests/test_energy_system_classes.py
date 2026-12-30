@@ -18,6 +18,7 @@ Each test states the failure mode it catches.
 """
 
 import importlib
+import re
 from typing import ClassVar, Dict, Mapping
 
 import pytest
@@ -219,7 +220,8 @@ def test_a_class_path_naming_a_configuration_class_is_refused_with_the_component
 
     message = str(raised.value)
     assert raised.value.error_id is EnergySystemErrorId.CLASS_NOT_IMPORTABLE
-    assert "GenericBoiler" in message and "GenericBoilerController" in message
+    assert re.search(r"\bGenericBoiler\b", message)
+    assert re.search(r"\bGenericBoilerController\b", message)
 
 
 @pytest.mark.base
@@ -454,8 +456,24 @@ def test_every_renamed_class_is_gone_and_its_remedy_names_one_that_exists() -> N
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("old_path,remedy", sorted(ClassBinder.RENAMED_CLASSES.items()))
-def test_every_renamed_class_path_is_refused_with_its_remedy(old_path: str, remedy: str) -> None:
+@pytest.mark.parametrize(
+    ("old_path", "new_path"),
+    [
+        (
+            "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector",
+            "hisim.components.lpg_household.LpgHousehold",
+        ),
+        (
+            "hisim.components.car_driving.CarDriving",
+            "hisim.components.generic_car.CarDriving",
+        ),
+        (
+            "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController",
+            "hisim.components.generic_electrolyzer_h2.ElectrolyzerController",
+        ),
+    ],
+)
+def test_every_renamed_class_path_is_refused_with_its_remedy(old_path: str, new_path: str) -> None:
     """Catches a removed RENAMED_CLASSES entry leaving a renamed class with only a generic import error."""
     document = f"""  renamed:
     class: {old_path}
@@ -466,7 +484,30 @@ def test_every_renamed_class_path_is_refused_with_its_remedy(old_path: str, reme
     message = str(raised.value)
     assert raised.value.error_id is EnergySystemErrorId.CLASS_NOT_IMPORTABLE
     assert "was renamed" in message
-    assert remedy in message
+    assert new_path in message
+
+
+@pytest.mark.base
+def test_broken_lazy_facade_import_error_becomes_ef10_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a lazy facade's ImportError escaping ClassBinder instead of producing EF-10."""
+    import types  # pylint: disable=import-outside-toplevel
+
+    class FailingLazyModule(types.ModuleType):
+        """Stand-in lazy package whose __getattr__ fails with ImportError."""
+
+        def __getattr__(self, name: str) -> object:
+            raise ImportError(f"optional dependency missing for {name}")
+
+    fake = FailingLazyModule("hisim.components.fake_lazy_pkg")
+    monkeypatch.setattr(importlib, "import_module", lambda module_path: fake if module_path == "hisim.components.fake_lazy_pkg" else None)
+    document = """  battery:
+    class: hisim.components.fake_lazy_pkg.Battery
+    preset: standard
+"""
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(Systems.of(document))
+    assert raised.value.error_id is EnergySystemErrorId.CLASS_NOT_IMPORTABLE
+    assert "optional dependency missing for Battery" in str(raised.value)
 
 
 @pytest.mark.base

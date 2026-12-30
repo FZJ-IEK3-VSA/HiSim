@@ -162,10 +162,10 @@ boiler's circulation pump, a collector's efficiency curve, an emitter's design p
   exports the component under the folder's name (`generic_boiler/`). A part that a single component uses stays in the
   component's file, or in a file of its own in the component's folder. A subcomponent moves into the package
   `hisim/subcomponents/` when a second component uses it. `tests/test_subcomponent_import_lint.py` refuses a module in
-  `hisim/subcomponents/` that fewer than two components use (files in one component folder count as one component) and
-  refuses any non-component file lying loose directly in `hisim/components/`; it does not look for a shared subcomponent
-  kept inside a component folder. `hisim/hydronics.py` stays where it is: plain physics functions and constants that
-  subcomponents use.
+  `hisim/subcomponents/` that fewer than two components use (components in one file, and files in one component folder,
+  count as one component) and refuses any non-component file or folder (other than `shared/`) lying loose directly in
+  `hisim/components/`; it does not look for a shared subcomponent kept inside a component folder. `hisim/hydronics.py` stays where it is: plain physics
+  functions and constants that subcomponents use.
 - **Imports.** A module in `hisim/subcomponents/` imports only the standard library, numpy, `hisim.config`,
   `hisim.hydronics`, `hisim.loadtypes`, `hisim.units` and other subcomponent modules; never `hisim.component`,
   `hisim.components`, the simulator, post-processing, `hisim.energy_system` or `hisim.renovisor`. A file

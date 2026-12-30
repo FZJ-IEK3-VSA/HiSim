@@ -28,7 +28,7 @@ from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import ExistingAssetRegister, InstallationYearOrigin
-from hisim.economics.serialization import asset_from_json, asset_to_json, subsidy_context_from_json, subsidy_context_to_json
+from hisim.economics.serialization import InputCodecs
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -996,7 +996,7 @@ class TestTheExistingHeating:
         """The staged evaluator reads the context back out of ``economic_inputs.json``."""
         context = _built(_with_generator(HeatGenerator.CONVENTIONAL_OIL_HEATING)).context.subsidy_context
 
-        reloaded = subsidy_context_from_json(json.loads(json.dumps(subsidy_context_to_json(context))))
+        reloaded = InputCodecs.SUBSIDY_CONTEXT.from_json(json.loads(json.dumps(InputCodecs.SUBSIDY_CONTEXT.as_json(context))))
 
         assert reloaded.building.existing_heating is not None
         assert reloaded.building.existing_heating == context.building.existing_heating
@@ -1844,15 +1844,12 @@ class TestTheRegisterSaysWhereEachYearCameFrom:
             InstallationYearOrigin.MID_LIFE_DEFAULT
         )
 
-    def test_the_origin_survives_the_stored_inputs_and_an_older_file_reads_as_unsaid(self) -> None:
-        """``economic_inputs.json`` carries the origin; a register written before it reads as ``None``."""
-
+    def test_the_origin_survives_the_stored_inputs(self) -> None:
+        """``economic_inputs.json`` carries the origin."""
         meter = _registered(_translated(_mockup()), ComponentType.ELECTRICITY_METER)
-        stored = asset_to_json(meter)
+        stored = InputCodecs.EXISTING_ASSET.as_json(meter)
         assert stored["installation_year_origin"] == "mid_life_default"
-        assert asset_from_json(stored).installation_year_origin is InstallationYearOrigin.MID_LIFE_DEFAULT
-        del stored["installation_year_origin"]
-        assert asset_from_json(stored).installation_year_origin is None
+        assert InputCodecs.EXISTING_ASSET.from_json(stored).installation_year_origin is InstallationYearOrigin.MID_LIFE_DEFAULT
 
 
 class FabricPlan:

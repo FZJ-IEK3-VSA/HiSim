@@ -786,7 +786,7 @@ class TestTheStoredResult:
     @pytest.mark.parametrize("heat_subjects", [None, "HeatPump", [1]])
     def test_a_file_that_does_not_list_the_heat_subjects_is_refused(self, result, heat_subjects):
         """A single name would otherwise be read as its letters."""
-        with pytest.raises(CostDataError, match="lifecycle_costs.json, perspective 'new_house' is damaged .*heat_subjects is"):
+        with pytest.raises(CostDataError, match="lifecycle_costs.json, perspective 'new_house': heat_subjects"):
             result_from_json({**result.to_json(), "heat_subjects": heat_subjects}, result.timeline, result.ledger)
 
     @pytest.mark.parametrize("key", ["heat_cost_npv_in_euro", "heat_cost_subjects", "heat_subjects"])

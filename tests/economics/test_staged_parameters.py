@@ -836,6 +836,13 @@ class TestTheInputModels:
         [
             pytest.param({"horizon_years": 0}, "parameters.horizon_years.invalid", lambda: EconomicParameters(observation_period_in_years=0), id="horizon"),
             pytest.param({"interest_rate": -1.0}, "parameters.interest_rate.invalid", lambda: EconomicParameters(interest_rate=-1.0), id="interest"),
+            pytest.param({"interest_rate": 3}, "parameters.interest_rate.invalid", lambda: EconomicParameters(interest_rate=3), id="interest in percent"),
+            pytest.param(
+                {"escalation": {"general": 2.0}},
+                "parameters.escalation.general.invalid",
+                lambda: EconomicParameters(general_price_escalation_rate=2.0),
+                id="escalation in percent",
+            ),
             pytest.param(
                 {"financing": {"kind": "loan", "financed_share": -0.1}},
                 "parameters.financing.financed_share.invalid",

@@ -16,7 +16,8 @@ from enum import Enum
 from typing import ClassVar, Dict, List, Optional
 
 from hisim.contracts.uncertainty import UncertainValue
-from hisim.economics.provenance import ResolvedSource
+from hisim.economics.codec import DataclassCodec
+from hisim.economics.provenance import ProvenanceCodecs, ResolvedSource
 
 
 class OriginKind(str, Enum):
@@ -82,25 +83,7 @@ class ResolvedInputRow:
         Every field is written, including those only the HTML report shows, so either rendering can be rebuilt from the
         file. None stays None, so an unresolved row differs from a zero-priced one.
         """
-        return {
-            "subject": self.subject,
-            "asset_class": self.asset_class,
-            "size": self.size,
-            "size_unit": self.size_unit,
-            "origin_kind": self.origin_kind.value,
-            "override_source": self.override_source,
-            "entry_key": self.entry_key,
-            "source_ids": self.source_ids,
-            "unit_price_in_euro": UncertainValue.optional_to_json(self.unit_price_in_euro),
-            "lifetime_in_years": self.lifetime_in_years,
-            "investment_gross_in_euro": UncertainValue.optional_to_json(self.investment_gross_in_euro),
-            "subsidies_nominal_in_euro": UncertainValue.optional_to_json(self.subsidies_nominal_in_euro),
-            "subsidy_scheme_ids": self.subsidy_scheme_ids,
-            "caps_binding_by_scheme": self.caps_binding_by_scheme,
-            "anyway_share": self.anyway_share,
-            "anyway_basis_in_euro": self.anyway_basis_in_euro,
-            "flags": self.flags,
-        }
+        return _InputAuditCodecs.ROW.as_json(self)
 
     @staticmethod
     def from_json(raw: dict) -> "ResolvedInputRow":
@@ -109,30 +92,9 @@ class ResolvedInputRow:
         Collection fields default to empty; the identity and origin fields are mandatory.
 
         Raises:
-            KeyError: If a mandatory key is missing.
-            ValueError: If `origin_kind` names no `OriginKind` member.
+            ValueError: If a mandatory key is missing or `origin_kind` names no `OriginKind` member.
         """
-        return ResolvedInputRow(
-            subject=raw["subject"],
-            asset_class=raw["asset_class"],
-            size=raw["size"],
-            size_unit=raw["size_unit"],
-            origin_kind=OriginKind(raw["origin_kind"]),
-            override_source=raw.get("override_source"),
-            entry_key=raw.get("entry_key"),
-            source_ids=list(raw.get("source_ids", [])),
-            unit_price_in_euro=UncertainValue.optional_from_json(raw.get("unit_price_in_euro")),
-            lifetime_in_years=raw.get("lifetime_in_years"),
-            investment_gross_in_euro=UncertainValue.optional_from_json(raw.get("investment_gross_in_euro")),
-            subsidies_nominal_in_euro=UncertainValue.optional_from_json(raw.get("subsidies_nominal_in_euro")),
-            subsidy_scheme_ids=list(raw.get("subsidy_scheme_ids", [])),
-            caps_binding_by_scheme={
-                scheme: list(slots) for scheme, slots in raw.get("caps_binding_by_scheme", {}).items()
-            },
-            anyway_share=raw.get("anyway_share"),
-            anyway_basis_in_euro=raw.get("anyway_basis_in_euro"),
-            flags=list(raw.get("flags", [])),
-        )
+        return _InputAuditCodecs.ROW.from_json(raw)
 
 
 def price_basis(row: ResolvedInputRow) -> str:
@@ -179,22 +141,7 @@ class InputAuditReport:
 
         Sources are written out in full, since a reader of the archived file has no registry to resolve ids against.
         """
-        return {
-            "price_basis_year": self.price_basis_year,
-            "rows": [row.to_json() for row in self.rows],
-            "sources": [
-                {
-                    "source_id": source.source_id,
-                    "citation": source.citation,
-                    "url": source.url,
-                    "publication_year": source.publication_year,
-                    "retrieved": source.retrieved,
-                    "kind": source.kind,
-                    "notes": source.notes,
-                }
-                for source in self.sources
-            ],
-        }
+        return _InputAuditCodecs.REPORT.as_json(self)
 
     @staticmethod
     def from_json(raw: dict) -> "InputAuditReport":
@@ -203,22 +150,17 @@ class InputAuditReport:
         This lets `python -m hisim.economics report <results_dir>` render an archived run. Only `price_basis_year` is
         mandatory; rows and sources default to empty.
         """
-        return InputAuditReport(
-            price_basis_year=raw["price_basis_year"],
-            rows=[ResolvedInputRow.from_json(item) for item in raw.get("rows", [])],
-            sources=[
-                ResolvedSource(
-                    source_id=item["source_id"],
-                    citation=item["citation"],
-                    url=item.get("url"),
-                    publication_year=item.get("publication_year"),
-                    retrieved=item.get("retrieved"),
-                    kind=item.get("kind"),
-                    notes=item.get("notes"),
-                )
-                for item in raw.get("sources", [])
-            ],
-        )
+        return _InputAuditCodecs.REPORT.from_json(raw)
+
+
+class _InputAuditCodecs:
+    """How :class:`ResolvedInputRow` and :class:`InputAuditReport` stand in ``cost_audit.json``."""
+
+    ROW: ClassVar[DataclassCodec[ResolvedInputRow]] = DataclassCodec(ResolvedInputRow)
+    REPORT: ClassVar[DataclassCodec[InputAuditReport]] = DataclassCodec(
+        InputAuditReport,
+        nested={ResolvedInputRow: ROW.as_field(), ResolvedSource: ProvenanceCodecs.RESOLVED_SOURCE.as_field()},
+    )
 
 
 def write_input_audit(audit: InputAuditReport, result_directory: str) -> str:

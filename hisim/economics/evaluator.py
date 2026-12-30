@@ -11,7 +11,7 @@ at all.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import ClassVar, Dict, List, Optional, Sequence, Set, Tuple
 
 from hisim import log
 from hisim.contracts.kpi_structure import KpiSource
@@ -28,6 +28,7 @@ from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.calculators.subsidy_application import SubsidyRun, stage_purchases_of
 from hisim.economics.calculators.timeline_calculators import TimelineBuildResult, TimelineEvaluationContext, TimelinePipeline
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.codec import SchemaVersions
 from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, QuotedPurchase, StageStart, SubjectCostFacts
@@ -135,6 +136,11 @@ class EvaluationInputs:
     engine annualizes them with `simulated_period_fraction`.
     """
 
+    #: Schema version written into ``economic_inputs.json``.
+    SCHEMA_VERSION: ClassVar[int] = SchemaVersions.CURRENT
+    #: Top-level key carrying the schema version in ``economic_inputs.json``.
+    SCHEMA_VERSION_KEY: ClassVar[str] = SchemaVersions.KEY
+
     simulation_year: int
     simulated_period_fraction: float  # simulated seconds / seconds of a full year
     cost_facts: List[SubjectCostFacts] = field(default_factory=list)
@@ -154,7 +160,7 @@ class EvaluationInputs:
     annual_heat_demand_in_kwh: Optional[float] = None
     # The delivered total, None when it sums to zero, and the same heat split by the heat carrier's
     # member name (`SPACE_HEATING_HEAT`, `DOMESTIC_HOT_WATER_HEAT`), one entry per carrier the run
-    # delivered. A file written before the split existed loads with an empty map.
+    # delivered.
     useful_heat_of_simulated_period_in_kwh: Optional[float] = None
     useful_heat_of_simulated_period_by_kind_in_kwh: Dict[str, float] = field(default_factory=dict)
     # Building context for the actor model (§6.3, §6.4):
@@ -164,26 +170,25 @@ class EvaluationInputs:
     current_cold_rent_in_euro_per_m2_month: Optional[float] = None
     #: Where the building facts above come from, by field name, as the builder of the inputs states it, e.g. REQUEST for
     #: the living area the RenoVisor translator reads from the request. A fact without an entry is the setup's own
-    #: statement and is recorded as CONFIG_OVERRIDE. Older files load with an empty map.
+    #: statement and is recorded as CONFIG_OVERRIDE.
     stated_origins: Dict[str, StatedProvenance] = field(default_factory=dict)
     #: Component name -> KPI source of every component the run simulated; tells a subject that is
     #: a HiSim component from one that is not (envelope measure, carrier, synthetic subject).
     #: ``{}`` means no simulated components (inputs built in code), so every subject is a
-    #: non-component. ``None`` means unknown: the inputs came from an older ``economic_inputs.json``
-    #: without the field, and a reader that needs the sources (``StagedDocument``) refuses it.
+    #: non-component. ``None`` means unknown: the ``economic_inputs.json`` states the key as
+    #: null, and a reader that needs the sources (``StagedDocument``) refuses it.
     component_sources: Optional[Dict[str, KpiSource]] = field(default_factory=dict)
     #: The energy of every declared port of the run, the fluid loops the components tag and every meter's exchange,
-    #: as the run's energy balance computed them. None for inputs built in code without a run, and for an older
-    #: ``economic_inputs.json`` without the field. Drives delivered heat, heat-cost attribution, and the annualized
+    #: as the run's energy balance computed them. None for inputs built in code without a run, and for a file that
+    #: states the key as null. Drives delivered heat, heat-cost attribution, and the annualized
     #: port record carried onto `LifecycleCostResult` for the household electricity balance.
     port_energies: Optional[PortEnergies] = None
     #: The calendar year of the weather data the run was simulated with, for example 2019 in a run of the calendar
     #: year 2026 over a weather file of 2019 (``adapter.effective_weather_year``). None means that the year is not
-    #: known: the run has no weather or weather without one calendar year, or its ``economic_inputs.json`` is older
-    #: than this field. Nothing is calculated from it. It only tells whether stages can be compared: stages of the same
-    #: year can, and so can stages that all have an unknown year, since nothing says that they differ; a known year
-    #: beside another or an unknown one is refused. A staged document publishes an unknown year as ``null``, never as
-    #: the simulated calendar year.
+    #: known: the run has no weather or weather without one calendar year. Nothing is calculated from it. It only tells
+    #: whether stages can be compared: stages of the same year can, and so can stages that all have an unknown year,
+    #: since nothing says that they differ; a known year beside another or an unknown one is refused. A staged document
+    #: publishes an unknown year as ``null``, never as the simulated calendar year.
     weather_year: Optional[int] = None
 
     def annual_heat_demand(self) -> Optional[float]:

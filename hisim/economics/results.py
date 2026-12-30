@@ -16,7 +16,9 @@ import re
 from dataclasses import dataclass, field, fields
 from functools import cached_property
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Type
+
+from pydantic import BaseModel, BeforeValidator, Field, StrictInt
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.port_energies import AnnualPortEnergies
@@ -25,12 +27,13 @@ from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics.calculators.aggregation import build_breakdowns
 from hisim.economics.calculators.heat_cost import HeatCosts
+from hisim.economics.codec import DataclassCodec, FiniteFloat, PerSlotSpec, SchemaVersions, UncertainField, contract_field, enum_field, file_model, validated
 from hisim.economics.engine_defaults import EngineDefaults
-from hisim.economics.parameters import EconomicParameters
-from hisim.economics.perspectives import Perspective
+from hisim.economics.parameters import EconomicParameters, ParameterCodecs
 from hisim.economics.provenance import ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, ResolvedSource
-from hisim.economics.result_records import AnnualEnergyQuantities, ComponentCostBreakdown, LifecycleCo2Result, SubjectMetadata
+from hisim.economics.result_records import AnnualEnergyQuantities, ComponentCostBreakdown, LifecycleCo2Result, ResultRecordCodecs, SubjectMetadata
 from hisim.economics.subsidies import SubsidyDecision
+from hisim.economics.subsidies.assessment import SubsidyCodecs
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, discount_factor
 
 if TYPE_CHECKING:  # `actors` imports this module; only its record type is needed for typing.
@@ -126,37 +129,6 @@ class ModernizationLevySummary:
         verdict = self.binding_mechanism_by_slot.best_estimate
         return verdict is not None and LevyBindingMechanism.names_a_cap(verdict)
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return {
-            "annual_amount_in_euro": self.annual_amount_in_euro.to_json(),
-            "general_leg_in_euro": self.general_leg_in_euro.to_json(),
-            "heating_leg_in_euro": self.heating_leg_in_euro.to_json(),
-            "cap_in_euro_per_m2_per_month": self.cap_in_euro_per_m2_per_month,
-            "binding_mechanism_by_slot": self.binding_mechanism_by_slot.to_stored(omit_none=True),
-        }
-
-    @staticmethod
-    def from_json(raw: Optional[dict]) -> Optional["ModernizationLevySummary"]:
-        """Inverse of `to_json`; `None` stays `None` (a run without a levy).
-
-        Raises:
-            ValueError: If a verdict is filed under an unknown slot name, which no reader would ever see.
-        """
-        if not raw:
-            return None
-        return ModernizationLevySummary(
-            annual_amount_in_euro=UncertainValue.from_json(raw["annual_amount_in_euro"]),
-            general_leg_in_euro=UncertainValue.from_json(raw["general_leg_in_euro"]),
-            heating_leg_in_euro=UncertainValue.from_json(raw["heating_leg_in_euro"]),
-            cap_in_euro_per_m2_per_month=raw.get("cap_in_euro_per_m2_per_month"),
-            binding_mechanism_by_slot=PerSlot.from_stored(
-                raw.get("binding_mechanism_by_slot", {}),
-                context="ModernizationLevySummary.binding_mechanism_by_slot",
-                default=None,
-            ),
-        )
-
 
 class RateOrigin(str, enum.Enum):
     """The step of the escalation fallback chain that produced a rate.
@@ -182,32 +154,6 @@ class ResolvedRate:
     rate: float
     origin: RateOrigin
     source_ids: List[str] = field(default_factory=list)
-
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return {"rate": self.rate, "origin": self.origin.value, "source_ids": list(self.source_ids)}
-
-    @staticmethod
-    def from_json(raw: dict) -> "ResolvedRate":
-        """Inverse of `to_json`.
-
-        Raises:
-            ValueError: If `origin` is not a step of the escalation fallback chain.
-        """
-        origin = raw.get("origin", RateOrigin.CONFIGURATION.value)
-        try:
-            resolved_origin = RateOrigin(origin)
-        except ValueError:
-            raise ValueError(
-                f"ResolvedRate.origin {origin!r} is not a step of the escalation fallback chain "
-                f"({', '.join(step.value for step in RateOrigin)}); the assumptions table cites "
-                "the step, so an unknown one would be published as a source it is not."
-            ) from None
-        return ResolvedRate(
-            rate=float(raw["rate"]),
-            origin=resolved_origin,
-            source_ids=list(raw.get("source_ids", [])),
-        )
 
 
 @dataclass(frozen=True)
@@ -271,51 +217,6 @@ class TariffAssumption:
             source_ids=list(contract.source_ids),
         )
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return {
-            "carrier": self.carrier,
-            "contract_id": self.contract_id,
-            "working_price_in_euro_per_kwh": self.working_price_in_euro_per_kwh.to_json(),
-            "standing_charge_in_euro_per_year": self.standing_charge_in_euro_per_year.to_json(),
-            "feed_in_kind": self.feed_in_kind.value,
-            "feed_in_rate_in_euro_per_kwh": (
-                self.feed_in_rate_in_euro_per_kwh.to_json()
-                if self.feed_in_rate_in_euro_per_kwh is not None
-                else None
-            ),
-            "is_default_contract": self.is_default_contract,
-            "source_ids": list(self.source_ids),
-        }
-
-    @staticmethod
-    def from_json(raw: dict) -> "TariffAssumption":
-        """Inverse of `to_json`.
-
-        Raises:
-            ValueError: If `feed_in_kind` is not a `FeedInKind`, or the kind and the rate disagree.
-        """
-        feed_in = raw.get("feed_in_rate_in_euro_per_kwh")
-        kind = raw.get("feed_in_kind", FeedInKind.NONE.value)
-        try:
-            feed_in_kind = FeedInKind(kind)
-        except ValueError:
-            raise ValueError(
-                f"TariffAssumption.feed_in_kind {kind!r} is not a feed-in remuneration structure "
-                f"({', '.join(item.value for item in FeedInKind)}); the kind selects how the "
-                "export revenue was computed, so an unknown one cannot be republished as a fact."
-            ) from None
-        return TariffAssumption(
-            carrier=raw["carrier"],
-            contract_id=raw.get("contract_id", ""),
-            working_price_in_euro_per_kwh=UncertainValue.from_json(raw["working_price_in_euro_per_kwh"]),
-            standing_charge_in_euro_per_year=UncertainValue.from_json(raw["standing_charge_in_euro_per_year"]),
-            feed_in_kind=feed_in_kind,
-            feed_in_rate_in_euro_per_kwh=UncertainValue.from_json(feed_in) if feed_in is not None else None,
-            is_default_contract=bool(raw.get("is_default_contract", False)),
-            source_ids=list(raw.get("source_ids", [])),
-        )
-
 
 @dataclass(frozen=True)
 class EconomicAssumptions:
@@ -333,27 +234,6 @@ class EconomicAssumptions:
     escalation_rates: Dict[str, ResolvedRate] = field(default_factory=dict)
     tariffs: Dict[str, TariffAssumption] = field(default_factory=dict)
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return {
-            "escalation_rates": {label: rate.to_json() for label, rate in self.escalation_rates.items()},
-            "tariffs": {carrier: tariff.to_json() for carrier, tariff in self.tariffs.items()},
-        }
-
-    @staticmethod
-    def from_json(raw: Optional[dict]) -> Optional["EconomicAssumptions"]:
-        """Inverse of `to_json`; `None` stays `None` (a result without the field)."""
-        if not raw:
-            return None
-        return EconomicAssumptions(
-            escalation_rates={
-                label: ResolvedRate.from_json(value) for label, value in raw.get("escalation_rates", {}).items()
-            },
-            tariffs={
-                carrier: TariffAssumption.from_json(value) for carrier, value in raw.get("tariffs", {}).items()
-            },
-        )
-
 
 @dataclass(frozen=True)
 class ReferenceAreas:
@@ -370,13 +250,6 @@ class ReferenceAreas:
         """Return the area per-area figures use: living area when known, else heated floor area."""
         return self.living_area_in_m2 or self.heated_floor_area_in_m2
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return {
-            "heated_floor_area_in_m2": self.heated_floor_area_in_m2,
-            "living_area_in_m2": self.living_area_in_m2,
-        }
-
 
 class AnywayBasisKinds:
     """Names for the basis of an anyway credit, one per way a credit arises.
@@ -385,14 +258,15 @@ class AnywayBasisKinds:
     = credit`. For a like-for-like replacement the basis is the escalated cost of replacing the old asset with its own
     kind. For a coupled measure (`energy_related_cost_share < 1`) it is the non-energy share of the new measure's gross
     cost, such as the scaffolding and render a facade job needs even without insulation. The kind travels with the
-    basis so captions can word it from a stored file. `UNRECORDED` is what a result without the field says.
+    basis so captions can word it from a stored file. `UNRECORDED` is what a credit without a named kind
+    says, whether or not its basis is recorded.
     """
 
     #: The escalated like-for-like replacement cost of the asset being replaced.
     LIKE_FOR_LIKE = "like-for-like cost"
     #: The non-energy share of the new measure's own gross cost (a coupled measure).
     NON_ENERGY_SHARE = "non-energy share of the measure's gross cost"
-    #: A stored result that carries a basis but no name for it.
+    #: A credit without a named kind: its basis is not recorded, or it is recorded and nothing says what it is.
     UNRECORDED = "basis"
 
     #: All valid basis-kind values.
@@ -406,8 +280,8 @@ class AnywayCredit:
     An anyway credit is the avoided cost of work the building needed regardless: ``share x basis = credit``. One
     record holds share, basis and basis kind together, so a basis or kind cannot stand without the share it belongs
     to; :attr:`credit_in_euro` computes ``share * basis_in_euro`` when a basis is recorded. ``basis_in_euro`` may be
-    absent only for legacy results stored before that field existed. ``basis_kind`` defaults to
-    ``AnywayBasisKinds.UNRECORDED`` for the same legacy case; naming a kind without recording its basis is refused.
+    absent, and ``basis_kind`` is ``AnywayBasisKinds.UNRECORDED`` then, as it is for a basis nobody named; naming a kind
+    without recording its basis is refused.
     """
 
     share: float
@@ -448,7 +322,7 @@ class AnywayCredit:
 
     @staticmethod
     def to_json_fields(anyway_credits: Mapping[str, "AnywayCredit"]) -> Dict[str, dict]:
-        """Serialize anyway-credit records into the three legacy JSON subject maps in canonical order."""
+        """Serialize anyway-credit records into the three subject maps of ``lifecycle_costs.json``, in their order."""
         return {
             "anyway_share_by_subject": {
                 subject: credit.share for subject, credit in anyway_credits.items()
@@ -576,8 +450,7 @@ class LifecycleCostResult:
     simulation_year: Optional[int] = None
     #: Port energies of the run per year: every declared port, fluid-loop tag and metered
     #: exchange scaled from the simulated period to kWh per year using the same divisor as
-    #: `annual_energy_quantities_by_carrier`. None when built without a port record or when the optional key is absent
-    #: from a stored result; the household electricity balance skips itself
+    #: `annual_energy_quantities_by_carrier`. None for inputs built without a port record; the household electricity balance skips itself
     #: when absent or when fewer than two devices took or gave electricity.
     annual_port_energies: Optional[AnnualPortEnergies] = None
     #: Per-carrier flexibility value of the year-1 bill *before* the clamp the projection
@@ -586,7 +459,7 @@ class LifecycleCostResult:
     #: panel's flexibility check reads.
     raw_flexibility_value_by_carrier: Dict[str, float] = field(default_factory=dict)
     #: The booked anyway credit per subject: the Sowieso share, the basis it was applied to, and what that basis is.
-    #: Empty for a run without replaced assets or when the optional keys are absent.
+    #: Empty for a run without replaced assets.
     anyway_credits: Dict[str, AnywayCredit] = field(default_factory=dict)
     #: The §559/§559e rent increase and whether a statutory cap decided it. Present only for
     #: perspectives the rented-case ruleset allocated; None everywhere else. For a staged plan, all increases its
@@ -595,8 +468,8 @@ class LifecycleCostResult:
     #: What the allocation read: the levy basis per measure, the living area and the cold rent. The staged evaluator
     #: takes from it the part its stage pays for. None without an allocation; not serialized.
     allocation_context: Optional["AllocationContext"] = None
-    #: The resolved assumptions the assumptions section publishes. None when built without them or when the optional
-    #: key is absent from a stored result; the assumptions section then renders the parameter
+    #: The escalation rates and tariffs this evaluation resolved. None for a result
+    #: built without them; the assumptions section then renders the parameter
     #: half only and says which half is missing rather than inventing it.
     assumptions: Optional[EconomicAssumptions] = None
     #: The dated replacement schedule behind the timeline: ``(subject, year, nominal escalated
@@ -616,11 +489,11 @@ class LifecycleCostResult:
         """Fix the cash flows, and refuse a reserved perspective id or a result with broken heat-cost context.
 
         Raises:
-            ValueError: If `perspective_id` is `Perspective.SCHEMA_VERSION_KEY`.
+            ValueError: If `perspective_id` is `SchemaVersions.KEY`.
             CostDataError: If `annual_heat_demand_in_kwh` is not a finite non-negative number, if only some cash flows
                 state their `heat_cost_share`, or if none does although there are `heat_subjects`.
         """
-        if self.perspective_id == Perspective.SCHEMA_VERSION_KEY:
+        if self.perspective_id == SchemaVersions.KEY:
             raise ValueError(
                 f"No perspective can have the id {self.perspective_id!r}: lifecycle_costs.json states its schema version under this key."
             )
@@ -877,69 +750,9 @@ class LifecycleCostResult:
         payload small. The schema version stands once, at the top of the file (`EvaluationMatrix.to_json`).
         """
         anyway_fields = AnywayCredit.to_json_fields(self.anyway_credits)
-        return {
-            "perspective": self.perspective_id,
-            "parameters": self.parameters.to_dict(),
-            "total_npv_in_euro": self.total_npv_in_euro.to_json(),
-            "equivalent_annual_cost_in_euro": self.equivalent_annual_cost_in_euro.to_json(),
-            "monthly_equivalent_cost_in_euro": self.monthly_equivalent_cost_in_euro.to_json(),
-            "npv_by_category": {category.value: value.to_json() for category, value in self.npv_by_category.items()},
-            "npv_by_component": {subject: value.to_json() for subject, value in self.npv_by_component.items()},
-            "npv_by_payer": {actor.value: value.to_json() for actor, value in self.npv_by_payer.items()},
-            "annual_cost_series_nominal_in_euro": [
-                value.to_json() for value in self.annual_cost_series_nominal_in_euro
-            ],
-            "monthly_cost_year1_in_euro": self.monthly_cost_year1_in_euro.to_json()
-            if self.monthly_cost_year1_in_euro
-            else None,
-            "levelized_cost_of_heat_in_euro_per_kwh": self.levelized_cost_of_heat_in_euro_per_kwh.to_json()
-            if self.levelized_cost_of_heat_in_euro_per_kwh
-            else None,
-            "heat_cost_npv_in_euro": (
-                self.heat_cost_npv_in_euro.to_json() if self.heat_cost_npv_in_euro is not None else None
-            ),
-            "heat_cost_subjects": list(self.heat_cost_subjects),
-            "heat_subjects": sorted(self.heat_subjects),
-            "annual_heat_demand_in_kwh": self.annual_heat_demand_in_kwh,
-            "subject_metadata": {subject: metadata.to_json() for subject, metadata in self.subject_metadata.items()},
-            "sunk_cost_written_off_in_euro": self.sunk_cost_written_off_in_euro.to_json(),
-            # The ledger ids behind the two figures above that no cash-flow entry carries.
-            "sunk_cost_provenance_ids_by_subject": {
-                subject: list(ids) for subject, ids in self.sunk_cost_provenance_ids_by_subject.items()
-            },
-            "delivered_heat_provenance_ids": list(self.delivered_heat_provenance_ids),
-            "lifecycle_co2": self.lifecycle_co2_result.to_json(),
-            "subsidy_decisions": [decision.to_json() for decision in self.subsidy_decisions],
-            "component_breakdowns": {
-                subject: breakdown.to_json() for subject, breakdown in self.component_breakdowns.items()
-            },
-            # The physical quantities the derived views and the plausibility report are computed
-            # from:
-            "annual_energy_quantities_by_carrier": {
-                carrier: quantities.to_json()
-                for carrier, quantities in self.annual_energy_quantities_by_carrier.items()
-            },
-            "reference_areas": self.reference_areas.to_json(),
-            "simulated_period_fraction": self.simulated_period_fraction,
-            # The annualized port energies the household electricity balance reads.
-            "annual_port_energies": (
-                None if self.annual_port_energies is None else self.annual_port_energies.to_json()
-            ),
-            # The Sowieso share behind every anyway credit on the timeline, and the cost that share
-            # was applied to, written as the legacy three maps until the result format changes.
-            **anyway_fields,
-            # The levy the landlord statement reports on.
-            "modernization_levy": self.modernization_levy.to_json() if self.modernization_levy else None,
-            # The resolved assumptions the assumptions section publishes.
-            "assumptions": self.assumptions.to_json() if self.assumptions else None,
-            # The scope and the simulation year presentation needs to render from a stored
-            # result alone.
-            "scope_payer": self.scope_payer.value,
-            "simulation_year": self.simulation_year,
-            # Diagnostics travelling with the result so a stored evaluation can be re-checked
-            # without re-pricing it:
-            "raw_flexibility_value_by_carrier": dict(self.raw_flexibility_value_by_carrier),
-        }
+        model = ResultCodecs.PERSPECTIVE
+        values = {name: getattr(self, name) for name in model.model_fields if name not in anyway_fields}
+        return validated(model, {**values, **anyway_fields}, f"LifecycleCostResult {self.perspective_id!r}").model_dump(mode="json", by_alias=True)
 
 
 @dataclass
@@ -951,9 +764,9 @@ class EvaluationMatrix:
     """
 
     #: The version of the layout of ``lifecycle_costs.json``; `serialization.read_results` refuses every other one.
-    SCHEMA_VERSION: ClassVar[int] = 1
+    SCHEMA_VERSION: ClassVar[int] = SchemaVersions.CURRENT
     #: The key that carries it. It stands at the top of the file beside the perspective ids; `Perspective` refuses it as an id.
-    SCHEMA_VERSION_KEY: ClassVar[str] = Perspective.SCHEMA_VERSION_KEY
+    SCHEMA_VERSION_KEY: ClassVar[str] = SchemaVersions.KEY
 
     results: Dict[str, LifecycleCostResult] = field(default_factory=dict)
 
@@ -1021,35 +834,6 @@ class VariantComparison:
                 "without its per-slot neutrality verdict."
             )
         return neutral
-
-    def to_json(self) -> dict:
-        """Serialize the comparison."""
-        if self.discounted_payback_years is None:
-            raise ValueError(
-                f"The comparison of perspective {self.perspective_id!r} has no discounted payback "
-                "years to serialize."
-            )
-        if self.warm_rent_change_per_month_in_euro is not None:
-            self.require_warm_rent_neutral_per_slot()
-        return {
-            "reference": self.reference_id,
-            "variant": self.variant_id,
-            "perspective": self.perspective_id,
-            "npv_delta_in_euro": self.npv_delta_in_euro.to_json(),
-            "equivalent_annual_cost_delta_in_euro": self.equivalent_annual_cost_delta_in_euro.to_json(),
-            "monthly_equivalent_cost_delta_in_euro": self.monthly_equivalent_cost_delta_in_euro.to_json(),
-            "npv_delta_by_subject": {subject: value.to_json() for subject, value in self.npv_delta_by_subject.items()},
-            "discounted_payback_years": self.discounted_payback_years.to_stored(),
-            "warm_rent_change_per_month_in_euro": self.warm_rent_change_per_month_in_euro.to_json()
-            if self.warm_rent_change_per_month_in_euro
-            else None,
-            "warm_rent_neutral_per_slot": (
-                self.warm_rent_neutral_per_slot.to_stored()
-                if self.warm_rent_neutral_per_slot is not None
-                else {}
-            ),
-            "cumulative_discounted_savings_in_euro": self.cumulative_discounted_savings_in_euro.to_stored(),
-        }
 
     @property
     def discounted_payback_envelope(self) -> "PaybackEnvelope":
@@ -1260,3 +1044,74 @@ def compare(
             lambda value: value <= 0
         )
     return comparison
+
+
+# ---------------------------------------------------------------------- declarative Pydantic codecs
+
+
+class ResultCodecs:
+    """How the assumption records stand in ``lifecycle_costs.json``, and the model that writes and reads one perspective.
+
+    HiSim writes the file itself, with every key, so a missing one is refused at every depth: the default of its field would
+    be a figure nobody calculated.
+    """
+
+    MODERNIZATION_LEVY: ClassVar[DataclassCodec[ModernizationLevySummary]] = DataclassCodec(
+        ModernizationLevySummary,
+        requires_every_key=True,
+        per_slot_fields={"binding_mechanism_by_slot": PerSlotSpec(omit_none=True, missing_as_none=True)},
+    )
+    RESOLVED_RATE: ClassVar[DataclassCodec[ResolvedRate]] = DataclassCodec(ResolvedRate, requires_every_key=True)
+    TARIFF_ASSUMPTION: ClassVar[DataclassCodec[TariffAssumption]] = DataclassCodec(TariffAssumption, requires_every_key=True)
+    ECONOMIC_ASSUMPTIONS: ClassVar[DataclassCodec[EconomicAssumptions]] = DataclassCodec(
+        EconomicAssumptions,
+        requires_every_key=True,
+        nested={ResolvedRate: RESOLVED_RATE.as_field(), TariffAssumption: TARIFF_ASSUMPTION.as_field()},
+    )
+    REFERENCE_AREAS: ClassVar[DataclassCodec[ReferenceAreas]] = DataclassCodec(ReferenceAreas, requires_every_key=True)
+
+    #: One perspective of ``lifecycle_costs.json``, written from a `LifecycleCostResult` and its anyway credits and read back by
+    #: `serialization.result_from_json`.
+    PERSPECTIVE: ClassVar[Type[BaseModel]] = file_model(
+        "PerspectiveCodec",
+        perspective_id=(str, Field(alias="perspective")),
+        parameters=(ParameterCodecs.STORED_PARAMETERS.as_field(), ...),
+        total_npv_in_euro=(UncertainField, ...),
+        equivalent_annual_cost_in_euro=(UncertainField, ...),
+        monthly_equivalent_cost_in_euro=(UncertainField, ...),
+        npv_by_category=(Dict[enum_field(CostCategory), UncertainField], ...),  # type: ignore[misc]
+        npv_by_component=(Dict[str, UncertainField], ...),
+        npv_by_payer=(Dict[enum_field(Actor), UncertainField], ...),  # type: ignore[misc]
+        annual_cost_series_nominal_in_euro=(List[UncertainField], ...),
+        monthly_cost_year1_in_euro=(Optional[UncertainField], ...),
+        levelized_cost_of_heat_in_euro_per_kwh=(Optional[UncertainField], ...),
+        heat_cost_npv_in_euro=(Optional[UncertainField], ...),
+        heat_cost_subjects=(List[str], ...),
+        # A set has no order, so the file would differ from run to run.
+        heat_subjects=(Annotated[List[str], BeforeValidator(lambda value: sorted(value) if isinstance(value, frozenset) else value)], ...),
+        annual_heat_demand_in_kwh=(Optional[FiniteFloat], ...),
+        subject_metadata=(Dict[str, ResultRecordCodecs.SUBJECT_METADATA.as_field()], ...),
+        sunk_cost_written_off_in_euro=(UncertainField, ...),
+        # The ledger ids behind the two figures above that no cash-flow entry carries.
+        sunk_cost_provenance_ids_by_subject=(Dict[str, List[StrictInt]], ...),
+        delivered_heat_provenance_ids=(List[StrictInt], ...),
+        lifecycle_co2_result=(ResultRecordCodecs.LIFECYCLE_CO2.as_field(), Field(alias="lifecycle_co2")),
+        subsidy_decisions=(List[SubsidyCodecs.DECISION.as_field()], ...),
+        component_breakdowns=(Dict[str, ResultRecordCodecs.COMPONENT_BREAKDOWN.as_field()], ...),
+        # The physical quantities the derived views and the plausibility report are computed from.
+        annual_energy_quantities_by_carrier=(Dict[str, ResultRecordCodecs.ANNUAL_ENERGY_QUANTITIES.as_field()], ...),
+        reference_areas=(REFERENCE_AREAS.as_field(), ...),
+        simulated_period_fraction=(FiniteFloat, ...),
+        # The annualized port energies the household electricity balance reads.
+        annual_port_energies=(Optional[contract_field(AnnualPortEnergies)], ...),
+        # The anyway credits as three objects by subject (`AnywayCredit.to_json_fields`).
+        anyway_share_by_subject=(Dict[str, FiniteFloat], ...),
+        anyway_basis_by_subject=(Dict[str, FiniteFloat], ...),
+        anyway_basis_kind_by_subject=(Dict[str, str], ...),
+        modernization_levy=(Optional[MODERNIZATION_LEVY.as_field()], ...),
+        assumptions=(Optional[ECONOMIC_ASSUMPTIONS.as_field()], ...),
+        # What a report rendered from the file alone needs, and what lets a stored evaluation be checked without re-pricing.
+        scope_payer=(enum_field(Actor), ...),
+        simulation_year=(Optional[StrictInt], ...),
+        raw_flexibility_value_by_carrier=(Dict[str, FiniteFloat], ...),
+    )

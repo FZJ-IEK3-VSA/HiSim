@@ -671,8 +671,8 @@ def _refuse_null(value: object) -> object:
 _T = TypeVar("_T")
 #: A key that may be left out, but not stated as null.
 _Stated = Annotated[Optional[_T], BeforeValidator(_refuse_null)]
-#: A yearly rate of change: at -100 % or below nothing is left to change.
-_Rate = Annotated[_Number, Field(gt=EconomicParameters.INTEREST_RATE_ABOVE)]
+#: A yearly rate of change: at -100 % or below nothing is left to change, and at 100 % or above a percentage was written as a number.
+_Rate = Annotated[_Number, Field(gt=EconomicParameters.INTEREST_RATE_ABOVE, lt=EconomicParameters.RATE_BELOW)]
 
 
 class _FinancingInput(_InputBlock):
@@ -904,7 +904,7 @@ class _ParametersInput(_InputBlock):
     """
 
     horizon_years: _Stated[int] = Field(default=None, ge=EconomicParameters.SHORTEST_OBSERVATION_PERIOD_IN_YEARS)
-    interest_rate: _Stated[_Number] = Field(default=None, gt=EconomicParameters.INTEREST_RATE_ABOVE)
+    interest_rate: _Stated[_Number] = Field(default=None, gt=EconomicParameters.INTEREST_RATE_ABOVE, lt=EconomicParameters.RATE_BELOW)
     country: str
     # `plan_start_year` precedes `price_basis_year` so `_resolve_price_basis_year` sees it in `info.data`
     # during one-pass validation even when another field fails (a `mode="after"` model validator would be skipped).

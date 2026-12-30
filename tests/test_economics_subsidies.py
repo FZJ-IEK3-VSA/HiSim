@@ -888,8 +888,8 @@ class TestSchemeDisplayNames:
 
     def test_the_award_carries_the_name_and_survives_serialization(self):
         """The name travels on the award, so a report built from JSON still shows it."""
-        from hisim.economics.serialization import _decision_from_json
         from hisim.economics.subsidies import SubsidyAward, SubsidyDecision
+        from hisim.economics.subsidies.assessment import SubsidyCodecs
 
         award = SubsidyAward(
             scheme_id="DE_BEG_EM_HP_SPEED_2024",
@@ -897,14 +897,13 @@ class TestSchemeDisplayNames:
             upfront_amount=UncertainValue.exact(3000.0),
             display_name="BEG EM heat pump — speed bonus (20 %)",
         )
-        restored = _decision_from_json(SubsidyDecision(measure_subject="HeatPump", applied=[award]).to_json())
+        raw = SubsidyDecision(measure_subject="HeatPump", applied=[award]).to_json()
+        restored = SubsidyCodecs.DECISION.from_json(raw)
         assert restored.applied[0].label == "BEG EM heat pump — speed bonus (20 %)"
         assert restored.applied[0].scheme_id == "DE_BEG_EM_HP_SPEED_2024"
-        # An award written before Q20 keeps working, with the id as its label.
-        legacy = dict(restored.to_json()["applied"][0])
-        legacy.pop("display_name")
-        older = _decision_from_json({"measure_subject": "HeatPump", "applied": [legacy]})
-        assert older.applied[0].label == "DE_BEG_EM_HP_SPEED_2024"
+        # A scheme without a name leaves it empty, and the id is the label.
+        unnamed = {**raw, "applied": [{**raw["applied"][0], "display_name": ""}]}
+        assert SubsidyCodecs.DECISION.from_json(unnamed).applied[0].label == "DE_BEG_EM_HP_SPEED_2024"
 
 
 class TestConfiguredCatalogPathResolution:

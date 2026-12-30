@@ -7,6 +7,36 @@
     "unit": "kWh",
     "value": 0.0
   },
+  "BUI1.Battery.Battery charging energy (Battery1)": {
+    "building": "BUI1",
+    "name": "Battery charging energy",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery1",
+      "name": "Battery1",
+      "path": []
+    },
+    "tag": "Battery",
+    "unit": "kWh",
+    "value": 0.0
+  },
+  "BUI1.Battery.Battery charging energy (Battery2)": {
+    "building": "BUI1",
+    "name": "Battery charging energy",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery2",
+      "name": "Battery2",
+      "path": []
+    },
+    "tag": "Battery",
+    "unit": "kWh",
+    "value": 0.0
+  },
   "BUI1.Battery.Battery discharging energy": {
     "building": "BUI1",
     "name": "Battery discharging energy",
@@ -15,6 +45,36 @@
     "unit": "kWh",
     "value": 0.879625
   },
+  "BUI1.Battery.Battery discharging energy (Battery1)": {
+    "building": "BUI1",
+    "name": "Battery discharging energy",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery1",
+      "name": "Battery1",
+      "path": []
+    },
+    "tag": "Battery",
+    "unit": "kWh",
+    "value": 0.69275
+  },
+  "BUI1.Battery.Battery discharging energy (Battery2)": {
+    "building": "BUI1",
+    "name": "Battery discharging energy",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery2",
+      "name": "Battery2",
+      "path": []
+    },
+    "tag": "Battery",
+    "unit": "kWh",
+    "value": 0.186875
+  },
   "BUI1.Battery.Battery losses": {
     "building": "BUI1",
     "name": "Battery losses",
@@ -22,6 +82,36 @@
     "tag": "Battery",
     "unit": "kWh",
     "value": 6.618779898779193
+  },
+  "BUI1.Battery.Battery losses (Battery1)": {
+    "building": "BUI1",
+    "name": "Battery losses",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery1",
+      "name": "Battery1",
+      "path": []
+    },
+    "tag": "Battery",
+    "unit": "kWh",
+    "value": 4.3066480124305455
+  },
+  "BUI1.Battery.Battery losses (Battery2)": {
+    "building": "BUI1",
+    "name": "Battery losses",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery2",
+      "name": "Battery2",
+      "path": []
+    },
+    "tag": "Battery",
+    "unit": "kWh",
+    "value": 2.312131886348647
   },
   "BUI1.Battery.Battery standby energy (Battery1)": {
     "building": "BUI1",
@@ -555,5 +645,20 @@
     "tag": "Residents",
     "unit": "kWh",
     "value": 2854.0426933333333
+  },
+  "BUI1.Rooftop PV.PV production (PVSystem)": {
+    "building": "BUI1",
+    "name": "PV production",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "PVSystem",
+      "name": "PVSystem",
+      "path": []
+    },
+    "tag": "Rooftop PV",
+    "unit": "kWh",
+    "value": 10050.354850225795
   }
 }

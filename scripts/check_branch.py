@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, ClassVar, Dict, List, Optional, Sequence, Tuple
 
-from scripts.ci_changes import classify_paths
+from scripts.ci_changes import GateSelection, classify_paths
 
 
 class Checkout:
@@ -249,6 +249,8 @@ class Checks:
             checks["mypy tests"] = self._python("-m", "mypy", "--config-file", "mypy_moderate.ini", "--disable-error-code", "import-untyped", "tests/")
         if any(name.endswith(".py") and name.startswith(("hisim/", "tests/")) for name in changed):
             checks["tests of the whole repository"] = self._repository_tests
+        if GateSelection.COMPONENT_RECORD_TEMPLATE in changed:
+            checks["component record tests"] = self._python("-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_component_record.py")
         if any(name.endswith(".py") for name in changed) or changed & set(self.PYLINT_RULES):
             checks["pylint"] = self._pylint
         if changed & set(self.RUFF_RULES):

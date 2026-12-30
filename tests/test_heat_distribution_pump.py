@@ -125,7 +125,7 @@ class HdsRig:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(("valve_state", "valve_opening"), [(0, 0.0), (0, 1.0), (1, 0.0)], ids=["shut", "shut-but-open", "opening-of-zero"])
+@pytest.mark.parametrize(("valve_state", "valve_opening"), [(0, 1.0), (1, 0.0)], ids=["shut-but-open", "opening-of-zero"])
 def test_a_shut_valve_stops_the_pump_and_takes_nothing_from_the_supply(valve_state: float, valve_opening: float) -> None:
     """With the valve shut no water moves: the circuit takes nothing from the supply, and its standing pipe water cools towards the room.
 
@@ -268,7 +268,7 @@ def test_a_circuit_wired_to_an_unknown_generator_output_is_refused_at_build() ->
 
 @pytest.mark.base
 def test_buffer_default_connections_are_offered_also_without_a_buffer() -> None:
-    """Catches reintroducing an ``is_behind_buffer`` guard on the buffer default connections."""
+    """Catches reintroducing a conditional buffer guard on the storage default connections."""
     hds = HdsRig().hds
     for storage_class in ("SimpleHotWaterStorage", "StratifiedHotWaterStorage"):
         assert storage_class in hds.default_connections

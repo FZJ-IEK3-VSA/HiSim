@@ -35,8 +35,19 @@ def test_hds() -> None:
                 residence_temperature_in_celsius=residence_temperature_in_celsius,
             )
             if valve_state == 0 or opening <= 0.0:
-                assert delivered_in_watt > 0.0
-                assert residence_temperature_in_celsius < water_output_temperature < 21.0
+                # Independent closed-form standing pipe-water free convection from 21 °C towards 19 °C over 60 s.
+                area_m2 = hds.absolute_conditioned_floor_area_in_m2
+                pipe_len = 8.8 * area_m2
+                cap = (math.pi / 4.0) * (0.016**2) * pipe_len * Water.DENSITY_KG_PER_M3 * Water.SPECIFIC_HEAT_J_PER_KG_K
+                ua = 1.0 / (0.04 / (1.4 * math.pi * 0.018 * pipe_len) + 1.0 / (5.8 * area_m2))
+                a_stand = ua * 60.0 / cap
+                phi_stand = -math.expm1(-a_stand) / a_stand
+                exp_mean = residence_temperature_in_celsius + (21.0 - residence_temperature_in_celsius) * phi_stand
+                exp_end = 21.0 + (residence_temperature_in_celsius - 21.0) * a_stand * phi_stand
+                assert water_output_temperature == pytest.approx(exp_mean, rel=1e-9, abs=1e-9)
+                assert hds.state.pipe_water_temperature_in_celsius == pytest.approx(exp_end, rel=1e-9, abs=1e-9)
+                assert delivered_in_watt == pytest.approx(ua * (exp_mean - residence_temperature_in_celsius), rel=1e-9, abs=1e-9)
+                assert (exp_end - 21.0) * cap / 60.0 == pytest.approx(-delivered_in_watt, rel=1e-9, abs=1e-6)
                 continue
             is_heating = valve_state == 1
             heat_capacity_flow = (

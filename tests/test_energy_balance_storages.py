@@ -160,12 +160,13 @@ def test_the_distribution_system_takes_the_buffer_s_loop_and_heats_the_building(
         "HeatDrawnForCoolingInWatt": ("consumption", "cooling"),
         "ThermalEnergyIncreaseInPipeWater": ("stored_change", "space_heating_heat"),
     }
-    peers = {port["output"]: (port["peer_kind"], port["peer"]) for port in entry["ports"] if port["role"] != "stored_change"}
+    peers = {port["output"]: (port["peer_kind"], port["peer"]) for port in entry["ports"]}
     # the building reads both directions through its input ports HeatReceivedInWatt and HeatRemovedByCoolingInWatt
     assert peers == {
         Expected.DISTRIBUTION_LOOP: ("component", "heating-Buffer"),
         "HeatDeliveredInWatt": ("component", "Building"),
         "HeatDrawnForCoolingInWatt": ("component", "Building"),
+        "ThermalEnergyIncreaseInPipeWater": ("store", "HeatDistributionSystem · stored"),
     }
     assert entry["production_kwh"] > 10.0
 
@@ -302,5 +303,13 @@ def test_a_buffered_heating_only_house_closes_when_warm_pipe_water_starts_on_a_c
     room_cooling_ports = [port for port in hds_entry["ports"] if port["output"] == "HeatDrawnForCoolingInWatt"]
     assert len(room_cooling_ports) == 1 and room_cooling_ports[0]["total_kwh"] == 0.0
     distribution = report["statistics"]["loops"][Expected.DISTRIBUTION_LOOP]
-    assert "cooling" in distribution and distribution["cooling"]["steps_with_flow"] >= 1
-    assert distribution["cooling"]["supply_mean_flow_weighted_in_celsius"] < distribution["cooling"]["return_mean_flow_weighted_in_celsius"]
+    assert "cooling" in distribution and distribution["cooling"]["steps_with_flow"] == 1
+    cooling_links = [
+        link
+        for link in report["links"]
+        if (link["sender"], link["receiver"], link["carrier"]) == ("HeatDistributionSystem", "heating-Buffer", "cooling")
+    ]
+    assert len(cooling_links) == 1
+    assert cooling_links[0]["verdict"] == "closes" and cooling_links[0]["sent_kwh"] == cooling_links[0]["received_kwh"]
+    # Pipe water at ~18.9 °C returning to a slightly cooler buffer returns only a few Wh, far below a kWh.
+    assert 0.0 < cooling_links[0]["sent_kwh"] < 0.01

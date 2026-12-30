@@ -201,11 +201,11 @@ class CompressorPanel:
 
 @dataclass(frozen=True)
 class EmitterPanel:
-    """The temperatures of the water that enters and leaves the emitters, in the steps in which water flows.
+    """The emitter supply and circuit return (pipe-water mean) temperatures in the steps in which water flows.
 
     Attributes:
         inlet_in_celsius: The water that enters the emitters, behind the mixing valve, by step.
-        return_in_celsius: The water that leaves them.
+        return_in_celsius: The circuit's return water (pipe-water mean while running), by step.
         drawn_in_kg_per_second: The water drawn from the buffer or the generator, less than flows through the emitters
             while the valve mixes.
         design_supply_in_celsius: The design supply temperature of the emitters, or None if the run does not tell one.
@@ -257,13 +257,13 @@ class EmitterPanel:
 
     @property
     def title(self) -> str:
-        """Return how much the water cools down, for example ``"Emitters: return 5.2 K cooler, mean of the steps with flow"``.
+        """Return how much the circuit return differs from emitter supply, e.g. ``"Emitters: circuit return 5.2 K cooler, mean of the steps with flow"``.
 
         Every step with flow counts the same. The flow through the emitters is not published and the water drawn is less
         than it, so there is no weight for the mean.
         """
         spread = float(np.mean(self.inlet_in_celsius - self.return_in_celsius))
-        return f"Emitters: return {abs(spread):.1f} K {'cooler' if spread >= 0.0 else 'warmer'}, mean of the steps with flow"
+        return f"Emitters: circuit return {abs(spread):.1f} K {'cooler' if spread >= 0.0 else 'warmer'}, mean of the steps with flow"
 
     @classmethod
     def cell_edges(cls, temps_in_celsius: np.ndarray) -> np.ndarray:

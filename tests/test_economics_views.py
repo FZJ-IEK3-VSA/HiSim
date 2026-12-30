@@ -29,6 +29,7 @@ helpers (§7 B8), the D2 switch of `total_subsidies_received` to a timeline-base
 S4b decision to scope `year_zero_build_up` like the table beside it.
 """
 
+from dataclasses import replace
 from typing import Dict
 
 import pytest
@@ -593,8 +594,6 @@ class TestYearZeroAndSubsidies:
         figure counts them. This pins the direction of D2: dropping the decisions does not
         change the KPI, dropping the entries does.
         """
-        import copy
-
         awards_only = UncertainValue.exact(0.0)
         for decision in result.subsidy_decisions:
             for award in decision.applied:
@@ -603,8 +602,7 @@ class TestYearZeroAndSubsidies:
         assert total is not None
         assert total.best_estimate > awards_only.best_estimate  # the fixture has a scheduled payout
 
-        without_decisions = copy.deepcopy(result)
-        without_decisions.subsidy_decisions = []
+        without_decisions = replace(result, subsidy_decisions=[])
         assert views.total_subsidies_received(without_decisions) == total
 
     def test_investment_net_is_the_unclamped_band_difference(self, result):
@@ -788,10 +786,5 @@ class TestYearZeroAndSubsidies:
 
     def test_total_subsidies_is_none_without_support_flows(self, result):
         """A timeline without a SUBSIDY entry omits the KPI rather than publishing a zero."""
-        import copy
-
-        without = copy.deepcopy(result)
-        without.timeline.entries = [
-            entry for entry in without.timeline.entries if entry.category != CostCategory.SUBSIDY
-        ]
+        without = replace(result, timeline=result.timeline.without_categories(frozenset({CostCategory.SUBSIDY})))
         assert views.total_subsidies_received(without) is None

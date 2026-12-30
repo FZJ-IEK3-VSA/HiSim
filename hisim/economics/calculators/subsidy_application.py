@@ -49,7 +49,7 @@ class SubsidyApplicationResult:
     """The SUBSIDY cash flows of one measure and the solver's cumulation record.
 
     It carries no support total, because the financing repayment grant is emitted later; callers derive the total from
-    the finished timeline with :func:`nominal_support_from_entries`.
+    the finished timeline with `categories.nominal_support_from_entries`.
     """
 
     #: The solver's record.
@@ -122,20 +122,6 @@ class SubsidyRun:
     def financed_share(self) -> float:
         """Share of the net investment the loan pays, on which a repayment grant is valued; 1.0 for a cash purchase."""
         return self.financing.financed_share if self.financing is not None else 1.0
-
-
-def nominal_support_from_entries(entries: Iterable[CashFlowEntry]) -> UncertainValue:
-    """Return the nominal support carried by the SUBSIDY entries of a timeline, as a positive band.
-
-    The unit is nominal euros received, undiscounted and summed across years: what §559 BGB deducts, so the
-    modernization-levy basis uses this figure. SUBSIDY entries are negative and revenue-mirrored (their optimistic slot
-    is the band maximum); the result is mirrored back, so `minimum` reads "least support". Deriving it from the entries
-    makes it complete whichever calculator emitted them.
-    """
-    signed = UncertainValue.sum(
-        entry.amount_in_euro for entry in entries if entry.category == CostCategory.SUBSIDY
-    )
-    return signed.as_revenue()
 
 
 def award_provenance_ids(

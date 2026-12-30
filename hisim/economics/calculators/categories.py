@@ -17,15 +17,31 @@ cycle.
 
 from __future__ import annotations
 
-from typing import Tuple
+from typing import Iterable, Tuple
 
-from hisim.economics.timeline import CategoryRules, CategorySpecs, CostCategory, expected_sign
+from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.timeline import CashFlowEntry, CategoryRules, CategorySpecs, CostCategory, expected_sign
 
 __all__ = [
     "CategoryRules",
     "EngineCategoryRules",
     "expected_sign",
+    "nominal_support_from_entries",
 ]
+
+
+def nominal_support_from_entries(entries: Iterable[CashFlowEntry]) -> UncertainValue:
+    """Return the nominal support carried by the SUBSIDY entries of a timeline, as a positive band.
+
+    The unit is nominal euros received, undiscounted and summed across years: what §559 BGB deducts, so the
+    modernization-levy basis uses this figure. SUBSIDY entries are negative and revenue-mirrored: the most support is
+    their band minimum. The result is mirrored back, so its `minimum` reads "least support". Deriving it from the
+    entries makes it complete whichever calculator emitted them.
+    """
+    signed = UncertainValue.sum(
+        entry.amount_in_euro for entry in entries if entry.category == CostCategory.SUBSIDY
+    )
+    return signed.as_revenue()
 
 
 class EngineCategoryRules:

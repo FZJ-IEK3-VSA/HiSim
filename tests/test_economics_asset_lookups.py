@@ -20,7 +20,8 @@ from hisim.economics.facts import ExistingAsset
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
+from hisim.economics.result_records import LifecycleCo2Result
+from hisim.economics.results import LifecycleCostResult
 from hisim.economics.serialization import asset_from_json, asset_to_json, result_from_json
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
@@ -143,14 +144,14 @@ class TestEmbodiedCo2:
         """`lifecycle_costs.json` carries the ids, so an archived result still names the record."""
         raw = result.to_json()
         assert raw["lifecycle_co2"]["embodied_provenance_ids_by_subject"] == result.lifecycle_co2_result.embodied_provenance_ids_by_subject
-        restored = result_from_json(raw, None, result.ledger)
+        restored = result_from_json(raw, result.timeline, result.ledger)
         assert restored.lifecycle_co2_result.embodied_provenance_ids_by_subject == result.lifecycle_co2_result.embodied_provenance_ids_by_subject
 
     def test_a_file_written_before_the_ids_loads_without_them(self, result):
         """An archived `lifecycle_costs.json` has no such key and loads with an empty map."""
         raw = result.to_json()
         del raw["lifecycle_co2"]["embodied_provenance_ids_by_subject"]
-        assert result_from_json(raw, None, None).lifecycle_co2_result.embodied_provenance_ids_by_subject == {}
+        assert result_from_json(raw, result.timeline, None).lifecycle_co2_result.embodied_provenance_ids_by_subject == {}
 
     def test_an_empty_accounting_writes_an_empty_map(self):
         """The key is always written, so a reader need not tell a missing key from no subject."""

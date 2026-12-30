@@ -201,13 +201,16 @@ class TestBandWidthCheck:
     def _result(
         matrix: EvaluationMatrix, total: Tuple[float, float, float], costs: Dict[CostCategory, float]
     ) -> LifecycleCostResult:
-        """The fixture's reference result with the given total (best, min, max) and best-estimate NPV per category."""
+        """A result whose cash flows of year 0 are the `costs`, and one further credit that brings them to the band `total`."""
+        from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline
+
         reference = next(iter(matrix.results.values()))
-        return dataclasses.replace(
-            reference,
-            total_npv_in_euro=UncertainValue(*total),
-            npv_by_category={category: UncertainValue.exact(value) for category, value in costs.items()},
-        )
+        best, low, high = total
+        booked = sum(costs.values())
+        band = UncertainValue(best_estimate=best - booked, minimum=low - booked, maximum=high - booked)
+        amounts = [*((category, UncertainValue.exact(value)) for category, value in costs.items()), (CostCategory.RESIDUAL_VALUE, band)]
+        entries = [CashFlowEntry(year=0, amount_in_euro=amount, category=category, subject=category.value) for category, amount in amounts]
+        return dataclasses.replace(reference, timeline=CashFlowTimeline(entries=entries), heat_subjects=frozenset())
 
     def test_gross_costs_are_the_costs_before_credits_and_without_loan_principal(self, matrix):
         """A residual value does not lower them, and a loan does not count its purchase twice."""

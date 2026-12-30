@@ -21,7 +21,7 @@ from hisim.components.simple_water_storage import SimpleHotWaterStorageConfig
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
-from hisim.economics.exports import write_lifecycle_costs_json
+from hisim.economics.exports import write_cash_flow_timeline, write_lifecycle_costs_json
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective
 from hisim.economics.serialization import read_results
@@ -145,6 +145,7 @@ def test_the_overview_of_the_costs_is_compared_with_the_headline_perspective(tmp
     perspectives = [Perspective(id=name, installation_context=InstallationContext.GREENFIELD) for name in ("greenfield_gross", "greenfield_net")]
     matrix = EconomicEvaluator(CostDatabase(), EconomicParameters(price_basis_year=2026)).evaluate_matrix(CleanHouse.economics(), perspectives)
     write_lifecycle_costs_json(matrix, str(directory))
+    write_cash_flow_timeline(matrix, str(directory))
     sidecar = GroundTruth(RunData.load(directory)).sidecar("overview_charts/overview_09_economics_waterfall_bubbles.png")
     assert (sidecar["drawn_perspective"], sidecar["perspective_of_the_parts"]) == ("greenfield_net", "greenfield_net")
     assert sidecar["bars_in_euro"]["Investment & financing"] == sidecar["npv_by_category_in_euro"]["INVESTMENT"] > 0.0
@@ -155,13 +156,26 @@ def test_the_overview_of_the_costs_is_compared_with_the_headline_perspective(tmp
 
 
 @pytest.mark.base
-def test_without_the_cash_flows_the_burden_is_left_out_and_not_zero(run_dir: Path) -> None:
-    """Catches a monthly burden of 0 EUR that only means that the file of the cash flows is missing."""
+def test_without_the_cash_flows_the_costs_are_left_out_and_not_zero(run_dir: Path) -> None:
+    """Catches costs of 0 EUR, or an audit that ends with an error, when the file of the cash flows is missing."""
     assert "burden_per_month_in_year_1_in_euro" in GroundTruth(RunData.load(run_dir)).sidecar("lifecycle_a_gross.png")["perspectives"]["gross"]
     (run_dir / "cash_flow_timeline.csv").unlink()
     sidecar = GroundTruth(RunData.load(run_dir)).sidecar("lifecycle_a_gross.png")
     assert sidecar["missing_inputs"] == ["cash_flow_timeline.csv"]
-    assert "burden_per_month_in_year_1_in_euro" not in sidecar["perspectives"]["gross"]
+    assert sidecar["perspectives"] == {}
+    assert "No cash_flow_timeline.csv" in sidecar["why_no_costs"]
+
+
+@pytest.mark.base
+def test_costs_of_an_older_hisim_are_left_out_with_the_reason(run_dir: Path) -> None:
+    """Catches an audit that ends with an error at one old run, and one that calls its costs missing."""
+    path = run_dir / "lifecycle_costs.json"
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    del stored["schema_version"]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    sidecar = GroundTruth(RunData.load(run_dir)).sidecar("lifecycle_a_gross.png")
+    assert (sidecar["missing_inputs"], sidecar["perspectives"]) == ([], {})
+    assert "schema_version is None, this HiSim reads 1" in sidecar["why_no_costs"]
 
 
 @pytest.mark.base

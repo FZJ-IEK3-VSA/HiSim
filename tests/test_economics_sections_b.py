@@ -28,7 +28,6 @@ nothing about whether the numbers are right — `tests/test_economics_views_char
 and a bug caught here can mislead a reader but can never corrupt a stored result.
 """
 
-import copy
 import dataclasses
 import re
 from typing import ClassVar
@@ -270,11 +269,7 @@ class TestMonthlyBurdenSvg:
     def test_a_perspective_with_no_recurring_month_skips_the_section(self, financed_result):
         """The unreachable `if not burden.series` used to let an all-capital view draw a bare axis."""
         context = _ChapterContext(chapter=ReportChapters.THE_BUILDING)
-        capital_only = copy.deepcopy(financed_result)
-        capital_only.timeline.entries = [
-            entry for entry in capital_only.timeline.entries
-            if entry.category not in views.BurdenCategories.RECURRING
-        ]
+        capital_only = dataclasses.replace(financed_result, timeline=financed_result.timeline.without_categories(views.BurdenCategories.RECURRING))
         assert views.monthly_burden_series(capital_only).series, "the series is still one per year"
         assert _monthly_burden_section_html(capital_only, context) == ""
         assert [entry.name for entry in context.skipped] == [ReportSections.MONTHLY_BURDEN[1]]
@@ -365,8 +360,7 @@ def _evaluate(database, perspective: Perspective, **inputs) -> LifecycleCostResu
     """
     evaluator = EconomicEvaluator(database, EconomicParameters(country="DE", price_basis_year=2026))
     result = evaluator.evaluate(make_inputs(**inputs), perspective)
-    result.annual_port_energies = DEVICE_PORT_ENERGIES
-    return result
+    return dataclasses.replace(result, annual_port_energies=DEVICE_PORT_ENERGIES)
 
 
 @pytest.fixture(name="financed_result", scope="module")
@@ -601,12 +595,14 @@ class TestEnergyBalanceSection:
 
     def test_every_consumer_with_an_electricity_port_is_drawn_in_the_diagram(self, database):
         """Consumers with declared ports (such as an EV battery) render directly as nodes in the SVG."""
-        result = _evaluate(database, REPORT_PERSPECTIVES[0])
-        result.annual_port_energies = AnnualPortEnergies(
-            ports=DEVICE_PORT_ENERGIES.ports + (
-                AnnualPortEnergy("CarBattery", "AcBatteryPower", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 2000.0),
+        result = dataclasses.replace(
+            _evaluate(database, REPORT_PERSPECTIVES[0]),
+            annual_port_energies=AnnualPortEnergies(
+                ports=DEVICE_PORT_ENERGIES.ports + (
+                    AnnualPortEnergy("CarBattery", "AcBatteryPower", EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, 2000.0),
+                ),
+                meters=DEVICE_PORT_ENERGIES.meters,
             ),
-            meters=DEVICE_PORT_ENERGIES.meters,
         )
         context = _ChapterContext(chapter=ReportChapters.THE_BUILDING)
         section = _energy_balance_section_html(result, context)
@@ -634,8 +630,10 @@ class TestEnergyBalanceSection:
 
     def test_a_result_without_device_flows_skips_the_section(self, database):
         """A meter talking to itself is not a balance (Q16); the section vanishes instead."""
-        result = _evaluate(database, REPORT_PERSPECTIVES[0])
-        result.annual_port_energies = AnnualPortEnergies(meters=DEVICE_PORT_ENERGIES.meters)
+        result = dataclasses.replace(
+            _evaluate(database, REPORT_PERSPECTIVES[0]),
+            annual_port_energies=AnnualPortEnergies(meters=DEVICE_PORT_ENERGIES.meters),
+        )
         context = _ChapterContext(chapter=ReportChapters.THE_BUILDING)
         assert _energy_balance_section_html(result, context) == ""
         assert [entry.name for entry in context.skipped] == [ReportSections.ENERGY_BALANCE[1]]

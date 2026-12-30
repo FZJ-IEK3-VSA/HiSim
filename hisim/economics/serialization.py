@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import os
-from typing import Any, Dict, Optional
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
-from hisim import log
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiSource, KpiTagEnumClass
@@ -25,25 +25,24 @@ from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.tariffs import TariffContract
 from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics import heat_flows
-from hisim.economics.calculators.aggregation import TimelineAggregation
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
-from hisim.economics.exports import ExportFileNames
+from hisim.economics.exports import CashFlowTimelineColumns, ExportFileNames
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.results import (
-    AnnualEnergyQuantities,
-    AnywayBasisKinds,
-    AnywayCredit,
-    ComponentCostBreakdown,
-    EconomicAssumptions,
-    EmbodiedCo2Basis,
-    EvaluationMatrix,
-    LifecycleCo2Result,
-    LifecycleCostResult,
-    ModernizationLevySummary,
-    ReferenceAreas,
+from hisim.economics.result_records import AnnualEnergyQuantities, SubjectMetadata
+from hisim.economics.results import AnywayBasisKinds, AnywayCredit, EconomicAssumptions, EvaluationMatrix, LifecycleCostResult, ModernizationLevySummary, ReferenceAreas
+from hisim.economics.stored_validation import (
+    entry_from_csv_row,
+    parse_lifecycle_co2,
+    read_json_checked,
+    refusing_damage,
+    require_int_list,
+    require_mapping,
+    require_number,
+    require_number_map,
+    verify_discounted_rows,
 )
 from hisim.economics.subsidies import (
     ApplicantActor,
@@ -57,7 +56,7 @@ from hisim.economics.subsidies import (
     SubsidyDecision,
 )
 from hisim.economics.tariffs import contract_from_json, contract_to_json, load_tariff_contract
-from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
+from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline
 from hisim.loadtypes import ComponentType, Units
 
 
@@ -700,36 +699,115 @@ def read_inputs(result_directory: str, tariffs_base_path: Optional[str] = None) 
 #
 # The inverse of the export set, so `python -m hisim.economics report` can render a stored evaluation without
 # rebuilding database, catalog and evaluator. Three files carry a full `EvaluationMatrix`: `lifecycle_costs.json`
-# (aggregates), `cash_flow_timeline.csv` (entries, long format) and, when present, `cost_provenance.json`
-# (the ledger). The result also carries the physical quantities, reference areas, scope and simulation year the
+# (the context, and the KPIs for other readers), `cash_flow_timeline.csv` (the entries the KPIs are calculated from) and,
+# when present, `cost_provenance.json` (the ledger). The result also carries the physical quantities, reference areas, scope and simulation year the
 # reports need. A reload cannot reproduce `source_resolver`; the report reads its source list from the stored
 # input audit instead (`input_audit.read_input_audit`).
 
 
-def _breakdown_from_json(raw: dict) -> ComponentCostBreakdown:
-    """Rebuild one subject's `ComponentCostBreakdown` from ``lifecycle_costs.json``.
+def require_schema_version(raw: Any, *, expected: int, source: str) -> None:
+    """Refuse a versioned economics file whose ``schema_version`` is absent or another than the expected one.
 
-    Every field is required, since a breakdown missing a category would not sum to the perspective total.
+    Args:
+        raw: The parsed file.
+        expected: The version this HiSim reads.
+        source: The file, for the error message.
+
+    Raises:
+        CostDataError: If `raw` is not an object, or its version is absent or not the integer `expected` (``true``,
+            ``1.0`` and ``"1"`` are refused).
     """
-    return ComponentCostBreakdown(
-        subject=raw["subject"],
-        subject_kind=SubjectKind(raw["subject_kind"]),
-        asset_class=ComponentType(raw["asset_class"]) if raw.get("asset_class") else None,
-        kpi_tag=KpiTagEnumClass(raw["kpi_tag"]) if raw.get("kpi_tag") else None,
-        npv_by_category={
-            CostCategory(key): UncertainValue.from_json(value)
-            for key, value in raw["npv_by_category"].items()
-        },
-        total_npv_in_euro=UncertainValue.from_json(raw["total_npv_in_euro"]),
-        equivalent_annual_cost_in_euro=UncertainValue.from_json(raw["equivalent_annual_cost_in_euro"]),
-        investment_gross_in_euro=UncertainValue.from_json(raw["investment_gross_in_euro"]),
-        subsidies_nominal_in_euro=UncertainValue.from_json(raw["subsidies_nominal_in_euro"]),
-        subsidies_npv_in_euro=UncertainValue.from_json(raw["subsidies_npv_in_euro"]),
-        annual_cost_series_nominal_in_euro=[
-            UncertainValue.from_json(value) for value in raw["annual_cost_series_nominal_in_euro"]
-        ],
-        lifecycle_co2_in_kg=raw["lifecycle_co2_in_kg"],
-    )
+    found = raw.get(EvaluationMatrix.SCHEMA_VERSION_KEY) if isinstance(raw, Mapping) else None
+    if not isinstance(found, int) or isinstance(found, bool) or found != expected:
+        raise CostDataError(
+            f"{source}: {EvaluationMatrix.SCHEMA_VERSION_KEY} is {found!r}, this HiSim reads {expected}. "
+            "An older HiSim writes none. Run the simulation again, or price the stored inputs again with "
+            "`python -m hisim.economics evaluate <directory> --parameters <file>`."
+        )
+
+
+def _no_cash_flows(finding: str) -> CostDataError:
+    """Return the refusal of a stored evaluation without the cash flows its figures are calculated from.
+
+    Args:
+        finding: What is missing, as a sentence without its full stop.
+    """
+    return CostDataError(f"{finding}. The figures of a stored evaluation are calculated from its cash flows. Run the economic evaluation again.")
+
+
+class StoredFigures:
+    """Compares the figures written in ``lifecycle_costs.json`` with the ones calculated from the stored timeline."""
+
+    #: Largest relative difference accepted as cross-platform pow/summation rounding (matches HiSim's 1e-9 KPI gate).
+    RELATIVE_TOLERANCE: ClassVar[float] = 1e-9
+    #: Absolute floor for near-zero cancelling costs/credits, in the figure's own unit (EUR, kg).
+    ABSOLUTE_TOLERANCE: ClassVar[float] = 1e-6
+
+    @staticmethod
+    def _is_number(value: Any) -> bool:
+        """Return whether a JSON value is a number; Python counts ``true`` and ``false`` as integers."""
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+    @classmethod
+    def first_difference(cls, stored: Any, calculated: Any, path: str) -> Optional[str]:
+        """Return where and how a stored JSON value first differs from the calculated one, or None if they agree.
+
+        Two numbers agree within rounding, whether the file has them as ``1`` or ``1.0``; ``true`` is no number. All other
+        values have to be equal.
+
+        Example: ``"npv_by_component.HeatPump: stored 1.0, calculated 21000.0"``.
+
+        Args:
+            stored: The value in the file: a number, a string, None, a list or an object.
+            calculated: The value `LifecycleCostResult.to_json` gives now.
+            path: The dotted path of the value, for the text.
+        """
+        if isinstance(stored, dict) and isinstance(calculated, dict) and stored.keys() == calculated.keys():
+            return next(
+                (diff for key, new in calculated.items() if (diff := cls.first_difference(stored[key], new, f"{path}.{key}")) is not None),
+                None,
+            )
+        if isinstance(stored, list) and isinstance(calculated, list) and len(stored) == len(calculated):
+            return next(
+                (
+                    diff
+                    for index, (old, new) in enumerate(zip(stored, calculated, strict=True))
+                    if (diff := cls.first_difference(old, new, f"{path}[{index}]")) is not None
+                ),
+                None,
+            )
+        if cls._is_number(stored) and cls._is_number(calculated):
+            try:
+                if math.isclose(stored, calculated, rel_tol=cls.RELATIVE_TOLERANCE, abs_tol=cls.ABSOLUTE_TOLERANCE):
+                    return None
+            except OverflowError:
+                pass
+        elif type(stored) is type(calculated) and stored == calculated:
+            return None
+        return f"{path}: stored {stored!r}, calculated {calculated!r}"
+
+    @classmethod
+    def require_agreement(cls, raw: Mapping[str, Any], result: LifecycleCostResult) -> None:
+        """Refuse a stored perspective whose written KPIs are not the ones its stored cash flows give.
+
+        It finds a file edited by hand, two files of different evaluations, and a file whose figures this HiSim would
+        calculate differently.
+
+        Args:
+            raw: The perspective's entry of ``lifecycle_costs.json``.
+            result: The result rebuilt from the stored timeline and context.
+
+        Raises:
+            CostDataError: If a KPI is missing in `raw` or differs by more than rounding.
+        """
+        calculated = result.to_json()
+        for key in LifecycleCostResult.DERIVED_AGGREGATE_KEYS:
+            difference = cls.first_difference(raw[key], calculated[key], key) if key in raw else f"{key} is missing"
+            if difference is not None:
+                raise CostDataError(
+                    f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME} and {ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} do not "
+                    f"belong together, perspective {result.perspective_id!r}: {difference}. Run the economic evaluation again."
+                )
 
 
 def _decision_from_json(raw: dict) -> SubsidyDecision:
@@ -797,38 +875,46 @@ def _decision_from_json(raw: dict) -> SubsidyDecision:
     )
 
 
+def _read_timeline_rows(result_directory: str) -> Tuple[Dict[str, CashFlowTimeline], Dict[str, List[Tuple[int, UncertainValue]]]]:
+    """Read ``cash_flow_timeline.csv`` into per-perspective timelines and stored discounted bands."""
+    path = os.path.join(result_directory, ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME)
+    if not os.path.isfile(path):
+        raise _no_cash_flows(f"No {ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} in {result_directory!r}")
+    entries: Dict[str, List[CashFlowEntry]] = {}
+    discounted: Dict[str, List[Tuple[int, UncertainValue]]] = {}
+    line_num = 1
+    try:
+        with open(path, newline="", encoding="utf-8") as file:
+            reader = csv.DictReader(file, delimiter=";")
+            missing = [name for name in CashFlowTimelineColumns.ALL if name not in (reader.fieldnames or ())]
+            if missing:
+                raise CostDataError(f"{path} has no column {', '.join(missing)}. Run the economic evaluation again.")
+            for row in reader:
+                line_num = reader.line_num
+                entry, disc = entry_from_csv_row(row)
+                perspective = row["perspective"]
+                entries.setdefault(perspective, []).append(entry)
+                discounted.setdefault(perspective, []).append((line_num, disc))
+    except CostDataError:
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError, UnicodeDecodeError, csv.Error, OSError) as error:
+        raise CostDataError(
+            f"{path}, line {line_num} is damaged ({type(error).__name__}: {error}). Run the economic evaluation again."
+        ) from error
+    return {p: CashFlowTimeline(entries=rows) for p, rows in entries.items()}, discounted
+
+
 def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimeline]:
     """Read ``cash_flow_timeline.csv`` back into one timeline per perspective.
 
     The stored timeline is the full allocated one (all payers); the perspective's scope comes from
     `LifecycleCostResult.scope_payer`.
+
+    Raises:
+        CostDataError: If ``cash_flow_timeline.csv`` is missing from `result_directory`, lacks a column, or has a row that
+            is no cash flow, for example one with a heat-cost share of 2.
     """
-    path = os.path.join(result_directory, ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME)
-    timelines: Dict[str, CashFlowTimeline] = {}
-    if not os.path.isfile(path):
-        return timelines
-    with open(path, newline="", encoding="utf-8") as file:
-        for row in csv.DictReader(file, delimiter=";"):
-            entries = timelines.setdefault(row["perspective"], CashFlowTimeline()).entries
-            provenance = tuple(int(part) for part in (row.get("provenance_ids") or "").split() if part)
-            entries.append(
-                CashFlowEntry(
-                    year=int(row["year"]),
-                    amount_in_euro=UncertainValue(
-                        best_estimate=float(row["nominal_best_estimate"]),
-                        minimum=float(row["nominal_min"]),
-                        maximum=float(row["nominal_max"]),
-                    ),
-                    category=CostCategory(row["category"]),
-                    subject=row["subject"],
-                    subject_kind=SubjectKind(row.get("subject_kind") or SubjectKind.COMPONENT.value),
-                    payer=Actor(row["payer"]),
-                    subsidy_scheme_id=row.get("subsidy_scheme_id") or None,
-                    provenance_ids=provenance,
-                    heat_cost_share=float(row["heat_cost_share"]) if row.get("heat_cost_share") else None,
-                )
-            )
-    return timelines
+    return _read_timeline_rows(result_directory)[0]
 
 
 def anyway_credits_to_json_fields(anyway_credits: Dict[str, AnywayCredit]) -> Dict[str, dict]:
@@ -901,158 +987,146 @@ def anyway_credits_from_json(raw: dict, perspective_id: str = "") -> Dict[str, A
 
 
 def result_from_json(
-    raw: dict,
-    timeline: Optional[CashFlowTimeline] = None,
+    raw: Dict[str, Any],
+    timeline: Optional[CashFlowTimeline],
     ledger: Optional[ProvenanceLedger] = None,
 ) -> LifecycleCostResult:
-    """Rebuild one perspective's `LifecycleCostResult` from its ``lifecycle_costs.json`` entry.
+    """Rebuild one perspective's `LifecycleCostResult` from its ``lifecycle_costs.json`` entry and timeline.
 
-    Restores the headline KPIs, the category, component and payer pivots, the nominal annual series, the CO2 result,
-    the subsidy decisions and the parameters. Timeline and ledger come from separate files; without them every
-    aggregate still renders but no figure can be explained.
+    The KPIs are calculated from the timeline, as on the result the evaluator returned. The ones written in `raw` are
+    only compared with them.
 
     Args:
-        raw: One perspective's entry of ``lifecycle_costs.json``.
-        timeline: That perspective's reloaded cash-flow timeline, if the CSV was present.
+        raw: One perspective's entry of ``lifecycle_costs.json``. It has no schema version, which stands once at the top
+            of the file; `matrix_from_json` checks it.
+        timeline: That perspective's cash flows from ``cash_flow_timeline.csv``; None, if there are none, is refused.
         ledger: That perspective's provenance ledger, if ``cost_provenance.json`` was present.
 
     Returns:
-        The reconstructed result, equivalent to what the evaluator produced. An older file states a cost per kWh of heat
-            that is not made of heat costs alone; it is left out with a warning.
+        The reconstructed result, equivalent to what the evaluator produced.
 
     Raises:
-        CostDataError: If the components whose costs are heat costs are not stated as a list of names.
+        CostDataError: If there is no timeline, if a key is missing or its value is of the wrong type, or if a KPI
+            written in `raw` is not the one the timeline gives.
     """
-    heat_subjects = raw.get("heat_subjects", [])
+    perspective_id = raw.get("perspective") if isinstance(raw, dict) else None
+    if timeline is None:
+        raise _no_cash_flows(f"{ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} has no cash flows of the perspective {perspective_id!r}")
+    with refusing_damage(f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME}, perspective {perspective_id!r}"):
+        result = _result_of(raw, timeline, ledger)
+        StoredFigures.require_agreement(raw, result)
+    return result
+
+
+def _result_of(raw: Dict[str, Any], timeline: CashFlowTimeline, ledger: Optional[ProvenanceLedger]) -> LifecycleCostResult:
+    """Return the result of the stored context and the timeline, without a look at the KPIs written in `raw`."""
+    require_mapping(raw, "perspective entry")
+    perspective_id = raw["perspective"]
+    if not isinstance(perspective_id, str):
+        raise ValueError(f"perspective must be a string, got {perspective_id!r}")
+    heat_subjects = raw["heat_subjects"]
     if not isinstance(heat_subjects, list) or not all(isinstance(subject, str) for subject in heat_subjects):
-        raise CostDataError(
-            f"lifecycle_costs.json, perspective {raw['perspective']!r}: heat_subjects is {heat_subjects!r}, not a list of names. Evaluate the run again."
-        )
-    co2 = raw.get("lifecycle_co2", {})
-    heat_cost_npv = UncertainValue.optional_from_json(raw.get("heat_cost_npv_in_euro"))
-    levelized_cost_of_heat = UncertainValue.optional_from_json(raw.get("levelized_cost_of_heat_in_euro_per_kwh"))
-    if heat_cost_npv is None and levelized_cost_of_heat is not None:
-        # An older file divided the whole net present value, windows and appliances included, by the heat.
-        log.warning(
-            f"The stored results of perspective {raw['perspective']!r} state a cost per kWh of heat that is not made of heat "
-            "costs alone, so it is left out. Evaluate the run again to get the levelized cost of heat."
-        )
-        levelized_cost_of_heat = None
-    equivalent_annual_cost = UncertainValue.from_json(raw["equivalent_annual_cost_in_euro"])
-    # Older files have no monthly equivalent; it is the annuity over the months the aggregation divides by, so
-    # it is derived rather than missing.
-    monthly_equivalent_cost = UncertainValue.optional_from_json(raw.get("monthly_equivalent_cost_in_euro"))
-    if monthly_equivalent_cost is None:
-        monthly_equivalent_cost = equivalent_annual_cost.scale(1.0 / TimelineAggregation.MONTHS_PER_YEAR)
+        raise ValueError(f"heat_subjects is {heat_subjects!r}, not a list of names")
+    heat_demand = raw["annual_heat_demand_in_kwh"]
+    if heat_demand is not None:
+        heat_demand = require_number(heat_demand, "annual_heat_demand_in_kwh")
+    decisions_raw = raw["subsidy_decisions"]
+    if not isinstance(decisions_raw, list):
+        raise ValueError(f"subsidy_decisions must be a list, got {type(decisions_raw).__name__}")
+    areas = require_mapping(raw["reference_areas"], "reference_areas")
+    sim_year = raw["simulation_year"]
+    if sim_year is not None and (isinstance(sim_year, bool) or not isinstance(sim_year, int)):
+        raise ValueError(f"simulation_year must be an integer or null, got {sim_year!r}")
+    levy_raw = raw.get("modernization_levy")
+    assumptions_raw = raw.get("assumptions")
+    energy_key = "annual_energy_quantities_by_carrier"
+    sunk_ids_key = "sunk_cost_provenance_ids_by_subject"
+    heated_key = "reference_areas.heated_floor_area_in_m2"
+    living_key = "reference_areas.living_area_in_m2"
     return LifecycleCostResult(
-        perspective_id=raw["perspective"],
-        parameters=EconomicParameters.from_dict(raw["parameters"]),
-        total_npv_in_euro=UncertainValue.from_json(raw["total_npv_in_euro"]),
-        equivalent_annual_cost_in_euro=equivalent_annual_cost,
-        monthly_equivalent_cost_in_euro=monthly_equivalent_cost,
-        npv_by_category={
-            CostCategory(key): UncertainValue.from_json(value)
-            for key, value in raw["npv_by_category"].items()
-        },
-        npv_by_component={
-            subject: UncertainValue.from_json(value) for subject, value in raw["npv_by_component"].items()
-        },
-        npv_by_payer={
-            Actor(key): UncertainValue.from_json(value) for key, value in raw["npv_by_payer"].items()
-        },
-        component_breakdowns={
-            subject: _breakdown_from_json(item) for subject, item in raw["component_breakdowns"].items()
-        },
-        annual_cost_series_nominal_in_euro=[
-            UncertainValue.from_json(value) for value in raw["annual_cost_series_nominal_in_euro"]
-        ],
-        monthly_cost_year1_in_euro=UncertainValue.optional_from_json(raw.get("monthly_cost_year1_in_euro")),
-        levelized_cost_of_heat_in_euro_per_kwh=levelized_cost_of_heat,
-        heat_cost_npv_in_euro=heat_cost_npv,
-        heat_subjects=frozenset(heat_subjects),
-        timeline=timeline if timeline is not None else CashFlowTimeline(),
-        lifecycle_co2_result=LifecycleCo2Result(
-            embodied_co2_in_kg=co2.get("embodied_co2_in_kg", 0.0),
-            operational_co2_by_year_in_kg=list(co2.get("operational_co2_by_year_in_kg", [])),
-            operational_co2_by_carrier_in_kg=dict(co2.get("operational_co2_by_carrier_in_kg", {})),
-            total_co2_in_kg=co2.get("total_co2_in_kg", 0.0),
-            embodied_by_subject_in_kg=dict(co2.get("embodied_by_subject_in_kg", {})),
-            # Optional key; older files lack it, and the CO2 section then states the masses without their
-            # multiplication.
-            emission_factor_by_carrier_in_kg_per_kwh=dict(
-                co2.get("emission_factor_by_carrier_in_kg_per_kwh", {})
-            ),
-            embodied_basis_by_subject={
-                subject: EmbodiedCo2Basis.from_json(value)
-                for subject, value in co2.get("embodied_basis_by_subject", {}).items()
-            },
-            # Optional key; a file written before the embodied CO2 was recorded has none.
-            embodied_provenance_ids_by_subject={
-                subject: [int(record_id) for record_id in ids]
-                for subject, ids in co2.get("embodied_provenance_ids_by_subject", {}).items()
-            },
-            operational_provenance_ids_by_carrier={
-                carrier: [int(record_id) for record_id in ids]
-                for carrier, ids in co2.get("operational_provenance_ids_by_carrier", {}).items()
-            },
+        perspective_id=perspective_id,
+        parameters=EconomicParameters.from_dict(require_mapping(raw["parameters"], "parameters")),
+        timeline=timeline,
+        lifecycle_co2_result=parse_lifecycle_co2(raw["lifecycle_co2"]),
+        subsidy_decisions=[_decision_from_json(dict(require_mapping(item, f"subsidy_decisions[{i}]"))) for i, item in enumerate(decisions_raw)],
+        sunk_cost_written_off_in_euro=UncertainValue.from_json(
+            raw["sunk_cost_written_off_in_euro"], context="sunk_cost_written_off_in_euro"
         ),
-        subsidy_decisions=[_decision_from_json(item) for item in raw.get("subsidy_decisions", [])],
-        sunk_cost_written_off_in_euro=UncertainValue.from_json(raw["sunk_cost_written_off_in_euro"]),
-        # Optional keys, like the embodied ids: a file written before them loads without the ids.
         sunk_cost_provenance_ids_by_subject={
-            subject: [int(record_id) for record_id in ids]
-            for subject, ids in raw.get("sunk_cost_provenance_ids_by_subject", {}).items()
+            subject: require_int_list(ids, f"{sunk_ids_key}.{subject}")
+            for subject, ids in require_mapping(raw.get(sunk_ids_key, {}), sunk_ids_key).items()
         },
-        delivered_heat_provenance_ids=[int(record_id) for record_id in raw.get("delivered_heat_provenance_ids", [])],
+        delivered_heat_provenance_ids=require_int_list(raw.get("delivered_heat_provenance_ids", []), "delivered_heat_provenance_ids"),
         ledger=ledger,
-        scope_payer=Actor(raw.get("scope_payer", Actor.SYSTEM.value)),
+        scope_payer=Actor(raw["scope_payer"]),
+        subject_metadata={
+            subject: SubjectMetadata.from_json(require_mapping(item, f"subject_metadata.{subject}"))
+            for subject, item in require_mapping(raw["subject_metadata"], "subject_metadata").items()
+        },
+        annual_heat_demand_in_kwh=heat_demand,
+        heat_subjects=frozenset(heat_subjects),
         annual_energy_quantities_by_carrier={
             carrier: AnnualEnergyQuantities(
-                bought_in_kwh=item.get("bought_in_kwh", 0.0), sold_in_kwh=item.get("sold_in_kwh", 0.0)
+                bought_in_kwh=require_number(require_mapping(item, f"{energy_key}.{carrier}")["bought_in_kwh"], f"{energy_key}.{carrier}.bought_in_kwh"),
+                sold_in_kwh=require_number(item["sold_in_kwh"], f"{energy_key}.{carrier}.sold_in_kwh"),
             )
-            for carrier, item in raw.get("annual_energy_quantities_by_carrier", {}).items()
+            for carrier, item in require_mapping(raw[energy_key], energy_key).items()
         },
         reference_areas=ReferenceAreas(
-            heated_floor_area_in_m2=raw.get("reference_areas", {}).get("heated_floor_area_in_m2"),
-            living_area_in_m2=raw.get("reference_areas", {}).get("living_area_in_m2"),
+            heated_floor_area_in_m2=None if areas.get("heated_floor_area_in_m2") is None else require_number(areas["heated_floor_area_in_m2"], heated_key),
+            living_area_in_m2=None if areas.get("living_area_in_m2") is None else require_number(areas["living_area_in_m2"], living_key),
         ),
-        simulated_period_fraction=raw.get("simulated_period_fraction", 1.0),
-        simulation_year=raw.get("simulation_year"),
-        # Optional key; older files lack it, and the household electricity balance then skips itself.
+        simulated_period_fraction=require_number(raw["simulated_period_fraction"], "simulated_period_fraction"),
+        simulation_year=sim_year,
         annual_port_energies=(
-            None if raw.get("annual_port_energies") is None else AnnualPortEnergies.from_json(raw["annual_port_energies"])
+            None if raw.get("annual_port_energies") is None else AnnualPortEnergies.from_json(dict(require_mapping(raw["annual_port_energies"], "annual_port_energies")))
         ),
-        raw_flexibility_value_by_carrier=dict(raw.get("raw_flexibility_value_by_carrier", {})),
-        # Rebuilds per-subject records from the three legacy JSON keys; older files without basis/kind keep share only.
-        anyway_credits=anyway_credits_from_json(raw, perspective_id=raw.get("perspective", "")),
-        # Optional key; None for every perspective without a levy, which is most of them.
-        modernization_levy=ModernizationLevySummary.from_json(raw.get("modernization_levy")),
-        # Optional key; None for older files.
-        assumptions=EconomicAssumptions.from_json(raw.get("assumptions")),
+        raw_flexibility_value_by_carrier=require_number_map(raw["raw_flexibility_value_by_carrier"], "raw_flexibility_value_by_carrier"),
+        anyway_credits=anyway_credits_from_json(raw, perspective_id=perspective_id),
+        modernization_levy=None if levy_raw is None else ModernizationLevySummary.from_json(dict(require_mapping(levy_raw, "modernization_levy"))),
+        assumptions=None if assumptions_raw is None else EconomicAssumptions.from_json(dict(require_mapping(assumptions_raw, "assumptions"))),
     )
 
 
 def matrix_from_json(
-    raw: dict,
-    timelines: Optional[Dict[str, CashFlowTimeline]] = None,
+    raw: Mapping[str, Any],
+    timelines: Optional[Mapping[str, CashFlowTimeline]],
     ledgers: Optional[Dict[str, ProvenanceLedger]] = None,
 ) -> EvaluationMatrix:
     """Rebuild a full `EvaluationMatrix` (one result per perspective id) from ``lifecycle_costs.json``.
 
-    Perspectives without a stored timeline or ledger are kept, so an incomplete directory still reports its numbers.
-
     Args:
-        raw: The parsed ``lifecycle_costs.json``: perspective id to result payload.
-        timelines: Reloaded timelines by perspective id (from `read_cash_flow_timelines`).
+        raw: The parsed ``lifecycle_costs.json``: the schema version, and perspective id to result payload.
+        timelines: Reloaded timelines by perspective id (from `read_cash_flow_timelines`). A perspective without cash
+            flows has no row in the CSV and so no entry here; its written KPIs then name no payer.
         ledgers: Reloaded provenance ledgers by perspective id.
+
+    Raises:
+        CostDataError: If the schema version is not the one this HiSim reads, if one of `raw` and `timelines` has a
+            perspective with cash flows the other lacks, or as `result_from_json`.
     """
-    timelines = timelines or {}
-    ledgers = ledgers or {}
+    require_schema_version(raw, expected=EvaluationMatrix.SCHEMA_VERSION, source=ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
+    timelines, ledgers = timelines or {}, ledgers or {}
+    unknown = sorted(set(timelines) - (set(raw) - {EvaluationMatrix.SCHEMA_VERSION_KEY}))
+    if unknown:
+        raise CostDataError(
+            f"{ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME} has cash flows of {', '.join(map(repr, unknown))}, a perspective that "
+            f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME} does not have. Run the economic evaluation again."
+        )
     matrix = EvaluationMatrix()
     for perspective, item in raw.items():
-        matrix.results[perspective] = result_from_json(
-            item, timelines.get(perspective), ledgers.get(perspective)
-        )
+        if perspective == EvaluationMatrix.SCHEMA_VERSION_KEY:
+            continue
+        timeline = timelines.get(perspective)
+        if timeline is None and isinstance(item, Mapping) and item.get("npv_by_payer") == {}:
+            timeline = CashFlowTimeline()
+        result = result_from_json(item, timeline, ledgers.get(perspective))
+        if result.perspective_id != perspective:
+            raise CostDataError(
+                f"{ExportFileNames.LIFECYCLE_COSTS_FILE_NAME}, perspective {perspective!r} is damaged "
+                f"(perspective field is {result.perspective_id!r}, expected {perspective!r}). Run the economic evaluation again."
+            )
+        matrix.results[perspective] = result
     return matrix
 
 
@@ -1068,15 +1142,20 @@ def read_stored_parameters(result_directory: str) -> Optional[EconomicParameters
 
     Returns:
         The stored parameters, or None when there is no stored evaluation or it has no perspective.
+
+    Raises:
+        CostDataError: If ``lifecycle_costs.json`` carries a missing or unsupported `schema_version` or is damaged.
     """
     path = os.path.join(result_directory, ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
     if not os.path.isfile(path):
         return None
-    with open(path, encoding="utf-8") as file:
-        raw = json.load(file)
-    for item in raw.values():
-        if "parameters" in item:
-            parameters: EconomicParameters = EconomicParameters.from_dict(item["parameters"])
+    raw = read_json_checked(path)
+    require_schema_version(raw, expected=EvaluationMatrix.SCHEMA_VERSION, source=path)
+    for key, item in raw.items():
+        if key == EvaluationMatrix.SCHEMA_VERSION_KEY:
+            continue
+        with refusing_damage(f"{path}, perspective {key!r}"):
+            parameters: EconomicParameters = EconomicParameters.from_dict(require_mapping(item["parameters"], "parameters"))
             return parameters
     return None
 
@@ -1085,19 +1164,33 @@ def read_results(result_directory: str) -> Optional[EvaluationMatrix]:
     """Read a stored evaluation back, or return None when the directory holds none.
 
     ``python -m hisim.economics report`` calls it to decide between rendering and re-pricing. Reads
-    ``lifecycle_costs.json`` (required), ``cash_flow_timeline.csv`` and ``cost_provenance.json``.
+    ``lifecycle_costs.json``, ``cash_flow_timeline.csv``, which must stand beside it, and ``cost_provenance.json``, if
+    there is one.
+
+    Raises:
+        CostDataError: If the stored evaluation is of another schema version, has no ``cash_flow_timeline.csv``, one of its
+            files is damaged, or the two do not belong together.
     """
     path = os.path.join(result_directory, ExportFileNames.LIFECYCLE_COSTS_FILE_NAME)
     if not os.path.isfile(path):
         return None
-    with open(path, encoding="utf-8") as file:
-        raw = json.load(file)
+    raw = read_json_checked(path)
+    require_schema_version(raw, expected=EvaluationMatrix.SCHEMA_VERSION, source=path)
+    timelines, discounted_rows = _read_timeline_rows(result_directory)
     ledgers: Dict[str, ProvenanceLedger] = {}
     ledger_path = os.path.join(result_directory, SerializationFileNames.PROVENANCE_FILE_NAME)
     if os.path.isfile(ledger_path):
-        with open(ledger_path, encoding="utf-8") as file:
-            ledgers = {
-                perspective: ProvenanceLedger.from_json(item)
-                for perspective, item in json.load(file).items()
-            }
-    return matrix_from_json(raw, read_cash_flow_timelines(result_directory), ledgers)
+        with refusing_damage(ledger_path):
+            ledgers = {perspective: ProvenanceLedger.from_json(item) for perspective, item in read_json_checked(ledger_path).items()}
+    matrix = matrix_from_json(raw, timelines, ledgers)
+    csv_path = os.path.join(result_directory, ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME)
+    for perspective, result in matrix.results.items():
+        verify_discounted_rows(
+            result.timeline.entries,
+            discounted_rows.get(perspective, ()),
+            result.parameters.interest_rate,
+            csv_path,
+            ExportFileNames.LIFECYCLE_COSTS_FILE_NAME,
+            StoredFigures.first_difference,
+        )
+    return matrix

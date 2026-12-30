@@ -468,7 +468,6 @@ def _derivation_sentence(derivation: views.LevelizedHeatCostDerivation) -> str:
 
     The annual form first, then the equivalent discounted-sum form, then what the numerator covers.
     """
-    inferred = _inferred_demand_note(derivation)
     return (
         f"{_fmt(derivation.equivalent_annual_heat_cost_in_euro)} EUR/a &divide; "
         f"{derivation.annual_heat_demand_in_kwh:,.0f} kWh/a = "
@@ -478,7 +477,7 @@ def _derivation_sentence(derivation: views.LevelizedHeatCostDerivation) -> str:
         f"perspective {_esc(derivation.perspective_id)}, {_fmt(derivation.heat_cost_npv_in_euro)} "
         f"EUR, annualized with the annuity factor {derivation.annuity_factor:.6f} to "
         f"{_fmt(derivation.equivalent_annual_heat_cost_in_euro)} EUR/a. {HeatCostNaming.COUNTED}"
-        f"{_namely_clause(derivation)}{inferred}"
+        f"{_namely_clause(derivation)}"
     )
 
 
@@ -493,7 +492,7 @@ def _derivation_division(derivation: views.LevelizedHeatCostDerivation) -> str:
         f"<b>{derivation.levelized_cost_in_euro_per_kwh:.4f} EUR/kWh</b> (heat-cost NPV "
         f"{_fmt(derivation.heat_cost_npv_in_euro)} EUR &divide; discounted heat sum "
         f"{derivation.discounted_heat_in_kwh:,.0f} kWh, annuity factor "
-        f"{derivation.annuity_factor:.6f}).{_inferred_demand_note(derivation)}"
+        f"{derivation.annuity_factor:.6f})."
     )
 
 
@@ -507,16 +506,6 @@ def _subjects_counted_clause(derivation: views.LevelizedHeatCostDerivation) -> s
     """Return the subjects the numerator covers, ending a list line."""
     subjects = ", ".join(derivation.attributed_subjects)
     return f" Subjects counted: {_esc(subjects)}." if subjects else ""
-
-
-def _inferred_demand_note(derivation: views.LevelizedHeatCostDerivation) -> str:
-    """Return a note on where the heat demand came from when it was not recorded but derived back from the result."""
-    if not derivation.demand_inferred_from_published:
-        return ""
-    return (
-        " This result stored no heat demand, so the denominator is divided back out of the "
-        "published figure: the division reproduces it by construction rather than checking it."
-    )
 
 
 def _components_section_html(matrix: EvaluationMatrix, context: _ChapterContext) -> str:

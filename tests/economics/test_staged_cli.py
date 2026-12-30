@@ -27,6 +27,7 @@ from hisim.economics.exports import ExportFileNames
 from hisim.economics.input_labels import InputLabelError
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.results import EvaluationMatrix
 from hisim.economics.serialization import SerializationFileNames, write_inputs
 from hisim.economics.staged import StagedEvaluationError, StagedEvaluator, StagedResult
 from hisim.economics.staged_cli import StagedCli
@@ -76,10 +77,8 @@ def _write_stored_parameters(directory: Path, parameters: EconomicParameters) ->
         directory: The job directory.
         parameters: The assumptions the job was priced under.
     """
-    (directory / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(
-        json.dumps({"brownfield_gross": {"parameters": parameters.to_dict()}}),
-        encoding="utf-8",
-    )
+    payload = {EvaluationMatrix.SCHEMA_VERSION_KEY: EvaluationMatrix.SCHEMA_VERSION, "brownfield_gross": {"parameters": parameters.to_dict()}}
+    (directory / ExportFileNames.LIFECYCLE_COSTS_FILE_NAME).write_text(json.dumps(payload), encoding="utf-8")
 
 
 @pytest.fixture(name="workspace")

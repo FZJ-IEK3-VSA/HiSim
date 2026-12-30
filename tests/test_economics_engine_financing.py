@@ -312,7 +312,7 @@ class TestOperationalCo2Accumulation:
         """
         from hisim.economics.calculators.co2 import accumulate_operational_emissions
         from hisim.economics.calculators.energy import CarrierEmissions, EnergyFlowResult
-        from hisim.economics.results import LifecycleCo2Result
+        from hisim.economics.result_records import LifecycleCo2Result
 
         horizon = 5
         energy_result = EnergyFlowResult(
@@ -339,7 +339,7 @@ class TestOperationalCo2Accumulation:
         from hisim.economics.calculators.co2 import accumulate_operational_emissions
         from hisim.economics.calculators.energy import CarrierEmissions, EnergyFlowResult
         from hisim.economics.database import CostDataError
-        from hisim.economics.results import LifecycleCo2Result
+        from hisim.economics.result_records import LifecycleCo2Result
 
         def accumulate(second_factor):
             energy_result = EnergyFlowResult(

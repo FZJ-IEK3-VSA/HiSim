@@ -45,8 +45,7 @@ from hisim.components.simple_water_storage import SimpleDHWStorage  # noqa: E402
 from hisim.components.weather import Weather  # noqa: E402
 from hisim.economics.cost_overview import cost_overview_of  # noqa: E402
 from hisim.economics.exports import ExportFileNames  # noqa: E402
-from hisim.economics.results import EvaluationMatrix, LifecycleCostResult  # noqa: E402
-from hisim.economics.serialization import read_results  # noqa: E402
+from hisim.economics.results import LifecycleCostResult  # noqa: E402
 from hisim.economics.timeline import CostCategory  # noqa: E402
 from hisim.economics.views import monthly_burden_series  # noqa: E402
 from hisim.postprocessing.energy_balance.figure.graph import GraphBuilder  # noqa: E402
@@ -363,24 +362,19 @@ class GroundTruth:
             "layout_warnings": None if layout is None else layout["warnings"],
         }
 
-    @cached_property
-    def _costs(self) -> Optional[EvaluationMatrix]:
-        """The lifecycle costs of the run by perspective; None when it wrote none."""
-        return read_results(str(self.run.results_dir))
-
     def _of_lifecycle(self, image: str) -> Dict[str, Any]:
         """Return the totals of every perspective, and the parts of the one the chart draws.
 
         A perspective is one way to count the costs, ``operating`` for instance, and the last part of the file name. A
         chart of all perspectives gets the parts of the first, which the cost audit is made for. The overview chart of the
         costs draws the headline perspective without naming it in its file name, and sums the categories to bars, so its bars
-        and devices are there as well.
+        and devices are there as well. Costs that cannot be read are left out, and the reason stands in their place.
         """
-        results = {} if self._costs is None else self._costs.results
-        if self._costs is None or not results:
-            return {"perspectives": {}}
+        if self.run.costs is None or not self.run.costs.results:
+            return {"perspectives": {}, "why_no_costs": self.run.why_no_costs or "the run evaluated no perspective"}
+        results = self.run.costs.results
         stem = PurePosixPath(image).stem
-        overview = cost_overview_of(self._costs) if stem == COST_CHART_STEM else None
+        overview = cost_overview_of(self.run.costs) if stem == COST_CHART_STEM else None
         drawn: Optional[str]
         chart: Dict[str, Any] = {}
         if overview is not None:
@@ -410,18 +404,17 @@ class GroundTruth:
         }
 
     def _cost_totals(self, result: LifecycleCostResult) -> Dict[str, Optional[float]]:
-        """Return the headline costs of one perspective; without the cash-flow file the burden of year 1 is left out."""
+        """Return the headline costs of one perspective."""
         npv, subsidies = result.total_npv_in_euro, result.npv_by_category.get(CostCategory.SUBSIDY)
+        burden = monthly_burden_series(result)
         totals = {
             "npv_in_euro": npv.best_estimate,
             "npv_band_width_in_euro": npv.maximum - npv.minimum,
             "equivalent_annual_cost_in_euro": result.equivalent_annual_cost_in_euro.best_estimate,
             "subsidies_npv_in_euro": 0.0 if subsidies is None else subsidies.best_estimate,
+            "burden_per_month_in_year_1_in_euro": burden.series[1].best_estimate,
+            "replacement_reserve_per_month_in_euro": burden.replacement_reserve_per_month,
         }
-        if (self.run.results_dir / ExportFileNames.CASH_FLOW_TIMELINE_FILE_NAME).is_file():
-            burden = monthly_burden_series(result)
-            totals["burden_per_month_in_year_1_in_euro"] = burden.series[1].best_estimate
-            totals["replacement_reserve_per_month_in_euro"] = burden.replacement_reserve_per_month
         return {name: self.rounded(value) for name, value in totals.items()}
 
     def _of_outputs(self, outputs: Sequence[Tuple[str, str]]) -> Dict[str, Any]:

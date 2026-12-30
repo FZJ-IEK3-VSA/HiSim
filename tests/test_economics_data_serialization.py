@@ -13,7 +13,7 @@ from typing import Any, Dict
 import pytest
 
 from hisim.contracts.cost_facts import ComponentCostFacts
-from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
+from hisim.contracts.uncertainty import PerSlot, UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
@@ -421,30 +421,6 @@ class TestSerializationRoundtrip:
         assert restored.total_npv_in_euro.best_estimate == pytest.approx(original.total_npv_in_euro.best_estimate)
         assert restored.total_npv_in_euro.minimum == pytest.approx(original.total_npv_in_euro.minimum)
 
-    def test_a_stored_result_reads_back_its_monthly_equivalent_or_derives_it(self):
-        """`monthly_equivalent_cost_in_euro` round-trips, and a pre-hisim-economics-engine-cyc.6 file gets EAC / 12.
-
-        Twelve is a literal on purpose, for the reason the staged document's test gives: comparing
-        with the constant the loader used would pass whatever that constant said.
-        """
-        from hisim.economics.serialization import result_from_json
-
-        perspective = Perspective(
-            id="gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none()
-        )
-        original = EconomicEvaluator(CostDatabase(), EconomicParameters(price_basis_year=2024)).evaluate(
-            self._inputs(), perspective
-        )
-        stored = original.to_json()
-        restored = result_from_json(stored)
-        assert restored.monthly_equivalent_cost_in_euro == original.monthly_equivalent_cost_in_euro
-
-        stored.pop("monthly_equivalent_cost_in_euro")
-        archived = result_from_json(stored)
-        eac = original.equivalent_annual_cost_in_euro
-        for slot in (Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH):
-            assert archived.monthly_equivalent_cost_in_euro.slot(slot) == pytest.approx(eac.slot(slot) / 12.0)
-
     def _inputs_with_existing_heating(self) -> EvaluationInputs:
         """Inputs whose subsidy context carries a functioning gas boiler (BEG speed bonus).
 
@@ -739,18 +715,12 @@ class TestSerializationRoundtrip:
         share with its basis, the levy verdict and the resolved assumptions — because each of them
         is read by exactly one section of the report and a lost one is invisible everywhere else.
         """
+        from dataclasses import replace
+
         from hisim.contracts.port_energies import AnnualMeterEnergy, AnnualPortEnergies, AnnualPortEnergy
-        from hisim.economics.exports import write_lifecycle_costs_json
-        from hisim.economics.results import (
-            AnywayBasisKinds,
-            AnywayCredit,
-            EconomicAssumptions,
-            EmbodiedCo2Basis,
-            EvaluationMatrix,
-            ModernizationLevySummary,
-            RateOrigin,
-            ResolvedRate,
-        )
+        from hisim.economics.exports import write_cash_flow_timeline, write_lifecycle_costs_json
+        from hisim.economics.result_records import EmbodiedCo2Basis
+        from hisim.economics.results import AnywayBasisKinds, AnywayCredit, EconomicAssumptions, EvaluationMatrix, ModernizationLevySummary, RateOrigin, ResolvedRate
         from hisim.economics.serialization import read_results
         from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 
@@ -762,25 +732,6 @@ class TestSerializationRoundtrip:
             ports=(AnnualPortEnergy("PVSystem", "Out", EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, 4200.0),),
             meters=(AnnualMeterEnergy("ElectricityMeter", EnergyBalanceCarrier.ELECTRICITY, 2000.0, 1000.0),),
         )
-        result.annual_port_energies = expected_ports
-        result.anyway_credits = {
-            "HeatPump": AnywayCredit(
-                share=0.3,
-                basis_in_euro=9000.0,
-                basis_kind=AnywayBasisKinds.NON_ENERGY_SHARE,
-            )
-        }
-        result.modernization_levy = ModernizationLevySummary(
-            annual_amount_in_euro=UncertainValue.exact(1800.0),
-            general_leg_in_euro=UncertainValue.exact(1200.0),
-            heating_leg_in_euro=UncertainValue.exact(600.0),
-            cap_in_euro_per_m2_per_month=3.0,
-            binding_mechanism_by_slot=PerSlot(low=None, best_estimate="§559 general cap 3.00 EUR/m2*mo", high=None),
-        )
-        result.assumptions = EconomicAssumptions(
-            escalation_rates={"general": ResolvedRate(rate=0.02, origin=RateOrigin.COUNTRY_DEFAULTS)},
-            annual_heat_demand_in_kwh=15000.0,
-        )
         result.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh = {"ELECTRICITY": 0.38}
         result.lifecycle_co2_result.embodied_basis_by_subject = {
             "HeatPump": EmbodiedCo2Basis(
@@ -791,8 +742,24 @@ class TestSerializationRoundtrip:
                 installations=2,
             )
         }
-
-        write_lifecycle_costs_json(EvaluationMatrix(results={"gross": result}), str(tmp_path))
+        result = replace(
+            result,
+            annual_port_energies=expected_ports,
+            anyway_credits={"HeatPump": AnywayCredit(share=0.3, basis_in_euro=9000.0, basis_kind=AnywayBasisKinds.NON_ENERGY_SHARE)},
+            modernization_levy=ModernizationLevySummary(
+                annual_amount_in_euro=UncertainValue.exact(1800.0),
+                general_leg_in_euro=UncertainValue.exact(1200.0),
+                heating_leg_in_euro=UncertainValue.exact(600.0),
+                cap_in_euro_per_m2_per_month=3.0,
+                binding_mechanism_by_slot=PerSlot(low=None, best_estimate="§559 general cap 3.00 EUR/m2*mo", high=None),
+            ),
+            assumptions=EconomicAssumptions(
+                escalation_rates={"general": ResolvedRate(rate=0.02, origin=RateOrigin.COUNTRY_DEFAULTS)},
+            ),
+        )
+        matrix = EvaluationMatrix(results={"gross": result})
+        write_lifecycle_costs_json(matrix, str(tmp_path))
+        write_cash_flow_timeline(matrix, str(tmp_path))
         restored = read_results(str(tmp_path))
         assert restored is not None
         reloaded = restored.results["gross"]
@@ -808,15 +775,15 @@ class TestSerializationRoundtrip:
         assert verdict is not None and verdict.startswith("§559")
         assert reloaded.assumptions is not None
         assert reloaded.assumptions.escalation_rates["general"].origin == RateOrigin.COUNTRY_DEFAULTS
-        assert reloaded.assumptions.annual_heat_demand_in_kwh == pytest.approx(15000.0)
+        assert reloaded.annual_heat_demand_in_kwh == pytest.approx(15000.0)
         assert reloaded.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh == {"ELECTRICITY": 0.38}
         assert reloaded.lifecycle_co2_result.embodied_basis_by_subject["HeatPump"].installations == 2
 
     def test_a_result_written_before_the_additive_fields_still_reads(self, tmp_path):
-        """A stored result missing every new key loads with empty/None, never with an invention."""
+        """A stored result without the optional keys listed here loads with empty/None, never with an invention."""
         import json
 
-        from hisim.economics.exports import write_lifecycle_costs_json
+        from hisim.economics.exports import write_cash_flow_timeline, write_lifecycle_costs_json
         from hisim.economics.results import EvaluationMatrix
         from hisim.economics.serialization import read_results
 
@@ -825,7 +792,9 @@ class TestSerializationRoundtrip:
             id="gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none()
         )
         result = EconomicEvaluator(CostDatabase(), parameters).evaluate(self._inputs(), perspective)
-        write_lifecycle_costs_json(EvaluationMatrix(results={"gross": result}), str(tmp_path))
+        matrix = EvaluationMatrix(results={"gross": result})
+        write_lifecycle_costs_json(matrix, str(tmp_path))
+        write_cash_flow_timeline(matrix, str(tmp_path))
         path = os.path.join(str(tmp_path), "lifecycle_costs.json")
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
@@ -1193,7 +1162,7 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
 
     def test_an_embodied_co2_basis_that_does_not_multiply_out_is_refused(self):
         """The record is printed *as* the multiplication, so the three numbers are one statement."""
-        from hisim.economics.results import EmbodiedCo2Basis
+        from hisim.economics.result_records import EmbodiedCo2Basis
 
         basis = EmbodiedCo2Basis(
             factor_in_kg_per_unit=120.0, size=10.0, size_unit="kW", per_installation_in_kg=1200.0

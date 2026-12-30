@@ -35,19 +35,16 @@ The one deliberate exception to "hand-built" is `TestWorkedExampleActorFlows`, w
 its docstring for why the figures live here rather than in the workbook.
 """
 
-import dataclasses
-
 import pytest
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.economics import views
-from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.presentation_style import PresentationStyle
-from hisim.economics.results import CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult, discounted_payback_year
+from hisim.economics.result_records import LifecycleCo2Result
+from hisim.economics.results import CashFlowTimeline, LifecycleCostResult, discounted_payback_year
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
 
 pytestmark = pytest.mark.base
@@ -95,8 +92,7 @@ def make_result(
 ) -> LifecycleCostResult:
     """A `LifecycleCostResult` built from a hand-written timeline, with consistent aggregates.
 
-    The KPIs are derived through `calculators.aggregation.aggregate_timeline`, i.e. through the
-    engine's own pivot rather than through hand-written totals: a fixture whose `total_npv_in_euro`
+    The result derives its KPIs from the timeline, i.e. through the engine's own pivot rather than through hand-written totals: a fixture whose `total_npv_in_euro`
     disagreed with its timeline would make every reconciliation test meaningless. Nothing else of
     the evaluator runs — no cost database, no subsidy catalog, no calculators — so the entries are
     exactly what the test wrote.
@@ -113,32 +109,12 @@ def make_result(
     parameters = EconomicParameters(observation_period_in_years=horizon, interest_rate=interest)
     timeline = CashFlowTimeline()
     timeline.extend(entries)
-    aggregation = aggregate_timeline(
-        timeline=timeline,
-        actor_scope=scope,
-        facts_by_subject={},
-        co2_result=LifecycleCo2Result(),
-        parameters=parameters,
-        heat=HeatCostBasis(annual_heat_demand_in_kwh=None, stages=None),
-    )
     return LifecycleCostResult(
         perspective_id="test",
         parameters=parameters,
-        total_npv_in_euro=aggregation.total_npv_in_euro,
-        equivalent_annual_cost_in_euro=aggregation.equivalent_annual_cost_in_euro,
-        monthly_equivalent_cost_in_euro=aggregation.monthly_equivalent_cost_in_euro,
-        npv_by_category=aggregation.npv_by_category,
-        npv_by_component=aggregation.npv_by_component,
-        npv_by_payer=aggregation.npv_by_payer,
-        component_breakdowns=aggregation.component_breakdowns,
-        annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
-        monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
-        heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
-        levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-        heat_subjects=aggregation.heat_subjects,
-        timeline=aggregation.timeline,
+        timeline=timeline,
         lifecycle_co2_result=LifecycleCo2Result(),
-        scope_payer=aggregation.scope_payer,
+        scope_payer=scope.to_actor(),
     )
 
 
@@ -848,15 +824,19 @@ class TestLandlordStatement:
     def test_a_dropped_category_is_refused_rather_than_drawn(self):
         """The partition is validated: a statement that does not reconcile raises (D25)."""
         result = self.landlord_result()
-        broken = dataclasses.replace(
-            result,
-            npv_by_category={
-                category: band for category, band in result.npv_by_category.items()
-                if category != CostCategory.MAINTENANCE
-            },
-        )
+        dropped = {
+            category: band for category, band in result.npv_by_category.items()
+            if category != CostCategory.MAINTENANCE
+        }
+
+        class _BrokenResult:
+            """Lightweight proxy exposing `result` with one category dropped from `npv_by_category`."""
+
+            def __getattr__(self, name):
+                return dropped if name == "npv_by_category" else getattr(result, name)
+
         with pytest.raises(CostDataError, match="does not reconcile"):
-            views.landlord_statement(broken)
+            views.landlord_statement(_BrokenResult())  # type: ignore[arg-type]  # synthetic mismatch for reconciliation guard
 
     def test_the_income_sankey_ribbons_reconcile_with_the_statement(self):
         """Income minus expenses is the net position — the identity the picture rests on."""
@@ -1103,6 +1083,13 @@ class TestPartyStatements:
     def test_a_broken_partition_raises_rather_than_drawing(self):
         """A statement that does not reconcile is a defect, not a picture to render."""
         result = self.owner_result()
-        result.total_npv_in_euro = result.total_npv_in_euro + UncertainValue.exact(1000.0)
+        shifted = result.total_npv_in_euro + UncertainValue.exact(1000.0)
+
+        class _BrokenResult:
+            """Lightweight proxy exposing `result` with a shifted `total_npv_in_euro`."""
+
+            def __getattr__(self, name):
+                return shifted if name == "total_npv_in_euro" else getattr(result, name)
+
         with pytest.raises(CostDataError):
-            views.perspective_statement(result, views.StatementPartitions.OWNER)
+            views.perspective_statement(_BrokenResult(), views.StatementPartitions.OWNER)  # type: ignore[arg-type]  # synthetic mismatch for reconciliation guard

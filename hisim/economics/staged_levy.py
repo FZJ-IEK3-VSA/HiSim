@@ -17,8 +17,8 @@ from typing import List, Optional, Sequence, Tuple
 
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.actors import AllocationContext, ModernizationLevyOutcome, ModernizationLevySubjectBasis, RentIncrease, get_ruleset
+from hisim.economics.calculators.categories import nominal_support_from_entries
 from hisim.economics.calculators.financing_application import FinancingConstants
-from hisim.economics.calculators.subsidy_application import nominal_support_from_entries
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.provenance import ProvenanceLedger

@@ -613,6 +613,7 @@ class TestThePortEnergiesReachTheExtract:
         costs_ports = json.loads((with_ports / "lifecycle_costs.json").read_text(encoding="utf-8"))
         costs_nothing = json.loads((with_nothing / "lifecycle_costs.json").read_text(encoding="utf-8"))
         assert set(costs_ports) == set(costs_nothing)
+        assert costs_ports.pop("schema_version") == costs_nothing.pop("schema_version") == 1
         for perspective in costs_ports:
             assert costs_ports[perspective]["annual_port_energies"]["ports"][0]["subject"] == "HeatPump"
             assert costs_nothing[perspective]["annual_port_energies"] == AnnualPortEnergies().to_json()

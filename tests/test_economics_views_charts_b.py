@@ -31,12 +31,11 @@ import pytest
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import views
-from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
 from hisim.economics.presentation_style import PresentationStyle
-from hisim.economics.results import CashFlowTimeline, LifecycleCo2Result, LifecycleCostResult, PaybackEnvelope, compare, cumulative_discounted_savings
+from hisim.economics.result_records import LifecycleCo2Result
+from hisim.economics.results import CashFlowTimeline, LifecycleCostResult, PaybackEnvelope, compare, cumulative_discounted_savings
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind, discount_factor
 from hisim.economics.views import _terminal_zero_crossings
 
@@ -86,8 +85,7 @@ def make_result(
 ) -> LifecycleCostResult:
     """A `LifecycleCostResult` built from a hand-written timeline, with consistent aggregates.
 
-    The KPIs are derived through `calculators.aggregation.aggregate_timeline`, i.e. through the
-    engine's own pivot rather than through hand-written totals: a fixture whose `total_npv_in_euro`
+    The result derives its KPIs from the timeline, i.e. through the engine's own pivot rather than through hand-written totals: a fixture whose `total_npv_in_euro`
     disagreed with its timeline would make every reconciliation test meaningless. Nothing else of
     the evaluator runs — no cost database, no subsidy catalog, no calculators — so the entries are
     exactly what the test wrote.
@@ -105,32 +103,12 @@ def make_result(
     parameters = EconomicParameters(observation_period_in_years=horizon, interest_rate=interest)
     timeline = CashFlowTimeline()
     timeline.extend(entries)
-    aggregation = aggregate_timeline(
-        timeline=timeline,
-        actor_scope=scope,
-        facts_by_subject={},
-        co2_result=LifecycleCo2Result(),
-        parameters=parameters,
-        heat=HeatCostBasis(annual_heat_demand_in_kwh=None, stages=None),
-    )
     return LifecycleCostResult(
         perspective_id="test",
         parameters=parameters,
-        total_npv_in_euro=aggregation.total_npv_in_euro,
-        equivalent_annual_cost_in_euro=aggregation.equivalent_annual_cost_in_euro,
-        monthly_equivalent_cost_in_euro=aggregation.monthly_equivalent_cost_in_euro,
-        npv_by_category=aggregation.npv_by_category,
-        npv_by_component=aggregation.npv_by_component,
-        npv_by_payer=aggregation.npv_by_payer,
-        component_breakdowns=aggregation.component_breakdowns,
-        annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
-        monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
-        heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
-        levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-        heat_subjects=aggregation.heat_subjects,
-        timeline=aggregation.timeline,
+        timeline=timeline,
         lifecycle_co2_result=LifecycleCo2Result(),
-        scope_payer=aggregation.scope_payer,
+        scope_payer=scope.to_actor(),
         annual_energy_quantities_by_carrier=quantities or {},
     )
 

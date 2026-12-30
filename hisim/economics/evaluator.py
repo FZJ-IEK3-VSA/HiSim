@@ -22,8 +22,9 @@ from hisim.contracts.tariffs import FeedInKind, TariffContract
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics import heat_flows
 from hisim.economics.actors import AllocationContext, ModernizationLevyOutcome, ModernizationLevySubjectBasis, TenancyFact, get_ruleset
-from hisim.economics.calculators.aggregation import DeliveredHeatRecords, aggregate_timeline, annual_energy_quantities, annual_port_energies
+from hisim.economics.calculators.aggregation import DeliveredHeatRecords, annual_energy_quantities, annual_port_energies
 from hisim.economics.calculators.annualization import annual_energy_sold, annualize_optional
+from hisim.economics.calculators.categories import nominal_support_from_entries
 from hisim.economics.calculators.co2 import accumulate_embodied_co2, accumulate_operational_emissions, build_co2_damage_entries, finalize_total_co2
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting, installation_verdict, resolve_device, resolve_replaced_asset
 from hisim.economics.calculators.energy import build_energy_flows
@@ -33,14 +34,7 @@ from hisim.economics.calculators.heat_cost import HeatCostBasis
 from hisim.economics.calculators.investment import build_investment_schedule
 from hisim.economics.calculators.maintenance import build_maintenance_entries
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
-from hisim.economics.calculators.subsidy_application import (
-    SubsidizedPurchase,
-    SubsidyRun,
-    build_subsidy_flows,
-    nominal_support_from_entries,
-    solve_subsidies,
-    stage_purchases_of,
-)
+from hisim.economics.calculators.subsidy_application import SubsidizedPurchase, SubsidyRun, build_subsidy_flows, solve_subsidies, stage_purchases_of
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
@@ -49,13 +43,12 @@ from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, Qu
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyModeKind
 from hisim.economics.provenance import ProvenanceLedger, ResolvedSource
+from hisim.economics.result_records import EmbodiedCo2Basis, LifecycleCo2Result, SubjectMetadata
 from hisim.economics.results import (
     AnywayBasisKinds,
     AnywayCredit,
     EconomicAssumptions,
-    EmbodiedCo2Basis,
     EvaluationMatrix,
-    LifecycleCo2Result,
     LifecycleCostResult,
     ModernizationLevySummary,
     RateOrigin,
@@ -969,10 +962,10 @@ class EconomicEvaluator:
         """Evaluate one perspective: build the timeline, allocate payers, discount and aggregate into a result.
 
         The engine's main entry point. When the perspective is actor-scoped, the country's allocation ruleset assigns a
-        payer to every entry; the modernization levy may add a tenant/landlord transfer pair.
-        `calculators/aggregation.aggregate_timeline` then derives NPV, equivalent annual cost, pivots, per-subject
-        breakdowns, the nominal liquidity series and the levelized cost of heat. The result's `timeline` holds every
-        payer, so the zero-sum check stays possible; the perspective's own flows are `scoped_timeline()`.
+        payer to every entry; the modernization levy may add a tenant/landlord transfer pair. The result derives NPV,
+        equivalent annual cost, pivots, per-subject breakdowns, the nominal liquidity series and the levelized cost of
+        heat from that timeline. Its `timeline` holds every payer, so the zero-sum check stays possible; the
+        perspective's own flows are `scoped_timeline()`.
 
         Args:
             inputs: The variant's extract; never modified.
@@ -1030,33 +1023,13 @@ class EconomicEvaluator:
             inputs.stated_origins.get(DeliveredHeatRecords.DECLARED_FIELD),
         )
 
-        aggregation = aggregate_timeline(
-            timeline=timeline,
-            actor_scope=perspective.actor_scope,
-            facts_by_subject={
-                subject_facts.subject: subject_facts.facts for subject_facts in inputs.cost_facts
-            },
-            co2_result=co2_result,
-            parameters=params,
-            heat=HeatCostBasis.for_single_stage(inputs.annual_heat_demand(), inputs.port_energies),
-        )
+        facts_by_subject = {subject_facts.subject: subject_facts.facts for subject_facts in inputs.cost_facts}
+        heat = HeatCostBasis.for_single_stage(inputs.port_energies)
 
         return LifecycleCostResult(
             perspective_id=perspective.id,
             parameters=params,
-            total_npv_in_euro=aggregation.total_npv_in_euro,
-            equivalent_annual_cost_in_euro=aggregation.equivalent_annual_cost_in_euro,
-            monthly_equivalent_cost_in_euro=aggregation.monthly_equivalent_cost_in_euro,
-            npv_by_category=aggregation.npv_by_category,
-            npv_by_component=aggregation.npv_by_component,
-            npv_by_payer=aggregation.npv_by_payer,
-            component_breakdowns=aggregation.component_breakdowns,
-            annual_cost_series_nominal_in_euro=aggregation.annual_cost_series_nominal_in_euro,
-            monthly_cost_year1_in_euro=aggregation.monthly_cost_year1_in_euro,
-            heat_cost_npv_in_euro=aggregation.heat_cost_npv_in_euro,
-            levelized_cost_of_heat_in_euro_per_kwh=aggregation.levelized_cost_of_heat_in_euro_per_kwh,
-            heat_subjects=aggregation.heat_subjects,
-            timeline=aggregation.timeline,
+            timeline=heat.marked(timeline),
             lifecycle_co2_result=co2_result,
             subsidy_decisions=build.decisions,
             sunk_cost_written_off_in_euro=build.sunk_cost,
@@ -1064,7 +1037,10 @@ class EconomicEvaluator:
             delivered_heat_provenance_ids=[ledger.record(heat_record)] if heat_record is not None else [],
             ledger=ledger,
             source_resolver=self._source_resolver(),
-            scope_payer=aggregation.scope_payer,
+            scope_payer=perspective.actor_scope.to_actor(),
+            subject_metadata=SubjectMetadata.from_facts_map(facts_by_subject),
+            annual_heat_demand_in_kwh=inputs.annual_heat_demand(),
+            heat_subjects=heat.heat_subjects,
             # Physical context of the evaluation, so the derived views and the plausibility
             # report never read `EvaluationInputs`:
             annual_energy_quantities_by_carrier=annual_energy_quantities(
@@ -1090,8 +1066,7 @@ class EconomicEvaluator:
             modernization_levy=levy_summary,
             allocation_context=allocation_context,
             # The assumption set the report's assumptions section publishes — escalation rates as
-            # the fallback chains resolved them, the tariff terms actually billed, and the heat
-            # demand every per-kWh heat figure divides by.
+            # the fallback chains resolved them and the tariff terms actually billed.
             assumptions=self._resolve_assumptions(inputs, build),
             # The dated replacement schedule behind the timeline, which the staged evaluator
             # re-dates per stage and the OPERATING_ONLY reserve is levelized from.
@@ -1104,13 +1079,13 @@ class EconomicEvaluator:
     ) -> EconomicAssumptions:
         """Return the economic assumptions behind this run, with value and source, for the report.
 
-        Escalation rates come from a fallback chain, tariff terms from the contract the energy calculator billed under,
-        and the heat demand from `EvaluationInputs`, which presentation may not read, so they are resolved here. Only
+        Escalation rates come from a fallback chain and tariff terms from the contract the energy calculator billed under.
+        Presentation may read neither, so they are resolved here. Only
         rates that applied are recorded: one per billed carrier, one per asset class among the subjects, and the three
         general rates.
 
         Args:
-            inputs: The variant's extract: billed carriers, cost subjects, heat demand.
+            inputs: The variant's extract: billed carriers and cost subjects.
             build: The finished timeline build, read for the contracts the energy calculator used.
 
         Returns:
@@ -1147,7 +1122,6 @@ class EconomicEvaluator:
         return EconomicAssumptions(
             escalation_rates=rates,
             tariffs=tariffs,
-            annual_heat_demand_in_kwh=inputs.annual_heat_demand(),
         )
 
     def _source_resolver(self) -> Dict[str, ResolvedSource]:

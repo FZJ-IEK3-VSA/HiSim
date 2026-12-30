@@ -13,7 +13,7 @@ from __future__ import annotations
 import enum
 import types
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.contracts.uncertainty import UncertainValue
 
@@ -865,17 +865,17 @@ def sign_violation(entry: CashFlowEntry) -> Optional[SignViolation]:
     return None
 
 
-@dataclass
+@dataclass(frozen=True)
 class CashFlowTimeline:
     """The canonical timeline of one variant under one perspective: an ordered list of `CashFlowEntry` objects.
 
     Offers filtering (`filtered`, `without_categories`, `scoped_to`), discounting (`npv`), pivots (`npv_by`) and the
     undiscounted yearly series (`nominal_annual_series`); methods return new timelines. Entries added through `add` and
     `extend` are sign-checked. Pass `validate=False` for synthetic timelines that carry arbitrary signs; derived
-    timelines inherit the flag.
+    timelines inherit the flag. A cost result holds a `fixed` one, because its KPIs are calculated once.
     """
 
-    entries: List[CashFlowEntry] = field(default_factory=list)
+    entries: Sequence[CashFlowEntry] = field(default_factory=list)
     #: Whether `add`/`extend` enforce the sign convention. Engine timelines leave this on.
     validate: bool = True
 
@@ -886,11 +886,14 @@ class CashFlowTimeline:
 
         Raises:
             ValueError: If validation is on and the entry violates the sign convention.
+            TypeError: If the timeline is `fixed`.
         """
         if self.validate:
             violation = sign_violation(entry)
             if violation is not None:
                 raise ValueError(f"Timeline entry violates the §3.9 sign convention: {violation}")
+        if not isinstance(self.entries, list):
+            raise TypeError("The cash flows of a cost result do not change. Build another timeline and give it to dataclasses.replace.")
         self.entries.append(entry)
 
     def sign_violations(self) -> List["SignViolation"]:
@@ -910,9 +913,7 @@ class CashFlowTimeline:
         violations = self.sign_violations()
         if violations:
             details = "; ".join(str(violation) for violation in violations[:10])
-            raise ValueError(
-                f"{len(violations)} timeline entries violate the §3.9 sign convention: {details}"
-            )
+            raise ValueError(f"{len(violations)} timeline entries violate the §3.9 sign convention: {details}")
 
     def extend(self, entries: Iterable[CashFlowEntry]) -> None:
         """Append several entries in order, sign-checking each unless validation is off.
@@ -922,14 +923,16 @@ class CashFlowTimeline:
         for entry in entries:
             self.add(entry)
 
+    def fixed(self) -> "CashFlowTimeline":
+        """Return a timeline of the same entries that takes no further one; the entries are shared, not copied."""
+        return self if isinstance(self.entries, tuple) else replace(self, entries=tuple(self.entries))
+
     def filtered(self, predicate: Callable[[CashFlowEntry], bool]) -> "CashFlowTimeline":
         """Return a new timeline with the entries matching the predicate.
 
-        Entries are shared, not copied (they are frozen), and the `validate` flag is inherited.
+        Entries are shared, not copied (they are frozen), and both `validate` and fixedness are inherited.
         """
-        return CashFlowTimeline(
-            entries=[entry for entry in self.entries if predicate(entry)], validate=self.validate
-        )
+        return CashFlowTimeline(entries=(tuple if isinstance(self.entries, tuple) else list)(entry for entry in self.entries if predicate(entry)), validate=self.validate)
 
     def without_categories(self, categories: frozenset) -> "CashFlowTimeline":
         """Return a new timeline without the given categories, e.g. `INVESTMENT_CATEGORIES` for the operating view."""

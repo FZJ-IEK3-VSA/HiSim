@@ -40,8 +40,8 @@ from hisim.economics.calculators.reserve import replacement_reserve_amount
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults
-from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, effective_price_basis_year
-from hisim.economics.facts import ExistingAsset, InstallationYearOrigin, QuotedPurchase, StageStart
+from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, effective_price_basis_year
+from hisim.economics.facts import ExistingAsset, InstallationYearOrigin, QuotedPurchase, StageStart, SubjectCostFacts
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective, SubsidyMode

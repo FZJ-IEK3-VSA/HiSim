@@ -8,13 +8,18 @@ from hisim.components.window_controller import WindowController, WindowControlle
 
 
 class AiredHouse:
-    """A building under test with its window controller, running one pass per component per step.
+    """A building under test with its window controller, iterating each step to convergence.
 
     A building that opens no windows (``enable_opening_windows`` off) gets no controller. For example,
     ``AiredHouse(building)`` (or ``AiredHouse(building, 22.0)``) for a building wired to the synthetic day;
-    :attr:`components` then need their global indices, and :meth:`simulate` solves a step in one pass per component
-    (two with a controller), which settles the linear building step.
+    :attr:`components` then need their global indices, and :meth:`simulate` iterates the controller and the
+    building from the start of the step until the room air temperature and window open share settle.
     """
+
+    #: Maximum passes per step when iterating the building and window controller to convergence.
+    MAXIMUM_PASSES: ClassVar[int] = 40
+    #: Convergence tolerance on output changes between consecutive passes.
+    CONVERGENCE_TOLERANCE: ClassVar[float] = 1e-12
 
     #: The controller's inputs that read what the building reads too, by the building's channel attribute.
     SHARED_INPUTS: ClassVar[Dict[str, str]] = {
@@ -52,7 +57,9 @@ class AiredHouse:
         if not 0.0 <= open_share_of_step <= 1.0:
             raise ValueError(f"open_share_of_step must lie between 0 and 1, got {open_share_of_step!r}.")
         self.controller.state_of_last_free_pass = self.controller.state_at_step_start._replace(
-            windows_are_open=open_share_of_step > 0.0, open_share_of_step=open_share_of_step
+            windows_are_open=open_share_of_step > 0.0,
+            open_share_of_step=open_share_of_step,
+            integral_bias=open_share_of_step,
         )
         self.controller.i_save_state()
 
@@ -68,15 +75,35 @@ class AiredHouse:
             component.i_save_state()
 
     def simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool = False) -> None:
-        """Solve one step for the heat that is written on the inputs: two passes, each from the start of the step.
+        """Solve one step for the heat that is written on the inputs, iterating until outputs settle.
 
-        In the first the building works out the room with shut and with open windows, which do not depend on the share. In
-        the second the controller reads them and the building follows its share, so a third pass would repeat the second.
+        A building without a window controller needs one pass; a forced pass runs once with the controller's held
+        decision. Otherwise the controller and building iterate from the start of the step until the indoor air
+        temperature and window open share change by less than :attr:`CONVERGENCE_TOLERANCE`.
         """
-        for _ in range(len(self.components)):
+        if self.controller is None or force_convergence:
             for component in self.components:
                 component.i_restore_state()
                 component.i_simulate(timestep, stsv, force_convergence)
+            return
+        air_index = self.building.indoor_air_temperature_channel.global_index
+        share_index = self.controller.window_open_share_of_step_channel.global_index
+        previous_air = stsv.values[air_index]
+        previous_share = stsv.values[share_index]
+        for pass_index in range(self.MAXIMUM_PASSES):
+            for component in self.components:
+                component.i_restore_state()
+                component.i_simulate(timestep, stsv, False)
+            current_air = stsv.values[air_index]
+            current_share = stsv.values[share_index]
+            if (
+                pass_index >= 1
+                and abs(current_air - previous_air) <= self.CONVERGENCE_TOLERANCE
+                and abs(current_share - previous_share) <= self.CONVERGENCE_TOLERANCE
+            ):
+                return
+            previous_air = current_air
+            previous_share = current_share
 
     def outputs(self, stsv: cp.SingleTimeStepValues) -> Dict[str, float]:
         """Return every output of the two by its name."""

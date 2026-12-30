@@ -627,9 +627,7 @@ class SimpleWaterStorage(cp.PhysicsComponent):
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
 
-    def check_converged_mean_water_temperature(
-        self, mean_water_temperature_in_celsius: float, storage_label: str
-    ) -> None:
+    def check_converged_mean_water_temperature(self, mean_water_temperature_in_celsius: float, storage_label: str, advice: str = "") -> None:
         """Fail the run when the converged mean water temperature leaves the plausible range.
 
         Called from ``i_doublecheck``, that is once per timestep on the value the timestep converged
@@ -639,13 +637,14 @@ class SimpleWaterStorage(cp.PhysicsComponent):
         input with a 70 K lift, the boiler adds it to the storage's real 60 degC, and one hour of
         that 130 degC flow mixes the vessel to above 90 degC in an iterate the next iteration
         discards (hisim-component-physics-4g9.11). A converged value outside the range still fails, one timestep
-        earlier than before and with the same message. NaN lies outside every range and fails too.
+        earlier than before and with the same message. NaN lies outside every range and fails too. ``advice`` ends the
+        message and says what to change, for a store whose model has a known cause for such a temperature.
         """
         lowest, highest = self.PLAUSIBLE_MEAN_WATER_TEMPERATURE_RANGE_IN_CELSIUS
         if not lowest <= mean_water_temperature_in_celsius <= highest:
             raise ValueError(
                 f"The water temperature in the {storage_label} is with {mean_water_temperature_in_celsius}°C"
-                " way too high or too low."
+                f" way too high or too low.{advice}"
             )
 
     @staticmethod
@@ -776,6 +775,9 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     #: of the emitter it feeds (floor heating 28 to 35 °C, low-temperature radiator 45 to 55 °C, radiator 55 to
     #: 70 °C), which the buffer does not know, so no single "half charged" value exists for it.
     INITIAL_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 35.0
+
+    #: What a run is told when a step above the part-load threshold ends outside the plausible temperatures.
+    SMALL_BUFFER_ADVICE: ClassVar[str] = " At long steps the water of a small buffer is replaced several times within one step. Use shorter steps or a larger buffer."
 
     #: The longest step, s, over which the buffer may iterate as a mixed node with whole steps of every circuit. Its
     #: contraction per pass is ``theta = 1 - (1 - exp(-a)) / a`` with ``a = (sum of m_i c + UA) dt / C``: the step's
@@ -1287,9 +1289,15 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         self.state = self.previous_state.self_copy()
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
-        """Check the converged mean water temperature of the timestep."""
+        """Refuse a step at whose end the buffer lies outside 0 to 90 °C, and say what helps at long steps.
+
+        A start-of-step node keeps its balance exactly, so a small buffer whose water is replaced several times within
+        a step can end it far away from every temperature it receives (:meth:`start_of_step_node_step`). For example,
+        a 60 l buffer at 35 °C that sends 0.8 kg/s to the heat distribution at 900 s steps and gets it back at 27 °C
+        would end the step at -61 °C.
+        """
         self.check_converged_mean_water_temperature(
-            self.mean_water_temperature_in_water_storage_in_celsius, "water storage"
+            self.mean_water_temperature_in_water_storage_in_celsius, "water storage", self.SMALL_BUFFER_ADVICE if self.runs_start_of_step_node else ""
         )
 
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:

@@ -482,3 +482,58 @@ def test_every_shipped_nsrdb_15min_file_closes_its_irradiance_balance(weather_fi
         f"by {mismatch[worst]:.2f} W/m2 at {raw.index[worst]}, tolerance "
         f"{tolerance_in_watt_per_square_meter} W/m2"
     )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "weather_file",
+    sorted(
+        (
+            pathlib.Path(__file__).resolve().parent.parent
+            / "hisim"
+            / "inputs"
+            / "weather"
+            / "NSRDB"
+        ).glob("*/*.dat")
+    ),
+    ids=lambda path: path.parent.name,
+)
+def test_every_shipped_hourly_nsrdb_file_closes_its_irradiance_balance(weather_file: pathlib.Path) -> None:
+    """Direct normal x cos(zenith) + diffuse equals global horizontal at each hourly NSRDB file's timestamps.
+
+    Catches a file whose ``Minute`` column or reader timestamp disagrees with the instant the irradiance was
+    measured (Seville is a PVGIS typical year sampled at hh:10 UTC; labelling it hh:30 leaves a 24.4 W/m2
+    daylight RMSE and a 52.6 W/m2 peak mismatch).
+    """
+    source_stem = str(weather_file.with_suffix(""))
+    city = weather_file.parent.name
+    station = calculation.get_coordinates(source_stem, weather.WeatherDataSourceEnum.NSRDB)
+    raw = calculation.read_nsrdb_data(source_stem, 2019)
+    expected_minute = 10 if city == "Seville" else 30
+    assert raw.index[0].minute == expected_minute and raw.index[-1].minute == expected_minute, (
+        f"{city}: expected hh:{expected_minute:02d} timestamps, got {raw.index[0]} .. {raw.index[-1]}"
+    )
+    zenith = pvlib.solarposition.get_solarposition(
+        raw.index, float(station["latitude"]), float(station["longitude"])
+    )["apparent_zenith"]
+    direct_horizontal = raw["DNI"].to_numpy(dtype=float) * np.cos(np.radians(zenith.to_numpy()))
+    reconstructed = direct_horizontal + raw["DHI"].to_numpy(dtype=float)
+    ghi = raw["GHI"].to_numpy(dtype=float)
+    mismatch = np.abs(reconstructed - ghi)
+    daylight = ghi > 0.0
+    assert bool(daylight.any()), f"{city}: expected daylight rows with positive GHI"
+    daylight_rmse_in_watt_per_square_meter = float(np.sqrt((mismatch[daylight] ** 2).mean()))
+    worst = int(mismatch.argmax())
+    # Real NSRDB files close to ~0.44 W/m2 RMSE (1.4 W/m2 max; a 1-minute error raises RMSE above 1.2 W/m2).
+    # PVGIS Seville closes to 0.98 W/m2 RMSE (4.6 W/m2 max, slightly wider because six months of that TMY sit on
+    # 1-day-shifted calendar dates: April, July and November one day later; August, September and December one day earlier).
+    max_rmse_in_watt_per_square_meter = 1.5 if city == "Seville" else 1.0
+    max_peak_in_watt_per_square_meter = 5.0 if city == "Seville" else 2.0
+    assert daylight_rmse_in_watt_per_square_meter < max_rmse_in_watt_per_square_meter, (
+        f"{city}: daylight irradiance closure RMSE is "
+        f"{daylight_rmse_in_watt_per_square_meter:.2f} W/m2 (expected < {max_rmse_in_watt_per_square_meter:.1f} W/m2)"
+    )
+    assert float(mismatch[worst]) < max_peak_in_watt_per_square_meter, (
+        f"{city}: direct normal x cos(zenith) + diffuse differs from global horizontal "
+        f"by {mismatch[worst]:.2f} W/m2 at {raw.index[worst]} (expected < {max_peak_in_watt_per_square_meter:.1f} W/m2)"
+    )

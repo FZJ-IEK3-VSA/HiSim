@@ -117,7 +117,7 @@ def test_house(
         SizingContext(heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius)
     )
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
-    my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
+    my_building_model_parameters = my_building_config.model_parameters()
 
     # Build the room thermostat, the L2 controller that owns the room band the building, the heating curve and the
     # emitters read

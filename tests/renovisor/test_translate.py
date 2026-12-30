@@ -1574,11 +1574,9 @@ def realized_building(system: TranslatedSystem) -> Any:
     The loader's group expansion, class binding and sizing kernel resolve the Building's config
     (:class:`hisim.renovisor.economics.RealizedTwin`), and the Building derives its envelope from it.
     """
-    from hisim.components.building import BuildingModelParameters  # pylint: disable=import-outside-toplevel
-
     twin = RealizedTwin.of(system.model)
     config = next(config for _, class_name, config in twin.components if class_name == "Building")
-    return BuildingModelParameters(config)
+    return config.model_parameters()
 
 
 @pytest.mark.base

@@ -45,8 +45,10 @@ Note on the package layout:
     ``building.py`` into a package: ``config.py`` holds ``BuildingConfig``,
     ``model_parameters.py`` holds ``BuildingModelParameters``, ``window.py`` holds ``Window``,
     ``state.py`` holds ``BuildingState`` and ``building.py`` holds ``Building``.
-    ``description.py`` holds the building description and ``tabula_derivation.py`` the TABULA
-    building derivation, which turns a TABULA code and its overrides into a description.
+    ``description.py`` holds the building description, ``tabula_facts.py`` holds the typed record of
+    facts only a TABULA building has, and ``tabula_derivation.py`` holds the TABULA building
+    derivation, which turns a TABULA code and its overrides into a description and its TABULA facts;
+    ``tabula_surfaces.py`` holds its step for the wall and roof planes that face the sky.
     ``envelope.py`` computes the solar radiation the opaque envelope absorbs and the heat the
     envelope radiates to the sky (ISO 13790 11.3) from the sky-facing surfaces, the solar windows and the door.
     ``thermal_mass.py`` derives the thermal mass of a building described without TABULA from the heat capacities of
@@ -76,9 +78,11 @@ if TYPE_CHECKING:
     from hisim.components.building.building import Building
     from hisim.components.building.config import BuildingConfig
     from hisim.components.building.description import BuildingDescription, ElementDescription, OpaqueElementDescription, SkyFacingSurfaceDescription, WindowDescription
-    from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
+    from hisim.components.building.model_parameters import BuildingModelParameters
     from hisim.components.building.state import BuildingState
-    from hisim.components.building.tabula_derivation import UnclearRoofError, ZeroReferenceWindowAreaError
+    from hisim.components.building.tabula_derivation import CellarCondition, ZeroReferenceWindowAreaError
+    from hisim.components.building.tabula_facts import TabulaBuildingFacts
+    from hisim.components.building.tabula_surfaces import UnclearRoofError
     from hisim.components.building.window import Window
 
 #: Public names re-exported from one of the package's submodules, and where each lives.
@@ -88,11 +92,12 @@ _MODULE_PER_NAME: Dict[str, str] = {
     "BuildingDescription": "hisim.components.building.description",
     "BuildingModelParameters": "hisim.components.building.model_parameters",
     "BuildingState": "hisim.components.building.state",
-    "CellarCondition": "hisim.components.building.model_parameters",
+    "CellarCondition": "hisim.components.building.tabula_derivation",
     "ElementDescription": "hisim.components.building.description",
     "OpaqueElementDescription": "hisim.components.building.description",
     "SkyFacingSurfaceDescription": "hisim.components.building.description",
-    "UnclearRoofError": "hisim.components.building.tabula_derivation",
+    "TabulaBuildingFacts": "hisim.components.building.tabula_facts",
+    "UnclearRoofError": "hisim.components.building.tabula_surfaces",
     "Window": "hisim.components.building.window",
     "WindowDescription": "hisim.components.building.description",
     "ZeroReferenceWindowAreaError": "hisim.components.building.tabula_derivation",
@@ -147,6 +152,7 @@ __all__ = [
     "SkyFacingSurfaceDescription",
     "WindowDescription",
     "CellarCondition",
+    "TabulaBuildingFacts",
     "UnclearRoofError",
     "ZeroReferenceWindowAreaError",
     "BuildingState",

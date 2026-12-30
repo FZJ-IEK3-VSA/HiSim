@@ -30,12 +30,12 @@ first. Both stay pinned as ``raises:`` entries of the golden, so the guard's sca
 is tested here on a synthetic row.
 """
 
-from typing import Optional
+from typing import Optional, Tuple
 
 import pandas as pd
 import pytest
 
-from hisim.components.building import BuildingConfig, BuildingModelParameters, ElementDescription, ZeroReferenceWindowAreaError
+from hisim.components.building import BuildingConfig, BuildingDescription, ElementDescription, TabulaBuildingFacts, ZeroReferenceWindowAreaError
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import ComponentID
 
@@ -93,15 +93,13 @@ class TestARowWithWindowsPerDirectionOnly:
 
     @staticmethod
     def _areas_of_the_published_row(building_code: str, window_area_in_m2: Optional[float] = None) -> None:
-        """Run the area pipeline over a row whose reference window area is 0, as the published table states it."""
+        """Run the area step over a row whose reference window area is 0, as the published table states it."""
         frame = TabulaBuildingDerivation.read_housing_reference_dataframe()
         published_row: pd.DataFrame = frame.loc[frame["Code_BuildingVariant"] == building_code].copy()
         published_row["A_Window_1"] = 0.0
-        derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
-        derivation.buildingconfig = _minimal_config(building_code)
-        derivation.buildingconfig.window_area_in_m2 = window_area_in_m2
-        derivation.buildingdata_ref = published_row
-        derivation.get_building_area_parameters()
+        config = _minimal_config(building_code)
+        config.window_area_in_m2 = window_area_in_m2
+        TabulaBuildingDerivation.derive_areas(config, published_row)
 
     @pytest.mark.parametrize("building_code", WINDOWS_PER_DIRECTION_ONLY_CODES)
     def test_the_row_is_refused_by_name(self, building_code: str) -> None:
@@ -129,13 +127,15 @@ class TestARowWithNoWindowDataAnywhere:
     ``DE.DistrictMZLerch`` rows, crash on their zero floor next (hisim-component-physics-4g9.16). The synthetic row
     is the ordinary German row with every window column set to 0 and two distinct window
     U-values, which also shows that the guard keeps the *first* raw U-value rather than forming
-    some average of the two. It is run through the derivation's pipeline steps on an instance built
-    without ``__init__`` -- no monkeypatching of the shared TABULA cache, no fabricated columns.
+    some average of the two. It is handed to ``TabulaBuildingDerivation.derive_from_row``, which derives a
+    given row -- no monkeypatching of the shared TABULA cache, no fabricated columns.
     """
 
     @staticmethod
-    def _derivation_without_window_data(window_area_in_m2: Optional[float] = None) -> TabulaBuildingDerivation:
-        """Run the derivation's pipeline steps over a synthetic row with every window column zero."""
+    def _derivation_without_window_data(
+        window_area_in_m2: Optional[float] = None,
+    ) -> Tuple[BuildingDescription, TabulaBuildingFacts]:
+        """Run the derivation's pure pipeline over a synthetic row with every window column zero."""
         frame = TabulaBuildingDerivation.read_housing_reference_dataframe()
         synthetic_row: pd.DataFrame = frame.loc[frame["Code_BuildingVariant"] == NORMAL_GERMAN_CODE].copy()
         for window_column in [column for column in synthetic_row.columns if column.startswith("A_Window_")]:
@@ -143,33 +143,27 @@ class TestARowWithNoWindowDataAnywhere:
         synthetic_row["U_Actual_Window_1"] = 2.0
         synthetic_row["U_Actual_Window_2"] = 1.0
 
-        derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
-        derivation.buildingconfig = _minimal_config(NORMAL_GERMAN_CODE)
-        derivation.buildingconfig.window_area_in_m2 = window_area_in_m2
-        derivation.buildingdata_ref = synthetic_row
-        derivation.buildingcode = NORMAL_GERMAN_CODE
-        derivation.get_building_area_parameters()
-        derivation.get_building_heat_transfer_parameters()
-        derivation.get_constants()
-        return derivation
+        config = _minimal_config(NORMAL_GERMAN_CODE)
+        config.window_area_in_m2 = window_area_in_m2
+        return TabulaBuildingDerivation.derive_from_row(config, synthetic_row)
 
     def test_the_scaling_factor_is_zero(self) -> None:
         """There is no reference distribution to rescale, so every direction scales to zero."""
-        derivation = self._derivation_without_window_data()
+        description, tabula_facts = self._derivation_without_window_data()
 
-        assert derivation.window_area_in_m2 == 0.0
-        assert derivation.window_scaling_factor == 0.0
-        assert derivation.scaled_window_areas_in_m2 == [0.0, 0.0, 0.0, 0.0, 0.0]
+        assert description.window.area_in_m2 == 0.0
+        assert tabula_facts.window_scaling_factor == 0.0
+        assert tabula_facts.scaled_window_areas_in_m2 == (0.0, 0.0, 0.0, 0.0, 0.0)
 
     def test_the_guard_keeps_the_first_u_value_not_an_average(self) -> None:
         """With 2.0 and 1.0 over zero areas, the kept value is 2.0, unaveraged."""
-        derivation = self._derivation_without_window_data()
+        description, _ = self._derivation_without_window_data()
 
-        assert derivation.window_u_value_in_watt_per_m2_per_kelvin == 2.0
+        assert description.window.u_value_in_watt_per_m2_per_kelvin == 2.0
 
     def test_the_window_element_has_no_area_and_so_no_conductance(self) -> None:
         """The description's window element is 0 m2 at the kept 2.0 W/(m2 K): no heat loss, whatever its U-value."""
-        description = self._derivation_without_window_data().building_description()
+        description, _ = self._derivation_without_window_data()
 
         assert description.window == ElementDescription(area_in_m2=0.0, u_value_in_watt_per_m2_per_kelvin=2.0)
         assert all(window.area_in_m2 == 0.0 for window in description.solar_windows)
@@ -185,10 +179,10 @@ class TestARowWithNoWindowDataAnywhere:
 
     def test_a_configured_window_area_of_zero_is_consistent_and_accepted(self) -> None:
         """Zero configured over zero reference is the one configured value that needs no distribution."""
-        derivation = self._derivation_without_window_data(window_area_in_m2=0.0)
+        _, tabula_facts = self._derivation_without_window_data(window_area_in_m2=0.0)
 
-        assert derivation.window_scaling_factor == 0.0
-        assert derivation.scaled_window_areas_in_m2 == [0.0, 0.0, 0.0, 0.0, 0.0]
+        assert tabula_facts.window_scaling_factor == 0.0
+        assert tabula_facts.scaled_window_areas_in_m2 == (0.0, 0.0, 0.0, 0.0, 0.0)
 
 
 @pytest.mark.base
@@ -197,9 +191,9 @@ class TestTheGuardChangesNothingElse:
 
     def test_a_normal_german_codes_window_u_value_is_unchanged(self) -> None:
         """With ``a1 + a2 > 0`` the weighted average is the same division it always was."""
-        information = BuildingModelParameters(config=_minimal_config(NORMAL_GERMAN_CODE))
+        information = _minimal_config(NORMAL_GERMAN_CODE).model_parameters()
 
-        row = information.buildingdata_ref
+        row = TabulaBuildingDerivation.lookup_row(NORMAL_GERMAN_CODE)
         area_1 = float(row["A_Window_1"].values[0])
         area_2 = float(row["A_Window_2"].values[0])
         u_value_1 = float(row["U_Actual_Window_1"].values[0])
@@ -215,18 +209,17 @@ class TestTheGuardChangesNothingElse:
         Twice the reference floor area doubles the window area, so the factor is 2 over the
         row's reference window area of 27.1 m2, and every direction doubles with it.
         """
-        information = BuildingModelParameters(
-            config=_minimal_config(
-                NORMAL_GERMAN_CODE, absolute_conditioned_floor_area_in_m2=2 * NORMAL_GERMAN_REFERENCE_FLOOR_AREA_IN_M2
-            )
-        )
+        information = _minimal_config(
+            NORMAL_GERMAN_CODE, absolute_conditioned_floor_area_in_m2=2 * NORMAL_GERMAN_REFERENCE_FLOOR_AREA_IN_M2
+        ).model_parameters()
 
-        row = information.buildingdata_ref
+        assert information.tabula_facts is not None
+        row = TabulaBuildingDerivation.lookup_row(NORMAL_GERMAN_CODE)
         assert float(row["A_C_Ref"].values[0]) == NORMAL_GERMAN_REFERENCE_FLOOR_AREA_IN_M2
         assert (
             float(row["A_Window_1"].values[0]) + float(row["A_Window_2"].values[0])
             == NORMAL_GERMAN_REFERENCE_WINDOW_AREA_IN_M2
         )
-        assert information.window_scaling_factor == pytest.approx(2.0)
+        assert information.tabula_facts.window_scaling_factor == pytest.approx(2.0)
         # South, East, North, West, Horizontal: 6.3, 5.7, 4.1, 8.9 and 0 m2 in the row, doubled.
-        assert information.scaled_window_areas_in_m2 == pytest.approx([12.6, 11.4, 8.2, 17.8, 0.0])
+        assert list(information.tabula_facts.scaled_window_areas_in_m2) == pytest.approx([12.6, 11.4, 8.2, 17.8, 0.0])

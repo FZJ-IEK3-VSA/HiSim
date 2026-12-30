@@ -23,7 +23,7 @@ def building_of(building_code: str) -> BuildingModelParameters:
         name="Building", building_code=building_code, number_of_apartments=1, absolute_conditioned_floor_area_in_m2=120.0
     )
     config.heating_reference_temperature_in_celsius = 1.2
-    return BuildingModelParameters(config)
+    return config.model_parameters()
 
 
 def spanish_code(band: str, variant: str) -> str:
@@ -267,8 +267,9 @@ class TestTheShippedCorrections:
         """``MFH.05`` has 153.69 m2 of windows on 747.7 m2 of floor, and its solar transmittance with them."""
         information = building_of(spanish_code("MFH.05", "001"))
 
+        assert information.tabula_facts is not None
         assert information.window_area_in_m2 == pytest.approx(153.69 * 120.0 / 747.7)
-        assert sum(information.scaled_window_areas_in_m2) == pytest.approx(information.window_area_in_m2)
+        assert sum(information.tabula_facts.scaled_window_areas_in_m2) == pytest.approx(information.window_area_in_m2)
         assert information.window_geometries()[0].glass_solar_transmittance == 0.85
 
     def test_a_confirmed_zero_thermal_bridge_surcharge_stays_zero(self) -> None:

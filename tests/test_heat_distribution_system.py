@@ -77,7 +77,7 @@ def simulate_hds_for_valve_command(
     my_simulation_parameters = SimulationParameters.one_day_only(2017, seconds_per_timestep)
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
     my_building_config.heating_reference_temperature_in_celsius = -7.0
-    my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
+    my_building_model_parameters = my_building_config.model_parameters()
 
     my_hds_controller_config = heat_distribution_system.HeatDistributionControllerConfig.preset_building_derived(
         "HeatDistributionController"

@@ -20,6 +20,7 @@ from hisim import component as cp
 from hisim.caching import CacheSettings
 from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
 from hisim.components.building.state import BuildingState
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.preparation.step import PreparedResult
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -142,7 +143,8 @@ def test_the_airing_conductance_is_the_air_change_rate_times_the_air_volume() ->
         my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
     )
     information = building.model_parameters
-    row = information.buildingdata_ref
+    assert information.tabula_facts is not None
+    row = TabulaBuildingDerivation.lookup_row(information.tabula_facts.buildingcode)
     air_volume_in_m3 = float(row["h_room"].values[0]) * information.scaled_conditioned_floor_area_in_m2
     assert information.ventilation_conductance_in_watt_per_kelvin(1.0) == pytest.approx(0.34 * air_volume_in_m3)
     assert information.ventilation_conductance_in_watt_per_kelvin(0.0) == 0.0
@@ -194,11 +196,11 @@ def test_a_non_finite_window_closing_temperature_is_refused_at_config_constructi
 def test_the_initial_temperature_no_longer_sizes_the_building_heating_load() -> None:
     """Changing the startup temperature for a mid-year run leaves the design heating load unchanged."""
     config = OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME)
-    information = BuildingModelParameters(config=config)
+    information = config.model_parameters()
     baseline = information.max_thermal_building_demand_in_watt
-    midyear = BuildingModelParameters(
-        config=dataclasses.replace(config, initial_internal_temperature_in_celsius=19.0)
-    ).max_thermal_building_demand_in_watt
+    midyear = dataclasses.replace(
+        config, initial_internal_temperature_in_celsius=19.0
+    ).model_parameters().max_thermal_building_demand_in_watt
     assert BuildingModelParameters.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS == 22.0
     assert midyear == pytest.approx(baseline)
     assert baseline == pytest.approx(

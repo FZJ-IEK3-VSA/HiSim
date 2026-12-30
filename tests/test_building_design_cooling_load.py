@@ -42,14 +42,14 @@ class Given:
             series.temperature_outside_in_celsius, gains.solar_gain_through_windows_in_watt, gains.solar_gain_through_opaque_elements_in_watt,
             series.previous_three_days_average_temperature_outside_in_celsius <= cls.HEATING_LIMIT_IN_CELSIUS,
         )
-        return DesignCoolingLoad.in_watt(BuildingModelParameters(building), year, set_point_in_celsius=set_point_in_celsius, number_of_residents=2)
+        return DesignCoolingLoad.in_watt(building.model_parameters(), year, set_point_in_celsius=set_point_in_celsius, number_of_residents=2)
 
     @staticmethod
     def information(**fields: Any) -> BuildingModelParameters:
         """Return the Dutch terraced house as built, with the given fields of its configuration."""
         building = BuildingConfig.for_tabula_code("Building", "NL.N.TH.02.Gen.ReEx.001.001", 1.0, 110.0)
         building.heating_reference_temperature_in_celsius = -10.0
-        return BuildingModelParameters(dataclasses.replace(building, **fields))
+        return dataclasses.replace(building, **fields).model_parameters()
 
     @staticmethod
     def dark_days(*temperatures_in_celsius: float, heated: Tuple[int, ...] = ()) -> CoolingLoadYear:

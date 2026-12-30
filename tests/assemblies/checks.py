@@ -59,7 +59,6 @@ import pandas as pd
 
 from hisim import loadtypes as lt
 from hisim.component import Component, ComponentInput
-from hisim.components.air_conditioner import AirConditioner
 from hisim.components.building.building import Building
 from hisim.components.building.device_channels import DeviceHeatChannels
 from hisim.energy_system.assemblies.describe import band
@@ -580,8 +579,7 @@ class HeatDelivery:
             if not isinstance(component, Building):
                 continue
             item = component.heat_received_channel
-            units = [components.get(source.src_object_name or "") for source in component.get_channel_inputs(DeviceHeatChannels.HEATING)]
-            has_heating_unit = any(isinstance(unit, AirConditioner) and unit.config.heating_points for unit in units)
+            has_heating_unit = bool(component.get_channel_inputs(DeviceHeatChannels.HEATING))
             if has_heating_unit or item.src_object_name is not None or cls.sources(name, component, item, by_class):
                 heated.append(name)
         return heated

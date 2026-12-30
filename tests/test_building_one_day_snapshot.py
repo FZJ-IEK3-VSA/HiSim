@@ -22,8 +22,10 @@ How the run is driven:
   season that ends for the last four hours) through hand-built ``SingleTimeStepValues``, each wired
   explicitly to the input channel it belongs to. Every channel the component declares is
   wired except the two loop ports ``HeatReceivedInWatt`` and ``HeatRemovedByCoolingInWatt``,
-  which are optional and read 0 W unconnected; the delivered heat comes in on
-  ``ThermalPowerDelivered`` instead. The profiles are stored in the golden alongside the outputs, so a golden that
+  which are optional and read 0 W unconnected (the delivered heat comes in on
+  ``ThermalPowerDelivered`` instead), and ``WindowOpenShareOfStep``, which stays unconnected
+  and reads 0 in the default and switched-off variants and is wired to a ``WindowController``
+  by :class:`~tests.aired_house.AiredHouse` in the scaled variant. The profiles are stored in the golden alongside the outputs, so a golden that
   goes red because somebody edited an input profile shows that in its own diff instead of
   looking like a physics change.
 * The solar part of that day reaches the component through the prepared series
@@ -226,8 +228,10 @@ class SyntheticDayProfiles:
         """Return one full-day vector per ``Building`` input channel the harness drives.
 
         That is every channel the component declares except the optional loop ports ``heat_received_channel`` and
-        ``heat_removed_by_cooling_channel``, which stay unconnected and read 0 W, and the four set-point channels,
-        whose vectors depend on the variant's band (:meth:`set_point_vectors`). The keys are the component's
+        ``heat_removed_by_cooling_channel``, which stay unconnected and read 0 W, the ``window_open_share_of_step_channel``
+        (wired to a ``WindowController`` by :class:`~tests.aired_house.AiredHouse` when ``enable_opening_windows`` is
+        enabled, and unconnected otherwise), and the four set-point channels, whose vectors depend on the variant's
+        band (:meth:`set_point_vectors`). The keys are the component's
         input-channel attribute names, which is how the wiring below connects a profile to the channel it belongs to.
         Listing them explicitly (rather than discovering channels by introspection) is deliberate: the mapping from
         physical quantity to channel must be stated by the harness, not guessed from declaration order.

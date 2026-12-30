@@ -61,7 +61,7 @@ listed here for the design review's physics section.
     reproducible at all. Worth an explicit decision in phase 6.
 11. **Two output branches are unreachable at default settings.** The cooling side of
     `TheoreticalThermalBuildingDemand` and the window-opening indoor-air override
-    (`enable_opening_windows`, `OpenWindow`) require the building to overheat, which no
+    (`enable_opening_windows`, `OpenWindow`, since moved to `WindowController`) require the building to overheat, which no
     plausible winter day at the default setpoints achieves. Layer 2 reaches them with a
     deliberately oversized final heating block plus a scaled variant with lowered
     setpoints; anyone changing those branches should know the coverage depends on that
@@ -168,8 +168,8 @@ listed here for the design review's physics section.
 25. **Layer 2's bitwise comparison did not survive contact with CI (fixed 2026-08-21).**
     The day after the phase-1 merge, the one-day snapshot failed on the ubuntu-latest
     runner: 1-ULP differences on 6–8 daylight timesteps of the trig-derived columns
-    (SolarGainThroughWindows and the heat fluxes computed from it), while OpenWindow,
-    the temperatures and every pure-arithmetic column matched exactly. Root cause:
+    (SolarGainThroughWindows and the heat fluxes computed from it), while OpenWindow
+    (then on Building, since moved to WindowController), the temperatures and every pure-arithmetic column matched exactly. Root cause:
     `math.cos` (window model) and pvlib's numpy trigonometry bind to the platform's
     libm, and this box's glibc 2.43 rounds those transcendentals' last bit differently
     than the runner's older glibc — package versions were verified identical (pvlib

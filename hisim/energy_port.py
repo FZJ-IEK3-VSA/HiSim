@@ -80,7 +80,7 @@ and which quantity (:class:`LoopQuantity`). The component's tagged channels, gro
 output with the heat it books on the loop. Nothing else declares a loop (D8 of ``roadmap/fluid_loops_spec.md``).
 Each :class:`FluidLoop` states the facts the wiring cannot tell: the heat the loop carries while it heats
 (``carrier``), its fluid (``fluid``, which gives ``c``), whether this member supplies the loop (``supplies``, its
-generator end), whether it pumps it (``pumps``) and whether it lets the loop cool (``may_cool``). The member that
+generator end), whether it pumps it (``pumps``) and whether it lets heat go back to the supplier (``may_cool``). The member that
 pumps publishes the flow it moves; every other member passes the flow it reads on unchanged, so
 the flow that returns to the pump owner is the flow it sent. For example, a buffer reads its generator's flow and
 supply, publishes the return and passes the flow back::

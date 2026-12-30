@@ -69,6 +69,7 @@ tests:
   # The run is a day in March with some sun: the collector heats the cylinder, but does not reach its 80 °C stop, so the
   # heat grows with the area over the whole range. In July every area above some 30 m² fills the cylinder and delivers
   # the same; on 1 January the solar pump never starts.
+  # The composed houses on a sunny July day are tested in tests/assemblies/test_devices_at_work.py.
   #
   # One day at 900 s on the test weather beside a DHW cylinder at the other end of the solar_dhw circuit. The bounds
   # are sized for the physical ceiling, not for the test day: irradiance on the collector plane is at most about

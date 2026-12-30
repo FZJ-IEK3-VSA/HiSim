@@ -13,7 +13,7 @@ uses it. Then, in a few lines, the order of one step: what is read, decided, com
 
 <!-- generated: interface (hisim component-record write) -->
 
-Read from the component as built from each preset, from each configuration this record names under 'Also built with', and from each of them with one setting changed: a yes/no field turned over, an enumeration field set to another member, a whole number set to 1 to 9, the component placed in a district. Step-length-dependent flags are checked at 60 s and 900 s. A port that needs anything else is not listed.
+Read from the component as constructed from each preset, from each configuration this record names under 'Also built with', and from each of them with one setting changed: a yes/no field turned over, an enumeration field set to another member, a whole number set to 1 to 9, the component placed in a district. Step-length-dependent flags are checked at 60 s and 900 s. A port that needs anything else, or a mandatory flag set only during wiring or preparation, is not listed.
 
 ### Inputs
 

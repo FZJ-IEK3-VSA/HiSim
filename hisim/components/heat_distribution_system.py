@@ -267,8 +267,9 @@ class HeatDistribution(cp.PhysicsComponent):
     delivered plus the heat stored, at every step length. Standing pipe water warmer than the room cools towards it and
     gives the rooms its heat. When the pump starts while the supply is colder than the standing pipe water, the circuit
     gives the pipe water's heat back to the buffer or generator until its water has passed through. The loop therefore
-    says ``may_cool=True``, as a buffer's loops do. It takes no heat from the rooms: a circuit that may not cool
-    exchanges nothing with a warmer room.
+    says ``may_cool=True``, as a buffer's loops do. That ``may_cool=True`` declaration only allows heat to go back to
+    the supplier from the pipe water; whether the circuit takes heat from the rooms is decided by ``cooling_enabled``
+    alone (a circuit that may not cool exchanges nothing with a warmer room).
 
     The circuit cools only where its configuration allows it (``cooling_enabled``, copied from its controller's
     configuration and off in every preset): a cooling command (``State`` -1) received while cooling is not enabled
@@ -845,8 +846,8 @@ class HeatDistribution(cp.PhysicsComponent):
             if self.pump is not None
             else stsv.get_input_value(self.water_mass_flow_rate_hp_in_kg_per_second_channel)
         )
-        if not full_mass_flow_in_kg_per_second >= 0.0:
-            raise NegativeMassFlowError(f"{self.component_name}: mass flow in step {timestep} must be >= 0 kg/s, got {full_mass_flow_in_kg_per_second!r}.")
+        if not 0.0 <= full_mass_flow_in_kg_per_second < math.inf:
+            raise NegativeMassFlowError(f"{self.component_name}: mass flow in step {timestep} must be finite and >= 0 kg/s, got {full_mass_flow_in_kg_per_second!r}.")
         valve_is_closed = state_controller == 0 or valve_opening <= 0.0
         emitter_mass_flow_in_kg_per_second = 0.0 if valve_is_closed else full_mass_flow_in_kg_per_second * valve_opening
 
@@ -907,7 +908,7 @@ class HeatDistribution(cp.PhysicsComponent):
             # previous pass
             requested_ratio = self.part_load_command.requested_ratio(stsv)
             actual_ratio = requested_ratio
-            if thermal_power_delivered_in_watt >= 0.0:
+            if state_controller == 1 and not force_convergence and 0.0 < requested_ratio < 1.0 and thermal_power_delivered_in_watt >= 0.0:
                 previous_draw_in_watt = circuit_power_w(
                     mass_flow_kg_per_s=stsv.get_output_value(self.water_mass_flow_channel),
                     t_supply_c=stsv.get_output_value(self.water_temperature_inlet_channel),
@@ -929,13 +930,9 @@ class HeatDistribution(cp.PhysicsComponent):
         self.part_load_command.publish_actual_ratio(stsv, actual_ratio)
 
         pipe_step = self.pipe_water_node.advance_part_of_a_step(
-            running_fraction=actual_ratio,
-            t0_c=pipe_t0_c,
-            t_in_c=water_temperature_input_in_celsius,
-            mass_flow_kg_per_s=mass_flow_drawn_in_kg_per_second,
-            heat_delivered_w=thermal_power_delivered_in_watt,
-            room_temperature_c=residence_temperature_input_in_celsius,
-            dt_s=self.my_simulation_parameters.seconds_per_timestep,
+            running_fraction=actual_ratio, t0_c=pipe_t0_c, t_in_c=water_temperature_input_in_celsius,
+            mass_flow_kg_per_s=mass_flow_drawn_in_kg_per_second, heat_delivered_w=thermal_power_delivered_in_watt,
+            room_temperature_c=residence_temperature_input_in_celsius, dt_s=self.my_simulation_parameters.seconds_per_timestep,
             allow_cooling=self.cooling_enabled,
         )
         mass_flow_drawn_in_kg_per_second *= actual_ratio
@@ -1098,7 +1095,7 @@ class HeatDistribution(cp.PhysicsComponent):
         (``EffectiveSupplyTemperatureInCelsius``), return temperature and flow less return. The inlet family describes
         the hot end before the valve, what the buffer or generator delivers (``WaterTemperatureInlet``): the mean,
         maximal and minimal inlet temperature and inlet less return. Both count every step of the run, also those in which the
-        pump stands and the temperature is that of the standing water: without a buffer the minimal flow temperature is the
+        pump stands and the temperature is that of the standing water: the minimal flow temperature can be the
         coldest pipe water of the summer, not a supply to the emitters. The attribute comment above
         :attr:`MEAN_FLOW_TEMPERATURE_KPI` says why the emitter family keeps the old names. The emitter KPIs follow
         (:meth:`emitter_kpi_entries`); steps in which no water flows do not count as a supply below the heating curve.
@@ -1760,12 +1757,11 @@ class HeatDistributionController(ExplicitStateController[PiValveDecision], cp.L1
         )
 
     def publish(self, *, stsv: cp.SingleTimeStepValues, state: PiValveDecision) -> None:
-        """Write ``State``, ``ValveOpening`` and the requested ratio for ``state`` (:meth:`publish_fraction`).
+        """Write ``State``, ``ValveOpening`` and the requested part-load ratio for ``state``.
 
-        A forced pass publishes the state of the last unforced pass through this method too: the opening is held, and the
-        fraction of the step is still set by the floor of the buffer. Why: the floor is a limit of the water, not a decision that
-        could cycle, and with the other controllers held the rule settles in one pass. Holding the fraction as well would let a
-        forced step drain the buffer far below the room.
+        Heating (1): the largest fraction that keeps the buffer at or above the room's start-of-step temperature.
+        Cooling (-1): the whole step, since a cooling circuit raises the buffer. Shut (0): nothing. Forced passes go
+        through :meth:`publish_forced` so the requested ratio is held rather than recomputed.
 
         Args:
             stsv: The step's values.
@@ -1773,26 +1769,30 @@ class HeatDistributionController(ExplicitStateController[PiValveDecision], cp.L1
         """
         stsv.set_output_value(self.state_channel, state.state)
         stsv.set_output_value(self.valve_opening_channel, state.opening)
-        self.publish_fraction(stsv, state.state)
+        if state.state == -1:
+            stsv.set_output_value(self.part_load.requested_ratio_channel, 1.0)
+        else:
+            self.part_load.publish_lowering(
+                stsv, device_runs=state.state == 1, floor_temperature_in_celsius=stsv.get_input_value(self.room_temperature_at_start_of_step_channel)
+            )
 
-    def publish_fraction(self, stsv: cp.SingleTimeStepValues, state: int) -> None:
-        """Publish the requested ratio, the fraction of the step the circuit is to run, for this pass's valve state.
+    def publish_forced(self, *, stsv: cp.SingleTimeStepValues, state: PiValveDecision) -> None:
+        """Write the outputs of a forced pass: hold ``State``, ``ValveOpening`` and the circuit's part-load ratio.
 
-        Heating (1): the largest fraction that keeps the buffer at or above the room's start-of-step temperature.
-        Cooling (-1): the whole step, since a cooling circuit raises the buffer. Shut (0): nothing.
+        Above the part-load threshold with a buffer wired, a heating pass publishes the actual ratio the circuit ran
+        (:meth:`~hisim.part_load.StartOfStepPartLoadControl.publish_held`), so a forced step with nonlinear pipe-water
+        draw settles without oscillating between ratios.
 
         Args:
             stsv: The step's values.
-            state: The valve state: 1 heating, -1 cooling, 0 shut.
+            state: The state of the last unforced pass.
         """
-        if state == -1:
-            stsv.set_output_value(self.part_load.requested_ratio_channel, 1.0)
-            return
-        self.part_load.publish_lowering(
-            stsv,
-            device_runs=state == 1,
-            floor_temperature_in_celsius=stsv.get_input_value(self.room_temperature_at_start_of_step_channel),
-        )
+        stsv.set_output_value(self.state_channel, state.state)
+        stsv.set_output_value(self.valve_opening_channel, state.opening)
+        if state.state == 1 and self.part_load.runs_fractions():
+            self.part_load.publish_held(stsv)
+        else:
+            stsv.set_output_value(self.part_load.requested_ratio_channel, 0.0 if state.state == 0 else 1.0)
 
     def get_component_kpi_entries(
         self,

@@ -5,6 +5,7 @@ from typing import ClassVar, Dict, List, Optional
 from hisim import component as cp
 from hisim.components.building import Building
 from hisim.components.window_controller import WindowController, WindowControllerConfig, WindowControllerState
+from hisim.config import ComponentID
 
 
 class AiredHouse:
@@ -41,8 +42,10 @@ class AiredHouse:
         self.components: List[cp.Component] = [building]
         if not building.buildingconfig.enable_opening_windows:
             return
-        config = WindowControllerConfig.preset_standard("WindowController")
-        config.window_closing_temperature_in_celsius = window_closing_temperature_in_celsius
+        config = WindowControllerConfig(
+            component_id=ComponentID(name="WindowController"),
+            window_closing_temperature_in_celsius=window_closing_temperature_in_celsius,
+        )
         self.controller = WindowController(building.my_simulation_parameters, config)
         of_the_building = {output.field_name: output for output in building.outputs}
         for item in self.controller.inputs:
@@ -57,7 +60,6 @@ class AiredHouse:
         if not 0.0 <= open_share_of_step <= 1.0:
             raise ValueError(f"open_share_of_step must lie between 0 and 1, got {open_share_of_step!r}.")
         self.controller.state_of_last_free_pass = self.controller.state_at_step_start._replace(
-            windows_are_open=open_share_of_step > 0.0,
             open_share_of_step=open_share_of_step,
             integral_bias=open_share_of_step,
         )
@@ -104,6 +106,10 @@ class AiredHouse:
                 return
             previous_air = current_air
             previous_share = current_share
+        raise RuntimeError(
+            f"AiredHouse failed to converge at timestep {timestep} within {self.MAXIMUM_PASSES} passes "
+            f"(air={previous_air!r}, share={previous_share!r})."
+        )
 
     def outputs(self, stsv: cp.SingleTimeStepValues) -> Dict[str, float]:
         """Return every output of the two by its name."""

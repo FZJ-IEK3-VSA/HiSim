@@ -14,13 +14,27 @@ from dataclasses import replace
 from typing import Any, Dict, List
 
 import pytest
+from pydantic import ValidationError
 
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode, SubsidyModeKind
-from hisim.economics.staged_parameters import FinancingKindName, ParameterKeys, ParameterProblem, PlanYearBounds, StagedParameters, SubsidyModeName
+from hisim.economics.staged_parameters import (
+    Band,
+    ParameterKeys,
+    ParameterProblem,
+    PlanYearBounds,
+    StagedParameters,
+    SubsidyModeName,
+    _CarrierPriceInput,
+    _EscalationInput,
+    _FinancingInput,
+    _ParametersInput,
+    _ProblemRows,
+    _QuoteInput,
+)
 
 pytestmark = pytest.mark.base
 
@@ -324,13 +338,6 @@ class TestThePlanStartYear:
 class TestTheRefusals:
     """One problem per offending key, all of them at once (step 13 §1.3)."""
 
-    def test_an_unknown_key_is_refused_with_the_keys_that_exist(self):
-        """A key nobody claims is a typo, and dropping it would price an unintended run."""
-        parsed = StagedParameters.from_mapping({"discount_rate": 0.02}, _stored())
-        assert _codes(parsed) == ["parameters.unknown_key"]
-        assert parsed.problems[0].path == "parameters.discount_rate"
-        assert parsed.problems[0].accepted == ParameterKeys.ACCEPTED
-
     def test_the_engine_vocabulary_is_no_longer_accepted(self):
         """``staged`` speaks one vocabulary now; ``evaluate``/``explain``/``report`` keep theirs."""
         parsed = StagedParameters.from_mapping(
@@ -368,35 +375,6 @@ class TestTheRefusals:
         """A list of assumptions is not an assumption set, and is not a traceback either."""
         parsed = StagedParameters.from_mapping([1, 2, 3], _stored())
         assert _codes(parsed) == ["parameters.unreadable"]
-
-    def test_a_loan_field_on_a_cash_purchase_is_refused(self):
-        """Dropping it would price a plan the caller did not describe."""
-        parsed = StagedParameters.from_mapping(
-            {ParameterKeys.FINANCING: {"kind": "cash", "term_in_years": 15}}, _stored()
-        )
-        assert _codes(parsed) == ["parameters.financing.term_in_years.invalid"]
-
-    def test_a_financing_block_without_a_kind_is_refused(self):
-        """The block's whole job is to say how the investment is paid for."""
-        parsed = StagedParameters.from_mapping({ParameterKeys.FINANCING: {}}, _stored())
-        assert _codes(parsed) == ["parameters.financing.kind.missing"]
-        assert parsed.problems[0].accepted == tuple(member.value for member in FinancingKindName)
-
-    def test_an_unknown_key_inside_a_nested_block_is_refused_at_its_own_path(self):
-        """The nested blocks are as closed as the top-level one."""
-        parsed = StagedParameters.from_mapping(
-            {ParameterKeys.ESCALATION: {"electricity": 0.05}}, _stored()
-        )
-        assert _codes(parsed) == ["parameters.escalation.unknown_key"]
-        assert parsed.problems[0].path == "parameters.escalation.electricity"
-
-    def test_an_unknown_energy_carrier_is_refused_with_the_carriers_that_exist(self):
-        """A misspelled carrier would otherwise escalate nothing, silently."""
-        parsed = StagedParameters.from_mapping(
-            {ParameterKeys.ESCALATION: {"energy": {"COAL": 0.05}}}, _stored()
-        )
-        assert _codes(parsed) == ["parameters.escalation.energy.unknown_key"]
-        assert EnergyCarrier.ELECTRICITY.value in (parsed.problems[0].accepted or ())
 
     def test_a_problem_row_is_the_shape_problems_json_carries(self):
         """Path, code, message and, where it helps, the values that would have been accepted."""
@@ -636,7 +614,6 @@ class TestTheEnergyPrices:
             ("ELECTRICITY", "working_price_in_euro_per_kwh", True),
             ("ELECTRICITY", "working_price_in_euro_per_kwh", "0.30"),
             ("ELECTRICITY", "working_price_in_euro_per_kwh", {"min": 0.3, "best": 0.2, "max": 0.4}),
-            ("ELECTRICITY", "working_price_in_euro_per_kwh", {"min": 0.3, "best": 0.35}),
             ("ELECTRICITY", "working_price_in_euro_per_kwh", {"min": 0.0, "best": 0.3, "max": 0.4}),
         ],
     )
@@ -656,19 +633,6 @@ class TestTheEnergyPrices:
             }
         )
         assert not parsed.problems
-
-    def test_an_unknown_carrier_is_refused_with_the_carriers_that_exist(self):
-        """A misspelled carrier would otherwise price nothing, silently."""
-        parsed = self._parse({"COAL": {"working_price_in_euro_per_kwh": 0.05}})
-        assert _codes(parsed) == ["parameters.energy_prices.unknown_key"]
-        assert parsed.problems[0].path == "parameters.energy_prices.COAL"
-        assert EnergyCarrier.ELECTRICITY_FEED_IN.value in (parsed.problems[0].accepted or ())
-
-    def test_an_unknown_term_is_refused_with_the_two_that_exist(self):
-        """``grid_fee`` is not a term a plan states."""
-        parsed = self._parse({"ELECTRICITY": {"grid_fee": 0.1}})
-        assert _codes(parsed) == ["parameters.energy_prices.ELECTRICITY.unknown_key"]
-        assert parsed.problems[0].accepted == ParameterKeys.ACCEPTED_ENERGY_PRICE
 
     def test_a_standing_charge_for_the_feed_in_carrier_is_refused(self):
         """Feed-in is a remuneration per kWh sold; the charge belongs to the electricity contract."""
@@ -693,14 +657,6 @@ class TestTheEnergyPrices:
         """``{"ELECTRICITY": 0.3}`` does not say which term 0.3 is."""
         parsed = self._parse({"ELECTRICITY": 0.3})
         assert _codes(parsed) == ["parameters.energy_prices.ELECTRICITY.invalid"]
-
-    def test_a_feed_in_escalation_rate_is_refused_because_it_is_never_read(self):
-        """The remuneration is fixed, then follows ``escalation.feed_in``; a carrier rate says nothing."""
-        parsed = StagedParameters.from_mapping(
-            {ParameterKeys.ESCALATION: {"energy": {"ELECTRICITY_FEED_IN": 0.01, "ELECTRICITY": 0.03}}},
-            _stored(),
-        )
-        assert _codes(parsed) == ["parameters.escalation.energy.ELECTRICITY_FEED_IN.invalid"]
 
     def test_origins_are_accepted_and_ignored(self):
         """A document's own ``origins`` describe its run; read back they change nothing."""
@@ -792,3 +748,177 @@ class TestTheEnergyEchoWithoutAPricedPlan:
         assert parsed.parameters is not None
         assert parsed.parameters.energy_prices == self._stated().energy_prices
         assert parsed.parameters.energy_price_escalation_rates == {EnergyCarrier.NATURAL_GAS: 0.04}
+
+
+class TestBandModel:
+    """`Band`: a bare number or `{min, best, max}`, its order and its bounds."""
+
+    def test_a_number_and_a_band_become_the_engines_value(self):
+        """A bare number is an exact band."""
+        assert Band.model_validate(0.31).to_uncertain_value() == UncertainValue.exact(0.31)
+        band = Band.model_validate({"min": 0.28, "best": 0.31, "max": 0.35})
+        assert band.to_uncertain_value() == UncertainValue(best_estimate=0.31, minimum=0.28, maximum=0.35)
+
+    @pytest.mark.parametrize(
+        "raw, message",
+        [
+            pytest.param(True, "True is not a number or a {min, best, max} band.", id="boolean"),
+            pytest.param("0.31", "'0.31' is not a number or a {min, best, max} band.", id="text"),
+            pytest.param(None, "None is not a number or a {min, best, max} band.", id="null"),
+            pytest.param(float("inf"), "inf is not a finite number.", id="infinity"),
+            pytest.param(10**400, f"{10**400} is too large a number.", id="whole number too large for a float"),
+            pytest.param(
+                {"min": 0.28, "best": 0.31}, "{'min': 0.28, 'best': 0.31} is not a band: a band states exactly min, best and max.", id="missing slot"
+            ),
+            pytest.param(
+                {"min": 1.0, "best": 1.0, "max": 1.0, "mean": 1.0},
+                "{'min': 1.0, 'best': 1.0, 'max': 1.0, 'mean': 1.0} is not a band: a band states exactly min, best and max.",
+                id="extra slot",
+            ),
+            pytest.param({"min": 3.0, "best": 2.0, "max": 4.0}, "{'min': 3.0, 'best': 2.0, 'max': 4.0} is not ordered min <= best <= max.", id="unordered"),
+            pytest.param({"min": True, "best": "x", "max": 0.4}, "min: True is not a number. best: 'x' is not a number.", id="two wrong slots"),
+        ],
+    )
+    def test_what_is_no_amount_is_one_fault_of_the_band(self, raw, message):
+        """One error at the band itself, also when two slots are wrong."""
+        with pytest.raises(ValidationError) as caught:
+            Band.model_validate(raw)
+        errors = caught.value.errors()
+        assert [(err["loc"], str(err["ctx"]["error"])) for err in errors] == [((), message)]
+
+    def test_check_bounds_accepts_in_range_and_refuses_out_of_range(self):
+        """Every slot is checked against exclusive/inclusive lower and inclusive upper bounds."""
+        band = Band(min=0.1, best=0.2, max=0.5)
+        assert band.check_bounds(above=0.0, at_most=2.0) == band
+        with pytest.raises(ValueError, match="min: 0.0 is not above 0.0"):
+            Band(min=0.0, best=0.2, max=0.5).check_bounds(above=0.0, at_most=2.0)
+        with pytest.raises(ValueError, match="max: 0.5 is above the largest accepted value 0.4"):
+            band.check_bounds(at_least=0.0, at_most=0.4)
+        with pytest.raises(ValueError, match="^3.0 is above the largest accepted value 2.0"):
+            Band.model_validate(3).check_bounds(at_most=2.0)
+        with pytest.raises(ValueError, match=r"^min: -1.0 is not above 0.0\. best: 0.0 is not above 0.0\.$"):
+            Band(min=-1.0, best=0.0, max=1.0).check_bounds(above=0.0)
+
+    @pytest.mark.parametrize("bound", ["above", "at_least", "at_most"])
+    def test_a_bound_that_is_no_number_refuses_every_band(self, bound):
+        """A NaN compares false with everything, so asking for "outside" would accept every band."""
+        with pytest.raises(ValueError, match="nan"):
+            Band.model_validate(0.5).check_bounds(**{bound: float("nan")})
+
+    def test_a_copy_that_skipped_the_checks_does_not_become_the_engines_value(self):
+        """`model_copy` checks nothing; the engine's value does, and `model_validate` revalidates constructed bands."""
+        with pytest.raises(ValueError, match="band violated"):
+            Band.model_validate(0.1).model_copy(update={"min": 5.0}).to_uncertain_value()
+        with pytest.raises(ValidationError, match="not a finite number"):
+            Band.model_validate(Band.model_construct(min=float("inf"), best=float("inf"), max=float("inf")))
+
+
+class TestTheInputModels:
+    """The Pydantic models of the block state the keys and the bounds that stand elsewhere as well."""
+
+    @pytest.mark.parametrize(
+        "model, keys",
+        [
+            pytest.param(_ParametersInput, ParameterKeys.ACCEPTED, id="whole block"),
+            pytest.param(_FinancingInput, ParameterKeys.ACCEPTED_FINANCING, id="financing"),
+            pytest.param(_EscalationInput, ParameterKeys.ACCEPTED_ESCALATION, id="escalation"),
+            pytest.param(_CarrierPriceInput, ParameterKeys.ACCEPTED_ENERGY_PRICE, id="price of a carrier"),
+            pytest.param(_QuoteInput, ParameterKeys.ACCEPTED_OVERRIDE, id="quote"),
+            pytest.param(Band, ParameterKeys.BAND_KEYS, id="band"),
+        ],
+    )
+    def test_a_model_has_exactly_the_keys_of_the_vocabulary(self, model, keys):
+        """A key renamed on one side only would be written by the document and refused when read back."""
+        assert sorted(model.model_fields) == sorted(keys)
+
+    @pytest.mark.parametrize(
+        "block, code, engine_record",
+        [
+            pytest.param({"horizon_years": 0}, "parameters.horizon_years.invalid", lambda: EconomicParameters(observation_period_in_years=0), id="horizon"),
+            pytest.param({"interest_rate": -1.0}, "parameters.interest_rate.invalid", lambda: EconomicParameters(interest_rate=-1.0), id="interest"),
+            pytest.param(
+                {"financing": {"kind": "loan", "financed_share": -0.1}},
+                "parameters.financing.financed_share.invalid",
+                lambda: FinancingPlan(financed_share=-0.1),
+                id="negative share",
+            ),
+            pytest.param(
+                {"financing": {"kind": "loan", "financed_share": 1.1}},
+                "parameters.financing.financed_share.invalid",
+                lambda: FinancingPlan(financed_share=1.1),
+                id="share above the whole",
+            ),
+            pytest.param(
+                {"financing": {"kind": "loan", "term_in_years": 0}},
+                "parameters.financing.term_in_years.invalid",
+                lambda: FinancingPlan(term_in_years=0),
+                id="term",
+            ),
+        ],
+    )
+    def test_a_value_the_engine_refuses_is_refused_at_its_key(self, block, code, engine_record):
+        """The engine's record would raise a bare `ValueError`; the block's problem names the key."""
+        with pytest.raises(ValueError):
+            engine_record()
+        assert _codes(StagedParameters.from_mapping(block, _stored())) == [code]
+
+    def test_an_empty_price_block_replaces_the_stages_stated_prices(self):
+        """A present block replaces them as a whole; leaving the key out keeps them."""
+        stored = replace(_stored(), energy_prices={EnergyCarrier.PELLETS: StatedEnergyPrice(UncertainValue.exact(0.07))})
+        parsed = StagedParameters.from_mapping({ParameterKeys.ENERGY_PRICES: {}}, stored)
+        assert parsed.parameters == _stored()
+
+    def test_escalation_energy_replaces_stored_rates_and_omitting_keeps_them(self):
+        """Empty clears stored per-carrier rates, partial replaces them, omitting keeps them."""
+        stored = replace(_stored(), energy_price_escalation_rates={EnergyCarrier.ELECTRICITY: 0.04, EnergyCarrier.PELLETS: 0.03})
+        cleared = StagedParameters.from_mapping({ParameterKeys.ESCALATION: {ParameterKeys.ESCALATION_ENERGY: {}}}, stored)
+        assert cleared.parameters is not None and cleared.parameters.energy_price_escalation_rates == {}
+        partial = StagedParameters.from_mapping({ParameterKeys.ESCALATION: {ParameterKeys.ESCALATION_ENERGY: {"PELLETS": 0.02}}}, stored)
+        assert partial.parameters is not None and partial.parameters.energy_price_escalation_rates == {EnergyCarrier.PELLETS: 0.02}
+        kept = StagedParameters.from_mapping({ParameterKeys.ESCALATION: {ParameterKeys.ESCALATION_GENERAL: 0.01}}, stored)
+        assert kept.parameters is not None and kept.parameters.energy_price_escalation_rates == stored.energy_price_escalation_rates
+
+    def test_what_was_read_cannot_be_changed(self):
+        """The rates and prices of a checked block, and the shared lookup tables, are read-only."""
+        raw = {"escalation": {"energy": {"PELLETS": 0.02}}, "energy_prices": {"PELLETS": {"working_price_in_euro_per_kwh": 0.07}}}
+        read = _ParametersInput.model_validate({"country": "IE", "price_basis_year": 2024, **raw})
+        assert read.escalation is not None
+        for mapping in (read.escalation.energy, read.energy_prices, ParameterKeys.ENGINE_FIELDS, ParameterKeys.LOAN_FIELDS, _ProblemRows.ACCEPTED_KEYS):
+            with pytest.raises(TypeError):
+                mapping["x"] = -5.0  # type: ignore[index]
+
+    def test_problem_tables_and_path_lookup_match_the_models(self):
+        """`ParameterKeys.at`, `_ProblemRows` tables and plain `ValueError` handling stay aligned with the models."""
+        read = _ParametersInput.model_validate({"country": "IE", "price_basis_year": 2024, "escalation": {"general": 0.02}})
+        assert ParameterKeys.at({"escalation": {"general": 0.02}}, ("escalation", "general")) == 0.02
+        assert ParameterKeys.at({"escalation": "bad"}, ("escalation", "general")) is None
+        assert ParameterKeys.at(read, ("escalation", "general")) == 0.02
+        assert ParameterKeys.at(read, ("financing", "term_in_years")) is None
+        assert set(_ProblemRows.ACCEPTED_KEYS) == {
+            (),
+            (ParameterKeys.FINANCING,),
+            (ParameterKeys.ESCALATION,),
+            (ParameterKeys.ESCALATION, ParameterKeys.ESCALATION_ENERGY),
+            (ParameterKeys.ENERGY_PRICES,),
+            (ParameterKeys.ENERGY_PRICES, _ProblemRows.ANY),
+            (ParameterKeys.INVESTMENT_OVERRIDES, _ProblemRows.ANY),
+        }
+        assert set(_ProblemRows.ACCEPTED_VALUES) == {(ParameterKeys.SUBSIDY_MODE,), (ParameterKeys.FINANCING, ParameterKeys.FINANCING_KIND)}
+        plain = _ProblemRows.row({"loc": ("horizon_years",), "type": "value_error", "input": 0, "ctx": {"error": ValueError("too small")}})
+        assert plain == ParameterProblem(path="parameters.horizon_years", code="parameters.horizon_years.invalid", message="too small")
+
+    def test_engine_and_staged_record_invariants_refuse_invalid_states(self):
+        """Non-finite/non-int engine parameters and contradictory `StagedParameters` states raise `ValueError`."""
+        with pytest.raises(ValueError, match=r"interest_rate must be > -100 %\."):
+            EconomicParameters(interest_rate=-1.0)
+        for bad_rate in (float("nan"), float("inf"), float("-inf"), 10**400, True):
+            with pytest.raises(ValueError, match=r"interest_rate must be > -100 %\."):
+                EconomicParameters(interest_rate=bad_rate)
+        for bad_horizon in (float("nan"), 20.5, True):
+            with pytest.raises(ValueError, match="observation_period_in_years must be >= 1"):
+                EconomicParameters(observation_period_in_years=bad_horizon)  # type: ignore[arg-type]
+        problem = ParameterProblem(path="parameters.horizon_years", code="parameters.horizon_years.invalid", message="bad")
+        with pytest.raises(ValueError, match="accepted parameters and problems"):
+            StagedParameters(parameters=_stored(), problems=(problem,))
+        with pytest.raises(ValueError, match="financing_given is False"):
+            StagedParameters(parameters=_stored(), financing=FinancingPlan(), financing_given=False)

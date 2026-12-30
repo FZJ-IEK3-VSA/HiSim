@@ -91,8 +91,8 @@ and is the last place that reads a meter's configuration by `getattr` (`_gas_met
 
 **`EnergyCarrier`** (carriers.py:15-34): 515 occurrences in 77 files; `ELECTRICITY_FEED_IN` 238 in 35 files. Code in
 30 files of `hisim/` and `system_setups/`: economics/database.py 25, staged.py 21, renovisor/economics.py 20
-(`GeneratorAssets`, 83-142: 17 generator rows to an asset class and a carrier), staged_parameters.py 17 (parses the
-partner's `energy_prices` and `escalation.energy`, 1432-1446), calculators/energy.py 17, adapter.py 14, parameters.py 9,
+(`GeneratorAssets`, 83-142: 17 generator rows to an asset class and a carrier), staged_parameters.py (reads the
+partner's `energy_prices` and `escalation.energy`: `_ByCarrier`, `_FeedInPriceInput`), calculators/energy.py 17, adapter.py 14, parameters.py 9,
 serialization.py 8, carriers.py 8, tariffs.py 5, views.py 4, subsidies/assessment.py 4, facts.py 4, bridge.py 4,
 subsidies/catalog.py 3, scenarios.py 3, evaluator.py 3, catalog_entries.py 3, calculators/escalation.py 3, results.py 2,
 calculators/subsidy_application.py 2, economics/__init__.py 2, components/tariff_provider.py 2,
@@ -100,7 +100,7 @@ components/electricity_meter.py 2, loadtypes.py 1 (docstring), validation.py 1, 
 system_setups/economic_example/ (2 files, 2 each). Tests: 310 occurrences in 41 files (largest:
 test_economics_data_and_integration.py 27, test_economics_database.py 27, economics/test_staged.py 37,
 economics/test_clean_export_guarantee.py 15, test_economics_data_serialization.py 15, test_economics_engine.py 14,
-economics/test_staged_parameters.py 13, tests/worked_example_runners.py 12). Docs: roadmap/cost_spec.md 6,
+economics/test_staged_parameters.py 15, tests/worked_example_runners.py 12). Docs: roadmap/cost_spec.md 6,
 hisim/economics/README.md:382, roadmap/cost_module_issues.md 1, roadmap/hisim_seams_spec.html 1 (lists `EnergyCarrier`
 among the types that move to contracts). Module graph: two baseline entries under hisim-seam-contracts-3f1a
 (tests/module_graph_baseline.yaml:57 electricity_meter, :158 tariff_provider import `hisim.economics.carriers`).
@@ -448,7 +448,7 @@ heating is `DISTRICT_HEAT`** (hisim-economics-ports-25a0.5). Partner (D4).
 - Scope: price rows keyed by `(carrier, direction)`; `EnergyCarrier.ELECTRICITY_FEED_IN` goes;
   `EnergyCarrier.DISTRICT_HEATING` is renamed `DISTRICT_HEAT`, so every name of `EnergyCarrier` is a name of
   `EnergyBalanceCarrier`; the data migration and the published fields of §4.5; `database.py`, `calculators/energy.py`
-  (163-208, 359-401), `parameters.py`, `staged_parameters.py` (1432-1457), `staged.py`, `staged_document.py`
+  (163-208, 359-401), `parameters.py`, `staged_parameters.py` (`_ByCarrier`, `_FeedInPriceInput`), `staged.py`, `staged_document.py`
   (`SCHEMA_VERSION`), `catalog_entries.py`, `validation.py`, `economics_result.schema.json`,
   `hisim/renovisor/how_to_use.md`, `renovisor/kpis.py`.
 - Tests: the 14 test modules that name `ELECTRICITY_FEED_IN`; `tests/goldens/cost_summary.md` and

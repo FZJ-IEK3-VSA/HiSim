@@ -161,6 +161,11 @@ jobs:
     - name: Check component record criteria
       if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
       run: python scripts/check_criteria.py
+    # The generated tables of every component record (hisim/**/RECORD_*.md) must be what
+    # `hisim component-record write` writes for the class now.
+    - name: Check component record tables
+      if: ${{ !cancelled() && needs.changes.outputs.run_quality == 'true' }}
+      run: python -m hisim.cli component-record check
     # Tracked Python files under hisim/, tests/ and scripts/ must stay at or under 750 code lines
     # (ratchet allowlist in .github/file_size_allowlist.txt). PyYAML comes with the test image.
     - name: Check Python file sizes

@@ -88,8 +88,8 @@ groups:
     modules: [hisim.energy_system]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, simulator, setup_rules, preparation]
   cli:
-    description: the entry points
-    modules: [hisim.cli, hisim.cli_exit, hisim.cli_render, hisim.cli_setup_rules, hisim.hisim_main, hisim.hisim_with_profiler, hisim.project_code_overview_generator]
+    description: the entry points and CLI-only document renderers (component_record renders via cli_render and is called only by cli)
+    modules: [hisim.cli, hisim.cli_exit, hisim.cli_render, hisim.cli_setup_rules, hisim.component_record, hisim.hisim_main, hisim.hisim_with_profiler, hisim.project_code_overview_generator]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, simulator, energy_system, setup_rules, postprocessing, economics]
   renovisor:
     description: the RenoVisor translation layer; nothing else imports it
@@ -107,7 +107,7 @@ registries:
     reason: the rules registry discovers the modules of a rules package by name, its own unless the caller hands it another
   hisim.cli:
     may_load: [components]
-    reason: "`hisim energy-system describe <class>` imports the class it is asked about"
+    reason: "`hisim energy-system describe <class>` and `hisim component-record` import the class they are asked about"
   hisim.config.base:
     may_load: [components]
     reason: a configuration resolves its component class from MAIN_CLASS, a dotted path

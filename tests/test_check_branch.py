@@ -125,7 +125,7 @@ class TestWhichChecksRun:
     def test_a_change_of_the_model_gets_everything(self, tmp_path: Path) -> None:
         """All linters, all mypy runs, semgrep and the translation map."""
         names = _names(tmp_path, "hisim/building.py")
-        assert {"check_file_size", "check_config_attrs", "check_criteria", "mypy hisim", "mypy tests", "mypy examples"} <= set(names)
+        assert {"check_file_size", "check_config_attrs", "check_criteria", "component_records", "mypy hisim", "mypy tests", "mypy examples"} <= set(names)
         assert {"pylint", "ruff", "prospector", "semgrep", "translation map", "tests of the whole repository"} <= set(names)
 
     @pytest.mark.parametrize(
@@ -177,6 +177,11 @@ class TestWhichChecksRun:
         """Rendering it takes minutes."""
         names = _names(tmp_path, "tests/renovisor/test_map.py")
         assert "ruff" in names and "translation map" not in names
+
+    def test_editing_component_record_template_runs_component_record_tests(self, tmp_path: Path) -> None:
+        """A branch editing the runtime component-record template runs its pytest module locally as CI does."""
+        names = _names(tmp_path, "roadmap/templates/component_record_template.md")
+        assert "component record tests" in names and "component_records" in names
 
     def test_the_scripts_are_linted_by_ruff_but_not_by_prospector(self, tmp_path: Path) -> None:
         """The CI does the same."""
@@ -349,6 +354,7 @@ class TestTheProgramsThatRun:
         Checks(_branch(repository.root, "hisim/changed.py", "scripts/new.py"), Tools(repository.root, repository.root)).run()
 
         assert sorted(started) == [
+            "hisim.cli component-record check",
             "hisim.renovisor map",
             "linters/bin/ruff check hisim/changed.py scripts/new.py",
             "mypy --config-file mypy_moderate.ini --disable-error-code import-untyped tests/",

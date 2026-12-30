@@ -21,7 +21,17 @@ record, the record never names a path in another repository.
 
 - **A standing record, kept current.** Three parts are held to the code by CI and one is not:
   - the tables of sections 2 to 4 are generated from the class (`hisim component-record write <dotted class path>`)
-    and CI fails when a committed table differs from what the command writes;
+    and CI fails when a committed table differs from what the command writes. The command constructs the component from
+    every preset and with each discrete setting changed one at a time (yes/no, enumeration, whole number 1 to 9,
+    district placement), before wiring or `i_prepare_simulation` (any mandatory flag set only during wiring or
+    preparation belongs in the prose below), and the interface block lists the values the class refuses that way. If a
+    port needs several settings at once, name them on a line of its own in section 2, outside the block, and run the
+    command again:
+    ``Also built with: `{group_id: 2, fluid_primary_side: brine, specific_heat_capacity_of_primary_fluid: 3800.0,
+    electrical_input_power_brine_pump_in_watt: 100.0}` `` (all on one line; on a class with presets each mapping layers
+    on the first preset). The same line (or `--also-built-with` when creating a new record; refused on an existing
+    record so hand-written text stays untouched) gives a class without presets the required field values it needs to be
+    built;
   - every acceptance criterion of section 6 is tied to its tests by a slug, checked in both directions (below);
   - the status line is checked against the criteria;
   - section 5, the behaviour in prose, is not checked. It is the readable account. Where it and the code or its
@@ -117,15 +127,17 @@ uses it. Then, in a few lines, the order of one step: what is read, decided, com
 
 ### Inputs
 
-| Input | Load type, unit | Mandatory | Default source |
-|---|---|---|---|
-| `<FieldName>` | <LoadTypes.X, °C> | <yes / no> | <Component.Output, or none> |
+| Input | Load type, unit | Mandatory | Default source | Energy port or fluid loop | Only with |
+|---|---|---|---|---|---|
+| `<FieldName>` | <LoadTypes.X, Units.Y> | <yes / no> | <Component.Output, or none> | <...> | <the setting it depends on> |
 
 ### Outputs
 
-| Output | Load type, unit | Energy port |
-|---|---|---|
-| `<FieldName>` | <...> | <role, carrier and direction, or none> |
+| Output | Load type, unit | Energy port or fluid loop | Only with |
+|---|---|---|---|
+| `<FieldName>` | <...> | <role, carrier and direction, or the loop and its quantity, or none> | <...> |
+
+<Its fluid loops, its metered exchange and its dynamic channels, if it has any.>
 
 <!-- end generated -->
 
@@ -140,7 +152,8 @@ what positive means, what an unconnected input is taken as.>
 |---|---|---|---|
 | `<field>` | <...> | <...> | <no / rule> |
 
-Presets: `<preset_name>`: <what it sets>.
+- Preset `<preset_name>`: <what it sets>.
+- Constructor `<name>(<arguments>)`
 
 <!-- end generated -->
 
@@ -151,7 +164,7 @@ standard or assumption with its reason; the refusal and its condition.>
 
 <!-- generated: state (hisim component-record write) -->
 
-<"Stateless." or a table of the fields of the component's declared state record: field, type, unit.>
+<"Stateless.", or the fields of the component's state record with their types and units, or that no record is declared.>
 
 <!-- end generated -->
 

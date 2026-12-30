@@ -24,9 +24,11 @@ GitHub reports none of the last three anywhere, which is why the action exists. 
 first, so no instrumentation is needed for durations and the report covers history that
 predates this monitoring.
 
-Pull requests whose changes are metadata-only (for example root or roadmap Markdown, `.github/*.md`,
-or beads) still register about ten lightweight path-gate and summary jobs, which report green, but
-run no simulation and no linter. `docs/**` still runs the Sphinx docs build. `scripts/ci_changes.py` is the single
+Pull requests whose changes are metadata-only (for example root or roadmap Markdown other than
+`roadmap/templates/component_record_template.md`, `.github/*.md`, or beads) still register about ten lightweight
+path-gate and summary jobs, which report green, but run no simulation and no linter. Edits to
+`roadmap/templates/component_record_template.md` or `hisim/**/RECORD_*.md` run tests and static quality checks
+without goldens, RenoVisor, or Sphinx docs; `docs/**` still runs the Sphinx docs build. `scripts/ci_changes.py` is the single
 source of that path decision. Only `tests (pants)` runs on every pull request and takes from its cache what the change cannot affect;
 the workflow-level path triggers stay unfiltered so branch-protection checks never stall in `Expected`.
 

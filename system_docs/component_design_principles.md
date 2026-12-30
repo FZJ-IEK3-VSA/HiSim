@@ -39,7 +39,7 @@ component whose class inherits none or more than one.
   published columns (B11, bead hisim-building-band-exception-b896).
 - The occupants who open the windows are an L1 controller, the `WindowController`: it reads the room, the weather, the
   thermostat's effective band and the season, and sends the `Building` the share of the step the windows are open. The
-  building computes the air exchange and its heat. It is no L2 controller, because it commands a device, the windows.
+  building computes the air exchange and its heat. The `WindowController` is no L2 controller, because it commands a device, the windows.
 - Minimum run and idle times protect the device, so physics enforces them, like a maximum temperature. A
   controller may hold stricter times of its own.
 - Nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22 (for example

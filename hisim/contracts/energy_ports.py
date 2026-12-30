@@ -706,7 +706,8 @@ class FluidLoop:
         supplies: Whether this member is the loop's generator end, the one whose heat the other member receives.
         may_cool: Whether this member lets heat go back to the supplier: because the supplier cools, or because the
             member holds water that can be warmer than the supply, as a buffer and a distribution system do. A loop may
-            do so only if every member allows it; a run in which another loop does fails.
+            do so only if every member allows it; a run in which a loop lets heat go back while any member declares
+            ``may_cool=False`` fails.
         pumps: Whether this member moves the loop's fluid, deciding its flow and publishing it as its ``flow_out``;
             every other member of the loop passes the flow it reads on unchanged. Fixed in code where the component
             can only pump or never pumps, from its configuration where it can do either (D16 of

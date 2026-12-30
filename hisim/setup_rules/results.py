@@ -718,8 +718,7 @@ class HeatingOnlyLoopNeverCools(FluidLoopMemberRule):
 
     How to fix: find why the supplier sends fluid colder than what returns while it runs, such as a supply temperature
     computed from a stale return or a generator in cooling mode on a loop with a member declaring ``may_cool=False``. A
-    loop meant to cool declares ``may_cool=True`` on every member (and loops where every member declares ``True``, such
-    as buffer-to-distribution loops, are skipped by this rule).
+    loop meant to cool declares ``may_cool=True`` on every member.
     """
 
     CODE = "AR-11"

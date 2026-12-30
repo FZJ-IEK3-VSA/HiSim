@@ -64,9 +64,9 @@ def test_pipe_water_node_cooling_closes_with_negative_delivered_heat() -> None:
 
 @pytest.mark.base
 def test_the_flowing_step_refuses_a_mass_flow_that_is_not_above_zero() -> None:
-    """Catches a division by a flow of zero: standing water has its own step."""
+    """Catches a division by a flow of zero or non-finite flow: standing water has its own step."""
     node = PipeWaterNode.for_floor_area(121.2)
-    for mass_flow_kg_per_s in (-0.1, 0.0, math.nan):
+    for mass_flow_kg_per_s in (-0.1, 0.0, math.nan, math.inf, -math.inf):
         with pytest.raises(NegativeMassFlowError):
             node.step(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=mass_flow_kg_per_s, heat_delivered_w=0.0, dt_s=900.0)
 
@@ -93,15 +93,22 @@ def test_the_node_refuses_constants_it_cannot_be_integrated_with() -> None:
 
 
 @pytest.mark.base
-def test_advance_takes_the_flowing_or_the_standing_step_with_the_node_s_own_constants() -> None:
-    """With a flow the emitters' heat counts and the room does not; without one the room counts, and a stated heat is refused."""
+def test_advance_part_of_a_step_matches_step_and_standing_step_at_endpoints() -> None:
+    """At fraction 1 with flow it matches step(); at zero flow it matches standing_step() and refuses nonzero heat."""
     node = PipeWaterNode.for_floor_area(121.2)
-    flowing = node.advance(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, room_temperature_c=20.0, dt_s=900.0)
+    flowing = node.advance_part_of_a_step(
+        running_fraction=1.0, t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, room_temperature_c=20.0, dt_s=900.0
+    )
     assert flowing == node.step(t0_c=21.0, t_in_c=35.0, mass_flow_kg_per_s=0.27, heat_delivered_w=7900.0, dt_s=900.0)
-    standing = node.advance(t0_c=34.0, t_in_c=35.0, mass_flow_kg_per_s=0.0, heat_delivered_w=0.0, room_temperature_c=20.0, dt_s=900.0)
+    standing = node.advance_part_of_a_step(
+        running_fraction=1.0, t0_c=34.0, t_in_c=35.0, mass_flow_kg_per_s=0.0, heat_delivered_w=0.0, room_temperature_c=20.0, dt_s=900.0
+    )
+    assert standing == node.standing_step(t0_c=34.0, room_temperature_c=20.0, dt_s=900.0)
     assert standing.t_end_c == pytest.approx(28.210, abs=1e-3) and standing.heat_in_j == 0.0
     with pytest.raises(ValueError, match="heat_delivered_w must be 0 W"):
-        node.advance(t0_c=34.0, t_in_c=35.0, mass_flow_kg_per_s=0.0, heat_delivered_w=500.0, room_temperature_c=20.0, dt_s=900.0)
+        node.advance_part_of_a_step(
+            running_fraction=1.0, t0_c=34.0, t_in_c=35.0, mass_flow_kg_per_s=0.0, heat_delivered_w=500.0, room_temperature_c=20.0, dt_s=900.0
+        )
 
 
 def _run_bufferless_week(
@@ -238,43 +245,105 @@ def test_a_step_run_in_part_stands_for_the_rest_and_closes_its_balance() -> None
     assert part.heat_in_j == pytest.approx(17_346_010.0, rel=1e-4)
     assert part.heat_in_j == pytest.approx(part.heat_delivered_w * 3600.0 + part.stored_change_j)
     assert part.stored_change_j == pytest.approx(node.heat_capacity_j_per_k * (part.t_end_c - 20.0))
-    assert node.advance_part_of_a_step(running_fraction=1.0, **run) == node.advance(**run)
+    assert node.advance_part_of_a_step(running_fraction=1.0, **run) == node.step(
+        t0_c=run["t0_c"], t_in_c=run["t_in_c"], mass_flow_kg_per_s=run["mass_flow_kg_per_s"], heat_delivered_w=run["heat_delivered_w"], dt_s=run["dt_s"]
+    )
     standing = node.advance_part_of_a_step(running_fraction=0.0, **{**run, "t0_c": 30.0})
-    assert standing == node.advance(**{**run, "t0_c": 30.0, "mass_flow_kg_per_s": 0.0, "heat_delivered_w": 0.0})
+    assert standing == node.standing_step(t0_c=30.0, room_temperature_c=run["room_temperature_c"], dt_s=run["dt_s"])
 
 
 @pytest.mark.base
 def test_advance_part_of_a_step_refuses_invalid_fraction_flow_and_zero_flow_heat() -> None:
-    """Catches NaN/out-of-range fractions, negative flows at fraction 0, and nonzero heat at zero flow."""
+    """Catches out-of-range/non-finite fractions, flows, durations, temperatures, and nonzero heat at zero flow."""
     node = PipeWaterNode.for_floor_area(121.2)
     base: Dict[str, Any] = {
         "t0_c": 20.0, "t_in_c": 35.0, "mass_flow_kg_per_s": 0.27, "heat_delivered_w": 7900.0, "room_temperature_c": 20.0, "dt_s": 3600.0,
     }
-    for bad_fraction in (-0.1, 1.1, math.nan, math.inf):
+    for bad_fraction in (-0.1, 1.1, math.nan, math.inf, -math.inf):
         with pytest.raises(ValueError, match="running_fraction"):
             node.advance_part_of_a_step(running_fraction=bad_fraction, **base)
-    for bad_flow in (-0.1, math.nan):
+    for bad_flow in (-0.1, math.nan, math.inf, -math.inf):
         with pytest.raises(NegativeMassFlowError):
             node.advance_part_of_a_step(running_fraction=0.0, **{**base, "mass_flow_kg_per_s": bad_flow, "heat_delivered_w": 0.0})
+    for bad_dt in (0.0, -60.0, math.nan, math.inf, -math.inf):
+        with pytest.raises(ValueError, match="dt_s"):
+            node.advance_part_of_a_step(running_fraction=0.5, **{**base, "dt_s": bad_dt})
+    for field in ("t0_c", "t_in_c", "room_temperature_c", "heat_delivered_w"):
+        for bad in (math.nan, math.inf, -math.inf):
+            with pytest.raises(ValueError):
+                node.advance_part_of_a_step(running_fraction=0.5, **{**base, field: bad})
     for fraction in (0.0, 0.5, 1.0):
         with pytest.raises(ValueError, match="heat_delivered_w must be 0 W"):
             node.advance_part_of_a_step(running_fraction=fraction, **{**base, "mass_flow_kg_per_s": 0.0, "heat_delivered_w": 500.0})
 
 
 @pytest.mark.base
+def test_running_fraction_for_draw_converges_under_cancellation_and_steep_relaxation() -> None:
+    """Catches Newton oscillation near tiny draws with cancelling terms and slow creep on steep zero-emitter steps."""
+    node = PipeWaterNode.for_floor_area(121.2)
+    # Near-zero draw with pipe water slightly warmer than supply (terms cancel around the root).
+    cancel_args: Dict[str, Any] = {
+        "draw_w": 0.002091759151296407,
+        "requested_fraction": 0.4,
+        "t0_c": 38.950951585160055,
+        "t_in_c": 38.94686566606684,
+        "mass_flow_kg_per_s": 0.0003131913054933483,
+        "heat_delivered_w": 25.34026744644175,
+        "dt_s": 900.0,
+    }
+    fraction = node.running_fraction_for_draw(**cancel_args)
+    step = node.advance_part_of_a_step(
+        running_fraction=fraction,
+        t0_c=cancel_args["t0_c"],
+        t_in_c=cancel_args["t_in_c"],
+        mass_flow_kg_per_s=cancel_args["mass_flow_kg_per_s"],
+        heat_delivered_w=cancel_args["heat_delivered_w"],
+        room_temperature_c=20.0,
+        dt_s=cancel_args["dt_s"],
+    )
+    assert step.heat_in_j / cancel_args["dt_s"] == pytest.approx(cancel_args["draw_w"], rel=1e-9, abs=1e-9)
+
+    # Large relaxation exponent (a = 20) with Q = 0 W and draw just below whole-step warming draw.
+    high_flow = 20.0 * node.heat_capacity_j_per_k / (Water.SPECIFIC_HEAT_J_PER_KG_K * 3600.0)
+    whole_draw_w = (35.0 - 20.0) * node.heat_capacity_j_per_k / 3600.0 * (-math.expm1(-20.0))
+    near_whole_w = whole_draw_w * (1.0 - 1e-8)
+    steep_fraction = node.running_fraction_for_draw(
+        draw_w=near_whole_w,
+        requested_fraction=0.5,
+        t0_c=20.0,
+        t_in_c=35.0,
+        mass_flow_kg_per_s=high_flow,
+        heat_delivered_w=0.0,
+        dt_s=3600.0,
+    )
+    steep_step = node.advance_part_of_a_step(
+        running_fraction=steep_fraction,
+        t0_c=20.0,
+        t_in_c=35.0,
+        mass_flow_kg_per_s=high_flow,
+        heat_delivered_w=0.0,
+        room_temperature_c=20.0,
+        dt_s=3600.0,
+    )
+    assert steep_step.heat_in_j / 3600.0 == pytest.approx(near_whole_w, rel=1e-9)
+
+
+@pytest.mark.base
 def test_running_fraction_for_draw_refuses_invalid_inputs_and_non_convergence(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Catches out-of-domain arguments (including cooling and NaN) and silent return of an unconverged iterate."""
+    """Catches out-of-domain and non-finite arguments (including +/-inf and NaN) and silent return of an unconverged iterate."""
     node = PipeWaterNode.for_floor_area(121.2)
     base: Dict[str, Any] = {
         "draw_w": 5000.0, "requested_fraction": 0.5, "t0_c": 20.0, "t_in_c": 35.0,
         "mass_flow_kg_per_s": 0.27, "heat_delivered_w": 7900.0, "dt_s": 3600.0,
     }
     for field, bad_values, exc in (
-        ("draw_w", (0.0, -100.0, math.nan), ValueError),
-        ("requested_fraction", (-0.1, 1.5, math.nan, math.inf), ValueError),
-        ("mass_flow_kg_per_s", (0.0, -0.1, math.nan), NegativeMassFlowError),
-        ("heat_delivered_w", (-100.0, math.nan), ValueError),
-        ("dt_s", (0.0, -60.0, math.nan), ValueError),
+        ("draw_w", (0.0, -100.0, math.nan, math.inf, -math.inf), ValueError),
+        ("requested_fraction", (-0.1, 1.5, math.nan, math.inf, -math.inf), ValueError),
+        ("mass_flow_kg_per_s", (0.0, -0.1, math.nan, math.inf, -math.inf), NegativeMassFlowError),
+        ("heat_delivered_w", (-100.0, math.nan, math.inf, -math.inf), ValueError),
+        ("dt_s", (0.0, -60.0, math.nan, math.inf, -math.inf), ValueError),
+        ("t0_c", (math.nan, math.inf, -math.inf), ValueError),
+        ("t_in_c", (math.nan, math.inf, -math.inf), ValueError),
     ):
         for bad in bad_values:
             with pytest.raises(exc):

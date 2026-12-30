@@ -9,8 +9,11 @@ Keeping the path decision inside a lightweight job rather than in top-level ``on
 ensures GitHub always registers every workflow and its summary/gate jobs as completed (passing), so
 branch-protection required checks never stall in ``Expected``. Those always-on ``changes`` and
 ``discover`` jobs plus the golden summaries are about ten lightweight gate jobs on a pull request;
-a metadata-only pull request (for example root or roadmap Markdown, ``.github`` Markdown, or beads)
-runs only those ~10 gate jobs and no simulations or linters. ``docs/**`` still starts the Sphinx docs build.
+a metadata-only pull request (for example root or roadmap Markdown other than the runtime component-record
+template ``roadmap/templates/component_record_template.md``, ``.github`` Markdown, or beads) runs only those
+~10 gate jobs and no simulations or linters. Edits to ``roadmap/templates/component_record_template.md`` or
+``hisim/**/RECORD_*.md`` run tests and static quality checks without goldens, RenoVisor or Sphinx docs.
+``docs/**`` still starts the Sphinx docs build.
 The workflow ``tests (pants)`` does not ask this script: it runs on every pull request and takes from its
 cache what a change cannot affect. ``run_tests`` decides about ``tests.yml``, which runs only for a pull
 request from a fork; there ``system_docs/**`` starts the tests, because some of them read those documents.
@@ -96,6 +99,8 @@ GOLDEN_SCRIPT_PATTERNS: Tuple[str, ...] = (
 #: Paths that cannot affect simulation outputs, golden KPIs, or recorded energy-system twins.
 NON_GOLDEN_PATTERNS: Tuple[str, ...] = (
     *METADATA_ONLY_PATTERNS,
+    "hisim/RECORD_*.md",
+    "hisim/**/RECORD_*.md",
     "roadmap/*",
     "roadmap/**",
     "docs/*",
@@ -126,6 +131,8 @@ NON_GOLDEN_PATTERNS: Tuple[str, ...] = (
 #: Paths that cannot affect RenoVisor capability probes or path verification.
 NON_RENOVISOR_PATTERNS: Tuple[str, ...] = (
     *METADATA_ONLY_PATTERNS,
+    "hisim/RECORD_*.md",
+    "hisim/**/RECORD_*.md",
     "docs/*",
     "docs/**",
     "system_docs/*",
@@ -158,6 +165,8 @@ NON_RENOVISOR_PATTERNS: Tuple[str, ...] = (
 #: Paths that cannot affect the Sphinx documentation build.
 NON_DOCS_PATTERNS: Tuple[str, ...] = (
     *METADATA_ONLY_PATTERNS,
+    "hisim/RECORD_*.md",
+    "hisim/**/RECORD_*.md",
     "roadmap/*",
     "roadmap/**",
     "system_docs/*",
@@ -231,9 +240,14 @@ def _bool_str(value: bool) -> str:
     return "true" if value else "false"
 
 
+def _normalize(path: str) -> str:
+    """Return a repository-relative POSIX path without a leading ``./``."""
+    return path.replace("\\", "/").removeprefix("./")
+
+
 def _matches_any(path: str, patterns: Iterable[str]) -> bool:
     """Return whether a repository-relative POSIX path matches any glob pattern."""
-    normalized = path.replace("\\", "/").removeprefix("./")
+    normalized = _normalize(path)
     for pattern in patterns:
         if "**" in pattern:
             prefix, _, suffix = pattern.partition("/**")
@@ -254,7 +268,7 @@ def _matches_any(path: str, patterns: Iterable[str]) -> bool:
 
 def _is_non_golden(path: str) -> bool:
     """Return whether changing ``path`` cannot change simulation outputs or recorded twins."""
-    normalized = path.replace("\\", "/").removeprefix("./")
+    normalized = _normalize(path)
     if normalized.startswith("scripts/"):
         return not _matches_any(normalized, GOLDEN_SCRIPT_PATTERNS)
     return _matches_any(normalized, NON_GOLDEN_PATTERNS)
@@ -262,7 +276,7 @@ def _is_non_golden(path: str) -> bool:
 
 def _is_non_renovisor(path: str) -> bool:
     """Return whether changing ``path`` cannot affect RenoVisor capability probes or verification."""
-    normalized = path.replace("\\", "/").removeprefix("./")
+    normalized = _normalize(path)
     if normalized == "scripts/ci_changes.py":
         return False
     if normalized.startswith("roadmap/"):
@@ -276,22 +290,28 @@ def _is_non_renovisor(path: str) -> bool:
     return _matches_any(normalized, NON_RENOVISOR_PATTERNS)
 
 
-def _is_non_test(path: str) -> bool:
-    """Return whether changing ``path`` cannot affect any pytest test."""
-    normalized = path.replace("\\", "/").removeprefix("./")
+def _is_skipped_by_patterns(path: str, patterns: Tuple[str, ...], *, skip_non_python_docs: bool = False) -> bool:
+    """Return whether ``path`` matches ``patterns``, always keeping the runtime component-record template gated."""
+    normalized = _normalize(path)
     if normalized == GateSelection.COMPONENT_RECORD_TEMPLATE:
         return False
-    if normalized.startswith("docs/") and not normalized.endswith(".py"):
+    if skip_non_python_docs and normalized.startswith("docs/") and not normalized.endswith(".py"):
         return True
-    return _matches_any(normalized, METADATA_ONLY_PATTERNS)
+    return _matches_any(normalized, patterns)
+
+
+def _is_non_test(path: str) -> bool:
+    """Return whether changing ``path`` cannot affect any pytest test."""
+    return _is_skipped_by_patterns(path, METADATA_ONLY_PATTERNS, skip_non_python_docs=True)
 
 
 def _is_non_quality(path: str) -> bool:
-    """Return whether changing ``path`` cannot affect static quality checks."""
-    normalized = path.replace("\\", "/").removeprefix("./")
-    if normalized == GateSelection.COMPONENT_RECORD_TEMPLATE:
-        return False
-    return _matches_any(normalized, NON_QUALITY_PATTERNS)
+    """Return whether changing ``path`` is exempt from the static quality workflow.
+
+    ``roadmap/templates/component_record_template.md`` is kept gated by policy alongside ``hisim/**/RECORD_*.md`` so
+    component-record template and record edits run the static quality checks as well as pytest.
+    """
+    return _is_skipped_by_patterns(path, NON_QUALITY_PATTERNS)
 
 
 def classify_paths(paths: Iterable[str]) -> GateSelection:

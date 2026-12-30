@@ -1,13 +1,13 @@
 # Direct electric resistive heating with its controller, heating the Building without a water circuit and charging a DHW
 # cylinder through its `dhw` circuit (D29: this assembly serves DHW). One assembly per generator (owner, 2026-10-07).
 # There is no buffer, no heat distribution and no heat-distribution controller (#854: every emitter is reported as not
-# used): the Heater reads the Building's theoretical heating demand and the Building reads the Heater's space-heating
-# heat, both through their classes' default connections, so the space-heating side is a need of this assembly (the
-# Building as its partner) and a need of the site's Building (this Heater as its partner), not a circuit. Control is
-# hardcoded here (D21): the Controller switches space heating on the heating season the site's HeatingCurveController
-# publishes (the one owner of the heating threshold; a house without a water circuit builds it with the preset
-# direct_room_heating) and the cylinder on its temperature; it reads no energy manager, so the assembly offers no
-# `ems_modifier`.
+# used): the Controller runs a PI room thermostat against the Building's indoor air temperature and the site's
+# RoomThermostat effective heating set point, commanding the Heater's space-heating power share, and the Building reads
+# the Heater's space-heating heat through its own `heating` need. Control is hardcoded here (D21): the Controller
+# switches space heating on the heating season the site's HeatingCurveController publishes (the one owner of the heating
+# threshold; a house without a water circuit builds it with the preset direct_room_heating) and the cylinder on its
+# temperature; it reads no energy manager directly (any EMS set-point raise arrives via RoomThermostat), so the assembly
+# offers no `ems_modifier`.
 #
 # The members expand as one block in the order their lines stand here, the twin's ElectricHeatingController,
 # ElectricHeating. The sizing facts the members read from the site (heating load, conditioned floor area) bind their one
@@ -36,8 +36,11 @@ components:
       with_domestic_hot_water_preparation: true             # it charges the cylinder of the dhw circuit
       parallel_space_heating_and_dhw_option: true           # space heating and hot water in the same step, as the twin
     inputs:
+      - {$port: building}                                   # TemperatureIndoorAir
+      - {$port: room_thermostat}                            # EffectiveSetHeatingTemperatureInCelsius
       - {$port: heating_curve}                              # HeatingSeason
       - {$port: dhw_temperature}                            # WaterTemperatureInputFromWarmWaterStorage
+      - Heater                                              # MaximumSpaceHeatingPowerShare, what the hot water leaves for the rooms
   Heater:
     class: hisim.components.generic_electric_heating.ElectricHeating
     preset: resistive
@@ -45,17 +48,18 @@ components:
       with_domestic_hot_water_preparation: true             # it charges the cylinder of the dhw circuit
       maximum_electric_power_w: {$param: power_in_watt}
     inputs:
-      - Controller                                          # HeatingMode, DeltaTemperatureNeededForDHW, SupplyTemperatureSetForDHWInCelsius
-      - {$port: building}                                   # TheoreticalHeatingDemand, TheoreticalHeatingEnergyDemand
+      - Controller                                          # HeatingMode, SpaceHeatingPowerShare, DeltaTemperatureNeededForDHW, SupplyTemperatureSetForDHWInCelsius
       - {$port: dhw}                                        # WaterInputTemperatureDhw, the cylinder's return leg
 
 interface:
   needs:
+    building:         {into: [Controller], partner: Building}
+                      # the room air temperature the PI room thermostat regulates
+    room_thermostat:  {into: [Controller], partner: RoomThermostat}
+                      # the effective heating set point the PI room thermostat tracks
     heating_curve:    {into: [Controller], partner: HeatingCurveController}       # a set-point need (G1): the heating season
     dhw_temperature:  {into: [Controller], partner: [SimpleDHWStorage, StratifiedDHWStorage]}
                       # the controller's DHW measured variable, the cylinder temperature: a need, not a circuit end
-    building:         {into: [Heater], partner: Building}
-                      # the heat it must deliver; the Building reads the heat back through a need of its own
     electricity:      {carrier: electricity, outputs: [Heater.ElectricOutputShPower, Heater.ElectricOutputDhwPower]}
   provides:
     dhw:              {circuit: dhw, member: Heater}
@@ -80,6 +84,9 @@ tests:
       # the lift the cylinder asks for: from a cold cylinder to the 60 °C aim plus the hysteresis (measured 0 to 35 K)
     - {output: Controller.SupplyTemperatureSetForDHWInCelsius, unit: CELSIUS, min: 60, max: 80}
       # the controller's hot-water target, its aim plus its hysteresis (75 °C by default)
+    - {output: Controller.SpaceHeatingPowerShare, unit: FRACTION, min: 0, max: 1}
+      # continuous PI room-thermostat space-heating power share
+    - {output: Heater.MaximumSpaceHeatingPowerShare, unit: FRACTION, min: 0, max: 1}         # what a hot-water charge leaves
   monotone:
     - {parameter: power_in_watt, kpi: Energy consumption for space heating, member: Heater, direction: increasing}
       # a larger appliance covers at least as much of the space-heating demand. The total is not monotone on the one

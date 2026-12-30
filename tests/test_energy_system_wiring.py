@@ -26,6 +26,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
+from hisim.components.generic_electric_heating import ElectricHeatingController, ElectricHeatingControllerConfig
 from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.dynamic_component import DynamicComponent
 from hisim.energy_system.channels import FeedRequest
@@ -34,6 +35,7 @@ from hisim.energy_system.errors import EnergySystemFormatError, EnergySystemPrep
 from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.energy_system.loader import EnergySystemReader
+from hisim.energy_system.rules.wiring import MandatoryInputFed
 from hisim.energy_system.wiring import WiredSystem
 from hisim.simulationparameters import SimulationParameters
 from tests.functions_for_testing import WiringRules
@@ -518,6 +520,27 @@ def test_a_mandatory_input_nothing_feeds_is_rejected(tmp_path: Path) -> None:
 
     assert failure.value.error_id.value == "EF-31"
     assert "hds_controller.HeatingSeason" in str(failure.value)
+    assert "HeatingCurveController" in str(failure.value)
+    assert "default" in str(failure.value)
+
+
+@pytest.mark.base
+def test_mandatory_input_usual_sources_lists_default_provider_classes() -> None:
+    """Directly checks MandatoryInputFed.usual_sources for single, multiple and absent default providers."""
+    config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
+    config.with_domestic_hot_water_preparation = True
+    controller = ElectricHeatingController(
+        SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900), config
+    )
+    assert "RoomThermostat" in MandatoryInputFed.usual_sources(
+        controller, ElectricHeatingController.EffectiveSetHeatingTemperatureInCelsius
+    )
+    dhw_sources = MandatoryInputFed.usual_sources(
+        controller, ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage
+    )
+    assert "SimpleDHWStorage" in dhw_sources
+    assert "StratifiedDHWStorage" in dhw_sources
+    assert MandatoryInputFed.usual_sources(controller, "NonExistentInput") == ""
 
 
 @pytest.mark.base

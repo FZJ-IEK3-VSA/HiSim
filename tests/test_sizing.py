@@ -36,6 +36,7 @@ from hisim.config import (
     SizingLawFormatter,
     Sum,
     law,
+    require_positive_power_or_unsized,
     sized_field,
     sizing,
 )
@@ -724,3 +725,18 @@ def test_resolve_populates_readable_sentence_in_sizing_record() -> None:
     assert entries["power_in_watt"].sentence == "1.1 * building heating load (W)"
     assert entries["floor_value_in_watt"].law == "0.0"
     assert entries["floor_value_in_watt"].sentence == "constant 0"
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("power", [8000.0, 1, AUTO, None, "", 1.1 * Size.HEATING_LOAD_IN_WATT])
+def test_a_stated_power_above_zero_and_an_unsized_one_pass(power: object) -> None:
+    """Catches a refusal of a value the sizing still has to fill in."""
+    require_positive_power_or_unsized(power, "SomeConfig.power_in_watt")
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("power", [0.0, -5.0, float("nan"), float("inf"), 10**400, True, "8 kW"])
+def test_a_power_that_is_no_number_above_zero_is_refused_by_name(power: object) -> None:
+    """Catches a power of 1 W read from ``True``, and a text or NaN that fails later without the name of the field."""
+    with pytest.raises(ValueError, match="SomeConfig.power_in_watt must be a finite power above 0 W"):
+        require_positive_power_or_unsized(power, "SomeConfig.power_in_watt")

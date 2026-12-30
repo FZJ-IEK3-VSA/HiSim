@@ -1,32 +1,37 @@
 """The controller the building tests put between the building and the idealized electric heater."""
 
-from hisim.components import building, idealized_electric_heater
+from hisim.components import building, heating_curve, idealized_electric_heater, room_thermostat
+from hisim.config import SizingContext
 
 
 def controller_between(
-    my_building: building.Building, my_heater: idealized_electric_heater.IdealizedElectricHeater
+    my_building: building.Building,
+    my_heater: idealized_electric_heater.IdealizedElectricHeater,
+    my_room_thermostat: room_thermostat.RoomThermostat,
+    my_heating_curve: heating_curve.HeatingCurveController,
 ) -> idealized_electric_heater.IdealizedElectricHeaterController:
-    """Build the idealized heater's controller and wire it between the building and the heater.
+    """Build the idealized heater's PI room-thermostat controller and wire it to the building, thermostat, curve and heater.
 
-    The controller reads the building's theoretical demand and sets the heater's thermal power to it, so the pair
-    delivers exactly what the building needs. The caller adds the returned controller to its simulator.
+    The controller reads the building's indoor air temperature, the room thermostat's effective heating and cooling set
+    points, and the heating curve's season, and commands ``ThermalPowerSetInWatt`` on the idealized heater. Its maximum
+    power comes from the building's heating load. The caller adds the returned controller to its simulator.
 
     Args:
-        my_building: The building whose demand the heater covers.
+        my_building: The building whose indoor air temperature the controller regulates.
         my_heater: The idealized heater.
+        my_room_thermostat: The room thermostat publishing the effective room band.
+        my_heating_curve: The heating curve publishing ``HeatingSeason``.
 
     Returns:
         The wired controller.
     """
     controller = idealized_electric_heater.IdealizedElectricHeaterController(
         my_simulation_parameters=my_heater.my_simulation_parameters,
-        config=idealized_electric_heater.IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController"),
+        config=idealized_electric_heater.IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController").resolve(
+            SizingContext(heating_load_in_watt=my_building.model_parameters.max_thermal_building_demand_in_watt)
+        ),
     )
-    controller.connect_input(
-        controller.TheoreticalThermalBuildingDemand,
-        my_building.component_name,
-        my_building.TheoreticalThermalBuildingDemand,
-    )
+    controller.connect_only_predefined_connections(my_building, my_room_thermostat, my_heating_curve)
     my_heater.connect_input(
         my_heater.ThermalPowerSetInWatt, controller.component_name, controller.ThermalPowerSetInWatt
     )

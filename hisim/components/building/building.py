@@ -487,8 +487,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             self.component_name, self.TemperatureIndoorAir, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
             output_description=(
                 "The indoor air temperature of this step, computed from the heat delivered in the same pass, so it "
-                "moves while the step iterates. A component that decides on the room temperature within the step "
-                f"reads {self.TemperatureIndoorAirAtStartOfStepInCelsius} instead."
+                "moves while the step iterates. Room-thermostat PI controllers iterate against it; a component that "
+                f"decides once per step without iterating reads {self.TemperatureIndoorAirAtStartOfStepInCelsius} instead."
             ),
             statistic=StatisticTag(lt.StatisticRole.INDOOR_AIR_TEMPERATURE),
         )

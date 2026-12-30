@@ -201,8 +201,8 @@ DEVICES: Dict[str, Case] = {
     "ElectricHeating": Case(
         build=Build.electric_heater,
         before=[],
-        inputs={"HeatingMode": 1.0, "TheoreticalHeatingDemand": 3000.0, "TheoreticalHeatingEnergyDemand": 50.0},
-        other_inputs={"HeatingMode": 1.0, "TheoreticalHeatingDemand": 6000.0, "TheoreticalHeatingEnergyDemand": 100.0},
+        inputs={"HeatingMode": 1.0, "SpaceHeatingPowerShare": 0.3},
+        other_inputs={"HeatingMode": 1.0, "SpaceHeatingPowerShare": 0.6},
     ),
 }
 

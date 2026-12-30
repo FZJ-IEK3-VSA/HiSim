@@ -179,12 +179,15 @@ def test_the_lifecycle_cost_engine_runs_after_a_simulation() -> None:
     my_sim.add_component(my_photovoltaic_system)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
-    # The building reads its room band from a room thermostat and its heating season from a heating curve, which only
-    # serve that here.
+    # The building and the heater's controller read the room band from a room thermostat and the heating season from a
+    # heating curve.
     my_room_thermostat = room_thermostat_into(my_building)
     my_sim.add_component(my_room_thermostat)
-    my_sim.add_component(heating_season_into(my_building, my_weather, my_room_thermostat))
-    my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
+    my_heating_curve = heating_season_into(my_building, my_weather, my_room_thermostat)
+    my_sim.add_component(my_heating_curve)
+    my_sim.add_component(
+        controller_between(my_building, my_idealized_electric_heater, my_room_thermostat, my_heating_curve)
+    )
     my_sim.add_component(my_idealized_electric_heater)
     my_sim.add_component(my_electricity_meter)
 

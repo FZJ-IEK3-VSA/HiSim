@@ -128,10 +128,37 @@ def is_auto(value: Any) -> bool:
     return value is AUTO
 
 
+def rebuild_dataclass(record_type: type, mapping: Mapping[str, Any]) -> Any:
+    """Rebuilds one dataclass record from a mapping through its own ``from_dict`` when it defines one, else its constructor.
+
+    Shared by the sizable list-of-records decoder and the energy-system codec so both paths construct
+    nested dataclass records by the exact same rule.
+
+    Args:
+        record_type: The dataclass type to construct.
+        mapping: The wire mapping for one record.
+
+    Returns:
+        The constructed instance of ``record_type``.
+    """
+    from_dict = getattr(record_type, "from_dict", None)
+    if callable(from_dict):
+        return from_dict(dict(mapping))
+    return record_type(**dict(mapping))
+
+
+def _encode_record(item: Any) -> Any:
+    """Turns a dataclass record into a plain mapping, calling its own ``to_dict`` when defined."""
+    if not (dataclasses.is_dataclass(item) and not isinstance(item, type)):
+        return item
+    to_dict = getattr(item, "to_dict", None)
+    return to_dict() if callable(to_dict) else dataclasses.asdict(item)
+
+
 def encode_sizable(value: Any) -> Any:
     """Turns the AUTO sentinel into its wire spelling and each record of a list into a mapping; other values pass through."""
     if isinstance(value, list):
-        return [dataclasses.asdict(item) if dataclasses.is_dataclass(item) and not isinstance(item, type) else item for item in value]
+        return [_encode_record(item) for item in value]
     return AutoSize.WIRE_SPELLING if value is AUTO else value
 
 
@@ -250,7 +277,25 @@ def _sizable_decoder(value_type: Optional[type], field_label: Optional[str] = No
         if value_type is None or raw is None or isinstance(raw, value_type):
             return raw
         if isinstance(raw, list) and dataclasses.is_dataclass(value_type):
-            return [item if isinstance(item, value_type) else value_type(**item) for item in raw]
+            records = []
+            allowed_keys = ", ".join(field.name for field in dataclasses.fields(value_type))
+            for index, item in enumerate(raw):
+                if isinstance(item, value_type):
+                    records.append(item)
+                    continue
+                if not isinstance(item, Mapping):
+                    raise ValueError(
+                        f"{field_label or 'this field'}[{index}] must be a mapping for {value_type.__name__} "
+                        f"(fields: {allowed_keys}), got {item!r}."
+                    )
+                try:
+                    records.append(rebuild_dataclass(value_type, item))
+                except (TypeError, ValueError) as error:
+                    raise ValueError(
+                        f"{field_label or 'this field'}[{index}] does not fit {value_type.__name__} "
+                        f"(fields: {allowed_keys}): {error}"
+                    ) from error
+            return records
         if enum_type is None:
             return value_type(raw)
         member = enum_type.__members__.get(raw) if isinstance(raw, str) else None

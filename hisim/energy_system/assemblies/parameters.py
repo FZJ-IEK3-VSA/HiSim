@@ -46,9 +46,9 @@ class ParameterChecks:
         """Names what is wrong with a value for a parameter, or ``None`` when it fits.
 
         ``none`` (Python ``None``) is "no value" and fits every parameter; ``AUTO`` fits a numeric
-        one, leaving the field it feeds to its law.
+        or ``records`` parameter, leaving the field it feeds to its law.
         """
-        if value is None or (value == cls.AUTO_SPELLING and declaration.type.is_numeric):
+        if value is None or (value == cls.AUTO_SPELLING and (declaration.type.is_numeric or declaration.type == ParameterType.RECORDS)):
             return None
         kind = declaration.type
         if kind.is_numeric:
@@ -261,7 +261,7 @@ def _unstated_parameter_refusals(
     for member in members:
         for parameter, path in ValuePlaceholder.parameters(member.entry.config):
             declaration = assembly.parameters.get(parameter)
-            if parameter not in unstated or declaration is None or not declaration.type.is_numeric:
+            if parameter not in unstated or declaration is None or not (declaration.type.is_numeric or declaration.type == ParameterType.RECORDS):
                 continue
             value = values[parameter]
             spelling = "none" if value is None else str(value)

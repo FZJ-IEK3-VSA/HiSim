@@ -50,7 +50,7 @@ from types import NoneType
 from typing import Any, Dict, Mapping, Optional, Tuple, Type
 
 from hisim.config.presets import is_decodable_annotation
-from hisim.config.sizing import AUTO, AutoSize, SizedFieldMetadata
+from hisim.config.sizing import AUTO, AutoSize, SizedFieldMetadata, rebuild_dataclass
 from hisim.energy_system.errors import EnergySystemBindingError, EnergySystemErrorId
 
 
@@ -556,10 +556,7 @@ class ConfigValueCodec:
         if len(nested) != 1:
             return None
         try:
-            from_dict = getattr(nested[0], "from_dict", None)
-            if callable(from_dict):
-                return from_dict(dict(value))
-            return nested[0](**dict(value))
+            return rebuild_dataclass(nested[0], value)
         except Exception as error:  # pylint: disable=broad-except
             raise EnergySystemBindingError(
                 EnergySystemErrorId.UNDECODABLE_VALUE,

@@ -133,17 +133,17 @@ def _complete_sizable_enum_codecs(config_class: type) -> None:
             continue
         declared_type = metadata.get(SizedFieldMetadata.VALUE_TYPE)
         if declared_type is None:
-            enum_type = _sizable_enum_type(annotation, owner_module)
-        elif isinstance(declared_type, type) and issubclass(declared_type, enum.Enum):
-            enum_type = declared_type
+            coerced_type: Optional[type] = _sizable_enum_type(annotation, owner_module)
+        elif isinstance(declared_type, type) and (issubclass(declared_type, enum.Enum) or dc.is_dataclass(declared_type)):
+            coerced_type = declared_type
         else:
-            enum_type = None
-        if enum_type is None:
+            coerced_type = None
+        if coerced_type is None:
             continue
         json_config = dict(metadata.get("dataclasses_json", {}))
-        json_config["decoder"] = _sizable_decoder(enum_type, f"{config_class.__name__}.{field_name}")
+        json_config["decoder"] = _sizable_decoder(coerced_type, f"{config_class.__name__}.{field_name}")
         metadata["dataclasses_json"] = json_config
-        metadata[SizedFieldMetadata.VALUE_TYPE] = enum_type
+        metadata[SizedFieldMetadata.VALUE_TYPE] = coerced_type
         descriptor.metadata = MappingProxyType(metadata)
 
 

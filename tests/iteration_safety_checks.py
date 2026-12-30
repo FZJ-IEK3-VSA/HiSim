@@ -42,7 +42,7 @@ class StateSnapshot:
         SimulationParameters,
         PreparedSeriesStore,
     )
-    #: Top-level framework attribute names that never carry simulation state.
+    #: Top-level framework attribute names that never carry simulation state, plus monotonic log-once guards that affect no output.
     IGNORED_ATTRIBUTES: ClassVar[frozenset[str]] = frozenset(
         {
             "component_name",
@@ -52,6 +52,7 @@ class StateSnapshot:
             "enable_logging",
             "inputs",
             "outputs",
+            "minimal_refrigerant_lift_warning_logged",
         }
     )
     #: Attributes of nested objects that are written before every use, so what a pass leaves in them has no effect: the

@@ -5,7 +5,9 @@ modulates down to a minimum share of its power. :class:`AirConditionerController
 temperature how much of its power the unit runs at.
 """
 
+import dataclasses
 import math
+import numbers
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, ClassVar, Dict, List, NamedTuple, Optional, Sequence
@@ -17,7 +19,7 @@ from scipy.optimize import brentq
 from hisim import component as cp, log, utils
 from hisim.components.air_conditioner_rating import AirConditionerRatingPoint, RatingCurve, TypicalSplitUnits, TypicalValue
 from hisim.components.refrigerant_cycle import RefrigerantCycle
-from hisim.config import AUTO, ComponentID, ConfigBase, DisplayConfig, Sizable, SizingLaw, concrete, constructor, is_auto, law, preset, sized_field
+from hisim.config import AUTO, ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, constructor, is_auto, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
@@ -72,8 +74,8 @@ class AirConditionerConfig(ConfigBase):
     #: The laws of the points of a unit that heats the house: the cooling points give the size, and the heating points follow from it.
     COOLING_POINTS_LAW: ClassVar[SizingLaw] = law(
         lambda ctx: AirConditionerConfig.generic_split_for_heating_load(
-            heating_load_in_watt=float(ctx.one("heating_load_in_watt")),
-            design_outdoor_temperature_in_celsius=float(ctx.one("heating_reference_temperature_in_celsius")),
+            heating_load_in_watt=Size.HEATING_LOAD_IN_WATT.evaluate(ctx),
+            design_outdoor_temperature_in_celsius=Size.HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS.evaluate(ctx),
         ).cooling_points,
         reads=("heating_load_in_watt", "heating_reference_temperature_in_celsius"),
         description="the cooling point of the generic split unit that heats with heating_load_in_watt at heating_reference_temperature_in_celsius outdoors",
@@ -113,7 +115,9 @@ class AirConditionerConfig(ConfigBase):
     component_id: ComponentID
     #: The unit's cooling at full power at one or more outdoor temperatures, in rising order of the temperature. ``AUTO``, which needs
     #: ``AUTO`` heating points beside it, is the generic unit that covers the heating load of the house.
-    cooling_points: Sizable[List[AirConditionerRatingPoint]] = sized_field(rule=COOLING_POINTS_LAW, value_type=AirConditionerRatingPoint)
+    cooling_points: Sizable[List[AirConditionerRatingPoint]] = sized_field(
+        rule=COOLING_POINTS_LAW, value_type=AirConditionerRatingPoint, default=dataclasses.MISSING
+    )
     #: The smallest share of its full power at which the compressor runs without stopping while cooling, above 0 and at most 1.
     #: Left ``AUTO`` it is the usual one of the unit's size; state it for a unit whose data sheet does, and for several units
     #: simulated as one.
@@ -151,25 +155,31 @@ class AirConditionerConfig(ConfigBase):
                 direction that runs only at full power has a point at part load, if an efficiency ratio is not finite and
                 positive, or if an approach or the minimum lift is outside its domain.
         """
-        if is_auto(self.cooling_points) and not is_auto(self.heating_points):
+        if is_auto(self.cooling_points) and self.is_a_number(self.heating_points):
             raise ValueError(
                 "The size of an air conditioner follows from the heating load of the house only when it heats the house: beside "
                 f"AUTO cooling_points the heating_points are AUTO as well, not {self.heating_points}."
             )
-        if not self.cooling_points:
+        if self.is_a_number(self.cooling_points) and not self.cooling_points:
             raise ValueError("An air conditioner needs at least one cooling point.")
         for direction, share in (("cooling", self.minimum_cooling_power_share), ("heating", self.minimum_heating_power_share)):
-            if self.is_a_number(share) and not 0.0 < concrete(share) <= 1.0:
+            if self.is_a_number(share) and (
+                isinstance(share, bool) or not isinstance(share, numbers.Real) or not 0.0 < float(concrete(share)) <= 1.0
+            ):
                 raise ValueError(f"The minimum {direction} power share lies above 0 and is at most 1, not {share}.")
         for direction, ratio in (
             ("cooling", self.cooling_efficiency_ratio_at_minimum_power), ("heating", self.heating_efficiency_ratio_at_minimum_power)
         ):
-            if self.is_a_number(ratio) and not (math.isfinite(concrete(ratio)) and concrete(ratio) > 0.0):
+            if self.is_a_number(ratio) and (
+                isinstance(ratio, bool)
+                or not isinstance(ratio, numbers.Real)
+                or not (math.isfinite(float(concrete(ratio))) and float(concrete(ratio)) > 0.0)
+            ):
                 raise ValueError(f"The {direction} efficiency ratio at minimum power must be finite and positive, not {ratio}.")
         for direction, stated_points, share in (
             ("cooling", self.cooling_points, self.minimum_cooling_power_share), ("heating", self.heating_points, self.minimum_heating_power_share)
         ):
-            if is_auto(stated_points):
+            if not self.is_a_number(stated_points):
                 continue
             points = concrete(stated_points)
             temperatures_in_celsius = [point.outdoor_temperature_in_celsius for point in points]
@@ -187,18 +197,18 @@ class AirConditionerConfig(ConfigBase):
         for direction, points, quality_grades in (
             ("cooling", self.cooling_points, self.cooling_quality_grades), ("heating", self.heating_points, self.heating_quality_grades)
         ):
-            grades = [] if is_auto(points) else quality_grades()
+            grades = [] if not self.is_a_number(points) else quality_grades()
             if any(grade > 1.0 for grade in grades):
                 raise ValueError(f"A {direction} point is more efficient than a loss-free Carnot cycle; the quality grades are {grades}.")
 
     @staticmethod
     def is_a_number(value: Any) -> bool:
-        """Return whether a sizable field holds its value already, not ``AUTO`` or a law that gives it when the unit is sized.
+        """Return whether a sizable field holds a concrete value already, not ``AUTO``, a sizing law, or empty ``None``.
 
         Args:
             value: The value of the field.
         """
-        return not (is_auto(value) or isinstance(value, SizingLaw))
+        return not (is_auto(value) or isinstance(value, SizingLaw) or value is None)
 
     @property
     def nominal_cooling_power_in_watt(self) -> float:
@@ -350,10 +360,32 @@ class AirConditionerConfig(ConfigBase):
             design_outdoor_temperature_in_celsius: The outdoor temperature the heating load holds at, in °C.
 
         Raises:
-            ValueError: If the heating load is not finite and positive.
+            ValueError: If the heating load is not a finite real number above 0 W, or if the design outdoor temperature is not a
+                finite real number below :attr:`RATING_INDOOR_AIR_TEMPERATURE_FOR_HEATING_IN_CELSIUS` and above absolute zero.
         """
-        if not 0.0 < heating_load_in_watt < math.inf:
-            raise ValueError(f"An air conditioner is sized for a finite heating load above 0 W, not {heating_load_in_watt!r} W.")
+        def _as_finite_float(raw: Any, message: str) -> float:
+            """Return ``raw`` as a finite float, or raise ``ValueError(message)``."""
+            if isinstance(raw, bool) or not isinstance(raw, (int, float, numbers.Real)):
+                raise ValueError(message)
+            try:
+                converted = float(raw)
+            except OverflowError as error:
+                raise ValueError(message) from error
+            if not -math.inf < converted < math.inf:
+                raise ValueError(message)
+            return converted
+
+        load_message = f"An air conditioner is sized for a finite heating load above 0 W, not {heating_load_in_watt!r} W."
+        load_in_watt = _as_finite_float(heating_load_in_watt, load_message)
+        if load_in_watt <= 0.0:
+            raise ValueError(load_message)
+        temperature_message = (
+            "An air conditioner is sized for a finite design outdoor temperature below "
+            f"{cls.RATING_INDOOR_AIR_TEMPERATURE_FOR_HEATING_IN_CELSIUS:g} °C, not {design_outdoor_temperature_in_celsius!r} °C."
+        )
+        design_temperature_in_celsius = _as_finite_float(design_outdoor_temperature_in_celsius, temperature_message)
+        if not -273.15 < design_temperature_in_celsius < cls.RATING_INDOOR_AIR_TEMPERATURE_FOR_HEATING_IN_CELSIUS:
+            raise ValueError(temperature_message)
 
         def of_size(nominal_cooling_power_in_watt: float) -> "AirConditionerConfig":
             """Return the generic unit of a size."""
@@ -362,14 +394,14 @@ class AirConditionerConfig(ConfigBase):
         def missing_heating_power_in_watt(nominal_cooling_power_in_watt: float) -> float:
             """Return the heating load minus what the generic unit of a size delivers at the design outdoor temperature."""
             points = concrete(of_size(nominal_cooling_power_in_watt).heating_points)
-            return heating_load_in_watt - RatingCurve.value_at(
-                design_outdoor_temperature_in_celsius,
+            return load_in_watt - RatingCurve.value_at(
+                design_temperature_in_celsius,
                 [point.outdoor_temperature_in_celsius for point in points],
                 [point.capacity_in_watt for point in points],
             )
 
         # The heating power grows with the size, and lies between a tenth and ten times of the cooling power for every unit.
-        nominal_cooling_power_in_watt = brentq(missing_heating_power_in_watt, heating_load_in_watt / 10.0, heating_load_in_watt * 10.0)
+        nominal_cooling_power_in_watt = brentq(missing_heating_power_in_watt, load_in_watt / 10.0, load_in_watt * 10.0)
         return of_size(float(nominal_cooling_power_in_watt))
 
     @constructor
@@ -445,14 +477,16 @@ class AirConditioner(cp.PhysicsComponent):
     (:class:`AirConditionerConfig`). For example, a unit of 2000 W asked for a share of -0.65 for the whole step takes 1300 W
     from the room and, at an efficiency of 4, draws 325 W. The efficiency also depends on the power share (:class:`RatingCurve`).
 
-    The unit remembers nothing and calculates in every pass, a forced one included. It publishes its smallest power share for each
-    direction, which is all its controller reads of it; 0 says that it does not work in that direction.
+    Apart from logging the minimum-lift warning once per run, the unit remembers nothing and calculates in every pass, a forced one
+    included. It publishes its smallest power share for each direction, which is all its controller reads of it; 0 says that it does not
+    work in that direction.
 
     Its energy ports: it consumes electricity (``ElectricalPowerConsumption``). While it heats it takes heat from the outside
     air (``HeatFromAmbientInWatt``) and delivers the sum as space heating (``HeatDeliveredInWatt``); while it cools it draws
     heat from the building (``HeatDrawnForCoolingInWatt``) and rejects that heat plus its electricity to the outside air
     (``HeatToAmbientInWatt``). Both directions of the building heat are non-negative outputs, tagged as heating and cooling of the
-    room air, by which the building finds them; the signed ``ThermalPowerDelivered`` carries no port.
+    room air, by which the building finds them (``HeatDeliveredInWatt`` carries the heating tag and space-heating port only when the
+    configuration has heating points); the signed ``ThermalPowerDelivered`` carries no port.
     """
 
     cost_relevance = CostRelevance.PRICED
@@ -519,7 +553,6 @@ class AirConditioner(cp.PhysicsComponent):
         self.minimum_heating_power_share: float = self.heating_curve.minimum_power_share if config.heating_points else 0.0
         #: Whether the run has logged that the minimum refrigerant lift took effect; the warning comes once per run.
         self.minimal_refrigerant_lift_warning_logged: bool = False
-        self.previous_minimal_refrigerant_lift_warning_logged: bool = False
 
         self.t_out_channel = self.add_input(
             self.component_name, self.OutdoorAirTemperature, LoadTypes.TEMPERATURE, Units.CELSIUS, True
@@ -539,7 +572,8 @@ class AirConditioner(cp.PhysicsComponent):
             output_description="Delivered thermal power",
         )
         # The two directions of the signed heat above, each >= 0, which the building finds by their tags:
-        # a port books one direction only.
+        # a port books one direction only. A cooling-only unit declares no heating tag or space-heating port.
+        can_heat = bool(config.heating_points)
         self.heat_delivered_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
             self.HeatDeliveredInWatt,
@@ -549,8 +583,8 @@ class AirConditioner(cp.PhysicsComponent):
                 f"Heat the device delivers to the building while it heats, in W, >= 0: {self.ThermalPowerDelivered} "
                 "in a step in which it is positive, else 0."
             ),
-            postprocessing_flag=[InandOutputType.HEATING_OF_ROOM_AIR],
-            energy_port=EnergyPort(EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT),
+            postprocessing_flag=[InandOutputType.HEATING_OF_ROOM_AIR] if can_heat else None,
+            energy_port=EnergyPort(EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT) if can_heat else None,
         )
         self.heat_drawn_for_cooling_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -706,12 +740,10 @@ class AirConditioner(cp.PhysicsComponent):
         """Do nothing: the unit has nothing to prepare."""
 
     def i_save_state(self) -> None:
-        """Save whether the minimal-lift warning has already been logged in an earlier step."""
-        self.previous_minimal_refrigerant_lift_warning_logged = self.minimal_refrigerant_lift_warning_logged
+        """Do nothing: the unit has no simulation state."""
 
     def i_restore_state(self) -> None:
-        """Restore the minimal-lift warning flag so an earlier unconverged pass leaves no trace."""
-        self.minimal_refrigerant_lift_warning_logged = self.previous_minimal_refrigerant_lift_warning_logged
+        """Do nothing: the unit has no simulation state."""
 
     def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
         """Do nothing: the energy balance checks the unit's ports."""

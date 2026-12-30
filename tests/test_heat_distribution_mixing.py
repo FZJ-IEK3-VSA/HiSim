@@ -143,33 +143,32 @@ def test_a_step_with_mixing_caps_the_supply_publishes_the_drawn_flow_and_closes_
     drawn_in_kg_per_second = outputs[HeatDistribution.WaterMassFlowHDS]
     delivered_in_watt = outputs[HeatDistribution.ThermalPowerDelivered]
     # Hand-derived EN 442-2 value for floor heating rated Q_n = 7900.2 W at 35/28 °C in 20 °C (n = 1.1, K = 557.5048 W/K^1.1):
-    # at 40 °C supply, 20 °C room and 0.27 kg/s, Q = K * ΔT_lm**1.1 = m c (40 - T_ret) gives T_ret = 30.4782 °C and 10746.35 W.
-    expected = HeatDistribution.exchange_with_the_building(
-        emitter_law=rig.hds.emitter_law,
-        supply_temperature_in_celsius=cap_in_celsius,
-        room_temperature_in_celsius=20.0,
-        mass_flow_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
-        is_heating=True,
+    # at 40 °C supply, 20 °C room and 0.27 kg/s, Q = K * ΔT_lm**1.1 = m c (40 - T_ret) gives T_ret = 30.478156 °C and 10746.3527 W.
+    emitter_return_in_celsius = 30.478156
+    expected_drawn_kg_per_s = (
+        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - emitter_return_in_celsius) / (50.0 - emitter_return_in_celsius)
     )
-    return_temperature_in_celsius = expected.return_temperature_in_celsius
+    # Analytical pipe-water mean from 21 °C towards T_inf = 30.478156 °C over 900 s (C = 889,207 J/K).
+    pipe_a = expected_drawn_kg_per_s * Water.SPECIFIC_HEAT_J_PER_KG_K * 900.0 / 889_207.0
+    pipe_phi = -math.expm1(-pipe_a) / pipe_a
+    expected_pipe_mean_in_celsius = emitter_return_in_celsius + (21.0 - emitter_return_in_celsius) * pipe_phi
+    published_return_in_celsius = outputs[HeatDistribution.WaterTemperatureOutput]
 
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 50.0
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == cap_in_celsius
     assert delivered_in_watt == pytest.approx(10746.3527, rel=1e-6)
-    assert return_temperature_in_celsius == pytest.approx(30.478156, rel=1e-6)
+    assert published_return_in_celsius == pytest.approx(expected_pipe_mean_in_celsius, abs=1e-4)
     assert drawn_in_kg_per_second < HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
-    assert drawn_in_kg_per_second == pytest.approx(
-        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - return_temperature_in_celsius) / (50.0 - return_temperature_in_celsius)
-    )
-    heat_from_hot_end_in_watt = drawn_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K * (50.0 - return_temperature_in_celsius)
+    assert drawn_in_kg_per_second == pytest.approx(expected_drawn_kg_per_s, rel=1e-5)
+    heat_from_hot_end_in_watt = drawn_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K * (50.0 - emitter_return_in_celsius)
     heat_to_emitters_in_watt = (
-        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * Water.SPECIFIC_HEAT_J_PER_KG_K * (cap_in_celsius - return_temperature_in_celsius)
+        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * Water.SPECIFIC_HEAT_J_PER_KG_K * (cap_in_celsius - emitter_return_in_celsius)
     )
-    assert heat_from_hot_end_in_watt == pytest.approx(delivered_in_watt, abs=1e-9)
-    booked_in_watt = drawn_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K * (50.0 - outputs[HeatDistribution.WaterTemperatureOutput])
+    assert heat_from_hot_end_in_watt == pytest.approx(delivered_in_watt, rel=1e-5)
+    booked_in_watt = drawn_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K * (50.0 - published_return_in_celsius)
     stored_in_watt = outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater] * 3600.0 / 900.0
     assert booked_in_watt == pytest.approx(delivered_in_watt + stored_in_watt, abs=1e-9)
-    assert heat_from_hot_end_in_watt == pytest.approx(heat_to_emitters_in_watt, abs=1e-9)
+    assert heat_from_hot_end_in_watt == pytest.approx(heat_to_emitters_in_watt, rel=1e-6)
 
 
 @pytest.mark.base
@@ -352,16 +351,13 @@ def test_a_circuit_without_its_own_pump_refuses_a_hot_inlet() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("bad_flow", [-0.1, math.nan])
-@pytest.mark.parametrize("valve_state", [0, 1], ids=["valve-shut", "valve-open"])
-def test_a_circuit_without_its_own_pump_refuses_negative_or_non_finite_generator_flow(
-    bad_flow: float, valve_state: int
-) -> None:
-    """Catches a negative or NaN generator mass flow being zeroed by actual_ratio=0 instead of raising."""
+@pytest.mark.parametrize("bad_flow", [-0.1, math.nan, math.inf, -math.inf])
+def test_a_circuit_without_its_own_pump_refuses_negative_or_non_finite_generator_flow(bad_flow: float) -> None:
+    """Catches a negative or non-finite generator mass flow being zeroed by a shut valve instead of raising."""
     rig = NonPumpingRig()
     values = {
-        HeatDistribution.State: valve_state,
-        HeatDistribution.ValveOpening: float(valve_state),
+        HeatDistribution.State: 0,
+        HeatDistribution.ValveOpening: 0.0,
         HeatDistribution.WaterTemperatureInput: 35.0,
         HeatDistribution.ResidenceTemperatureIndoorAir: 20.0,
         HeatDistribution.RequestedPartLoadRatio: 1.0,

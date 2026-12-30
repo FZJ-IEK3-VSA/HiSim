@@ -661,9 +661,8 @@ static:
       - [GenericBoiler, WaterOutputMassFlowSh, WaterMassFlowRateFromHeatGenerator]
   WindowController:
     standard:
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
       - [Building, TemperatureIndoorAirAtStartOfStepInCelsius, TemperatureIndoorAirAtStartOfStepInCelsius]
-      - [Building, TemperatureIndoorAirWithShutWindowsInCelsius, TemperatureIndoorAirWithShutWindowsInCelsius]
-      - [Building, TemperatureIndoorAirWithOpenWindowsInCelsius, TemperatureIndoorAirWithOpenWindowsInCelsius]
       - [Building, RoomsHaveACoolingDevice, RoomsHaveACoolingDevice]
       - [Weather, TemperatureOutside, TemperatureOutside]
       - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]

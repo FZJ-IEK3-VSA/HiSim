@@ -507,7 +507,7 @@ class SystemRecords:
         RuleRecord(
             rule_id="house.substation_dhw_share", nature=RuleNature.BUILDING, when="per step", enforcement="E",
             checks="substation DHW share: in parallel mode the DHW load is below the connected load",
-            lives="hisim/components/generic_district_heating.py; generic_electric_heating.py",
+            lives="hisim/components/generic_district_heating.py",
         ),
         RuleRecord(
             rule_id="house.storage_s_converged_temperature", nature=RuleNature.COMPONENT, when="per step", enforcement="E",

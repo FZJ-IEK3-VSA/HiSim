@@ -408,9 +408,10 @@ def concrete(value: Any) -> Any:
 def require_positive_power_or_unsized(power_in_watt: Any, field_name: str) -> None:
     """Refuse a configured power that is not a finite number above 0 W; a power still to be sized passes.
 
-    A configuration with a sizable power calls it in its ``__post_init__``, which runs for a value from a file, from
-    Python code and from the sizing alike. For example, 8000.0, ``AUTO`` and ``None`` pass, and 0.0, -5.0, NaN, infinity,
-    ``True`` and ``"8 kW"`` are refused.
+    Intended for required ``sized_field`` declarations (not plain float fields): a configuration calls it in its
+    ``__post_init__``, which runs for a value from a file, from Python code and from the sizing alike. For example,
+    8000.0, ``AUTO`` and ``None`` pass (vacuous values are resolved by sizing or refused by :func:`auto_fields` at
+    component build), and 0.0, -5.0, NaN, infinity, ``10**400``, ``True`` and ``"8 kW"`` are refused.
 
     Args:
         power_in_watt: The power, in W, or a value that says it is still to be sized: ``AUTO``, a sizing law, or ``None``
@@ -422,7 +423,13 @@ def require_positive_power_or_unsized(power_in_watt: Any, field_name: str) -> No
     """
     if _needs_sizing(power_in_watt) or _is_vacuous(power_in_watt):
         return
-    if isinstance(power_in_watt, bool) or not isinstance(power_in_watt, numbers.Real) or not 0.0 < float(power_in_watt) < math.inf:
+    if isinstance(power_in_watt, bool) or not isinstance(power_in_watt, numbers.Real):
+        raise ValueError(f"{field_name} must be a finite power above 0 W, got {power_in_watt!r}.")
+    try:
+        numeric_power = float(power_in_watt)
+    except OverflowError as error:
+        raise ValueError(f"{field_name} must be a finite power above 0 W, got {power_in_watt!r}.") from error
+    if not 0.0 < numeric_power < math.inf:
         raise ValueError(f"{field_name} must be a finite power above 0 W, got {power_in_watt!r}.")
 
 

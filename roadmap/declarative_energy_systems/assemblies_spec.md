@@ -1147,8 +1147,9 @@ Not in v1 as staged (D26): v1 is built as one branch from `main` (§13.1), and t
    *District heating, electric heating: done 2026-10-07* — `heating/district_heating` (Controller, Generator; the
    connection is the space_heating circuit's supply end, without a buffer, and its fuel need names
    `ThermalOutputShEnergy` and `ThermalOutputDhwEnergy` as `district_heat`) with `supply/district_heating_connection`
-   (`FuelMeter`), and `heating/electric_resistive` (Controller, Heater; no water circuit, #854: the Heater reads the
-   `Building` through a need and the site's `Building` reads the Heater through a need of its own, electricity has no
+   (`FuelMeter`), and `heating/electric_resistive` (Controller, Heater; no water circuit, #854: the Controller reads
+   `Building` and `RoomThermostat` through needs while the Heater reads no building input, and the site's `Building`
+   reads the Heater through a need of its own, electricity has no
    link); the composed files `household_{district_heating,electric_heating}_building_sizer.composed.energy_system.yaml`,
    two more rows of `COMPOSED_TWINS`. Their gates have one intended difference, G7: without a buffer there is no swap
    (the gate reads it from the rename map, where no member is the twin's `SimpleHotWaterStorage`).

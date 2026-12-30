@@ -1,10 +1,10 @@
 """The window controller: when the occupants open the windows of a building, and for how much of a time step."""
 
 import math
-from dataclasses import dataclass
-from typing import ClassVar, List, NamedTuple, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple
 
-from dataclasses_json import Undefined, dataclass_json
+from dataclasses_json import Undefined, config as json_config, dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.component import ComponentConnection, ComponentInput, L1ControllerComponent, SingleTimeStepValues
@@ -12,6 +12,16 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.simulationparameters import SimulationParameters
+
+
+def _decode_closing_temperature(value: object) -> float:
+    """Decode ``window_closing_temperature_in_celsius`` strictly before ``dataclasses_json`` coerces booleans.
+
+    Raises:
+        ValueError: If ``value`` is a ``bool``, not a number, overflows ``float``, or lies outside the plausible
+            finite indoor range.
+    """
+    return WindowControllerConfig._validate_closing_temperature(value, label="'WindowController'")  # pylint: disable=protected-access
 
 
 @dataclass_json(undefined=Undefined.RAISE)
@@ -38,45 +48,50 @@ class WindowControllerConfig(ConfigBase):
 
     component_id: ComponentID
     #: The indoor air temperature the occupants air toward, in °C: once open, the controller modulates the open share
-    #: of each step toward it using current-step indoor and outdoor air temperatures, shutting the windows once the
-    #: room stays at or below it without airing. In the heating season they stop at least 1 K above the highest heating
-    #: set temperature of the season. 22 °C is the building's default initial temperature, an estimate.
-    window_closing_temperature_in_celsius: float = 22.0
+    #: of each step toward it by a proportional-integral law on current-step indoor and outdoor air temperatures and
+    #: winds the share down to shut as the room cools below it. In the heating season they stop at least 1 K above the
+    #: highest heating set temperature of the season. 22 °C is the building's default initial temperature, an estimate.
+    window_closing_temperature_in_celsius: float = field(
+        default=22.0,
+        metadata={
+            **json_config(decoder=_decode_closing_temperature),
+            "minimum": MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS,
+            "maximum": MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS,
+        },
+    )
 
-    def require_valid_closing_temperature(self, value: object) -> None:
-        """Refuse a closing temperature that is not a finite indoor temperature in °C.
-
-        Raises:
-            ValueError: If ``value`` is not a finite number between :attr:`MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS`
-                and :attr:`MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS`.
-        """
-        component_id = self.__dict__.get("component_id")
-        label = repr(component_id.name) if component_id is not None else "WindowController"
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-            or not self.MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS <= value <= self.MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS
-        ):
+    @classmethod
+    def _validate_closing_temperature(cls, value: object, *, label: str) -> float:
+        """Refuse a closing temperature that is not a finite indoor temperature in °C and return it as a ``float``."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(
                 f"The window controller {label} has window_closing_temperature_in_celsius={value!r}, "
-                f"which must be a finite temperature between {self.MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS} "
-                f"and {self.MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS} °C."
+                f"which must be a finite temperature between {cls.MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS} "
+                f"and {cls.MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS} °C."
             )
+        try:
+            numeric = float(value)
+        except OverflowError as error:
+            raise ValueError(
+                f"The window controller {label} has window_closing_temperature_in_celsius={value!r}, "
+                f"which must be a finite temperature between {cls.MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS} "
+                f"and {cls.MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS} °C."
+            ) from error
+        if not cls.MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS <= numeric <= cls.MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS:
+            raise ValueError(
+                f"The window controller {label} has window_closing_temperature_in_celsius={value!r}, "
+                f"which must be a finite temperature between {cls.MINIMUM_CLOSING_TEMPERATURE_IN_CELSIUS} "
+                f"and {cls.MAXIMUM_CLOSING_TEMPERATURE_IN_CELSIUS} °C."
+            )
+        return numeric
 
     def __setattr__(self, name: str, value: object) -> None:
-        """Validate ``window_closing_temperature_in_celsius`` on construction and reassignment alike."""
+        """Validate ``window_closing_temperature_in_celsius`` once on construction and on every reassignment."""
         if name == "window_closing_temperature_in_celsius":
-            self.require_valid_closing_temperature(value)
+            component_id = self.__dict__.get("component_id")
+            label = repr(component_id.name) if component_id is not None else "'WindowController'"
+            value = self._validate_closing_temperature(value, label=label)
         super().__setattr__(name, value)
-
-    def __post_init__(self) -> None:
-        """Refuse a closing temperature outside the plausible finite indoor range.
-
-        Raises:
-            ValueError: If ``window_closing_temperature_in_celsius`` is not a finite temperature in range.
-        """
-        self.require_valid_closing_temperature(self.window_closing_temperature_in_celsius)
 
     @preset
     @classmethod
@@ -108,11 +123,9 @@ class WindowControllerConfig(ConfigBase):
         )
 
 
-class WindowControllerState(NamedTuple):
-    """Everything the window controller remembers from one time step to the next, and everything it publishes."""
+class _WindowControllerStateFields(NamedTuple):
+    """Tuple layout of :class:`WindowControllerState`."""
 
-    #: Whether the occupants have the windows open in this step (True iff ``open_share_of_step > 0``).
-    windows_are_open: bool = False
     #: The share of the step the windows are open, from 0 to 1.
     open_share_of_step: float = 0.0
     #: Dimensionless integral opening bias carried into the next step, in ``[0, 1]``; 0 when windows shut.
@@ -121,10 +134,52 @@ class WindowControllerState(NamedTuple):
     warmest_heating_set_temperature_in_celsius: Optional[float] = None
 
 
-class WindowController(ExplicitStateController[WindowControllerState], L1ControllerComponent):
-    """Opens the windows of one building when the room is too warm and the outside is cooler, as its occupants do.
+class WindowControllerState(_WindowControllerStateFields):
+    """Everything the window controller remembers from one time step to the next, and everything it publishes."""
 
-    It decides in two parts from physical-state ports only:
+    def __new__(
+        cls,
+        open_share_of_step: float = 0.0,
+        integral_bias: float = 0.0,
+        warmest_heating_set_temperature_in_celsius: Optional[float] = None,
+    ) -> "WindowControllerState":
+        """Construct a state after enforcing share, integral, and heating-memory invariants."""
+        if isinstance(open_share_of_step, bool) or not 0.0 <= open_share_of_step <= 1.0:
+            raise ValueError(f"WindowControllerState.open_share_of_step must be in [0, 1], got {open_share_of_step!r}.")
+        if isinstance(integral_bias, bool) or not 0.0 <= integral_bias <= 1.0:
+            raise ValueError(f"WindowControllerState.integral_bias must be in [0, 1], got {integral_bias!r}.")
+        if open_share_of_step == 0.0 and integral_bias != 0.0:
+            raise ValueError(
+                f"WindowControllerState.integral_bias must be 0.0 when windows are shut, got {integral_bias!r}."
+            )
+        if warmest_heating_set_temperature_in_celsius is not None and (
+            isinstance(warmest_heating_set_temperature_in_celsius, bool)
+            or not -math.inf < warmest_heating_set_temperature_in_celsius < math.inf
+        ):
+            raise ValueError(
+                "WindowControllerState.warmest_heating_set_temperature_in_celsius must be a finite number or None, "
+                f"got {warmest_heating_set_temperature_in_celsius!r}."
+            )
+        return super().__new__(cls, open_share_of_step, integral_bias, warmest_heating_set_temperature_in_celsius)
+
+    @property
+    def windows_are_open(self) -> bool:
+        """Whether the occupants have the windows open in this step."""
+        return self.open_share_of_step > 0.0
+
+    def _replace(self, **kwargs: Any) -> "WindowControllerState":  # type: ignore[override]  # pylint: disable=arguments-differ
+        """Return a new state with selected fields replaced, re-enforcing invariants."""
+        return type(self)(**{**self._asdict(), **kwargs})
+
+
+class WindowController(ExplicitStateController[WindowControllerState], L1ControllerComponent):
+    """Opens the windows of one single-zone building when the room is too warm and the outside is cooler.
+
+    One ``WindowController`` serves one single-zone :class:`~hisim.components.building.Building` (the ISO 13790
+    5R1C model has one indoor air node and one building-wide opening share).
+
+    It decides in two parts from the building's physical temperatures, the weather, the thermostat's effective band
+    and the heating season:
 
     - Whether the occupants may air (:meth:`occupants_have_the_windows_open`). This reads the indoor air at the start
       of the step, the outside temperature, the thermostat's effective band, the heating season, whether a cooling
@@ -165,15 +220,16 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
     #: simulator's convergence tolerance, and far below a temperature anyone would notice.
     WINDOW_OPENING_MARGIN_IN_KELVIN: ClassVar[float] = 0.01
     #: Dimensionless proportional gain on the normalized cooling error ``(T_air - T_aired) / (T_air - T_out)``.
-    #: Across TABULA archetypes and thermal-mass classes the building's normalized airing sensitivity
-    #: ``|(dT_air/du) / (T_air - T_out)|`` is ~0.62 to 0.73, so ``0.25`` guarantees Picard contraction (< 0.2)
-    #: within a step without carrying pass-to-pass solver state.
+    #: Estimate (owner decision 82, 2026-12-29): across TABULA archetypes and thermal-mass classes the building's
+    #: normalized airing sensitivity ``|(dT_air/du) / (T_air - T_out)|`` is ~0.62 to 0.73, so ``0.25`` guarantees
+    #: Picard contraction (< 0.2) within a step without carrying pass-to-pass solver state.
     PROPORTIONAL_GAIN: ClassVar[float] = 0.25
-    #: Integral time constant of the opening bias, in s (15 min): scales the once-per-step anti-windup update by
-    #: ``min(1, dt / INTEGRAL_TIME_IN_SECONDS)`` so fine (60 s) and coarse (900 s) runs agree on airing heat and
-    #: overheating hours while preventing overshoot at long steps.
+    #: Integral time constant of the opening bias, in s (15 min). Estimate (owner decision 82, 2026-12-29): scales
+    #: the once-per-step anti-windup update by ``min(1, dt / INTEGRAL_TIME_IN_SECONDS)`` so fine (60 s) and coarse
+    #: (900 s) runs agree on airing heat and overheating hours while keeping discrete-time stability at long steps.
     INTEGRAL_TIME_IN_SECONDS: ClassVar[float] = 900.0
-    #: Opening share below which nearly shut windows snap closed.
+    #: Opening share below which nearly shut windows snap closed. Numerical threshold (owner decision 82, 2026-12-29;
+    #: matches :attr:`hisim.subcomponents.pi_thermostat.PiThermostatValve.CLOSED_THRESHOLD`).
     CLOSED_THRESHOLD: ClassVar[float] = 1e-5
 
     def __init__(
@@ -349,12 +405,12 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
 
         * When the outside is not cooler than the current indoor air, the share is 0 so open windows never heat the room.
         * When the outside is cooler than the room but at or above ``aired_temperature_in_celsius``, even fully open
-          windows cannot cool past the target, so the share and integral bias are 1.
+          windows cannot cool past the target, so the share is 1 and anti-windup holds ``integral_bias_at_step_start``.
         * Otherwise the proportional term adjusts smoothly around ``integral_bias_at_step_start`` and the integral
           updates once per step with anti-windup, scaled by ``min(1, dt / INTEGRAL_TIME_IN_SECONDS)``.
 
-        Non-finite room or outside temperatures propagate ``NaN`` rather than clamping to 0 so the building rejects the
-        faulty step.
+        Non-finite room, outside, target, or bias values propagate ``NaN`` rather than clamping to 0 so the caller
+        rejects the faulty step.
 
         Args:
             indoor_air_temperature_in_celsius: Current-pass indoor air temperature, in °C.
@@ -366,12 +422,17 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
         Returns:
             ``(open_share_of_step, next_integral_bias)``, each in ``[0, 1]`` (or ``NaN`` for non-finite inputs).
         """
+        if not (
+            -math.inf < indoor_air_temperature_in_celsius < math.inf
+            and -math.inf < outside_temperature_in_celsius < math.inf
+            and -math.inf < aired_temperature_in_celsius < math.inf
+            and -math.inf < integral_bias_at_step_start < math.inf
+        ):
+            return math.nan, math.nan
         if indoor_air_temperature_in_celsius <= outside_temperature_in_celsius:
             return 0.0, 0.0
         if outside_temperature_in_celsius >= aired_temperature_in_celsius:
-            # Propagates NaN/Inf from indoor_air while returning exactly 1.0 for any finite indoor temperature.
-            share = 1.0 + 0.0 * indoor_air_temperature_in_celsius
-            return share, share
+            return 1.0, integral_bias_at_step_start
         normalized_error = (indoor_air_temperature_in_celsius - aired_temperature_in_celsius) / (
             indoor_air_temperature_in_celsius - outside_temperature_in_celsius
         )
@@ -403,40 +464,64 @@ class WindowController(ExplicitStateController[WindowControllerState], L1Control
             timestep: The step.
             stsv: The values of the pass.
             state: The state at the end of the step before.
+
+        Raises:
+            ValueError: If any input read from ``stsv`` is not finite.
         """
-        del timestep
-        is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
+        heating_season_value = stsv.get_input_value(self.heating_season_channel)
+        rooms_have_a_cooling_device_value = stsv.get_input_value(self.rooms_have_a_cooling_device_channel)
         outside_temperature_in_celsius = stsv.get_input_value(self.outside_temperature_channel)
+        set_heating_temperature_in_celsius = stsv.get_input_value(self.effective_set_heating_temperature_channel)
+        set_cooling_temperature_in_celsius = stsv.get_input_value(self.effective_set_cooling_temperature_channel)
+        indoor_air_temperature_at_start_of_step_in_celsius = stsv.get_input_value(
+            self.indoor_air_temperature_at_start_of_step_channel
+        )
+        indoor_air_temperature_in_celsius = stsv.get_input_value(self.indoor_air_temperature_channel)
+        if not (
+            -math.inf < heating_season_value < math.inf
+            and -math.inf < rooms_have_a_cooling_device_value < math.inf
+            and -math.inf < outside_temperature_in_celsius < math.inf
+            and -math.inf < set_heating_temperature_in_celsius < math.inf
+            and -math.inf < set_cooling_temperature_in_celsius < math.inf
+            and -math.inf < indoor_air_temperature_at_start_of_step_in_celsius < math.inf
+            and -math.inf < indoor_air_temperature_in_celsius < math.inf
+        ):
+            raise ValueError(
+                f"The window controller {self.component_name!r} received a non-finite input at step {timestep}: "
+                f"indoor={indoor_air_temperature_in_celsius!r}, start_indoor={indoor_air_temperature_at_start_of_step_in_celsius!r}, "
+                f"outside={outside_temperature_in_celsius!r}, set_heat={set_heating_temperature_in_celsius!r}, "
+                f"set_cool={set_cooling_temperature_in_celsius!r}, season={heating_season_value!r}, "
+                f"has_cooling={rooms_have_a_cooling_device_value!r}."
+            )
+        is_heating_season = heating_season_value > 0.5
         warmest_heating_set_temperature_in_celsius = self.warmest_heating_set_temperature_in_celsius(
             is_heating_season=is_heating_season,
-            set_heating_temperature_in_celsius=stsv.get_input_value(self.effective_set_heating_temperature_channel),
+            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
             warmest_before_in_celsius=state.warmest_heating_set_temperature_in_celsius,
         )
         aired_temperature_in_celsius = self.config.aired_temperature_in_celsius(warmest_heating_set_temperature_in_celsius)
         windows_may_open = self.occupants_have_the_windows_open(
             windows_were_open=state.windows_are_open,
-            a_device_may_cool=not is_heating_season and stsv.get_input_value(self.rooms_have_a_cooling_device_channel) > 0.5,
+            a_device_may_cool=not is_heating_season and rooms_have_a_cooling_device_value > 0.5,
             aired_temperature_in_celsius=aired_temperature_in_celsius,
-            set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
-            indoor_air_temperature_in_celsius=stsv.get_input_value(self.indoor_air_temperature_at_start_of_step_channel),
+            set_cooling_temperature_in_celsius=set_cooling_temperature_in_celsius,
+            indoor_air_temperature_in_celsius=indoor_air_temperature_at_start_of_step_in_celsius,
             outside_temperature_in_celsius=outside_temperature_in_celsius,
         )
         if not windows_may_open:
             return WindowControllerState(
-                windows_are_open=False,
                 open_share_of_step=0.0,
                 integral_bias=0.0,
                 warmest_heating_set_temperature_in_celsius=warmest_heating_set_temperature_in_celsius,
             )
         open_share_of_step, next_integral_bias = self.window_opening_step(
-            indoor_air_temperature_in_celsius=stsv.get_input_value(self.indoor_air_temperature_channel),
+            indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
             outside_temperature_in_celsius=outside_temperature_in_celsius,
             aired_temperature_in_celsius=aired_temperature_in_celsius,
             integral_bias_at_step_start=state.integral_bias,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
         return WindowControllerState(
-            windows_are_open=open_share_of_step > 0.0,
             open_share_of_step=open_share_of_step,
             integral_bias=next_integral_bias,
             warmest_heating_set_temperature_in_celsius=warmest_heating_set_temperature_in_celsius,

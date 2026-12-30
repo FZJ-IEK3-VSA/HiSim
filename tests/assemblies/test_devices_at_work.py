@@ -56,7 +56,6 @@ class OneDay:
         directory: Path,
         parameters_by_import: Optional[Mapping[str, Mapping[str, Any]]] = None,
         *,
-        assembly_by_import: Optional[Mapping[str, str]] = None,
         predefined_profile: bool = False,
         post_processing_options: Sequence[str] = (),
     ) -> None:
@@ -67,7 +66,6 @@ class OneDay:
             day: The day, written as "2021-05-01".
             directory: Where the run writes.
             parameters_by_import: The assembly parameters that differ from the file, by the name of the import.
-            assembly_by_import: The assemblies that replace those of the file, by the name of the import.
             predefined_profile: When True, switch the household occupancy to the bundled predefined profile so the run
                 needs no LoadProfileGenerator service or cache.
             post_processing_options: Post-processing option names to pass to the simulation parameters.
@@ -75,8 +73,6 @@ class OneDay:
         document: Dict[str, Any] = yaml.safe_load((Real.ENERGY_SYSTEMS / composed_file).read_text(encoding="utf-8"))
         if predefined_profile:
             document["components"]["Household"]["config"]["data_acquisition_mode"] = LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE.name
-        for name, assembly in (assembly_by_import or {}).items():
-            document["imports"][name]["assembly"] = assembly
         for name, assembly_parameters in (parameters_by_import or {}).items():
             document["imports"][name]["parameters"] = {**document["imports"][name].get("parameters", {}), **assembly_parameters}
         house = directory / composed_file
@@ -230,8 +226,12 @@ def test_an_air_conditioner_that_only_runs_at_full_power_draws_more_electricity_
         directory.mkdir()
         day = OneDay(
             "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", directory,
-            {"air_conditioning": {"minimum_power_share": minimum_power_share}},
-            assembly_by_import={"air_conditioning": "cooling/air_conditioner"},
+            {
+                "air_conditioning": {
+                    "cooling_points": [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 2000.0, "efficiency": 4.099}],
+                    "minimum_cooling_power_share": minimum_power_share,
+                }
+            },
         )
         drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
         electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))
@@ -252,6 +252,11 @@ def test_the_air_conditioner_cools_the_house_on_a_warm_day_in_july(tmp_path: Pat
 
 def test_the_air_conditioner_heats_the_house_on_the_coldest_day_of_the_year(tmp_path: Path) -> None:
     """At -4 °C on average and -6.7 °C in the morning the unit keeps the room at 20 °C.
+
+    Independent order-of-magnitude check: the 7727 W / 27 K (= 286 W/K) design house at -4 °C mean outdoors
+    (ΔT = 24 K over 24 h) loses ~165 kWh gross; subtracting thermal mass damping from the preceding warmer days plus
+    internal/solar gains leaves ~85 kWh net heating. At -4 °C outdoors (Carnot-scaled from the 7 °C rated COP of 3.56
+    with part-load bonus) the daily COP lies in (2.0, 4.5).
 
     Catches a house whose unit only cools, which is at 7 °C at the end of this day, and a unit too small for the house.
     """
@@ -278,7 +283,6 @@ def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_i
         day = OneDay(
             "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", directory,
             {"air_conditioning": {"cooling_points": [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 2000.0, "efficiency": efficiency}]}},
-            assembly_by_import={"air_conditioning": "cooling/air_conditioner"},
         )
         drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
         electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))

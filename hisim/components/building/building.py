@@ -151,8 +151,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     TemperatureOutside = "TemperatureOutside"
 
     # Inputs -> window controller
-    #: The share of the step the windows are open, from 0 to 1. Mandatory in a building whose occupants open windows
-    #: (``enable_opening_windows``); in every other one it must stay unconnected and any wired source is refused.
+    #: The share of the step the windows are open, from 0 to 1, for this single-zone ISO 13790 5R1C building.
+    #: Mandatory in a building whose occupants open windows (``enable_opening_windows``); in every other one it must
+    #: stay unconnected and any wired source is refused.
     WindowOpenShareOfStep = "WindowOpenShareOfStep"
 
     # Inputs -> room thermostat. The building reads the room band of its RoomThermostat (L2); with the heating curve's

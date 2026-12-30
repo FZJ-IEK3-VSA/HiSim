@@ -233,3 +233,23 @@ def test_a_records_parameter_takes_its_mappings_unchanged() -> None:
     ]
     values = {**ParameterSpace(assembly.model).defaults(), "cooling_points": points}
     assert select(assembly.model, assembly.label, values, "import 'cooling'").resolved["cooling_points"] == points
+
+
+@pytest.mark.assemblies
+def test_heating_air_conditioner_accepts_auto_and_stated_rating_points() -> None:
+    """heating/air_conditioner defaults to AUTO sizing and also accepts stated cooling_points, heating_points and minimum shares."""
+    assembly = AssemblyResolver([LIBRARY]).resolve("heating/air_conditioner", "test")
+    defaults = ParameterSpace(assembly.model).defaults()
+    assert defaults["cooling_points"] == "AUTO" and defaults["heating_points"] == "AUTO"
+    assert select(assembly.model, assembly.label, defaults, "import 'heating'").resolved["cooling_points"] == "AUTO"
+    stated = {
+        **defaults,
+        "cooling_points": [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 5000.0, "efficiency": 3.5}],
+        "heating_points": [{"outdoor_temperature_in_celsius": 7.0, "capacity_in_watt": 5800.0, "efficiency": 3.8}],
+        "minimum_cooling_power_share": 0.3,
+        "minimum_heating_power_share": 0.25,
+    }
+    resolved = select(assembly.model, assembly.label, stated, "import 'heating'").resolved
+    assert resolved["cooling_points"] == stated["cooling_points"]
+    assert resolved["heating_points"] == stated["heating_points"]
+    assert resolved["minimum_cooling_power_share"] == 0.3 and resolved["minimum_heating_power_share"] == 0.25

@@ -14,8 +14,8 @@ electricity meter of each setup reads the device's electricity port (bead hisim-
 third setup its meter), so no port is unmetered. Since the weather is exempt (PR 5d) no component of the run is
 undeclared, so the metering rule is enforced (owner decision Q-H).
 
-The second January week of 2021 (heating) and the first full July week (cooling: the unit that only cools runs in
-80 of its steps) at 900 s, each run once per module: the run finishing proves every declared balance closes; the tests
+The second January week of 2021 (heating) and the first full July week (cooling: the air conditioner cools in
+the July week) at 900 s, each run once per module: the run finishing proves every declared balance closes; the tests
 read its report.
 """
 

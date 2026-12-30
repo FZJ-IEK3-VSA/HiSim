@@ -36,9 +36,9 @@ from hisim.economics.calculators.annualization import PricedPeriod
 from hisim.economics.calculators.heat_cost import HeatCostAttribution
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
-from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts, UnresolvedSubject, effective_price_basis_year, require_resolvable_subjects
+from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, UnresolvedSubject, effective_price_basis_year, require_resolvable_subjects
 from hisim.economics.exports import write_cash_flow_timeline, write_component_costs, write_lifecycle_costs_json, write_lifecycle_kpis, write_provenance_ledger
-from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister
+from hisim.economics.facts import BillingDeterminants, ExistingAssetRegister, SubjectCostFacts
 from hisim.economics.input_audit import write_input_audit
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable

@@ -6,19 +6,19 @@ value for the part of the last unit's life past the horizon. Year 0 charges devi
 purchase price replaces the database blocks in their proportions. Replacements are collected for the reserve and
 embodied CO2 even under OPERATING_ONLY, where their entries are dropped. The residual value is credited at year
 T only for an installation the timeline charged. Amounts are nominal euro bands of their year; nothing is discounted
-here. Running totals are returned as ordered addend lists, because the float sum order is observable.
+here. Running totals are returned as ordered addends, because the float sum order is observable.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.calculators.context_resolution import DeviceCosting
 from hisim.economics.calculators.escalation import RecordedRate, escalate
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
+from hisim.economics.timeline import CashFlowEntry, CostCategory
 
 
 class InvestmentDating:
@@ -82,40 +82,30 @@ class InvestmentDating:
         return remaining_at_horizon / service_life_years
 
 
-@dataclass
+@dataclass(frozen=True)
 class InvestmentSchedule:
     """One subject's dated capital expenditure and its contributions to the running totals.
 
-    The orchestrator decides when each part reaches the timeline, because the anyway credit (the avoided cost of a
-    replacement that was due anyway) goes between the year-0 entries and the rest. Entries are cost-positive except the
+    `timeline_calculators` books the parts at two places, because the anyway credit (the avoided cost of a replacement
+    that was due anyway) goes between the year-0 entries and the rest. Entries are cost-positive except the
     negative `residual_entry`. `reserve_flows` are nominal, escalated replacement amounts with their year, collected
     even when `replacement_entries` is empty (OPERATING_ONLY).
     """
 
     #: Year-0 INVESTMENT / PLANNING / REMOVAL entries, in emit order.
-    year_zero_entries: List[CashFlowEntry] = field(default_factory=list)
+    year_zero_entries: Tuple[CashFlowEntry, ...]
     #: REPLACEMENT entries, ascending by year (empty when investment is excluded).
-    replacement_entries: List[CashFlowEntry] = field(default_factory=list)
+    replacement_entries: Tuple[CashFlowEntry, ...]
     #: The RESIDUAL_VALUE entry at the horizon, when there is one.
-    residual_entry: Optional[CashFlowEntry] = None
+    residual_entry: Optional[CashFlowEntry]
     #: (year, escalated amount) of every replacement, for the operating view's sinking fund.
-    reserve_flows: List[Tuple[int, UncertainValue]] = field(default_factory=list)
+    reserve_flows: Tuple[Tuple[int, UncertainValue], ...]
     #: The records the `reserve_flows` are computed from (the subject's and its asset rate's); empty without flows.
-    reserve_provenance_ids: Tuple[int, ...] = ()
+    reserve_provenance_ids: Tuple[int, ...]
     #: Contributions to the modernization-levy basis, to be folded left (see module docstring).
-    modernization_cost_addends: List[UncertainValue] = field(default_factory=list)
+    modernization_cost_addends: Tuple[UncertainValue, ...]
     #: Embodied CO2 masses to be added in this order (installation first, then replacements).
-    embodied_co2_addends: List[float] = field(default_factory=list)
-
-    def add_to(self, timeline: CashFlowTimeline) -> None:
-        """Append the replacement and residual entries to the timeline.
-
-        The year-0 entries are added earlier by `evaluator.build_timeline`, before the anyway credit, because the
-        timeline keeps insertion order and every NPV and export sums in that order.
-        """
-        timeline.extend(self.replacement_entries)
-        if self.residual_entry is not None:
-            timeline.add(self.residual_entry)
+    embodied_co2_addends: Tuple[float, ...]
 
 
 def build_investment_schedule(
@@ -150,9 +140,14 @@ def build_investment_schedule(
             but `reserve_flows` and the embodied CO2 masses are still collected.
 
     Returns:
-        An `InvestmentSchedule`; lists are empty rather than None when nothing is due.
+        An `InvestmentSchedule`; its parts are empty rather than None when nothing is due, but for the residual entry.
     """
-    schedule = InvestmentSchedule()
+    year_zero_entries: List[CashFlowEntry] = []
+    replacement_entries: List[CashFlowEntry] = []
+    residual_entry: Optional[CashFlowEntry] = None
+    reserve_flows: List[Tuple[int, UncertainValue]] = []
+    modernization_cost_addends: List[UncertainValue] = []
+    embodied_co2_addends: List[float] = []
     subject = costing.subject
     # Each entry cites the records of the inputs its amount is computed from (cost provenance spec D19).
     year_zero_ids = costing.purchase_ids_by_category()
@@ -170,7 +165,7 @@ def build_investment_schedule(
             (removal, CostCategory.REMOVAL, False),
         ):
             if always or amount.maximum > 0:
-                schedule.year_zero_entries.append(
+                year_zero_entries.append(
                     CashFlowEntry(
                         year=0,
                         amount_in_euro=amount,
@@ -179,8 +174,8 @@ def build_investment_schedule(
                         provenance_ids=year_zero_ids[category],
                     )
                 )
-        schedule.modernization_cost_addends.extend([costing.purchased_gross, removal])
-        schedule.embodied_co2_addends.append(costing.embodied_co2_kg)
+        modernization_cost_addends.extend([costing.purchased_gross, removal])
+        embodied_co2_addends.append(costing.embodied_co2_kg)
     elif include_investment and costing.is_new_investment:
         # A zero planning or removal cost gets no entry of its own, so the investment entry, then the whole purchase
         # that the residual value writes down and a loan finances, cites its record: a stated 0 is a value (spec D8 / A6).
@@ -190,7 +185,7 @@ def build_investment_schedule(
             omitted.append(CostCategory.PLANNING)
         if costing.replaced_asset is not None and removal.maximum <= 0:
             omitted.append(CostCategory.REMOVAL)
-        schedule.year_zero_entries.append(
+        year_zero_entries.append(
             CashFlowEntry(
                 year=0,
                 amount_in_euro=investment,
@@ -200,7 +195,7 @@ def build_investment_schedule(
             )
         )
         if planning.maximum > 0:
-            schedule.year_zero_entries.append(
+            year_zero_entries.append(
                 CashFlowEntry(
                     year=0,
                     amount_in_euro=planning,
@@ -210,7 +205,7 @@ def build_investment_schedule(
                 )
             )
         if removal.maximum > 0:
-            schedule.year_zero_entries.append(
+            year_zero_entries.append(
                 CashFlowEntry(
                     year=0,
                     amount_in_euro=removal,
@@ -219,8 +214,8 @@ def build_investment_schedule(
                     provenance_ids=year_zero_ids[CostCategory.REMOVAL],  # the replaced asset's record, not this purchase's
                 )
             )
-        schedule.modernization_cost_addends.extend([costing.purchased_gross, removal])
-        schedule.embodied_co2_addends.append(costing.embodied_co2_kg)
+        modernization_cost_addends.extend([costing.purchased_gross, removal])
+        embodied_co2_addends.append(costing.embodied_co2_kg)
 
     # --- replacements (§3.6 rule 2)
     first_replacement_year = costing.first_replacement_year if not costing.is_new_investment else int(
@@ -233,13 +228,11 @@ def build_investment_schedule(
     # A replacement re-buys the gross investment, escalated; the service life (and a kept asset's age) date it.
     dating_ids = costing.ids_of(*DeviceCosting.DATING_INPUTS) + (asset_rate.provenance_id,)
     replacement_ids = ProvenanceLedger.union_of_ids([costing.gross_investment_ids, dating_ids])
-    if replacement_years:
-        schedule.reserve_provenance_ids = replacement_ids
     for repl_year in replacement_years:
         amount = escalate(gross, asset_rate.rate, repl_year)
-        schedule.reserve_flows.append((repl_year, amount))
+        reserve_flows.append((repl_year, amount))
         if include_investment:
-            schedule.replacement_entries.append(
+            replacement_entries.append(
                 CashFlowEntry(
                     year=repl_year,
                     amount_in_euro=amount,
@@ -248,7 +241,7 @@ def build_investment_schedule(
                     provenance_ids=replacement_ids,
                 )
             )
-        schedule.embodied_co2_addends.append(costing.embodied_co2_kg)
+        embodied_co2_addends.append(costing.embodied_co2_kg)
 
     # --- residual value at year T (§3.6 rule 3). Only an installation this timeline actually
     # charged may be written down: EN 15459 credits a residual value for investments made within
@@ -270,7 +263,7 @@ def build_investment_schedule(
             purchased = costing.purchased_gross if first_purchase else gross
             escalated_price = escalate(purchased, asset_rate.rate, last_install_year)
             residual = escalated_price.scale(fraction)
-            schedule.residual_entry = CashFlowEntry(
+            residual_entry = CashFlowEntry(
                 year=horizon,
                 amount_in_euro=residual.as_revenue(),
                 category=CostCategory.RESIDUAL_VALUE,
@@ -279,4 +272,12 @@ def build_investment_schedule(
                     [costing.purchased_gross_ids if first_purchase else costing.gross_investment_ids, dating_ids]
                 ),
             )
-    return schedule
+    return InvestmentSchedule(
+        year_zero_entries=tuple(year_zero_entries),
+        replacement_entries=tuple(replacement_entries),
+        residual_entry=residual_entry,
+        reserve_flows=tuple(reserve_flows),
+        reserve_provenance_ids=replacement_ids if replacement_years else (),
+        modernization_cost_addends=tuple(modernization_cost_addends),
+        embodied_co2_addends=tuple(embodied_co2_addends),
+    )

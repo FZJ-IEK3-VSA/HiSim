@@ -555,16 +555,14 @@ class TestStoredResultsRoundTrip:
             original.subsidy_decisions[0].applied[0].scheme_id
         )
 
-    def test_a_result_written_before_the_award_fields_existed_still_renders(self, rendered, tmp_path):
-        """Q20/Q26 F8: an archived `lifecycle_costs.json` predates every award field added since.
+    def test_an_award_without_its_arithmetic_still_renders(self, rendered, tmp_path):
+        """An award of a scheme without a name, a rate or a ceiling states none of them.
 
-        The fields the award caption is built from — the display name, the two factors, the two
-        pre-cap rates, the eligible-cost ceiling — were all added after results had already been
-        written, and `serialization` reads each with `dict.get` for exactly that reason. This
-        strips them back out of a freshly written file and renders both documents from what
-        remains, which is the archived shape: the awards still have to be listed, under their raw
-        scheme ids since no friendly name survives, and the caption has to say nothing at all
-        rather than print a multiplication with missing factors.
+        The award caption is built from the display name, the two factors, the two pre-cap rates and
+        the eligible-cost ceiling. This empties them in a freshly written file and renders both
+        documents from what remains: the awards still have to be listed, under their raw scheme ids,
+        and the caption has to say nothing at all rather than print a multiplication with missing
+        factors.
         """
         import json
 
@@ -577,8 +575,7 @@ class TestStoredResultsRoundTrip:
         path = os.path.join(directory, "lifecycle_costs.json")
         with open(path, encoding="utf-8") as file:
             document = json.load(file)
-        removed = (
-            "display_name",
+        emptied = (
             "benefit_rate",
             "benefit_rate_before_group_cap",
             "benefit_rate_before_overall_cap",
@@ -589,8 +586,9 @@ class TestStoredResultsRoundTrip:
         for perspective_id in rendered.matrix.results:
             for decision in document[perspective_id].get("subsidy_decisions", []):
                 for award in decision.get("applied", []):
-                    stripped += sum(award.pop(field, None) is not None for field in removed)
-        assert stripped > 0, "the fixture wrote no award fields — nothing was stripped"
+                    stripped += sum(award[field] is not None for field in emptied)
+                    award.update(dict.fromkeys(emptied), display_name="")
+        assert stripped > 0, "the fixture wrote no award fields — nothing was emptied"
         with open(path, "w", encoding="utf-8") as file:
             json.dump(document, file)
 
@@ -611,7 +609,7 @@ class TestStoredResultsRoundTrip:
             assert award.scheme_id in summary
             assert award.scheme_id in report
         # No caption at all: both halves of the phrase `_award_arithmetic_str` appends are keyed
-        # on fields that are gone. The control is the unstripped rendering, which carries both —
+        # on fields that are empty. The control is the unstripped rendering, which carries both —
         # without it these would pass on any report that simply lost its subsidy section.
         assert "EUR eligible basis" in rendered.summary and "EUR eligible cost" in rendered.summary
         for document in (summary, report):

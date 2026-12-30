@@ -25,15 +25,16 @@ from hisim.economics.__main__ import main
 from hisim.economics.calculators import aggregation
 from hisim.economics.calculators.heat_cost import HeatCostBasis, StageHeatAttribution
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.codec import require_schema_version
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.exports import ExportFileNames, write_cash_flow_timeline, write_lifecycle_costs_json, write_provenance_ledger
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.economics.result_records import LifecycleCo2Result, SubjectMetadata
+from hisim.economics.result_records import LifecycleCo2Result, ResultRecordCodecs, SubjectMetadata
 from hisim.economics.results import EvaluationMatrix, LifecycleCostResult
-from hisim.economics.serialization import StoredFigures, matrix_from_json, read_results, read_stored_parameters, require_schema_version, result_from_json, write_inputs
+from hisim.economics.serialization import StoredFigures, matrix_from_json, read_results, read_stored_parameters, result_from_json, write_inputs
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.stored_validation import (
     entry_from_csv_row,
@@ -232,7 +233,7 @@ class TestDerivedAggregatesAndOneConstructionPath:
     @pytest.mark.parametrize("metadata", [SubjectMetadata(asset_class=ComponentType.HEAT_PUMP, kpi_tag=KpiTagEnumClass.GENERAL), SubjectMetadata()])
     def test_the_metadata_of_a_subject_come_back_from_json(self, metadata: SubjectMetadata) -> None:
         """Without asset class and tag it is two nulls, not an error."""
-        assert SubjectMetadata.from_json(json.loads(json.dumps(metadata.to_json()))) == metadata
+        assert ResultRecordCodecs.SUBJECT_METADATA.from_json(json.loads(json.dumps(ResultRecordCodecs.SUBJECT_METADATA.as_json(metadata)))) == metadata
 
     def test_a_result_does_not_follow_the_timeline_it_was_made_from(self) -> None:
         """An entry added to the list later is in neither the result's KPIs nor its cash flows."""
@@ -499,7 +500,7 @@ class TestSchemaVersionAndIntegrityRefusals:
         raw = result.to_json()
         key = LifecycleCostResult.DERIVED_AGGREGATE_KEYS[-1]
         del raw[key]
-        with pytest.raises(CostDataError, match=f"{key} is missing"):
+        with pytest.raises(CostDataError, match=f"'{key}' is missing"):
             result_from_json(raw, result.timeline)
 
     def test_the_monthly_equivalent_is_stored_as_a_twelfth_of_the_annual_cost(self) -> None:
@@ -519,7 +520,7 @@ class TestSchemaVersionAndIntegrityRefusals:
         result = _sample_result()
         _write(result, tmp_path)
         _edit_json(tmp_path, lambda raw: raw[result.perspective_id].pop(key))
-        with pytest.raises(CostDataError, match=f"perspective 'greenfield_gross' is damaged .*{key}"):
+        with pytest.raises(CostDataError, match=f"perspective 'greenfield_gross': '{key}' is missing"):
             read_results(str(tmp_path))
         assert main(["report", str(tmp_path)]) == 2
         assert key in capsys.readouterr().err
@@ -907,7 +908,11 @@ class TestPureAggregationHelpers:
         with pytest.raises(CostDataError, match="src is damaged"):
             with refusing_damage("src"):
                 raise OverflowError("too big")
-        co2 = parse_lifecycle_co2(LifecycleCo2Result(embodied_co2_in_kg=10.0, operational_co2_by_year_in_kg=[0.0, 5.0], total_co2_in_kg=15.0).to_json())
+        co2 = parse_lifecycle_co2(
+            ResultRecordCodecs.LIFECYCLE_CO2.as_json(
+                LifecycleCo2Result(embodied_co2_in_kg=10.0, operational_co2_by_year_in_kg=[0.0, 5.0], total_co2_in_kg=15.0)
+            )
+        )
         assert co2.total_co2_in_kg == 15.0
         row = {
             "perspective": "p", "entry_id": "0", "year": "1", "category": CostCategory.ENERGY_WORKING.value,

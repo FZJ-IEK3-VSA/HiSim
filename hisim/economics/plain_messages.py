@@ -15,10 +15,13 @@ class PlainMessages:
     #: ``{expected}`` are filled from Pydantic's ``err["ctx"]``.
     AFTER_THE_VALUE: ClassVar[Mapping[str, str]] = {
         "int_type": "is not a whole number.",
+        "int_from_float": "is not a whole number.",
+        "bool_type": "is not true or false.",
         "float_type": "is not a number.",
         "finite_number": "is not a finite number.",
         "string_type": "is not a string.",
         "list_type": "is not a list.",
+        "tuple_type": "is not a list.",
         "model_type": "is not an object.",
         "dict_type": "is not an object.",
         "greater_than": "is not above {gt}.",

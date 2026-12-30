@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import math
 import numbers
-from dataclasses import asdict, dataclass, field, fields, replace
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
 
 from hisim.contracts.provenance import StatedProvenance
 from hisim.contracts.uncertainty import UncertainValue
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.codec import DataclassCodec, EnumSpelling, contract_field
 from hisim.economics.timeline import discount_factor
 from hisim.loadtypes import ComponentType
 
@@ -50,48 +52,6 @@ class StatedEnergyPrice:
 
     working_price_in_euro_per_kwh: Optional[UncertainValue] = None
     standing_charge_in_euro_per_year: Optional[UncertainValue] = None
-
-    def to_json(self) -> Dict[str, Any]:
-        """Return the stated terms as JSON, one key per stated field.
-
-        Returns:
-            ``{"working_price_in_euro_per_kwh"?: …, "standing_charge_in_euro_per_year"?: …}``, each value written by
-                `UncertainValue.to_json` (a bare number for an exact figure).
-        """
-        raw: Dict[str, Any] = {}
-        if self.working_price_in_euro_per_kwh is not None:
-            raw[self.WORKING_PRICE_KEY] = self.working_price_in_euro_per_kwh.to_json()
-        if self.standing_charge_in_euro_per_year is not None:
-            raw[self.STANDING_CHARGE_KEY] = self.standing_charge_in_euro_per_year.to_json()
-        return raw
-
-    @classmethod
-    def from_json(cls, raw: Any, context: str) -> "StatedEnergyPrice":
-        """The inverse of :meth:`to_json`.
-
-        Args:
-            raw: The mapping :meth:`to_json` wrote.
-            context: Where it stood, for the error message.
-
-        Returns:
-            The stated terms.
-
-        Raises:
-            ValueError: If `raw` is not a mapping, carries a key other than the two fields, or a
-                value is not a number or a band.
-        """
-        if not isinstance(raw, Mapping):
-            raise ValueError(f"{context} must be a mapping of stated price terms, got {raw!r}.")
-        unknown = sorted(set(raw) - {cls.WORKING_PRICE_KEY, cls.STANDING_CHARGE_KEY})
-        if unknown:
-            raise ValueError(
-                f"{context} states {', '.join(unknown)}; a stated price has only "
-                f"{cls.WORKING_PRICE_KEY} and {cls.STANDING_CHARGE_KEY}."
-            )
-        return cls(
-            working_price_in_euro_per_kwh=UncertainValue.optional_from_json(raw.get(cls.WORKING_PRICE_KEY)),
-            standing_charge_in_euro_per_year=UncertainValue.optional_from_json(raw.get(cls.STANDING_CHARGE_KEY)),
-        )
 
 
 @dataclass
@@ -155,6 +115,8 @@ class EconomicParameters:
     #: The bounds of the horizon and the interest rate; the staged command's parameter block refuses a value outside them as well.
     SHORTEST_OBSERVATION_PERIOD_IN_YEARS: ClassVar[int] = 1
     INTEREST_RATE_ABOVE: ClassVar[float] = -1.0
+    #: Every rate is a fraction, 0.03 for 3 %. A 3 would be 300 % a year, which is always a percentage written as a number.
+    RATE_BELOW: ClassVar[float] = 1.0
     #: The fields `stated_origins` may name: the assumptions the ledger records with a value.
     STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = (
         "observation_period_in_years",
@@ -181,8 +143,9 @@ class EconomicParameters:
 
         Raises:
             ValueError: If the observation period is not a whole number >= 1, the interest rate is non-finite or
-                <= -1.0, a standing charge is stated for `ELECTRICITY_FEED_IN`, or `stated_origins` names a field
-                outside `STATABLE_FIELDS` or holds something other than a `StatedProvenance`.
+                <= -1.0, a rate is 1.0 or more, a standing charge is stated for `ELECTRICITY_FEED_IN`, or
+                `stated_origins` names a field outside `STATABLE_FIELDS` or holds something other than a
+                `StatedProvenance`.
         """
         horizon: Any = self.observation_period_in_years
         if isinstance(horizon, bool) or not isinstance(horizon, numbers.Integral) or horizon < self.SHORTEST_OBSERVATION_PERIOD_IN_YEARS:
@@ -193,6 +156,9 @@ class EconomicParameters:
             finite_interest = False
         if isinstance(self.interest_rate, bool) or not finite_interest or not self.interest_rate > self.INTEREST_RATE_ABOVE:
             raise ValueError(f"interest_rate must be > {self.INTEREST_RATE_ABOVE * 100:.0f} %.")
+        for name, rate in self._rates().items():
+            if rate >= self.RATE_BELOW:
+                raise ValueError(f"{name} is {rate:g}, which is {rate * 100:g} % a year; a rate is a fraction, 0.03 for 3 %.")
         feed_in = self.energy_prices.get(EnergyCarrier.ELECTRICITY_FEED_IN)
         if feed_in is not None and feed_in.standing_charge_in_euro_per_year is not None:
             raise ValueError(f"energy_prices states a standing charge for ELECTRICITY_FEED_IN; {StatedEnergyPrice.NO_FEED_IN_STANDING_CHARGE}.")
@@ -201,6 +167,20 @@ class EconomicParameters:
             raise ValueError(f"EconomicParameters.stated_origins names {unknown}; it may name {list(self.STATABLE_FIELDS)}.")
         if not all(isinstance(statement, StatedProvenance) for statement in self.stated_origins.values()):
             raise ValueError("EconomicParameters.stated_origins must map each field to a StatedProvenance.")
+
+    def _rates(self) -> Dict[str, float]:
+        """Return every stated yearly rate by its name, e.g. ``{"interest_rate": 0.03, "energy_price_escalation_rates.ELECTRICITY": 0.02}``."""
+        rates: Dict[str, Optional[float]] = {
+            "interest_rate": self.interest_rate,
+            "general_price_escalation_rate": self.general_price_escalation_rate,
+            "feed_in_escalation_rate": self.feed_in_escalation_rate,
+            "investment_price_escalation_rate": self.investment_price_escalation_rate,
+            "spread_escalation_rate": self.spread_escalation_rate,
+            "grid_fee_escalation_rate": self.grid_fee_escalation_rate,
+            **{f"energy_price_escalation_rates.{carrier.value}": rate for carrier, rate in self.energy_price_escalation_rates.items()},
+            **{f"investment_price_escalation_rates.{asset.value}": rate for asset, rate in self.investment_price_escalation_rates.items()},
+        }
+        return {name: rate for name, rate in rates.items() if rate is not None}
 
     def discount_factor(self, year: int) -> float:
         """Return ``1 / (1 + i)**year`` at this interest rate, via `timeline.discount_factor`.
@@ -224,25 +204,17 @@ class EconomicParameters:
     def to_dict(self) -> Dict[str, Any]:
         """Return the parameters as a JSON-serializable dict, one key per field.
 
-        The rate dicts keep their `EnergyCarrier` and `ComponentType` member keys; both enums derive from `str`, so
-        `json.dump` writes each key as its value ("HeatPump"), which :meth:`from_dict` reads back. Stated energy prices
-        are written through `StatedEnergyPrice.to_json`, and the stated origins through `StatedProvenance.to_json`,
-        under `STATED_ORIGINS_KEY` only when the record states one.
+        Rate-dict and energy-price keys are serialized as enum values (``"HeatPump"``, ``"NATURAL_GAS"``), which
+        :meth:`from_dict` reads back by value or member name. ``stated_origins`` is omitted when empty.
         """
-        raw = asdict(replace(self, stated_origins={}))
-        raw["energy_prices"] = {carrier: stated.to_json() for carrier, stated in self.energy_prices.items()}
-        del raw[self.STATED_ORIGINS_KEY]
-        if self.stated_origins:
-            raw[self.STATED_ORIGINS_KEY] = {name: statement.to_json() for name, statement in self.stated_origins.items()}
-        return raw
+        return ParameterCodecs.ECONOMIC_PARAMETERS.as_json(self)
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "EconomicParameters":
         """Rebuild a parameter record from a mapping such as :meth:`to_dict` wrote or a hand-written parameters file.
 
-        Rate-dict keys are converted back to enum members by value or name (see `_enum_key`). An omitted field keeps
-        its default, so a subset is valid input. An unknown key is refused, because it is most likely a typo in an
-        assumption file that would otherwise silently keep a default.
+        Rate-dict keys are converted back to enum members by value or name. An omitted field keeps its default, so a
+        subset is valid input. Unknown keys are refused.
 
         Args:
             raw: The mapping to read.
@@ -254,80 +226,25 @@ class EconomicParameters:
             ValueError: If a key is not a field, a rate dict is present but not a mapping, or a rate-dict key names no
                 enum member.
         """
-        known = {field_info.name for field_info in fields(cls)}
-        values = dict(raw)
-        unknown = sorted(set(values) - known)
-        if unknown:
-            raise ValueError(
-                f"unknown economic parameter(s) {', '.join(unknown)}; the record accepts "
-                f"{', '.join(sorted(known))}."
-            )
-        for key, enum_class in (
-            ("energy_price_escalation_rates", EnergyCarrier),
-            ("investment_price_escalation_rates", ComponentType),
-        ):
-            if key not in values:
-                continue  # absent means "no per-carrier / per-asset-class override", the default
-            rates = values[key]
-            if not isinstance(rates, dict):
-                raise ValueError(
-                    f"economic parameter {key!r} must be a mapping of {enum_class.__name__} to "
-                    f"rate, got {rates!r}. Omit the key to keep the default (an empty mapping, so "
-                    "every carrier or asset class falls back to the general escalation rate); an "
-                    "explicit null is not that statement."
-                )
-            values[key] = {
-                cls._enum_key(enum_class, member, key): float(rate) for member, rate in rates.items()
-            }
-        if "energy_prices" in values:
-            stated = values["energy_prices"]
-            if not isinstance(stated, dict):
-                raise ValueError(
-                    f"economic parameter 'energy_prices' must be a mapping of EnergyCarrier to stated "
-                    f"price terms, got {stated!r}. Omit the key to price every carrier from the "
-                    "database."
-                )
-            values["energy_prices"] = {
-                cls._enum_key(EnergyCarrier, carrier, "energy_prices"): StatedEnergyPrice.from_json(
-                    terms, f"energy_prices.{carrier}"
-                )
-                for carrier, terms in stated.items()
-            }
-        if values.get(cls.STATED_ORIGINS_KEY):
-            values[cls.STATED_ORIGINS_KEY] = {
-                name: StatedProvenance.from_json(statement) for name, statement in values[cls.STATED_ORIGINS_KEY].items()
-            }
-        elif cls.STATED_ORIGINS_KEY in values:
-            values[cls.STATED_ORIGINS_KEY] = {}
-        return cls(**values)
+        return ParameterCodecs.ECONOMIC_PARAMETERS.from_json(raw)
 
-    @staticmethod
-    def _enum_key(enum_class: Any, spelling: Any, parameter_name: str) -> Any:
-        """Resolve one rate-dict key to an enum member, by value or by member name.
 
-        A stored `economic_inputs.json` carries the value ("HeatPump"); a hand-written file usually uses the name
-        ("HEAT_PUMP"). Both are accepted.
+class ParameterCodecs:
+    """How :class:`StatedEnergyPrice` and :class:`EconomicParameters` stand in a file; rate keys may be written by hand under either spelling."""
 
-        Args:
-            enum_class: `EnergyCarrier` or `ComponentType`.
-            spelling: The key as written in the JSON file.
-            parameter_name: The field the dict belongs to, named in the error.
-
-        Returns:
-            The matching enum member.
-
-        Raises:
-            ValueError: If the spelling matches neither a member value nor a member name.
-        """
-        try:
-            return enum_class(spelling)
-        except ValueError:
-            pass
-        try:
-            return enum_class[spelling]
-        except KeyError:
-            accepted = ", ".join(f"{member.name}/{member.value!r}" for member in enum_class)
-            raise ValueError(
-                f"{spelling!r} in economic parameter {parameter_name!r} is no {enum_class.__name__}; "
-                f"accepted spellings are the member name or its value: {accepted}."
-            ) from None
+    STATED_ENERGY_PRICE: ClassVar[DataclassCodec[StatedEnergyPrice]] = DataclassCodec(
+        StatedEnergyPrice, omit_empty_fields=(StatedEnergyPrice.WORKING_PRICE_KEY, StatedEnergyPrice.STANDING_CHARGE_KEY)
+    )
+    _OPTIONS: ClassVar[Mapping[str, Any]] = MappingProxyType({
+        "omit_empty_fields": (EconomicParameters.STATED_ORIGINS_KEY,),
+        "enum_spellings": {
+            "energy_price_escalation_rates": EnumSpelling.VALUE_OR_NAME,
+            "investment_price_escalation_rates": EnumSpelling.VALUE_OR_NAME,
+            "energy_prices": EnumSpelling.VALUE_OR_NAME,
+        },
+        "nested": {StatedEnergyPrice: STATED_ENERGY_PRICE.as_field(), StatedProvenance: contract_field(StatedProvenance)},
+    })
+    #: A parameters file a person writes: a key left out keeps the engine's default.
+    ECONOMIC_PARAMETERS: ClassVar[DataclassCodec[EconomicParameters]] = DataclassCodec(EconomicParameters, **_OPTIONS)
+    #: The parameters in ``lifecycle_costs.json``, which HiSim writes with every key.
+    STORED_PARAMETERS: ClassVar[DataclassCodec[EconomicParameters]] = DataclassCodec(EconomicParameters, requires_every_key=True, **_OPTIONS)

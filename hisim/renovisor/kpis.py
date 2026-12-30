@@ -45,9 +45,9 @@ from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatP
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.kpi_names import ElectricityRateKpiNames
 from hisim.contracts.provenance import ParameterProvenance
+from hisim.economics.codec import require_schema_version
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import EvaluationMatrix
-from hisim.economics.serialization import require_schema_version
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
 from hisim.renovisor.constants import ComfortGrades, GradeScale
 from hisim.renovisor.economics_only import EconomicsOnly

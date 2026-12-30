@@ -12,6 +12,7 @@ from typing import List, Set
 
 import pytest
 
+from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.provenance import ParameterOrigin, StatedProvenance
 from hisim.contracts.tariffs import CapacityCharge, CapacityChargeKind
 from hisim.contracts.uncertainty import UncertainValue
@@ -90,13 +91,14 @@ class TestOperationalCo2:
         assert co2.operational_provenance_ids_by_carrier == {"ELECTRICITY": [1, 4, 9]}
         assert co2.operational_co2_by_carrier_in_kg == {"ELECTRICITY": 300.0}
 
-    def test_the_ids_survive_the_json_round_trip_and_an_older_file_loads_without_them(self, result):
+    def test_the_ids_survive_the_json_round_trip_and_a_file_without_them_is_refused(self, result):
         """`lifecycle_costs.json` carries them under `lifecycle_co2`, beside the embodied ids."""
         raw = result.to_json()
         restored = result_from_json(raw, result.timeline, result.ledger)
         assert restored.lifecycle_co2_result.operational_provenance_ids_by_carrier == result.lifecycle_co2_result.operational_provenance_ids_by_carrier
         del raw["lifecycle_co2"]["operational_provenance_ids_by_carrier"]
-        assert result_from_json(raw, result.timeline, None).lifecycle_co2_result.operational_provenance_ids_by_carrier == {}
+        with pytest.raises(CostDataError, match="lifecycle_co2: 'operational_provenance_ids_by_carrier' is missing"):
+            result_from_json(raw, result.timeline, None)
 
 
 class TestSunkCost:
@@ -113,11 +115,12 @@ class TestSunkCost:
         assert any("installation_year" in parameter for parameter in parameters)
 
     def test_the_ids_survive_the_json_round_trip(self, result):
-        """Written beside `sunk_cost_written_off_in_euro`; an older file loads with an empty map."""
+        """Written beside `sunk_cost_written_off_in_euro`; a file without them is refused."""
         raw = result.to_json()
         assert result_from_json(raw, result.timeline, result.ledger).sunk_cost_provenance_ids_by_subject == result.sunk_cost_provenance_ids_by_subject
         del raw["sunk_cost_provenance_ids_by_subject"]
-        assert result_from_json(raw, result.timeline, None).sunk_cost_provenance_ids_by_subject == {}
+        with pytest.raises(CostDataError, match="'sunk_cost_provenance_ids_by_subject' is missing"):
+            result_from_json(raw, result.timeline, None)
 
 
 class TestDeliveredHeat:

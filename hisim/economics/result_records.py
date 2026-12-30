@@ -13,6 +13,7 @@ from typing import ClassVar, Dict, List, Mapping, Optional
 from hisim.contracts.cost_facts import ComponentCostFacts
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.codec import DataclassCodec
 from hisim.economics.timeline import CostCategory, SubjectKind
 from hisim.loadtypes import ComponentType
 
@@ -35,22 +36,6 @@ class SubjectMetadata:
             subject: cls(asset_class=facts.asset_class, kpi_tag=facts.kpi_tag)
             for subject, facts in facts_by_subject.items()
         }
-
-    def to_json(self) -> Dict[str, Optional[str]]:
-        """Serialize for lifecycle_costs.json."""
-        return {
-            "asset_class": self.asset_class.value if self.asset_class else None,
-            "kpi_tag": self.kpi_tag.value if self.kpi_tag else None,
-        }
-
-    @classmethod
-    def from_json(cls, raw: Mapping[str, Optional[str]]) -> "SubjectMetadata":
-        """Inverse of `to_json`."""
-        asset_class, kpi_tag = raw["asset_class"], raw["kpi_tag"]
-        return cls(
-            asset_class=ComponentType(asset_class) if asset_class is not None else None,
-            kpi_tag=KpiTagEnumClass(kpi_tag) if kpi_tag is not None else None,
-        )
 
 
 @dataclass
@@ -85,22 +70,7 @@ class ComponentCostBreakdown:
 
     def to_json(self) -> dict:
         """Serialize for component_costs.json; every band keeps its min/best_estimate/max triplet."""
-        return {
-            "subject": self.subject,
-            "subject_kind": self.subject_kind.value,
-            "asset_class": self.asset_class.value if self.asset_class else None,
-            "kpi_tag": self.kpi_tag.value if self.kpi_tag else None,
-            "npv_by_category": {category.value: value.to_json() for category, value in self.npv_by_category.items()},
-            "total_npv_in_euro": self.total_npv_in_euro.to_json(),
-            "equivalent_annual_cost_in_euro": self.equivalent_annual_cost_in_euro.to_json(),
-            "investment_gross_in_euro": self.investment_gross_in_euro.to_json(),
-            "subsidies_nominal_in_euro": self.subsidies_nominal_in_euro.to_json(),
-            "subsidies_npv_in_euro": self.subsidies_npv_in_euro.to_json(),
-            "annual_cost_series_nominal_in_euro": [
-                value.to_json() for value in self.annual_cost_series_nominal_in_euro
-            ],
-            "lifecycle_co2_in_kg": self.lifecycle_co2_in_kg,
-        }
+        return ResultRecordCodecs.COMPONENT_BREAKDOWN.as_json(self)
 
 
 @dataclass(frozen=True)
@@ -141,27 +111,6 @@ class EmbodiedCo2Basis:
                 "that multiplication, so the three numbers have to be one statement."
             )
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return {
-            "factor_in_kg_per_unit": self.factor_in_kg_per_unit,
-            "size": self.size,
-            "size_unit": self.size_unit,
-            "per_installation_in_kg": self.per_installation_in_kg,
-            "installations": self.installations,
-        }
-
-    @staticmethod
-    def from_json(raw: dict) -> "EmbodiedCo2Basis":
-        """Inverse of `to_json`."""
-        return EmbodiedCo2Basis(
-            factor_in_kg_per_unit=float(raw["factor_in_kg_per_unit"]),
-            size=float(raw["size"]),
-            size_unit=str(raw.get("size_unit", "")),
-            per_installation_in_kg=float(raw["per_installation_in_kg"]),
-            installations=int(raw.get("installations", 1)),
-        )
-
 
 @dataclass
 class LifecycleCo2Result:
@@ -176,13 +125,13 @@ class LifecycleCo2Result:
 
     embodied_co2_in_kg: float = 0.0  # install + replacements, no discounting
     operational_co2_by_year_in_kg: List[float] = field(default_factory=list)  # index = year 0..T (year 0 stays zero)
-    operational_co2_by_carrier_in_kg: Dict[str, float] = field(default_factory=dict)
+    operational_co2_by_carrier_in_kg: Dict[str, float] = field(default_factory=dict)  # over the whole horizon
     total_co2_in_kg: float = 0.0
     embodied_by_subject_in_kg: Dict[str, float] = field(default_factory=dict)
     #: The conversion factors behind the two mass maps above, so the report can state every mass
     #: as one visible multiplication instead of asserting it. Keyed like the maps they explain —
     #: carrier value for the operational factors, timeline subject for the embodied ones. Empty
-    #: when those optional fields are absent from a stored result, in which case the factors table is
+    #: for a result built without them, in which case the factors table is
     #: skipped rather than reconstructed by division.
     emission_factor_by_carrier_in_kg_per_kwh: Dict[str, float] = field(default_factory=dict)
     embodied_basis_by_subject: Dict[str, "EmbodiedCo2Basis"] = field(default_factory=dict)
@@ -195,31 +144,6 @@ class LifecycleCo2Result:
     #: their inputs are the union over the carriers (and, for the total, the embodied ids). Empty for a result
     #: built without provenance ids.
     operational_provenance_ids_by_carrier: Dict[str, List[int]] = field(default_factory=dict)
-
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json.
-
-        The operational by-year array is kg per year indexed 0..T (year 0 is zero); the by-carrier map is kg over the
-        whole horizon. The embodied and the operational ids point into the perspective's ledger in
-        ``cost_provenance.json``.
-        """
-        return {
-            "embodied_co2_in_kg": self.embodied_co2_in_kg,
-            "operational_co2_by_year_in_kg": self.operational_co2_by_year_in_kg,
-            "operational_co2_by_carrier_in_kg": self.operational_co2_by_carrier_in_kg,
-            "total_co2_in_kg": self.total_co2_in_kg,
-            "embodied_by_subject_in_kg": self.embodied_by_subject_in_kg,
-            "emission_factor_by_carrier_in_kg_per_kwh": dict(self.emission_factor_by_carrier_in_kg_per_kwh),
-            "embodied_basis_by_subject": {
-                subject: basis.to_json() for subject, basis in self.embodied_basis_by_subject.items()
-            },
-            "embodied_provenance_ids_by_subject": {
-                subject: list(ids) for subject, ids in self.embodied_provenance_ids_by_subject.items()
-            },
-            "operational_provenance_ids_by_carrier": {
-                carrier: list(ids) for carrier, ids in self.operational_provenance_ids_by_carrier.items()
-            },
-        }
 
 
 @dataclass(frozen=True)
@@ -234,6 +158,18 @@ class AnnualEnergyQuantities:
     bought_in_kwh: float
     sold_in_kwh: float = 0.0
 
-    def to_json(self) -> dict:
-        """Serialize for lifecycle_costs.json."""
-        return {"bought_in_kwh": self.bought_in_kwh, "sold_in_kwh": self.sold_in_kwh}
+
+class ResultRecordCodecs:
+    """How the records of this module stand in ``component_costs.json`` and ``lifecycle_costs.json``.
+
+    HiSim writes both files itself, with every key. The ledger ids of the CO2 record point into the perspective's ledger in
+    ``cost_provenance.json``.
+    """
+
+    SUBJECT_METADATA: ClassVar[DataclassCodec[SubjectMetadata]] = DataclassCodec(SubjectMetadata, requires_every_key=True)
+    COMPONENT_BREAKDOWN: ClassVar[DataclassCodec[ComponentCostBreakdown]] = DataclassCodec(ComponentCostBreakdown, requires_every_key=True)
+    EMBODIED_CO2_BASIS: ClassVar[DataclassCodec[EmbodiedCo2Basis]] = DataclassCodec(EmbodiedCo2Basis, requires_every_key=True)
+    LIFECYCLE_CO2: ClassVar[DataclassCodec[LifecycleCo2Result]] = DataclassCodec(
+        LifecycleCo2Result, requires_every_key=True, nested={EmbodiedCo2Basis: EMBODIED_CO2_BASIS.as_field()}
+    )
+    ANNUAL_ENERGY_QUANTITIES: ClassVar[DataclassCodec[AnnualEnergyQuantities]] = DataclassCodec(AnnualEnergyQuantities, requires_every_key=True)

@@ -218,19 +218,12 @@ class TestSerializationRoundTrip:
         assert restored.simulation_year == 2026
         assert restored.weather_year == weather_year
 
-    def test_legacy_economic_inputs_without_weather_year_key_reads_as_none(self) -> None:
-        """Catches backwards-compatibility breakage on archived ``economic_inputs.json`` files lacking ``weather_year``."""
-        restored = serialization.inputs_from_json({"simulation_year": 2024, "simulated_period_fraction": 1.0})
-        assert restored.simulation_year == 2024
-        assert restored.weather_year is None
-
     @pytest.mark.parametrize("bad_value", ["2019", True, 2019.5])
     def test_non_integer_weather_year_in_json_is_refused(self, bad_value: object) -> None:
         """Catches corrupted ``weather_year`` values in ``economic_inputs.json`` slipping through silently."""
-        with pytest.raises(ValueError, match="weather_year"):
-            serialization.inputs_from_json(
-                {"simulation_year": 2024, "simulated_period_fraction": 1.0, "weather_year": bad_value}
-            )
+        raw = serialization.inputs_to_json(EvaluationInputs(simulation_year=2024, simulated_period_fraction=1.0))
+        with pytest.raises(ValueError, match="economic_inputs.json: weather_year: .* is not a whole number"):
+            serialization.inputs_from_json({**raw, "weather_year": bad_value})
 
 
 class TestStagedWeatherYear:

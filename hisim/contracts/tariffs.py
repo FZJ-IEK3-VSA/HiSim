@@ -396,8 +396,7 @@ class TariffContract:
     def default_contract_id(cls, country: str, carrier: EnergyCarrier, year: int) -> str:
         """Return the id of a contract synthesized from the price entries.
 
-        ``contract_from_price_entry`` in ``hisim/economics/calculators/energy.py`` mints it and ``contracts_from_json``
-        in ``hisim/economics/serialization.py`` recognizes it in an archived file, so the format lives in one place.
+        Such a contract has no catalog file; `calculators/energy.contract_from_price_entry` builds it.
 
         Args:
             country: Country code the price entries were read for.
@@ -408,24 +407,6 @@ class TariffContract:
             The synthesized contract's id.
         """
         return f"{country}{cls.DEFAULT_ID_INFIX}{carrier.value}_{year}"
-
-    @classmethod
-    def is_default_contract_id(cls, contract_id: str) -> bool:
-        """Return whether the id has the shape :meth:`default_contract_id` mints.
-
-        A synthesized contract has no catalog file, so a reader holding only its id needs this to recognize it. The
-        whole shape is checked (country, reserved infix, a real carrier value, a numeric year), so a catalog id that
-        merely contains the infix is not mistaken for one.
-
-        Args:
-            contract_id: The id to classify.
-
-        Returns:
-            True if the id has the synthesized-default shape.
-        """
-        country, _, tail = contract_id.partition(cls.DEFAULT_ID_INFIX)
-        carrier_value, _, year = tail.rpartition("_")
-        return bool(country) and year.isdigit() and carrier_value in {member.value for member in EnergyCarrier}
 
     def marginal_purchase_price_components(self) -> UncertainValue:
         """Return the per-kWh components charged regardless of time: markup + grid fee + taxes, in EUR/kWh.

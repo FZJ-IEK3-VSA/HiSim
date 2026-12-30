@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Seque
 
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.uncertainty import UncertainValue
-from hisim.economics.result_records import EmbodiedCo2Basis, LifecycleCo2Result
+from hisim.economics.result_records import LifecycleCo2Result, ResultRecordCodecs
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind, discount_factor
 
 
@@ -107,7 +107,7 @@ def parse_lifecycle_co2(raw_co2: Any) -> LifecycleCo2Result:
             co2.get("emission_factor_by_carrier_in_kg_per_kwh", {}), ef_key
         ),
         embodied_basis_by_subject={
-            subject: EmbodiedCo2Basis.from_json(dict(require_mapping(value, f"{basis_key}.{subject}")))
+            subject: ResultRecordCodecs.EMBODIED_CO2_BASIS.from_json(dict(require_mapping(value, f"{basis_key}.{subject}")))
             for subject, value in require_mapping(co2.get("embodied_basis_by_subject", {}), basis_key).items()
         },
         embodied_provenance_ids_by_subject={

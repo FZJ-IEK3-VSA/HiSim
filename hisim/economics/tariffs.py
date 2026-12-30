@@ -18,10 +18,9 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from dataclasses import dataclass, field, replace
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
-from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.cost_errors import CostDataError
 from hisim.contracts.tariffs import (
     SYNTHETIC_TEST_CONTRACT_ID,
@@ -41,8 +40,9 @@ from hisim.contracts.tariffs import (
     time_of_use_band_for,
 )
 from hisim.contracts.uncertainty import UncertainValue
+from hisim.economics.codec import DataclassCodec
 from hisim.economics.facts import BillingDeterminants
-from hisim.economics.sources import RowEvidence, SourceRegistry
+from hisim.economics.sources import RowEvidence
 from hisim.economics.timeline import CostCategory
 
 #: Default location of shipped tariff contracts (``hisim/cost_database/tariffs``).
@@ -84,104 +84,67 @@ def _refuse_missing_amounts(raw: dict, contract_id: str) -> None:
             raise CostDataError(f"Tariff {contract_id}: {block} of kind {kind.value} states no {amount}.")
 
 
-def contract_from_json(raw: dict, registry: Optional[SourceRegistry] = None) -> TariffContract:
+class TariffCodecs:
+    """How a tariff contract stands in a catalog file: its place and the spot formula are objects of their own there.
+
+    A catalog file is written by hand, so each of its objects may carry a ``comment`` for the next person who reads it. The
+    contract itself also states where its figures come from; `sources.RowEvidence` reads and checks those keys, as it
+    does for every row of the cost database. Every other key is refused: a misspelt ``vat_rates`` would leave the price without tax.
+    """
+
+    COMMENT: ClassVar[Tuple[str, ...]] = ("comment",)
+    #: The keys of the evidence statement, without the source ids, which are a field of the contract.
+    EVIDENCE: ClassVar[Tuple[str, ...]] = tuple(sorted(RowEvidence.STATEMENT_KEYS - {"source_ids"}))
+
+    SUPPLY: ClassVar[DataclassCodec[TariffSupply]] = DataclassCodec(
+        TariffSupply,
+        nested={TimeOfUseBand: DataclassCodec(TimeOfUseBand, ignored_keys=COMMENT).as_field()},
+        grouped_fields={"formula": ("spot_factor", "markup_in_euro_per_kwh")},
+        ignored_keys=COMMENT,
+    )
+    CONTRACT: ClassVar[DataclassCodec[TariffContract]] = DataclassCodec(
+        TariffContract,
+        exclude_fields=("evidence",),
+        nested={
+            TariffSupply: SUPPLY.as_field(),
+            CapacityCharge: DataclassCodec(CapacityCharge, ignored_keys=COMMENT).as_field(),
+            FeedIn: DataclassCodec(FeedIn, ignored_keys=COMMENT).as_field(),
+            ControllabilityDiscount: DataclassCodec(ControllabilityDiscount, ignored_keys=COMMENT).as_field(),
+        },
+        grouped_fields={"jurisdiction": ("country", "region")},
+        ignored_keys=(*COMMENT, *EVIDENCE),
+    )
+
+
+def contract_from_json(raw: Any, where: Optional[str] = None) -> TariffContract:
     """Parse a tariff contract from its JSON form (the tariff catalog schema).
 
     Used by the file loader, by ``serialization.py`` and by the data-file checks. Monetary fields may be an exact
-    number or a min/best_estimate/max band. Only ``supply``, ``carrier`` and ``source_ids`` are required; an absent
-    block means no capacity charge, no feed-in or no discount. A document that states an evidence class or an
+    number or a min/best_estimate/max band. An absent block means no capacity charge, no feed-in or no discount; the
+    contract's other keys and the supply's kind are required. A document that states an evidence class or an
     author is read with its evidence statement (`sources.RowEvidence`), a catalog file and its embedded copy in
-    ``economic_inputs.json`` alike; one that states neither (a contract built in memory, an older embedded copy)
-    has none.
+    ``economic_inputs.json`` alike; one that states neither (a contract built in memory) has none.
 
     Args:
         raw: The parsed contract JSON.
-        registry: Optional source registry; when given, cited ids are resolved immediately.
+        where: The file, for the error messages; without it they name the contract by its id.
 
     Returns:
         The parsed contract.
 
     Raises:
-        CostDataError: If ``source_ids`` is empty, a cited id is unknown to the registry, a part of the contract lacks
+        CostDataError: If the document does not fit the schema, ``source_ids`` is empty, a part of the contract lacks
             the amount its kind charges or pays, or a stated evidence statement is incomplete or invalid.
-        KeyError / ValueError: On a structurally invalid document (missing ``supply`` or ``carrier``, unknown enum
-            member).
+        ValueError: If the contract's own checks refuse its values.
     """
-    contract_id = raw.get("id", "<missing id>")
-    source_ids = tuple(raw.get("source_ids", ()))
-    if not source_ids:
-        raise CostDataError(f"Tariff {contract_id}: source_ids are mandatory (§3.10).")
-    if registry is not None:
-        registry.resolve(source_ids, f"tariff {contract_id}")
-    _refuse_missing_amounts(raw, contract_id)
-    supply_raw = raw["supply"]
-    bands = [
-        TimeOfUseBand(
-            name=band["name"],
-            price_in_euro_per_kwh=UncertainValue.from_json(band["price_in_euro_per_kwh"]),
-            weekdays=band.get("weekdays", list(range(7))),
-            hours=band.get("hours", list(range(24))),
-        )
-        for band in supply_raw.get("bands", [])
-    ]
-    formula = supply_raw.get("formula", {})
-    supply = TariffSupply(
-        kind=SupplyKind(supply_raw["kind"]),
-        working_price_in_euro_per_kwh=UncertainValue.from_json(
-            supply_raw.get("working_price_in_euro_per_kwh", 0.0)
-        ),
-        bands=bands,
-        spot_series=supply_raw.get("spot_series"),
-        spot_factor=float(formula.get("spot_factor", 1.0)),
-        markup_in_euro_per_kwh=UncertainValue.from_json(formula.get("markup_in_euro_per_kwh", 0.0)),
-        grid_fee_in_euro_per_kwh=UncertainValue.from_json(supply_raw.get("grid_fee_in_euro_per_kwh", 0.0)),
-        taxes_and_levies_in_euro_per_kwh=UncertainValue.from_json(
-            supply_raw.get("taxes_and_levies_in_euro_per_kwh", 0.0)
-        ),
-        vat_rate=float(supply_raw.get("vat_rate", 0.0)),
-    )
-    capacity_raw = raw.get("capacity_charge", {"kind": "NONE"})
-    capacity = CapacityCharge(
-        kind=CapacityChargeKind(capacity_raw.get("kind", "NONE")),
-        price_in_euro_per_kw=UncertainValue.from_json(capacity_raw.get("price_in_euro_per_kw", 0.0)),
-        billing_interval_in_minutes=int(capacity_raw.get("billing_interval_in_minutes", 15)),
-        window_hours=capacity_raw.get("window_hours", []),
-        window_weekdays=capacity_raw.get("window_weekdays", []),
-    )
-    feed_in_raw = raw.get("feed_in", {"kind": "NONE"})
-    feed_in = FeedIn(
-        kind=FeedInKind(feed_in_raw.get("kind", "NONE")),
-        rate_in_euro_per_kwh=UncertainValue.from_json(feed_in_raw.get("rate_in_euro_per_kwh", 0.0)),
-        duration_in_years=int(feed_in_raw.get("duration_in_years", 20)),
-        spot_factor=float(feed_in_raw.get("spot_factor", 1.0)),
-        markup_in_euro_per_kwh=UncertainValue.from_json(feed_in_raw.get("markup_in_euro_per_kwh", 0.0)),
-    )
-    discount_raw = raw.get("controllability_discount", {"kind": "NONE"})
-    discount = ControllabilityDiscount(
-        kind=ControllabilityKind(discount_raw.get("kind", "NONE")),
-        annual_amount_in_euro=UncertainValue.from_json(discount_raw.get("annual_amount_in_euro", 0.0)),
-        grid_fee_reduction_share=float(discount_raw.get("grid_fee_reduction_share", 0.0)),
-    )
-    jurisdiction = raw.get("jurisdiction", {})
-    return TariffContract(
-        id=contract_id,
-        carrier=EnergyCarrier(raw["carrier"]),
-        country=jurisdiction.get("country", "DE"),
-        region=jurisdiction.get("region"),
-        valid_from_year=int(raw.get("valid_from_year", 0)),
-        supply=supply,
-        standing_charge_in_euro_per_year=UncertainValue.from_json(raw.get("standing_charge_in_euro_per_year", 0.0)),
-        capacity_charge=capacity,
-        feed_in=feed_in,
-        controllability_discount=discount,
-        source_ids=source_ids,
-        is_default_contract=bool(raw.get("is_default_contract", False)),
-        evidence=(
-            RowEvidence.from_row(raw, f"tariff {contract_id}").statement
-            if "evidence_class" in raw or "author" in raw
-            else None
-        ),
-    )
+    where = where or f"tariff {raw.get('id', '<missing id>') if isinstance(raw, Mapping) else '<missing id>'}"
+    contract = TariffCodecs.CONTRACT.from_json(raw, where)
+    if not contract.source_ids:
+        raise CostDataError(f"{where}: source_ids are mandatory (§3.10).")
+    _refuse_missing_amounts(raw, contract.id)
+    if any(key in raw for key in TariffCodecs.EVIDENCE):
+        return replace(contract, evidence=RowEvidence.from_row(raw, where).statement)
+    return contract
 
 
 def contract_to_json(contract: TariffContract) -> dict:
@@ -191,59 +154,11 @@ def contract_to_json(contract: TariffContract) -> dict:
     The output is a ``cost_database/tariffs/*.json`` file; its evidence statement (`evidence_class`, `author`,
     `band_basis`) is written when the contract carries one, so a re-priced result records the terms as the run did.
     """
-    supply = contract.supply
-    raw: Dict[str, Any] = {
-        "id": contract.id,
-        "carrier": contract.carrier.value,
-        "jurisdiction": {"country": contract.country, "region": contract.region},
-        "valid_from_year": contract.valid_from_year,
-        "supply": {
-            "kind": supply.kind.value,
-            "working_price_in_euro_per_kwh": supply.working_price_in_euro_per_kwh.to_json(),
-            "bands": [
-                {
-                    "name": band.name,
-                    "price_in_euro_per_kwh": band.price_in_euro_per_kwh.to_json(),
-                    "weekdays": list(band.weekdays),
-                    "hours": list(band.hours),
-                }
-                for band in supply.bands
-            ],
-            "spot_series": supply.spot_series,
-            "formula": {
-                "spot_factor": supply.spot_factor,
-                "markup_in_euro_per_kwh": supply.markup_in_euro_per_kwh.to_json(),
-            },
-            "grid_fee_in_euro_per_kwh": supply.grid_fee_in_euro_per_kwh.to_json(),
-            "taxes_and_levies_in_euro_per_kwh": supply.taxes_and_levies_in_euro_per_kwh.to_json(),
-            "vat_rate": supply.vat_rate,
-        },
-        "standing_charge_in_euro_per_year": contract.standing_charge_in_euro_per_year.to_json(),
-        "capacity_charge": {
-            "kind": contract.capacity_charge.kind.value,
-            "price_in_euro_per_kw": contract.capacity_charge.price_in_euro_per_kw.to_json(),
-            "billing_interval_in_minutes": contract.capacity_charge.billing_interval_in_minutes,
-            "window_hours": list(contract.capacity_charge.window_hours),
-            "window_weekdays": list(contract.capacity_charge.window_weekdays),
-        },
-        "feed_in": {
-            "kind": contract.feed_in.kind.value,
-            "rate_in_euro_per_kwh": contract.feed_in.rate_in_euro_per_kwh.to_json(),
-            "duration_in_years": contract.feed_in.duration_in_years,
-            "spot_factor": contract.feed_in.spot_factor,
-            "markup_in_euro_per_kwh": contract.feed_in.markup_in_euro_per_kwh.to_json(),
-        },
-        "controllability_discount": {
-            "kind": contract.controllability_discount.kind.value,
-            "annual_amount_in_euro": contract.controllability_discount.annual_amount_in_euro.to_json(),
-            "grid_fee_reduction_share": contract.controllability_discount.grid_fee_reduction_share,
-        },
-        "source_ids": list(contract.source_ids),
-    }
+    raw = TariffCodecs.CONTRACT.as_json(contract)
+    if not contract.is_default_contract:
+        raw.pop("is_default_contract")
     if contract.evidence is not None:
         raw.update({key: value for key, value in contract.evidence.to_json().items() if key != "source_ids"})
-    if contract.is_default_contract:
-        raw["is_default_contract"] = True
     return raw
 
 
@@ -272,8 +187,10 @@ def load_tariff_contract(contract_id: str, base_path: Optional[str] = None) -> T
     try:
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
-        RowEvidence.from_row(raw, f"tariff {contract_id}")
-        return contract_from_json(raw)
+        contract = contract_from_json(raw, path)
+        if contract.evidence is None:
+            RowEvidence.from_row(raw, path)  # refuses the file, naming the statement it lacks
+        return contract
     except CostDataError:
         raise
     except (KeyError, ValueError) as err:

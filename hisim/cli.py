@@ -36,7 +36,7 @@ import importlib
 import json
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, TextIO
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, TextIO, Type
 
 from hisim import log
 from hisim.cli_exit import ExitCodes
@@ -46,6 +46,7 @@ from hisim.energy_system.repository import RepositoryLayout
 from hisim.setup_rules.rule import SetupRuleViolation
 
 if TYPE_CHECKING:  # pragma: no cover - imported for type checking only
+    from hisim.component import Component
     from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph
 
 
@@ -70,7 +71,7 @@ class ClassLookup:
         module_path, class_name = path.rsplit(".", 1)
         try:
             module = importlib.import_module(module_path)
-        except ImportError as error:
+        except Exception as error:  # pylint: disable=broad-except  # surface any module import failure as a lookup ValueError
             raise ValueError(f"the module '{module_path}' cannot be imported: {error}.") from error
         found = getattr(module, class_name, None)
         if not isinstance(found, type):
@@ -237,7 +238,7 @@ class ComponentRecordCommands:
     """The two verbs of the ``component-record`` noun, for the documents ``RECORD_<ClassName>.md`` beside the components."""
 
     @staticmethod
-    def _import_component_class(class_path: str) -> type:
+    def _import_component_class(class_path: str) -> Type[Component]:
         """Import ``class_path`` and verify that it names a :class:`~hisim.component.Component` subclass."""
         from hisim.component import Component  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
@@ -248,7 +249,13 @@ class ComponentRecordCommands:
 
     @classmethod
     def write(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
-        """Writes the generated tables of one component class into its record, which is created if there is none."""
+        """Write the generated tables of one component class into its record, creating it from the template if absent.
+
+        ``--also-built-with`` inserts ``Also built with:`` lines into section 2 when creating a new record and is
+        refused on an existing record so hand-written text outside the generated blocks stays untouched. Returns
+        :attr:`ExitCodes.USAGE` when the class path is invalid and :attr:`ExitCodes.FILE_REJECTED` on record or build
+        faults.
+        """
         from hisim.component_record import ComponentRecord, ComponentRecordError  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         try:
@@ -268,7 +275,7 @@ class ComponentRecordCommands:
     @classmethod
     def check(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Compares the tables of one or every record of the repository with what its class gives now."""
-        from hisim.component_record import ComponentRecord  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.component_record import ComponentRecord, ComponentRecordError  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         if arguments.class_path is not None:
             try:
@@ -282,25 +289,20 @@ class ComponentRecordCommands:
                 return ExitCodes.FILE_REJECTED
             paths = [target_path]
         else:
-            paths = ComponentRecord.record_paths()
+            try:
+                paths = ComponentRecord.record_paths()
+            except ComponentRecordError as error:
+                log.console(str(error), stream=error_stream)
+                return ExitCodes.FILE_REJECTED
+            if not paths:
+                log.console(f"{ComponentRecord.REPOSITORY / 'hisim'}: no component records found.", stream=error_stream)
+                return ExitCodes.FILE_REJECTED
         faults = 0
         for path in paths:
-            try:
-                text = path.read_bytes().decode("utf-8")
-                class_path = ComponentRecord.class_path_in(text)
-                component_class = cls._import_component_class(class_path)
-                expected_path = ComponentRecord.path_of(component_class)
-                if expected_path != path:
-                    raise ValueError(f"the record of {class_path} belongs in {expected_path}.")
-                difference = ComponentRecord.difference(text, component_class)
-            except (ValueError, OSError, TypeError) as error:
-                difference = str(error)
-            else:
-                if difference:
-                    difference += f"\nRun: hisim component-record write {class_path}"
-            if difference:
+            fault = ComponentRecord.check_file(path, cls._import_component_class)
+            if fault is not None:
                 faults += 1
-                log.console(f"{path}: {difference}", stream=error_stream)
+                log.console(f"{path}: {fault}", stream=error_stream)
         log.console(f"{len(paths)} component record(s), {faults} with faults.", stream=out)
         return ExitCodes.FILE_REJECTED if faults else ExitCodes.OK
 
@@ -406,7 +408,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="MAPPING",
-        help="extra YAML mapping of fields to record in section 2 and probe",
+        help="extra YAML mapping of fields to record in section 2 when creating a new record (layers on the first preset)",
     )
     check = record_verbs.add_parser("check", help="fail when a record's tables differ from what its class gives now")
     check.add_argument(

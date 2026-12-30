@@ -556,13 +556,14 @@ def test_the_committed_schema_is_what_an_export_writes_today() -> None:
         ("hisim.components.transformer_rectifier.Transformer", "received_carrier", ["ELECTRICITY", "WIND_ELECTRICITY"], "VEHICLE_DIESEL"),
         ("hisim.components.generic_car.Car", "fuel", ["ELECTRICITY", "DIESEL"], "GAS"),
         ("hisim.components.generic_car.Car", "consumption_per_km", [0.05], 0.0),
+        ("hisim.components.window_controller.WindowController", "window_closing_temperature_in_celsius", [0.0, 22.0, 50.0], 100.0),
     ],
 )
 def test_the_committed_schema_offers_only_the_values_a_configuration_accepts(
     validator: Any, class_path: str, field_name: str, accepted: List[Any], refused: Any
 ) -> None:
     """Catches a schema that offers a member of an enumeration that the configuration refuses, or lacks one it accepts."""
-    preset = "standard" if class_path.endswith("Transformer") else "diesel"
+    preset = "diesel" if class_path.endswith("Car") else "standard"
     for value, is_accepted in [*((value, True) for value in accepted), (refused, False)]:
         document = Documents.with_entry({"class": class_path, "preset": preset, "config": {field_name: value}})
         assert (errors_of(validator, document) == []) is is_accepted, value

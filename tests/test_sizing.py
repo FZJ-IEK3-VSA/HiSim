@@ -363,6 +363,29 @@ def test_a_sizable_list_of_records_round_trips_through_json():
         assert _PointsConfig.from_json(config.to_json()) == config
     assert _PointsConfig(identity, points=AUTO).resolve(SizingContext()).points == [_Point(7.0, 1.0)]
 
+    # Custom from_dict and malformed wire records: field-labelled ValueError, never unlabelled TypeError.
+    @dataclasses.dataclass
+    class _ScaledPoint:
+        value: float
+
+        @classmethod
+        def from_dict(cls, mapping: Dict[str, Any]) -> "_ScaledPoint":
+            return cls(value=float(mapping["value"]) * 2.0)
+
+    @dataclass_json
+    @dataclass
+    class _ScaledPointsConfig(ConfigBase):
+        points: Any = sized_field(rule=law(lambda _ctx: [_ScaledPoint(1.0)], reads=()), value_type=_ScaledPoint, default_factory=list)
+
+        @classmethod
+        def get_main_classname(cls) -> str:
+            return "tests.test_sizing._ScaledPointsConfig"
+
+    assert _ScaledPointsConfig.from_dict({"component_id": {"name": "F"}, "points": [{"value": 3.0}]}).points == [_ScaledPoint(6.0)]
+    for bad_record in ("not-a-mapping", {"temperature_in_celsius": 7.0}, {"temperature_in_celsius": 7.0, "power_in_watt": 1.0, "extra": 2.0}):
+        with pytest.raises(ValueError, match=r"_PointsConfig\.points\[0\].*_Point"):
+            _PointsConfig.from_dict({"component_id": {"name": "F"}, "points": [bad_record]})
+
 
 @pytest.mark.base
 def test_size_terms_and_sizing_context_fields_are_one_registry():

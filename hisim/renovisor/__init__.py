@@ -197,4 +197,6 @@ the translator's own build rather than a user's request.
 #: 14 % less heat moved by the unit. The request and its translation are unchanged.
 #: ``7.16.0`` what a request does not state about an air conditioner is typical of 32 split units of 8 makers, no longer that of one
 #: maker's series: the smallest power, the ratio of the efficiency there to that at full power and, for a unit sized for its house, the efficiency at 35 °C.
-TRANSLATOR_VERSION: str = "7.16.0"
+#: ``7.16.1`` window opening moved out of ``Building`` into its own L1 controller ``WindowController`` (present in every generated
+#: energy-system file), modulating the open share from physical room and outdoor air temperatures. The request format is unchanged.
+TRANSLATOR_VERSION: str = "7.16.1"

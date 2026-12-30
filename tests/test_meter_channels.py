@@ -20,18 +20,21 @@ provoke need a participant no shipped energy-system file wires yet.
 """
 
 from dataclasses import dataclass, replace
-from typing import ClassVar, List, Optional, Tuple
+from functools import partial
+from typing import Callable, ClassVar, List, Optional, Tuple
 
 import pytest
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
 from hisim.component import Component, ComponentOutput, SingleTimeStepValues
+from hisim.component_wrapper import ComponentWrapper
 from hisim.components.fuel_meter import FuelMeter, FuelMeterConfig
 from hisim.components.gas_meter import GasMeter, GasMeterConfig
-from hisim.components.heating_meter import HeatingMeter
+from hisim.components.heating_meter import HeatingMeter, HeatingMeterConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, SizingContext
-from hisim.config.channels import PortTypeCompatibility
+from hisim.config.channels import DispatchRule, DynamicConnectionChannel, PortTypeCompatibility
+from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, UnfitComponentFeedError
 from hisim.energy_system.channel_matching import ChannelMatcher
 from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.errors import EnergySystemWiringError, WiringRefusal
@@ -43,11 +46,12 @@ from tests.functions_for_testing import WiringRules
 @dataclass_json
 @dataclass
 class HeatSourceStubConfig(ConfigBase):
-    """Configuration of the one-output heat source the resolver tests feed into a meter.
+    """Configuration of the one-output heat source the meter-channel tests feed into a meter.
 
-    It carries nothing but the identity and the carrier its single output is typed with, because
-    the carrier is the only thing these tests vary: the whole point of the arrangement is to hand
-    a meter a feed whose load type does or does not match what the meter prices.
+    It carries the identity, the carrier and the physical unit its single output is typed with,
+    because the carrier and unit cross-checks are what these tests vary: the whole point of the
+    arrangement is to hand a meter a feed whose load type or unit does or does not match what the
+    meter's channel and configuration accept.
     """
 
     @classmethod
@@ -57,16 +61,16 @@ class HeatSourceStubConfig(ConfigBase):
 
     component_id: ComponentID
     carrier: lt.LoadTypes
+    unit: lt.Units = lt.Units.WATT_HOUR
 
 
 class HeatSourceStub(Component):
-    """A heat source with one energy output, typed with whatever carrier the test asks for.
+    """A heat source with one output, typed with whatever carrier and unit the test asks for.
 
     A real boiler would do here, but only at the price of a controller, a storage and a building
-    to size it against, and none of that is what is under test. This stub publishes exactly the
-    port shape a fuel or gas meter's consumption channel expects — an energy output in watt-hours
-    — and lets the test choose its load type, which is the single variable the carrier
-    cross-check reads.
+    to size it against, and none of that is what is under test. This stub publishes one port in
+    the carrier and unit the test chooses — defaulting to watt-hours for carrier cross-checks, or
+    another unit such as watts or kg/s for unit cross-checks.
 
     It models no device, so a setup built from it can still be asked for costs; nothing here ever
     runs a timestep, but the lifecycle methods are implemented because the base class requires
@@ -89,7 +93,7 @@ class HeatSourceStub(Component):
 
         Args:
             my_simulation_parameters: Simulation parameters of the run.
-            config: Identity and the carrier the output is typed with.
+            config: Identity, carrier and unit the output is typed with.
             my_display_config: Display configuration; a default one is made when omitted.
         """
         if my_display_config is None:
@@ -106,7 +110,7 @@ class HeatSourceStub(Component):
             self.component_name,
             self.EnergyDemand,
             config.carrier,
-            lt.Units.WATT_HOUR,
+            config.unit,
             output_description="The energy this source consumed, typed by its carrier.",
         )
 
@@ -206,11 +210,24 @@ class MeterFixtures:
         )
 
     @classmethod
-    def heat_source(cls, carrier: lt.LoadTypes) -> HeatSourceStub:
-        """Builds the stub source with its output typed by one carrier.
+    def heating_meter(cls) -> HeatingMeter:
+        """Builds a heating meter with concrete HEATING / WATT channels.
+
+        Returns:
+            The meter.
+        """
+        return HeatingMeter(
+            my_simulation_parameters=cls.parameters(),
+            config=HeatingMeterConfig.preset_standard(cls.METER_NAME),
+        )
+
+    @classmethod
+    def heat_source(cls, carrier: lt.LoadTypes, unit: lt.Units = lt.Units.WATT_HOUR) -> HeatSourceStub:
+        """Builds the stub source with its output typed by one carrier and unit.
 
         Args:
             carrier: Load type of the stub's single output.
+            unit: Physical unit of the stub's single output, defaulting to watt-hours.
 
         Returns:
             The source.
@@ -218,7 +235,7 @@ class MeterFixtures:
         return HeatSourceStub(
             my_simulation_parameters=cls.parameters(),
             config=HeatSourceStubConfig(
-                component_id=ComponentID(name=cls.SOURCE_NAME), carrier=carrier
+                component_id=ComponentID(name=cls.SOURCE_NAME), carrier=carrier, unit=unit
             ),
         )
 
@@ -592,3 +609,400 @@ def test_both_build_paths_hand_the_meter_its_participants_in_one_summation_order
         (alpha, HeatSourceStub.EnergyDemand),
         (zebra, HeatSourceStub.EnergyDemand),
     ]
+
+
+@pytest.mark.base
+def test_most_specific_matches_selects_widest_subset_and_surfaces_ties() -> None:
+    """Directly exercises the shared channel-selection helper for no-match, nested-winner and tie cases."""
+    narrow = DynamicConnectionChannel(
+        key="narrow",
+        tags=frozenset({lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED}),
+        load_type=lt.LoadTypes.ANY,
+        unit=lt.Units.WATT_HOUR,
+        dispatch=DispatchRule.FORBIDDEN,
+    )
+    wide = DynamicConnectionChannel(
+        key="wide",
+        tags=frozenset({lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED, lt.InandOutputType.MASS_FLOW}),
+        load_type=lt.LoadTypes.ANY,
+        unit=lt.Units.KG_PER_SEC,
+        dispatch=DispatchRule.FORBIDDEN,
+    )
+    overlap_a = DynamicConnectionChannel(
+        key="overlap_a",
+        tags=frozenset({lt.InandOutputType.HEAT_CONSUMPTION, lt.ComponentType.BOILER}),
+        load_type=lt.LoadTypes.HEATING,
+        unit=lt.Units.WATT,
+        dispatch=DispatchRule.FORBIDDEN,
+    )
+    overlap_b = DynamicConnectionChannel(
+        key="overlap_b",
+        tags=frozenset({lt.InandOutputType.HEAT_CONSUMPTION, lt.InandOutputType.MASS_FLOW}),
+        load_type=lt.LoadTypes.HEATING,
+        unit=lt.Units.WATT,
+        dispatch=DispatchRule.FORBIDDEN,
+    )
+
+    assert not DynamicConnectionChannel.most_specific_matches((narrow, wide), [lt.InandOutputType.HEAT_CONSUMPTION])
+    assert DynamicConnectionChannel.most_specific_matches(
+        (narrow, wide), [lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED]
+    ) == (narrow,)
+    assert DynamicConnectionChannel.most_specific_matches(
+        (narrow, wide), [lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED, lt.InandOutputType.MASS_FLOW]
+    ) == (wide,)
+    assert DynamicConnectionChannel.most_specific_matches(
+        (overlap_a, overlap_b),
+        [lt.InandOutputType.HEAT_CONSUMPTION, lt.ComponentType.BOILER, lt.InandOutputType.MASS_FLOW],
+    ) == (overlap_a, overlap_b)
+
+
+@pytest.mark.base
+def test_the_wirings_of_several_feeds_refuse_an_unfit_one_before_they_wire_any() -> None:
+    """Catches a list or a group of sources of which one is refused while the ones before it are already wired.
+
+    Covers both halves of the check: an unfit measured output when the caller states ``ANY``/``Wh`` (as a boiler's
+    default connection does), and an unfit caller-stated type or unit when the measured output itself fits or is
+    ``ANY``.
+    """
+    meter = MeterFixtures.fuel_meter(lt.LoadTypes.OIL)
+    fitting = MeterFixtures.heat_source(lt.LoadTypes.OIL)
+    cases = (
+        (MeterFixtures.heat_source(lt.LoadTypes.WOOD_CHIPS), lt.LoadTypes.ANY, lt.Units.WATT_HOUR, "EF-30: .*WOOD_CHIPS.*OIL"),
+        (MeterFixtures.heat_source(lt.LoadTypes.OIL, unit=lt.Units.WATT), lt.LoadTypes.ANY, lt.Units.WATT_HOUR, "EF-30: .*'W'.*'Wh'"),
+        (MeterFixtures.heat_source(lt.LoadTypes.ANY, unit=lt.Units.ANY), lt.LoadTypes.OIL, lt.Units.WATT, "EF-30: .*'W'.*'Wh'"),
+        (MeterFixtures.heat_source(lt.LoadTypes.OIL, unit=lt.Units.WATT_HOUR), lt.LoadTypes.WOOD_CHIPS, lt.Units.WATT_HOUR, "EF-30: .*WOOD_CHIPS.*OIL"),
+    )
+    for unfit, stated_carrier, stated_unit, refused in cases:
+        unfit.component_name = "Unfit"
+        with pytest.raises(UnfitComponentFeedError, match=refused):
+            meter.add_component_inputs_and_connect(
+                source_component_classes=[fitting, unfit],
+                source_component_field_name=HeatSourceStub.EnergyDemand,
+                source_load_type=stated_carrier,
+                source_unit=stated_unit,
+                source_tags=[lt.InandOutputType.HEAT_CONSUMPTION],
+                source_weight=MeterFixtures.MONITORED_ONLY,
+            )
+        assert not meter.inputs and not meter.my_component_inputs
+        with pytest.raises(UnfitComponentFeedError, match=refused):
+            meter.connect_with_dynamic_connections_list(
+                [
+                    DynamicComponentConnection(
+                        source_class_name="HeatSourceStub",
+                        source_component_field_name=HeatSourceStub.EnergyDemand,
+                        source_load_type=stated_carrier,
+                        source_unit=stated_unit,
+                        source_tags=[lt.InandOutputType.HEAT_CONSUMPTION],
+                        source_weight=MeterFixtures.MONITORED_ONLY,
+                        source_instance_name=source.component_name,
+                        source_component_instance=source,
+                    )
+                    for source in (fitting, unfit)
+                ]
+            )
+        assert not meter.inputs and not meter.my_component_inputs
+
+
+@pytest.mark.base
+def test_connect_inputs_refuses_an_unfit_actual_output_behind_a_wildcard_or_misstated_feed() -> None:
+    """Catches an imperative feed whose caller-stated wildcard or wrong type hides an unfit actual source output.
+
+    ``add_component_input_and_connect`` and a hand-built ``DynamicComponentConnection`` without an attached source
+    component only see the caller-stated metadata at wiring time; once ``ComponentWrapper.connect_inputs`` binds
+    ``source_output``, the actual output's carrier and unit are checked against the channel before step 0.
+    """
+    wood_chips_source = MeterFixtures.heat_source(lt.LoadTypes.WOOD_CHIPS, unit=lt.Units.WATT_HOUR)
+    watt_source = MeterFixtures.heat_source(lt.LoadTypes.OIL, unit=lt.Units.WATT)
+
+    for source, stated_carrier, stated_unit, refused in (
+        (wood_chips_source, lt.LoadTypes.ANY, lt.Units.WATT_HOUR, "EF-30: .*WOOD_CHIPS.*OIL"),
+        (watt_source, lt.LoadTypes.OIL, lt.Units.WATT_HOUR, "EF-30: .*'W'.*'Wh'"),
+        (watt_source, lt.LoadTypes.OIL, lt.Units.ANY, "EF-30: .*'W'.*'Wh'"),
+    ):
+        meter = MeterFixtures.fuel_meter(lt.LoadTypes.OIL)
+        meter.add_component_input_and_connect(
+            source_object_name=source.component_name,
+            source_component_output=HeatSourceStub.EnergyDemand,
+            source_load_type=stated_carrier,
+            source_unit=stated_unit,
+            source_tags=[lt.InandOutputType.HEAT_CONSUMPTION],
+            source_weight=MeterFixtures.MONITORED_ONLY,
+        )
+        wrapper = ComponentWrapper(meter, is_cachable=False, connect_automatically=False)
+        with pytest.raises(UnfitComponentFeedError, match=refused):
+            wrapper.connect_inputs(list(source.outputs))
+
+    hand_built_meter = MeterFixtures.fuel_meter(lt.LoadTypes.OIL)
+    hand_built_meter.connect_with_dynamic_connections_list(
+        [
+            DynamicComponentConnection(
+                source_class_name="HeatSourceStub",
+                source_component_field_name=HeatSourceStub.EnergyDemand,
+                source_load_type=lt.LoadTypes.ANY,
+                source_unit=lt.Units.WATT_HOUR,
+                source_tags=[lt.InandOutputType.HEAT_CONSUMPTION],
+                source_weight=MeterFixtures.MONITORED_ONLY,
+                source_instance_name=wood_chips_source.component_name,
+            )
+        ]
+    )
+    wrapper = ComponentWrapper(hand_built_meter, is_cachable=False, connect_automatically=False)
+    with pytest.raises(UnfitComponentFeedError, match="EF-30: .*WOOD_CHIPS.*OIL"):
+        wrapper.connect_inputs(list(wood_chips_source.outputs))
+
+
+@pytest.mark.base
+def test_connect_with_dynamic_connections_list_skips_absent_optional_port_before_validating() -> None:
+    """Catches an absent ``allow_unconnected_mandatory`` port aborting wiring instead of being skipped."""
+    meter = MeterFixtures.fuel_meter(lt.LoadTypes.OIL)
+    source = MeterFixtures.heat_source(lt.LoadTypes.OIL)
+    meter.connect_with_dynamic_connections_list(
+        [
+            DynamicComponentConnection(
+                source_class_name="HeatSourceStub",
+                source_component_field_name="OptionalPortNotPublished",
+                source_load_type=lt.LoadTypes.OIL,
+                source_unit=lt.Units.WATT,
+                source_tags=[lt.InandOutputType.HEAT_CONSUMPTION],
+                source_weight=MeterFixtures.MONITORED_ONLY,
+                source_instance_name=source.component_name,
+                source_component_instance=source,
+                allow_unconnected_mandatory=True,
+            )
+        ]
+    )
+    assert not meter.inputs and not meter.my_component_inputs
+
+
+@pytest.mark.base
+def test_configured_carrier_applies_only_to_wildcard_channels() -> None:
+    """Catches an instance-level carrier check refusing a concrete channel on the same meter."""
+    concrete_channel = DynamicConnectionChannel(
+        key="auxiliary_electricity",
+        tags=frozenset({lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED}),
+        load_type=lt.LoadTypes.ELECTRICITY,
+        unit=lt.Units.WATT,
+        dispatch=DispatchRule.FORBIDDEN,
+    )
+    fuel_meter = MeterFixtures.fuel_meter(lt.LoadTypes.OIL)
+    gas_meter = MeterFixtures.gas_meter(lt.LoadTypes.GAS)
+    assert fuel_meter.configured_carrier(concrete_channel) is None
+    assert gas_meter.configured_carrier(concrete_channel) is None
+    assert fuel_meter.configured_carrier(FuelMeter.get_channel(FuelMeter.CONSUMPTION_UNCONTROLLED_CHANNEL)) is not None
+    assert gas_meter.configured_carrier(GasMeter.get_channel(GasMeter.CONSUMPTION_UNCONTROLLED_CHANNEL)) is not None
+
+
+@pytest.mark.base
+def test_declarative_carrier_refusal_leaves_meter_untouched_in_a_multi_feed_batch() -> None:
+    """Catches ``resolve_dynamic_connections`` creating ports for earlier feeds before refusing a later wrong carrier."""
+    for meter, good_carrier, bad_carrier, flow_tag in (
+        (MeterFixtures.fuel_meter(lt.LoadTypes.OIL), lt.LoadTypes.OIL, lt.LoadTypes.WOOD_CHIPS, lt.InandOutputType.HEAT_CONSUMPTION),
+        (MeterFixtures.gas_meter(lt.LoadTypes.GAS), lt.LoadTypes.GAS, lt.LoadTypes.GREEN_HYDROGEN, lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED),
+    ):
+        initial_output_count = len(meter.outputs)
+        good_source = HeatSourceStub(
+            my_simulation_parameters=MeterFixtures.parameters(),
+            config=HeatSourceStubConfig(component_id=ComponentID(name="good_source"), carrier=good_carrier),
+        )
+        bad_source = HeatSourceStub(
+            my_simulation_parameters=MeterFixtures.parameters(),
+            config=HeatSourceStubConfig(component_id=ComponentID(name="bad_source"), carrier=bad_carrier),
+        )
+        resolver = DynamicConnectionResolver(
+            {"good_source": good_source, "bad_source": bad_source, MeterFixtures.METER_NAME: meter}
+        )
+        feeds = [
+            FeedRequest(
+                consumer=MeterFixtures.METER_NAME,
+                source=name,
+                output=HeatSourceStub.EnergyDemand,
+                component_type=None,
+                flow_tags=(flow_tag,),
+                weight=MeterFixtures.MONITORED_ONLY,
+            )
+            for name in ("good_source", "bad_source")
+        ]
+        with pytest.raises(EnergySystemWiringError) as caught:
+            resolver.resolve_target(MeterFixtures.METER_NAME, feeds)
+            WiringRules.refuse(resolver.refusals)
+        assert caught.value.error_id.value == "EF-30"
+        assert not meter.inputs and not meter.my_component_inputs
+        assert len(meter.outputs) == initial_output_count
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("build_meter", "source_carrier", "source_unit", "flow_tags", "refusal_code"),
+    [
+        pytest.param(
+            partial(MeterFixtures.fuel_meter, lt.LoadTypes.OIL),
+            lt.LoadTypes.OIL,
+            lt.Units.WATT,
+            (lt.InandOutputType.HEAT_CONSUMPTION,),
+            "EF-30",
+            id="fuel-oil-W-refused-EF-30",
+        ),
+        pytest.param(
+            partial(MeterFixtures.fuel_meter, lt.LoadTypes.OIL),
+            lt.LoadTypes.WOOD_CHIPS,
+            lt.Units.WATT_HOUR,
+            (lt.InandOutputType.HEAT_CONSUMPTION,),
+            "EF-30",
+            id="fuel-oil-wood-chips-refused-EF-30",
+        ),
+        pytest.param(
+            partial(MeterFixtures.fuel_meter, lt.LoadTypes.OIL),
+            lt.LoadTypes.ANY,
+            lt.Units.WATT_HOUR,
+            (lt.InandOutputType.HEAT_CONSUMPTION,),
+            None,
+            id="fuel-oil-ANY-Wh-accepted",
+        ),
+        pytest.param(
+            partial(MeterFixtures.fuel_meter, lt.LoadTypes.DISTRICTHEATING),
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT_HOUR,
+            (lt.InandOutputType.HEAT_CONSUMPTION,),
+            None,
+            id="fuel-dh-heating-Wh-accepted",
+        ),
+        pytest.param(
+            partial(MeterFixtures.fuel_meter, lt.LoadTypes.DISTRICTHEATING),
+            lt.LoadTypes.WARM_WATER,
+            lt.Units.WATT_HOUR,
+            (lt.InandOutputType.HEAT_CONSUMPTION,),
+            None,
+            id="fuel-dh-warm-water-Wh-accepted",
+        ),
+        pytest.param(
+            partial(MeterFixtures.fuel_meter, lt.LoadTypes.DISTRICTHEATING),
+            lt.LoadTypes.OIL,
+            lt.Units.WATT_HOUR,
+            (lt.InandOutputType.HEAT_CONSUMPTION,),
+            "EF-30",
+            id="fuel-dh-oil-refused-EF-30",
+        ),
+        pytest.param(
+            partial(MeterFixtures.gas_meter, lt.LoadTypes.GAS),
+            lt.LoadTypes.GREEN_HYDROGEN,
+            lt.Units.WATT_HOUR,
+            (lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED,),
+            "EF-30",
+            id="gas-h2-refused-EF-30",
+        ),
+        pytest.param(
+            partial(MeterFixtures.gas_meter, lt.LoadTypes.GAS),
+            lt.LoadTypes.ANY,
+            lt.Units.WATT_HOUR,
+            (lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED,),
+            None,
+            id="gas-ANY-Wh-accepted",
+        ),
+        pytest.param(
+            partial(MeterFixtures.gas_meter, lt.LoadTypes.GAS),
+            lt.LoadTypes.GAS,
+            lt.Units.KG_PER_SEC,
+            (lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED,),
+            "EF-30",
+            id="gas-kg-per-s-without-mass-flow-refused-EF-30",
+        ),
+        pytest.param(
+            partial(MeterFixtures.gas_meter, lt.LoadTypes.GAS),
+            lt.LoadTypes.GAS,
+            lt.Units.KG_PER_SEC,
+            (lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED, lt.InandOutputType.MASS_FLOW),
+            None,
+            id="gas-kg-per-s-with-mass-flow-accepted",
+        ),
+        pytest.param(
+            partial(MeterFixtures.gas_meter, lt.LoadTypes.GAS),
+            lt.LoadTypes.GAS,
+            lt.Units.WATT_HOUR,
+            (lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED, lt.InandOutputType.GAS_PRODUCTION),
+            "EF-28",
+            id="gas-tied-channels-refused-EF-28",
+        ),
+        pytest.param(
+            MeterFixtures.heating_meter,
+            lt.LoadTypes.OIL,
+            lt.Units.WATT,
+            (lt.InandOutputType.HEAT_CONSUMPTION,),
+            "EF-30",
+            id="heating-oil-W-refused-EF-30",
+        ),
+        pytest.param(
+            MeterFixtures.heating_meter,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT_HOUR,
+            (lt.InandOutputType.HEAT_CONSUMPTION,),
+            "EF-30",
+            id="heating-Wh-refused-EF-30",
+        ),
+        pytest.param(
+            MeterFixtures.heating_meter,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            (lt.InandOutputType.HEAT_CONSUMPTION,),
+            None,
+            id="heating-W-accepted",
+        ),
+        pytest.param(
+            MeterFixtures.heating_meter,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            (lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED,),
+            "EF-28",
+            id="heating-unmatched-tag-refused-EF-28",
+        ),
+    ],
+)
+def test_declarative_and_imperative_paths_agree_on_which_feeds_are_refused(
+    build_meter: Callable[[], DynamicComponent],
+    source_carrier: lt.LoadTypes,
+    source_unit: lt.Units,
+    flow_tags: Tuple[lt.InandOutputType, ...],
+    refusal_code: Optional[str],
+) -> None:
+    """Catches a feed an energy-system file is refused for and a Python wiring accepts: wrong unit, carrier or tags.
+
+    The first case is a power in W into the fuel meter's channel in Wh, which would be summed sixtyfold at steps of 60 s.
+    """
+    source = MeterFixtures.heat_source(source_carrier, unit=source_unit)
+    declarative_meter = build_meter()
+    imperative_meter = build_meter()
+
+    def run_declarative() -> None:
+        resolver = DynamicConnectionResolver({MeterFixtures.SOURCE_NAME: source, MeterFixtures.METER_NAME: declarative_meter})
+        feed = FeedRequest(
+            consumer=MeterFixtures.METER_NAME,
+            source=MeterFixtures.SOURCE_NAME,
+            output=HeatSourceStub.EnergyDemand,
+            component_type=None,
+            flow_tags=flow_tags,
+            weight=MeterFixtures.MONITORED_ONLY,
+        )
+        resolver.resolve_target(MeterFixtures.METER_NAME, [feed])
+        WiringRules.refuse(resolver.refusals)
+
+    def run_imperative() -> None:
+        imperative_meter.add_component_input_and_connect(
+            source_object_name=MeterFixtures.SOURCE_NAME,
+            source_component_output=HeatSourceStub.EnergyDemand,
+            source_load_type=source_carrier,
+            source_unit=source_unit,
+            source_tags=list(flow_tags),
+            source_weight=MeterFixtures.MONITORED_ONLY,
+        )
+
+    if refusal_code is not None:
+        with pytest.raises(EnergySystemWiringError) as declarative_err:
+            run_declarative()
+        assert declarative_err.value.error_id.value == refusal_code
+        assert not declarative_meter.inputs and not declarative_meter.my_component_inputs
+        with pytest.raises(UnfitComponentFeedError, match=f"{refusal_code}: "):
+            run_imperative()
+        assert not imperative_meter.inputs and not imperative_meter.my_component_inputs
+    else:
+        run_declarative()
+        run_imperative()
+        assert len(imperative_meter.inputs) == 1

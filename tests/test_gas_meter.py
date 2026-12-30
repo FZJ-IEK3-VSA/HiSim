@@ -26,6 +26,7 @@ from hisim.components import (
 from hisim.config import ComponentID, SizingContext, concrete
 from hisim.contracts.carriers import EnergyCarrier
 from hisim.contracts.setup_kind import SetupKind
+from hisim.dynamic_component import UnfitComponentFeedError
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -486,7 +487,43 @@ def test_a_gas_supply_given_as_text_is_read_as_the_supply_it_names() -> None:
 
 @pytest.mark.base
 def test_a_mass_flow_fed_without_its_tag_is_refused() -> None:
-    """A kg/s feed tagged only as consumption would be summed as watt-hours: the meter refuses it at its first step."""
-    fixture = MassFlowFixtures([lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED])
-    with pytest.raises(ValueError, match="CHP.GasDemandReal in kg/s on its channel 'consumption_uncontrolled'"):
-        fixture.run({"Boiler": 500.0, "CHP": 0.001})
+    """A kg/s feed tagged only as consumption is refused at wiring time rather than summed as watt-hours."""
+    with pytest.raises(
+        UnfitComponentFeedError,
+        match=r"EF-30: .*CHP\.GasDemandReal.*kg/s.*consumption_uncontrolled.*Wh",
+    ):
+        MassFlowFixtures([lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED])
+
+
+@pytest.mark.base
+def test_sort_inputs_by_channel_refuses_an_any_unit_or_post_wiring_mismatched_unit() -> None:
+    """Catches a Units.ANY feed or a post-wiring unit mismatch being summed unconverted at the gas meter's first step."""
+    # Wiring with source_unit=Units.ANY passes PortTypeCompatibility.units_agree, so sort_inputs_by_channel must refuse it.
+    any_unit_meter = gas_meter.GasMeter(
+        my_simulation_parameters=SimulationParameters.one_day_only(2021, MassFlowFixtures.SECONDS_PER_TIMESTEP),
+        config=gas_meter.GasMeterConfig.preset_standard("HydrogenMeter").resolve(
+            SizingContext(energy_carrier=lt.LoadTypes.GREEN_HYDROGEN)
+        ),
+    )
+    any_unit_meter.add_component_input_and_connect(
+        source_object_name="CHP",
+        source_component_output="GasDemandReal",
+        source_load_type=lt.LoadTypes.GREEN_HYDROGEN,
+        source_unit=lt.Units.ANY,
+        source_tags=[lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED],
+        source_weight=999,
+    )
+    with pytest.raises(ValueError, match=r"CHP\.GasDemandReal in - on its channel 'consumption_uncontrolled', which is in Wh"):
+        any_unit_meter.sort_inputs_by_channel()
+
+    mutated_input = MassFlowFixtures([lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED, lt.InandOutputType.MASS_FLOW])
+    mutated_input.meter.inputs[0].unit = lt.Units.KG_PER_SEC
+    with pytest.raises(ValueError, match=r"Boiler\.EnergyDemandSh in kg/s on its channel 'consumption_uncontrolled', which is in Wh"):
+        mutated_input.run({"Boiler": 500.0, "CHP": 0.001})
+
+    mismatched_source = MassFlowFixtures([lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED, lt.InandOutputType.MASS_FLOW])
+    mismatched_source.meter.inputs[0].source_output = cp.ComponentOutput(
+        "Boiler", "EnergyDemandSh", lt.LoadTypes.GREEN_HYDROGEN, lt.Units.KG_PER_SEC, component_id=ComponentID("Boiler")
+    )
+    with pytest.raises(ValueError, match=r"Boiler\.EnergyDemandSh in kg/s on its channel 'consumption_uncontrolled', which is in Wh"):
+        mismatched_source.meter.sort_inputs_by_channel()

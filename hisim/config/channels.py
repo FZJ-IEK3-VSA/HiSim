@@ -20,12 +20,16 @@ about whether two load types or two units agree, :class:`PortTypeCompatibility`.
 because the wire checks may import this layer while this layer may not import theirs, and putting
 it anywhere else would mean writing the wildcard rule down twice.
 
-Neither half knows anything about files. The rule that *picks* a channel for a written feed, the
-decoding of the tag names a document spells, and every check that can reject a document live in
-:mod:`hisim.energy_system`, which imports this module rather than the other way round. That
-direction is the whole point of putting the declarations here: an aggregator declaring its
-channels, and a dynamic component creating the ports a resolved feed asks for, must not drag the
-file format's reader — and its YAML and validation dependencies — into every component import.
+Neither half knows anything about files. The pure selection rule that *picks* the most specific
+channel for a tag set (:meth:`DynamicConnectionChannel.most_specific_matches`) and the
+instance-carrier value object (:class:`ConfiguredCarrier`) live here too so both the declarative
+matcher and imperative Python wiring share them without a reverse import. The decoding of the tag
+names a document spells, the file-level application of matching and validation, and every check
+that can reject a document live in :mod:`hisim.energy_system`, which imports this module rather
+than the other way round. That direction is the whole point of putting the declarations here: an
+aggregator declaring its channels, and a dynamic component creating the ports a resolved feed asks
+for, must not drag the file format's reader — and its YAML and validation dependencies — into
+every component import.
 
 **Errors.** The three refusals raised here are defects of a *component class*, never of a file: a
 channel with no tags, a channel that forbids dispatch and then names dispatch tags, and a lookup
@@ -39,7 +43,7 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
-from typing import ClassVar, FrozenSet, Iterable, List, Optional, Protocol, Tuple, Union
+from typing import ClassVar, FrozenSet, Iterable, List, Optional, Protocol, Sequence, Tuple, Union
 
 from hisim import loadtypes as lt
 from hisim.config.names import NameSyntax
@@ -184,6 +188,32 @@ class PortTypeCompatibility:
         return first == second or first in cls.WILDCARD_UNITS or second in cls.WILDCARD_UNITS
 
 
+@dataclass(frozen=True)
+class ConfiguredCarrier:
+    """The carrier an aggregator instance restricts a wildcard-load-type channel to.
+
+    A class-level channel with ``LoadTypes.ANY`` cannot know which fuel or gas one meter instance was
+    configured to price, so the instance returns this value object for its wildcard channels. Both
+    declarative resolution and imperative wiring check feeds with :meth:`accepts` and render refusals
+    with :meth:`refusal_reason`, keeping the acceptance rule and wording in one place across meters.
+    """
+
+    load_type: lt.LoadTypes
+    config_field: str
+    also_accepted: Tuple[lt.LoadTypes, ...] = ()
+
+    def accepts(self, candidate: lt.LoadTypes) -> bool:
+        """Return whether a feed carrying ``candidate`` fits this instance's configured carrier."""
+        return PortTypeCompatibility.load_types_agree(candidate, self.load_type) or candidate in self.also_accepted
+
+    def refusal_reason(self, candidate: lt.LoadTypes) -> str:
+        """Explain why a feed carrying ``candidate`` is refused by this configured carrier."""
+        return (
+            f"carries '{candidate.name}', but this meter is configured to measure and price '{self.load_type.name}' "
+            f"({self.config_field}); configure the meter for the carrier it meters, or feed it the matching source."
+        )
+
+
 @enum.unique
 class DispatchRule(str, enum.Enum):
     """Whether a channel's participants may, must, or must not receive a dispatch signal.
@@ -310,6 +340,33 @@ class DynamicConnectionChannel:
             ``True`` when every tag of this channel appears in the feed.
         """
         return self.tags.issubset(frozenset(feed_tags))
+
+    @staticmethod
+    def most_specific_matches(
+        channels: Sequence["DynamicConnectionChannel"],
+        feed_tags: Iterable[ConnectionTag],
+    ) -> Tuple["DynamicConnectionChannel", ...]:
+        """Return the most specific channels whose tags are all carried by ``feed_tags``.
+
+        Every channel whose tag set is a subset of ``feed_tags`` is a candidate, and only the
+        candidates with the largest tag set are returned. Both the declarative channel matcher
+        and the imperative aggregator wiring call this method so channel selection is spelled
+        once and cannot drift between the two build paths.
+
+        Args:
+            channels: The aggregator's declared channels.
+            feed_tags: The effective tags of one feed.
+
+        Returns:
+            Empty when no channel matches; a 1-tuple for the unique winning channel; more than
+            one entry when equally specific channels tie.
+        """
+        tag_set = frozenset(feed_tags)
+        candidates = [channel for channel in channels if channel.matches(tag_set)]
+        if not candidates:
+            return ()
+        widest = max(len(channel.tags) for channel in candidates)
+        return tuple(channel for channel in candidates if len(channel.tags) == widest)
 
     def describe(self) -> str:
         """Builds the compact rendering of the channel that error messages list.

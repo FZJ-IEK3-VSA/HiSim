@@ -76,7 +76,10 @@ class RoundTripBand:
         matches = [
             leaf
             for leaf in cls.leaves(setup, parameter_set).values()
-            if leaf["name"] == kpi_name and leaf["tag"] == "Battery" and leaf["building"] == "BUI1"
+            if leaf["name"] == kpi_name
+            and leaf["tag"] == "Battery"
+            and leaf["building"] == "BUI1"
+            and leaf["source"] is None
         ]
         assert len(matches) == 1, (str(path), kpi_name, len(matches))
         assert matches[0]["unit"] == "kWh", (str(path), kpi_name, matches[0]["unit"])

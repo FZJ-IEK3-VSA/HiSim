@@ -221,8 +221,10 @@ A house with more than one array — an east and a west roof, or a garage beside
   `lifecycle_costs.json`), and its generation per year stands on its energy ports (`annual_port_energies`
   in the same file);
 - the General KPIs (`PV production`, self-consumption, grid injection) are the building's totals
-  over all arrays; an array's own generation is in its result columns `ElectricityOutput` (power, W)
-  and `ElectricityEnergyOutput` (energy per step, Wh).
+  over all arrays; each array also reports its own `PV production` under the tag "Rooftop PV", with the array as
+  its `source`, and its generation per step is in its result columns `ElectricityOutput` (power, W) and
+  `ElectricityEnergyOutput` (energy per step, Wh). The batteries' charging energy, discharging energy and losses
+  come in the same two forms, both under the tag "Battery".
 
 A composed file imports `pv/array` once with one instance per array (`instances: {south: {...},
 west: {...}}`). `tests/energy_systems/two_pv_arrays.energy_system.yaml` (south 4 kWp, west 2 kWp)

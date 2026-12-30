@@ -157,7 +157,7 @@ def _assert_kpi_artefacts_written(result_directory: str, path: str) -> None:
     # (e.g. non-negativity) is deliberately deferred: "Total electricity
     # consumption" is the consumption with battery losses included (charging
     # - discharging - stored energy increase, see
-    # KpiPreparation.compute_battery_kpis), so a hard bound needs
+    # KpiHelperClass.battery_energies_in_kilowatt_hour), so a hard bound needs
     # human-confirmed expected ranges per setup.
 
 

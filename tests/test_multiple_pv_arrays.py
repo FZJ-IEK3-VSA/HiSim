@@ -42,6 +42,7 @@ from hisim.energy_system.comments import ProvenanceComments
 from hisim.energy_system.configure import ConfiguredSystem, configure_energy_system
 from hisim.energy_system.executor import run_energy_system
 from hisim.energy_system.loader import load_energy_system
+from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.simulationparameters import SimulationParameters
 
 HOUSEHOLD_FACT = "household_electricity_consumption_in_kwh_per_year"
@@ -459,6 +460,22 @@ def test_the_building_kpis_report_the_sum_of_the_arrays(runs: Dict[str, ArrayRun
         "Grid injection of electricity"
     ) == pytest.approx(metered.general_kpi("PV production"), abs=TwoArrays.KPI_TOLERANCE_IN_KWH)
     assert metered.general_kpi("PV production") == both.general_kpi("PV production")
+
+    # Per-instance PV and battery component KPIs carry source and sum identically to the building totals.
+    finder = KpiFinder(both.kpis)
+    per_array_kwh = {array: finder.value(name="PV production", tag="Rooftop PV", source=array) for array in TwoArrays.ARRAYS}
+    for array in TwoArrays.ARRAYS:
+        solo_finder = KpiFinder(runs[array].kpis)
+        assert per_array_kwh[array] == pytest.approx(
+            solo_finder.value(name="PV production", tag="Rooftop PV", source=array), abs=TwoArrays.KPI_TOLERANCE_IN_KWH
+        )
+    assert sum(per_array_kwh.values()) == pytest.approx(
+        finder.value(name="PV production", tag="General", derived=True), abs=TwoArrays.KPI_TOLERANCE_IN_KWH
+    )
+    for battery_kpi in ("Battery charging energy", "Battery discharging energy", "Battery losses"):
+        assert finder.value(name=battery_kpi, tag="Battery", source=TwoArrays.BATTERY) == pytest.approx(
+            finder.value(name=battery_kpi, tag="Battery", derived=True), abs=TwoArrays.KPI_TOLERANCE_IN_KWH
+        )
 
 
 @pytest.mark.base

@@ -387,6 +387,37 @@ def test_the_kpi_document_refuses_a_name_two_components_report() -> None:
         document.has("Total energy from grid")
 
 
+def test_the_kpi_document_reads_the_dwellings_own_figure_beside_those_of_its_components() -> None:
+    """Catches the figure of one array or battery published as the dwelling's, whatever the order of the entries.
+
+    A run writes the entries of the components before the totals; the arrays stand in another group than their total.
+    """
+    def total(name: str, value: float, tag: KpiTagEnumClass) -> Dict[str, Any]:
+        return {name: {"name": name, "unit": "kWh", "value": value, "tag": tag.value, "source": None}}
+
+    batteries = {
+        **component_entries("BatteryA", KpiTagEnumClass.BATTERY, {"Battery losses": ("kWh", 0.4)}),
+        **component_entries("BatteryB", KpiTagEnumClass.BATTERY, {"Battery losses": ("kWh", 0.3)}),
+    }
+    one_array = {"Rooftop PV": component_entries("PVSouth", KpiTagEnumClass.ROOFTOP_PV, {"PV production": ("kWh", 6.0)})}
+    general = {"General": total("PV production", 10.0, KpiTagEnumClass.GENERAL)}
+    all_losses = total("Battery losses", 0.7, KpiTagEnumClass.BATTERY)
+
+    for battery_group in ({**batteries, **all_losses}, {**all_losses, **batteries}):
+        document = KpiDocument({"BUI1": {**one_array, "Battery": battery_group, **general}})
+        assert document.number("PV production", derived=True) == 10.0
+        assert document.unit("PV production", derived=True) == "kWh"
+        assert document.has("PV production", derived=True)
+        assert document.number("Battery losses", derived=True) == 0.7
+        assert document.number("something else", derived=True) is None
+        with pytest.raises(ValueError, match=r"3 KPIs named 'Battery losses'"):
+            document.number("Battery losses")
+
+    for refused in ({"BUI1": one_array}, {"BUI1": general, "BUI2": one_array}, {"BUI1": general, "BUI2": general}):
+        with pytest.raises(ValueError, match="KPIs named 'PV production'"):
+            KpiDocument(refused).number("PV production", derived=True)
+
+
 def test_the_kpi_document_reads_a_file_written_by_the_run(tmp_path: Path) -> None:
     """The loader takes a result directory, and an absent file is an absent document."""
     assert KpiDocument.load(tmp_path) is None

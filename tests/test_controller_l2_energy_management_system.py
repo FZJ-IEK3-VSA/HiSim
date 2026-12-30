@@ -417,14 +417,14 @@ def test_house(
         building=building_label, tag="General", name="Grid injection of electricity"
     )
 
-    # Get battery KPI values
+    # Get battery KPI values (building-level derived totals alongside per-instance component KPIs)
     battery_charging_energy_in_kilowatt_hour = finder.value(
-        building=building_label, tag="Battery", name="Battery charging energy"
+        building=building_label, tag="Battery", name="Battery charging energy", derived=True
     )
     battery_discharging_energy_in_kilowatt_hour = finder.value(
-        building=building_label, tag="Battery", name="Battery discharging energy"
+        building=building_label, tag="Battery", name="Battery discharging energy", derived=True
     )
-    battery_losses_in_kilowatt_hour = finder.value(building=building_label, tag="Battery", name="Battery losses")
+    battery_losses_in_kilowatt_hour = finder.value(building=building_label, tag="Battery", name="Battery losses", derived=True)
     print("battery charging energy ", battery_charging_energy_in_kilowatt_hour)
     print("battery discharging energy ", battery_discharging_energy_in_kilowatt_hour)
     print("battery losses ", battery_losses_in_kilowatt_hour)

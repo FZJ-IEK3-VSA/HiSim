@@ -91,8 +91,10 @@ class KpiDocument:
     through :class:`~hisim.postprocessing.kpi_computation.kpi_address.KpiFinder`, the one index of
     a KPI collection in the repository.
 
-    A RenoVisor calculation is one dwelling, so a name is expected once in the whole document; the
-    district case the collection also serves does not arise here, and a name found twice raises.
+    A RenoVisor calculation is one dwelling, so a name is expected once in the whole document, and a
+    name found twice raises. Some names stand for both the dwelling and each of its components, such
+    as ``"PV production"`` of the building and of every array; a reader that means the dwelling's own
+    figure says so with ``derived=True``.
 
     Args:
         document: The parsed ``all_kpis.json``.
@@ -122,26 +124,29 @@ class KpiDocument:
         """
         self._finder = KpiFinder(document)
 
-    def _entry(self, name: str) -> Optional[Mapping[str, Any]]:
-        """The one entry of the document carrying the KPI name, or ``None`` when none does.
+    def _entry(self, name: str, *, derived: bool) -> Optional[Mapping[str, Any]]:
+        """Return the one entry of the document carrying the KPI name, or ``None`` when none does.
 
-        A name two entries carry -- two components reporting it, or two buildings -- is an
-        error wherever it is read: taking the first one would publish one component's figure as
-        the dwelling's.
+        Args:
+            name: The KPI's plain name.
+            derived: Whether the dwelling's own figure is meant, the entry without a source component. Entries of
+                components may then stand beside it; they never stand in for it.
 
         Raises:
-            ValueError: Naming every entry of that name, if there are several.
+            ValueError: If several entries could be meant, if they belong to several buildings, or if ``derived`` is asked
+                for and only components report the name. The message names every entry.
         """
         found = self._finder.entries(name=name)
         if not found:
             return None
-        if len(found) > 1:
+        meant = self._finder.entries(name=name, derived=True) if derived else found
+        if len(meant) != 1 or len({address.building for address, _ in found}) > 1:
             addresses = ", ".join(address.dotted for address, _ in found)
             raise ValueError(
-                f"all_kpis.json carries {len(found)} KPIs named '{name}' ({addresses}); a RenoVisor "
-                "field reads exactly one, and taking either would publish one of them as the dwelling's."
+                f"all_kpis.json carries {len(found)} KPIs named '{name}' ({addresses}), {len(meant)} of which a RenoVisor "
+                "field could read; it reads exactly one of one dwelling, and taking another would publish it as the dwelling's."
             )
-        return found[0][1]
+        return meant[0][1]
 
     @classmethod
     def load(cls, results_directory: Path) -> Optional["KpiDocument"]:
@@ -160,19 +165,20 @@ class KpiDocument:
             return None
         return cls(json.loads(path.read_text(encoding="utf-8")))
 
-    def number(self, name: str) -> Optional[float]:
+    def number(self, name: str, *, derived: bool = False) -> Optional[float]:
         """Return one KPI's value as a number, or ``None`` when it is absent or has no value.
 
         Args:
             name: The KPI's plain name, e.g. ``"Self-sufficiency rate according to solar htw berlin"``.
+            derived: Whether the dwelling's own figure is meant and never one of a component.
 
         Returns:
             The value, or ``None``.
 
         Raises:
-            ValueError: If two entries of the document carry the name, or if the value is not a number.
+            ValueError: If not exactly one entry can be meant (:meth:`_entry`), or if the value is not a number.
         """
-        entry = self._entry(name)
+        entry = self._entry(name, derived=derived)
         value = None if entry is None else entry[self.VALUE_KEY]
         if value is None:
             return None
@@ -180,30 +186,31 @@ class KpiDocument:
             raise ValueError(f"The KPI '{name}' in {self.FILE_NAME} has the value {value!r}, which is not a number.")
         return float(value)
 
-    def unit(self, name: str) -> Optional[str]:
+    def unit(self, name: str, *, derived: bool = False) -> Optional[str]:
         """Return one KPI's unit as the run wrote it, or ``None`` when it is absent or empty.
 
         Args:
             name: The KPI's plain name.
+            derived: Whether the dwelling's own figure is meant and never one of a component.
 
         Returns:
             The unit, e.g. ``"°C*h"``, or ``None``.
 
         Raises:
-            ValueError: If two entries of the document carry the name.
+            ValueError: If not exactly one entry can be meant (:meth:`_entry`).
         """
-        entry = self._entry(name)
+        entry = self._entry(name, derived=derived)
         unit = None if entry is None else entry.get(self.UNIT_KEY)
         return unit if isinstance(unit, str) and unit else None
 
-    def has(self, name: str) -> bool:
-        """Return whether the document carries a KPI of that name.
+    def has(self, name: str, *, derived: bool = False) -> bool:
+        """Return whether the document carries a KPI of that name; ``derived`` asks for the dwelling's own figure.
 
         Raises:
-            ValueError: If two entries of the document carry the name, as :meth:`number` and
-                :meth:`unit` do: ambiguity is an error wherever it is read.
+            ValueError: If not exactly one entry can be meant, as :meth:`number` and :meth:`unit` do:
+                ambiguity is an error wherever it is read.
         """
-        return self._entry(name) is not None
+        return self._entry(name, derived=derived) is not None
 
     def names(self) -> Tuple[str, ...]:
         """Return every KPI name the document carries, sorted, each once."""
@@ -792,7 +799,7 @@ class KpiBuilder:
         Returns:
             The provenance object, or ``None`` when the KPI is absent from the run.
         """
-        value = self._document.number(name) if self._document is not None else None
+        value = self._document.number(name, derived=True) if self._document is not None else None
         if value is None:
             self._absent(field, f"the run's {KpiDocument.FILE_NAME} has no KPI '{name}'")
             return None
@@ -848,9 +855,9 @@ class KpiBuilder:
         Returns:
             The provenance object, or ``None`` when the run has no such KPI or gives it no value.
         """
-        value = self._document.number(name) if self._document is not None else None
+        value = self._document.number(name, derived=True) if self._document is not None else None
         if value is None:
-            undefined = self._document is not None and self._document.has(name)
+            undefined = self._document is not None and self._document.has(name, derived=True)
             self._absent(
                 KpiField.SELF_SUFFICIENCY,
                 self.UNDEFINED_RATE_REASON if undefined else f"the run's {KpiDocument.FILE_NAME} has no KPI '{name}'",

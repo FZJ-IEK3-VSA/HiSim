@@ -4,13 +4,18 @@ import dataclasses
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+import pandas as pd
 import pytest
 
 from hisim import component, loadtypes as lt, log, simulator as sim
 from hisim.components import generic_pv_system, weather
 from hisim.components.generic_pv_system import calculation
-from hisim.config import ConfigSizingError, SizingContext, concrete
+from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete
+from hisim.contracts.kpi_structure import KpiTagEnumClass
+from hisim.contracts.run_record import PostProcessingInput, RunParameters
 from hisim.energy_port import EnergyPort
+from hisim.postprocessing.kpi_computation.compute_kpis import KpiGenerator
+from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from tests import functions_for_testing as fft
 from tests.test_pv_preparation import Given
 
@@ -647,3 +652,135 @@ def test_the_installation_location_follows_the_technical_room_unless_pinned() ->
 
     with pytest.raises(ConfigSizingError, match="technical_room_location"):
         config.resolve(SizingContext())
+
+
+class TestPvSystemComponentKpis:
+    """Each PVSystem instance reports its own unrounded ``PV production`` KPI; the building General total sums them."""
+
+    @staticmethod
+    def _pv_instance(name: str, seconds_per_timestep: int = 3600) -> generic_pv_system.PVSystem:
+        """Build a rooftop PVSystem instance under ``name`` without running weather preparation."""
+        parameters = sim.SimulationParameters.one_day_only(year=2021, seconds_per_timestep=seconds_per_timestep)
+        config = generic_pv_system.PVSystemConfig.preset_rooftop(name)
+        config.component_id = ComponentID(name=name)
+        config.power_in_watt = 5000.0
+        config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
+        pv_system: generic_pv_system.PVSystem = generic_pv_system.PVSystem(
+            config=config, my_simulation_parameters=parameters
+        )
+        return pv_system
+
+    @staticmethod
+    def _run_kpi_generator(
+        arrays: List[Tuple[generic_pv_system.PVSystem, List[float]]],
+    ) -> KpiGenerator:
+        """Collect component KPIs and derived building KPIs for one or more PVSystem instances."""
+        all_outputs: List[component.ComponentOutput] = []
+        columns: Dict[int, List[float]] = {}
+        for pv_system, ac_powers_in_watt in arrays:
+            for output in pv_system.outputs:
+                col_index = len(all_outputs)
+                all_outputs.append(output)
+                columns[col_index] = (
+                    ac_powers_in_watt if output is pv_system.electricity_output_channel else [0.0] * len(ac_powers_in_watt)
+                )
+        results = pd.DataFrame(columns)
+        parameters = arrays[0][0].my_simulation_parameters
+        records = tuple(
+            pv_system.run_record(all_outputs=all_outputs, postprocessing_results=results, include_kpis=True)
+            for pv_system, _ in arrays
+        )
+        run_record = PostProcessingInput(
+            run_parameters=RunParameters.from_simulation_parameters(parameters),
+            results=results,
+            outputs=tuple(output.to_record() for output in all_outputs),
+            components=records,
+        )
+        ppdt = PostProcessingDataTransfer(
+            results=results,
+            all_outputs=[],
+            simulation_parameters=parameters,
+            wrapped_components=[],
+            mode=1,
+            setup_function="test",
+            execution_time_in_s=0.0,
+            results_monthly=None,
+            results_cumulative=None,
+            run_record=run_record,
+        )
+        building = arrays[0][0].component_id.building_label
+        return KpiGenerator(post_processing_data_transfer=ppdt, building_objects_in_district_list=[building])
+
+    @pytest.mark.base
+    def test_single_pv_reports_unrounded_production_and_clips_night_draw(self) -> None:
+        """Catches a PV instance dropping negative night-standby clipping or rounding away precision."""
+        pv_system = self._pv_instance("PVSystem", seconds_per_timestep=3600)
+        outputs = list(pv_system.outputs)
+        frame = pd.DataFrame(
+            {
+                index: ([1234.0, 2000.0, -10.0] if output is pv_system.electricity_output_channel else [0.0, 0.0, 0.0])
+                for index, output in enumerate(outputs)
+            }
+        )
+
+        entries = pv_system.get_component_kpi_entries(outputs, frame)
+
+        assert len(entries) == 1
+        entry = entries[0]
+        assert entry.name == "PV production"
+        assert entry.unit == "kWh"
+        assert entry.tag is KpiTagEnumClass.ROOFTOP_PV
+        assert entry.value == pytest.approx(3.234, rel=1e-12)
+
+    @pytest.mark.base
+    def test_get_component_kpi_entries_refuses_missing_electricity_output(self) -> None:
+        """Catches a missing ElectricityOutput, or one in kW, silently counted instead of failing loudly."""
+        pv_system = self._pv_instance("PVSystem")
+        outputs = [output for output in pv_system.outputs if output is not pv_system.electricity_output_channel]
+        frame = pd.DataFrame({index: [0.0] for index in range(len(outputs))})
+
+        with pytest.raises(ValueError, match="ElectricityOutput in W once; the run has it 0 times"):
+            pv_system.get_component_kpi_entries(outputs, frame)
+        pv_system.electricity_output_channel.unit = lt.Units.KILOWATT
+        frame = pd.DataFrame({index: [0.0] for index in range(len(pv_system.outputs))})
+        with pytest.raises(ValueError, match="ElectricityOutput in W once; the run has it 0 times"):
+            pv_system.get_component_kpi_entries(list(pv_system.outputs), frame)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("power_in_watt", [-101.0, float("nan")])
+    def test_a_power_below_any_night_draw_is_refused(self, power_in_watt: float) -> None:
+        """Catches an array with the wrong sign reporting 0 kWh: 5 kW of modules draw at most 2 % of it, 100 W."""
+        pv_system = self._pv_instance("PVSystem")
+        frame = pd.DataFrame(
+            {
+                index: ([1234.0, power_in_watt] if output is pv_system.electricity_output_channel else [0.0, 0.0])
+                for index, output in enumerate(pv_system.outputs)
+            }
+        )
+        with pytest.raises(ValueError, match="sign of the power is wrong or a value is missing"):
+            pv_system.get_component_kpi_entries(list(pv_system.outputs), frame)
+
+    @pytest.mark.base
+    def test_one_and_two_pv_instances_report_source_qualified_kpis_summing_to_general_total(self) -> None:
+        """Catches per-instance PV KPIs colliding with each other or disagreeing with the derived General sum."""
+        pv_south = self._pv_instance("PVSouth", seconds_per_timestep=3600)
+        pv_west = self._pv_instance("PVWest", seconds_per_timestep=3600)
+
+        one_gen = self._run_kpi_generator([(pv_south, [2500.0, 1234.0, -5.0])])
+        one_finder = one_gen.finder
+        one_general = one_finder.value(name="PV production", tag=KpiTagEnumClass.GENERAL, derived=True)
+        one_component = one_finder.value(name="PV production", tag=KpiTagEnumClass.ROOFTOP_PV, source="PVSouth")
+        assert one_general == pytest.approx(3.734, rel=1e-12)
+        assert one_component == pytest.approx(3.734, rel=1e-12)
+
+        two_gen = self._run_kpi_generator([(pv_south, [2500.0, 1234.0, -5.0]), (pv_west, [800.0, 1500.5, -10.0])])
+        two_finder = two_gen.finder
+        south_addr, south_entry = two_finder.one(name="PV production", source="PVSouth")
+        west_addr, west_entry = two_finder.one(name="PV production", source="PVWest")
+        general_addr, general_entry = two_finder.one(name="PV production", derived=True)
+        assert south_addr.tag == KpiTagEnumClass.ROOFTOP_PV.value and south_addr.source is not None
+        assert west_addr.tag == KpiTagEnumClass.ROOFTOP_PV.value and west_addr.source is not None
+        assert general_addr.tag == KpiTagEnumClass.GENERAL.value and general_addr.source is None
+        assert south_entry["value"] == pytest.approx(3.734, rel=1e-12)
+        assert west_entry["value"] == pytest.approx(2.3005, rel=1e-12)
+        assert south_entry["value"] + west_entry["value"] == pytest.approx(general_entry["value"], abs=1e-12)

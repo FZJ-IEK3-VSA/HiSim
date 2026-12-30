@@ -186,10 +186,9 @@ def test_describe_prints_no_sets_line_for_a_preset_that_changes_nothing(capsys) 
     presets = printed.split("presets", 1)[1].split("constructors", 1)[0]
     modulating = presets.split("modulating", 1)[1].split("on_off", 1)[0]
     assert "sets:" not in modulating
-    # while the preset next to it, which does change three plain fields, states all three
+    # while the preset next to it, which does change a plain field, states it
     on_off = presets.split("on_off", 1)[1]
-    assert "sets: is_modulating = False," in on_off
-    assert "minimum_resting_time_in_seconds = 0" in on_off
+    assert "sets: is_modulating = False" in on_off
 
 
 @pytest.mark.base

@@ -1,7 +1,6 @@
 """Test for generic pv system."""
 
 import dataclasses
-import pathlib
 from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 
 import pytest
@@ -11,9 +10,6 @@ from hisim.components import generic_boiler, generic_boiler_burner
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
 from hisim.config import ComponentID, DisplayConfig, SizingContext
 from hisim.energy_port import LoopQuantity
-from hisim.energy_system.assemblies.expansion import expand_imports
-from hisim.energy_system.assemblies.resolver import AssemblyResolver
-from hisim.energy_system.loader import load_energy_system
 from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import PumpOperatingPoint
@@ -23,27 +19,24 @@ from hisim.subcomponents.pumps import PumpOperatingPoint
 @pytest.mark.parametrize(
     [
         "operating_mode",
-        "min_state_time",
         "water_temp_sh_in_celsius",
         "water_temp_dhw_in_celsius",
         "expected_mode",
     ],
     [
-        (HeatingMode.OFF, 0, 65, 60, HeatingMode.OFF),
-        (HeatingMode.OFF, 0, 40, 60, HeatingMode.SPACE_HEATING),
-        (HeatingMode.OFF, 0, 40, 40, HeatingMode.DOMESTIC_HOT_WATER),
-        (HeatingMode.OFF, 0, 65, 50, HeatingMode.DOMESTIC_HOT_WATER),
-        (HeatingMode.OFF, 0, 0, 0, HeatingMode.DOMESTIC_HOT_WATER),
-        (HeatingMode.SPACE_HEATING, 0, 60, 60, HeatingMode.OFF),
-        (HeatingMode.DOMESTIC_HOT_WATER, 0, 60, 60, HeatingMode.OFF),
-        (HeatingMode.SPACE_HEATING, 0, 60, 40, HeatingMode.DOMESTIC_HOT_WATER),
-        (HeatingMode.DOMESTIC_HOT_WATER, 0, 40, 60, HeatingMode.SPACE_HEATING),
-        (HeatingMode.OFF, 10, 0, 0, HeatingMode.DOMESTIC_HOT_WATER),
+        (HeatingMode.OFF, 65, 60, HeatingMode.OFF),
+        (HeatingMode.OFF, 40, 60, HeatingMode.SPACE_HEATING),
+        (HeatingMode.OFF, 40, 40, HeatingMode.DOMESTIC_HOT_WATER),
+        (HeatingMode.OFF, 65, 50, HeatingMode.DOMESTIC_HOT_WATER),
+        (HeatingMode.OFF, 0, 0, HeatingMode.DOMESTIC_HOT_WATER),
+        (HeatingMode.SPACE_HEATING, 60, 60, HeatingMode.OFF),
+        (HeatingMode.DOMESTIC_HOT_WATER, 60, 60, HeatingMode.OFF),
+        (HeatingMode.SPACE_HEATING, 60, 40, HeatingMode.DOMESTIC_HOT_WATER),
+        (HeatingMode.DOMESTIC_HOT_WATER, 40, 60, HeatingMode.SPACE_HEATING),
     ],
 )
-def test_determine_mode_returns_correct_operation_mode_for_temperature_and_time(
+def test_determine_mode_returns_correct_operation_mode_for_the_stores_temperatures(
     operating_mode: HeatingMode,
-    min_state_time: int,
     water_temp_sh_in_celsius: float,
     water_temp_dhw_in_celsius: float,
     expected_mode: str,
@@ -51,8 +44,6 @@ def test_determine_mode_returns_correct_operation_mode_for_temperature_and_time(
     """GIVEN."""
     testee = given_default_testee(
         {
-            "minimum_runtime_in_seconds": min_state_time,
-            "minimum_resting_time_in_seconds": min_state_time,
             "with_domestic_hot_water_preparation": True,
         }
     )
@@ -61,11 +52,11 @@ def test_determine_mode_returns_correct_operation_mode_for_temperature_and_time(
     """ WHEN """
     mode, _ = testee.determine_operating_mode(
         testee.initial_state()._replace(mode=operating_mode),
-        timestep=5,
         is_heating_season=True,
         buffer_start_temperature_in_celsius=water_temp_sh_in_celsius,
         tank_start_temperature_in_celsius=water_temp_dhw_in_celsius,
         supply_temperature_set_in_celsius=55,
+        actual_hot_water_ratio=1.0,
     )
 
     """ THEN """
@@ -82,8 +73,6 @@ def given_default_testee(
     config = GenericBoilerControllerConfig.preset_on_off("OnOffBoilerController").resolve(
         SizingContext(maximal_thermal_power_in_watt=2500, minimal_thermal_power_in_watt=1000)
     )
-    config.minimum_runtime_in_seconds = config_overwrite.get("minimum_runtime_in_seconds", 0)
-    config.minimum_resting_time_in_seconds = config_overwrite.get("minimum_resting_time_in_seconds", 0)
     config.with_domestic_hot_water_preparation = config_overwrite.get(
         "with_domestic_hot_water_preparation",
         config.with_domestic_hot_water_preparation,
@@ -230,17 +219,12 @@ def test_district_heating_has_no_heating_value_and_no_fuel_density() -> None:
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ["preset_name", "expected_is_modulating", "expected_runtime", "expected_resting"],
-    [
-        ("preset_modulating", True, 1800, 1800),
-        ("preset_on_off", False, 0, 0),
-    ],
+    ["preset_name", "expected_is_modulating"],
+    [("preset_modulating", True), ("preset_on_off", False)],
 )
 def test_controller_presets_reproduce_the_factories_they_replaced(
     preset_name: str,
     expected_is_modulating: bool,
-    expected_runtime: float,
-    expected_resting: float,
 ) -> None:
     """The two presets still resolve to the literals the four deleted factories wrote.
 
@@ -256,100 +240,12 @@ def test_controller_presets_reproduce_the_factories_they_replaced(
 
     assert config.component_id.name == "X"
     assert config.is_modulating is expected_is_modulating
-    assert config.minimum_runtime_in_seconds == expected_runtime
-    assert config.minimum_resting_time_in_seconds == expected_resting
     assert config.set_temperature_difference_for_full_power == 5.0
     assert config.hysteresis_water_temperature_offset == 10.0
     assert config.secondary_mode is False
     assert config.with_domestic_hot_water_preparation is False
     assert config.maximal_thermal_power_in_watt == 2500
     assert config.minimal_thermal_power_in_watt == 1000
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ["twin_file_name", "controller_key", "expected_runtime", "expected_resting"],
-    [
-        (
-            "household_pellets_building_sizer.composed.energy_system.yaml",
-            "heating-Controller",
-            1800.0,
-            900.0,
-        ),
-        (
-            "household_wood_chips_building_sizer.composed.energy_system.yaml",
-            "heating-Controller",
-            3600.0,
-            1800.0,
-        ),
-    ],
-)
-def test_solid_fuel_setups_keep_the_timings_of_their_deleted_factories(
-    twin_file_name: str,
-    controller_key: str,
-    expected_runtime: float,
-    expected_resting: float,
-) -> None:
-    """Pellet and wood chip boilers still cycle on the timings their own factories carried.
-
-    Failure mode caught: a solid-fuel override dropped from a composed file or its assembly. ``get_default_pellet_…``
-    set 30 and 15 minutes and ``get_default_wood_chip_…`` 60 and 30; both are now plain field
-    overrides on ``preset_on_off``, and an override is far easier to lose than a factory name.
-    The canonical composed file is expanded to inspect the resolved controller entry.
-    """
-    twin_path = pathlib.Path(__file__).resolve().parents[1] / "energy_systems" / twin_file_name
-    controller = expand_imports(load_energy_system(twin_path), AssemblyResolver.default())[0].all_components()[controller_key]
-    assert controller.class_path == "hisim.components.generic_boiler.GenericBoilerController"
-    assert controller.preset == "on_off"
-    assert (controller.config["minimum_runtime_in_seconds"], controller.config["minimum_resting_time_in_seconds"]) == (expected_runtime, expected_resting)
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ["runtime_in_seconds", "resting_time_in_seconds", "warned_fields"],
-    [
-        (600, 1800, ["minimum_runtime_in_seconds"]),
-        (900, 300, ["minimum_resting_time_in_seconds"]),
-        (1800, 900, []),
-        (0, 0, []),
-    ],
-)
-def test_a_minimum_time_shorter_than_one_timestep_warns_once_and_a_whole_one_does_not(
-    runtime_in_seconds: float,
-    resting_time_in_seconds: float,
-    warned_fields: list,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Catches a minimum time that rounds down to zero timesteps without a word, or a warning for a whole one.
-
-    At 900 s per timestep the controller counts 600 s or 300 s as zero timesteps, so that field has no effect;
-    900 s and 1800 s are whole timesteps, and zero is no minimum at all.
-    """
-    warnings: list = []
-    monkeypatch.setattr(generic_boiler.log, "warning", warnings.append)
-    config = GenericBoilerControllerConfig.preset_on_off("OnOffBoilerController").resolve(
-        SizingContext(maximal_thermal_power_in_watt=2500, minimal_thermal_power_in_watt=1000)
-    )
-    config.minimum_runtime_in_seconds = runtime_in_seconds
-    config.minimum_resting_time_in_seconds = resting_time_in_seconds
-    controller = GenericBoilerController(
-        SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900), config, DisplayConfig()
-    )
-    assert [field_name for field_name in warned_fields if any(field_name in text for text in warnings)] == warned_fields
-    assert len(warnings) == len(warned_fields)
-    assert controller.minimum_runtime_in_timesteps == int(runtime_in_seconds // 900)
-    assert controller.minimum_resting_time_in_timesteps == int(resting_time_in_seconds // 900)
-
-
-@pytest.mark.base
-@pytest.mark.parametrize("field_name", ["minimum_runtime_in_seconds", "minimum_resting_time_in_seconds"])
-@pytest.mark.parametrize("seconds", [-900.0, float("nan")])
-def test_a_negative_or_non_finite_minimum_time_is_refused(field_name: str, seconds: float) -> None:
-    """Catches a negative minimum time that rounds to no minimum without a word; the message names field and value."""
-    config = GenericBoilerControllerConfig.preset_on_off("OnOffBoilerController")
-    with pytest.raises(ValueError, match=rf"needs {field_name} to be a finite time of at least 0 s, got {seconds!r} s"):
-        overrides: Dict[str, Any] = {field_name: seconds}
-        dataclasses.replace(config, **overrides)
 
 
 class BoilerStep:
@@ -1231,16 +1127,12 @@ def test_a_wood_burner_burns_its_minimum_firing_time_and_rests_its_minimum_pause
         preset, seconds_per_timestep, commands, is_modulating=False
     )
     assert BurnerSequence.lit_steps(fuel_power_in_watt) == [True] * firing_steps + [False] * pause_steps + [True]
-    # held lit in space heating at the commanded full power, the buffer taking the heat at the pump's largest flow;
+    # held lit while its controller is still in space heating: at the commanded full power, the buffer taking the heat at the pump's largest flow;
     # at full power the burner runs at its full-load efficiency (no condensing gain for a solid fuel)
     assert fuel_power_in_watt[1] == pytest.approx(BurnerSequence.MAXIMAL_POWER_IN_WATT)
     maximal_power_in_watt = BurnerSequence.MAXIMAL_POWER_IN_WATT
     assert space_heating_heat_in_watt[1] == pytest.approx(
         maximal_power_in_watt * boiler.efficiency_curve.efficiency_at_full_load
-    )
-    assert boiler.burner_times == generic_boiler.BurnerTimes(
-        minimum_firing_time_in_seconds=minimum_firing_time_in_seconds,
-        minimum_pause_in_seconds=minimum_pause_in_seconds,
     )
 
 
@@ -1290,30 +1182,6 @@ def test_a_held_burner_burns_its_whole_step_although_its_controller_commands_no_
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    "preset",
-    [
-        generic_boiler.GenericBoilerConfig.preset_condensing_gas,
-        generic_boiler.GenericBoilerConfig.preset_oil,
-        generic_boiler.GenericBoilerConfig.preset_hydrogen,
-    ],
-)
-def test_a_modulating_burner_stops_and_lights_when_asked(
-    preset: Callable[[str], generic_boiler.GenericBoilerConfig],
-) -> None:
-    """A gas, oil or hydrogen burner has no minimum times: holding it would move every modulating twin's results."""
-    commands = [
-        BurnerSequence.ASK_TO_BURN,
-        BurnerSequence.ASK_TO_STOP_IN_SPACE_HEATING,
-        BurnerSequence.ASK_TO_BURN,
-        BurnerSequence.ASK_TO_STOP,
-        BurnerSequence.ASK_TO_BURN,
-    ]
-    _, fuel_power_in_watt, _, _ = BurnerSequence.fuel_burnt_per_step(preset, 60, commands)
-    assert BurnerSequence.lit_steps(fuel_power_in_watt) == [True, False, True, False, True]
-
-
-@pytest.mark.base
 def test_the_burner_start_state_is_built_in_place_not_by_a_trivial_wrapper() -> None:
     """A helper for the single constructor call would split off a start state the reader sees at a glance."""
     assert not hasattr(generic_boiler.BurnerState, "at_start")
@@ -1329,8 +1197,7 @@ def test_a_minimum_burner_time_rounds_down_to_whole_steps(
 ) -> None:
     """A minimum time rounded up would stretch a burn or a pause beyond its configured length at a coarse step.
 
-    The controller rounds its own minimum times down to whole steps; the burner counts its times the same way, so
-    30 minutes have no effect at hourly steps.
+    So 30 minutes hold nothing from step to step at hourly steps.
     """
     assert generic_boiler.BurnerTimes.whole_steps(duration_in_seconds=seconds, seconds_per_timestep=seconds_per_timestep) == int(
         expected_seconds / seconds_per_timestep
@@ -1350,35 +1217,21 @@ def test_a_minimum_burner_time_rounds_down_to_whole_steps(
         (lt.LoadTypes.PELLETS, 1200.0, ["minimum pause"]),
         (lt.LoadTypes.PELLETS, 3600.0, ["minimum firing time", "minimum pause"]),
         (lt.LoadTypes.WOOD_CHIPS, 3600.0, ["minimum pause"]),
-        (lt.LoadTypes.GAS, 3600.0, []),
+        (lt.LoadTypes.GAS, 60.0, []),
+        (lt.LoadTypes.GAS, 300.0, ["minimum firing time"]),
+        (lt.LoadTypes.GAS, 900.0, ["minimum firing time", "minimum pause"]),
     ],
 )
 def test_a_burner_names_the_minimum_times_shorter_than_one_step(
     energy_carrier: lt.LoadTypes, seconds_per_timestep: float, expected_names: List[str]
 ) -> None:
-    """A minimum time shorter than one step rounds down to no minimum; the boiler warns about each such time.
+    """A minimum time shorter than one step does not hold the burner from step to step; the boiler warns about each.
 
     Without the warning a pellet burner at hourly steps would light and go out as asked, with nothing to tell why
-    its 30 minutes of minimum firing time had no effect. A gas burner has no minimum times, so nothing to warn about.
+    its 30 minutes of minimum firing time do not hold it. They still set the estimated number of starts of a step.
     """
     burner_times = generic_boiler.BurnerTimes.of_fuel(energy_carrier=energy_carrier)
     assert burner_times.times_shorter_than_a_step(seconds_per_timestep=seconds_per_timestep) == expected_names
-
-
-@pytest.mark.base
-def test_a_burner_with_a_minimum_firing_time_and_no_minimal_power_is_refused() -> None:
-    """A held burner burns at least its minimal power; at 0 W it carries no heat, and its circuit divided by 0.
-
-    A pellet burner held lit after its controller switched off is commanded a signal of 0, which is its minimal
-    power. With a minimal power of 0 W the pump's lift was 0 K and the flow ``P / (c lift)`` raised a
-    ZeroDivisionError at the first held step; the boiler now refuses the configuration when it is built.
-    """
-    config = generic_boiler.GenericBoilerConfig.preset_pellets("Boiler").resolve(
-        SizingContext(heating_load_in_watt=BurnerSequence.MAXIMAL_POWER_IN_WATT / 1.1, number_of_apartments=1)
-    )
-    config = dataclasses.replace(config, minimal_thermal_power_in_watt=0.0)
-    with pytest.raises(ValueError, match="minimal_thermal_power_in_watt must be above 0"):
-        generic_boiler.GenericBoiler(SimulationParameters.one_day_only(2021, 900), config)
 
 
 @pytest.mark.base

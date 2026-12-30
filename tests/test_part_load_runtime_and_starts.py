@@ -244,15 +244,22 @@ class TestBoilerRunTimeAndStarts:
         [
             # the burner modulates down to a fifth: a ratio of 0.1 burns at that power for half the step
             pytest.param(0.0, 0.0, 0.1, 450.0, 1.0, id="none"),
+            # 120 s and 600 s: the shortest cycle at half the step lasts 1200 s
+            pytest.param(None, None, 0.1, 450.0, 0.75, id="the-gas-burner-s-own"),
             pytest.param(1800.0, 900.0, 0.1, 450.0, 0.25, id="both"),
             pytest.param(1800.0, 0.0, 0.16, 720.0, 0.4, id="firing-time-at-a-share-of-0.8"),
             pytest.param(1800.0, 900.0, 0.16, 720.0, 0.2, id="pause-at-a-share-of-0.8"),
         ],
     )
     def test_the_minimum_times_of_the_configuration_set_the_starts_of_a_cycling_step(
-        self, minimum_firing_time_in_seconds: float, minimum_pause_in_seconds: float, ratio: float, operating_time_in_seconds: float, starts: float
+        self,
+        minimum_firing_time_in_seconds: Optional[float],
+        minimum_pause_in_seconds: Optional[float],
+        ratio: float,
+        operating_time_in_seconds: float,
+        starts: float,
     ) -> None:
-        """Both stated times reach the estimate, and neither changes the operating time."""
+        """The stated times, or without them the fuel's own, reach the estimate; none changes the operating time."""
         operating_times_in_seconds, counted_starts, _ = self.run(
             GenericBoilerConfig.preset_condensing_gas,
             900,
@@ -358,10 +365,10 @@ class TestBoilerRunTimeAndStarts:
     def test_one_stated_minimum_time_leaves_the_other_at_the_fuel_s_default(self) -> None:
         """A pellet burner with a stated pause keeps its 30 minutes of fire, and one with a stated fire its 15 minutes of rest."""
         assert BurnerTimes.resolved(energy_carrier=lt.LoadTypes.PELLETS, minimum_pause_in_seconds=60.0) == BurnerTimes(
-            minimum_firing_time_in_seconds=1800.0, minimum_pause_in_seconds=60.0
+            minimum_firing_time_in_seconds=1800.0, minimum_pause_in_seconds=60.0, pause_holds_back_hot_water=True
         )
         assert BurnerTimes.resolved(energy_carrier=lt.LoadTypes.PELLETS, minimum_firing_time_in_seconds=0.0) == BurnerTimes(
-            minimum_firing_time_in_seconds=0.0, minimum_pause_in_seconds=900.0
+            minimum_firing_time_in_seconds=0.0, minimum_pause_in_seconds=900.0, pause_holds_back_hot_water=True
         )
 
 

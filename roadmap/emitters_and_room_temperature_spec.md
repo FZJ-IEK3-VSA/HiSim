@@ -718,10 +718,10 @@ still holds:
   both to the heating set point and publishes the effective band; the heating curve reads the effective heating set
   point from the thermostat (L2 to L2) and no longer reads the raise itself; the building publishes its air temperature;
   the demand becomes a report output. The building reads two L2 signals: the thermostat's band, for
-  its theoretical demand and its comfort KPIs, and the heating curve's `HeatingSeason`, for the
+  its theoretical demand, its comfort KPIs and its report, and the heating curve's `HeatingSeason`, for the
   same demand. They are the only L2 signals that reach physics, listed as one exception in
   `system_docs/component_design_principles.md`; bead hisim-building-band-exception-b896 ends the read of the configured band
-  for the comfort KPIs. The window rule reads both in the `WindowController` (L1).
+  for the comfort KPIs and report. The window rule reads both in the `WindowController` (L1).
 
       energy manager (L2) --BuildingTemperatureModifierInKelvin--> room thermostat (L2)
       night setback (L2)  --BuildingTemperatureModifierInKelvin--> room thermostat (L2)
@@ -729,6 +729,7 @@ still holds:
       room thermostat (L2) --effective band--> heat-distribution controller (L1) --valve opening--> HeatDistribution   [PR 3]
       room thermostat (L2) --band--> building (physics)   [exception]
       room thermostat (L2) --effective band--> window controller (L1) --share of the step the windows are open--> building (physics)
+      heating curve (L2) --HeatingSeason--> window controller (L1)
       heating curve (L2) --HeatingSeason--> building (physics)   [exception]
       building (physics) --TemperatureIndoorAir--> heat-distribution controller (L1)   [PR 3]
       HeatDistribution (physics) --HeatDeliveredInWatt--> building (physics)

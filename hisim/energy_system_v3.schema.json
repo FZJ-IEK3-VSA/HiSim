@@ -6967,7 +6967,9 @@
                 "additionalProperties": false,
                 "properties": {
                   "window_closing_temperature_in_celsius": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0,
+                    "maximum": 50.0
                   }
                 }
               },

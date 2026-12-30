@@ -4,10 +4,15 @@ from pathlib import Path
 from typing import ClassVar, List
 
 import pytest
+import yaml
 
+from hisim.components.building import Building, BuildingConfig
+from hisim.config import SizingContext
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
+from hisim.simulationparameters import SimulationParameters
 from tests.assemblies.checks import HeatDelivery
 from tests.assemblies.isolation import SIMULATION_PARAMETERS
+from tests.room_air_device import RoomAirDevice
 
 pytestmark = pytest.mark.assemblies
 
@@ -44,8 +49,22 @@ def test_a_house_is_heated_by_a_device_that_heats(stem: str, heated: List[str], 
 
 def test_a_house_whose_only_device_cools_is_not_heated(tmp_path: Path) -> None:
     """Catches a house with a unit that only cools which must be 20 °C warm in January."""
-    text = (ComposedHouse.DIRECTORY / "air_conditioner_household_building_sizer.composed.energy_system.yaml").read_text(encoding="utf-8")
-    assert text.count("heating/air_conditioner") == 1
+    document = yaml.safe_load(
+        (ComposedHouse.DIRECTORY / "air_conditioner_household_building_sizer.composed.energy_system.yaml").read_text(encoding="utf-8")
+    )
+    document["imports"]["air_conditioning"]["assembly"] = "cooling/air_conditioner"
     house = tmp_path / "cooled.composed.energy_system.yaml"
-    house.write_text(text.replace("heating/air_conditioner", "cooling/air_conditioner"), encoding="utf-8")
+    house.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     assert not ComposedHouse.heated_buildings(house, tmp_path / "results")
+
+
+def test_any_device_tagged_for_room_air_heating_marks_the_building_as_heated() -> None:
+    """HeatDelivery recognizes room-air heating through the building's channel without knowing the device's class."""
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    building_config = BuildingConfig.preset_german_single_family_home("Building").resolve(
+        SizingContext(heating_reference_temperature_in_celsius=-7.0)
+    )
+    building = Building(my_simulation_parameters=parameters, config=building_config)
+    device = RoomAirDevice("FanCoil")
+    RoomAirDevice.wire(building, device)
+    assert HeatDelivery.heated_buildings({"Building": building}) == ["Building"]

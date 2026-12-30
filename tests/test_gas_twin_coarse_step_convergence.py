@@ -227,6 +227,18 @@ def test_a_cooling_pass_after_a_heating_pass_keeps_its_requested_ratio() -> None
     assert cooled[HeatDistribution.ActualPartLoadRatio] == pytest.approx(0.4)
     assert cooled[HeatDistribution.ThermalPowerDelivered] < 0.0
 
+    # Cooling pass whose emitter exchange is zero (supply >= room, returning -0.0) must also keep its requested ratio.
+    rig.hds.i_restore_state()
+    AllInputsRig.step(rig.hds, rig.stsv, rig.fakes, heating_values)
+    zero_exchange_cooling = {
+        **cooling_values,
+        HeatDistribution.WaterTemperatureInput: 22.0,
+        HeatDistribution.ResidenceTemperatureIndoorAir: 20.0,
+    }
+    rig.hds.i_restore_state()
+    cooled_zero = AllInputsRig.step(rig.hds, rig.stsv, rig.fakes, zero_exchange_cooling)
+    assert cooled_zero[HeatDistribution.ActualPartLoadRatio] == pytest.approx(0.4)
+
 
 @pytest.mark.base
 def test_an_inlet_that_counts_as_converged_counts_as_unchanged() -> None:
@@ -238,15 +250,20 @@ def test_an_inlet_that_counts_as_converged_counts_as_unchanged() -> None:
 
 @pytest.mark.base
 def test_a_ratio_out_of_range_and_a_draw_that_is_no_number_are_refused() -> None:
-    """Catches a wrong request, invalid previous ratio, or NaN draw that would run on as a ratio of 0 or 1."""
+    """Catches a wrong request, invalid previous ratio, or non-finite draw/inlet that would run on silently."""
     circuit = CircuitAtTheFloor()
     with pytest.raises(ValueError, match="a fraction from 0 to 1, not 1.2"):
         circuit.budget_in_watt(1.2)
     for bad_prev_ratio in (-0.1, 1.5, float("nan")):
         with pytest.raises(ValueError, match="a fraction from 0 to 1"):
             circuit.budget_in_watt(0.75, previous_actual_ratio=bad_prev_ratio)
-    assert circuit.budget_in_watt(0.75, previous_draw_in_watt=float("nan")) is None
-    with pytest.raises(ValueError, match="heat_delivered_w must be >= 0 W"):
+    for bad_draw in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="previous_draw_in_watt must be finite"):
+            circuit.budget_in_watt(0.75, previous_draw_in_watt=bad_draw)
+    for bad_inlet in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="inlet temperatures must be finite"):
+            circuit.budget_in_watt(0.75, inlet_temperature_in_celsius=bad_inlet)
+    with pytest.raises(ValueError, match="heat_delivered_w must be finite and >= 0 W"):
         circuit.ratio(0.75, whole_step_power_in_watt=float("nan"))
 
 

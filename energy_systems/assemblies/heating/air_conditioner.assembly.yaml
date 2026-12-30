@@ -14,6 +14,18 @@ description: >-
   it, large enough for the building's heating load.
 
 parameters:
+  cooling_points:
+    {type: records, default: AUTO,
+     description: "Cooling capacity in W and efficiency (cooling over electrical power) at full power, one record per outdoor temperature in °C, coldest first. AUTO (with AUTO heating_points) sizes the generic split unit for the building's heating load."}
+  heating_points:
+    {type: records, default: AUTO,
+     description: "Heating capacity in W and efficiency (heating over electrical power) at full power, one record per outdoor temperature in °C, coldest first. AUTO takes the usual heating for cooling_points (or the heating-load sizing law when cooling_points is also AUTO)."}
+  minimum_cooling_power_share:
+    {type: float, unit: FRACTION, default: AUTO, range: {min: 0.1, max: 1.0},
+     description: "The smallest share of its greatest cooling power the unit runs at without stopping. AUTO takes the usual one of split units of the unit's size."}
+  minimum_heating_power_share:
+    {type: float, unit: FRACTION, default: AUTO, range: {min: 0.1, max: 1.0},
+     description: "The smallest share of its greatest heating power the unit runs at without stopping. AUTO takes the usual one of split units of the unit's size."}
   air_conditioner_type:
     {type: enum, values: [SPLIT, MULTI_SPLIT, VRF], default: SPLIT,
      description: The kind of unit. It decides the price; every kind is simulated as one unit that heats and cools the whole house.}
@@ -23,6 +35,10 @@ components:
     class: hisim.components.air_conditioner.AirConditioner
     preset: generic_split_for_the_heating_load
     config:
+      cooling_points: {$param: cooling_points}
+      heating_points: {$param: heating_points}
+      minimum_cooling_power_share: {$param: minimum_cooling_power_share}
+      minimum_heating_power_share: {$param: minimum_heating_power_share}
       air_conditioner_type: {$param: air_conditioner_type}
     inputs:
       - AirConditionerController
@@ -68,6 +84,12 @@ tests:
     - {output: AirConditioner.ActualPartLoadRatio, unit: FRACTION, min: 0, max: 1}
     - {output: AirConditionerController.ModulatingPowerSignal, unit: PERCENT, min: 0, max: 1}
     - {output: AirConditionerController.RequestedPartLoadRatio, unit: FRACTION, min: 0, max: 1}
+  monotone:
+    - {parameter: minimum_heating_power_share, kpi: Thermal energy delivered - heating, member: AirConditioner, direction: constant}
+      # the unit delivers the heat the house asks for whatever its smallest heating share: ~73.5 kWh at every share.
   expect:
-    - {kpi: Electrical energy consumption, member: AirConditioner, min: 15, max: 25}                # 19.8 kWh measured
-    - {kpi: Thermal energy delivered - heating, member: AirConditioner, min: 62, max: 85}          # 73.5 kWh measured
+    # 1 Jan in Aachen (mean ~3 °C outdoors, 20 °C indoors, 24 h): the 7727 W / 27 K (= 286 W/K) design house loses
+    # ~117 kWh gross before internal/solar gains and thermal inertia (~73.5 kWh net); at COP ~3.7 (rated 3.56 at 7 °C,
+    # Carnot-scaled to ~3 °C with part-load bonus) electricity is ~73.5 / 3.7 ≈ 20 kWh.
+    - {kpi: Electrical energy consumption, member: AirConditioner, min: 15, max: 25}
+    - {kpi: Thermal energy delivered - heating, member: AirConditioner, min: 62, max: 85}

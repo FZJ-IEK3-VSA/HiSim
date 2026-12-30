@@ -455,14 +455,46 @@ def test_each_fault_is_found_by_its_check_and_by_no_other(fault: Fault, tmp_path
 
 @pytest.mark.base
 def test_standing_pipe_water_heat_with_zero_flow_does_not_trip_emitter_difference(tmp_path: Path) -> None:
-    """Catches the emitter-difference check flagging a shut pump with hot buffer inlet and standing pipe-water heat."""
+    """Catches the emitter-difference check flagging a shut pump, or silently hiding a flowing over-limit fault."""
     house = CleanHouse.build()
     heats = np.arange(CleanHouse.STEPS) % 24 < 12
     house.results["HeatDistributionSystem - WaterMassFlowHDS [WarmWater - kg/s]"] = np.where(heats, 0.27, 0.0)
     house.set_column("HeatDistributionSystem", "HeatDeliveredInWatt", np.where(heats, CleanHouse.HEAT_IN_WATT, 150.0))
     house.set_column("HeatDistributionSystem", "WaterTemperatureDifference", np.where(heats, 7.0, 15.0))
-    log = audit(house, tmp_path / "house")
-    assert not log.findings
+    assert not audit(house, tmp_path / "clean_with_flow").findings
+
+    # With the flow column present, an over-limit flowing heating step must still be flagged.
+    faulty = CleanHouse.build()
+    faulty.results["HeatDistributionSystem - WaterMassFlowHDS [WarmWater - kg/s]"] = np.where(heats, 0.27, 0.0)
+    faulty.set_column("HeatDistributionSystem", "WaterTemperatureDifference", np.where(heats, 13.0, 0.0))
+    faulty_log = audit(faulty, tmp_path / "faulty_with_flow")
+    assert {(f.check_id, f.severity) for f in faulty_log.findings} == {
+        (Checks.EMITTER_DIFFERENCE.check_id, Checks.EMITTER_DIFFERENCE.severity)
+    }
+
+    # With pipe-water storage present, cold-pipe warm-up and partial-step pipe-mean spikes (14.8 K) must not trip
+    # EMITTER_DIFFERENCE while the emitters' own whole-step spread is 7.0 K; an actual 13.3 K emitter spread must trip.
+    pipe_house = CleanHouse.build()
+    pipe_house.results["HeatDistributionSystem - WaterMassFlowHDS [WarmWater - kg/s]"] = np.where(heats, 0.27, 0.0135)
+    pipe_house.results["HeatDistributionSystem - ThermalEnergyIncreaseInPipeWater [Heating - Wh]"] = np.where(heats, 1500.0, 200.0)
+    pipe_house.results["HeatDistributionSystem - ActualPartLoadRatio [Any - -]"] = np.where(heats, 1.0, 0.05)
+    pipe_house.set_column("HeatDistributionSystem", "HeatDeliveredInWatt", np.where(heats, 7900.2, 570.0))
+    pipe_house.set_column("HeatDistributionSystem", "WaterTemperatureDifference", 14.8)
+    assert not audit(pipe_house, tmp_path / "cold_pipe_warmup").findings
+
+    pipe_house.set_column("HeatDistributionSystem", "HeatDeliveredInWatt", np.where(heats, 15000.0, 570.0))
+    pipe_fault_log = audit(pipe_house, tmp_path / "real_emitter_spread")
+    assert {(f.check_id, f.severity) for f in pipe_fault_log.findings} == {
+        (Checks.EMITTER_DIFFERENCE.check_id, Checks.EMITTER_DIFFERENCE.severity)
+    }
+
+    # Positive delivered heat with all-zero flow skips with the flowing-steps reason, not "deliver no heat".
+    no_flow = CleanHouse.build()
+    no_flow.results["HeatDistributionSystem - WaterMassFlowHDS [WarmWater - kg/s]"] = 0.0
+    no_flow_log = audit(no_flow, tmp_path / "all_zero_flow")
+    assert not no_flow_log.findings
+    emitter_skips = [skip for skip in no_flow_log.skipped if skip.check_id == Checks.EMITTER_DIFFERENCE.check_id]
+    assert len(emitter_skips) == 1 and "no flowing heating steps" in emitter_skips[0].reason
 
 
 @pytest.mark.base

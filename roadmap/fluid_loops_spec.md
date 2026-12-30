@@ -78,7 +78,7 @@ checkable: the named fluid loop.
 - **`FluidLoop`** (D8): the one object through which a component names a loop it can be a member of, in its own
   vocabulary: the loop's name as the component knows it (free text, D18), the heat the loop carries while it heats
   (`carrier`), its fluid (D12), and whether this member pumps it (`pumps`, D3), supplies it (`supplies`, D10) and lets
-  it cool (`may_cool`, D10, D19). Written once per component and loop (§3.1).
+  heat go back to the supplier (`may_cool`, D10, D19). Written once per component and loop (§3.1).
 - **Loop tag** (`FluidLoopChannel`, D8): what one channel carries in its `add_input` or `add_output` call to say
   which fluid loop of the component it belongs to and which `LoopQuantity` it is
   (`fluid_loop=self.generator_loop.flow_in`). The tag is the only declaration of a port set. The assemblies' circuit
@@ -407,13 +407,16 @@ loop's carrier with its sign, and the heating-only check is the setup rule after
 (`heating-only-loop-never-cools`, `hisim/setup_rules/results.py`), judged per loop by all
 its members, those the balance does not book included.*
 
-**A loop that may cool says so.** A loop whose every member's `FluidLoop` says `may_cool=True` may run either way. On
-any other loop a step in which the supplier removed heat fails the run, from stage 2 on (D24):
-`FluidLoopConservationError` from the post-run check (§3.5), "the loop `hds.distribution` heats only
-(`hds.distribution` says may_cool=False), and its supplier `boiler` removed heat from the fluid in 3 steps, first
-1,234 W in step 1234 (2021-01-13T20:30:00), up to 2,345 W". Stage 1a books every step by the
-supplier's sign and refuses nothing. A heat pump that may cool wired to an HDS with `cooling_enabled: false` is a
-heating-only loop, and a cooling step on it fails by name: the emitter cannot cool, so the heat pump must not.
+**A loop that may let heat go back says so.** A loop whose every member's `FluidLoop` says `may_cool=True` may run
+either way (for example a cooling loop, or a buffer-to-HDS / cooling-capable heat-pump-to-HDS loop where both members
+declare `may_cool=True` because the HDS's pipe water can be warmer than the supply when the pump starts; AR-11 skips
+those loops, while `cooling_enabled` on the HDS alone decides whether it takes heat from the rooms). On any other loop
+(where at least one member declares `may_cool=False`, such as a boiler, a district-heating substation or a hot-water
+tank), a step in which the supplier removed heat beyond the 1 W noise fails the run from stage 2 on (D24):
+`FluidLoopConservationError` from the post-run check (§3.5), "the loop `HeatPump.dhw` heats only
+(`DHWStorage.generator` says may_cool=False), and its supplier `HeatPump` removed heat from the fluid in 3 steps, first
+1,234 W in step 1234 (2021-01-13T20:30:00), up to 2,345 W". Stage 1a books every step by the supplier's sign and
+refuses nothing.
 
 ### 3.5 The post-run check (D4, D11, D14, D15)
 

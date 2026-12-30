@@ -400,9 +400,12 @@ class SystemRecords:
             rule_id="house.room_temperature_controllers_need_building", nature=RuleNature.BUILDING, when="build (EF-31)", enforcement="E",
             checks=(
                 "room-temperature controllers need a building: mandatory indoor temperature: AirConditioner, AirConditionerController, "
-                "L1CHPController, ElectricHeatingController, IdealizedElectricHeaterController"
+                "L1CHPController, ElectricHeatingController, IdealizedElectricHeaterController, WindowController"
             ),
-            lives="hisim/components/air_conditioner.py, generic_chp/controller.py, generic_electric_heating.py, idealized_electric_heater.py",
+            lives=(
+                "hisim/components/air_conditioner.py, generic_chp/controller.py, generic_electric_heating.py, "
+                "idealized_electric_heater.py, window_controller.py"
+            ),
             note="right for any heated building",
         ),
         RuleRecord(

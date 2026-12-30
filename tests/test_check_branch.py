@@ -178,6 +178,11 @@ class TestWhichChecksRun:
         names = _names(tmp_path, "tests/renovisor/test_map.py")
         assert "ruff" in names and "translation map" not in names
 
+    def test_editing_component_record_template_runs_component_record_tests(self, tmp_path: Path) -> None:
+        """A branch editing the runtime component-record template runs its pytest module locally as CI does."""
+        names = _names(tmp_path, "roadmap/templates/component_record_template.md")
+        assert "component record tests" in names and "component_records" in names
+
     def test_the_scripts_are_linted_by_ruff_but_not_by_prospector(self, tmp_path: Path) -> None:
         """The CI does the same."""
         names = _names(tmp_path, "scripts/check_branch.py")

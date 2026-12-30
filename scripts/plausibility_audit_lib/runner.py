@@ -87,9 +87,7 @@ class StressScenarios:
             "preset": "standard",
             "inputs": ["Weather", "RoomThermostat", "HeatingCurveController", "Building"],
         }
-        building_inputs = document["components"]["Building"].setdefault("inputs", [])
-        if "WindowController" not in building_inputs:
-            building_inputs.append("WindowController")
+        document["components"]["Building"]["inputs"].append("WindowController")
 
     @classmethod
     def all(cls) -> Dict[str, ScenarioSpec]:

@@ -6,18 +6,19 @@ import collections
 import dataclasses
 import enum
 import importlib
-import re
 import sys
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Iterator, List, Mapping, NamedTuple, Optional, Type, Union
+from typing import Any, ClassVar, Dict, Iterator, List, Mapping, NamedTuple, Optional, Tuple, Type, Union
 
 import pytest
 
-from hisim.cli import main
+from hisim.cli import ClassLookup, main
 from hisim.cli_exit import ExitCodes
 from hisim.component import Component, ComponentInput, ComponentOutput, PhysicsComponent
 from hisim.component_record import ComponentProbes, ComponentRecord, ComponentRecordError, ConfigurationTable, Markdown, StateTable
 from hisim.components.advanced_battery_bslib import Battery, BatteryConfig
+from hisim.components.air_conditioner import AirConditioner
+from hisim.components.car_driving import CarDriving
 from hisim.components.controller_l1_battery import BatteryController
 from hisim.components.controller_l2_ptx_energy_management_system import PTXController
 from hisim.components.csvloader import CSVLoader
@@ -25,16 +26,21 @@ from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig, GenericBoilerController
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.components.random_numbers import RandomNumbers
 from hisim.components.simple_water_storage import SimpleWaterStorage
 from hisim.components.sumbuilder import SumBuilderForTwoInputs
 from hisim.components.weather import Weather
-from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, preset
+from hisim.config import AddressStep, ComponentID, ConfigBase, DisplayConfig, Sizable, Size, preset
+from hisim.config.channels import DispatchRule, DynamicConnectionChannel
 from hisim.config.introspection import describe_config
 from hisim.config.laws import Many, Sum
 from hisim.config.sizing import sized_field
-from hisim.loadtypes import DistrictNames, LoadTypes, Units
+from hisim.dynamic_component import DynamicComponent
+from hisim.energy_system.executor import build_energy_system
+from hisim.loadtypes import DistrictNames, InandOutputType, InstallationLocation, LoadTypes, Units
 from hisim.simulationparameters import SimulationParameters
 from scripts.check_criteria import CriteriaCheck
+from scripts.ci_changes import GateSelection
 from tests.component_sweep import ComponentSweep
 
 pytestmark = pytest.mark.base
@@ -205,18 +211,48 @@ class SharedManyConfig(ConfigBase):
         return cls(component_id=ComponentID(name), first_power_in_watt=5000.0)
 
 
+@dataclasses.dataclass
+class EdgeFieldsConfig(ConfigBase):
+    """A configuration exercising optional, container and ``init=False`` fields."""
+
+    MAIN_CLASS = "tests.test_component_record.ConditionalComponent"
+    component_id: ComponentID
+    parent: Optional[ComponentID] = None
+    optional_flag: Optional[bool] = None
+    flags: List[bool] = dataclasses.field(default_factory=list)
+    computed_flag: bool = dataclasses.field(default=False, init=False)
+
+
+@dataclasses.dataclass
+class FlagToggleConfig(ConfigBase):
+    """A minimal one-flag preset configuration shared by synthetic probe-edge components."""
+
+    MAIN_CLASS = "tests.test_component_record.ConditionalComponent"
+    component_id: ComponentID
+    enabled: bool = False
+
+    @preset
+    @classmethod
+    def preset_default(cls, name: str) -> FlagToggleConfig:
+        """Return the default configuration."""
+        return cls(component_id=ComponentID(name))
+
+
 class Tables:
     """Reads the port rows of an interface block."""
 
     #: The three classes that cannot be probed without an external object or config class, and their expected reason.
     NOT_BUILT: ClassVar[Mapping[str, str]] = {
-        "L1Controller": "has no neutral value",
-        "TariffProvider": "catalog contract",
+        "L1Controller": "ships no presets and requires field(s)",
+        "TariffProvider": "ships no presets and requires field(s)",
         "SimpleWaterStorage": "names no configuration class",
     }
-    #: Configurations that need several fields at once or a shipped input file.
+    #: Configurations that need several fields at once, required fields on preset-less classes, or a shipped input file.
     FURTHER: ClassVar[Dict[Type[Component], List[str]]] = {
+        CarDriving: ["{car_name: SweepCar}"],
         HeatDistribution: ["{is_behind_buffer: false, pumps_the_distribution_loop: false}"],
+        PTXController: ["{nom_load: 100.0, min_load: 10.0, max_load: 100.0, standby_load: 5.0, operation_mode: NOMINAL_LOAD}"],
+        RandomNumbers: ["{minimum: 0.0, maximum: 1.0, seed: 1}"],
         CSVLoader: [
             "{csv_filename: wind_generated_power_1_min.csv, column: 1, loadtype: ELECTRICITY, "
             "unit: KILOWATT, column_name: generated_power, time_column: 0}"
@@ -247,6 +283,10 @@ class Tables:
             parts.append(f"environment={port.environment.name}")
         if port.negated:
             parts.append("negated")
+        if port.cooling_only:
+            parts.append("cooling_only")
+        if port.cooling_share_output is not None:
+            parts.append(f"cooling_share_output={port.cooling_share_output}")
         return ", ".join(parts)
 
     @classmethod
@@ -358,17 +398,26 @@ def test_a_further_configuration_that_does_not_fit_the_class_is_refused(written:
 
 
 def test_a_no_preset_component_builds_with_further_configuration_and_fails_without() -> None:
-    """A class without presets fails on rejected neutral values and builds when ``Also built with:`` supplies them."""
-    with pytest.raises(ComponentRecordError, match="required_tag must be named explicitly"):
+    """A class without presets refuses missing required fields and builds when ``Also built with:`` supplies them."""
+    with pytest.raises(ComponentRecordError, match="ships no presets and requires field\\(s\\) 'required_tag', 'count'.*--also-built-with"):
         ComponentProbes(NoPresetComponent)
+    with pytest.raises(ComponentRecordError, match="omits required field\\(s\\) 'count'"):
+        ComponentProbes(NoPresetComponent, ["{required_tag: explicit}"])
     probes = ComponentProbes(NoPresetComponent, ["{required_tag: explicit, count: 3}"])
-    assert "Signal" in probes.probes[0].outputs
+    assert "Signal" in probes.probes[0].interface.outputs
 
 
-def test_unexpected_constructor_bug_is_not_swallowed_as_refusal() -> None:
-    """An unexpected AttributeError during probing propagates instead of being recorded as a refused setting."""
+def test_unexpected_constructor_and_extractor_bugs_propagate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unexpected constructor bugs and internal extractor errors propagate instead of counting as refusals."""
     with pytest.raises(AttributeError, match="unexpected internal bug"):
         ComponentProbes(BrokenChangeComponent)
+
+    def broken_extract(_component: Component) -> Any:
+        raise KeyError("internal extractor bug")
+
+    monkeypatch.setattr(ComponentProbes, "_extract", staticmethod(broken_extract))
+    with pytest.raises(KeyError, match="internal extractor bug"):
+        ComponentProbes(ConditionalComponent)
 
 
 def test_different_state_records_across_probes_raise_error() -> None:
@@ -377,8 +426,8 @@ def test_different_state_records_across_probes_raise_error() -> None:
         ComponentProbes(VaryingStateComponent)
 
 
-def test_probe_settings_are_immutable_and_identical_configs_are_deduplicated(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Probe mappings cannot be mutated and duplicate probe configurations are built only once."""
+def test_probe_settings_are_immutable_hashable_and_identical_configs_are_deduplicated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Probes and their tuple/declarations are immutable and hashable, and duplicate configs build only once."""
     successful_60s_builds = 0
     original_build = ComponentProbes._build  # pylint: disable=protected-access
 
@@ -393,8 +442,13 @@ def test_probe_settings_are_immutable_and_identical_configs_are_deduplicated(mon
     monkeypatch.setattr(ComponentProbes, "_build", staticmethod(counting_build))
     probes = ComponentProbes(GenericBoiler)
     assert successful_60s_builds < len(probes.probes)
+    assert isinstance(probes.probes, tuple)
+    assert len({probes.probes[0], probes.probes[0]}) == 1
     with pytest.raises(TypeError):
         probes.probes[0].settings["preset"] = "mutated"  # type: ignore[index]
+    first_input = next(iter(probes.probes[0].interface.inputs.values()))
+    with pytest.raises(AttributeError):
+        first_input.is_mandatory = not first_input.is_mandatory  # type: ignore[misc]
 
 
 def test_part_load_mandatory_inputs_report_step_length_condition() -> None:
@@ -437,11 +491,23 @@ def test_a_class_without_configuration_is_refused() -> None:
         ComponentProbes(SimpleWaterStorage)
 
 
-def test_neutral_value_respects_int_and_rejects_unsupported_types() -> None:
-    """Integer fields get ``int`` neutral values and unsupported object annotations raise ``ComponentRecordError``."""
+def test_neutral_value_respects_int_and_rejects_containers_and_unsupported_types() -> None:
+    """Integer fields get ``int`` neutral values while generic containers and unknown types raise ``ComponentRecordError``."""
     assert type(ComponentProbes._neutral_value(Optional[int], "year")) is int  # pylint: disable=protected-access
-    with pytest.raises(ComponentRecordError, match="has no neutral value"):
-        ComponentProbes._neutral_value(object, "custom")  # pylint: disable=protected-access
+    for unsupported in (object, List[str], Tuple[float, ...], Dict[str, float]):
+        with pytest.raises(ComponentRecordError, match="has no neutral value"):
+            ComponentProbes._neutral_value(unsupported, "custom")  # pylint: disable=protected-access
+
+
+def test_config_key_and_text_preserve_full_component_id() -> None:
+    """Two configurations whose ``ComponentID`` differs only in ``unit`` or ``path`` keep distinct keys and labels."""
+    base = ConditionalConfig(component_id=ComponentID("Probe", unit="Flat1"))
+    other_unit = ConditionalConfig(component_id=ComponentID("Probe", unit="Flat2"))
+    other_path = ConditionalConfig(component_id=ComponentID("Probe", unit="Flat1", path=(AddressStep("pv", "east"),)))
+    assert ComponentProbes._config_key(base) != ComponentProbes._config_key(other_unit)  # pylint: disable=protected-access
+    assert ComponentProbes._config_key(base) != ComponentProbes._config_key(other_path)  # pylint: disable=protected-access
+    assert ComponentProbes._text(base.component_id) != ComponentProbes._text(other_unit.component_id)  # pylint: disable=protected-access
+    assert "path pv-east" in ComponentProbes._text(other_path.component_id)  # pylint: disable=protected-access
 
 
 def test_a_carrier_taken_from_a_setting_is_named_once() -> None:
@@ -460,13 +526,15 @@ def test_battery_default_source_and_energy_ports_match_concrete_literals() -> No
 
 
 def test_loops_exchange_and_channels_list_concrete_rows() -> None:
-    """Fluid-loop attributes, metered exchanges and dynamic channel rows are rendered completely."""
+    """Fluid-loop attributes, metered exchanges, dynamic channels and cooling energy ports are rendered completely."""
     boiler = Tables.interface(GenericBoiler)
-    assert re.search(r"### Fluid loops\n[^#]*\| `dhw` \| DOMESTIC_HOT_WATER_HEAT \| WATER \| yes \| no \|", boiler)
+    assert "| `dhw` | DOMESTIC_HOT_WATER_HEAT | WATER | yes | no | yes |" in boiler
     meter = Tables.interface(ElectricityMeter)
-    assert re.search(r"### Metered exchange\n[^#]*\| `ELECTRICITY` \|", meter)
-    assert re.search(r"### Dynamic channels\n[^#]*\| `production` \| LoadTypes\.ELECTRICITY, Units\.WATT \|", meter)
+    assert "| `ELECTRICITY` | ElectricityFromGridInWatt | ElectricityToGridInWatt | none |" in meter
+    assert "| `production` | LoadTypes.ELECTRICITY, Units.WATT | `ELECTRICITY_PRODUCTION` | forbidden |" in meter
     assert "`component_id` = building District" in Tables.rows(meter, "Outputs")["SurplusUnusedFromBuildingEMSOutput"]
+    ac_outputs = Tables.rows(Tables.interface(AirConditioner), "Outputs")
+    assert "| CONSUMPTION, ELECTRICITY, cooling_share_output=ElectricalPowerConsumptionForCoolingInWatt |" in ac_outputs["ElectricalPowerConsumption"]
 
 
 def test_every_sizing_fact_gets_a_value_and_shared_many_facts_wrap_once() -> None:
@@ -480,13 +548,21 @@ def test_every_sizing_fact_gets_a_value_and_shared_many_facts_wrap_once() -> Non
 
 
 def test_the_single_changes_of_a_configuration() -> None:
-    """Bool, enum, int 1..9 and ComponentID district placement are yielded; floats are omitted."""
+    """Bool, enum, int 1..9, Optional/Sizable wrappers and ComponentID vary; containers, floats and init=False do not."""
     config = ConditionalConfig.preset_plain("Probe")
     changes = list(ComponentProbes.changes(config))
     assert ("mode", Mode.RICH) in changes and ("has_pump", True) in changes and ("layers", 9) in changes
     assert ("component_id", dataclasses.replace(config.component_id, building=DistrictNames.DISTRICT.value)) in changes
     assert ("mode", Mode.PLAIN) not in changes and ("layers", 1) not in changes
     assert "pump_power_in_watt" not in dict(changes)
+
+    battery_changes = list(ComponentProbes.changes(BatteryConfig.preset_sized_to_pv("Probe")))
+    assert ("installation_location", InstallationLocation.UNHEATED_SPACE) in battery_changes
+
+    edge_changes = list(ComponentProbes.changes(EdgeFieldsConfig(component_id=ComponentID("Probe"))))
+    assert ("optional_flag", True) in edge_changes
+    assert ("parent", ComponentID("Probe", building=DistrictNames.DISTRICT.value)) in edge_changes
+    assert all(name not in ("flags", "computed_flag") for name, _ in edge_changes)
 
 
 def test_configuration_table_rows_and_presets() -> None:
@@ -497,7 +573,7 @@ def test_configuration_table_rows_and_presets() -> None:
 
     boiler_presets = {found.name: ConfigurationTable.preset(found) for found in describe_config(GenericBoilerConfig).presets}
     assert any("sets `energy_carrier` = `OIL`" in text for text in boiler_presets.values())
-    assert "sizes `" in boiler_presets["pellets"]
+    assert 'sizes `minimal_thermal_power_in_watt` by `0.08333333333333333 * Self("maximal_thermal_power_in_watt")`' in boiler_presets["pellets"]
     plain_text = ConfigurationTable.preset(describe_config(ConditionalConfig).presets[0])
     assert "`plain`" in plain_text and "(canonical)" in plain_text
     assert not any(word in plain_text for word in ("sets ", "fixes ", "sizes "))
@@ -525,7 +601,15 @@ def test_the_fields_of_nested_union_and_recursive_state_records() -> None:
     assert not list(StateTable.fields(int))
     assert StateTable.unit_of("temperature_in_celsius") == "Units.CELSIUS"
     assert StateTable.unit_of("inner.elapsed_time_in_seconds") == "Units.SECONDS"
+    assert StateTable.unit_of("seconds_since_change") == "Units.SECONDS"
+    assert StateTable.unit_of("seconds_in_state") == "Units.SECONDS"
+    assert StateTable.unit_of("delta_t_primary_side") == "Units.KELVIN"
+    assert StateTable.unit_of("delta_t_secondary_side") == "Units.KELVIN"
     assert StateTable.unit_of("compressor_starts_in_step") == "none"
+    suffix_lengths = [len(suffix) for suffix, _ in StateTable.UNITS_BY_SUFFIX]
+    assert suffix_lengths == sorted(suffix_lengths, reverse=True)
+    untyped_state = collections.namedtuple("untyped_state", ["a", "b"])
+    assert not list(StateTable.fields(untyped_state))
 
 
 def test_the_state_block_covers_plain_explicit_stateless_and_undeclared() -> None:
@@ -538,10 +622,10 @@ def test_the_state_block_covers_plain_explicit_stateless_and_undeclared() -> Non
     assert "State record:" in boiler_controller_state
     assert "What the component keeps beside this record is not listed." not in boiler_controller_state
 
-    ptx_state = ComponentRecord.blocks(PTXController)["state"]
+    ptx_state = ComponentRecord.blocks(PTXController, Tables.FURTHER[PTXController])["state"]
     assert "| `machine_state.elapsed_standby_time_in_seconds` | `float` | Units.SECONDS |" in ptx_state
 
-    assert ComponentRecord.blocks(SumBuilderForTwoInputs)["state"] == StateTable.NOT_DECLARED
+    assert ComponentRecord.blocks(SumBuilderForTwoInputs)["state"] == "The state is not declared as a record: see the text below."
     assert ComponentRecord.blocks(BatteryController)["state"] == "Stateless."
 
 
@@ -582,19 +666,27 @@ def test_writing_repairs_blocks_is_idempotent_and_preserves_crlf(record_path: Pa
     assert record_path.read_bytes() == crlf_written.encode("utf-8")
 
 
-@pytest.mark.parametrize("fault", ["missing", "doubled", "open", "doubled_closing"])
-def test_a_block_without_its_two_markers_is_refused(fault: str) -> None:
-    """Missing, doubled, unclosed or extra closing markers are refused."""
+@pytest.mark.parametrize(
+    "fault, pattern",
+    [
+        ("missing", "needs exactly one"),
+        ("doubled_opening", "needs exactly one"),
+        ("open", "expected exactly 3 .* found 2"),
+        ("doubled_closing", "expected exactly 3 .* found 4"),
+    ],
+)
+def test_a_block_without_its_two_markers_is_refused(fault: str, pattern: str) -> None:
+    """Missing, doubled opening, unclosed or extra closing markers each trigger their distinct guard."""
     opening = "<!-- generated: state (hisim component-record write) -->"
     text = ComponentRecord.skeleton(Battery)
     before, _, after = text.partition(opening)
     broken = {
         "missing": before + after,
-        "doubled": text + opening + ComponentRecord.CLOSING,
+        "doubled_opening": before + opening + "\n" + opening + after,
         "open": before + opening + after.replace(ComponentRecord.CLOSING, ""),
         "doubled_closing": text + "\n" + ComponentRecord.CLOSING + "\n",
     }[fault]
-    with pytest.raises(ComponentRecordError):
+    with pytest.raises(ComponentRecordError, match=pattern):
         ComponentRecord.updated(broken, Battery)
 
 
@@ -642,11 +734,24 @@ def test_the_command_writes_and_checks_with_real_path_resolution(tmp_path: Path,
         fresh = expected_record.read_text(encoding="utf-8")
         expected_record.write_text(fresh.replace("| `Out` |", "| `Stale` |"), encoding="utf-8")
         capsys.readouterr()
+        assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
+        assert "block 'interface' differs" in capsys.readouterr().err
         assert main(["component-record", "check", class_path]) == ExitCodes.FILE_REJECTED
         printed = capsys.readouterr().err
         assert "block 'interface' differs" in printed
         assert "-| `Stale` |" in printed and "+| `Out` |" in printed
         assert f"hisim component-record write {class_path}" in printed
+
+        # Stale configuration and state blocks are each detected too.
+        expected_record.write_text(fresh.replace("| `component_id` |", "| `wrong_field` |"), encoding="utf-8")
+        capsys.readouterr()
+        assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
+        assert "block 'configuration' differs" in capsys.readouterr().err
+
+        expected_record.write_text(fresh.replace("The state is not declared as a record", "Stale state text"), encoding="utf-8")
+        capsys.readouterr()
+        assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
+        assert "block 'state' differs" in capsys.readouterr().err
 
         # Wrong-place detection without mocking path_of
         expected_record.write_text(fresh, encoding="utf-8")
@@ -659,13 +764,18 @@ def test_the_command_writes_and_checks_with_real_path_resolution(tmp_path: Path,
         sys.modules.pop("sample_comp", None)
 
 
-def test_write_with_also_built_with_creates_no_preset_record(record_path: Path) -> None:
-    """``--also-built-with`` writes the directive into section 2 and builds a class without presets."""
+def test_write_with_also_built_with_creates_no_preset_record_and_refuses_existing(record_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """``--also-built-with`` writes section 2 when creating a new record and is refused on an existing record."""
     class_path = "tests.test_component_record.NoPresetComponent"
     assert main(["component-record", "write", class_path, "--also-built-with", "{required_tag: ok, count: 2}"]) == ExitCodes.OK
     text = record_path.read_text(encoding="utf-8")
     assert "Also built with: `{required_tag: ok, count: 2}`" in text
     assert main(["component-record", "check"]) == ExitCodes.OK
+
+    capsys.readouterr()
+    assert main(["component-record", "write", class_path, "--also-built-with", "{required_tag: extra, count: 3}"]) == ExitCodes.FILE_REJECTED
+    assert str(record_path) in capsys.readouterr().err
+    assert record_path.read_text(encoding="utf-8") == text
 
 
 @pytest.mark.parametrize("header", ["", "Class: `hisim.components.no_such_module.Battery`."])
@@ -723,5 +833,155 @@ def test_the_record_stands_beside_the_module() -> None:
 
 
 def test_the_committed_records_are_current() -> None:
-    """The tables of every record in the repository are what its class gives now."""
+    """The committed records are non-empty, match CriteriaCheck discovery and ci_changes template path, and are current."""
+    paths = ComponentRecord.record_paths()
+    assert ComponentRecord.REPOSITORY / "hisim" / "components" / "RECORD_Battery.md" in paths
+    criteria_paths = [record.path for record in CriteriaCheck._load_records(ComponentRecord.REPOSITORY, [])]  # pylint: disable=protected-access
+    assert paths == criteria_paths
+    assert GateSelection.COMPONENT_RECORD_TEMPLATE == ComponentRecord.TEMPLATE.relative_to(ComponentRecord.REPOSITORY).as_posix()
     assert main(["component-record", "check"]) == ExitCodes.OK
+
+
+def test_part_load_checks_every_built_config_and_reports_refused_900s() -> None:
+    """A 900 s-only port on a non-first same-signature config is found, and an all-900s-refusal is reported."""
+    class SlowStepComponent(PhysicsComponent):
+        def __init__(self, my_simulation_parameters: SimulationParameters, config: FlagToggleConfig) -> None:
+            super().__init__(config.component_id.key, my_simulation_parameters, config, DisplayConfig())
+            self.add_output(self.component_name, "Base", LoadTypes.ANY, Units.ANY, output_description="Base")
+            if config.enabled and my_simulation_parameters.seconds_per_timestep == 900:
+                self.add_output(self.component_name, "SlowOnly", LoadTypes.ANY, Units.ANY, output_description="SlowOnly")
+
+    slow_rows = Tables.rows(Tables.interface(SlowStepComponent), "Outputs")
+    assert "SlowOnly" in slow_rows and "`step_length` = 900 s" in slow_rows["SlowOnly"]
+
+    class FineOnlyComponent(PhysicsComponent):
+        def __init__(self, my_simulation_parameters: SimulationParameters, config: FlagToggleConfig) -> None:
+            super().__init__(config.component_id.key, my_simulation_parameters, config, DisplayConfig())
+            if my_simulation_parameters.seconds_per_timestep == 900:
+                raise ValueError("900 s is refused")
+            self.add_output(self.component_name, "Base", LoadTypes.ANY, Units.ANY, output_description="Base")
+
+    fine_probes = ComponentProbes(FineOnlyComponent)
+    assert fine_probes.refused[ComponentProbes.STEP_LENGTH] == ("900 s",)
+    assert "`step_length` = 900 s." in Tables.interface(FineOnlyComponent)
+
+
+def test_dynamic_channels_variation_across_probes_raises_error() -> None:
+    """A DynamicComponent whose CHANNELS differ between configurations raises ComponentRecordError."""
+    ch_a = DynamicConnectionChannel("a", frozenset({InandOutputType.ELECTRICITY_PRODUCTION}), LoadTypes.ELECTRICITY, Units.WATT, DispatchRule.FORBIDDEN)
+    ch_b = DynamicConnectionChannel("b", frozenset({InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED}), LoadTypes.ELECTRICITY, Units.WATT, DispatchRule.FORBIDDEN)
+
+    class VaryingDynComponent(DynamicComponent):
+        CHANNELS: Tuple[DynamicConnectionChannel, ...] = (ch_a,)
+
+        def __init__(self, my_simulation_parameters: SimulationParameters, config: FlagToggleConfig) -> None:
+            super().__init__([], [], config.component_id.key, my_simulation_parameters, config, DisplayConfig())
+            self.CHANNELS = (ch_a, ch_b) if config.enabled else (ch_a,)  # pylint: disable=invalid-name
+
+    with pytest.raises(ComponentRecordError, match="different dynamic channels"):
+        ComponentProbes(VaryingDynComponent)
+
+
+def test_single_setting_file_not_found_raises_component_record_error() -> None:
+    """A missing data file triggered by a single-setting probe raises ComponentRecordError rather than raw OSError."""
+    class FnfComponent(PhysicsComponent):
+        def __init__(self, my_simulation_parameters: SimulationParameters, config: FlagToggleConfig) -> None:
+            super().__init__(config.component_id.key, my_simulation_parameters, config, DisplayConfig())
+            if config.enabled:
+                raise FileNotFoundError("missing_probe_asset.csv")
+
+    with pytest.raises(ComponentRecordError, match="failed to load a file"):
+        ComponentProbes(FnfComponent)
+
+
+def test_write_checks_header_class_preserves_on_error_and_cli_reports_rejection(
+    record_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Write rejects mismatched Class headers and leaves files intact on error; CLI write returns FILE_REJECTED."""
+    ComponentRecord.write(GenericBoiler, record_path)
+    original = record_path.read_text(encoding="utf-8")
+    with pytest.raises(ComponentRecordError, match="names 'hisim.components.generic_boiler.GenericBoiler'"):
+        ComponentRecord.write(Battery, record_path)
+    assert record_path.read_text(encoding="utf-8") == original
+
+    capsys.readouterr()
+    assert main(["component-record", "write", "hisim.components.advanced_battery_bslib.Battery"]) == ExitCodes.FILE_REJECTED
+    assert str(record_path) in capsys.readouterr().err
+    assert record_path.read_text(encoding="utf-8") == original
+
+
+def test_header_class_path_ignores_body_and_section_two_allows_extra_spaces() -> None:
+    """``class_path_in`` inspects only the header, and section 2 matches ``check_criteria`` spacing."""
+    body_only = "# Component record: Battery\n\n## 5. Behaviour\n\nClass: `hisim.components.advanced_battery_bslib.Battery`\n"
+    with pytest.raises(ComponentRecordError, match="its header has no line"):
+        ComponentRecord.class_path_in(body_only)
+
+    skeleton = ComponentRecord.skeleton(ConditionalComponent).replace("## 2. Interface", "##  2. Interface").replace(
+        "Meaning and sign of each port",
+        "Also built with: `{has_pump: true, pump_power_in_watt: 50.0}`\n\nMeaning and sign of each port",
+    )
+    updated = ComponentRecord.updated(skeleton, ConditionalComponent)
+    assert "PumpOnly" in Tables.rows(updated, "Outputs")
+
+
+def test_check_rejects_empty_missing_root_empty_error_and_import_runtime_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check rejects missing/empty record trees, empty-message exceptions, import RuntimeErrors, and continues past bugs."""
+    monkeypatch.setattr(ComponentRecord, "REPOSITORY", tmp_path)
+    assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
+    assert "does not exist" in capsys.readouterr().err
+
+    hisim_dir = tmp_path / "hisim"
+    hisim_dir.mkdir()
+    assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
+    assert "no component records found" in capsys.readouterr().err
+
+    bad_import_mod = tmp_path / "_tmp_bad_import_mod.py"
+    bad_import_mod.write_text("raise RuntimeError('native lib failed')\n", encoding="utf-8")
+    empty_err_mod = tmp_path / "_tmp_empty_err_mod.py"
+    empty_err_mod.write_text("raise ValueError()\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        with pytest.raises(ValueError, match="native lib failed"):
+            ClassLookup.imported("_tmp_bad_import_mod.Fake")
+        (hisim_dir / "RECORD_BadImport.md").write_text("# R\n\nClass: `_tmp_bad_import_mod.Fake`\n", encoding="utf-8")
+        (hisim_dir / "RECORD_EmptyErr.md").write_text("# R\n\nClass: `_tmp_empty_err_mod.Fake`\n", encoding="utf-8")
+        (hisim_dir / "RECORD_BrokenBug.md").write_text(
+            ComponentRecord.skeleton(BrokenChangeComponent), encoding="utf-8"
+        )
+        monkeypatch.setattr(ComponentRecord, "path_of", staticmethod(lambda _cls: hisim_dir / "RECORD_BrokenBug.md"))
+        capsys.readouterr()
+        assert main(["component-record", "check"]) == ExitCodes.FILE_REJECTED
+        captured = capsys.readouterr()
+        assert "RECORD_BadImport.md" in captured.err and "RECORD_EmptyErr.md" in captured.err and "RECORD_BrokenBug.md" in captured.err
+        assert "unexpected internal bug" in captured.err
+        assert "3 component record(s), 3 with faults." in captured.out
+    finally:
+        sys.modules.pop("_tmp_bad_import_mod", None)
+        sys.modules.pop("_tmp_empty_err_mod", None)
+
+
+def test_recorded_energy_system_components_match_their_generated_tables(tmp_path: Path) -> None:
+    """Every component constructed by a recorded energy-system file has all static ports in its generated table."""
+    system_path = ComponentRecord.REPOSITORY / "energy_systems" / "gas_boiler_household.energy_system.yaml"
+    params = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    params.result_directory = str(tmp_path)
+    params.cache_directories = [str(tmp_path / "cache")]
+    built = build_energy_system(system_path, params)
+    blocks_by_class: Dict[Type[Component], str] = {}
+    for wrapped in built.simulator.wrapped_components:
+        component = wrapped.my_component
+        cls = type(component)
+        if cls not in blocks_by_class:
+            blocks_by_class[cls] = Tables.interface(cls, *Tables.FURTHER.get(cls, []))
+        block = blocks_by_class[cls]
+        dynamic_names = {ch.field_name for ch in getattr(component, "dynamic_inputs", ())}
+        input_rows = Tables.rows(block, "Inputs")
+        output_rows = Tables.rows(block, "Outputs")
+        for in_ch in component.inputs:
+            if in_ch.field_name in dynamic_names or (isinstance(component, DynamicComponent) and in_ch.field_name not in input_rows):
+                continue
+            assert in_ch.field_name in input_rows, f"{cls.__name__}.{in_ch.field_name} missing from table"
+        for out_ch in component.outputs:
+            assert out_ch.field_name in output_rows, f"{cls.__name__}.{out_ch.field_name} missing from table"

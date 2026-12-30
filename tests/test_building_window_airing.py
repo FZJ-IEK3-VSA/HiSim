@@ -244,16 +244,18 @@ def test_a_partly_open_step_cools_toward_the_closing_temperature_and_books_its_h
     steps = aired.simulate_steps(6)
     first = steps[0]
     share = first[WindowController.WindowOpenShareOfStep]
+    first_air = first[Building.TemperatureIndoorAir]
     assert first[WindowController.OpenWindow] == 1.0
     assert 0.0 < share < 1.0
-    assert first[Building.TemperatureIndoorAir] < 26.0
+    assert first_air < 26.0
+    assert share == pytest.approx(0.25 * (first_air - 22.0) / (first_air - outside_in_celsius), rel=1e-9)
     assert first[Building.AiringLossInWatt] == pytest.approx(
-        share * aired.expected_airing_conductance_in_watt_per_kelvin() * (first[Building.TemperatureIndoorAir] - outside_in_celsius),
+        share * aired.expected_airing_conductance_in_watt_per_kelvin() * (first_air - outside_in_celsius),
         rel=1e-9,
     )
     assert first[Building.VentilationLossInWatt] > 0.0
     assert aired.residual_in_watt(first) == pytest.approx(0.0, abs=1e-6)
-    assert steps[-1][Building.TemperatureIndoorAir] == pytest.approx(22.0, abs=0.4)
+    assert steps[-1][Building.TemperatureIndoorAir] == pytest.approx(22.0, abs=0.3)
 
 
 @pytest.mark.base
@@ -261,13 +263,17 @@ def test_a_heated_room_is_aired_to_one_kelvin_above_its_heating_set_temperature(
     """In the season, heated to the 22 °C closing temperature, the room is aired toward 23 °C so airing never makes a device heat."""
     del redirected_solar_gain_cache
     aired = AiredBuilding(AiredBuilding.config(), 26.0, 26.0)
+    outside_in_celsius = SyntheticDayProfiles.outdoor_temperature_in_celsius(AiredBuilding.TIMESTEP)
     aired.set_input("heating_season_channel", 1.0)
     aired.set_input("effective_set_heating_temperature_channel", 22.0)
     steps = aired.simulate_steps(6)
-    assert steps[0][WindowController.OpenWindow] == 1.0
+    first = steps[0]
+    first_air = first[Building.TemperatureIndoorAir]
+    assert first[WindowController.OpenWindow] == 1.0
+    assert first[WindowController.WindowOpenShareOfStep] == pytest.approx(0.25 * (first_air - 23.0) / (first_air - outside_in_celsius), rel=1e-9)
     assert all(step[Building.TemperatureIndoorAir] > 22.0 for step in steps)
     assert all(step[Building.TheoreticalHeatingDemand] == 0.0 for step in steps)
-    assert steps[-1][Building.TemperatureIndoorAir] == pytest.approx(23.0, abs=0.4)
+    assert steps[-1][Building.TemperatureIndoorAir] == pytest.approx(23.0, abs=0.3)
 
 
 @pytest.mark.base
@@ -281,6 +287,33 @@ def test_the_windows_are_open_the_whole_step_when_the_closing_temperature_is_out
     assert outputs[WindowController.WindowOpenShareOfStep] == 1.0
     assert 24.0 < outputs[Building.TemperatureIndoorAir] < 26.0
     assert outputs[Building.AiringLossInWatt] > 0.0
+
+
+@pytest.mark.base
+def test_hot_outside_step_does_not_latch_integral_into_overshoot_when_outside_cools(redirected_solar_gain_cache) -> None:
+    """A fully open step with outside >= closing target holds the integral bias so a subsequent cold step does not overshoot below 22 °C."""
+    del redirected_solar_gain_cache
+    aired = AiredBuilding(AiredBuilding.config(), 26.0, 26.0)
+    aired.set_input("temperature_outside_channel", 23.0)
+    hot_step = aired.simulate_step()
+    assert hot_step[WindowController.WindowOpenShareOfStep] == 1.0 and aired.house.state_of_the_windows.integral_bias == 0.0
+    aired.house.save()
+    aired.set_input("temperature_outside_channel", 10.0)
+    cool_steps = aired.simulate_steps(6)
+    assert cool_steps[0][Building.TemperatureIndoorAir] > 22.0
+    assert all(step[Building.TemperatureIndoorAir] >= 21.5 for step in cool_steps)
+
+
+@pytest.mark.base
+def test_aired_house_raises_when_convergence_passes_are_exhausted(
+    redirected_solar_gain_cache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AiredHouse.simulate fails loudly instead of returning an unconverged pass when MAXIMUM_PASSES is reached."""
+    del redirected_solar_gain_cache
+    aired = AiredBuilding(AiredBuilding.config(), 26.0, 26.0)
+    monkeypatch.setattr(AiredHouse, "MAXIMUM_PASSES", 1)
+    with pytest.raises(RuntimeError, match="failed to converge"):
+        aired.simulate_step()
 
 
 @pytest.mark.base
@@ -315,8 +348,12 @@ def test_the_windows_stay_open_until_the_room_no_longer_needs_them(redirected_so
     assert windows == [1.0] * open_count + [0.0] * (len(steps) - open_count)
     for step in steps[:open_count]:
         assert 0.0 < step[WindowController.WindowOpenShareOfStep] < 1.0
+    for earlier, later in zip(steps[:4], steps[1:5], strict=False):
+        assert later[Building.TemperatureIndoorAir] < earlier[Building.TemperatureIndoorAir]
     for step in steps[5:open_count]:
-        assert step[Building.TemperatureIndoorAir] == pytest.approx(22.0, abs=0.4)
+        assert step[Building.TemperatureIndoorAir] == pytest.approx(22.0, abs=0.28)
+    assert steps[open_count - 1][Building.TemperatureIndoorAir] == pytest.approx(22.0, abs=0.1)
+    assert steps[open_count - 1][WindowController.WindowOpenShareOfStep] < 0.01
     assert all(step[WindowController.WindowOpenShareOfStep] == 0.0 for step in steps[open_count:])
     assert all(step[Building.TemperatureIndoorAir] <= 22.0 for step in steps[open_count:])
     assert all(abs(aired.residual_in_watt(step)) < 1e-6 for step in steps)
@@ -349,13 +386,11 @@ def test_open_windows_shut_when_airing_is_no_longer_allowed(
 
 @pytest.mark.base
 def test_a_building_that_does_not_open_windows_keeps_them_shut(redirected_solar_gain_cache) -> None:
-    """With ``enable_opening_windows`` off, a 26 °C room is not aired, needs no window controller and publishes no hypothetical window ports."""
+    """With ``enable_opening_windows`` off, a 26 °C room is not aired and needs no window controller."""
     del redirected_solar_gain_cache
     outputs = AiredBuilding(AiredBuilding.config(enable_opening_windows=False), 26.0, 26.0).simulate_step()
     assert WindowController.OpenWindow not in outputs
     assert outputs[Building.AiringLossInWatt] == 0.0
-    assert "TemperatureIndoorAirWithShutWindowsInCelsius" not in outputs
-    assert "TemperatureIndoorAirWithOpenWindowsInCelsius" not in outputs
 
 
 @pytest.mark.base
@@ -415,18 +450,21 @@ def test_a_building_with_opening_windows_disabled_refuses_a_wired_window_control
 
 @pytest.mark.base
 def test_building_config_refuses_non_bool_opening_flag_and_moved_closing_temperature_key() -> None:
-    """A non-bool enable_opening_windows or a stale window_closing_temperature_in_celsius key in from_dict is refused."""
-    with pytest.raises(ValueError, match="enable_opening_windows.*must be a bool"):
-        dataclasses.replace(AiredBuilding.config(), enable_opening_windows="false")  # type: ignore[arg-type]  # non-bool string tests runtime validation
+    """Non-bool flags (via replace, assignment, or from_dict) and the moved closing-temperature key/attribute are refused."""
+    base_payload = {"component_id": {"name": "Building"}, "building_code": "DE.N.SFH.09.Gen.ReEx.001.002", "building_heat_capacity_class": "medium"}
+    for flag_name in ("enable_opening_windows", "heating_device_also_cools", "both_set_points_every_step"):
+        with pytest.raises(ValueError, match=f"{flag_name}.*must be a bool"):
+            dataclasses.replace(AiredBuilding.config(), **{flag_name: "false"})  # type: ignore[arg-type]
+        config = AiredBuilding.config()
+        with pytest.raises(ValueError, match=f"{flag_name}.*must be a bool"):
+            setattr(config, flag_name, "false")
+        for bad_raw in ("false", 1):
+            with pytest.raises(ValueError, match=f"{flag_name}.*must be a bool"):
+                BuildingConfig.from_dict({**base_payload, flag_name: bad_raw})
+    with pytest.raises(AttributeError, match="WindowControllerConfig"):
+        AiredBuilding.config().window_closing_temperature_in_celsius = 24.0  # type: ignore[attr-defined]
     with pytest.raises(UndefinedParameterError):
-        BuildingConfig.from_dict(
-            {
-                "component_id": {"name": "Building"},
-                "building_code": "DE.N.SFH.09.Gen.ReEx.001.002",
-                "building_heat_capacity_class": "medium",
-                "window_closing_temperature_in_celsius": 24.0,
-            }
-        )
+        BuildingConfig.from_dict({**base_payload, "window_closing_temperature_in_celsius": 24.0})
 
 
 @pytest.mark.base
@@ -515,7 +553,15 @@ def test_beside_a_cooling_device_the_occupants_air_only_in_the_heating_season(
     assert outputs[WindowController.OpenWindow] == float(is_aired)
     assert (outputs[Building.AiringLossInWatt] > 0.0) is is_aired
     if is_aired:
-        assert 22.0 <= outputs[Building.TemperatureIndoorAir] < 26.0
+        outside_in_celsius = SyntheticDayProfiles.outdoor_temperature_in_celsius(AiredBuilding.TIMESTEP)
+        air_in_celsius = outputs[Building.TemperatureIndoorAir]
+        share = outputs[WindowController.WindowOpenShareOfStep]
+        assert air_in_celsius < 26.0
+        assert share == pytest.approx(0.25 * (air_in_celsius - 22.0) / (air_in_celsius - outside_in_celsius), rel=1e-9)
+        assert outputs[Building.AiringLossInWatt] == pytest.approx(
+            share * aired.expected_airing_conductance_in_watt_per_kelvin() * (air_in_celsius - outside_in_celsius),
+            rel=1e-9,
+        )
     assert aired.residual_in_watt(outputs) == pytest.approx(0.0, abs=1e-6)
 
 
@@ -546,9 +592,12 @@ def test_airing_in_the_heating_season_leaves_the_heating_nothing_to_do(redirecte
         outputs = steps[0]
         assert (outputs[WindowController.OpenWindow], outputs[WindowController.WindowOpenShareOfStep] > 0.0) == (float(share_is_positive), share_is_positive)
         if share_is_positive:
+            outside_in_celsius = SyntheticDayProfiles.outdoor_temperature_in_celsius(AiredBuilding.TIMESTEP)
+            first_air = outputs[Building.TemperatureIndoorAir]
+            assert outputs[WindowController.WindowOpenShareOfStep] == pytest.approx(0.25 * (first_air - 25.0) / (first_air - outside_in_celsius), rel=1e-9)
             assert all(step[Building.TemperatureIndoorAir] > 24.0 for step in steps)
             assert all(step[Building.TheoreticalHeatingDemand] == 0.0 for step in steps)
-            assert steps[-1][Building.TemperatureIndoorAir] == pytest.approx(25.0, abs=0.4)
+            assert steps[-1][Building.TemperatureIndoorAir] == pytest.approx(25.0, abs=0.3)
 
 
 @pytest.mark.base
@@ -617,8 +666,8 @@ def test_the_windows_do_not_change_with_the_heat_of_a_step(redirected_solar_gain
     assert aired.house.state_of_the_windows.open_share_of_step == 0.0
     aired.set_input("thermal_power_delivered_channel", 5000.0)
     third = aired.simulate_step(force_convergence=False)
-    assert third == pytest.approx(first, abs=1e-11)
-    assert aired.building.state.thermal_mass_temperature_in_celsius == pytest.approx(mass_in_celsius, abs=1e-11)
+    assert third == first
+    assert aired.building.state.thermal_mass_temperature_in_celsius == mass_in_celsius
     assert aired.house.state_of_the_windows.open_share_of_step > 0.0
     aired.set_input("thermal_power_delivered_channel", 0.0)
     forced = aired.simulate_step(force_convergence=True)

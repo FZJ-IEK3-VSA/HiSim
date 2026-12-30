@@ -31,8 +31,10 @@ Every marker is declared in `pytest.ini`, and `--strict-markers` refuses an unde
 carries none of the other jobs' markers. That workflow runs on `main` every night, and for a pull request only when it
 comes from a fork. The tests of every other pull request run in `tests (pants)`, whichever job marker they carry. It
 always runs in full: what the change cannot affect comes from the cache. The other workflows start only what the changed
-paths can affect (`scripts/ci_changes.py`), so a pull request that changes only metadata (root or roadmap Markdown,
-`.github` Markdown, or beads) runs no simulation and no linter, and `docs/**` starts the Sphinx build. `.gitlab-ci.yml`
+paths can affect (`scripts/ci_changes.py`), so a pull request that changes only metadata (root or roadmap Markdown
+other than `roadmap/templates/component_record_template.md`, `.github` Markdown, or beads) runs no simulation and no
+linter; `roadmap/templates/component_record_template.md` and `hisim/**/RECORD_*.md` run tests and static quality
+checks without goldens, RenoVisor or Sphinx docs, and `docs/**` starts the Sphinx build. `.gitlab-ci.yml`
 runs the same markers on demand only, one job per marker and none split, and has no `renovisor_probes` job: its
 `pytest-others` takes those tests.
 
